@@ -322,7 +322,14 @@ export function hasFreshConfirmedOdds(prediction: Prediction, nowMs: number): bo
   const source = String(coverage["odds_source"] ?? "").trim();
   const bookmaker = String(coverage["odds_bookmaker"] ?? "").trim();
   if (!source || !isAllowedBelgianBookmaker(bookmaker) || /tipsaudit|fair.?market|fair.?odds/i.test(source)) return false;
-  if (!isFreshOddsTimestamp(coverage["odds_captured_at"], nowMs)) return false;
+  const capturedAt = Date.parse(String(coverage["odds_captured_at"] ?? ""));
+  const lockedAt = Date.parse(String(coverage["odds_locked_at"] ?? ""));
+  const immutableLock = coverage["odds_locked"] === true
+    && String(coverage["odds_lock_policy"] ?? "") === "FIRST_CONFIRMED_PREMATCH_SNAPSHOT"
+    && Number.isFinite(capturedAt) && capturedAt <= nowMs
+    && Number.isFinite(lockedAt) && lockedAt <= nowMs
+    && lockedAt >= capturedAt;
+  if (!immutableLock && !isFreshOddsTimestamp(coverage["odds_captured_at"], nowMs)) return false;
   if (coverage["odds_suspended"] === true || String(coverage["odds_suspended"] ?? "").toLowerCase() === "true") return false;
   if (String(coverage["odds_phase"] ?? "").toLowerCase() !== "prematch") return false;
   if (String(coverage["odds_status"] ?? "").toUpperCase() !== "CONFIRMED") return false;
