@@ -67,6 +67,7 @@ Deno.test("API-Football League type accepts every geographic-European domestic t
     ["England","Regional Premier Series","League"],
     ["Germany","Landesklasse Staffel 4","League"],
     ["France","Division Territoriale A","League"],
+    ["Serbia","Prva Liga","League"],
   ];
   for (const [country,competition,type] of accepted) {
     if (!isEligibleApiFootballDomesticSeniorLeague(country,competition,type)) {
