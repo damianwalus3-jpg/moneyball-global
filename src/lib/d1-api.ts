@@ -1,5 +1,5 @@
 import type { CouponPageData } from "./db";
-import type { Coupon, Prediction, ScanRun } from "./types";
+import type { Prediction, ScanRun } from "./types";
 
 export type D1CouponType = "MAIN" | "MEGA" | "EXTRA";
 
