@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, CheckCircle2, RefreshCw, ScanLine, XCircle, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -8,6 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { liveD1MatchPageQuery } from "@/lib/queries";
 import { runD1DailyScan, type D1ScanResult } from "@/lib/d1-api";
+import { clearBrowserApiFootballKey, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -30,6 +32,11 @@ function form(value:unknown){
 }
 function Mecze(){
  const query=useQuery(liveD1MatchPageQuery()),client=useQueryClient();
+ const [apiKeyInput,setApiKeyInput]=useState("");
+ const [apiKeySaved,setApiKeySaved]=useState(false);
+ useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
+ const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
+ const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
  const scan=useMutation({
   mutationFn:runD1DailyScan,
   onSuccess:async(result:D1ScanResult)=>{
@@ -55,6 +62,18 @@ function Mecze(){
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
    description="Skanujemy dzisiejsze europejskie ligi seniorów mężczyzn. Każda prognoza otrzymuje decyzję zatwierdź/odrzuć oraz uzasadnienie."
    actions={<Button onClick={()=>scan.mutate()} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":"Uruchom skan"}</Button>}/>
+  <div className="surface-card mb-4 space-y-3 p-3">
+   <div>
+    <div className="font-semibold text-sm">Klucz API-Football · zapis lokalny</div>
+    <p className="mt-1 text-xs text-muted-foreground">Kursy będą pobierane bezpośrednio z Twojego telefonu. Klucz pozostaje w pamięci tej przeglądarki i nie jest wysyłany do serwera MONEYBALL ani zapisywany w jego bazie.</p>
+   </div>
+   <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
+   <div className="flex flex-wrap items-center gap-2">
+    <Button size="sm" onClick={saveKey} disabled={!apiKeyInput.trim()}>Zapisz na tym urządzeniu</Button>
+    <Button size="sm" variant="outline" onClick={removeKey} disabled={!apiKeySaved&&!apiKeyInput}>Usuń klucz</Button>
+    <span className="text-xs text-muted-foreground">{apiKeySaved?"Klucz zapisany lokalnie":"Klucz nie jest jeszcze zapisany"}</span>
+   </div>
+  </div>
   <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
    <StatCard label="Mecze dzisiaj" value={matches.length} icon={CalendarDays}/>
    <StatCard label="Prognozy" value={predictions.length}/>
@@ -65,7 +84,7 @@ function Mecze(){
    <div><div className="font-semibold">Ostatni skan · {val(latest?.["status"],"brak")}</div><div className="text-muted-foreground">{when(latest?.["started_at"])} · {val(latest?.["notes"],"Jeszcze nie wykonano")}</div></div>
    <Button variant="outline" size="sm" onClick={()=>void query.refetch()} disabled={query.isFetching}><RefreshCw className={query.isFetching?"animate-spin":""}/> Odśwież</Button>
   </div>
-  {!data.api_football_configured&&<div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/40 p-3 text-sm"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning"/><div><strong>Nie wykryto sekretu API_FOOTBALL_KEY.</strong><p className="text-muted-foreground">Terminarz może być wczytany, ale kursy z API-Football nie będą importowane. Model nie zatwierdzi typu bez świeżego kursu belgijskiego.</p></div></div>}
+  {!apiKeySaved&&<div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/40 p-3 text-sm"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning"/><div><strong>Zapisz klucz API-Football na tym urządzeniu.</strong><p className="text-muted-foreground">Bezpośrednie pobieranie kursów z Twojej przeglądarki nie wymaga Termuxa ani dodatkowego serwera.</p></div></div>}
   {result&&<div className="surface-card mb-4 p-3 text-sm">
    <strong>Raport bieżącego skanu</strong>
    <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4"><div>Mecze: {result.matches_found}</div><div>Prognozy: {result.predictions_created}</div><div>Kursy świeże: {result.fresh_belgian_quotes}</div><div>API-Football: {result.api_football_status}</div></div>
