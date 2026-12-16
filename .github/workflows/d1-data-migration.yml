@@ -132,8 +132,12 @@ jobs:
               app_users) file="/tmp/moneyball-d1-import/000_app_users.sql" ;;
               *) file="/tmp/moneyball-d1-import/$table.sql" ;;
             esac
-            echo "Importing $table"
-            bunx wrangler d1 execute moneyball-global-db --remote --file "$file"
+            if [[ -s "$file" ]]; then
+              echo "Importing $table"
+              bunx wrangler d1 execute moneyball-global-db --remote --file "$file"
+            else
+              echo "Skipping $table (source table has zero rows)"
+            fi
           done < <(python -c 'import json; print("\n".join(json.load(open("/tmp/moneyball-d1-import/manifest.json"))["tables"].keys()))')
 
       - name: Import the provider-odds batch
@@ -142,8 +146,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          bunx wrangler d1 execute moneyball-global-db --remote \
-            --file /tmp/moneyball-d1-import/provider_odds.sql
+          if [[ -s /tmp/moneyball-d1-import/provider_odds.sql ]]; then
+            bunx wrangler d1 execute moneyball-global-db --remote \
+              --file /tmp/moneyball-d1-import/provider_odds.sql
+          else
+            echo "No provider odds rows remain after the stored cursor."
+          fi
 
       - name: Verify source counts against destination D1 counts
         if: inputs.phase == 'core' || (inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
