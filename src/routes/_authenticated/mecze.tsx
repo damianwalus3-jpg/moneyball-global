@@ -87,7 +87,7 @@ function Mecze(){
   {!apiKeySaved&&<div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/40 p-3 text-sm"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning"/><div><strong>Zapisz klucz API-Football na tym urządzeniu.</strong><p className="text-muted-foreground">Bezpośrednie pobieranie kursów z Twojej przeglądarki nie wymaga Termuxa ani dodatkowego serwera.</p></div></div>}
   {result&&<div className="surface-card mb-4 p-3 text-sm">
    <strong>Raport bieżącego skanu</strong>
-   <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4"><div>Mecze: {result.matches_found}</div><div>Prognozy: {result.predictions_created}</div><div>Kursy świeże: {result.fresh_belgian_quotes}</div><div>API-Football: {result.api_football_status}</div></div>
+   <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4"><div>Mecze: {result.matches_found}</div><div>Prognozy: {result.predictions_created}</div><div>Kursy świeże: {result.fresh_belgian_quotes}</div><div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div></div>
    {result.api_football_diagnostic&&<div className="mt-3 rounded-lg border border-border p-3">
     <div className="font-semibold">{result.api_football_diagnostic.code}</div>
     <p className="mt-1 text-muted-foreground">{result.api_football_diagnostic.message}</p>
