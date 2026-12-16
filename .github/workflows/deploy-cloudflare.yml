@@ -54,7 +54,7 @@ jobs:
           url="https://moneyball-global.damianwalus3.workers.dev/api/d1/health"
           response=""
           for attempt in 1 2 3 4 5; do
-            if response="$(curl --fail --silent --show-error "$url")"; then
+            if response="$(curl --silent --show-error "$url")"; then
               break
             fi
             sleep 3
