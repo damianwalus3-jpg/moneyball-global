@@ -1,9 +1,9 @@
 import { defineHandler } from "nitro";
 import {
   getD1Environment,
-  hashPassword,
   jsonResponse,
-  randomSalt,
+  randomToken,
+  sha256,
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
 
@@ -99,29 +99,26 @@ export default defineHandler(async (event) => {
   const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
   const schemaReady = Object.values(databases).every((database) => database.ready === true);
 
-  // Exercise the same PBKDF2 path used by owner activation without touching user data.
-  let passwordHashReady = false;
-  let passwordHashError: string | null = null;
+  // Exercise the SHA-256 and random-token primitives used by login throttling and sessions.
+  let authCryptoReady = false;
+  let authCryptoError: string | null = null;
   try {
-    const probe = await hashPassword("moneyball-production-crypto-probe", randomSalt());
-    passwordHashReady = probe.length > 0;
+    const digest = await sha256("moneyball-production-auth-crypto-probe");
+    const token = randomToken();
+    authCryptoReady = digest.length > 0 && token.length >= 32;
   } catch (error) {
-    passwordHashReady = false;
+    authCryptoReady = false;
     const detail = error as { name?: unknown; code?: unknown; message?: unknown } | null;
-    const message = typeof detail?.message === "string" ? detail.message : "";
     const name = typeof detail?.name === "string" ? detail.name : "UNKNOWN";
     const code = typeof detail?.code === "string" ? detail.code : "";
-    const safeMessage = /^PASSWORD_HASH_[A-Z0-9_]+$/.test(message)
-      ? message
-      : message.replace(/[^A-Z0-9_]/gi, "_").slice(0, 80);
-    passwordHashError = [name, code, safeMessage].filter(Boolean).join("_");
+    authCryptoError = [name, code].filter(Boolean).join("_");
   }
 
-  const ready = schemaReady && passwordHashReady;
+  const ready = schemaReady && authCryptoReady;
   return jsonResponse({
     ok: ready,
-    password_hash_ready: passwordHashReady,
-    password_hash_error: passwordHashError,
+    auth_crypto_ready: authCryptoReady,
+    auth_crypto_error: authCryptoError,
     backend: "cloudflare-d1-free-shards",
     region: "WEUR",
     schema_ready: schemaReady,
