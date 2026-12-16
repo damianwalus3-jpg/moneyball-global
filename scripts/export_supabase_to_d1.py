@@ -348,7 +348,7 @@ def main() -> None:
         }
 
     expected = manifest["verify_expected"]
-    verification_sql = " UNION ALL\\n".join(
+    verification_sql = " UNION ALL\n".join(
         "SELECT "
         + sql_literal(table)
         + " AS table_name, COUNT(*) AS actual, "
@@ -356,9 +356,9 @@ def main() -> None:
         + " AS expected FROM "
         + quote_ident(table)
         for table, count in expected.items()
-    ) + ";\\n"
+    ) + ";\n"
     (args.out_dir / "verify.sql").write_text(
-        "-- Destination count checks generated from the read-only export manifest.\\n"
+        "-- Destination count checks generated from the read-only export manifest.\n"
         + verification_sql,
         encoding="utf-8",
     )
