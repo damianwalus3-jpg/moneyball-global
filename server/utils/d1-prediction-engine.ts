@@ -1,3 +1,5 @@
+import { teamNamesMatch } from "./api-football-team-matching";
+
 export interface HistoricalMatchRow {
   id: string;
   home_team: string;
@@ -47,25 +49,17 @@ export interface ModelMarketPick {
   model_method: "POISSON_VERIFIED_RESULTS";
 }
 
-function teamKey(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/\b(fc|cf|sc|ac|afc|club)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
-}
-
 function average(values: number[]): number | null {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 }
 
 export function summarizeTeamForm(rows: HistoricalMatchRow[], team: string): TeamFormSummary {
-  const key = teamKey(team);
   const games: RecentTeamGame[] = [];
   for (const row of rows) {
     if (row.home_score == null || row.away_score == null) continue;
-    const home = teamKey(row.home_team);
-    const away = teamKey(row.away_team);
-    const isHome = home === key;
-    if (!isHome && away !== key) continue;
+    const isHome = teamNamesMatch(row.home_team, team);
+    const isAway = teamNamesMatch(row.away_team, team);
+    if (!isHome && !isAway) continue;
     const goalsFor = isHome ? row.home_score : row.away_score;
     const goalsAgainst = isHome ? row.away_score : row.home_score;
     games.push({
