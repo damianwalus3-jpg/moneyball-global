@@ -1,12 +1,10 @@
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { Link, useRouterState } from "@tanstack/react-router";
 import {
   BarChart3,
   CalendarDays,
   History,
   ListOrdered,
   LayoutDashboard,
-  LogOut,
   MoreHorizontal,
   Settings,
   ShieldHalf,
@@ -18,7 +16,6 @@ import { useState, type ReactNode } from "react";
 import logo from "@/assets/logo.png";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { getSupabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
 type NavTo =
@@ -61,18 +58,9 @@ export function Brand({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function AppShell({ email, children }: { email: string | null; children: ReactNode }) {
+export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [moreOpen, setMoreOpen] = useState(false);
-  const navigate = useNavigate();
-  const qc = useQueryClient();
-
-  async function signOut() {
-    await qc.cancelQueries();
-    qc.clear();
-    await getSupabase()?.auth.signOut();
-    navigate({ to: "/login", replace: true });
-  }
 
   const isActive = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
   const moreActive = !MOBILE_MAIN.some(isActive);
@@ -102,10 +90,7 @@ export function AppShell({ email, children }: { email: string | null; children: 
           ))}
         </nav>
         <div className="border-t border-sidebar-border p-4">
-          <div className="truncate text-xs text-muted-foreground">{email ?? "—"}</div>
-          <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={signOut}>
-            <LogOut /> Wyloguj
-          </Button>
+          <p className="text-xs text-muted-foreground">Prywatny dostęp zapisany na tym urządzeniu</p>
         </div>
       </aside>
 
@@ -174,11 +159,8 @@ export function AppShell({ email, children }: { email: string | null; children: 
               </Link>
             ))}
           </div>
-          <div className="flex items-center justify-between border-t border-border pt-3">
-            <span className="truncate text-xs text-muted-foreground">{email}</span>
-            <Button variant="outline" size="sm" onClick={signOut}>
-              <LogOut /> Wyloguj
-            </Button>
+          <div className="border-t border-border pt-3">
+            <p className="text-center text-xs text-muted-foreground">Prywatny dostęp zapisany na tym urządzeniu</p>
           </div>
         </SheetContent>
       </Sheet>
