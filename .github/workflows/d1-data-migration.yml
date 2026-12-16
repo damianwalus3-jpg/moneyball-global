@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: "diagnose = read-only source check; core = operational data; predictions_a/b = history shards; provider_odds = next odds batch"
+        description: "diagnose = source connection check; core = import rows; verify_core = count-only validation; predictions_a/b = history shards; provider_odds = next odds batch"
         required: true
         type: choice
         options:
@@ -16,7 +16,7 @@ on:
           - provider_odds
         default: diagnose
       confirm_import:
-        description: "Confirm an actual write to the separate Cloudflare D1 database(s)"
+        description: "Confirm D1 import writes or the final verified CORE marker"
         required: true
         type: boolean
         default: false
@@ -144,7 +144,7 @@ jobs:
           print("|---|---:|")
           for name, count in p["tables"].items():
               print(f"| {name} | {count} |")
-          print(f"\nTotal rows prepared: **{p['rows_written_to_sql']}**")
+          print(f"\nTotal source rows expected: **{p['rows_written_to_sql']}**")
           PY
 
       - name: Export one UUID-partitioned prediction archive shard
@@ -291,7 +291,7 @@ jobs:
             /tmp/moneyball-d1-import/verification.json
 
       - name: Verify foreign-key integrity before marking the dataset complete
-        if: inputs.phase == 'core' || ((inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || (inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
+        if: inputs.phase == 'core' || inputs.phase == 'verify_core' || ((inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || (inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -300,7 +300,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$PHASE" in
-            core) database="moneyball-global-db" ;;
+            core|verify_core) database="moneyball-global-db" ;;
             predictions_a) database="moneyball-predictions-a-db" ;;
             predictions_b) database="moneyball-predictions-b-db" ;;
             provider_odds) database="moneyball-provider-odds-db" ;;
