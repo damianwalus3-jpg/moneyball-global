@@ -8,7 +8,7 @@ import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote } fr
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
-import { findMatchingTeamFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
+import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -56,7 +56,7 @@ async function readFixtures(day:string):Promise<Fixture[]>{
     const status=cls.includes("ticket-live")?"live":cls.includes("ticket-ft")?"finished":cls.includes("ticket-pst")?"postponed":cls.includes("ticket-canc")?"cancelled":"scheduled";
     // The prediction scan is pre-match only. Preserve historical rows elsewhere,
     // but do not generate fresh predictions or seek pre-match odds for started games.
-    if(status!=="scheduled"||kickoff.getTime()<=Date.now())continue;
+    if(!isUpcomingPreMatchFixture(status,kickoff.toISOString()))continue;
     fixtures.push({external_id:external,source:"FootyNomad",competition:competition||null,country,gender:"men",home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),kickoff_date:kickoffDate,status});
   }
   return [...new Map(fixtures.map(x=>[x.external_id,x])).values()];
