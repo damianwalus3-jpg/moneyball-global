@@ -17,8 +17,8 @@ export default defineHandler(async (event) => {
   if (!db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
 
   const body = await parseJson<Record<string, unknown>>(request);
-  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-  const password = typeof body?.password === "string" ? body.password : "";
+  const email = typeof body?.["email"] === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body?.["password"] === "string" ? body.password : "";
   if (!/^\S+@\S+\.\S+$/.test(email) || password.length > 128) {
     return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 400);
   }
