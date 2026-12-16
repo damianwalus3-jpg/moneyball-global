@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { mapApiFootballFixtures } from "./api-football-fixtures";
+
+function makeFixture(
+  id: number,
+  country: string,
+  competition: string,
+  options: {
+    type?: string;
+    status?: string;
+    home?: string;
+    away?: string;
+    date?: string;
+  } = {},
+): Record<string, unknown> {
+  return {
+    fixture: {
+      id,
+      date: options.date ?? "2026-12-16T20:00:00+01:00",
+      status: { short: options.status ?? "NS" },
+    },
+    league: { name: competition, country, type: options.type ?? "League" },
+    teams: {
+      home: { name: options.home ?? "Home FC" },
+      away: { name: options.away ?? "Away FC" },
+    },
+  };
+}
+
+describe("API-Football daily European fixture mapping", () => {
+  it("includes first, second and lower domestic senior men's tiers", () => {
+    const rows = mapApiFootballFixtures([
+      makeFixture(1, "England", "Premier League"),
+      makeFixture(2, "France", "National 2 - Group C"),
+      makeFixture(3, "Poland", "III Liga - Group 1"),
+      makeFixture(4, "Spain", "Tercera Federación - Group 1"),
+    ], "2026-12-16");
+    expect(rows.map(row => row.external_id)).toEqual(["1", "2", "3", "4"]);
+  });
+
+  it("excludes cups, international tournaments, women, youth and non-European leagues", () => {
+    const rows = mapApiFootballFixtures([
+      makeFixture(1, "England", "FA Cup", { type: "Cup" }),
+      makeFixture(2, "World", "UEFA Nations League"),
+      makeFixture(3, "Sweden", "Damallsvenskan"),
+      makeFixture(4, "Spain", "Primera División", { home: "Real Madrid Castilla" }),
+      makeFixture(5, "USA", "Major League Soccer"),
+      makeFixture(6, "Israel", "Ligat Winner"),
+    ], "2026-12-16");
+    expect(rows).toEqual([]);
+  });
+
+  it("maps provider status and keeps the stable API fixture ID", () => {
+    const rows = mapApiFootballFixtures([
+      makeFixture(11, "Belgium", "Jupiler Pro League", { status: "NS" }),
+      makeFixture(12, "Belgium", "Jupiler Pro League", { status: "1H" }),
+      makeFixture(13, "Belgium", "Jupiler Pro League", { status: "FT" }),
+      makeFixture(14, "Belgium", "Jupiler Pro League", { status: "PST" }),
+    ], "2026-12-16");
+    expect(rows.map(row => [row.external_id, row.status])).toEqual([
+      ["11", "scheduled"], ["12", "live"], ["13", "finished"], ["14", "postponed"],
+    ]);
+    expect(rows.every(row => row.source === "API-Football")).toBe(true);
+  });
+
+  it("uses the Brussels calendar day and removes duplicate fixture IDs", () => {
+    const rows = mapApiFootballFixtures([
+      makeFixture(1, "Belgium", "Jupiler Pro League", { date: "2026-12-16T23:30:00Z" }),
+      makeFixture(1, "Belgium", "Jupiler Pro League", { date: "2026-12-16T23:30:00Z", home: "Duplicate" }),
+      makeFixture(2, "Belgium", "Jupiler Pro League", { date: "2026-12-17T00:30:00Z" }),
+    ], "2026-12-17");
+    expect(rows).toHaveLength(2);
+    expect(rows.map(row => row.external_id)).toEqual(["1", "2"]);
+    expect(rows[0]?.kickoff_date).toBe("2026-12-17");
+  });
+});
