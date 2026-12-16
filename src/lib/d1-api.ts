@@ -220,6 +220,7 @@ export interface D1MatchPage {
 export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
  fresh_belgian_quotes:number;api_football_odds_imported:number;api_football_status:string;
+ api_football_transport?:"browser"|"worker";
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_account?:{plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null}|null;
  api_football_import_diagnostics?:{imported:number;provider_fixtures:number;matched_fixtures:number;belgian_bookmakers:number;mapped_quotes:number}|null;
