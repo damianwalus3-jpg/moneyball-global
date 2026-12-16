@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { constantTimeEqual, randomToken, sha256 } from "../../server/utils/d1-auth";
+import { constantTimeEqual, hashPassword, randomToken, sha256, verifyPassword } from "../../server/utils/d1-auth";
 
 describe("D1 access-key authentication primitives", () => {
   afterEach(() => {
@@ -21,5 +21,21 @@ describe("D1 access-key authentication primitives", () => {
     expect(first).toBe(second);
     expect(atob(first)).toHaveLength(32);
     expect(randomToken()).toHaveLength(43);
+  });
+  
+  it("hashes and verifies owner passwords with PBKDF2-SHA256", async () => {
+    vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+
+    const salt = "00112233445566778899aabbccddeeff";
+    const credentials = await hashPassword("MONEYBALL-strong-pass", salt);
+    expect(credentials.password_salt).toBe(salt);
+    expect(credentials.password_hash).not.toBe("MONEYBALL-strong-pass");
+    await expect(verifyPassword("MONEYBALL-strong-pass", credentials.password_hash, credentials.password_salt))
+      .resolves.toBe(true);
+    await expect(verifyPassword("wrong-password-value", credentials.password_hash, credentials.password_salt))
+      .resolves.toBe(false);
+    await expect(verifyPassword("MONEYBALL-strong-pass", "MONEYBALL_OWNER_KEY_AUTH_V1", "MONEYBALL_OWNER_KEY_AUTH_V1"))
+      .resolves.toBe(false);
+    await expect(hashPassword("too-short", salt)).rejects.toThrow("12–128");
   });
 });
