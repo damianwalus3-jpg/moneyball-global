@@ -57,6 +57,8 @@ PROVIDER_ODDS_COLUMNS = (
 CORE_TABLES: list[tuple[str, tuple[str, ...]]] = [
     ("scan_runs", ("id","owner_id","scan_date","source","started_at","completed_at","status","matches_found","notes","created_at","matches_count")),
     ("matches", ("id","owner_id","scan_run_id","external_id","source","competition","country","gender","home_team","away_team","kickoff_at","status","created_at","updated_at","league","notes","kickoff_date")),
+    # Coupon/odds-referenced picks must be loaded before their dependent rows.
+    ("predictions", PREDICTION_COLUMNS),
     ("coupons", ("id","owner_id","scan_run_id","name","coupon_type","status","target_legs","combined_odds","stake","potential_return","created_at","settled_at","notes","batch_id","total_odds","combined_probability","source_class")),
     ("coupon_legs", ("id","owner_id","coupon_id","prediction_id","leg_number","odds","status","created_at","match_id","prediction_type","pick","probability","result_status")),
     ("match_results", ("id","owner_id","match_id","home_score","away_score","outcome_1x2","verified","source","finished_at","verified_at","created_at","home_goals","away_goals","settled_at","notes")),
@@ -428,14 +430,13 @@ def main() -> None:
             add_table("app_users", export_owner_user(args.out_dir, owner_id, user))
 
             for table, columns in CORE_TABLES:
-                add_table(table, export_table(conn, args.out_dir, table, columns, owner_id=owner_id))
-
-            # Coupon legs and odds snapshots have FKs to predictions in the
-            # main DB. The read-only audit currently finds 24 such rows.
-            add_table(
-                "predictions",
-                export_predictions(conn, args.out_dir, owner_id, shard=None, coupon_linked_only=True),
-            )
+                if table == "predictions":
+                    count = export_predictions(
+                        conn, args.out_dir, owner_id, shard=None, coupon_linked_only=True
+                    )
+                else:
+                    count = export_table(conn, args.out_dir, table, columns, owner_id=owner_id)
+                add_table(table, count)
 
             if manifest["rows_written_to_sql"] > 90_000:
                 fail("Core import exceeds the 90,000-row daily safety ceiling.")
