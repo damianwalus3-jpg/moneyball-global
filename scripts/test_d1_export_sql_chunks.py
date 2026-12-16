@@ -160,10 +160,13 @@ def main() -> None:
         }
         exporter.write_verification_sql(verify_dir, expected_counts)
         verify_sql = (verify_dir / "verify.sql").read_text(encoding="utf-8")
-        sql_without_comments = "\n".join(
-            line for line in verify_sql.splitlines()
-            if not line.lstrip().startswith("--")
+        assert verify_sql.lstrip().upper().startswith("SELECT"), (
+            "Wrangler --command verification SQL must start with SELECT, not a comment"
         )
+        assert not any(line.lstrip().startswith("--") for line in verify_sql.splitlines()), (
+            "Verification SQL must not include full-line comments parsed as Wrangler CLI flags"
+        )
+        sql_without_comments = verify_sql
         assert sql_without_comments.count(";") == 1, "Verification must contain exactly one SQL statement"
         assert "UNION" not in sql_without_comments.upper(), "Verification must not use a compound SELECT"
         cursor = verify_db.execute(verify_sql)
