@@ -7,6 +7,7 @@ export interface ExistingPredictionQuote {
   created_at: string;
   verdict?: string | null;
   data_coverage: Record<string, unknown> | string | null;
+  storage?: "main" | "a" | "b";
 }
 
 export interface FrozenPredictionQuote extends ExistingPredictionQuote {
