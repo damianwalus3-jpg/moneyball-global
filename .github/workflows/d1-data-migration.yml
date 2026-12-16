@@ -59,7 +59,7 @@ jobs:
         env:
           CONFIRM_IMPORT: ${{ inputs.confirm_import }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
@@ -80,7 +80,7 @@ jobs:
         id: core_state
         if: inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b' || inputs.phase == 'provider_odds'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           bunx wrangler d1 execute moneyball-global-db --remote --json \
@@ -95,7 +95,7 @@ jobs:
         id: prediction_state
         if: inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PHASE: ${{ inputs.phase }}
         run: |
@@ -117,7 +117,7 @@ jobs:
         id: provider_state
         if: inputs.phase == 'provider_odds'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           bunx wrangler d1 execute moneyball-provider-odds-db --remote --json \
@@ -131,7 +131,7 @@ jobs:
       - name: Preflight D1 Write permission before export or import
         if: inputs.phase == 'core' || inputs.phase == 'verify_core' || (inputs.phase == 'predictions_a' && steps.prediction_state.outputs.skip != 'true') || (inputs.phase == 'predictions_b' && steps.prediction_state.outputs.skip != 'true') || (inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PHASE: ${{ inputs.phase }}
         shell: bash
@@ -157,7 +157,7 @@ jobs:
 
           if ! bunx wrangler d1 execute "$database" --remote --file /tmp/moneyball-d1-write-permission-probe.sql; then
             echo "::error::Cloudflare rejected the D1 import permission preflight for $database."
-            echo "::error::Create an Account API token scoped to the Moneyball account with both Workers Scripts Edit (Workers Editor, for deployments) and D1 Edit (D1 Write, for imports), then replace the CLOUDFLARE_API_TOKEN GitHub Actions secret."
+            echo "::error::Create a dedicated Account API token scoped to the Moneyball account with D1 Edit (D1 Write, for imports), then save it as the CLOUDFLARE_D1_API_TOKEN GitHub Actions secret. The existing CLOUDFLARE_API_TOKEN remains reserved for Worker deployments."
             exit 1
           fi
           echo "PASS: D1 Write permission confirmed for $database before bulk export/import."
@@ -214,7 +214,7 @@ jobs:
       - name: Import core records in foreign-key order
         if: inputs.phase == 'core'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         shell: bash
         run: |
@@ -241,7 +241,7 @@ jobs:
       - name: Import prediction history into the selected shard
         if: (inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b') && steps.prediction_state.outputs.skip != 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PHASE: ${{ inputs.phase }}
         shell: bash
@@ -268,7 +268,7 @@ jobs:
       - name: Import odds database dependencies before the first odds batch
         if: inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true' && steps.provider_state.outputs.include_dependencies == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         shell: bash
         run: |
@@ -285,7 +285,7 @@ jobs:
       - name: Import the provider-odds batch
         if: inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
@@ -302,7 +302,7 @@ jobs:
       - name: Verify source counts against destination D1 counts
         if: inputs.phase == 'core' || inputs.phase == 'verify_core' || ((inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || (inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PHASE: ${{ inputs.phase }}
         shell: bash
@@ -327,7 +327,7 @@ jobs:
       - name: Verify foreign-key integrity before marking the dataset complete
         if: inputs.phase == 'core' || inputs.phase == 'verify_core' || ((inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || (inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PHASE: ${{ inputs.phase }}
         shell: bash
@@ -349,14 +349,14 @@ jobs:
       - name: Save verified core import marker
         if: inputs.phase == 'core' || inputs.phase == 'verify_core'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx wrangler d1 execute moneyball-global-db --remote --file /tmp/moneyball-d1-import/core_state.sql
 
       - name: Save verified prediction shard marker
         if: (inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b') && steps.prediction_state.outputs.skip != 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PHASE: ${{ inputs.phase }}
         run: |
@@ -370,14 +370,14 @@ jobs:
       - name: Save verified odds dependency marker
         if: inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true' && steps.provider_state.outputs.include_dependencies == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx wrangler d1 execute moneyball-provider-odds-db --remote --file /tmp/moneyball-d1-import/odds_dependencies_state.sql
 
       - name: Save provider-odds cursor after count verification
         if: inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx wrangler d1 execute moneyball-provider-odds-db --remote --file /tmp/moneyball-d1-import/provider_odds_state.sql
 
