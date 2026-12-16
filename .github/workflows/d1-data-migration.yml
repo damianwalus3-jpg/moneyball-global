@@ -112,11 +112,13 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           PROVIDER_AFTER_ID: ${{ steps.provider_state.outputs.last_id }}
           PROVIDER_IMPORTED_BEFORE: ${{ steps.provider_state.outputs.imported_rows }}
+          PROVIDER_EXPECTED_ROWS: ${{ steps.provider_state.outputs.expected_rows }}
         run: |
           python scripts/export_supabase_to_d1.py \
             --phase provider_odds \
             --provider-after-id "$PROVIDER_AFTER_ID" \
             --provider-imported-before "$PROVIDER_IMPORTED_BEFORE" \
+            --provider-expected-rows "$PROVIDER_EXPECTED_ROWS" \
             --out-dir /tmp/moneyball-d1-import
 
       - name: Import the core records in foreign-key order
