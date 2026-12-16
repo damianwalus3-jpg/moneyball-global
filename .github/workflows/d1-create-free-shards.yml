@@ -1,0 +1,47 @@
+name: MONEYBALL create free D1 shards
+
+on:
+  push:
+    branches:
+      - feat/d1-free-sharding-20261216
+    paths:
+      - ".github/workflows/d1-create-free-shards.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  create-shards:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Inventory D1 databases and create only missing free-plan shards
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          existing="$(bunx wrangler d1 list)"
+          printf '%s\n' "$existing"
+
+          ensure_database() {
+            local name="$1"
+            if grep -Fq "$name" <<< "$existing"; then
+              echo "D1 database already exists: $name"
+            else
+              echo "Creating free-plan D1 database: $name"
+              bunx wrangler d1 create "$name"
+            fi
+          }
+
+          ensure_database "moneyball-predictions-a-db"
+          ensure_database "moneyball-predictions-b-db"
+          ensure_database "moneyball-provider-odds-db"
+
+          echo
+          echo "Final D1 inventory:"
+          bunx wrangler d1 list
