@@ -99,6 +99,17 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "OWNER_ALREADY_ACTIVATED" }, 409);
     }
 
+    // Retire any session issued by the legacy setup-key-only login before
+    // granting the first password-backed session.
+    stage = "LEGACY_SESSION_EXPIRY";
+    const now = new Date().toISOString();
+    const expired = await db.prepare(
+      "UPDATE app_sessions SET expires_at = ? WHERE user_id = ? AND expires_at > ?",
+    ).bind(now, existing.id, now).run();
+    if (expired.success === false) {
+      return jsonResponse({ ok: false, error: "OWNER_SESSION_ROTATION_FAILED" }, 503);
+    }
+
     stage = "SESSION_CREATE";
     const session = await createSession(db, existing.id);
     return jsonResponse(
