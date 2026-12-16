@@ -203,7 +203,6 @@ async function importOdds(env:D1WorkerEnv,day:string,matches:MatchRow[],oddsDb:D
     if(kickoff<=now){startedOrFinishedFixtures++;continue;}
     const update=String(item["update"]??"");const updateMs=Date.parse(update);
     if(!Number.isFinite(updateMs)||updateMs>now||now-updateMs>SIX_HOURS)continue;
-    const fixtureId=String(fixture?.["id"]??"");
     const books=Array.isArray(item["bookmakers"])?item["bookmakers"] as Array<Record<string,unknown>>:[];
     for(const book of books){
       const name=String(book["name"]??""),norm=name.toLowerCase().replace(/[^a-z0-9]+/g,"");
