@@ -403,7 +403,7 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
     return {
       fixtures: [],
       total: all.length,
-      filterDiagnostics: collectFixtureFilterDiagnostics(all, catalogs, seasons, cacheHits.value, staleSeasons),
+      filterDiagnostics: collectFixtureFilterDiagnostics(all, new Map<string, ApiFootballLeagueMetadata>(), seasons, cacheHits.value, staleSeasons),
       catalogError: providerError(error),
     };
   }
