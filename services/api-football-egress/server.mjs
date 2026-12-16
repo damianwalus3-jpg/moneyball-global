@@ -43,7 +43,7 @@ export function createHandler({ env = process.env, fetchImpl = fetch, now = Date
     const token = env.MONEYBALL_EGRESS_TOKEN || "";
 
     if (request.method === "GET" && (url.pathname === "/health" || url.pathname === "/healthz")) {
-      return json(200, { ok: true, service: "moneyball-api-football-egress", api_key_configured: apiKey.length >= 20 });
+      return json(200, { ok: true, service: "moneyball-api-football-egress", api_key_configured: Boolean(apiKey) });
     }
     if (!apiKey || token.length < 32) return json(503, { error: "RELAY_NOT_CONFIGURED" });
     if (request.method !== "GET") return json(405, { error: "METHOD_NOT_ALLOWED" });
