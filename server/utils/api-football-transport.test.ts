@@ -39,6 +39,11 @@ describe("API-Football transport", () => {
     expect(buildApiFootballRequest(env, "/status")).toBeNull();
   });
 
+  it("marks malformed relay configuration as unavailable", () => {
+    expect(apiFootballTransportMode({ API_FOOTBALL_EGRESS_URL: "not-a-url", API_FOOTBALL_EGRESS_TOKEN: "token" })).toBe("misconfigured");
+    expect(apiFootballTransportMode({ API_FOOTBALL_EGRESS_URL: "http://egress.example.net", API_FOOTBALL_EGRESS_TOKEN: "token" })).toBe("misconfigured");
+  });
+
   it("rejects non-HTTPS relay URLs and unsupported paths", () => {
     expect(buildApiFootballRequest({
       API_FOOTBALL_EGRESS_URL: "http://egress.example.net",
