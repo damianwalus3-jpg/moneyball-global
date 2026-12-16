@@ -3,6 +3,7 @@ import { COLUMNS, OWNER_COLUMN } from "./schema";
 import type { TableName, TableRows, TrackerCategorySummary } from "./types";
 import { brusselsDayKey, brusselsInputToISO } from "./time";
 import { isEligibleEuropeanMatch } from "./domain";
+import { isSupabaseEgressRestriction, SUPABASE_EGRESS_RESTRICTION_MESSAGE } from "./supabase-errors";
 
 export interface DashboardMarketStats {
   won: number;
@@ -43,10 +44,13 @@ interface PgError {
   message?: string;
   details?: string | null;
   hint?: string | null;
+  status?: number;
+  statusCode?: number;
 }
 
 export function humanizeError(e: PgError | null | undefined, table?: string): string {
   if (!e) return "Nieznany błąd.";
+  if (isSupabaseEgressRestriction(e)) return SUPABASE_EGRESS_RESTRICTION_MESSAGE;
   const where = table ? ` (tabela ${table})` : "";
   switch (e.code) {
     case "42P01":

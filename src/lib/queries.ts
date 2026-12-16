@@ -4,23 +4,22 @@ import { fetchAll, fetchDashboardSelectedPicks, fetchDashboardSummary, fetchCoup
 import type { HistoryPageCursor, ResultsPageCursor } from "./db";
 import type { TableName, TableRows } from "./types";
 
-/** Small live summaries refresh frequently; large table reads use a slower cadence. */
+/** Dashboard summaries refresh every two minutes; never poll while the tab is hidden. */
 export const LIVE_REFRESH = {
-  staleTime: 15_000,
-  gcTime: 600_000,
-  refetchInterval: 30_000,
+  staleTime: 60_000,
+  gcTime: 900_000,
+  refetchInterval: 120_000,
   refetchIntervalInBackground: false,
-  refetchOnWindowFocus: true,
+  refetchOnWindowFocus: false,
 } as const;
 
-/** Large table reads are cached longer to keep navigation responsive and avoid
- * repeatedly downloading complete tables. Mutations still invalidate them. */
+/** Cache data between page visits and avoid frequent full payload downloads. */
 export const TABLE_REFRESH = {
-  staleTime: 45_000,
-  gcTime: 600_000,
-  refetchInterval: 60_000,
+  staleTime: 180_000,
+  gcTime: 900_000,
+  refetchInterval: 5 * 60_000,
   refetchIntervalInBackground: false,
-  refetchOnWindowFocus: true,
+  refetchOnWindowFocus: false,
 } as const;
 
 type TableRefreshPolicy = {
@@ -36,24 +35,24 @@ const TABLE_REFRESH_BY_NAME: Partial<Record<TableName, TableRefreshPolicy>> = {
   // Dashboard summaries remain on LIVE_REFRESH and are intentionally separate.
   matches: {
     ...TABLE_REFRESH,
-    staleTime: 60_000,
+    staleTime: 3 * 60_000,
     refetchInterval: 15 * 60_000,
   },
   // Results should settle promptly without polling every full table every 30 seconds.
   match_results: {
     ...TABLE_REFRESH,
-    staleTime: 30_000,
+    staleTime: 2 * 60_000,
     refetchInterval: 5 * 60_000,
   },
   coupons: {
     ...TABLE_REFRESH,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    staleTime: 2 * 60_000,
+    refetchInterval: 5 * 60_000,
   },
   coupon_legs: {
     ...TABLE_REFRESH,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    staleTime: 2 * 60_000,
+    refetchInterval: 5 * 60_000,
   },
 };
 
@@ -121,9 +120,9 @@ export function historyPagesQuery(filters: {
     }),
     initialPageParam: null as HistoryPageCursor | null,
     getNextPageParam: (lastPage) => lastPage.has_more ? lastPage.next_cursor ?? undefined : undefined,
-    staleTime: 120_000,
-    gcTime: 60_000,
-    refetchInterval: (query) => (query.state.data?.pages.length ?? 0) > 1 ? false : 5 * 60_000,
+    staleTime: 5 * 60_000,
+    gcTime: 600_000,
+    refetchInterval: (query) => (query.state.data?.pages.length ?? 0) > 1 ? false : 10 * 60_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -143,7 +142,7 @@ export function resultsPagesQuery(filters: {
     }),
     initialPageParam: null as ResultsPageCursor | null,
     getNextPageParam: (lastPage) => lastPage.has_more ? lastPage.next_cursor ?? undefined : undefined,
-    staleTime: 30_000,
+    staleTime: 2 * 60_000,
     gcTime: 600_000,
     refetchInterval: 5 * 60_000,
     refetchIntervalInBackground: false,
@@ -155,10 +154,11 @@ export function matchPageDataQuery() {
     queryKey: ["match-page-data"] as const,
     queryFn: fetchMatchPageData,
     retry: false,
-    staleTime: 30_000,
-    gcTime: 600_000,
-    refetchInterval: 5 * 60_000,
+    staleTime: 5 * 60_000,
+    gcTime: 900_000,
+    refetchInterval: 15 * 60_000,
     refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -167,10 +167,11 @@ export function couponPageDataQuery() {
     queryKey: ["coupon-page-data"] as const,
     queryFn: fetchCouponPageData,
     retry: false,
-    staleTime: 30_000,
-    gcTime: 600_000,
-    refetchInterval: 60_000,
+    staleTime: 2 * 60_000,
+    gcTime: 900_000,
+    refetchInterval: 5 * 60_000,
     refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -179,10 +180,11 @@ export function latestScanRunQuery() {
     queryKey: ["latest-scan-run"] as const,
     queryFn: fetchLatestScanRun,
     retry: false,
-    staleTime: 60_000,
-    gcTime: 600_000,
+    staleTime: 2 * 60_000,
+    gcTime: 900_000,
     refetchInterval: 5 * 60_000,
     refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -224,11 +226,11 @@ export function couponFinanceQuery() {
     queryKey: ["coupon-finance-summary"] as const,
     queryFn: fetchCouponFinanceSummary,
     retry: false,
-    staleTime: 15_000,
-    gcTime: 600_000,
-    refetchInterval: 30_000,
+    staleTime: 60_000,
+    gcTime: 900_000,
+    refetchInterval: 120_000,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -238,8 +240,6 @@ export function dashboardSummaryQuery() {
     queryFn: fetchDashboardSummary,
     retry: false,
     ...LIVE_REFRESH,
-    staleTime: 10_000,
-    refetchInterval: 30_000,
   });
 }
 
@@ -249,8 +249,6 @@ export function dashboardSelectedPicksQuery() {
     queryFn: fetchDashboardSelectedPicks,
     retry: false,
     ...LIVE_REFRESH,
-    staleTime: 10_000,
-    refetchInterval: 30_000,
   });
 }
 
