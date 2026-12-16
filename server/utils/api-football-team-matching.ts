@@ -104,3 +104,10 @@ export function hasSameTeamsNearKickoff<T extends {
     Math.abs(Date.parse(match.kickoff_at) - providerKickoffMs) <= toleranceMs
   );
 }
+
+/** Only scheduled fixtures with a future kickoff may receive a new pre-match prediction. */
+export function isUpcomingPreMatchFixture(status: unknown, kickoffAt: unknown, nowMs = Date.now()): boolean {
+  if (String(status ?? "").toLowerCase() !== "scheduled") return false;
+  const kickoff = Date.parse(String(kickoffAt ?? ""));
+  return Number.isFinite(kickoff) && kickoff > nowMs;
+}
