@@ -9,6 +9,7 @@ import {
 import { buildD1CouponPageData } from "../../../utils/d1-coupon-page";
 import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
 import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
+import type { Gender } from "../../../../src/lib/types";
 
 const QUERY_CHUNK = 100;
 
@@ -104,10 +105,10 @@ export default defineHandler(async (event) => {
         country: typeof row["country"] === "string" ? row["country"] : null,
         competition: typeof row["competition"] === "string" ? row["competition"] : null,
         league: typeof row["league"] === "string" ? row["league"] : null,
-        gender: typeof row["gender"] === "string" ? row["gender"] : null,
+        gender: typeof row["gender"] === "string" ? row["gender"] as Gender : null,
         home_team: String(row["home_team"] ?? ""),
         away_team: String(row["away_team"] ?? ""),
-        source: typeof row["source"] === "string" ? row["source"] : null,
+        source: typeof row["source"] === "string" ? row["source"] : "",
         external_id: typeof row["external_id"] === "string" ? row["external_id"] : null,
       }),
     );
