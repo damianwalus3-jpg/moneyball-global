@@ -1,5 +1,5 @@
 import { defineHandler } from "nitro";
-import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding } from "../../../../utils/d1-auth";
+import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding, type D1WorkerEnv } from "../../../../utils/d1-auth";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
 import { isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
 import { isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
@@ -7,7 +7,7 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/func
 import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
-import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
+import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -97,9 +97,9 @@ function hasApiFootballErrors(errors:unknown):boolean{
   return Boolean(String(errors).trim());
 }
 type ApiFootballAccountStatus={plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null};
-async function readApiFootballAccountStatus(key:string):Promise<ApiFootballAccountStatus>{
+async function readApiFootballAccountStatus(env:D1WorkerEnv):Promise<ApiFootballAccountStatus>{
   let response:Response;
-  try{response=await fetch("https://v3.football.api-sports.io/status",{headers:{"x-apisports-key":key},signal:AbortSignal.timeout(15000)});}
+  try{response=await fetchApiFootball({apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},"/status",15000);}
   catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
   const payload=await response.json().catch(()=>null) as Record<string,unknown>|null;
   if(!response.ok||!payload||hasApiFootballErrors(payload["errors"]))throw new ApiFootballRequestError(classifyApiFootballFailure(response.status,payload?.["errors"]));
@@ -113,12 +113,12 @@ async function readApiFootballAccountStatus(key:string):Promise<ApiFootballAccou
   return {plan:subscription["plan"]==null?null:String(subscription["plan"]),subscription_active:active,requests_current:Number.isFinite(current)?current:null,requests_limit_day:Number.isFinite(limit)?limit:null,requests_remaining:Number.isFinite(current)&&Number.isFinite(limit)?Math.max(0,limit-current):null,requests_per_minute_remaining:readRateLimitRemaining(response.headers)};
 }
 type OddsImportStats={imported:number;provider_fixtures:number;matched_fixtures:number;belgian_bookmakers:number;mapped_quotes:number};
-async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<OddsImportStats>{
-  if(!key)return {imported:0,provider_fixtures:0,matched_fixtures:0,belgian_bookmakers:0,mapped_quotes:0};
+async function importOdds(env:D1WorkerEnv,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<OddsImportStats>{
+  if(!env.API_FOOTBALL_KEY)return {imported:0,provider_fixtures:0,matched_fixtures:0,belgian_bookmakers:0,mapped_quotes:0};
   const payloads:Array<Record<string,unknown>>=[];
   for(let page=1;page<=10;page++){
     let res:Response;
-    try{res=await fetch("https://v3.football.api-sports.io/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,{headers:{"x-apisports-key":key},signal:AbortSignal.timeout(25000)});}
+    try{res=await fetchApiFootball({apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},"/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,25000);}
     catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
     const payload=await res.json().catch(()=>null) as {errors?:unknown;response?:Array<Record<string,unknown>>;paging?:{total?:number}}|null;
     if(!res.ok||!payload||hasApiFootballErrors(payload.errors))throw new ApiFootballRequestError(classifyApiFootballFailure(res.status,payload?.errors));
@@ -208,8 +208,8 @@ export default defineHandler(async(event)=>{
     let importDiagnostic:OddsImportStats|null=null;
     if(env.API_FOOTBALL_KEY){
       try{
-        apiAccount=await readApiFootballAccountStatus(env.API_FOOTBALL_KEY);
-        importDiagnostic=await importOdds(env.API_FOOTBALL_KEY,day,matches,oddsDb);
+        apiAccount=await readApiFootballAccountStatus(env);
+        importDiagnostic=await importOdds(env,day,matches,oddsDb);
         imported=importDiagnostic.imported;
         apiStatus=imported>0?"checked":"checked_no_quotes";
         if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"API-Football zaakceptowało klucz i zwróciło "+imported+" obsługiwanych kursów.",http_status:200};
