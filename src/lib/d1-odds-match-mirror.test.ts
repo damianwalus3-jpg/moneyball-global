@@ -47,7 +47,8 @@ describe("D1 odds shard match mirroring", () => {
       .resolves.toBe(1);
 
     expect(oddsDb.batch).toHaveBeenCalledOnce();
-    const [statement] = captured[0]!;
+    const statement = captured[0]?.[0];
+    if (!statement) throw new Error("Expected one ODDS mirror statement.");
     expect(statement.query).toContain("INSERT INTO matches");
     expect(statement.query).toContain("ON CONFLICT(id) DO UPDATE");
     expect(statement.query).toContain("WHERE matches.owner_id=excluded.owner_id");
