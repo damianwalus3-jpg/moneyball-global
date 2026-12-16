@@ -21,6 +21,7 @@ const REQUIRED_MIGRATIONS = [
   "0004_preserve_nullable_historical_odds.sql",
   "0005_durable_data_import_state.sql",
   "0006_preserve_project_work_log.sql",
+  "0007_transactional_coupon_writes.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -34,7 +35,7 @@ async function inspectDatabase(
 
   try {
     const migrationResult = await db.prepare(
-      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?)",
+      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?)",
     ).bind(...REQUIRED_MIGRATIONS).first<{ count: number }>();
 
     const tableResult = await db.prepare(
@@ -78,7 +79,7 @@ export default defineHandler(async (event) => {
     inspectDatabase(env.DB, "moneyball-global-db", [
       "app_users", "app_sessions", "matches", "predictions", "coupons",
       "coupon_legs", "match_results", "bankroll_transactions",
-      "moneyball_import_state", "project_work_log",
+      "moneyball_import_state", "project_work_log", "moneyball_coupon_requests",
     ]),
     inspectDatabase(env.PREDICTIONS_A, "moneyball-predictions-a-db", [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
