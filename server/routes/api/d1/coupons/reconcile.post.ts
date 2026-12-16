@@ -75,7 +75,7 @@ export default defineHandler(async (event) => {
           "total_odds = COALESCE(?, total_odds), " +
           "potential_return = COALESCE(?, potential_return), " +
           "settled_at = CASE WHEN ? = 'pending' THEN NULL ELSE COALESCE(settled_at, ?) END " +
-          "WHERE id = ? AND owner_id = ?",
+          "WHERE id = ? AND owner_id = ? AND status = ?",
       ).bind(
         finance.status,
         finance.odds,
@@ -85,6 +85,7 @@ export default defineHandler(async (event) => {
         now,
         couponId,
         user.id,
+        coupon.status,
       ),
     ];
 
@@ -92,36 +93,41 @@ export default defineHandler(async (event) => {
       statements.push(db.prepare(
         "INSERT OR IGNORE INTO bankroll_transactions " +
           "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
-          "VALUES (?, ?, 'stake', ?, NULL, ?, ?, ?, 'stake')",
+          "SELECT ?, c.owner_id, 'stake', ?, NULL, c.id, ?, ?, 'stake' " +
+          "FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = ?",
       ).bind(
         crypto.randomUUID(),
-        user.id,
         Number(coupon.stake),
-        couponId,
         now,
         "Stawka kuponu " + (coupon.name ?? "MONEYBALL"),
+        couponId,
+        user.id,
+        finance.status,
       ));
     }
 
     if (isOfficial) {
       if (finance.payout == null) {
         statements.push(db.prepare(
-          "DELETE FROM bankroll_transactions WHERE owner_id = ? AND coupon_id = ? AND transaction_type = 'return'",
-        ).bind(user.id, couponId));
+          "DELETE FROM bankroll_transactions WHERE owner_id = ? AND coupon_id = ? AND transaction_type = 'return' " +
+            "AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = ?)",
+        ).bind(user.id, couponId, couponId, user.id, finance.status));
       } else {
         statements.push(db.prepare(
           "INSERT INTO bankroll_transactions " +
             "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
-            "VALUES (?, ?, 'return', ?, NULL, ?, ?, ?, 'payout') " +
+            "SELECT ?, c.owner_id, 'return', ?, NULL, c.id, ?, ?, 'payout' " +
+            "FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = ? " +
             "ON CONFLICT(coupon_id) WHERE coupon_id IS NOT NULL AND transaction_type = 'return' " +
             "DO UPDATE SET amount = excluded.amount, occurred_at = excluded.occurred_at, note = excluded.note",
         ).bind(
           crypto.randomUUID(),
-          user.id,
           finance.payout,
-          couponId,
           now,
           "Automatyczne rozliczenie MONEYBALL: " + (coupon.name ?? "kupon"),
+          couponId,
+          user.id,
+          finance.status,
         ));
       }
 
@@ -134,8 +140,9 @@ export default defineHandler(async (event) => {
           " FROM bankroll_transactions WHERE owner_id = ?" +
           ") UPDATE bankroll_transactions " +
           "SET balance_after = (SELECT running_balance FROM ledger WHERE ledger.id = bankroll_transactions.id) " +
-          "WHERE owner_id = ?",
-      ).bind(user.id, user.id));
+          "WHERE owner_id = ? " +
+            "AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = ?)",
+      ).bind(user.id, user.id, couponId, user.id, finance.status));
     }
 
     const result = await db.batch(statements);
@@ -143,7 +150,10 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "COUPON_RECONCILIATION_FAILED" }, 503);
     }
 
-    const [balance, refund] = await Promise.all([
+    const [currentCoupon, balance, refund] = await Promise.all([
+      db.prepare(
+        "SELECT status FROM coupons WHERE id = ? AND owner_id = ? LIMIT 1",
+      ).bind(couponId, user.id).first<{ status: string }>(),
       db.prepare(
         "SELECT balance_after FROM bankroll_transactions WHERE owner_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 1",
       ).bind(user.id).first<{ balance_after: number | null }>(),
@@ -152,10 +162,18 @@ export default defineHandler(async (event) => {
       ).bind(user.id, couponId).first<{ amount: number }>(),
     ]);
 
+    if (currentCoupon?.status !== finance.status) {
+      return jsonResponse({
+        ok: false,
+        error: "COUPON_STATE_CHANGED",
+        current_status: currentCoupon?.status ?? null,
+      }, 409);
+    }
+
     return jsonResponse({
       ok: true,
       coupon_id: couponId,
-      status: finance.status,
+      status: currentCoupon.status,
       legs: finance.legs,
       pending_legs: finance.pending_legs,
       odds: finance.odds ?? coupon.combined_odds ?? coupon.total_odds,
