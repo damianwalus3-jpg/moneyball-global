@@ -310,3 +310,16 @@ See `docs/API_FOOTBALL_IMPORT_FIX_CHECKPOINT_2026-12-16.md` before further API-F
 - API-Football documents odds pagination of 10 results per page, availability 1–14 days before fixtures, seven-day history and updates roughly every three hours: https://www.api-football.com/documentation-v3
 - Verification after PR creation is pending: GitHub CI, Cloudflare Worker build/deploy, and one real authenticated scan with nonzero fixture-ID matches and confirmed Belgian quotes. Do not mark the feature complete until these pass.
 - New detailed checkpoint: docs/MONEYBALL_EUROPEAN_SCAN_ODDS_LOCK_CHECKPOINT_2026-12-16.md.
+
+
+## CI failure and repairs — 2026-12-16
+
+- PR #111 opened from a clean branch based on main; initial branch compare showed ahead-only and mergeable. A subsequent fix ensures a postponed/rescheduled API-Football fixture is matched by its stable provider ID across dates, so its existing D1 match row, prediction history and odds lock are reused rather than duplicated.
+- CI run 49894355329 on commit 5e2a5042454dd8c4a2dd7cc5317024384c07bf60 failed in the Vitest step. Result: 194/196 tests passed (26/28 files). Deno shared-scope/type checks and Python import validation steps preceding Vitest passed.
+- Failure 1: the source-inventory mapper excluded Spain / Tercera Federación - Group 1 because the shared domestic-league marker included federation/federacao/federacija but not the Spanish spelling federacion. Fixed by adding federacion and extending the shared Deno source-inventory regression.
+- Failure 2: src/lib/d1-api.test.ts still expected the old one-request /odds browser flow. Updated the test to model the current required sequence: /fixtures first, all /odds pages next, authenticated Moneyball POST last; it verifies the API key is present only on provider requests and absent from the Moneyball payload.
+- Additional source audit found and removed a duplicate const fixtureId declaration inside importOdds that would have surfaced when TypeScript ran after tests passed.
+- Latest repair commits: 2b201e609ef0242ecf5df26aba942478818e99dd (federacion scope), 22648ce820cbdd631803b36884e47d4cff11fdf8 (shared Deno regression), eee65455a7059a19a877d349e8b088e178d7cce2 (fixture-first D1 API regression), 1acc19d2e2662f0bdc6f43881abb49ebf73e3db6 (importOdds duplicate declaration removal).
+- Current feature branch has 25 commits ahead and 0 behind main; PR #111 is open and mergeable, latest head is 1acc19d2e2662f0bdc6f43881abb49ebf73e3db6. There is not yet a CI run for this latest head; the next exact-head validation must pass before merge.
+- Cloudflare PR preview build on commit 5e2a504 was marked Failed / Not deployed (build ID 6caed137-a17d-4767-8220-d6a546a8c8a2). Dashboard logs were not retrievable in this session. Vercel failure is only the free daily deployment cap and is not the production target.
+- Do not merge or claim production readiness. CI, TypeScript, build, Wrangler dry-run, Cloudflare deploy and authenticated Android scan with real matched fixtures + Belgian quotes remain required.
