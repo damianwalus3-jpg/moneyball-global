@@ -1,5 +1,6 @@
 import type { CouponPageData } from "./db";
 import type { Prediction, ScanRun } from "./types";
+import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
 export type D1CouponType = "MAIN" | "MEGA" | "EXTRA";
 
@@ -219,6 +220,7 @@ export interface D1MatchPage {
 export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
  fresh_belgian_quotes:number;api_football_odds_imported:number;api_football_status:string;
+ api_football_transport?:"browser"|"worker";
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_account?:{plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null}|null;
  api_football_import_diagnostics?:{imported:number;provider_fixtures:number;matched_fixtures:number;belgian_bookmakers:number;mapped_quotes:number}|null;
@@ -233,6 +235,9 @@ export interface D1Statistics {
  fresh_quotes:number;
 }
 export async function fetchD1MatchPage():Promise<D1MatchPage>{return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches");}
-export async function runD1DailyScan():Promise<D1ScanResult>{return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify({})});}
+export async function runD1DailyScan():Promise<D1ScanResult>{
+ const providerInput=await prepareBrowserApiFootballScanInput();
+ return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
+}
 export async function fetchD1History(limit=100):Promise<D1HistoryResult>{return await d1Request<D1ApiEnvelope&D1HistoryResult>("/api/d1/history?limit="+encodeURIComponent(String(Math.max(1,Math.min(100,limit)))));}
 export async function fetchD1Statistics():Promise<D1Statistics>{return await d1Request<D1ApiEnvelope&D1Statistics>("/api/d1/statistics");}

@@ -113,10 +113,10 @@ async function readApiFootballAccountStatus(env:D1WorkerEnv):Promise<ApiFootball
   return {plan:subscription["plan"]==null?null:String(subscription["plan"]),subscription_active:active,requests_current:Number.isFinite(current)?current:null,requests_limit_day:Number.isFinite(limit)?limit:null,requests_remaining:Number.isFinite(current)&&Number.isFinite(limit)?Math.max(0,limit-current):null,requests_per_minute_remaining:readRateLimitRemaining(response.headers)};
 }
 type OddsImportStats={imported:number;provider_fixtures:number;matched_fixtures:number;belgian_bookmakers:number;mapped_quotes:number};
-async function importOdds(env:D1WorkerEnv,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<OddsImportStats>{
-  if(!env.API_FOOTBALL_KEY)return {imported:0,provider_fixtures:0,matched_fixtures:0,belgian_bookmakers:0,mapped_quotes:0};
-  const payloads:Array<Record<string,unknown>>=[];
-  for(let page=1;page<=10;page++){
+async function importOdds(env:D1WorkerEnv,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding,providedPayloads?:Array<Record<string,unknown>>):Promise<OddsImportStats>{
+  if(!providedPayloads&&!env.API_FOOTBALL_KEY)return {imported:0,provider_fixtures:0,matched_fixtures:0,belgian_bookmakers:0,mapped_quotes:0};
+  const payloads:Array<Record<string,unknown>>=providedPayloads?[...providedPayloads]:[];
+  if(!providedPayloads)for(let page=1;page<=10;page++){
     let res:Response;
     try{res=await fetchApiFootball({apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},"/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,25000);}
     catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
@@ -186,6 +186,15 @@ export default defineHandler(async(event)=>{
   if(!db||!oddsDb)return jsonResponse({ok:false,error:"D1_SHARD_BINDING_UNAVAILABLE"},503);
   const user=await getSessionUser(db,request);if(!user)return jsonResponse({ok:false,error:"UNAUTHENTICATED"},401);
   const day=dayKey();
+  const scanInput=await request.json().catch(()=>({})) as {
+    api_football_source?:unknown;api_football_date?:unknown;
+    api_football_odds?:unknown;api_football_error?:unknown;
+  };
+  const browserMode=scanInput.api_football_source==="browser";
+  if(browserMode&&scanInput.api_football_date!==day)return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
+  const browserOdds=browserMode&&Array.isArray(scanInput.api_football_odds)
+    ?scanInput.api_football_odds.filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,1000)
+    :undefined;
   const latest=await db.prepare("SELECT id,started_at FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day).first<{id:string;started_at:string}>();
   const last=Date.parse(String(latest?.started_at??""));
   if(Number.isFinite(last)&&Date.now()-last<10*60*1000)return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
@@ -206,17 +215,46 @@ export default defineHandler(async(event)=>{
     let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
     let apiAccount:ApiFootballAccountStatus|null=null;
     let importDiagnostic:OddsImportStats|null=null;
-    if(env.API_FOOTBALL_KEY){
+    if(browserMode){
+      const browserError=scanInput.api_football_error&&typeof scanInput.api_football_error==="object"
+        ?scanInput.api_football_error as Record<string,unknown>:null;
+      if(browserError){
+        const code=String(browserError["code"]??"PROVIDER_ERROR");
+        const safeMessages:Record<string,string>={
+          RATE_LIMIT:"API-Football zablokowało żądanie z Twojego łącza internetowego. Nie ponawiaj skanu; sprawdzimy przyczynę.",
+          AUTHENTICATION_ERROR:"API-Football odrzuciło klucz zapisany w tej przeglądarce.",
+          PLAN_ACCESS:"Twoje konto API-Football nie ma dostępu do tego endpointu.",
+          PROVIDER_ERROR:"API-Football zwróciło błąd przy pobieraniu kursów.",
+          NETWORK_ERROR:"Przeglądarka nie połączyła się z API-Football. Możliwy jest problem z internetem lub CORS.",
+          INVALID_RESPONSE:"API-Football zwróciło nieprawidłową odpowiedź."
+        };
+        apiStatus="provider_error";
+        apiDiagnostic={
+          code:safeMessages[code]?code:"PROVIDER_ERROR",
+          message:safeMessages[code]??safeMessages["PROVIDER_ERROR"]!,
+          http_status:typeof browserError["http_status"]==="number"?browserError["http_status"]:null
+        };
+      }else{
+        importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[]);
+        imported=importDiagnostic.imported;
+        apiStatus=imported>0?"checked":"checked_no_quotes";
+        if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"API-Football odpowiedziało bezpośrednio przeglądarce i zwróciło "+imported+" obsługiwanych kursów.",http_status:200};
+        else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Połączenie z API-Football działa, ale dostawca nie zwrócił kursów przedmeczowych dla tej daty.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"API zwróciło "+importDiagnostic.provider_fixtures+" pozycji, ale żadna nie pasuje do meczów FootyNomad po nazwach drużyn i czasie rozpoczęcia.",http_status:200};
+        else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano, ale odpowiedź nie zawierała Bwin, Unibet, Ladbrokes, Circus lub betFIRST.",http_status:200};
+        else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Znaleziono obsługiwanych bukmacherów, ale ich rynki nie pasują do typów MONEYBALL.",http_status:200};
+      }
+    }else if(env.API_FOOTBALL_KEY){
       try{
         apiAccount=await readApiFootballAccountStatus(env);
         importDiagnostic=await importOdds(env,day,matches,oddsDb);
         imported=importDiagnostic.imported;
         apiStatus=imported>0?"checked":"checked_no_quotes";
         if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"API-Football zaakceptowało klucz i zwróciło "+imported+" obsługiwanych kursów.",http_status:200};
-        else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Klucz i subskrypcja są aktywne, ale API nie zwróciło kursów przedmeczowych dla tej daty. Dostępność kursów zależy od ligi i terminu meczu.",http_status:200};
+        else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Klucz i subskrypcja są aktywne, ale API nie zwróciło kursów przedmeczowych dla tej daty.",http_status:200};
         else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"API zwróciło "+importDiagnostic.provider_fixtures+" pozycji, ale żadna nie pasuje do dzisiejszych meczów FootyNomad po nazwach drużyn i czasie rozpoczęcia.",http_status:200};
-        else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano, ale odpowiedź nie zawierała obsługiwanych bukmacherów: Bwin, Unibet, Ladbrokes, Circus lub betFIRST.",http_status:200};
-        else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Znaleziono obsługiwanych bukmacherów, ale ich rynki nie pasują do mapowanych typów MONEYBALL.",http_status:200};
+        else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano, ale odpowiedź nie zawierała obsługiwanych bukmacherów.",http_status:200};
+        else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Znaleziono obsługiwanych bukmacherów, ale ich rynki nie pasują do mapowanych typów.",http_status:200};
       }catch(error){
         const diagnostic=error instanceof ApiFootballRequestError?error.diagnostic:{code:"PROVIDER_ERROR",message:"Nieoczekiwany błąd podczas komunikacji z API-Football.",http_status:null};
         apiStatus="provider_error";
@@ -293,7 +331,7 @@ export default defineHandler(async(event)=>{
     return jsonResponse({
       ok:true,scan_id:scanId,date:day,matches_found:matches.length,predictions_created:statements.length,
       approved,rejected,fresh_belgian_quotes:quoteCount,api_football_odds_imported:imported,
-      api_football_status:apiStatus,api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,
+      api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,
       stake_per_coupon:STAKE,history_source:"D1 verified match_results",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
