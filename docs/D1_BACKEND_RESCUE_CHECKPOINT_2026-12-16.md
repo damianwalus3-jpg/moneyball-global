@@ -598,3 +598,18 @@ The current implementation uses:
 - Separate current odds blocker remains: production health reports `api_football_key_configured=false`. Fresh API-Football quotes will not import until the approved `API_FOOTBALL_KEY` secret is configured in Worker Production. No odds or winning values may be fabricated.
 - D1 remains a parallel recovery backend: health still reports `production_cutover=false` and `user_data_migrated=false`. Supabase is untouched and historical Provider Odds import remains paused at 40,000/219,022 because the rest are archival/stale.
 - Full application readiness is not declared: verify Android sign-in, a current real Belgian bookmaker quote, the scan decision, coupon preview/save and settlement without altering historical records.
+
+
+## Update — D1 coupon write idempotency fix merged and deployed (2026-12-16, Europe/Brussels)
+
+- PR #100 merged to `main` as `ef7a7e7e772dd773e24bb74efeef060c3edbd4b7`.
+- Root cause: the server persisted an idempotency receipt for each `(owner_id, request_id)`, but the browser generated a new request ID inside every call to the D1 coupon writer. If the server committed a coupon and its response was lost, retrying the same preview could use a different key and write another coupon plus another EUR 5 stake transaction.
+- Fix: each generated coupon preview now gets one stable request ID. The D1 browser API requires the caller to provide it. Failed/ambiguous saves retain that same ID for retry; confirmed success, clearing the preview or generating a different preview clears/replaces it. A new intentional preview receives a new key.
+- Added regression coverage asserting that repeated submission of the same pending save sends the same `request_id` and keeps the fixed EUR 5 stake.
+- Exact PR-head Moneyball CI run `49864879727`: SUCCESS. Tests, TypeScript, build and Wrangler dry-run all passed.
+- Exact main Moneyball CI run `49865117465`: SUCCESS.
+- Exact Cloudflare deploy run `49865117450`: SUCCESS. `Deploy to Cloudflare Workers` and `Verify all four production D1 databases and seven migrations` both passed.
+- Deployed production Worker version: `41936eb3-0295-4eb9-9b6e-903470a8a731`.
+- Independent live `/api/d1/health` check after deployment: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds all ready, 7/7 migrations, no missing tables.
+- No D1 schema migration or production data write was required by this change; no existing coupon, coupon leg, result or bankroll record was modified.
+- Still not full application completion: health reports `api_football_key_configured=false`, `production_cutover=false` and `user_data_migrated=false`. Fresh automated bookmaker quotes therefore remain unavailable through API-Football until the approved Worker Production secret is configured. Android authenticated E2E of coupon preview/save/retry/settlement is still outstanding. Preserve the odds freshness and prediction eligibility gates; do not make test coupons or bypass the gate to simulate readiness.
