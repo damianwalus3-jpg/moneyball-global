@@ -494,6 +494,7 @@ export default defineHandler(async(event)=>{
       api_football_fixture_source:hasCanonicalBrowserFixtures?"API-Football":"FootyNomad",
       api_football_fixtures_total:Number(scanInput.api_football_fixtures_total??matches.length),
       api_football_fixtures_eligible:hasCanonicalBrowserFixtures?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,
+      api_football_filter_diagnostics:hasCanonicalBrowserFixtures&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
       api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
       api_football_odds_complete:oddsPaginationComplete,
       api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,
