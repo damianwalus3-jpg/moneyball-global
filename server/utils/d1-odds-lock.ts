@@ -1,0 +1,119 @@
+export interface ExistingPredictionQuote {
+  id: string;
+  match_id: string;
+  market: string;
+  selection: string;
+  odds: number | null;
+  created_at: string;
+  verdict?: string | null;
+  data_coverage: Record<string, unknown> | string | null;
+}
+
+export interface FrozenPredictionQuote extends ExistingPredictionQuote {
+  odds: number;
+  odds_source: string;
+  odds_bookmaker: string;
+  odds_captured_at: string;
+  odds_locked_at: string | null;
+}
+
+const BELGIAN_BOOKMAKERS = ["bwin", "unibet", "ladbrokes", "circus", "betfirst"];
+
+function parseCoverage(value: ExistingPredictionQuote["data_coverage"]): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalized(value: unknown): string {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+export function asFrozenPredictionQuote(row: ExistingPredictionQuote): FrozenPredictionQuote | null {
+  const odds = Number(row.odds);
+  const coverage = parseCoverage(row.data_coverage);
+  if (!coverage || !Number.isFinite(odds) || odds <= 1) return null;
+
+  const source = String(coverage["odds_source"] ?? "").trim();
+  const bookmaker = String(coverage["odds_bookmaker"] ?? "").trim();
+  const capturedAt = String(coverage["odds_captured_at"] ?? "").trim();
+  const capturedMs = Date.parse(capturedAt);
+  const phase = String(coverage["odds_phase"] ?? "").toLowerCase();
+  const status = String(coverage["odds_status"] ?? "").toUpperCase();
+  const suspended = coverage["odds_suspended"] === true ||
+    String(coverage["odds_suspended"] ?? "").toLowerCase() === "true";
+  const allowedBookmaker = BELGIAN_BOOKMAKERS.some((name) => normalized(bookmaker).includes(name));
+
+  if (!source || /tipsaudit|fair.?market|fair.?odds|strikerapi/i.test(source) ||
+      !allowedBookmaker || !Number.isFinite(capturedMs) || phase !== "prematch" ||
+      status !== "CONFIRMED" || suspended) {
+    return null;
+  }
+
+  return {
+    ...row,
+    odds,
+    odds_source: source,
+    odds_bookmaker: bookmaker,
+    odds_captured_at: capturedAt,
+    odds_locked_at: typeof coverage["odds_locked_at"] === "string"
+      ? String(coverage["odds_locked_at"])
+      : null,
+  };
+}
+
+function compareCreatedAt(left: ExistingPredictionQuote, right: ExistingPredictionQuote): number {
+  const a = Date.parse(left.created_at);
+  const b = Date.parse(right.created_at);
+  const av = Number.isFinite(a) ? a : Number.MAX_SAFE_INTEGER;
+  const bv = Number.isFinite(b) ? b : Number.MAX_SAFE_INTEGER;
+  return av - bv || left.id.localeCompare(right.id);
+}
+
+/**
+ * Return the earliest confirmed bookmaker-price prediction for a match/market/selection.
+ * Once the first valid price has been stored on a prediction, later scans must not
+ * replace it with a newer provider quote.
+ */
+export function findFrozenPredictionQuote(
+  rows: ExistingPredictionQuote[],
+  matchId: string,
+  market: string,
+  selection: string,
+): FrozenPredictionQuote | null {
+  const candidates = rows
+    .filter((row) =>
+      row.match_id === matchId &&
+      row.market.toUpperCase() === market.toUpperCase() &&
+      row.selection.toUpperCase() === selection.toUpperCase(),
+    )
+    .sort(compareCreatedAt);
+
+  for (const row of candidates) {
+    const frozen = asFrozenPredictionQuote(row);
+    if (frozen) return frozen;
+  }
+  return null;
+}
+
+/** Return the newest no-price forecast so repeated scans do not create duplicate rejects. */
+export function hasPriorUnpricedPrediction(
+  rows: ExistingPredictionQuote[],
+  matchId: string,
+  market: string,
+  selection: string,
+): boolean {
+  return rows.some((row) =>
+    row.match_id === matchId &&
+    row.market.toUpperCase() === market.toUpperCase() &&
+    row.selection.toUpperCase() === selection.toUpperCase() &&
+    !asFrozenPredictionQuote(row),
+  );
+}
