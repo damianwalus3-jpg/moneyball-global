@@ -3,6 +3,7 @@ name: MONEYBALL D1 free-shard diagnostics
 on:
   push:
     branches:
+      - main
       - feat/d1-free-sharding-20261216
       - fix/d1-preserve-project-work-log-20261216
     paths:
