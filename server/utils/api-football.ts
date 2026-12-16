@@ -114,7 +114,7 @@ export async function fetchApiFootball(
     if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) {
       throw new Error("API-Football proxy URL must be a clean HTTPS origin.");
     }
-    const target = new URL(pathAndQuery, base.origin);
+    const target = new URL("/v1" + pathAndQuery, base.origin);
     return fetch(target, {
       method: "GET",
       headers: { authorization: "Bearer " + config.proxyToken },
