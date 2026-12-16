@@ -253,7 +253,7 @@ export default defineHandler(async(event)=>{
     api_football_source?:unknown;api_football_date?:unknown;
     api_football_fixture_source?:unknown;api_football_fixtures?:unknown;
     api_football_fixture_error?:unknown;api_football_fixtures_total?:unknown;
-    api_football_fixtures_eligible?:unknown;
+    api_football_fixtures_eligible?:unknown;api_football_filter_diagnostics?:unknown;
     api_football_odds?:unknown;api_football_error?:unknown;
     api_football_odds_pages_fetched?:unknown;api_football_odds_pages_total?:unknown;
     api_football_odds_complete?:unknown;
