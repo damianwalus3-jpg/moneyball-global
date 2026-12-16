@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import { PageLoader } from "@/components/app/ui-bits";
 import { getSupabase } from "@/lib/supabase";
+import { rememberEmail } from "@/lib/device-session";
 
 // Session lives in localStorage, so the protected area renders client-side only.
 export const Route = createFileRoute("/_authenticated")({
@@ -23,14 +24,13 @@ export const Route = createFileRoute("/_authenticated")({
       throw redirect({ to: "/login", search: { redirect: location.href } });
     }
     if (!session) throw redirect({ to: "/login", search: { redirect: location.href } });
-    return { userEmail: session.user.email ?? null };
+    if (session.user.email) rememberEmail(session.user.email);
   },
   pendingComponent: PageLoader,
   component: AuthenticatedLayout,
 });
 
 function AuthenticatedLayout() {
-  const { userEmail } = Route.useRouteContext();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -47,7 +47,7 @@ function AuthenticatedLayout() {
   }, [navigate, qc]);
 
   return (
-    <AppShell email={userEmail}>
+    <AppShell>
       <Outlet />
     </AppShell>
   );
