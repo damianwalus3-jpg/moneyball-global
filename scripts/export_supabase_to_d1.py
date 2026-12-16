@@ -204,7 +204,7 @@ def export_table(
     select_columns = ", ".join(quote_ident(column) for column in columns)
     where = ""
     params: list[Any] = []
-    if "owner_id" in columns and owner_id is not None:
+    if "owner_id" in columns and owner_id is not None and table != "moneyball_tracker_categories":
         where = " WHERE owner_id = %s::uuid"
         params.append(owner_id)
 
@@ -318,6 +318,12 @@ def main() -> None:
                 manifest["tables"][table] = count
                 manifest["rows_written_to_sql"] += count
                 print(f"Exported {table}: {count} rows")
+
+            if manifest["rows_written_to_sql"] > 90_000:
+                fail(
+                    "Core import would exceed the 90,000-row safety ceiling for a "
+                    "100,000-rows/day D1 Free limit. Split the core import before writing to D1."
+                )
         else:
             batch_size = PROVIDER_ROWS_PER_BATCH
             offset = (args.provider_batch - 1) * batch_size
