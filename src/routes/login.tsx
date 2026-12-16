@@ -62,8 +62,8 @@ function Login() {
         email: normalizedEmail,
         options: {
           shouldCreateUser: false,
-          // Return to the app origin; the root route forwards the authenticated session to /panel.
-          emailRedirectTo: window.location.origin,
+          // Reuse the /panel redirect already used by the app signup flow.
+          emailRedirectTo: window.location.origin + "/panel",
         },
       });
       if (authError) throw authError;
