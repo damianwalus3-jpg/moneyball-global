@@ -584,3 +584,17 @@ The current implementation uses:
   - Cloudflare deploy run `49824804030`: **success** for the same commit; steps include `Deploy to Cloudflare Workers` and `Verify all four production D1 databases and seven migrations`, both success.
 - Remaining user-facing smoke test: open `https://moneyball-global.damianwalus3.workers.dev/login`, activate the already-imported owner with the saved setup secret and chosen password, then confirm redirect to `/panel` and that the D1 dashboard loads. Do not send the setup secret through chat.
 - Supabase is untouched. Its Free-plan Egress restriction remains external; the D1-first login and minimal dashboard remove that dependency for this initial entry flow. Other legacy subpages and prediction/odds generation paths may still require additional D1/API work and must not be described as fully migrated.
+
+## Update — PBKDF2 password login merged and deployed (2026-12-16, Europe/Brussels)
+
+- PR #99 merged to `main` as `cc6b2a7d3c98964af67c77208efdba2295c53a17`.
+- Standard D1 login now uses email + password and does not require the Cloudflare Worker secret.
+- First activation uses the existing imported owner email, `MONEYBALL_OWNER_SETUP_CODE`, and a new 12–128 character password. The imported owner UUID is retained. The PBKDF2-SHA256 hash uses 120,000 iterations and a random 16-byte salt.
+- First activation expires any legacy key-only sessions before creating the first password-backed session. Password recovery continues to use the Worker secret, rotates the password and expires existing sessions.
+- Sessions remain 30-day HttpOnly/Secure/SameSite=Lax cookies. No schema migration was needed and no match, prediction, coupon, result or bankroll rows were altered.
+- Main CI run `49846790755`: SUCCESS. Cloudflare deployment run `49846790903`: SUCCESS. Deploy and the post-deploy four-D1/seven-migration health verification both passed.
+- Production `/api/d1/health` after release: `schema_ready=true`, `auth_crypto_ready=true`; all four D1 databases ready, 7/7 migrations, no missing tables.
+- Still pending: user’s Android first-activation/password-only sign-in smoke test. Keep `MONEYBALL_OWNER_SETUP_CODE` only in Cloudflare Worker Production secrets; never send it through chat.
+- Separate current odds blocker remains: production health reports `api_football_key_configured=false`. Fresh API-Football quotes will not import until the approved `API_FOOTBALL_KEY` secret is configured in Worker Production. No odds or winning values may be fabricated.
+- D1 remains a parallel recovery backend: health still reports `production_cutover=false` and `user_data_migrated=false`. Supabase is untouched and historical Provider Odds import remains paused at 40,000/219,022 because the rest are archival/stale.
+- Full application readiness is not declared: verify Android sign-in, a current real Belgian bookmaker quote, the scan decision, coupon preview/save and settlement without altering historical records.
