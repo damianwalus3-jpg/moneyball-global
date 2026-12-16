@@ -13,21 +13,21 @@ const predictionB = "20000000-0000-4000-8000-000000000002";
 const predictionC = "30000000-0000-4000-8000-000000000003";
 
 describe("D1 transactional coupon request validation", () => {
-  it("accepts a single MAIN coupon with the fixed EUR 4 stake", () => {
+  it("accepts a single MAIN coupon with the fixed EUR 5 stake", () => {
     const parsed = parseMoneyballCouponCreateRequest({
       request_id: requestId,
       coupons: [[predictionA]],
-      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 4 },
+      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 5 },
     });
     expect(parsed.coupons).toEqual([[predictionA]]);
-    expect(parsed.options.stake).toBe(4);
+    expect(parsed.options.stake).toBe(5);
   });
 
   it("accepts a three-leg MEGA or EXTRA coupon", () => {
     const parsed = parseMoneyballCouponCreateRequest({
       request_id: requestId,
       coupons: [[predictionA, predictionB, predictionC]],
-      options: { namePrefix: "MEGA", couponType: "MEGA", targetLegs: 3, stake: 4 },
+      options: { namePrefix: "MEGA", couponType: "MEGA", targetLegs: 3, stake: 5 },
     });
     expect(parsed.coupons[0]).toHaveLength(3);
   });
@@ -36,39 +36,39 @@ describe("D1 transactional coupon request validation", () => {
     expect(() => parseMoneyballCouponCreateRequest({
       request_id: requestId,
       coupons: [[predictionA]],
-      options: { namePrefix: "TEST", couponType: "TEST", targetLegs: 1, stake: 4 },
+      options: { namePrefix: "TEST", couponType: "TEST", targetLegs: 1, stake: 5 },
     })).toThrow("Typ kuponu");
     expect(() => parseMoneyballCouponCreateRequest({
       request_id: requestId,
       coupons: [[predictionA]],
-      options: { namePrefix: "MEGA", couponType: "MEGA", targetLegs: 1, stake: 4 },
+      options: { namePrefix: "MEGA", couponType: "MEGA", targetLegs: 1, stake: 5 },
     })).toThrow("Typ kuponu");
   });
 
-  it("rejects any stake other than exactly EUR 4", () => {
+  it("rejects any stake other than exactly EUR 5", () => {
     expect(() => parseMoneyballCouponCreateRequest({
       request_id: requestId,
       coupons: [[predictionA]],
-      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 5 },
-    })).toThrow("4,00 €");
+      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 4 },
+    })).toThrow("5,00 €");
   });
 
   it("rejects duplicate predictions across a batch and malformed request IDs", () => {
     expect(() => parseMoneyballCouponCreateRequest({
       request_id: requestId,
       coupons: [[predictionA], [predictionA]],
-      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 4 },
+      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 5 },
     })).toThrow("Ten sam mecz");
     expect(() => parseMoneyballCouponCreateRequest({
       request_id: "bad",
       coupons: [[predictionA]],
-      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 4 },
+      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 5 },
     })).toThrow("identyfikator żądania");
   });
 
   it("rounds combined odds and potential return to cents", () => {
     expect(calculateCouponOdds([1.51, 1.63, 1.42])).toBe(3.50);
-    expect(calculateCouponPotentialReturn(4, 3.5)).toBe(14);
+    expect(calculateCouponPotentialReturn(5, 3.5)).toBe(17.5);
     expect(() => calculateCouponOdds([1.8, 1, 1.5])).toThrow("potwierdzonego kursu");
   });
 });
