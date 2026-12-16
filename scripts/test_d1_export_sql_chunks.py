@@ -47,6 +47,18 @@ def check_statement_sizes_and_execute(path: Path, connection: sqlite3.Connection
 
 
 def main() -> None:
+    # Preserve PostgreSQL array / JSONB fields used by project_work_log.
+    changed_files = ["src/lib/db.ts", "docs/D1_BACKEND_RESCUE_CHECKPOINT_2026-12-16.md"]
+    test_results = {"vitest": "pass", "deployment": {"status": "success", "attempts": 2}}
+    assert json.loads(exporter.sql_literal(changed_files)) == changed_files
+    assert json.loads(exporter.sql_literal(test_results)) == test_results
+
+    core_tables = dict(exporter.CORE_TABLES)
+    assert core_tables["project_work_log"] == (
+        "id", "task_key", "task_title", "status", "summary", "changed_files",
+        "commit_sha", "deployment_ref", "test_results", "blocker", "created_at",
+    )
+
     with tempfile.TemporaryDirectory(prefix="moneyball-d1-sql-test-") as directory:
         root = Path(directory)
         output = root / "predictions.sql"
@@ -98,7 +110,7 @@ def main() -> None:
             raise AssertionError("Oversized row was not rejected before D1 import")
 
         print(
-            "PASS: 610 rows exported in 3 small files; all INSERTs under 92 KB; "
+            "PASS: project work-log arrays/JSONB preserved; 610 rows exported in 3 small files; all INSERTs under 92 KB; "
             "SQLite replay and idempotent retry preserved exactly 610 rows; "
             "oversized row rejected."
         )
