@@ -153,7 +153,7 @@ def write_batch(handle, table: str, col_sql: str, columns: tuple[str, ...], rows
                 "Refusing to truncate or silently omit source data."
             )
         if tuples and current_bytes + separator_bytes + row_bytes + 1 > MAX_INSERT_SQL_BYTES:
-            handle.write(prefix + "\\n" + ",\\n".join(tuples) + ";\\n")
+            handle.write(prefix + "\n" + ",\n".join(tuples) + ";\n")
             tuples = []
             current_bytes = prefix_bytes
             separator_bytes = 1
@@ -162,7 +162,7 @@ def write_batch(handle, table: str, col_sql: str, columns: tuple[str, ...], rows
         current_bytes += separator_bytes + row_bytes
 
     if tuples:
-        handle.write(prefix + "\\n" + ",\\n".join(tuples) + ";\\n")
+        handle.write(prefix + "\n" + ",\n".join(tuples) + ";\n")
 
 
 def write_inserts(
@@ -191,9 +191,9 @@ def write_inserts(
         file_index += 1
         file_rows = 0
         path = output.with_name(f"{output.stem}.part{file_index:04d}{output.suffix}")
-        handle = path.open("w", encoding="utf-8", newline="\\n")
-        handle.write("-- Generated from a read-only PostgreSQL snapshot.\\n")
-        handle.write(f"-- Table: {table}; part: {file_index}\\n")
+        handle = path.open("w", encoding="utf-8", newline="\n")
+        handle.write("-- Generated from a read-only PostgreSQL snapshot.\n")
+        handle.write(f"-- Table: {table}; part: {file_index}\n")
         return handle
 
     def flush_batch() -> None:
