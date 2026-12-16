@@ -109,6 +109,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_fixtures_total).toBe(7);
     expect(result.api_football_fixtures_eligible).toBe(4);
     expect(result.api_football_fixtures.map(x => (x["fixture"] as Record<string, unknown>)["id"]  )).toEqual([10, 11, 15, 16]);
+    expect(((result.api_football_fixtures[0]["league"] as Record<string, unknown>)["type"])).toBe("league");
     expect(result.api_football_filter_diagnostics.reasons.eligible).toBe(4);
     expect(result.api_football_filter_diagnostics.reasons.non_europe_country).toBe(1);
     expect(result.api_football_filter_diagnostics.reasons.cup).toBe(1);
