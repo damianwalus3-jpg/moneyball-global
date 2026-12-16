@@ -436,13 +436,18 @@ def write_import_state(
 
 
 def write_verification_sql(out_dir: Path, expected: dict[str, int]) -> None:
+    # Use one SELECT statement. Wrangler's --file mode reports aggregate
+    # execution metadata for multi-statement SQL files and does not reliably
+    # return each SELECT result row. A UNION ALL query returns all table counts
+    # in the normal --command JSON result set.
     statements = [
         "SELECT " + sql_literal(table) +
         " AS table_name, COUNT(*) AS actual, " + str(int(count)) +
         " AS expected FROM " + quote_ident(table)
         for table, count in expected.items()
     ]
-    content = "-- Generated destination row-count checks.\n" + ";\n".join(statements) + ";\n"
+    content = "-- Generated destination row-count checks as one result set.\n"
+    content += "\nUNION ALL\n".join(statements) + ";\n"
     (out_dir / "verify.sql").write_text(content, encoding="utf-8")
 
 
