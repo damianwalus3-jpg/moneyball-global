@@ -352,6 +352,7 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
   fixtures: Array<Record<string, unknown>>;
   total: number;
   filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics>;
+  catalogError?: BrowserOddsError;
 }> {
   const body = await requestProviderPayload(
     key,
@@ -375,12 +376,21 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
   const catalogs = new Map<string, ApiFootballLeagueMetadata>();
   const cacheHits = { value: 0 };
   const staleSeasons: number[] = [];
-  // Sequential requests avoid bursting the user's API-Football per-minute quota.
-  for (const season of seasons) {
-    const loaded = await fetchLeagueCatalog(key, season);
-    if (loaded.cacheHit) cacheHits.value += 1;
-    if (loaded.stale) staleSeasons.push(season);
-    for (const [id, metadata] of loaded.entries) catalogs.set(id, metadata);
+  try {
+    // Sequential requests avoid bursting the user's API-Football per-minute quota.
+    for (const season of seasons) {
+      const loaded = await fetchLeagueCatalog(key, season);
+      if (loaded.cacheHit) cacheHits.value += 1;
+      if (loaded.stale) staleSeasons.push(season);
+      for (const [id, metadata] of loaded.entries) catalogs.set(id, metadata);
+    }
+  } catch (error) {
+    return {
+      fixtures: [],
+      total: all.length,
+      filterDiagnostics: collectFixtureFilterDiagnostics(all, catalogs, seasons, cacheHits.value, staleSeasons),
+      catalogError: providerError(error),
+    };
   }
 
   const eligible = all.filter((item) => fixtureFilterReason(item, catalogs) === "eligible");
@@ -453,6 +463,23 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_filter_diagnostics: { reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0, stale_catalog_seasons: [] },
       api_football_odds: [],
       api_football_fixture_error: providerError(error),
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: false,
+    };
+  }
+
+  if (fixtureData.catalogError) {
+    return {
+      api_football_source: "browser",
+      api_football_date: date,
+      api_football_fixture_source: "api-football",
+      api_football_fixtures: [],
+      api_football_fixtures_total: fixtureData.total,
+      api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: fixtureData.filterDiagnostics,
+      api_football_odds: [],
+      api_football_fixture_error: fixtureData.catalogError,
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
       api_football_odds_complete: false,
