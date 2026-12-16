@@ -120,8 +120,16 @@ describe("browser-direct API-Football scan transport", () => {
         errors: [],
         response: [{
           fixture: { id: 7788, date: kickoff, status: { short: "NS" } },
-          league: { id: 39, name: "Premier League", country: "England", type: "League" },
+          league: { id: 39, name: "Premier League", country: "England", season: 2026 },
           teams: { home: { id: 1, name: "Arsenal" }, away: { id: 2, name: "Chelsea" } },
+        }],
+        paging: { current: 1, total: 1 },
+      }), { status: 200, headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        errors: [],
+        response: [{
+          league: { id: 39, name: "Premier League", type: "League" },
+          country: { name: "England" },
         }],
         paging: { current: 1, total: 1 },
       }), { status: 200, headers: { "content-type": "application/json" } }))
@@ -145,14 +153,17 @@ describe("browser-direct API-Football scan transport", () => {
 
     const result = await runD1DailyScan();
     expect(result.scan_id).toBe("scan-1");
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures");
     expect(new Headers(fixturesInit.headers).get("x-apisports-key")).toBe(key);
-    const [oddsUrl, oddsInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    const [catalogUrl, catalogInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(String(catalogUrl)).toContain("v3.football.api-sports.io/leagues?season=2026");
+    expect(new Headers(catalogInit.headers).get("x-apisports-key")).toBe(key);
+    const [oddsUrl, oddsInit] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(String(oddsUrl)).toContain("v3.football.api-sports.io/odds");
     expect(new Headers(oddsInit.headers).get("x-apisports-key")).toBe(key);
-    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[2] as [string, RequestInit];
+    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[3] as [string, RequestInit];
     expect(moneyballUrl).toBe("/api/d1/scan/run");
     const body = String(moneyballInit.body);
     expect(body).toContain('"api_football_source":"browser"');
