@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { getCouponDisplayTotals } from "./coupon-display";
+import type { Coupon } from "./types";
+
+const coupon = (overrides: Partial<Coupon> = {}) => ({
+  combined_odds: null,
+  total_odds: null,
+  stake: 5,
+  potential_return: null,
+  target_legs: 3 as const,
+  ...overrides,
+}) as Pick<Coupon, "combined_odds" | "total_odds" | "stake" | "potential_return" | "target_legs">;
+
+describe("coupon display totals", () => {
+  it("keeps unavailable prices and returns blank instead of displaying false zeroes", () => {
+    expect(getCouponDisplayTotals(coupon(), [
+      { odds: null, prediction_odds: null },
+      { odds: null, prediction_odds: null },
+      { odds: null, prediction_odds: null },
+    ])).toEqual({
+      stake: 5,
+      combinedOdds: null,
+      grossReturn: null,
+      netProfit: null,
+    });
+  });
+
+  it("calculates combined odds and gross/net return from all three real leg prices", () => {
+    expect(getCouponDisplayTotals(coupon(), [
+      { odds: 1.8 },
+      { odds: null, prediction_odds: 1.6 },
+      { odds: 2.1 },
+    ])).toEqual({
+      stake: 5,
+      combinedOdds: 6.048,
+      grossReturn: 30.24,
+      netProfit: 25.24,
+    });
+  });
+
+  it("prefers immutable stored coupon prices and return over later prediction values", () => {
+    expect(getCouponDisplayTotals(coupon({
+      combined_odds: 4.5,
+      potential_return: 22.5,
+    }), [
+      { odds: 1.2 },
+      { odds: 1.2 },
+      { odds: 1.2 },
+    ])).toEqual({
+      stake: 5,
+      combinedOdds: 4.5,
+      grossReturn: 22.5,
+      netProfit: 17.5,
+    });
+  });
+
+  it("does not calculate totals from an incomplete set of legs", () => {
+    expect(getCouponDisplayTotals(coupon(), [
+      { odds: 1.8 },
+      { odds: null },
+    ])).toMatchObject({
+      combinedOdds: null,
+      grossReturn: null,
+      netProfit: null,
+    });
+  });
+});
