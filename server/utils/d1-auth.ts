@@ -11,6 +11,9 @@ export interface D1DatabaseBinding {
 
 export interface D1WorkerEnv {
   DB?: D1DatabaseBinding;
+  PREDICTIONS_A?: D1DatabaseBinding;
+  PREDICTIONS_B?: D1DatabaseBinding;
+  ODDS?: D1DatabaseBinding;
   MONEYBALL_OWNER_SETUP_CODE?: string;
 }
 

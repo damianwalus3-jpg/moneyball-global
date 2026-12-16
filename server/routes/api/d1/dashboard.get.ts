@@ -12,20 +12,31 @@ function brusselsDay(): string {
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
-  const db = getD1Environment(request)?.DB;
-  if (!db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
+  const env = getD1Environment(request);
+  const db = env?.DB;
+  const predictionsA = env?.PREDICTIONS_A;
+  const predictionsB = env?.PREDICTIONS_B;
+  if (!db || !predictionsA || !predictionsB) {
+    return jsonResponse({ ok: false, error: "D1_SHARD_BINDING_UNAVAILABLE" }, 503);
+  }
 
   try {
     const user = await getSessionUser(db, request);
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
     const day = brusselsDay();
-    const [matches, predictions, coupons, bankroll] = await Promise.all([
+    const [matches, mainPredictions, shardAPredictions, shardBPredictions, coupons, bankroll] = await Promise.all([
       db.prepare(
         "SELECT COUNT(*) AS count FROM matches WHERE owner_id = ? AND (kickoff_date = ? OR substr(kickoff_at, 1, 10) = ?)",
       ).bind(user.id, day, day).first<{ count: number }>(),
       db.prepare(
-        "SELECT COUNT(*) AS count FROM predictions p JOIN matches m ON m.id = p.match_id WHERE p.owner_id = ? AND (m.kickoff_date = ? OR substr(m.kickoff_at, 1, 10) = ?)",
+        "SELECT COUNT(*) AS count FROM predictions p JOIN matches m ON m.id = p.match_id AND m.owner_id = p.owner_id WHERE p.owner_id = ? AND (m.kickoff_date = ? OR substr(m.kickoff_at, 1, 10) = ?)",
+      ).bind(user.id, day, day).first<{ count: number }>(),
+      predictionsA.prepare(
+        "SELECT COUNT(*) AS count FROM predictions p JOIN matches m ON m.id = p.match_id AND m.owner_id = p.owner_id WHERE p.owner_id = ? AND (m.kickoff_date = ? OR substr(m.kickoff_at, 1, 10) = ?)",
+      ).bind(user.id, day, day).first<{ count: number }>(),
+      predictionsB.prepare(
+        "SELECT COUNT(*) AS count FROM predictions p JOIN matches m ON m.id = p.match_id AND m.owner_id = p.owner_id WHERE p.owner_id = ? AND (m.kickoff_date = ? OR substr(m.kickoff_at, 1, 10) = ?)",
       ).bind(user.id, day, day).first<{ count: number }>(),
       db.prepare(
         "SELECT COUNT(*) AS count FROM coupons WHERE owner_id = ? AND lower(status) IN ('pending','open','in_play')",
@@ -39,10 +50,17 @@ export default defineHandler(async (event) => {
       ok: true,
       day,
       matches_today: Number(matches?.count ?? 0),
-      predictions_today: Number(predictions?.count ?? 0),
+      predictions_today:
+        Number(mainPredictions?.count ?? 0) +
+        Number(shardAPredictions?.count ?? 0) +
+        Number(shardBPredictions?.count ?? 0),
       coupons_in_play: Number(coupons?.count ?? 0),
       bankroll: bankroll?.balance_after ?? null,
       currency: "EUR",
+      data_sources: {
+        operational: "moneyball-global-db",
+        predictions: ["moneyball-global-db", "moneyball-predictions-a-db", "moneyball-predictions-b-db"],
+      },
     });
   } catch {
     return jsonResponse({ ok: false, error: "DASHBOARD_QUERY_FAILED" }, 503);

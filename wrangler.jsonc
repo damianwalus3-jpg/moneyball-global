@@ -9,6 +9,24 @@
       "database_name": "moneyball-global-db",
       "database_id": "8447edd3-df6e-45b6-b8b6-0dba21e6ed14",
       "migrations_dir": "cloudflare/migrations"
+    },
+    {
+      "binding": "PREDICTIONS_A",
+      "database_name": "moneyball-predictions-a-db",
+      "database_id": "8f88fdda-f25c-4ff6-af96-687af782305f",
+      "migrations_dir": "cloudflare/migrations"
+    },
+    {
+      "binding": "PREDICTIONS_B",
+      "database_name": "moneyball-predictions-b-db",
+      "database_id": "559c43f9-d025-4271-8cbb-9f696bf03446",
+      "migrations_dir": "cloudflare/migrations"
+    },
+    {
+      "binding": "ODDS",
+      "database_name": "moneyball-provider-odds-db",
+      "database_id": "01606389-06ef-4481-904e-dd8b99acd7f5",
+      "migrations_dir": "cloudflare/migrations"
     }
   ]
 }

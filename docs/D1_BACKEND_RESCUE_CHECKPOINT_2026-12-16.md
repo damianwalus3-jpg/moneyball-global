@@ -112,3 +112,80 @@ Only after diagnosis succeeds should the `core` phase be run with `confirm_impor
 - Supabase is still the untouched source of truth and rollback copy.
 - D1 owner setup is deliberately disabled until the original owner row is imported. It can only initialize that existing row; it cannot create a new UUID.
 - The worker setup secret `MONEYBALL_OWNER_SETUP_CODE` is still not set and must only be configured after successful data import.
+
+## Update — four-database free-plan sharding (2026-12-16)
+
+### Why a single D1 database is not sufficient
+Cloudflare D1 Free permits at most 500 MB per database, 10 databases per account and 5 GB of total D1 storage. The production PostgreSQL audit measured approximately 490 MB for the predictions table including indexes and 192 MB for provider_odds. Other selected operational tables sum to about 17 MB before SQLite indexes and row overhead. A one-database import would therefore exceed the single-database Free limit.
+
+### Four D1 databases now exist in Western Europe
+- Main operational DB: `moneyball-global-db` — `DB` binding — existing database, WEUR.
+- Prediction archive A: `moneyball-predictions-a-db` — `PREDICTIONS_A` binding — WEUR.
+- Prediction archive B: `moneyball-predictions-b-db` — `PREDICTIONS_B` binding — WEUR.
+- Provider odds: `moneyball-provider-odds-db` — `ODDS` binding — WEUR.
+
+The three new databases were first created in ENAM by the hosted runner, verified to have no application tables, deleted while empty, and recreated with Wrangler `--location=weur`. The D1 inventory contained only the existing main database plus these three shards (4 of 10 Free database slots).
+
+Database IDs:
+- main: `8447edd3-df6e-45b6-b8b6-0dba21e6ed14`
+- predictions A: `8f88fdda-f25c-4ff6-af96-687af782305f`
+- predictions B: `559c43f9-d025-4271-8cbb-9f696bf03446`
+- provider odds: `01606389-06ef-4481-904e-dd8b99acd7f5`
+
+### Schema status
+Workflow run #8, `MONEYBALL D1 free-shard diagnostics`, completed successfully. It validated and applied migrations `0001` through `0005` to all four remote D1 databases, verified all five migration rows in each database, and confirmed the existing production Worker could still access its original main DB. The new bindings and stricter four-database health endpoint are in the current feature branch and are not yet deployed to production.
+
+### Data partition rules
+- Main DB keeps the owner row, scan runs, all matches, coupons, coupon legs, results, odds snapshots, bankroll transactions, Tracker, Jackpot and all other operational/source tables.
+- Main DB keeps only predictions referenced by a coupon leg or odds snapshot. The audit found 24 unique referenced prediction IDs, all from coupon legs; odds snapshots currently reference zero predictions. This preserves existing D1 foreign keys and coupon history.
+- The remaining prediction records are partitioned by the first hexadecimal character of their UUID: even nibbles (`0,2,4,6,8,a,c,e`) go to `PREDICTIONS_A`; odd nibbles (`1,3,5,7,9,b,d,f`) go to `PREDICTIONS_B`.
+- Each prediction archive copies the existing owner row, all scan runs and all matches, preserving the original UUID foreign-key targets.
+- All 219,022 provider-odds rows go to the `ODDS` database, with the original user and match rows copied first. Import uses stable UUID keyset batches of 20,000 rows and a durable cursor.
+- New API reads merge main + A + B prediction history with de-duplication and one stable `(created_at, id)` cursor. Dashboard prediction counts sum the same three stores. Provider odds and match results have separate owner-scoped read endpoints.
+
+### Updated API
+- `GET /api/d1/health` now verifies the four bindings and all five migration markers.
+- `GET /api/d1/history` merges all three prediction stores.
+- `GET /api/d1/dashboard` sums today's predictions from main and both archive shards.
+- `GET /api/d1/provider-odds?matchId=...` reads the ODDS shard after checking the owner's session and the match's owner.
+- `GET /api/d1/results` reads owner-scoped verified and settled match results.
+- Existing owner-only auth, coupons, bankroll and matches routes remain on the main DB.
+
+### Import workflow phases
+`d1-data-migration.yml` now offers `diagnose`, `core`, `predictions_a`, `predictions_b` and `provider_odds`. Every write phase requires `confirm_import=true`. Archive and odds phases are blocked until the main/core marker is verified. Per-shard markers make retries idempotent and avoid repeating already completed imports. The provider-odds phase writes a 20,000-row UUID batch and saves its cursor only after destination row counts pass.
+
+### Verified source references
+- The D1 database source audit found no orphaned prediction, coupon-leg, result, odds snapshot, bankroll-coupon, match-market, match-result-source, provider-odds, Tracker-alias or scan-run references.
+- The main core DB retains the referenced prediction rows required by coupon legs and odds snapshots.
+- The eight historical odds snapshot rows with NULL `odds` are preserved by migration `0004`; they are not coerced to zero.
+
+### Current cutover boundary
+- No business data has been imported into any D1 shard yet.
+- The Supabase PostgreSQL database remains untouched and is still the source of truth.
+- The current main production app still uses the original Supabase client; no frontend route has been switched.
+- The new four-shard API, aggregation helpers, and migration exporter are on `feat/d1-free-sharding-20261216`, pending CI and review.
+- The export will not run until `SUPABASE_DB_URL` is supplied as a private GitHub Actions secret and the read-only diagnosis succeeds. Supabase Free has been returning `402 exceed_egress_quota`; a direct PostgreSQL connection or Supavisor still consumes Supabase egress, so no export bypass is assumed.
+- Do not initialize D1 owner login before the imported `app_users` row is present; setup only updates that original UUID.
+
+## Update — bounded SQL import and verification hardening
+
+- The PostgreSQL exporter now emits numbered SQL files of at most 250 rows per file (`*.part0001.sql`, `*.part0002.sql`, etc.). This prevents large history tables from being sent as one massive `wrangler d1 execute --file` request.
+- Each generated `INSERT OR IGNORE` is split dynamically by UTF-8 byte length and capped at 92,000 bytes, below D1's 100,000-byte SQL statement limit. A single record over the safety limit aborts the export; the exporter does not truncate text or silently omit that record.
+- Provider odds continue in 20,000-row UUID-keyset batches; each batch is itself split into 250-row SQL files. The cursor is saved only after all parts in the batch import and row-count plus foreign-key checks succeed.
+- D1 destination row-count verification now emits one `SELECT` per table rather than one compound `UNION ALL`, avoiding D1's five-term compound-SELECT limit. The checker reads all result sets and compares every table with the source manifest.
+- Core, prediction-shard and provider-odds import steps now iterate the numbered parts in stable lexical order. Every file remains safe to replay because rows are inserted with `INSERT OR IGNORE`.
+- Added `scripts/test_d1_export_sql_chunks.py`: it exports 610 synthetic rows into three files, checks every statement under the 92 KB safety bound, replays all parts into SQLite, replays them a second time to prove idempotency, and confirms that oversized single rows are rejected.
+- CI run #1603 completed successfully on this branch: the D1 chunk/export regression, application tests, TypeScript and build all passed. The regression proves 610 rows are preserved after import and retry.
+
+### Current validation and external-check note
+- The production Worker from PR #82 is live and `/api/d1/health` returned `schema_ready: true` for its single original D1 database.
+- D1 diagnostic run #8 applied and verified migrations 0001–0005 on all four WEUR databases.
+- The Cloudflare GitHub App's separate `Workers Builds` PR check still reports failure on the feature branch. Its private dashboard log could not be inspected in this session. This is separate from the green Moneyball CI build and has not yet been shown to be a production deploy failure.
+- The D1 free-shard code is not yet merged/deployed. No business rows have been imported; Supabase remains the source of truth.
+
+### Measured prediction shard distribution
+A fresh read-only source query grouped the actual 51,862 prediction rows by UUID parity after retaining every prediction referenced by coupon legs or odds snapshots:
+- Main DB: 24 foreign-key dependency predictions (~182 KB row payload).
+- Prediction shard A: 25,971 rows (~165 MB row payload).
+- Prediction shard B: 25,867 rows (~164 MB row payload).
+This confirms the UUID rule produces a balanced split on the current source dataset and preserves all 24 referenced predictions in the operational database.
