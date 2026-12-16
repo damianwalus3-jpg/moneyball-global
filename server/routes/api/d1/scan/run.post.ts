@@ -286,7 +286,7 @@ export default defineHandler(async(event)=>{
   try{
     const [fixtures,history,existing]=await Promise.all([
       hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),readHistory(db,user.id),
-      db.prepare("SELECT id,external_id,source,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND (kickoff_date=? OR substr(kickoff_at,1,10)=?)")
+      db.prepare("SELECT id,external_id,source,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND ((kickoff_date=? OR substr(kickoff_at,1,10)=?) OR source='API-Football')")
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);

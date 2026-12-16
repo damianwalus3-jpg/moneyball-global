@@ -1704,3 +1704,18 @@ The new `moneyball_manual_prediction_scan_page` RPC uses the strict helper. The 
 - User should not scan again if no upcoming games remain today. At next available day with future European fixtures, use the saved device-local key and run exactly one scan. Do not repeatedly consume the paid API quota.
 - Success criteria: `matched_fixtures > 0`, `fresh_belgian_quotes > 0`, and inspect bookmaker + market coverage. If no fixture match remains, the report now exposes sample API team pairs and distinguishes team-name vs kickoff mismatch.
 - Existing approval gates remain untouched: fresh confirmed Belgian quotes, Poisson coverage/probability, +3% EV, and fixed €5 coupon stake. No odds are fabricated and no gates are bypassed.
+
+
+## 2026-12-16 — All-European scan and immutable odds deployed
+
+- Current production main commit: 314f78e10f19eb9adbe418fadc376d4514b823a1.
+- The feature now scans all eligible geographic-European domestic senior men's league tiers via direct browser API-Football fixtures, then retrieves paginated odds and matches them by provider fixture ID; safe team-name/kickoff matching is fallback only.
+- Spain / Tercera Federación is recognized by the shared domestic-league predicate. The regression test is present.
+- First confirmed, unsuspended prematch quote from Bwin, Unibet, Ladbrokes, Circus or betFIRST is frozen per match/market/selection; later scans reuse the same price. €5 fixed virtual stake; evidence/history, probability and EV +3% gates remain in force.
+- API key remains in browser localStorage and never enters Moneyball POST payload or D1. Auto-scan runs on app opening once per Brussels day, not in the background.
+- Moneyball CI run 49894746827: SUCCESS; 196/196 Vitest tests passed (28/28 files), geographic and all-tier scope tests, Deno Edge function type-check, TypeScript, build and Wrangler dry-run all passed.
+- Cloudflare deploy run 49894746971: SUCCESS. Worker URL: https://moneyball-global.damianwalus3.workers.dev. Version ID: 7b538bfc-71e0-424a-9e04-f6810f241bfa. Post-deploy health: ok=true, auth_crypto_ready=true, api_football_key_configured=true, schema_ready=true. All four D1 databases ready with 7/7 migrations and no missing tables.
+- This proves the Worker release and schema health, not an authenticated end-to-end bookmaker import. API health reports transport=direct as its server fallback; the actual scan should report browser transport when initiated from /mecze.
+- D1 production cutover and user-data migration are still false. Do not claim that Supabase user data has been migrated or that D1 is the only source of truth.
+- A follow-up audit found that the first implementation loaded existing matches only from today's date. A postponed API-Football match could therefore create a second internal match row after a date change, splitting its prediction history and odds lock. The follow-up branch fix/rescheduled-fixture-stable-id-20261216 widens lookup to existing API-Football match identities across dates and preserves the stable provider ID.
+- The next acceptance check is one user-initiated scan from the authenticated Android /mecze screen on a day with upcoming eligible fixtures; inspect matched fixtures, exact ID matches, approved Belgian bookmakers, mapped quotes and fresh confirmed prices. Never ask the user to paste the key into chat or repeat the paid scan unnecessarily.
