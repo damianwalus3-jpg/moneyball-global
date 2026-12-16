@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import {
+  asFrozenPredictionQuote,
+  findFrozenPredictionQuote,
+  hasPriorUnpricedPrediction,
+  type ExistingPredictionQuote,
+} from "./d1-odds-lock";
+
+const make = (overrides: Partial<ExistingPredictionQuote> = {}): ExistingPredictionQuote => ({
+  id: "p1",
+  match_id: "m1",
+  market: "1X2",
+  selection: "1",
+  odds: 1.85,
+  created_at: "2026-12-16T08:00:00.000Z",
+  verdict: "WYBRANY",
+  data_coverage: {
+    odds_source: "API-Football",
+    odds_bookmaker: "Bwin",
+    odds_status: "CONFIRMED",
+    odds_phase: "prematch",
+    odds_suspended: false,
+    odds_captured_at: "2026-12-16T08:00:00.000Z",
+    odds_locked: true,
+    odds_locked_at: "2026-12-16T08:00:01.000Z",
+  },
+  ...overrides,
+});
+
+describe("D1 first-confirmed-price locking", () => {
+  it("recognizes an already locked Belgian pre-match quote", () => {
+    expect(asFrozenPredictionQuote(make())?.odds).toBe(1.85);
+  });
+
+  it("rejects fair odds, unknown bookmakers, suspended and in-play prices", () => {
+    expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_source: "TipsAudit" } }))).toBeNull();
+    expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_bookmaker: "Pinnacle" } }))).toBeNull();
+    expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_suspended: true } }))).toBeNull();
+    expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_phase: "live" } }))).toBeNull();
+  });
+
+  it("freezes the earliest confirmed quote, even when later scans contain a different price", () => {
+    const first = make({ id: "first", odds: 1.85, created_at: "2026-12-16T08:00:00.000Z" });
+    const later = make({
+      id: "later",
+      odds: 2.05,
+      created_at: "2026-12-16T12:00:00.000Z",
+      data_coverage: {
+        ...make().data_coverage as object,
+        odds_captured_at: "2026-12-16T12:00:00.000Z",
+        odds_locked_at: "2026-12-16T12:00:01.000Z",
+      },
+    });
+    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1")?.id).toBe("first");
+    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1")?.odds).toBe(1.85);
+  });
+
+  it("does not confuse other selections or matches with the frozen price", () => {
+    expect(findFrozenPredictionQuote([make()], "m2", "1X2", "1")).toBeNull();
+    expect(findFrozenPredictionQuote([make()], "m1", "1X2", "X")).toBeNull();
+  });
+
+  it("detects previous forecasts without a bookmaker price to suppress repeated rejects", () => {
+    const noPrice = make({ odds: null, data_coverage: { model_method: "POISSON" } });
+    expect(hasPriorUnpricedPrediction([noPrice], "m1", "1X2", "1")).toBe(true);
+    expect(hasPriorUnpricedPrediction([make()], "m1", "1X2", "1")).toBe(false);
+  });
+});
