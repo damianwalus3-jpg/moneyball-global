@@ -6,7 +6,6 @@ import {
   hashPassword,
   jsonResponse,
   parseJson,
-  constantTimeEqual,
   validOrigin,
 } from "../../../utils/d1-auth";
 
