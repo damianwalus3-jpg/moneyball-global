@@ -47,7 +47,13 @@ def check_statement_sizes_and_execute(path: Path, connection: sqlite3.Connection
     return count
 
 
+def test_count_value_supports_psycopg_row_shapes() -> None:
+    assert exporter.count_value({"count": 17}) == 17
+    assert exporter.count_value((17,)) == 17
+
+
 def main() -> None:
+    test_count_value_supports_psycopg_row_shapes()
     # Preserve PostgreSQL array / JSONB fields used by project_work_log.
     changed_files = ["src/lib/db.ts", "docs/D1_BACKEND_RESCUE_CHECKPOINT_2026-12-16.md"]
     test_results = {"vitest": "pass", "deployment": {"status": "success", "attempts": 2}}
