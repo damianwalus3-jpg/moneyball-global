@@ -189,3 +189,28 @@ A fresh read-only source query grouped the actual 51,862 prediction rows by UUID
 - Prediction shard A: 25,971 rows (~165 MB row payload).
 - Prediction shard B: 25,867 rows (~164 MB row payload).
 This confirms the UUID rule produces a balanced split on the current source dataset and preserves all 24 referenced predictions in the operational database.
+
+## Update — preserve the production project work log
+
+A complete read-only inventory of every `public` base table was taken before the first export. All non-empty business/system tables are included in the staged D1 export. The inventory found 10 rows in `project_work_log`, a deployment/test-history ledger not present in the initial D1 schema. It is now explicitly included rather than silently omitted.
+
+### New D1 migration 0006
+- `cloudflare/migrations/0006_preserve_project_work_log.sql` creates the D1 `project_work_log` table, preserving the original integer IDs, task keys/titles, status, summaries, commit SHAs, deployment references, blockers and timestamps.
+- PostgreSQL `changed_files` arrays and `test_results` JSONB objects are serialized as JSON text in D1; no list/object structure is flattened into an opaque summary.
+- The source indexes on `(created_at DESC)` and `(task_key, created_at DESC)` are recreated in D1.
+- The core exporter now includes all 10 source work-log rows in its foreign-key-independent operational dataset.
+- The production readiness endpoint now requires `project_work_log` on the main D1 database and requires all six migration markers on each of the four databases.
+- The D1 diagnostics workflow applies migrations 0001–0006 to all four WEUR databases and verifies the six markers before the deployment health gate can pass.
+
+### Empty source tables deliberately not exported
+The inventory also confirmed zero rows in the retired `mb3_*` tables, `moneyball_password_recovery`, `moneyball_tracker_source_audit`, and `moneyball_jackpot_entries`. No rows from those empty tables are being dropped. Password recovery data is not exported by design; even if records appear later, the old recovery tokens must not be copied as active credentials.
+
+### Updated source row counts
+- Main operational core with the project work log included: approximately 20.4k records before export, including the owner row and the 24 prediction rows retained for foreign-key dependencies.
+- Prediction history remains split: 25,971 rows to A, 25,867 to B, and 24 coupon/odds-linked rows in main.
+- Provider odds: 219,022 rows to ODDS, in 20k-record cursor batches.
+
+### Current state of this 0006 change
+- Migration 0006 and exporter inclusion are prepared on branch `fix/d1-preserve-project-work-log-20261216`.
+- The four production D1 databases currently have migrations 0001–0005 and pass readiness. Migration 0006 must pass its deployment diagnostic before the health endpoint can expect it.
+- No business rows have been exported or imported. Supabase remains intact and remains the source of truth.
