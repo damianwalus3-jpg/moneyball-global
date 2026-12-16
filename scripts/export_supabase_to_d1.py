@@ -146,9 +146,9 @@ def write_batch(handle, table: str, col_sql: str, columns: tuple[str, ...], rows
         row_sql = "(" + values + ")"
         row_bytes = len(row_sql.encode("utf-8"))
         separator_bytes = 2 if tuples else 1  # comma/newline or space
-        if prefix_bytes + row_bytes + 1 > MAX_INSERT_SQL_BYTES:
+        if prefix_bytes + row_bytes + 2 > MAX_INSERT_SQL_BYTES:
             fail(
-                f"One {table} row needs {prefix_bytes + row_bytes + 1} SQL bytes; "
+                f"One {table} row needs {prefix_bytes + row_bytes + 2} SQL bytes; "
                 f"D1 statement safety limit is {MAX_INSERT_SQL_BYTES}. "
                 "Refusing to truncate or silently omit source data."
             )
