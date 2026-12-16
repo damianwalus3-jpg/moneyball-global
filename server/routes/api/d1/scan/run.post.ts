@@ -319,7 +319,7 @@ export default defineHandler(async(event)=>{
     let apiAccount:ApiFootballAccountStatus|null=null;
     let importDiagnostic:OddsImportStats|null=null;
     if(browserMode){
-      const browserError=browserFixtureError??browserOddsError;
+      const browserError=browserFixtureError??(browserOddsError&&String(browserOddsError["code"])!=="PAGINATION_LIMIT"?browserOddsError:null);
       if(browserError){
         const code=String(browserError["code"]??"PROVIDER_ERROR");
         const safeMessages:Record<string,string>={
@@ -386,7 +386,6 @@ export default defineHandler(async(event)=>{
       const key=row.match_id+"|"+row.market.toUpperCase()+"|"+row.selection.toUpperCase();
       const list=predictionByKey.get(key)??[];list.push(row);predictionByKey.set(key,list);
     }
-    const selectedCounted=new Set<string>();
     for(const match of matches){
       if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
       const home=summarizeTeamForm(history,match.home_team),away=summarizeTeamForm(history,match.away_team),coverage=modelCoverage(home,away);
@@ -476,7 +475,6 @@ export default defineHandler(async(event)=>{
           verdict==="WYBRANY"?"FINAL":"REJECTED"
         ));
         if(verdict==="WYBRANY")approved++;else rejected++;
-        if(quote)selectedCounted.add(predictionKey);
       }
     }
     for(const store of ["main","a","b"] as const){
@@ -494,17 +492,27 @@ export default defineHandler(async(event)=>{
         (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
           +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
           +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
-        (importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
+        +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
+        +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
+        +(importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
           +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
+          +"; dopasowane po ID: "+importDiagnostic.matched_by_fixture_id
           +"; dopasowane nazwy drużyn: "+importDiagnostic.team_names_matched
           +"; różnica godzin: "+importDiagnostic.time_mismatch_fixtures
-          +"; rozpoczęte/zakończone: "+importDiagnostic.started_or_finished_fixtures
+          +"; rozpoczęte/zakończone kursy: "+importDiagnostic.started_or_finished_fixtures
           +"; bukmacherzy: "+importDiagnostic.belgian_bookmakers
           +"; mapowane kursy: "+importDiagnostic.mapped_quotes:"")+".",scanId,user.id).run();
     return jsonResponse({
       ok:true,scan_id:scanId,date:day,matches_found:matches.length,predictions_created:statements.length,
       approved,rejected,fresh_belgian_quotes:quoteCount,api_football_odds_imported:imported,
-      api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,
+      api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",
+      api_football_fixture_source:hasCanonicalBrowserFixtures?"API-Football":"FootyNomad",
+      api_football_fixtures_total:Number(scanInput.api_football_fixtures_total??matches.length),
+      api_football_fixtures_eligible:matches.length,
+      api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
+      api_football_odds_complete:oddsPaginationComplete,
+      api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,
+      locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
       stake_per_coupon:STAKE,history_source:"D1 verified match_results",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
