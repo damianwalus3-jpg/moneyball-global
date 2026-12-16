@@ -7,7 +7,7 @@ Date: 2026-12-16 (Europe/Brussels)
 - Production branch: main
 - Production commit: 314f78e10f19eb9adbe418fadc376d4514b823a1
 - Production Worker: https://moneyball-global.damianwalus3.workers.dev
-- Worker Version ID: 7b538bfc-71e0-424a-9e04-f6810f241bfa
+- Worker Version ID: 17953b73-840c-40b6-8179-707045f8834a
 - Production target remains Cloudflare Workers. Keep the existing app and databases; do not use Vercel as a production target or create another project.
 
 ## Functionality now in main
@@ -22,9 +22,9 @@ Date: 2026-12-16 (Europe/Brussels)
 9. Daily auto-scan is triggered when the signed-in user opens `/mecze` with the local API key saved; it is not a background task while all browsers are closed.
 
 ## Verified CI and deployment
-- Moneyball CI run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49894746827 — SUCCESS.
-- Test suite: 196/196 Vitest tests passed (28/28 files). Deno shared-scope tests and Supabase Edge Function type-check, TypeScript, build and Wrangler dry-run passed.
-- Cloudflare deployment run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49894746971 — SUCCESS.
+- Moneyball CI run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49895636725 — SUCCESS.
+- Test suite: 199/199 Vitest tests passed (29/29 files). Deno shared-scope tests and Supabase Edge Function type-check, TypeScript, build and Wrangler dry-run passed.
+- Cloudflare deployment run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49895636305 — SUCCESS.
 - Worker health after deployment: `ok=true`, `auth_crypto_ready=true`, `api_football_key_configured=true`, `schema_ready=true`.
 - All four production D1 databases (main, predictions_a, predictions_b, odds) were ready; each had 7/7 migrations and no missing tables.
 - The health check explicitly reported `production_cutover=false` and `user_data_migrated=false`; no user-data migration or production cutover is claimed.
@@ -34,9 +34,13 @@ Date: 2026-12-16 (Europe/Brussels)
 - On a day with future eligible fixtures, run exactly one authenticated scan from Android `/mecze` using the already-saved local API-Football Pro key. Do not paste the key in chat and do not repeat scans if the provider rate-limits.
 - Acceptance metrics: eligible fixtures, exact fixture-ID matches, approved Belgian bookmakers, mapped quotes, fresh confirmed Belgian quotes, and a repeated-scan check proving the stored locked odds stay unchanged.
 
-## Follow-up fix under review
-- Current follow-up branch: fix/rescheduled-fixture-stable-id-20261216. It widens existing-match lookup to all prior `API-Football` records, not only today's rows, so a rescheduled fixture with the same provider ID updates the original match row instead of creating a duplicate and splitting history/odds lock.
-- Follow-up branch was created from current deployed main. The code patch is one SQL predicate change; it has not yet been merged or deployed. It must pass the exact-head CI and deployment checks first.
+## Follow-up fix merged and deployed
+- PR #113: https://github.com/damianwalus3-jpg/moneyball-global/pull/113 — merged by squash as commit `42845f91a095c629ac0748de4ae23a0234e9feec`.
+- Existing-match lookup now also loads the user's previous `API-Football` rows across calendar dates. When a provider postpones/reschedules a fixture but keeps its stable fixture ID, `saveMatches` updates the original internal match row; the prediction history and odds lock remain linked instead of creating a duplicate.
+- Exact-head PR CI run `49895342357`: SUCCESS; 196/196 tests, Deno shared scope, TypeScript, build and Wrangler dry-run all passed.
+- Post-merge main CI run `49895636725`: SUCCESS; 199/199 Vitest tests across 29/29 files, shared scope, Deno Edge type-check, TypeScript, build and Wrangler dry-run all passed.
+- Post-merge Cloudflare deployment run `49895636305`: SUCCESS. Worker version `17953b73-840c-40b6-8179-707045f8834a` is live on the existing production Worker.
+- The deployment health check returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, and `api_football_key_configured=true`. All four D1 databases were ready with 7/7 migrations and no missing tables. The health endpoint still correctly reports `production_cutover=false` and `user_data_migrated=false`.
 
 ## API-Football odds endpoint constraints
 - API-Football documents odds pagination at 10 results per page; odds are commonly available 1–14 days before fixtures, retain a seven-day history and refresh roughly every three hours. Official docs: https://www.api-football.com/documentation-v3.
