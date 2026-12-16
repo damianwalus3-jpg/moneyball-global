@@ -29,7 +29,7 @@ jobs:
       - name: Test geographic Europe scope helper
         run: deno test --no-check supabase/functions/_shared/geographic-europe.test.ts
       - name: Type-check Supabase Edge Functions
-        run: deno check --node-modules-dir=auto --no-lock supabase/functions/*/index.ts
+        run: deno check --minimum-dependency-age=0 --node-modules-dir=auto --no-lock supabase/functions/*/index.ts
 
       - name: Run tests
         run: bun run test
