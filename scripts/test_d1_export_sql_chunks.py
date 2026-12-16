@@ -51,14 +51,47 @@ def main() -> None:
     # Preserve PostgreSQL array / JSONB fields used by project_work_log.
     changed_files = ["src/lib/db.ts", "docs/D1_BACKEND_RESCUE_CHECKPOINT_2026-12-16.md"]
     test_results = {"vitest": "pass", "deployment": {"status": "success", "attempts": 2}}
-    assert json.loads(exporter.sql_literal(changed_files)) == changed_files
-    assert json.loads(exporter.sql_literal(test_results)) == test_results
-
     core_tables = dict(exporter.CORE_TABLES)
-    assert core_tables["project_work_log"] == (
+    work_log_columns = core_tables["project_work_log"]
+    assert work_log_columns == (
         "id", "task_key", "task_title", "status", "summary", "changed_files",
         "commit_sha", "deployment_ref", "test_results", "blocker", "created_at",
     )
+
+    work_log_db = sqlite3.connect(":memory:")
+    work_log_db.execute(
+        "CREATE TABLE project_work_log (" +
+        ", ".join(
+            '"' + column + '" ' + ("INTEGER PRIMARY KEY" if column == "id" else "TEXT")
+            for column in work_log_columns
+        ) + ")"
+    )
+    work_log_row = {
+        "id": 13,
+        "task_key": "test-array-jsonb-preservation",
+        "task_title": "Export fidelity test",
+        "status": "verified",
+        "summary": "Test preserves structured values.",
+        "changed_files": changed_files,
+        "commit_sha": "abc123",
+        "deployment_ref": "worker production",
+        "test_results": test_results,
+        "blocker": None,
+        "created_at": "2026-12-16T09:00:00+00:00",
+    }
+    work_log_sql = (
+        "INSERT INTO project_work_log (" +
+        ", ".join('"' + column + '"' for column in work_log_columns) +
+        ") VALUES (" +
+        ", ".join(exporter.sql_literal(work_log_row[column]) for column in work_log_columns) +
+        ")"
+    )
+    work_log_db.execute(work_log_sql)
+    stored = work_log_db.execute(
+        "SELECT changed_files, test_results FROM project_work_log WHERE id = 13"
+    ).fetchone()
+    assert json.loads(stored[0]) == changed_files
+    assert json.loads(stored[1]) == test_results
 
     with tempfile.TemporaryDirectory(prefix="moneyball-d1-sql-test-") as directory:
         root = Path(directory)
