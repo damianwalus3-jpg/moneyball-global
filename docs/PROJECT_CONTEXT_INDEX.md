@@ -219,3 +219,14 @@ PR #100 merged to main as `ef7a7e7e772dd773e24bb74efeef060c3edbd4b7`. The client
 
 ## API-Football odds import integration fix — 2026-12-16
 See `docs/API_FOOTBALL_IMPORT_FIX_CHECKPOINT_2026-12-16.md` before further API-Football work. Scan 16 Dec showed `provider_error` and zero fresh Belgian quotes. User confirmed the paid `API_FOOTBALL_KEY` production secret is configured. Source review found an explicit unsupported `Accept: application/json` header; API-Football docs specify only `x-apisports-key` is accepted. A fix removes the extra header, probes `/status` for plan and quota (without exposing account identity), classifies provider errors, and reports odds matching/bookmaker diagnostics. Current branch: `fix/api-football-header-and-diagnostics-20261216`. Tests/CI/deploy are pending until their actual results are confirmed. Do not retry the paid scan before deployment. No D1 migrations/data changes.
+
+## Final deployment verification — 2026-12-16 18:12 Europe/Brussels
+
+- PR #101 was merged into `main` using squash merge.
+- Final production commit: `2c8c166575248c4b91583e187cecdf522610d261`.
+- Moneyball CI push run `49868269920`: SUCCESS (tests, TypeScript, build and Wrangler dry-run).
+- Cloudflare deploy run `49868269789`: SUCCESS. The Cloudflare deploy job completed both `Deploy to Cloudflare Workers` and `Verify all four production D1 databases and seven migrations` successfully.
+- Live production health endpoint rechecked after deployment: `ok=true`, `auth_crypto_ready=true`, `api_football_key_configured=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds databases all ready, each 7/7 migrations, no missing tables.
+- No D1 migrations or user-data changes were part of this fix.
+- The new API-Football diagnostics are deployed. **Authenticated end-to-end odds import is still not verified** because the scan endpoint requires the user's existing signed-in session and cannot be safely called anonymously. Do not ask for password or API key. The next step is exactly one user-initiated scan from the authenticated `/mecze` screen; the new report will show API status, plan, subscription and quota fields, provider fixture counts, matched fixtures, bookmaker counts, imported mapped quotes and a safe diagnostic code.
+- Do not claim that the original `provider_error` is resolved at provider runtime until this authenticated scan returns `checked`/a diagnostic and fresh Belgian quote count is inspected. If the code is `RATE_LIMIT` and mentions firewall/shared IP, investigate fixed egress/provider relay; do not loop paid scans.
