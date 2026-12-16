@@ -6,6 +6,7 @@ export type ApiFootballFailureCode =
   | "PROVIDER_UNAVAILABLE"
   | "NETWORK_ERROR"
   | "INVALID_RESPONSE"
+  | "EGRESS_CONFIGURATION"
   | "PROVIDER_ERROR";
 
 export interface ApiFootballFailure {
