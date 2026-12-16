@@ -633,8 +633,8 @@ describe("coupon candidates", () => {
     expect(isCouponCandidate(prediction("p", "m1", 90), { ...match("m1"), gender: "women" }, now)).toBe(false);
   });
   it("only accepts scheduled fixtures, never TBD, live, postponed or finished matches", () => {
-    for (const status of ["time_to_be_defined", "live", "finished", "postponed", "cancelled", "unknown"]) {
-      expect(isCouponCandidate(prediction("p", "m1", 90), { ...match("m1"), status }, now)).toBe(false);
+    for (const status of ["time_to_be_defined", "live", "finished", "postponed", "cancelled", "unknown"] as const) {
+      expect(isCouponCandidate(prediction("p", "m1", 90), { ...match("m1"), status: status as Match["status"] }, now)).toBe(false);
     }
   });
   it("deduplicates provider ID variants for the same Brussels-day fixture", () => {
