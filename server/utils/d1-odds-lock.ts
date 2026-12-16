@@ -36,7 +36,7 @@ function normalized(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-export function asFrozenPredictionQuote(row: ExistingPredictionQuote): FrozenPredictionQuote | null {
+export function asFrozenPredictionQuote(row: ExistingPredictionQuote, nowMs = Date.now()): FrozenPredictionQuote | null {
   const odds = Number(row.odds);
   const coverage = parseCoverage(row.data_coverage);
   if (!coverage || !Number.isFinite(odds) || odds <= 1) return null;
@@ -52,7 +52,7 @@ export function asFrozenPredictionQuote(row: ExistingPredictionQuote): FrozenPre
   const allowedBookmaker = BELGIAN_BOOKMAKERS.some((name) => normalized(bookmaker).includes(name));
 
   if (!source || /tipsaudit|fair.?market|fair.?odds|strikerapi/i.test(source) ||
-      !allowedBookmaker || !Number.isFinite(capturedMs) || phase !== "prematch" ||
+      !allowedBookmaker || !Number.isFinite(capturedMs) || capturedMs > nowMs || phase !== "prematch" ||
       status !== "CONFIRMED" || suspended) {
     return null;
   }
@@ -114,6 +114,6 @@ export function hasPriorUnpricedPrediction(
     row.match_id === matchId &&
     row.market.toUpperCase() === market.toUpperCase() &&
     row.selection.toUpperCase() === selection.toUpperCase() &&
-    !asFrozenPredictionQuote(row),
+    (row.odds == null || !Number.isFinite(Number(row.odds)) || Number(row.odds) <= 1),
   );
 }
