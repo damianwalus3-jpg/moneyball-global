@@ -280,8 +280,9 @@ jobs:
             provider_odds) database="moneyball-provider-odds-db" ;;
             *) echo "Unsupported phase $PHASE" >&2; exit 1 ;;
           esac
+          verification_sql="$(cat /tmp/moneyball-d1-import/verify.sql)"
           bunx wrangler d1 execute "$database" --remote --json \
-            --file /tmp/moneyball-d1-import/verify.sql \
+            --command "$verification_sql" \
             > /tmp/moneyball-d1-import/verification.json
           python scripts/check_d1_import.py \
             /tmp/moneyball-d1-import/manifest.json \
