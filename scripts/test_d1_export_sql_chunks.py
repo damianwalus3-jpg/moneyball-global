@@ -143,24 +143,32 @@ def main() -> None:
         else:
             raise AssertionError("Oversized row was not rejected before D1 import")
 
-        # Destination verification must be one SELECT statement so Wrangler
-        # --command returns the actual table-count rows (multi-statement
-        # --file mode only exposed aggregate execution metadata).
+        # Destination verification uses exactly one SELECT row with scalar
+        # subqueries, not UNION ALL (the D1 compound-query guardrail).
         verify_dir = root / "verification"
         verify_dir.mkdir()
         verify_db = sqlite3.connect(":memory:")
         verify_db.execute("CREATE TABLE app_users (id TEXT PRIMARY KEY)")
         verify_db.execute("CREATE TABLE matches (id TEXT PRIMARY KEY)")
+        verify_db.execute("CREATE TABLE moneyball_tracker_source_audit (id TEXT PRIMARY KEY)")
         verify_db.executemany("INSERT INTO app_users (id) VALUES (?)", [("owner",)])
         verify_db.executemany("INSERT INTO matches (id) VALUES (?)", [("m1",), ("m2",)])
-        exporter.write_verification_sql(
-            verify_dir,
-            {"app_users": 1, "matches": 2},
-        )
+        expected_counts = {
+            "app_users": 1,
+            "matches": 2,
+            "moneyball_tracker_source_audit": 0,
+        }
+        exporter.write_verification_sql(verify_dir, expected_counts)
         verify_sql = (verify_dir / "verify.sql").read_text(encoding="utf-8")
         assert verify_sql.count(";") == 1, "Verification must contain exactly one SQL statement"
-        rows = verify_db.execute(verify_sql).fetchall()
-        assert rows == [("app_users", 1, 1), ("matches", 2, 2)], rows
+        assert "UNION" not in verify_sql.upper(), "Verification must not use a compound SELECT"
+        cursor = verify_db.execute(verify_sql)
+        count_row = cursor.fetchone()
+        actual_counts = {
+            name.removesuffix("__count"): value
+            for name, value in zip((column[0] for column in cursor.description), count_row)
+        }
+        assert actual_counts == expected_counts, actual_counts
 
         print(
             "PASS: project work-log arrays/JSONB preserved; 610 rows exported in 3 small files; all INSERTs under 92 KB; "
