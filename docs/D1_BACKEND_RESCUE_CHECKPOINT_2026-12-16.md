@@ -166,3 +166,19 @@ Workflow run #8, `MONEYBALL D1 free-shard diagnostics`, completed successfully. 
 - The new four-shard API, aggregation helpers, and migration exporter are on `feat/d1-free-sharding-20261216`, pending CI and review.
 - The export will not run until `SUPABASE_DB_URL` is supplied as a private GitHub Actions secret and the read-only diagnosis succeeds. Supabase Free has been returning `402 exceed_egress_quota`; a direct PostgreSQL connection or Supavisor still consumes Supabase egress, so no export bypass is assumed.
 - Do not initialize D1 owner login before the imported `app_users` row is present; setup only updates that original UUID.
+
+## Update — bounded SQL import and verification hardening
+
+- The PostgreSQL exporter now emits numbered SQL files of at most 250 rows per file (`*.part0001.sql`, `*.part0002.sql`, etc.). This prevents large history tables from being sent as one massive `wrangler d1 execute --file` request.
+- Each generated `INSERT OR IGNORE` is split dynamically by UTF-8 byte length and capped at 92,000 bytes, below D1's 100,000-byte SQL statement limit. A single record over the safety limit aborts the export; the exporter does not truncate text or silently omit that record.
+- Provider odds continue in 20,000-row UUID-keyset batches; each batch is itself split into 250-row SQL files. The cursor is saved only after all parts in the batch import and row-count plus foreign-key checks succeed.
+- D1 destination row-count verification now emits one `SELECT` per table rather than one compound `UNION ALL`, avoiding D1's five-term compound-SELECT limit. The checker reads all result sets and compares every table with the source manifest.
+- Core, prediction-shard and provider-odds import steps now iterate the numbered parts in stable lexical order. Every file remains safe to replay because rows are inserted with `INSERT OR IGNORE`.
+- Added `scripts/test_d1_export_sql_chunks.py`: it exports 610 synthetic rows into three files, checks every statement under the 92 KB safety bound, replays all parts into SQLite, replays them a second time to prove idempotency, and confirms that oversized single rows are rejected.
+- CI run #1603 completed successfully on this branch: the D1 chunk/export regression, application tests, TypeScript and build all passed. The regression proves 610 rows are preserved after import and retry.
+
+### Current validation and external-check note
+- The production Worker from PR #82 is live and `/api/d1/health` returned `schema_ready: true` for its single original D1 database.
+- D1 diagnostic run #8 applied and verified migrations 0001–0005 on all four WEUR databases.
+- The Cloudflare GitHub App's separate `Workers Builds` PR check still reports failure on the feature branch. Its private dashboard log could not be inspected in this session. This is separate from the green Moneyball CI build and has not yet been shown to be a production deploy failure.
+- The D1 free-shard code is not yet merged/deployed. No business rows have been imported; Supabase remains the source of truth.
