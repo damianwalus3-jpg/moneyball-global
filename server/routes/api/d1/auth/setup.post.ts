@@ -7,6 +7,7 @@ import {
   jsonResponse,
   parseJson,
   validOrigin,
+  hashPassword,
   OWNER_KEY_AUTH_MARKER,
 } from "../../../../utils/d1-auth";
 
@@ -25,8 +26,10 @@ export default defineHandler(async (event) => {
   const body = await parseJson<Record<string, unknown>>(request);
   const setupCodeValue = body?.["setupCode"];
   const emailValue = body?.["email"];
+  const passwordValue = body?.["password"];
   const suppliedKey = typeof setupCodeValue === "string" ? setupCodeValue : "";
   const email = typeof emailValue === "string" ? emailValue.trim().toLowerCase() : "";
+  const password = typeof passwordValue === "string" ? passwordValue : "";
 
   try {
     if (!(await allowAuthAttempt(db, request, email || "owner-setup", 3))) {
@@ -43,12 +46,21 @@ export default defineHandler(async (event) => {
   if (!/^\S+@\S+\.\S+$/.test(email)) {
     return jsonResponse({ ok: false, error: "INVALID_EMAIL" }, 400);
   }
+  if (password.length < 12 || password.length > 128) {
+    return jsonResponse({ ok: false, error: "INVALID_PASSWORD" }, 400);
+  }
 
   let stage = "OWNER_LOOKUP";
   try {
     const existing = await db.prepare(
-      "SELECT id, email, disabled FROM app_users WHERE email = ? COLLATE NOCASE LIMIT 1",
-    ).bind(email).first<{ id: string; email: string; disabled: number }>();
+      "SELECT id, email, disabled, password_hash, password_salt FROM app_users WHERE email = ? COLLATE NOCASE LIMIT 1",
+    ).bind(email).first<{
+      id: string;
+      email: string;
+      disabled: number;
+      password_hash: string;
+      password_salt: string;
+    }>();
 
     stage = "OWNER_COUNT";
     const users = await db.prepare("SELECT COUNT(*) AS count FROM app_users").first<{ count: number }>();
@@ -60,13 +72,31 @@ export default defineHandler(async (event) => {
     }
     if (existing.disabled) return jsonResponse({ ok: false, error: "ACCOUNT_DISABLED" }, 403);
 
-    // Keep the imported owner ID intact; only switch its authentication marker.
-    stage = "ACCESS_MARKER_SAVE";
+    // The setup secret is only a one-time activation factor. Persist a PBKDF2
+    // password hash so normal sign-in never depends on the Cloudflare secret.
+    const hasLegacyMarker =
+      existing.password_hash === OWNER_KEY_AUTH_MARKER &&
+      existing.password_salt === OWNER_KEY_AUTH_MARKER;
+    const isUninitialized = !existing.password_hash && !existing.password_salt;
+    if (!hasLegacyMarker && !isUninitialized) {
+      return jsonResponse({ ok: false, error: "OWNER_ALREADY_ACTIVATED" }, 409);
+    }
+
+    stage = "PASSWORD_HASH_SAVE";
+    const credentials = await hashPassword(password);
     const update = await db.prepare(
-      "UPDATE app_users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?",
-    ).bind(OWNER_KEY_AUTH_MARKER, OWNER_KEY_AUTH_MARKER, new Date().toISOString(), existing.id).run();
-    if (update.success === false) {
-      return jsonResponse({ ok: false, error: "OWNER_ACCESS_KEY_SAVE_FAILED" }, 500);
+      "UPDATE app_users SET password_hash = ?, password_salt = ?, updated_at = ? " +
+      "WHERE id = ? AND ((password_hash = ? AND password_salt = ?) OR (password_hash = '' AND password_salt = ''))",
+    ).bind(
+      credentials.password_hash,
+      credentials.password_salt,
+      new Date().toISOString(),
+      existing.id,
+      OWNER_KEY_AUTH_MARKER,
+      OWNER_KEY_AUTH_MARKER,
+    ).run();
+    if (update.success === false || Number(update.meta?.changes ?? 0) !== 1) {
+      return jsonResponse({ ok: false, error: "OWNER_ALREADY_ACTIVATED" }, 409);
     }
 
     stage = "SESSION_CREATE";
