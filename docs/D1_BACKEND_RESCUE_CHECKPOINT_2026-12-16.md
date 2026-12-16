@@ -527,3 +527,16 @@ The current implementation uses:
 - **Next action:** manually dispatch `MONEYBALL Supabase to free D1 shards migration` from current `main` with `phase=provider_odds` and `confirm_import=true`. Since no cursor was saved, this will start with the first UUID batch; it must export dependencies, import the batch, verify cumulative source/destination counts, run `PRAGMA foreign_key_check`, and only then save dependency and UUID cursor markers.
 - Do not launch another Provider Odds run until the current batch finishes successfully and the cursor is verified. For each later batch, re-dispatch the same phase once; do not reset markers or manually change the cursor.
 - Supabase remains intact and authoritative. Do not switch frontend traffic to D1 until all Provider Odds batches, full count/FK audits, D1 application read-path checks and Android end-to-end verification are complete.
+
+## Update — Provider Odds batch 1 imported, count-verified and cursor saved (2026-12-16, Europe/Brussels)
+
+- Workflow run #13 / ID `49818818534`, branch `main`, source commit `9c4de1fb5ede68c42b85ba461832882b36617971`, phase `provider_odds`, completed with **success**.
+- The corrected read-only exporter completed the first UUID keyset batch: `provider_odds=20,000` rows, cumulative progress `20,000 / 219,022`.
+- Last UUID in the imported first batch: `1754532c-5a2a-4eed-aa1c-e297607868b3`.
+- First-run dependency tables were exported and imported before odds rows. Source/destination counts verified: `provider_odds=20,000`, `app_users=1`, `scan_runs=217`, `matches=5,155`. Checker output: `D1 import verification passed. All 4 source table counts match the destination.`
+- Integrity check: `PRAGMA foreign_key_check` returned zero violations.
+- Both durable state writes succeeded after count and FK verification: `odds_dependencies=complete` and Provider Odds cursor advanced to the last UUID above with `imported_rows=20,000`, `expected_rows=219,022`, `status=in_progress`.
+- Run conclusion: **success**. The first 20,000 Provider Odds records are now imported and verified in `moneyball-provider-odds-db`. No Supabase source records were changed.
+- Remaining Provider Odds rows: **199,022**. At the configured 20,000-row cap this requires ten more batches (nine full 20,000-row batches and one final 19,022-row batch).
+- **Next action:** manually dispatch the same migration workflow from `main` with `phase=provider_odds` and `confirm_import=true`. The workflow reads the saved cursor and will export the next UUID keyset range; do not reset or manually edit the cursor. Wait for successful cumulative count verification, FK check and cursor save before dispatching each subsequent batch.
+- Keep Supabase untouched and authoritative. Do not cut over frontend traffic until all 219,022 Provider Odds rows are verified and the D1 application read-path and Android end-to-end checks pass.
