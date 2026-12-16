@@ -161,12 +161,13 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_odds: odds,
       api_football_pages_fetched: pagesFetched,
     };
-  } catch {
+  } catch (error) {
+    const diagnostic = (error as Error & { diagnostic?: BrowserOddsError }).diagnostic;
     return {
       api_football_source: "browser",
       api_football_date: date,
       api_football_odds: [],
-      api_football_error: {
+      api_football_error: diagnostic ?? {
         code: "NETWORK_ERROR",
         message: "Nie udało się połączyć z API-Football bezpośrednio z telefonu. Sprawdź internet i spróbuj później. Klucz nie został wysłany do Moneyball.",
         http_status: null,
