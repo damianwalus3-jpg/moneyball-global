@@ -1,95 +1,99 @@
 import { defineHandler } from "nitro";
+import {
+  getD1Environment,
+  jsonResponse,
+  type D1DatabaseBinding,
+} from "../../../utils/d1-auth";
 
-interface D1Statement {
-  bind(...values: (string | number | null)[]): D1Statement;
-  first<T = Record<string, unknown>>(): Promise<T | null>;
-}
+const REQUIRED_MIGRATIONS = [
+  "0001_initial.sql",
+  "0002_moneyball_tracker_scan_state.sql",
+  "0003_d1_auth_rate_limits.sql",
+  "0004_preserve_nullable_historical_odds.sql",
+  "0005_durable_data_import_state.sql",
+] as const;
 
-interface D1DatabaseBinding {
-  prepare(query: string): D1Statement;
-}
-
-interface CloudflareRuntimeRequest extends Request {
-  runtime?: {
-    cloudflare?: {
-      env?: {
-        DB?: D1DatabaseBinding;
-      };
-    };
-  };
-}
-
-function json(data: Record<string, unknown>, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-}
-
-/**
- * Read-only readiness probe for the parallel Cloudflare D1 backend.
- * It deliberately returns no user data and does not change application traffic.
- */
-export default defineHandler(async (event) => {
-  const request = event.req as unknown as CloudflareRuntimeRequest;
-  const db = request.runtime?.cloudflare?.env?.DB;
-
+async function inspectDatabase(
+  db: D1DatabaseBinding | undefined,
+  name: string,
+  requiredTables: readonly string[],
+): Promise<Record<string, unknown>> {
   if (!db) {
-    return json(
-      {
-        ok: false,
-        backend: "cloudflare-d1",
-        code: "D1_BINDING_UNAVAILABLE",
-        message: "Cloudflare D1 binding is not attached to this Worker deployment.",
-      },
-      503,
-    );
+    return { name, ready: false, error: "binding_missing" };
   }
 
   try {
-    const migration = await db
-      .prepare("SELECT name FROM d1_migrations WHERE name = ? LIMIT 1")
-      .bind("0001_initial.sql")
-      .first<{ name: string }>();
+    const migrationResult = await db.prepare(
+      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?)",
+    ).bind(...REQUIRED_MIGRATIONS).first<{ count: number }>();
 
-    const tables = await db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'",
-      )
-      .first<{ count: number }>();
+    const tableResult = await db.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (" +
+        requiredTables.map(() => "?").join(",") +
+        ")",
+    ).bind(...requiredTables).all<{ name: string }>();
 
-    const required = await db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('app_users','app_sessions','matches','predictions','coupons','coupon_legs','match_results','bankroll_transactions')",
-      )
-      .first<{ count: number }>();
+    const present = new Set((tableResult.results ?? []).map((row) => row.name));
+    const missingTables = requiredTables.filter((table) => !present.has(table));
+    const migrationCount = Number(migrationResult?.count ?? 0);
 
-    return json({
-      ok: Boolean(migration) && Number(required?.count ?? 0) === 8,
-      backend: "cloudflare-d1",
-      database: "moneyball-global-db",
-      region: "WEUR",
-      schema: migration?.name ?? null,
-      schema_ready: Boolean(migration) && Number(required?.count ?? 0) === 8,
-      application_tables: Number(tables?.count ?? 0),
-      required_tables: Number(required?.count ?? 0),
-      mode: "parallel-readiness-only",
-      production_cutover: false,
-      user_data_migrated: false,
-    }, Boolean(migration) && Number(required?.count ?? 0) === 8 ? 200 : 503);
+    return {
+      name,
+      ready: migrationCount === REQUIRED_MIGRATIONS.length && missingTables.length === 0,
+      migrations_applied: migrationCount,
+      migrations_required: REQUIRED_MIGRATIONS.length,
+      missing_tables: missingTables,
+    };
   } catch {
-    return json(
-      {
-        ok: false,
-        backend: "cloudflare-d1",
-        code: "D1_READINESS_QUERY_FAILED",
-        message: "The D1 database is reachable but its readiness query failed.",
-      },
-      503,
-    );
+    return { name, ready: false, error: "database_check_failed" };
   }
+}
+
+/**
+ * Read-only readiness check for all four free-plan D1 databases.
+ * No owner data or row counts are exposed by this endpoint.
+ */
+export default defineHandler(async (event) => {
+  const request = event.req as unknown as Request;
+  const env = getD1Environment(request);
+  if (!env) {
+    return jsonResponse({
+      ok: false,
+      backend: "cloudflare-d1-free-shards",
+      error: "WORKER_ENV_UNAVAILABLE",
+    }, 503);
+  }
+
+  const [main, predictionsA, predictionsB, odds] = await Promise.all([
+    inspectDatabase(env.DB, "moneyball-global-db", [
+      "app_users", "app_sessions", "matches", "predictions", "coupons",
+      "coupon_legs", "match_results", "bankroll_transactions",
+      "moneyball_import_state",
+    ]),
+    inspectDatabase(env.PREDICTIONS_A, "moneyball-predictions-a-db", [
+      "app_users", "app_sessions", "scan_runs", "matches", "predictions",
+      "moneyball_import_state",
+    ]),
+    inspectDatabase(env.PREDICTIONS_B, "moneyball-predictions-b-db", [
+      "app_users", "app_sessions", "scan_runs", "matches", "predictions",
+      "moneyball_import_state",
+    ]),
+    inspectDatabase(env.ODDS, "moneyball-provider-odds-db", [
+      "app_users", "matches", "provider_odds", "moneyball_import_state",
+    ]),
+  ]);
+
+  const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
+  const ready = Object.values(databases).every((database) => database.ready === true);
+
+  return jsonResponse({
+    ok: ready,
+    backend: "cloudflare-d1-free-shards",
+    region: "WEUR",
+    schema_ready: ready,
+    databases,
+    mode: "parallel-shards-readiness-only",
+    production_cutover: false,
+    user_data_migrated: false,
+  }, ready ? 200 : 503);
 });
