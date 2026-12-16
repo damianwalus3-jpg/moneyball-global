@@ -157,7 +157,7 @@ jobs:
 
           if ! bunx wrangler d1 execute "$database" --remote --file /tmp/moneyball-d1-write-permission-probe.sql; then
             echo "::error::Cloudflare rejected the D1 import permission preflight for $database."
-            echo "::error::Create an Account API token with Account > D1 > Edit (D1 Write), scope it to the Moneyball account, then replace the CLOUDFLARE_API_TOKEN GitHub Actions secret."
+            echo "::error::Create an Account API token scoped to the Moneyball account with both Workers Scripts Edit (Workers Editor, for deployments) and D1 Edit (D1 Write, for imports), then replace the CLOUDFLARE_API_TOKEN GitHub Actions secret."
             exit 1
           fi
           echo "PASS: D1 Write permission confirmed for $database before bulk export/import."
