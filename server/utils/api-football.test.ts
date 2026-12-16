@@ -2,9 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   classifyApiFootballFailure,
   classifyApiFootballNetworkFailure,
+  readRateLimitRemaining,
 } from "./api-football";
 
 describe("API-Football safe diagnostics", () => {
+  it("reads the documented per-minute remaining response header", () => {
+    expect(readRateLimitRemaining(new Headers({ "X-RateLimit-Remaining": "17" }))).toBe(17);
+    expect(readRateLimitRemaining(new Headers({ "x-ratelimit-remaining": "0" }))).toBe(0);
+    expect(readRateLimitRemaining(new Headers())).toBeNull();
+    expect(readRateLimitRemaining(new Headers({ "X-RateLimit-Remaining": "unknown" }))).toBeNull();
+  });
+
   it("recognizes invalid credentials without exposing provider payload", () => {
     const result = classifyApiFootballFailure(401, { token: "invalid" });
     expect(result.code).toBe("AUTHENTICATION_ERROR");

@@ -76,3 +76,11 @@ export function classifyApiFootballNetworkFailure(): ApiFootballFailure {
     http_status: null,
   };
 }
+
+/** Reads the documented API-SPORTS per-minute remaining quota response header. */
+export function readRateLimitRemaining(headers: Headers): number | null {
+  const value = headers.get("X-RateLimit-Remaining");
+  if (value == null) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
