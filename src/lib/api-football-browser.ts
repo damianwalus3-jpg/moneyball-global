@@ -306,7 +306,7 @@ function collectFixtureFilterDiagnostics(
   const samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }> = [];
   for (const item of all) {
     const reason = fixtureFilterReason(item, catalogs);
-    reasons[reason] += 1;
+    reasons[reason] = (reasons[reason] ?? 0) + 1;
     if (reason !== "eligible" && samples.length < 12) {
       const rawLeague = item["league"] as Record<string, unknown> | undefined;
       const teams = item["teams"] as Record<string, unknown> | undefined;
@@ -548,6 +548,7 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: fixtureData.fixtures,
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: fixtureData.fixtures.length,
+      api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: [],
       api_football_error: providerError(error),
       api_football_odds_pages_fetched: 0,
