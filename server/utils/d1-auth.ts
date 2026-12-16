@@ -29,6 +29,8 @@ export interface D1WorkerEnv {
   ODDS?: D1DatabaseBinding;
   MONEYBALL_OWNER_SETUP_CODE?: string;
   API_FOOTBALL_KEY?: string;
+  API_FOOTBALL_EGRESS_URL?: string;
+  API_FOOTBALL_EGRESS_TOKEN?: string;
 }
 
 interface CloudflareRuntimeRequest extends Request {

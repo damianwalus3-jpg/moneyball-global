@@ -1,4 +1,5 @@
 import { defineHandler } from "nitro";
+import { apiFootballTransportMode, isApiFootballConfigured } from "../../../utils/api-football-transport";
 import {
   getD1Environment,
   jsonResponse,
@@ -118,7 +119,8 @@ export default defineHandler(async (event) => {
   return jsonResponse({
     ok: ready,
     auth_crypto_ready: authCryptoReady,
-    api_football_key_configured: Boolean(env.API_FOOTBALL_KEY),
+    api_football_key_configured: isApiFootballConfigured(env),
+    api_football_transport: apiFootballTransportMode(env),
     auth_crypto_error: authCryptoError,
     backend: "cloudflare-d1-free-shards",
     region: "WEUR",
