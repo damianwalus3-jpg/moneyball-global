@@ -37,9 +37,12 @@ export function getCouponDisplayTotals(
   const storedCombined = validOdds(coupon.combined_odds) ?? validOdds(coupon.total_odds);
   const legPrices = legs.map((leg) => validOdds(leg.odds) ?? validOdds(leg.prediction_odds));
   const completeLegPrices = legs.length === coupon.target_legs && legPrices.every((price) => price != null);
-  const calculatedCombined = completeLegPrices
+  const rawCalculatedCombined = completeLegPrices
     ? (legPrices as number[]).reduce((total, price) => total * price, 1)
     : null;
+  const calculatedCombined = rawCalculatedCombined == null
+    ? null
+    : Math.round(rawCalculatedCombined * 1000) / 1000;
   const combinedOdds = storedCombined ?? (
     calculatedCombined != null && calculatedCombined > 1 ? calculatedCombined : null
   );
