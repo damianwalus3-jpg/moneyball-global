@@ -287,17 +287,17 @@ export default defineHandler(async(event)=>{
     let apiAccount:ApiFootballAccountStatus|null=null;
     let importDiagnostic:OddsImportStats|null=null;
     if(browserMode){
-      const browserError=scanInput.api_football_error&&typeof scanInput.api_football_error==="object"
-        ?scanInput.api_football_error as Record<string,unknown>:null;
+      const browserError=browserFixtureError??browserOddsError;
       if(browserError){
         const code=String(browserError["code"]??"PROVIDER_ERROR");
         const safeMessages:Record<string,string>={
-          RATE_LIMIT:"API-Football zablokowało żądanie z Twojego łącza internetowego. Nie ponawiaj skanu; sprawdzimy przyczynę.",
+          RATE_LIMIT:"API-Football zablokowało żądanie z Twojego łącza internetowego. Nie ponawiaj skanu.",
           AUTHENTICATION_ERROR:"API-Football odrzuciło klucz zapisany w tej przeglądarce.",
           PLAN_ACCESS:"Twoje konto API-Football nie ma dostępu do tego endpointu.",
-          PROVIDER_ERROR:"API-Football zwróciło błąd przy pobieraniu kursów.",
+          PROVIDER_ERROR:"API-Football zwróciło błąd podczas pobierania terminarza lub kursów.",
           NETWORK_ERROR:"Przeglądarka nie połączyła się z API-Football. Możliwy jest problem z internetem lub CORS.",
-          INVALID_RESPONSE:"API-Football zwróciło nieprawidłową odpowiedź."
+          INVALID_RESPONSE:"API-Football zwróciło nieprawidłową odpowiedź.",
+          PAGINATION_LIMIT:"API-Football ma więcej stron kursów niż limit jednego skanu. Pokrycie kursów jest niepełne."
         };
         apiStatus="provider_error";
         apiDiagnostic={
@@ -305,16 +305,23 @@ export default defineHandler(async(event)=>{
           message:safeMessages[code]??safeMessages["PROVIDER_ERROR"]!,
           http_status:typeof browserError["http_status"]==="number"?browserError["http_status"]:null
         };
+      }else if(!hasCanonicalBrowserFixtures){
+        apiStatus="provider_error";
+        apiDiagnostic={code:"FIXTURE_SOURCE_MISSING",message:"Nie otrzymano pełnego dziennego terminarza API-Football. Skan użył awaryjnego terminarza FootyNomad.",http_status:null};
+      }else if((browserFixtures??[]).length===0){
+        apiStatus="checked_no_quotes";
+        apiDiagnostic={code:"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze europejskich krajowych lig seniorów mężczyzn nie znaleziono spotkań na ten dzień.",http_status:200};
       }else{
         importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[]);
         imported=importDiagnostic.imported;
-        apiStatus=imported>0?"checked":"checked_no_quotes";
-        if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"API-Football odpowiedziało bezpośrednio przeglądarce i zwróciło "+imported+" obsługiwanych kursów.",http_status:200};
-        else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Połączenie z API-Football działa, ale dostawca nie zwrócił kursów przedmeczowych dla tej daty.",http_status:200};
-        else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Nazwy drużyn dopasowano w "+importDiagnostic.team_names_matched+" pozycjach API, ale godzina rozpoczęcia różni się o ponad 4 godziny.",http_status:200};
-        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"API zwróciło "+importDiagnostic.provider_fixtures+" pozycji, ale nie rozpoznano tych samych drużyn. Przykładowe pozycje API: "+importDiagnostic.unmatched_samples.join("; ")+".",http_status:200};
-        else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano, ale odpowiedź nie zawierała Bwin, Unibet, Ladbrokes, Circus lub betFIRST.",http_status:200};
-        else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Znaleziono obsługiwanych bukmacherów, ale ich rynki nie pasują do typów MONEYBALL.",http_status:200};
+        apiStatus=!oddsPaginationComplete?"checked_partial":imported>0?"checked":"checked_no_quotes";
+        if(!oddsPaginationComplete)apiDiagnostic={code:"PAGINATION_INCOMPLETE",message:"Pobrano "+oddsPagesFetched+" z "+oddsPagesTotal+" stron kursów. Terminarz obejmuje "+matches.length+" europejskich meczów; pokrycie kursów jest częściowe.",http_status:200};
+        else if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"Terminarz API-Football objął "+matches.length+" europejskich meczów. Kursy dopasowano po niezmiennym ID wydarzenia; zaimportowano "+imported+" kursów.",http_status:200};
+        else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Terminarz "+matches.length+" meczów został pobrany, ale API-Football nie udostępniło kursów przedmeczowych na tę datę.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Nie dopasowano ID meczu; nazwy drużyn pasowały w "+importDiagnostic.team_names_matched+" pozycjach, ale różniła się godzina rozpoczęcia.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"Kursy API-Football nie wskazywały żadnego ID z dziennego terminarza. Przykładowe pozycje API: "+importDiagnostic.unmatched_samples.join("; ")+".",http_status:200};
+        else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano po ID, ale API nie zwróciło Bwin, Unibet, Ladbrokes, Circus lub betFIRST.",http_status:200};
+        else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Bukmacherzy zostali rozpoznani, ale ich rynki nie pasują do typów MONEYBALL.",http_status:200};
       }
     }else if(env.API_FOOTBALL_KEY){
       try{
