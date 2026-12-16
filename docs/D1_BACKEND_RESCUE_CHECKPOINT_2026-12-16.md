@@ -386,3 +386,40 @@ This update is based on the completed GitHub Actions run and its actual job logs
 - Confirm `PRAGMA foreign_key_check` returns zero violations and that the durable `core` marker is saved as complete.
 - Only then may `predictions_a`, `predictions_b` or `provider_odds` be started.
 - Supabase remains intact and authoritative. No frontend cutover or D1 owner activation has been performed.
+
+
+## Update — CORE verification redesign and successful CI/deployment (2026-12-16, Europe/Brussels)
+
+### CORE run #3 — confirmed outcome
+- Workflow run: #3, GitHub Actions run ID `49785038362`, branch `main`, source commit `784d76970fa6f0481c50f41fe29049c673a2bb52`.
+- Inputs: `phase=core`, `confirm_import=true`.
+- Export of operational/core source data succeeded.
+- Import step `Import core records in foreign-key order` completed successfully against `moneyball-global-db`.
+- The source/destination verification step failed again. The reason was not missing imported rows: Wrangler's `d1 execute --remote --json --file verify.sql` response for a multi-statement SQL file exposed aggregate execution metadata instead of the individual SELECT result sets. Recursive JSON parsing cannot recover result rows that Wrangler did not return. The workflow correctly stopped before the foreign-key check and before writing the durable `core=complete` marker.
+- **CORE is still not verified or complete.** The data import step succeeded and is safe to replay because SQL inserts use `INSERT OR IGNORE`; run #3 is not a successful migration completion.
+
+### Final verification design
+The previous multiple-SELECT approach and the first `UNION ALL` redesign were both retired. D1 has a compound-select guardrail, so verification must not depend on a 22-term UNION query.
+
+The current implementation uses:
+- `scripts/export_supabase_to_d1.py`: generates exactly one SQL `SELECT` statement with one scalar `COUNT(*)` subquery per expected table. Each output column is named `<table>__count`. It returns one row containing all counts; no UNION and no multi-statement file execution are needed.
+- `.github/workflows/d1-data-migration.yml`: reads the generated SQL into a shell variable and calls Wrangler with `--command "$verification_sql"`, capturing the actual one-row result JSON.
+- `scripts/check_d1_import.py`: recursively reads Wrangler envelopes and supports both tall `table_name/actual` results and the production wide `<table>__count` row. It preserves zero counts and rejects missing, non-integer or conflicting values.
+- `scripts/test_d1_export_sql_chunks.py`: executes the generated single-row scalar-subquery statement in SQLite and verifies nonzero and zero table counts, one statement, and no compound SELECT.
+- `scripts/test_check_d1_import.py`: tests flat, nested and wide Wrangler result shapes, zero-count tables, text-prefixed JSON, missing output and conflicting values.
+- The checker and exporter remain read-only against the Supabase source. The import write remains a separate explicit `core` workflow phase.
+
+### Final validation on current main
+- Current main commit: `292830b677df2126c757926adff6363d06024925`.
+- Moneyball CI #1642, run ID `49793037153`: **success**. Confirmed passing steps include D1 migration utility compilation, bounded/idempotent SQL import regression, nested/wide JSON count-parser regression, all app tests, TypeScript, build and Wrangler dry-run.
+- Cloudflare Worker deployment #1159, run ID `49793037306`: **success**. The build, Worker deploy and production check of all four D1 databases with seven migrations all passed.
+- The earlier CI failures #1637–#1641 were regression-test assertion issues while validating the new checker; the current #1642 is the first complete green run containing the final scalar-subquery verification implementation.
+
+### Current data status and next action
+- The CORE export manifest from the first attempts remains 20,391 records across 22 tables. The source remains read-only and authoritative.
+- CORE data has been replayed into the main D1 database; Wrangler reported zero newly written rows for already-imported parts during retry, consistent with the idempotent `INSERT OR IGNORE` mechanism.
+- Destination row counts have **not yet** been confirmed with the final scalar-subquery checker. `PRAGMA foreign_key_check` has not yet been reached for a successful CORE run, and the durable `core=complete` marker has not been written.
+- Next: manually dispatch `MONEYBALL Supabase to free D1 shards migration` from current `main` with `phase=core` and `confirm_import=true`. This will safely replay existing inserts and then run the new single-row verification, foreign-key check and completion marker.
+- Do not start `predictions_a`, `predictions_b` or `provider_odds` until the CORE run completes green and its `core=complete` marker is saved.
+- Supabase remains intact and authoritative. D1 frontend cutover and D1 owner activation remain disabled.
+- The PostgreSQL URI/password was pasted into the chat during setup and has not been rotated, at the user's request. The credential is not stored in repository files or documentation. Avoid displaying it again; rotation remains a security recommendation.
