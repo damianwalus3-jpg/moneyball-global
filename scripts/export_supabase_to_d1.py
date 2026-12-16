@@ -153,7 +153,7 @@ def write_batch(handle, table: str, col_sql: str, columns: tuple[str, ...], rows
                 f"D1 statement safety limit is {MAX_INSERT_SQL_BYTES}. "
                 "Refusing to truncate or silently omit source data."
             )
-        if tuples and current_bytes + separator_bytes + row_bytes + 1 > MAX_INSERT_SQL_BYTES:
+        if tuples and current_bytes + separator_bytes + row_bytes + 2 > MAX_INSERT_SQL_BYTES:
             handle.write(prefix + "\n" + ",\n".join(tuples) + ";\n")
             tuples = []
             current_bytes = prefix_bytes
