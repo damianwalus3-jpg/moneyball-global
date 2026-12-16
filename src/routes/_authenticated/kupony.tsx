@@ -80,7 +80,7 @@ function Kupony(){
       <div className="mt-1 font-semibold">{matchLabel(matchById.get(p.match_id))}</div>
       <div className="mt-1 text-sm">{couponSelection(p.market,p.selection)}</div>
       <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm"><span className="text-muted-foreground">Prawdopodobieństwo modelu {fmtPct(p.probability)}</span><strong>Kurs {fmtOdds(p.odds)}</strong></div>
-      {coverage["odds_bookmaker"]&&<div className="mt-1 text-xs text-muted-foreground">Bukmacher: {String(coverage["odds_bookmaker"])} · cena zapisana jako pierwsza potwierdzona</div>}
+      {typeof coverage["odds_bookmaker"]==="string"&&<div className="mt-1 text-xs text-muted-foreground">Bukmacher: {coverage["odds_bookmaker"]} · cena zapisana jako pierwsza potwierdzona</div>}
      </div>;
     })}
     <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -96,7 +96,7 @@ function Kupony(){
    {query.isPending?<PageLoader/>:query.isError?<div className="surface-card p-4 text-sm text-destructive">Nie udało się odczytać kuponów z D1. {query.error.message}</div>:coupons.length===0?<EmptyState icon={Ticket} title="Brak kuponów" description="Zatwierdzone typy pojawią się w generatorze po skanie."/>:<div className="grid gap-2">
     {[...coupons].sort((a,b)=>b.created_at.localeCompare(a.created_at)).map(c=>{
      const couponLegs=legs.filter(l=>l.coupon_id===c.id).sort((a,b)=>a.leg_number-b.leg_number);
-     const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds})));
+     const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds??null})));
      return <article key={c.id} className="surface-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2"><strong className="text-base leading-6">{c.name}</strong><Badge variant={c.status==="won"?"success":c.status==="lost"?"destructive":c.status==="pending"?"secondary":"outline"}>{statusLabel(c.status)}</Badge></div>
       <div className="mt-1 text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pl-BE")} · {c.coupon_type} · {couponLegs.length} zdarzenia</div>
