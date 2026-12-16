@@ -12,9 +12,19 @@ export interface ApiFootballRequest {
 }
 
 export function apiFootballTransportMode(env: ApiFootballTransportEnv): ApiFootballTransportMode {
-  const hasUrl = Boolean(env.API_FOOTBALL_EGRESS_URL?.trim());
+  const rawUrl = env.API_FOOTBALL_EGRESS_URL?.trim() ?? "";
+  const hasUrl = Boolean(rawUrl);
   const hasToken = Boolean(env.API_FOOTBALL_EGRESS_TOKEN?.trim());
-  if (hasUrl || hasToken) return hasUrl && hasToken ? "dedicated_egress" : "misconfigured";
+  if (hasUrl || hasToken) {
+    if (!hasUrl || !hasToken) return "misconfigured";
+    try {
+      const url = new URL(rawUrl);
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) return "misconfigured";
+    } catch {
+      return "misconfigured";
+    }
+    return "dedicated_egress";
+  }
   return env.API_FOOTBALL_KEY?.trim() ? "direct" : "not_configured";
 }
 
