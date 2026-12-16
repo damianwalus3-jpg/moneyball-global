@@ -46,3 +46,11 @@ End-to-end activation and password-only sign-in have not been independently obse
 The ODDS-shard match-mirroring fix is merged on main as `b7c65da186e72714a7767299ac1b6983f65a1963` and deployed. Newly scanned match rows are mirrored into the separate ODDS D1 database before quote insertion, satisfying `provider_odds.match_id` foreign keys. Its CI, Cloudflare deployment and production D1 health checks passed.
 
 Current remaining operational blocker: configure the approved provider secret `API_FOOTBALL_KEY` in the Cloudflare Worker Production environment (never send the key in chat), then confirm fresh Belgian bookmaker quotes are imported for a real current fixture before claiming automatic coupon generation is restored.
+
+## Related production update — coupon write idempotency, 2026-12-16
+
+PR #100 merged to main as `ef7a7e7e772dd773e24bb74efeef060c3edbd4b7`. A coupon preview now retains one stable idempotency key across an ambiguous network retry, preventing duplicate coupons and duplicate EUR 5 bankroll stake entries. The key is replaced only for a new preview and cleared after confirmed success or explicit preview reset.
+
+Verification: PR-head CI `49864879727` SUCCESS; main CI `49865117465` SUCCESS; Cloudflare deployment `49865117450` SUCCESS. Deployed Worker version: `41936eb3-0295-4eb9-9b6e-903470a8a731`. Live health independently confirms `ok=true`, all four D1 databases ready, 7/7 migrations and no missing tables.
+
+The original auth smoke-test and full migration limitations above remain unchanged. Production health still reports `api_football_key_configured=false`, `production_cutover=false` and `user_data_migrated=false`. No Android end-to-end coupon save/retry test has been performed yet.
