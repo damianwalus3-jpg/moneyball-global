@@ -113,12 +113,13 @@ function Mecze(){
     </div>
     {result.api_football_filter_diagnostics&&(
      <div className="mt-3 rounded-lg border border-border p-3">
-      <div className="font-semibold">Dlaczego mecze odpadły z filtra?</div>
+      <div className="font-semibold">Katalog lig i przyczyny odrzucenia</div>
+      <div className="mt-1 text-xs text-muted-foreground">Sezony katalogu: {result.api_football_filter_diagnostics.catalog_seasons.join(", ")||"brak"} · trafienia pamięci lokalnej: {result.api_football_filter_diagnostics.catalog_cache_hits} · katalog użyty awaryjnie: {result.api_football_filter_diagnostics.stale_catalog_seasons.join(", ")||"nie"}</div>
       <div className="mt-1 grid grid-cols-2 gap-1 text-xs text-muted-foreground sm:grid-cols-3">
        {Object.entries(result.api_football_filter_diagnostics.reasons).map(([reason,count])=><div key={reason}>{reason}: {count}</div>)}
       </div>
       {result.api_football_filter_diagnostics.samples.length>0&&<div className="mt-2 space-y-1 text-xs text-muted-foreground">
-       {result.api_football_filter_diagnostics.samples.slice(0,8).map((sample,index)=><div key={index}>{sample.country} · {sample.competition} · {sample.type||"brak typu"} · {sample.home} – {sample.away} → {sample.reason}</div>)}
+       {result.api_football_filter_diagnostics.samples.slice(0,8).map((sample,index)=><div key={index}>{sample.country} · {sample.competition} · typ katalogu: {sample.type||"brak"} · ID ligi: {sample.league_id||"brak"} · {sample.home} – {sample.away} → {sample.reason}</div>)}
       </div>}
      </div>
     )}
