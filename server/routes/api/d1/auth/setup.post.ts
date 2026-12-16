@@ -1,5 +1,6 @@
 import { defineHandler } from "nitro";
 import {
+  allowAuthAttempt,
   constantTimeEqual,
   createSession,
   getD1Environment,
@@ -26,6 +27,9 @@ export default defineHandler(async (event) => {
   const suppliedCode = typeof body?.setupCode === "string" ? body.setupCode : "";
   const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body?.password === "string" ? body.password : "";
+  if (!(await allowAuthAttempt(db, request, email || "owner-setup", 3))) {
+    return jsonResponse({ ok: false, error: "TOO_MANY_SETUP_ATTEMPTS" }, 429, { "Retry-After": "600" });
+  }
   if (!constantTimeEqual(suppliedCode, setupCode)) {
     return jsonResponse({ ok: false, error: "INVALID_SETUP_CODE" }, 403);
   }
