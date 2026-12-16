@@ -6,7 +6,6 @@ export type ApiFootballFailureCode =
   | "PROVIDER_UNAVAILABLE"
   | "NETWORK_ERROR"
   | "INVALID_RESPONSE"
-  | "EGRESS_CONFIGURATION"
   | "PROVIDER_ERROR";
 
 export interface ApiFootballFailure {
@@ -84,4 +83,49 @@ export function readRateLimitRemaining(headers: Headers): number | null {
   if (value == null) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+export interface ApiFootballTransportConfig {
+  apiKey: string;
+  proxyUrl?: string | undefined;
+  proxyToken?: string | undefined;
+}
+
+/**
+ * Sends API-Football GET requests through a dedicated-egress relay when configured.
+ * The relay owns the API key; the Worker authenticates to it with a separate token.
+ * Direct Cloudflare egress remains a fallback until the relay is configured.
+ */
+export async function fetchApiFootball(
+  config: ApiFootballTransportConfig,
+  pathAndQuery: string,
+  timeoutMs = 20_000,
+): Promise<Response> {
+  if (!/^\/(?:status|odds)(?:\?.*)?$/.test(pathAndQuery)) {
+    throw new Error("Unsupported API-Football endpoint.");
+  }
+
+  const signal = AbortSignal.timeout(timeoutMs);
+  if (config.proxyUrl) {
+    if (!config.proxyToken || config.proxyToken.length < 32) {
+      throw new Error("API-Football proxy token is not configured securely.");
+    }
+    const base = new URL(config.proxyUrl);
+    if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) {
+      throw new Error("API-Football proxy URL must be a clean HTTPS origin.");
+    }
+    const target = new URL(pathAndQuery, base.origin);
+    return fetch(target, {
+      method: "GET",
+      headers: { authorization: "Bearer " + config.proxyToken },
+      signal,
+    });
+  }
+
+  if (!config.apiKey) throw new Error("API-Football API key is not configured.");
+  return fetch("https://v3.football.api-sports.io" + pathAndQuery, {
+    method: "GET",
+    headers: { "x-apisports-key": config.apiKey },
+    signal,
+  });
 }
