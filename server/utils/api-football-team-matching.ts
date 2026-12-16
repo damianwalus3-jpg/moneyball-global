@@ -1,5 +1,5 @@
 const PREFIXES = new Set(["fk", "ofk", "nk", "fc", "cf", "sc", "ac", "afc", "club"]);
-const GENERIC = new Set(["the", "team", "football", "club"]);
+const GENERIC = new Set(["the", "team", "football", "club", "city", "united", "town", "athletic", "sporting"]);
 const CYRILLIC: Record<string, string> = {
   а:"a", б:"b", в:"v", г:"g", д:"d", ђ:"dj", е:"e", ж:"z", з:"z", и:"i",
   ј:"j", к:"k", л:"l", љ:"lj", м:"m", н:"n", њ:"nj", о:"o", п:"p",
@@ -28,10 +28,6 @@ export function normalizeTeamName(value: unknown): string {
     .filter(Boolean);
   while (tokens.length && PREFIXES.has(tokens[0]!)) tokens.shift();
   return tokens.join(" ");
-}
-
-function tokenGroups(value: string): string[][] {
-  return value.split(" ").filter(Boolean).map((token) => [token]);
 }
 
 function acronymMatches(shortTokens: string[], longTokens: string[]): boolean {
@@ -70,7 +66,10 @@ export function teamNamesMatch(left: unknown, right: unknown): boolean {
   const leftRemainder = leftTokens.filter((token) => !rightSet.has(token));
   const rightRemainder = rightTokens.filter((token) => !leftSet.has(token));
 
-  if (leftRemainder.length === 0 || rightRemainder.length === 0) return true;
+  if (leftRemainder.length === 0 || rightRemainder.length === 0) {
+    const shorter = leftRemainder.length === 0 ? leftTokens : rightTokens;
+    return shorter.length >= 2 && distinctShared.length >= 1;
+  }
   return acronymMatches(leftRemainder, rightRemainder) ||
     acronymMatches(rightRemainder, leftRemainder);
 }
