@@ -109,12 +109,12 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_fixtures_total).toBe(7);
     expect(result.api_football_fixtures_eligible).toBe(4);
     expect(result.api_football_fixtures.map(x => (x["fixture"] as Record<string, unknown>)["id"]  )).toEqual([10, 11, 15, 16]);
-    expect(((result.api_football_fixtures[0]["league"] as Record<string, unknown>)["type"])).toBe("league");
-    expect(result.api_football_filter_diagnostics.reasons.eligible).toBe(4);
-    expect(result.api_football_filter_diagnostics.reasons.non_europe_country).toBe(1);
-    expect(result.api_football_filter_diagnostics.reasons.cup).toBe(1);
-    expect(result.api_football_filter_diagnostics.catalog_seasons).toEqual([2026]);
-    expect(result.api_football_filter_diagnostics.samples.some(sample=>sample.competition==="FA Cup"&&sample.reason==="cup")).toBe(true);
+    expect(((result.api_football_fixtures[0]!["league"] as Record<string, unknown>)["type"])).toBe("league");
+    expect(result.api_football_filter_diagnostics!.reasons["eligible"]).toBe(4);
+    expect(result.api_football_filter_diagnostics!.reasons["non_europe_country"]).toBe(1);
+    expect(result.api_football_filter_diagnostics!.reasons["cup"]).toBe(1);
+    expect(result.api_football_filter_diagnostics!.catalog_seasons).toEqual([2026]);
+    expect(result.api_football_filter_diagnostics!.samples.some(sample=>sample.competition==="FA Cup"&&sample.reason==="cup")).toBe(true);
     expect(result.api_football_odds).toHaveLength(2);
     expect(result.api_football_odds_pages_fetched).toBe(2);
     expect(result.api_football_odds_pages_total).toBe(2);
@@ -139,7 +139,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     vi.stubGlobal("fetch", secondFetch);
     const second = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(second.api_football_fixtures_eligible).toBe(1);
-    expect(second.api_football_filter_diagnostics.catalog_cache_hits).toBe(1);
+    expect(second.api_football_filter_diagnostics!.catalog_cache_hits).toBe(1);
     expect(secondFetch).toHaveBeenCalledTimes(2);
   });
 
@@ -186,7 +186,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_fixture_error?.code).toBe("RATE_LIMIT");
     expect(result.api_football_fixtures_total).toBe(1);
     expect(result.api_football_fixtures_eligible).toBe(0);
-    expect(result.api_football_filter_diagnostics.reasons.missing_league_catalog).toBe(1);
+    expect(result.api_football_filter_diagnostics!.reasons["missing_league_catalog"]).toBe(1);
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
