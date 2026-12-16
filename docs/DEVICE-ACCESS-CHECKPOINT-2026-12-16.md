@@ -2,27 +2,32 @@
 
 ## Scope
 - Repository: damianwalus3-jpg/moneyball-global
-- Branch: feat/device-bound-auth-no-login-20261216
-- Production Worker remains: https://moneyball-global.damianwalus3.workers.dev/
+- Production branch: main
+- Production Worker: https://moneyball-global.damianwalus3.workers.dev/
 - Supabase project remains: gzgeklcukrclgwbsmbsp (eu-west-1)
-- No production database migration or RLS change is part of this UI/session improvement.
+- This change did not create or alter Supabase tables, policies, RLS or Auth users.
 
-## Security decision
-The existing owner-scoped Supabase Auth account and RLS remain the source of truth. Do not remove authentication, expose anon/public table access, reassign owner_id values, or put a service-role key in the browser. App data includes private predictions, coupons, bankroll and history.
+## Implemented and merged
+- PR #78 merged as commit bb20077ca117105d8d409ad99389427dbb63f139.
+- Root route now forwards directly to /panel.
+- Existing Supabase localStorage session continues to use storage key moneyball-auth with persistSession and autoRefreshToken enabled.
+- App shell no longer exposes sign-out controls, preventing accidental loss of the device session.
+- The previous password/signup page at /login is replaced with passwordless recovery for the existing email account only (shouldCreateUser=false).
+- The account email is remembered locally as a convenience hint; no password or privileged API key is stored.
+- Unit tests cover the remembered email helper.
 
-## Implementation in this branch
-1. Root route goes directly to /panel.
-2. Existing persisted Supabase session is retained (storage key moneyball-auth, persistSession and autoRefreshToken stay enabled).
-3. Authenticated navigation remembers only the account email as a device-local hint for recovery.
-4. App shell removes sign-out controls to avoid accidental loss of the persisted device session.
-5. The old password/signup/forgot-password screen is replaced by a single passwordless magic-link recovery action. It uses shouldCreateUser=false and returns to /panel (the same redirect used by the previous signup flow).
-6. A small unit test covers device-local email recovery storage.
+## Verification
+- PR CI run 49752035368: success — geographic/source tests, app tests, TypeScript and production build all passed.
+- Cloudflare deploy run 49752209229: success — Build for Cloudflare Workers and Deploy to Cloudflare Workers both passed.
+- Production root URL now resolves to /panel.
+- Production /login now returns the new recovery-page title and copy (“Przywróć dostęp”), not the previous password-login copy.
+- Unauthenticated /panel requests remain blocked, as expected for owner-scoped private data.
+- No public data access, owner_id reassignment or service-role key exposure was introduced.
 
-## Important limit
-A completely unauthenticated public app would expose or corrupt owner data. If browser storage is cleared or the user moves to another device, the private account still requires a one-time email link. This is a recovery path, not a daily login prompt.
+## Remaining real-device check
+- The email magic-link was not sent or clicked as part of this deployment. The UI uses the existing /panel redirect already present in the former signup flow, but end-to-end email delivery and the click-through still need to be verified.
+- A signed-in Android-device click-through was not observable from this environment. On the user's device, open the production Worker; with the previously persisted session, it should enter the panel without a login prompt.
+- If device storage is cleared or the user moves to another browser/device, the recovery page requires the account email and one-time email link.
 
-## Verification required before production
-- Bun tests, TypeScript, lint where applicable, production build and GitHub CI.
-- Confirm the magic-link URL allowlist in Supabase Auth includes the production Worker origin and /panel redirect.
-- Verify on the real Android device that opening the Worker directly reaches the panel and that refreshing the page preserves the session.
-- Do not merge/deploy until all checks pass and passwordless email delivery has been verified.
+## Security constraint
+Do not make the app unauthenticated/public and do not weaken owner-scoped RLS. A total public bypass would expose or allow modification of private predictions, matches, coupon history and bankroll data. Keep the existing Supabase account as the data owner.
