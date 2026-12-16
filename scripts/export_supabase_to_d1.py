@@ -617,8 +617,13 @@ def main() -> None:
                 after_id=args.provider_after_id or None,
             )
             with conn.cursor() as cur:
-                cur.execute("SELECT COUNT(*) FROM public.provider_odds WHERE owner_id = %s::uuid", (owner_id,))
-                provider_total_actual = int(cur.fetchone()[0])
+                # open_source() configures dict_row globally, so COUNT(*) must
+                # be named and read through count_value() rather than row[0].
+                cur.execute(
+                    "SELECT COUNT(*) AS count FROM public.provider_odds WHERE owner_id = %s::uuid",
+                    (owner_id,),
+                )
+                provider_total_actual = count_value(cur.fetchone())
 
             provider_total = args.provider_expected_rows or provider_total_actual
             if provider_total != provider_total_actual:
