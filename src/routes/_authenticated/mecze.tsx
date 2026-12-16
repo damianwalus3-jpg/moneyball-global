@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, CheckCircle2, RefreshCw, ScanLine, XCircle, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -7,9 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fmtOdds, fmtPct } from "@/lib/format";
-import { liveD1MatchPageQuery } from "@/lib/queries";
+import { d1LatestScanRunQuery, liveD1MatchPageQuery } from "@/lib/queries";
 import { runD1DailyScan, type D1ScanResult } from "@/lib/d1-api";
-import { clearBrowserApiFootballKey, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
+import { brusselsDateKey, clearBrowserApiFootballKey, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -32,6 +32,8 @@ function form(value:unknown){
 }
 function Mecze(){
  const query=useQuery(liveD1MatchPageQuery()),client=useQueryClient();
+ const latestScanQuery=useQuery({...d1LatestScanRunQuery(),staleTime:0,refetchOnMount:"always",refetchInterval:5*60_000});
+ const autoScanAttemptedDate=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
@@ -52,6 +54,16 @@ function Mecze(){
   onError:(e:Error)=>toast.error(e.message),
  });
  const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
+ const today=brusselsDateKey();
+ useEffect(()=>{
+  if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||autoScanAttemptedDate.current===today)return;
+  autoScanAttemptedDate.current=today;
+  const lastScan=latestScanQuery.data;
+  if(String(lastScan?.scan_date??"")!==today){
+   toast.info("Automatycznie uruchamiam dzienny skan europejskich lig.");
+   scan.mutate();
+  }
+ },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  if(query.isPending)return <PageLoader/>;
  if(query.isError||!query.data)return <div className="surface-card p-5 text-sm text-destructive">Nie udało się pobrać meczów z D1. <Button variant="outline" size="sm" onClick={()=>void query.refetch()}>Spróbuj ponownie</Button></div>;
  const data=query.data,matches=data.matches as R[],predictions=data.predictions as R[];
@@ -61,7 +73,7 @@ function Mecze(){
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
-   description="Skanujemy dzisiejsze europejskie ligi seniorów mężczyzn. Każda prognoza otrzymuje decyzję zatwierdź/odrzuć oraz uzasadnienie."
+   description="Codziennie pobieramy pełny terminarz europejskich lig krajowych seniorów mężczyzn, analizujemy wszystkie przyszłe mecze i zapisujemy pierwszy potwierdzony kurs bez jego późniejszej podmiany."
    actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":"Uruchom skan"}</Button>}/>
   <div className="surface-card mb-4 space-y-3 p-3">
    <div>
