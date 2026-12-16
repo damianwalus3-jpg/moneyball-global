@@ -7,6 +7,7 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/func
 import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
+import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, type ApiFootballFailure } from "../../../../utils/api-football";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -86,7 +87,36 @@ async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixture
   }
   return saved;
 }
-async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<number>{
+class ApiFootballRequestError extends Error {
+  constructor(readonly diagnostic:ApiFootballFailure) { super(diagnostic.message); this.name="ApiFootballRequestError"; }
+}
+function hasApiFootballErrors(errors:unknown):boolean{
+  if(errors==null||errors===false||errors==="")return false;
+  if(Array.isArray(errors))return errors.length>0;
+  if(typeof errors==="object")return Object.keys(errors as Record<string,unknown>).length>0;
+  return Boolean(String(errors).trim());
+}
+function numericHeader(headers:Headers,name:string):number|null{
+  const value=headers.get(name);if(value==null)return null;const parsed=Number(value);return Number.isFinite(parsed)?parsed:null;
+}
+type ApiFootballAccountStatus={plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null};
+async function readApiFootballAccountStatus(key:string):Promise<ApiFootballAccountStatus>{
+  let response:Response;
+  try{response=await fetch("https://v3.football.api-sports.io/status",{headers:{"x-apisports-key":key},signal:AbortSignal.timeout(15000)});}
+  catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
+  const payload=await response.json().catch(()=>null) as Record<string,unknown>|null;
+  if(!response.ok||!payload||hasApiFootballErrors(payload["errors"]))throw new ApiFootballRequestError(classifyApiFootballFailure(response.status,payload?.["errors"]));
+  const account=payload["response"]&&typeof payload["response"]==="object"?payload["response"] as Record<string,unknown>:null;
+  const subscription=account?.["subscription"]&&typeof account["subscription"]==="object"?account["subscription"] as Record<string,unknown>:null;
+  const requests=account?.["requests"]&&typeof account["requests"]==="object"?account["requests"] as Record<string,unknown>:null;
+  if(!subscription)throw new ApiFootballRequestError({code:"INVALID_RESPONSE",message:"API-Football odpowiedziało na status, ale nie zwróciło informacji o subskrypcji.",http_status:response.status});
+  const active=typeof subscription["active"]==="boolean"?subscription["active"] as boolean:null;
+  if(active===false)throw new ApiFootballRequestError({code:"PLAN_ACCESS",message:"Subskrypcja API-Football jest nieaktywna lub wygasła.",http_status:response.status});
+  const current=Number(requests?.["current"]),limit=Number(requests?.["limit_day"]);
+  return {plan:subscription["plan"]==null?null:String(subscription["plan"]),subscription_active:active,requests_current:Number.isFinite(current)?current:null,requests_limit_day:Number.isFinite(limit)?limit:null,requests_remaining:Number.isFinite(current)&&Number.isFinite(limit)?Math.max(0,limit-current):null,requests_per_minute_remaining:numericHeader(response.headers,"x-ratelimit-remaining")};
+}
+type OddsImportStats={imported:number;provider_fixtures:number;matched_fixtures:number;belgian_bookmakers:number;mapped_quotes:number};
+async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<OddsImportStats>{
   if(!key)return 0;
   const payloads:Array<Record<string,unknown>>=[];
   for(let page=1;page<=10;page++){
