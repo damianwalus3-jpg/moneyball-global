@@ -500,3 +500,16 @@ The current implementation uses:
 - The migration workflow now uses a non-destructive-to-business-data permission preflight against the selected D1 database before source export and bulk import. It creates and drops a throwaway probe table via the D1 import endpoint; this is solely a permission test.
 - CI on main after merge: run #1655 / ID `49809976592`; Cloudflare deploy #1167 / ID `49809976769` are queued/in progress at checkpoint creation and must be checked before declaring deployment verification complete. Deploy workflow still has its original deployment token.
 - Predictions B run #10 / ID `49801641392` remains failed and incomplete. Its partial D1 rows are retained and can be replayed idempotently once the new D1 token is installed. No shard completion marker exists yet; do not proceed to provider odds or frontend cutover.
+
+
+## Update — Predictions B fully imported and verified (2026-12-16)
+
+- Existing workflow run #10 / ID `49801641392`, retry attempt 2, completed with **success** on branch `main` (source commit `f37888083fd345fb9cb09f94c67c58777b65ab5c`).
+- The retry exported the B shard read-only from Supabase: `app_users=1`, `scan_runs=217`, `matches=5,155`, `predictions=25,867`; total expected records 31,240. Source log explicitly states that no Supabase data was changed.
+- Import to `moneyball-predictions-b-db` completed through `predictions.part0104.sql`. The previous partial batch data was retained and safely replayed.
+- Destination verification passed all four tables: `app_users=1`, `scan_runs=217`, `matches=5,155`, `predictions=25,867`. Log: `D1 import verification passed. All 4 source table counts match the destination.`
+- `PRAGMA foreign_key_check` returned zero violations.
+- `Save verified prediction shard marker` succeeded. Run #10 attempt 2 conclusion: **success**.
+- A subsequent run #11 / ID `49813075588` on current `main` completed successfully and confirmed the state reader returns `predictions_b: already imported`; all import steps were intentionally skipped because the completion marker exists. This is a safe no-write confirmation, not a second import.
+- Dedicated D1 token split is now merged at `521ef751f33877d3ea1bf1d99664f0326fe12513`; main CI and Cloudflare deploy including checkpoint commit `9a7959b4b7e8a9601261e93c664e14bbefcabf8b` succeeded.
+- Current verified migration state: CORE complete, Predictions A complete (25,971 predictions), Predictions B complete (25,867 predictions). Provider odds remains the next phase; it is resumable and must be run in UUID batches with dependency marker, per-batch cursor/count verification and FK integrity checks. Keep Supabase intact and do not switch frontend to D1 until provider odds and application read-path/end-to-end checks pass.
