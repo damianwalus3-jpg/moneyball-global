@@ -1672,3 +1672,35 @@ The new `moneyball_manual_prediction_scan_page` RPC uses the strict helper. The 
 - GitHub also received a separate failed `Workers Builds: moneyball-global` check (Cloudflare build ID `898fc6c0-5390-412a-8643-a7ec70b222b9`). Its GitHub summary contains only the dashboard link, no reason or annotations. This is distinct from the successful Nitro/Wrangler deploy workflow and the live health endpoint, both of which succeeded. Investigate the Cloudflare dashboard build separately when authenticated access is available; do not describe the live Worker as unavailable.
 - Still pending: one authenticated user-initiated scan from `/mecze` to validate API-Football at runtime. Inspect its new diagnostic code, account/plan and quota, provider fixture counts, matched fixtures, bookmakers and mapped quotes. Never request the API key or password in chat. Do not retry repeatedly.
 - Provider documentation warns that shared serverless outbound IPs, including Cloudflare Workers, can trigger IP/firewall throttling even when the API key still has quota. If the scan diagnoses `RATE_LIMIT`/firewall, assess a fixed-egress relay rather than repeatedly retrying from Workers.
+
+## Provider fixture matching repair — 2026-12-16 20:xx Europe/Brussels
+
+### User evidence
+- User shared the scan report: API-Football browser request succeeded and returned 100 odds fixture records, but 0 matched FootyNomad's 3 matches. Fresh odds remained 0, 9 predictions were rejected. Example FootyNomad fixture shown: `Loznica — Metalac GM` (already finished at 17:00).
+- This confirmed the browser-direct transport itself was working; remaining issue was fixture crosswalk and the scan including started/finished matches.
+
+### Repair deployed
+- PR #108 merged; production commit `61f9df2d2841843a543a3498df24c8c8050ef137`.
+- Added `server/utils/api-football-team-matching.ts` with conservative cross-provider team matching:
+  - normalize accents/diacritics;
+  - strip club prefixes FK/OFK/NK/FC/CF/SC/AC/AFC/Club;
+  - transliterate Serbian Cyrillic to Latin;
+  - handle initials such as `Metalac GM` ↔ `Metalac Gornji Milanovac`;
+  - avoid generic-only false matches such as Manchester City vs Leicester City and United vs Manchester United;
+  - require ordered home+away pair, within the existing 4-hour kickoff tolerance; choose nearest kickoff.
+- Odds matching now counts teams independently of kickoff and separates team-name matches from kickoff-time mismatches. If still unmatched, report lists up to five sample provider team pairs. Scan diagnostics include team-name count, time mismatch count, started/finished fixture count, provider count, matched count, bookmaker count and mapped quote count.
+- FootyNomad scan now creates new predictions only for future fixtures whose status is `scheduled`; live, finished, postponed and cancelled matches are not given new pre-match predictions. Existing rows/history are not deleted.
+- CI Deno check reliability repaired: because the repo uses Bun's frozen lockfile, CI now uses Deno `--node-modules-dir=manual` and installs pinned `openai@4.52.5` with `bun add --no-save` to satisfy Supabase Edge Runtime type declarations without modifying package.json or bun.lock.
+- Fixed a pre-existing TS error in `wyniki.tsx` by passing an empty variables object to the zero-input `useAction` mutation.
+
+### Verification
+- PR #108: merged.
+- Validate CI run `49884578156`: SUCCESS; 182/182 Vitest tests passed, Supabase Edge function Deno type-check passed, TypeScript passed, build passed, Wrangler dry-run passed.
+- Cloudflare deploy run `49884968752`: SUCCESS, including deploy and all four production D1 database checks (7/7 migrations each, no missing tables).
+- Fresh live `/api/d1/health`: `ok=true`, `auth_crypto_ready=true`, `api_football_key_configured=true`, schema ready, all four D1 databases ready with 7/7 migrations. No migration or existing data change was involved in this repair.
+
+### Still pending — real provider scan
+- Browser API success is already evidenced by user's 100 returned positions. However a post-fix scan has **not** yet been run; do not claim new quotes imported.
+- User should not scan again if no upcoming games remain today. At next available day with future European fixtures, use the saved device-local key and run exactly one scan. Do not repeatedly consume the paid API quota.
+- Success criteria: `matched_fixtures > 0`, `fresh_belgian_quotes > 0`, and inspect bookmaker + market coverage. If no fixture match remains, the report now exposes sample API team pairs and distinguishes team-name vs kickoff mismatch.
+- Existing approval gates remain untouched: fresh confirmed Belgian quotes, Poisson coverage/probability, +3% EV, and fixed €5 coupon stake. No odds are fabricated and no gates are bypassed.
