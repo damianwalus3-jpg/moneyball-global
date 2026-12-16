@@ -15,7 +15,7 @@ The existing owner-scoped Supabase Auth account and RLS remain the source of tru
 2. Existing persisted Supabase session is retained (storage key moneyball-auth, persistSession and autoRefreshToken stay enabled).
 3. Authenticated navigation remembers only the account email as a device-local hint for recovery.
 4. App shell removes sign-out controls to avoid accidental loss of the persisted device session.
-5. The old password/signup/forgot-password screen is replaced by a single passwordless magic-link recovery action. It uses shouldCreateUser=false and returns to the requested internal route.
+5. The old password/signup/forgot-password screen is replaced by a single passwordless magic-link recovery action. It uses shouldCreateUser=false and returns to the app origin, whose root route forwards to /panel.
 6. A small unit test covers device-local email recovery storage.
 
 ## Important limit
