@@ -1,3 +1,5 @@
+import { isExcludedSeniorTeam } from "../../supabase/functions/_shared/team-normalization";
+
 const PREFIXES = new Set(["fk", "ofk", "nk", "fc", "cf", "sc", "ac", "afc", "club"]);
 const GENERIC = new Set(["the", "team", "football", "club", "city", "united", "town", "athletic", "sporting"]);
 const CYRILLIC: Record<string, string> = {
@@ -27,6 +29,7 @@ export function normalizeTeamName(value: unknown): string {
     .split(/\s+/)
     .filter(Boolean);
   while (tokens.length && PREFIXES.has(tokens[0]!)) tokens.shift();
+  while (tokens.length && PREFIXES.has(tokens[tokens.length - 1]!)) tokens.pop();
   return tokens.join(" ");
 }
 
@@ -52,7 +55,7 @@ function acronymMatches(shortTokens: string[], longTokens: string[]): boolean {
 export function teamNamesMatch(left: unknown, right: unknown): boolean {
   const a = normalizeTeamName(left);
   const b = normalizeTeamName(right);
-  if (!a || !b) return false;
+  if (!a || !b || isExcludedSeniorTeam(left) || isExcludedSeniorTeam(right)) return false;
   if (a === b) return true;
 
   const leftTokens = a.split(" ").filter(Boolean);
