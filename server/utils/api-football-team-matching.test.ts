@@ -20,6 +20,7 @@ describe("cross-provider API-Football team matching", () => {
   it("removes Serbian club prefixes and normalizes diacritics", () => {
     expect(normalizeTeamName("FK Loznica")).toBe("loznica");
     expect(normalizeTeamName("Železničar")).toBe("zeleznicar");
+    expect(normalizeTeamName("Arsenal FC")).toBe("arsenal");
     expect(normalizeTeamName("ФК Лозница")).toBe("loznica");
   });
 
@@ -32,6 +33,8 @@ describe("cross-provider API-Football team matching", () => {
     expect(teamNamesMatch("Manchester City", "Leicester City")).toBe(false);
     expect(teamNamesMatch("United", "Manchester United")).toBe(false);
     expect(teamNamesMatch("Loznica", "Metalac")).toBe(false);
+    expect(teamNamesMatch("Real Madrid", "Real Madrid Castilla")).toBe(false);
+    expect(teamNamesMatch("Arsenal", "Arsenal U21")).toBe(false);
   });
 
   it("matches provider fixtures using both ordered teams and kickoff", () => {
