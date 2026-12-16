@@ -1,12 +1,12 @@
 import { defineHandler } from "nitro";
 import {
   allowAuthAttempt,
-  constantTimeEqual,
   createSession,
   getD1Environment,
   jsonResponse,
   parseJson,
   validOrigin,
+  verifyPassword,
   OWNER_KEY_AUTH_MARKER,
 } from "../../../../utils/d1-auth";
 
@@ -14,20 +14,16 @@ export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
   if (!validOrigin(request)) return jsonResponse({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
 
-  const environment = getD1Environment(request);
-  const db = environment?.DB;
-  const accessKey = environment?.MONEYBALL_OWNER_SETUP_CODE;
+  const db = getD1Environment(request)?.DB;
   if (!db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
-  if (!accessKey || accessKey.length < 24) {
-    return jsonResponse({ ok: false, error: "OWNER_SETUP_NOT_CONFIGURED" }, 503);
-  }
 
   const body = await parseJson<Record<string, unknown>>(request);
   const emailValue = body?.["email"];
-  const keyValue = body?.["setupCode"];
+  const passwordValue = body?.["password"];
   const email = typeof emailValue === "string" ? emailValue.trim().toLowerCase() : "";
-  const suppliedKey = typeof keyValue === "string" ? keyValue : "";
-  if (!/^\S+@\S+\.\S+$/.test(email)) {
+  const password = typeof passwordValue === "string" ? passwordValue : "";
+
+  if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 12 || password.length > 128) {
     return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 400);
   }
 
@@ -37,10 +33,6 @@ export default defineHandler(async (event) => {
     }
   } catch {
     return jsonResponse({ ok: false, error: "AUTHENTICATION_UNAVAILABLE" }, 503);
-  }
-
-  if (!constantTimeEqual(suppliedKey, accessKey)) {
-    return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
   }
 
   try {
@@ -54,9 +46,16 @@ export default defineHandler(async (event) => {
       disabled: number;
     }>();
 
-    if (!user || user.disabled ||
-        user.password_hash !== OWNER_KEY_AUTH_MARKER ||
-        user.password_salt !== OWNER_KEY_AUTH_MARKER) {
+    if (!user || user.disabled) {
+      return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
+    }
+
+    if (user.password_hash === OWNER_KEY_AUTH_MARKER &&
+        user.password_salt === OWNER_KEY_AUTH_MARKER) {
+      return jsonResponse({ ok: false, error: "PASSWORD_SETUP_REQUIRED" }, 409);
+    }
+
+    if (!(await verifyPassword(password, user.password_hash, user.password_salt))) {
       return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
     }
 
