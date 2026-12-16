@@ -273,6 +273,28 @@ jobs:
             /tmp/moneyball-d1-import/manifest.json \
             /tmp/moneyball-d1-import/verification.json
 
+      - name: Verify foreign-key integrity before marking the dataset complete
+        if: inputs.phase == 'core' || ((inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || (inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PHASE: ${{ inputs.phase }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$PHASE" in
+            core) database="moneyball-global-db" ;;
+            predictions_a) database="moneyball-predictions-a-db" ;;
+            predictions_b) database="moneyball-predictions-b-db" ;;
+            provider_odds) database="moneyball-provider-odds-db" ;;
+            *) echo "Unsupported phase $PHASE" >&2; exit 1 ;;
+          esac
+          bunx wrangler d1 execute "$database" --remote --json \
+            --command "PRAGMA foreign_key_check" \
+            > /tmp/moneyball-d1-import/foreign-key-check.json
+          python scripts/check_d1_foreign_keys.py \
+            /tmp/moneyball-d1-import/foreign-key-check.json
+
       - name: Save verified core import marker
         if: inputs.phase == 'core'
         env:
