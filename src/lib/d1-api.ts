@@ -223,7 +223,7 @@ export interface D1ScanResult {
  api_football_transport?:"browser"|"worker";
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_account?:{plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null}|null;
- api_football_import_diagnostics?:{imported:number;provider_fixtures:number;matched_fixtures:number;belgian_bookmakers:number;mapped_quotes:number}|null;
+ api_football_import_diagnostics?:{imported:number;provider_fixtures:number;matched_fixtures:number;team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;unmatched_samples:string[];belgian_bookmakers:number;mapped_quotes:number}|null;
  stake_per_coupon:number;
 }
 export interface D1HistoryResult { predictions:Array<Record<string,unknown>>; next_cursor:string|null }
