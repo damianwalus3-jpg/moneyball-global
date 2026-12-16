@@ -280,8 +280,8 @@ export default defineHandler(async(event)=>{
   const last=Date.parse(String(latest?.started_at??""));
   if(Number.isFinite(last)&&Date.now()-last<10*60*1000)return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
   const scanId=crypto.randomUUID(),started=new Date().toISOString();
-  await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,'FootyNomad + D1 Poisson',?,NULL,'started',0,NULL,?,0)")
-    .bind(scanId,user.id,day,started,started).run();
+  await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
+    .bind(scanId,user.id,day,browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
   try{
     const [fixtures,history,existing]=await Promise.all([
       hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),readHistory(db,user.id),
@@ -356,7 +356,7 @@ export default defineHandler(async(event)=>{
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
-    let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0;
+    let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0;
     const statements:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
     const now=new Date().toISOString();
     const predictionByKey=new Map<string,ExistingPredictionQuote[]>();
@@ -374,10 +374,12 @@ export default defineHandler(async(event)=>{
         {market:"GOALS",selection:"—",probability:null},
       ];
       for(const pick of markets){
+        if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
         const predictionKey=match.id+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
         const previous=predictionByKey.get(predictionKey)??[];
         const frozen=findFrozenPredictionQuote(priorPredictions,match.id,pick.market,pick.selection);
         if(frozen){
+          if(pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
           lockedPredictionsReused++;
           const storedVerdict=String(frozen.verdict??"ODRZUCONY");
           if(storedVerdict==="WYBRANY")approved++;else rejected++;
@@ -407,6 +409,7 @@ export default defineHandler(async(event)=>{
         }
 
         const quote=pick.probability==null?null:available.find(q=>String(q.mapped_market).toUpperCase()===pick.market&&String(q.mapped_selection).toUpperCase()===pick.selection)??null;
+        if(quote&&pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
         if(!quote&&hasPriorUnpricedPrediction(previous,match.id,pick.market,pick.selection)){
           duplicateUnpricedSkipped++;
           rejected++;
@@ -472,6 +475,7 @@ export default defineHandler(async(event)=>{
           +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
         "; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
+        +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
         +(importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
           +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
           +"; dopasowane po ID: "+importDiagnostic.matched_by_fixture_id
@@ -491,6 +495,7 @@ export default defineHandler(async(event)=>{
       api_football_odds_complete:oddsPaginationComplete,
       api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,
       locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
+      model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       stake_per_coupon:STAKE,history_source:"D1 verified match_results",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
