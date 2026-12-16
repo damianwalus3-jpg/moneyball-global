@@ -6,6 +6,7 @@ import { isEligibleDomesticSeniorLeague } from "../../../../../supabase/function
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
+import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -166,6 +167,9 @@ export default defineHandler(async(event)=>{
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
+    // provider_odds.match_id references matches inside the separate ODDS database.
+    // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
+    await mirrorD1MatchesToOdds(oddsDb,matches);
     let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
     if(env.API_FOOTBALL_KEY){try{imported=await importOdds(env.API_FOOTBALL_KEY,day,matches,oddsDb);apiStatus="checked";}catch{apiStatus="provider_error";}}
     const quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
