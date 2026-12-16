@@ -270,8 +270,10 @@ export default defineHandler(async(event)=>{
   const browserFixtures=hasCanonicalBrowserFixtures
     ?mapApiFootballFixtures((scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000),day)
     :null;
-  const browserOdds=browserMode&&Array.isArray(scanInput.api_football_odds)
-    ?scanInput.api_football_odds.filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,1000)
+  const browserOdds=browserMode
+    ?(Array.isArray(scanInput.api_football_odds)
+      ?scanInput.api_football_odds.filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,1000)
+      :[])
     :undefined;
   const oddsPagesFetched=Number(scanInput.api_football_odds_pages_fetched??0);
   const oddsPagesTotal=Number(scanInput.api_football_odds_pages_total??0);
@@ -377,16 +379,18 @@ export default defineHandler(async(event)=>{
         if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
         const predictionKey=match.id+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
         const previous=predictionByKey.get(predictionKey)??[];
-        const frozen=findFrozenPredictionQuote(priorPredictions,match.id,pick.market,pick.selection);
+        const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection);
         if(frozen){
           if(pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
           lockedPredictionsReused++;
           const storedVerdict=String(frozen.verdict??"ODRZUCONY");
           if(storedVerdict==="WYBRANY")approved++;else rejected++;
           const existingCoverage=coverageRecord(frozen.data_coverage);
+          const existingLockAt=Date.parse(String(existingCoverage["odds_locked_at"]??""));
+          const existingCaptureAt=Date.parse(String(existingCoverage["odds_captured_at"]??""));
           const isLocked=existingCoverage["odds_locked"]===true&&
             String(existingCoverage["odds_lock_policy"]??"")==="FIRST_CONFIRMED_PREMATCH_SNAPSHOT"&&
-            typeof existingCoverage["odds_locked_at"]==="string";
+            Number.isFinite(existingLockAt)&&Number.isFinite(existingCaptureAt)&&existingLockAt>=existingCaptureAt;
           if(!isLocked){
             const lockedCoverage={
               ...existingCoverage,
@@ -400,7 +404,7 @@ export default defineHandler(async(event)=>{
               lockStatements.push({
                 store:frozen.storage??"main",
                 statement:storeDb.prepare(
-                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1)"
+                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND json_valid(data_coverage)=1 AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1)"
                 ).bind(JSON.stringify(lockedCoverage),frozen.id,frozen.storage==="main"||!frozen.storage?user.id:user.id,frozen.odds),
               });
             }
