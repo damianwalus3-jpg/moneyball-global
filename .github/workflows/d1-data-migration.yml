@@ -129,7 +129,7 @@ jobs:
             esac
             echo "Importing $table"
             bunx wrangler d1 execute moneyball-global-db --remote --file "$file"
-          done < <(python -c 'import json; print("\\n".join(json.load(open("/tmp/moneyball-d1-import/manifest.json"))["tables"].keys()))')
+          done < <(python -c 'import json; print("\n".join(json.load(open("/tmp/moneyball-d1-import/manifest.json"))["tables"].keys()))')
 
       - name: Import one provider-odds batch
         if: inputs.phase == 'provider_odds'
