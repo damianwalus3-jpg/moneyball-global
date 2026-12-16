@@ -478,3 +478,14 @@ The current implementation uses:
 - `Save verified prediction shard marker` completed successfully against `moneyball-predictions-a-db`.
 - Overall workflow conclusion: **success**. No provider-odds or Predictions B imports were run in this phase.
 - Next eligible phase: `predictions_b`, after confirming the Predictions A marker is readable; then `provider_odds` in resumable UUID batches. Keep Supabase intact and do not switch the frontend to D1 until all remaining migration phases and API/Android end-to-end checks pass.
+
+
+## Update — Predictions B import interrupted by Cloudflare D1 authorization (2026-12-16)
+
+- Manual workflow run #10 / ID `49801641392` selected phase `predictions_b` correctly. CORE marker guard and destination shard-state check both passed; source export completed.
+- Source manifest counts: app_users 1, scan_runs 217, matches 5,155, predictions 25,867.
+- During remote import to `moneyball-predictions-b-db`, app_users, scan_runs and all match dependency SQL parts completed successfully. Predictions part `predictions.part0001.sql` also completed (1,250 prediction rows written). The next file, `predictions.part0002.sql`, failed during the Cloudflare D1 `/import` API request with `Authentication error [code: 10000]`.
+- Verification, foreign-key check and `predictions_b=complete` marker were not run. Do not mark the shard complete or proceed to provider odds.
+- SQL export uses `INSERT OR IGNORE`, so already imported dependency rows and prediction part 0001 are safe to replay. Do not delete the partially imported B data. Re-running predictions_b after credentials are corrected is idempotent; full source-vs-destination count verification must pass before the marker is saved.
+- Cloudflare's current D1 API reference says the D1 `/import` endpoint requires `D1 Write`; the dashboard equivalent is Account > D1 > Edit. Error 10000 indicates the token lacks the scope required by the endpoint. The runner also reports that Wrangler is using a User API Token. Create a dedicated Account API Token scoped to the Moneyball Cloudflare account with both Workers Scripts Edit (Workers Editor, needed by the existing Cloudflare deploy workflow) and D1 Edit (D1 Write, required by the D1 import endpoint), then replace the GitHub Actions secret `CLOUDFLARE_API_TOKEN` (never put the token in chat or commit it).
+- Added a D1 Write permission preflight to branch `fix/d1-write-token-preflight-20261216`. It uses the same remote `--file` import endpoint against the selected database and creates/drops a throwaway probe table before any bulk export, so insufficient D1 Write permission fails fast and leaves no probe table. Regression coverage verifies the probe SQL leaves no table behind.
