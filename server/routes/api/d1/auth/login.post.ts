@@ -8,7 +8,7 @@ import {
   parseJson,
   constantTimeEqual,
   validOrigin,
-} from "../../../../utils/d1-auth";
+} from "../../../utils/d1-auth";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
