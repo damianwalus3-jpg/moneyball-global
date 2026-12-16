@@ -177,11 +177,26 @@ Workflow run #8, `MONEYBALL D1 free-shard diagnostics`, completed successfully. 
 - Added `scripts/test_d1_export_sql_chunks.py`: it exports 610 synthetic rows into three files, checks every statement under the 92 KB safety bound, replays all parts into SQLite, replays them a second time to prove idempotency, and confirms that oversized single rows are rejected.
 - CI run #1603 completed successfully on this branch: the D1 chunk/export regression, application tests, TypeScript and build all passed. The regression proves 610 rows are preserved after import and retry.
 
-### Current validation and external-check note
-- The production Worker from PR #82 is live and `/api/d1/health` returned `schema_ready: true` for its single original D1 database.
-- D1 diagnostic run #8 applied and verified migrations 0001–0005 on all four WEUR databases.
-- The Cloudflare GitHub App's separate `Workers Builds` PR check still reports failure on the feature branch. Its private dashboard log could not be inspected in this session. This is separate from the green Moneyball CI build and has not yet been shown to be a production deploy failure.
-- The D1 free-shard code is not yet merged/deployed. No business rows have been imported; Supabase remains the source of truth.
+### Current validation and deployment state
+- PR #83 is merged into `main` at commit `9ea59698c4100016629ca78317861f9509d8ab3a`.
+- Production Cloudflare Worker deployment run #1137 completed successfully (GitHub Actions run ID `49767489009`).
+- The production Worker health response confirmed `schema_ready: true` for all four WEUR databases, each with all five migrations applied and no missing required tables:
+  - `moneyball-global-db`
+  - `moneyball-predictions-a-db`
+  - `moneyball-predictions-b-db`
+  - `moneyball-provider-odds-db`
+- The corresponding main-branch Moneyball CI run #1607 completed successfully. Wrangler dry-run confirmed all four bindings in the generated Worker package.
+- The separate Cloudflare GitHub App preview check had reported failure on earlier PR commits. Its private build log was not inspected because the browser session was unavailable; however, the actual main-branch production deploy and the four-database production health check both succeeded.
+- **No business data has been imported yet.** The original Supabase database remains untouched and is still the source of truth. The response explicitly reports `production_cutover: false` and `user_data_migrated: false`.
+- The production frontend still uses Supabase; the new D1 API is deployed in parallel but has not taken over user traffic.
+- The Supabase organization remains on Free and the project remains `ACTIVE_HEALTHY`; the earlier `402 exceed_egress_quota` service restriction has not been confirmed as lifted.
+
+### Next required migration step
+- A repository secret named `SUPABASE_DB_URL` must be configured using the Supabase PostgreSQL Session Pooler URI (or direct PostgreSQL URI if direct connectivity is available). Keep it in GitHub Actions secrets only; never paste credentials into chat or commits.
+- Run the D1 migration workflow in `diagnose` mode first. This is read-only and tests PostgreSQL connectivity without exporting data.
+- If diagnosis succeeds, run `core` with `confirm_import=true`; then import `predictions_a`, `predictions_b` and `provider_odds` in separate resumable stages.
+- If the direct database connection still fails because the Supabase service restriction applies, stop the export. Do not assume the PostgreSQL connection or Supavisor bypasses the egress quota.
+- Only after every destination count and `PRAGMA foreign_key_check` passes may the D1 owner login be activated or frontend traffic be moved.
 
 ### Measured prediction shard distribution
 A fresh read-only source query grouped the actual 51,862 prediction rows by UUID parity after retaining every prediction referenced by coupon legs or odds snapshots:
