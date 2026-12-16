@@ -66,6 +66,24 @@ def main() -> None:
     assert extract_actual_counts(nested) == expected
     verify_counts(manifest, nested)
 
+    # Production verification now returns one wide row: one scalar subquery
+    # per table, with aliases ending in __count. It is intentionally not a
+    # UNION ALL query and includes the zero-row source table.
+    wide = [
+        {
+            "results": [
+                {
+                    "app_users__count": 1,
+                    "matches__count": 5,
+                    "moneyball_tracker_source_audit__count": 0,
+                }
+            ],
+            "success": True,
+        }
+    ]
+    assert extract_actual_counts(wide) == expected
+    verify_counts(manifest, wide)
+
     # Also tolerate standard Wrangler text around a valid JSON payload.
     raw = "Wrangler diagnostic prefix\\n" + json.dumps(nested) + "\\nend"
     parsed = parse_json_document(raw)
