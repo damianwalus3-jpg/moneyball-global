@@ -37,7 +37,6 @@ function Mecze(){
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
- const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
  const scan=useMutation({
   mutationFn:runD1DailyScan,
   onSuccess:async(result:D1ScanResult)=>{
@@ -52,6 +51,7 @@ function Mecze(){
   },
   onError:(e:Error)=>toast.error(e.message),
  });
+ const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
  if(query.isPending)return <PageLoader/>;
  if(query.isError||!query.data)return <div className="surface-card p-5 text-sm text-destructive">Nie udało się pobrać meczów z D1. <Button variant="outline" size="sm" onClick={()=>void query.refetch()}>Spróbuj ponownie</Button></div>;
  const data=query.data,matches=data.matches as R[],predictions=data.predictions as R[];
