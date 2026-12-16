@@ -436,18 +436,15 @@ def write_import_state(
 
 
 def write_verification_sql(out_dir: Path, expected: dict[str, int]) -> None:
-    # Use one SELECT statement. Wrangler's --file mode reports aggregate
-    # execution metadata for multi-statement SQL files and does not reliably
-    # return each SELECT result row. A UNION ALL query returns all table counts
-    # in the normal --command JSON result set.
-    statements = [
-        "SELECT " + sql_literal(table) +
-        " AS table_name, COUNT(*) AS actual, " + str(int(count)) +
-        " AS expected FROM " + quote_ident(table)
-        for table, count in expected.items()
+    # Produce exactly one SELECT row with one scalar-count column per table.
+    # This avoids Wrangler's multi-statement --file aggregate output and D1's
+    # compound-SELECT term limit. Scalar subqueries do not use UNION/compound SQL.
+    columns = [
+        "(SELECT COUNT(*) FROM " + quote_ident(table) + ") AS " + quote_ident(table + "__count")
+        for table in expected
     ]
-    content = "-- Generated destination row-count checks as one result set.\n"
-    content += "\nUNION ALL\n".join(statements) + ";\n"
+    content = "-- One-row destination count check; scalar subqueries, no UNION.\n"
+    content += "SELECT " + ",\n       ".join(columns) + ";\n"
     (out_dir / "verify.sql").write_text(content, encoding="utf-8")
 
 
