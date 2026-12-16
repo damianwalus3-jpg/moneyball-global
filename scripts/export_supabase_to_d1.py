@@ -82,6 +82,10 @@ CORE_TABLES: list[tuple[str, tuple[str, ...]]] = [
 # while leaving space for operational writes from the live application.
 PROVIDER_ROWS_PER_BATCH = 20_000
 ROWS_PER_SQL_INSERT = 80
+# Wrangler sends a SQL file to the D1 API as a request. Keep every generated
+# file small so a large history export never becomes one huge HTTP payload.
+ROWS_PER_SQL_FILE = 500
+PROVIDER_ROWS_PER_SQL_FILE = 250
 SHARD_UUID_HEX = {
     "a": ["0", "2", "4", "6", "8", "a", "c", "e"],
     "b": ["1", "3", "5", "7", "9", "b", "d", "f"],
@@ -145,25 +149,57 @@ def write_inserts(
     rows: Iterable[dict[str, Any]],
     *,
     chunk_size: int = ROWS_PER_SQL_INSERT,
+    max_file_rows: int = ROWS_PER_SQL_FILE,
 ) -> int:
+    """Write bounded, numbered SQL files; each can be safely replayed."""
+    if chunk_size < 1 or max_file_rows < chunk_size:
+        fail("SQL chunk sizes must be positive and max_file_rows >= chunk_size.")
+
     output.parent.mkdir(parents=True, exist_ok=True)
     total = 0
+    file_index = 0
+    file_rows = 0
     batch: list[dict[str, Any]] = []
-    with output.open("w", encoding="utf-8", newline="\n") as handle:
-        handle.write("-- Generated from a read-only PostgreSQL snapshot.\n")
-        handle.write(f"-- Table: {table}\n")
-        col_sql = ", ".join(quote_ident(c) for c in columns)
+    handle = None
+    col_sql = ", ".join(quote_ident(c) for c in columns)
+
+    def open_part():
+        nonlocal file_index, file_rows, handle
+        file_index += 1
+        file_rows = 0
+        path = output.with_name(f"{output.stem}.part{file_index:04d}{output.suffix}")
+        handle = path.open("w", encoding="utf-8", newline="\\n")
+        handle.write("-- Generated from a read-only PostgreSQL snapshot.\\n")
+        handle.write(f"-- Table: {table}; part: {file_index}\\n")
+        return handle
+
+    def flush_batch() -> None:
+        nonlocal total, file_rows, batch, handle
+        if not batch:
+            return
+        if handle is None:
+            open_part()
+        write_batch(handle, table, col_sql, columns, batch)
+        count = len(batch)
+        total += count
+        file_rows += count
+        batch = []
+        if file_rows >= max_file_rows:
+            handle.close()
+            handle = None
+
+    try:
         for row in rows:
+            if handle is None:
+                open_part()
             batch.append(row)
-            if len(batch) >= chunk_size:
-                write_batch(handle, table, col_sql, columns, batch)
-                total += len(batch)
-                batch.clear()
-        if batch:
-            write_batch(handle, table, col_sql, columns, batch)
-            total += len(batch)
-    if total == 0:
-        output.unlink(missing_ok=True)
+            if len(batch) >= chunk_size or file_rows + len(batch) >= max_file_rows:
+                flush_batch()
+        flush_batch()
+    finally:
+        if handle is not None:
+            handle.close()
+
     return total
 
 
@@ -288,7 +324,13 @@ def export_table(
                 count += 1
                 yield row
 
-        write_inserts(out_dir / f"{table}.sql", table, columns, rows())
+        write_inserts(
+            out_dir / f"{table}.sql",
+            table,
+            columns,
+            rows(),
+            max_file_rows=PROVIDER_ROWS_PER_SQL_FILE if table == "provider_odds" else ROWS_PER_SQL_FILE,
+        )
     return count
 
 
@@ -338,7 +380,13 @@ def export_predictions(
                 count += 1
                 yield row
 
-        write_inserts(out_dir / "predictions.sql", "predictions", PREDICTION_COLUMNS, rows())
+        write_inserts(
+            out_dir / "predictions.sql",
+            "predictions",
+            PREDICTION_COLUMNS,
+            rows(),
+            max_file_rows=ROWS_PER_SQL_FILE,
+        )
 
     return count
 
