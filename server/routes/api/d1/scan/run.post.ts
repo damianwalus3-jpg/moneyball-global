@@ -8,7 +8,7 @@ import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote } fr
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
-import { findMatchingTeamFixture, hasSameTeamsNearKickoff, teamNamesMatch } from "../../../../utils/api-football-team-matching";
+import { findMatchingTeamFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -145,7 +145,7 @@ async function importOdds(env:D1WorkerEnv,day:string,matches:MatchRow[],oddsDb:D
     const match=findMatchingTeamFixture(homeName,awayName,kickoff,matches);
     if(!match){
       if(sameTeams.length>0)timeMismatchFixtures++;
-      else if(kickoff<=now&&hasSameTeamsNearKickoff(homeName,awayName,kickoff,matches))timeMismatchFixtures++;
+
       if(unmatchedSamples.length<5&&homeName&&awayName)unmatchedSamples.push(homeName+" — "+awayName);
       continue;
     }
@@ -254,7 +254,8 @@ export default defineHandler(async(event)=>{
         apiStatus=imported>0?"checked":"checked_no_quotes";
         if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"API-Football odpowiedziało bezpośrednio przeglądarce i zwróciło "+imported+" obsługiwanych kursów.",http_status:200};
         else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Połączenie z API-Football działa, ale dostawca nie zwrócił kursów przedmeczowych dla tej daty.",http_status:200};
-        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"API zwróciło "+importDiagnostic.provider_fixtures+" pozycji, ale żadna nie pasuje do meczów FootyNomad po nazwach drużyn i czasie rozpoczęcia.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Nazwy drużyn dopasowano w "+importDiagnostic.team_names_matched+" pozycjach API, ale godzina rozpoczęcia różni się o ponad 4 godziny.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"API zwróciło "+importDiagnostic.provider_fixtures+" pozycji, ale nie rozpoznano tych samych drużyn. Przykładowe pozycje API: "+importDiagnostic.unmatched_samples.join("; ")+".",http_status:200};
         else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano, ale odpowiedź nie zawierała Bwin, Unibet, Ladbrokes, Circus lub betFIRST.",http_status:200};
         else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Znaleziono obsługiwanych bukmacherów, ale ich rynki nie pasują do typów MONEYBALL.",http_status:200};
       }
@@ -266,7 +267,8 @@ export default defineHandler(async(event)=>{
         apiStatus=imported>0?"checked":"checked_no_quotes";
         if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"API-Football zaakceptowało klucz i zwróciło "+imported+" obsługiwanych kursów.",http_status:200};
         else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Klucz i subskrypcja są aktywne, ale API nie zwróciło kursów przedmeczowych dla tej daty.",http_status:200};
-        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"API zwróciło "+importDiagnostic.provider_fixtures+" pozycji, ale żadna nie pasuje do dzisiejszych meczów FootyNomad po nazwach drużyn i czasie rozpoczęcia.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Nazwy drużyn dopasowano w "+importDiagnostic.team_names_matched+" pozycjach API, ale godzina rozpoczęcia różni się o ponad 4 godziny.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"API zwróciło "+importDiagnostic.provider_fixtures+" pozycji, ale nie rozpoznano tych samych drużyn. Przykładowe pozycje API: "+importDiagnostic.unmatched_samples.join("; ")+".",http_status:200};
         else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano, ale odpowiedź nie zawierała obsługiwanych bukmacherów.",http_status:200};
         else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Znaleziono obsługiwanych bukmacherów, ale ich rynki nie pasują do mapowanych typów.",http_status:200};
       }catch(error){
@@ -340,6 +342,9 @@ export default defineHandler(async(event)=>{
           +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
         (importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
           +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
+          +"; dopasowane nazwy drużyn: "+importDiagnostic.team_names_matched
+          +"; różnica godzin: "+importDiagnostic.time_mismatch_fixtures
+          +"; rozpoczęte/zakończone: "+importDiagnostic.started_or_finished_fixtures
           +"; bukmacherzy: "+importDiagnostic.belgian_bookmakers
           +"; mapowane kursy: "+importDiagnostic.mapped_quotes:"")+".",scanId,user.id).run();
     return jsonResponse({
