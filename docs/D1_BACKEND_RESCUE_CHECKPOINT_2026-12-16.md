@@ -225,3 +225,47 @@ The inventory also confirmed zero rows in the retired `mb3_*` tables, `moneyball
 - Migration 0006 and exporter inclusion are prepared on branch `fix/d1-preserve-project-work-log-20261216`.
 - The four production D1 databases currently have migrations 0001–0005 and pass readiness. Migration 0006 must pass its deployment diagnostic before the health endpoint can expect it.
 - No business rows have been exported or imported. Supabase remains intact and remains the source of truth.
+
+## Latest validated state — 2026-12-16 (authoritative)
+
+This section is the current state of the rescue. It supersedes earlier lines in this checkpoint that referred to an unmerged feature branch or only five D1 migrations.
+
+### Production deployment and schema
+- PR #83 (four-shard architecture) and PR #85 (project work-log preservation) are both merged into `main`.
+- Current main commit: `7ced4608326ca9058c3f0bdd722a6266891ff0f6`.
+- Production Cloudflare Worker deploy #1138 completed successfully (run ID `49769207056`).
+- Main Moneyball CI #1612 completed successfully (run ID `49769207046`), including 116 Vitest tests, D1 exporter syntax checks, the 610-row SQLite chunk/retry regression, TypeScript, build and Wrangler dry-run.
+- D1 diagnostics #11 completed successfully (run ID `49769206937`).
+- The production endpoint `/api/d1/health` returned `ok=true`, `schema_ready=true`, `region=WEUR` for all four databases. Each database had 6/6 migration markers and no missing required tables:
+  - `moneyball-global-db` — main operational tables plus `project_work_log`.
+  - `moneyball-predictions-a-db` — historical prediction shard A.
+  - `moneyball-predictions-b-db` — historical prediction shard B.
+  - `moneyball-provider-odds-db` — provider quote history.
+- The production Worker remains in `parallel-shards-readiness-only` mode and explicitly returns `production_cutover=false`, `user_data_migrated=false`.
+
+### Final source inventory and export scope
+- Read-only PostgreSQL inventory confirmed all 27 public base tables. All non-empty business/system tables are included in the staged export, including 10 `project_work_log` rows.
+- The retired `mb3_*` tables, `moneyball_password_recovery`, `moneyball_tracker_source_audit` and `moneyball_jackpot_entries` currently contain zero rows. No password-recovery tokens, Supabase password hashes or active auth sessions are exported.
+- Main core currently contains approximately 20.4k records including the original owner row and 24 prediction records required by coupon/odds foreign keys.
+- Prediction history is partitioned by UUID first-nibble parity: 25,971 rows to A, 25,867 to B, and 24 referenced rows remain in main.
+- Provider odds: 219,022 records in ODDS, staged in UUID-keyset batches of 20,000, each split into numbered SQL files.
+- The main core export includes the project work log. Its PostgreSQL `changed_files` array and `test_results` JSONB are stored as JSON text in D1, while original IDs, task keys, statuses, commits, deployment references, blockers and timestamps are preserved.
+
+### Migration and retry safety
+- Migrations `0001` through `0006` are applied and verified on all four production D1 databases.
+- Each SQL export is split into numbered files (maximum 250 rows per part); each individual `INSERT OR IGNORE` is capped at 92,000 UTF-8 bytes including its terminator.
+- The importer verifies source-to-D1 row counts and runs `PRAGMA foreign_key_check` before saving each durable completion marker.
+- Provider odds can be resumed from a stored UUID cursor; an interrupted run does not require re-exporting previously verified batches.
+- Core, archive and odds imports are separate manual phases; archive and odds phases require the verified core marker. Every data-writing phase requires `confirm_import=true`.
+
+### Remaining blocker — source database access
+- No business rows have yet been copied into D1. The original Supabase PostgreSQL database remains untouched and is still the source of truth.
+- The production frontend still uses Supabase; it has not been switched to D1. The parallel D1 API is deployed, but the full app cutover has not happened.
+- The Supabase organization remains on Free and the project is `ACTIVE_HEALTHY`; the prior `402 exceed_egress_quota` restriction has not been confirmed as lifted.
+- The only required owner-side prerequisite for the read-only export is a GitHub Actions repository secret named `SUPABASE_DB_URL`, set to the Supabase PostgreSQL Session Pooler connection URI (or direct PostgreSQL URI if direct connection is available). Keep it in GitHub Secrets only; never paste credentials into chat, issues or commits.
+- On Android: open the GitHub repository `damianwalus3-jpg/moneyball-global` → Settings → Secrets and variables → Actions → New repository secret. Use the exact name `SUPABASE_DB_URL` and paste the PostgreSQL Session Pooler URI from Supabase Dashboard → Project → Connect. Save it.
+- After that secret is saved, run the GitHub Actions workflow `MONEYBALL Supabase to free D1 shards migration` in `diagnose` mode first. This tests a read-only PostgreSQL connection. It does not export or write any records.
+- If the connection is still rejected by Supabase's egress restriction, stop. A Session Pooler connection is not assumed to bypass the service quota. The source must first become accessible again, or the owner must restore service/upgrade the plan.
+- If diagnosis succeeds, run `core` with `confirm_import=true`, then `predictions_a`, `predictions_b` and `provider_odds` in separate stages. Wait for every row-count and foreign-key verification to pass.
+- Only after the original owner UUID is imported should `MONEYBALL_OWNER_SETUP_CODE` be set in Cloudflare and the one-time D1 owner login initialized. The user must set a new D1 password; old Supabase password hashes/sessions are intentionally not migrated.
+- Do not switch any frontend routes until the data import, owner login, coupon/leg relationships, results, odds and bankroll totals are all reconciled and an Android end-to-end check succeeds.
