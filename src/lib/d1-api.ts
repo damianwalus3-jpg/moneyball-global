@@ -4,6 +4,7 @@ import type { Prediction, ScanRun } from "./types";
 export type D1CouponType = "MAIN" | "MEGA" | "EXTRA";
 
 export interface D1CouponWriteOptions {
+  requestId: string;
   namePrefix: string;
   couponType: D1CouponType;
   scanRunId?: string | null;
@@ -140,7 +141,7 @@ export async function createD1CouponBatch(
   }>("/api/d1/coupons", {
     method: "POST",
     body: JSON.stringify({
-      request_id: crypto.randomUUID(),
+      request_id: options.requestId,
       coupons: batches.map((coupon) => coupon.map((prediction) => prediction.id)),
       options: {
         namePrefix: options.namePrefix,
