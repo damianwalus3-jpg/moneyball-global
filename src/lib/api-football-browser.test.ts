@@ -61,8 +61,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
           fixture(13, "USA", "Major League Soccer", "Team G", "Team H"),
           fixture(14, "Sweden", "Damallsvenskan", "Team I", "Team J"),
           fixture(15, "Poland", "Senior Football Competition", "Team K", "Team L"),
+          fixture(16, "Serbia", "Prva Liga", "Loznica", "Metalac GM"),
         ],
-        results: 6,
+        results: 7,
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -88,9 +89,12 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(fixturesInit.credentials).toBe("omit");
 
     expect(result.api_football_fixture_source).toBe("api-football");
-    expect(result.api_football_fixtures_total).toBe(6);
-    expect(result.api_football_fixtures_eligible).toBe(3);
-    expect(result.api_football_fixtures.map(x => (x["fixture"] as Record<string, unknown>)["id"] )).toEqual([10, 11, 15]);
+    expect(result.api_football_fixtures_total).toBe(7);
+    expect(result.api_football_fixtures_eligible).toBe(4);
+    expect(result.api_football_fixtures.map(x => (x["fixture"] as Record<string, unknown>)["id"]  )).toEqual([10, 11, 15, 16]);
+    expect(result.api_football_filter_diagnostics.reasons.eligible).toBe(4);
+    expect(result.api_football_filter_diagnostics.reasons.non_europe_country).toBe(1);
+    expect(result.api_football_filter_diagnostics.samples.some(sample=>sample.competition==="FA Cup"&&sample.reason==="not_league_type")).toBe(true);
     expect(result.api_football_odds).toHaveLength(2);
     expect(result.api_football_odds_pages_fetched).toBe(2);
     expect(result.api_football_odds_pages_total).toBe(2);

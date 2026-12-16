@@ -19,6 +19,7 @@ export interface BrowserOddsInput {
   api_football_fixtures: Array<Record<string, unknown>>;
   api_football_fixtures_total: number;
   api_football_fixtures_eligible: number;
+  api_football_filter_diagnostics: { reasons: Record<string, number>; samples: Array<{ country: string; competition: string; type: string; home: string; away: string; reason: string }> };
   api_football_odds: Array<Record<string, unknown>>;
   api_football_error?: BrowserOddsError;
   api_football_fixture_error?: BrowserOddsError;
@@ -139,7 +140,9 @@ async function requestProviderPayload(key: string, path: string): Promise<Provid
   return body;
 }
 
-function isEligibleEuropeanSeniorFixture(item: Record<string, unknown>): boolean {
+type FixtureFilterReason = "eligible" | "missing_metadata" | "non_europe_country" | "not_league_type" | "excluded_competition" | "excluded_team" | "women";
+
+function fixtureFilterReason(item: Record<string, unknown>): FixtureFilterReason {
   const league = item["league"] as Record<string, unknown> | undefined;
   const teams = item["teams"] as Record<string, unknown> | undefined;
   const home = teams?.["home"] as Record<string, unknown> | undefined;
@@ -149,12 +152,44 @@ function isEligibleEuropeanSeniorFixture(item: Record<string, unknown>): boolean
   const type = String(league?.["type"] ?? "").trim().toLowerCase();
   const homeName = String(home?.["name"] ?? "");
   const awayName = String(away?.["name"] ?? "");
+  if (!country || !competition || !homeName || !awayName) return "missing_metadata";
+  if (!isGeographicEuropeCountry(country)) return "non_europe_country";
+  if (type !== "league") return "not_league_type";
+  if (!isEligibleApiFootballDomesticSeniorLeague(country, competition, type)) return "excluded_competition";
+  if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return "excluded_team";
+  if (isWomensTeam(homeName + " " + awayName + " " + competition)) return "women";
+  return "eligible";
+}
 
-  if (!country || !competition || !homeName || !awayName) return false;
-  if (!isEligibleApiFootballDomesticSeniorLeague(country, competition, type)) return false;
-  if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return false;
-  if (isWomensTeam(homeName + " " + awayName + " " + competition)) return false;
-  return true;
+function collectFixtureFilterDiagnostics(all: Array<Record<string, unknown>>) {
+  const reasons: Record<string, number> = {
+    eligible: 0, missing_metadata: 0, non_europe_country: 0,
+    not_league_type: 0, excluded_competition: 0, excluded_team: 0, women: 0,
+  };
+  const samples: Array<{ country: string; competition: string; type: string; home: string; away: string; reason: string }> = [];
+  for (const item of all) {
+    const reason = fixtureFilterReason(item);
+    reasons[reason] += 1;
+    if (reason !== "eligible" && samples.length < 12) {
+      const league = item["league"] as Record<string, unknown> | undefined;
+      const teams = item["teams"] as Record<string, unknown> | undefined;
+      const home = teams?.["home"] as Record<string, unknown> | undefined;
+      const away = teams?.["away"] as Record<string, unknown> | undefined;
+      samples.push({
+        country: String(league?.["country"] ?? ""),
+        competition: String(league?.["name"] ?? ""),
+        type: String(league?.["type"] ?? ""),
+        home: String(home?.["name"] ?? ""),
+        away: String(away?.["name"] ?? ""),
+        reason,
+      });
+    }
+  }
+  return { reasons, samples };
+}
+
+function isEligibleEuropeanSeniorFixture(item: Record<string, unknown>): boolean {
+  return fixtureFilterReason(item) === "eligible";
 }
 
 function asFixtureRecord(value: unknown): value is Record<string, unknown> {
@@ -193,7 +228,7 @@ function compactOddsFixture(item: Record<string, unknown>): Record<string, unkno
   };
 }
 
-async function fetchDayFixtures(key: string, date: string): Promise<{ fixtures: Array<Record<string, unknown>>; total: number }> {
+async function fetchDayFixtures(key: string, date: string): Promise<{ fixtures: Array<Record<string, unknown>>; total: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics> }> {
   const body = await requestProviderPayload(
     key,
     "/fixtures?date=" + encodeURIComponent(date) + "&timezone=" + encodeURIComponent("Europe/Brussels"),
@@ -203,7 +238,7 @@ async function fetchDayFixtures(key: string, date: string): Promise<{ fixtures: 
   if (all.length > MAX_FIXTURES) {
     throw new Error("FIXTURE_RESPONSE_LIMIT");
   }
-  return { fixtures, total: all.length };
+  return { fixtures, total: all.length, filterDiagnostics: collectFixtureFilterDiagnostics(all) };
 }
 
 async function fetchAllDayOdds(
@@ -243,7 +278,7 @@ export async function prepareBrowserApiFootballScanInput(
 ): Promise<BrowserOddsInput> {
   if (!key) throw new Error("Zapisz swój klucz API-Football w polu na stronie Mecze.");
 
-  let fixtureData: { fixtures: Array<Record<string, unknown>>; total: number };
+  let fixtureData: { fixtures: Array<Record<string, unknown>>; total: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics> };
   try {
     fixtureData = await fetchDayFixtures(key, date);
   } catch (error) {
@@ -254,6 +289,7 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: [],
       api_football_fixtures_total: 0,
       api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: { reasons: {}, samples: [] },
       api_football_odds: [],
       api_football_fixture_error: providerError(error),
       api_football_odds_pages_fetched: 0,
@@ -270,6 +306,7 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: [],
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: [],
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
@@ -286,6 +323,7 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: fixtureData.fixtures,
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: fixtureData.fixtures.length,
+      api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: odds.odds,
       api_football_odds_pages_fetched: odds.pagesFetched,
       api_football_odds_pages_total: odds.pagesTotal,
