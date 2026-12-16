@@ -1,0 +1,64 @@
+export type D1CouponStatus = "pending" | "won" | "lost" | "void";
+
+export interface D1CouponLegForFinance {
+  status: string;
+  odds: number | null;
+}
+
+export interface D1CouponFinanceInput {
+  stake: number | null;
+  target_legs: number;
+  legs: D1CouponLegForFinance[];
+}
+
+export interface D1CouponFinanceResult {
+  status: D1CouponStatus;
+  legs: number;
+  pending_legs: number;
+  odds: number | null;
+  potential_return: number | null;
+  payout: number | null;
+}
+
+export function calculateD1CouponFinance(input: D1CouponFinanceInput): D1CouponFinanceResult {
+  const count = input.legs.length;
+  const pending = input.legs.filter((leg) => leg.status === "pending").length;
+  const lost = input.legs.filter((leg) => leg.status === "lost").length;
+  const voidCount = input.legs.filter((leg) => leg.status === "void").length;
+  const active = input.legs.filter((leg) => leg.status !== "void");
+  let status: D1CouponStatus;
+
+  if (count === 0 || count !== input.target_legs) status = "pending";
+  else if (lost > 0) status = "lost";
+  else if (pending > 0) status = "pending";
+  else if (active.length === 0) status = "void";
+  else status = "won";
+
+  let odds: number | null = null;
+  if (active.length > 0 && active.every((leg) => leg.odds != null && Number.isFinite(Number(leg.odds)) && Number(leg.odds) > 1)) {
+    const raw = active.reduce((total, leg) => total * Number(leg.odds), 1);
+    odds = Math.round(raw * 100) / 100;
+  } else if (count > 0 && voidCount === count) {
+    odds = 1;
+  }
+
+  const stake = input.stake == null ? null : Number(input.stake);
+  const potentialReturn = stake != null && Number.isFinite(stake) && odds != null
+    ? Math.round(stake * odds * 100) / 100
+    : null;
+
+  const payout = status === "void"
+    ? (stake != null && Number.isFinite(stake) ? stake : null)
+    : status === "won"
+      ? potentialReturn
+      : null;
+
+  return {
+    status,
+    legs: count,
+    pending_legs: pending,
+    odds,
+    potential_return: potentialReturn,
+    payout,
+  };
+}

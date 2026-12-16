@@ -1,12 +1,23 @@
+export interface D1Result {
+  success: boolean;
+  meta?: {
+    changes?: number;
+    last_row_id?: number;
+    duration?: number;
+  };
+  results?: Record<string, unknown>[];
+}
+
 export interface D1Statement {
   bind(...values: (string | number | null)[]): D1Statement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
   all<T = Record<string, unknown>>(): Promise<{ results: T[]; success: boolean }>;
-  run(): Promise<{ success: boolean }>;
+  run(): Promise<D1Result>;
 }
 
 export interface D1DatabaseBinding {
   prepare(query: string): D1Statement;
+  batch(statements: D1Statement[]): Promise<D1Result[]>;
 }
 
 export interface D1WorkerEnv {

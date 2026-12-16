@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import {
+  calculateCouponOdds,
+  calculateCouponPotentialReturn,
+  parseMoneyballCouponCreateRequest,
+} from "../../server/utils/d1-coupons";
+import { calculateD1CouponFinance } from "../../server/utils/d1-coupon-finance";
+
+const id = (hex: string) => hex.repeat(8).slice(0, 8) + "-0000-4000-8000-000000000001";
+const requestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const predictionA = "10000000-0000-4000-8000-000000000001";
+const predictionB = "20000000-0000-4000-8000-000000000002";
+const predictionC = "30000000-0000-4000-8000-000000000003";
+
+describe("D1 transactional coupon request validation", () => {
+  it("accepts a single MAIN coupon with the fixed EUR 4 stake", () => {
+    const parsed = parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA]],
+      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 4 },
+    });
+    expect(parsed.coupons).toEqual([[predictionA]]);
+    expect(parsed.options.stake).toBe(4);
+  });
+
+  it("accepts a three-leg MEGA or EXTRA coupon", () => {
+    const parsed = parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA, predictionB, predictionC]],
+      options: { namePrefix: "MEGA", couponType: "MEGA", targetLegs: 3, stake: 4 },
+    });
+    expect(parsed.coupons[0]).toHaveLength(3);
+  });
+
+  it("rejects TEST coupons and mismatched coupon types", () => {
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA]],
+      options: { namePrefix: "TEST", couponType: "TEST", targetLegs: 1, stake: 4 },
+    })).toThrow("Typ kuponu");
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA]],
+      options: { namePrefix: "MEGA", couponType: "MEGA", targetLegs: 1, stake: 4 },
+    })).toThrow("Typ kuponu");
+  });
+
+  it("rejects any stake other than exactly EUR 4", () => {
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA]],
+      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 5 },
+    })).toThrow("4,00 €");
+  });
+
+  it("rejects duplicate predictions across a batch and malformed request IDs", () => {
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA], [predictionA]],
+      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 4 },
+    })).toThrow("Ten sam mecz");
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: "bad",
+      coupons: [[predictionA]],
+      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 4 },
+    })).toThrow("identyfikator żądania");
+  });
+
+  it("rounds combined odds and potential return to cents", () => {
+    expect(calculateCouponOdds([1.51, 1.63, 1.42])).toBe(3.50);
+    expect(calculateCouponPotentialReturn(4, 3.5)).toBe(14);
+    expect(() => calculateCouponOdds([1.8, 1, 1.5])).toThrow("potwierdzonego kursu");
+  });
+});
+
+describe("D1 coupon finance reconciliation", () => {
+  it("keeps a coupon pending while any leg is pending", () => {
+    expect(calculateD1CouponFinance({
+      stake: 4,
+      target_legs: 3,
+      legs: [
+        { status: "won", odds: 1.5 },
+        { status: "pending", odds: 1.8 },
+        { status: "won", odds: 1.6 },
+      ],
+    })).toMatchObject({ status: "pending", payout: null, pending_legs: 1 });
+  });
+
+  it("marks the coupon lost as soon as any leg is lost", () => {
+    expect(calculateD1CouponFinance({
+      stake: 4,
+      target_legs: 3,
+      legs: [
+        { status: "won", odds: 1.5 },
+        { status: "lost", odds: 1.8 },
+        { status: "pending", odds: 1.6 },
+      ],
+    })).toMatchObject({ status: "lost", payout: null });
+  });
+
+  it("calculates a won three-leg payout from active frozen leg odds", () => {
+    expect(calculateD1CouponFinance({
+      stake: 4,
+      target_legs: 3,
+      legs: [
+        { status: "won", odds: 1.5 },
+        { status: "won", odds: 1.8 },
+        { status: "won", odds: 1.6 },
+      ],
+    })).toMatchObject({ status: "won", odds: 4.32, potential_return: 17.28, payout: 17.28 });
+  });
+
+  it("removes void legs from the odds and returns the original stake if all legs are void", () => {
+    expect(calculateD1CouponFinance({
+      stake: 4,
+      target_legs: 3,
+      legs: [
+        { status: "won", odds: 1.5 },
+        { status: "void", odds: 1.8 },
+        { status: "won", odds: 1.6 },
+      ],
+    })).toMatchObject({ status: "won", odds: 2.4, potential_return: 9.6, payout: 9.6 });
+    expect(calculateD1CouponFinance({
+      stake: 4,
+      target_legs: 3,
+      legs: [
+        { status: "void", odds: 1.5 },
+        { status: "void", odds: 1.8 },
+        { status: "void", odds: 1.6 },
+      ],
+    })).toMatchObject({ status: "void", odds: 1, potential_return: 4, payout: 4 });
+  });
+
+  it("does not fabricate a payout when an active leg lacks a valid stored price", () => {
+    expect(calculateD1CouponFinance({
+      stake: 4,
+      target_legs: 1,
+      legs: [{ status: "won", odds: null }],
+    })).toMatchObject({ status: "won", odds: null, potential_return: null, payout: null });
+  });
+
+  it("keeps incomplete coupon structures pending", () => {
+    expect(calculateD1CouponFinance({
+      stake: 4,
+      target_legs: 3,
+      legs: [{ status: "won", odds: 1.5 }],
+    })).toMatchObject({ status: "pending", payout: null });
+  });
+});

@@ -1,0 +1,118 @@
+export type MoneyballNewCouponType = "MAIN" | "MEGA" | "EXTRA";
+
+export interface MoneyballCouponCreateRequest {
+  request_id: string;
+  coupons: string[][];
+  options: {
+    namePrefix: string;
+    couponType: MoneyballNewCouponType;
+    scanRunId?: string | null;
+    stake: number;
+    notes?: string | null;
+    targetLegs: 1 | 3;
+  };
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCouponCreateRequest {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Nieprawidłowe dane żądania kuponu.");
+  }
+  const input = value as Record<string, unknown>;
+  const options = input["options"];
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new Error("Brak ustawień zapisu kuponu.");
+  }
+  const opts = options as Record<string, unknown>;
+  const requestId = input["request_id"];
+  if (typeof requestId !== "string" || !UUID_PATTERN.test(requestId)) {
+    throw new Error("Wymagany jest prawidłowy identyfikator żądania.");
+  }
+
+  const targetLegs = opts["targetLegs"];
+  const couponType = opts["couponType"];
+  if (targetLegs !== 1 && targetLegs !== 3) {
+    throw new Error("MONEYBALL zapisuje wyłącznie kupony single albo 3-zdarzeniowe.");
+  }
+  if (
+    (targetLegs === 1 && couponType !== "MAIN") ||
+    (targetLegs === 3 && couponType !== "MEGA" && couponType !== "EXTRA")
+  ) {
+    throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
+  }
+  if (opts["stake"] !== 4) {
+    throw new Error("Stała stawka MONEYBALL wynosi dokładnie 4,00 € na kupon.");
+  }
+
+  const namePrefix = typeof opts["namePrefix"] === "string" ? opts["namePrefix"].trim() : "";
+  if (!namePrefix || namePrefix.length > 100) {
+    throw new Error("Nazwa kuponu jest wymagana i może mieć maksymalnie 100 znaków.");
+  }
+  const notesValue = opts["notes"];
+  const notes = notesValue == null ? null : typeof notesValue === "string" ? notesValue.trim() : null;
+  if (notes != null && notes.length > 500) {
+    throw new Error("Notatka kuponu może mieć maksymalnie 500 znaków.");
+  }
+  const scanRunIdValue = opts["scanRunId"];
+  const scanRunId =
+    scanRunIdValue == null
+      ? null
+      : typeof scanRunIdValue === "string" && UUID_PATTERN.test(scanRunIdValue)
+        ? scanRunIdValue
+        : null;
+  if (scanRunIdValue != null && scanRunId == null) {
+    throw new Error("Nieprawidłowy identyfikator skanu.");
+  }
+
+  const rawCoupons = input["coupons"];
+  if (!Array.isArray(rawCoupons) || rawCoupons.length < 1 || rawCoupons.length > 10) {
+    throw new Error("Jedno żądanie może zapisać od 1 do 10 kuponów.");
+  }
+  const allIds: string[] = [];
+  const coupons = rawCoupons.map((raw, index) => {
+    if (!Array.isArray(raw) || raw.length !== targetLegs) {
+      throw new Error(`Kupon ${index + 1} musi zawierać dokładnie ${targetLegs} zdarzenie/zdarzenia.`);
+    }
+    const ids = raw.map((id) => {
+      if (typeof id !== "string" || !UUID_PATTERN.test(id)) {
+        throw new Error(`Kupon ${index + 1} zawiera nieprawidłowy identyfikator prognozy.`);
+      }
+      return id;
+    });
+    if (new Set(ids).size !== ids.length) {
+      throw new Error(`Kupon ${index + 1} zawiera powtórzoną prognozę.`);
+    }
+    allIds.push(...ids);
+    return ids;
+  });
+
+  if (new Set(allIds).size !== allIds.length) {
+    throw new Error("Ten sam mecz nie może wystąpić więcej niż raz w zapisywanym zestawie kuponów.");
+  }
+
+  return {
+    request_id: requestId,
+    coupons,
+    options: {
+      namePrefix,
+      couponType: couponType as MoneyballNewCouponType,
+      scanRunId,
+      stake: 4,
+      notes,
+      targetLegs,
+    },
+  };
+}
+
+export function calculateCouponOdds(odds: number[]): number {
+  if (odds.length === 0 || odds.some((value) => !Number.isFinite(value) || value <= 1)) {
+    throw new Error("Każde zdarzenie kuponu wymaga potwierdzonego kursu większego niż 1,00.");
+  }
+  const combined = odds.reduce((total, value) => total * value, 1);
+  return Math.round(combined * 100) / 100;
+}
+
+export function calculateCouponPotentialReturn(stake: number, combinedOdds: number): number {
+  return Math.round(stake * combinedOdds * 100) / 100;
+}
