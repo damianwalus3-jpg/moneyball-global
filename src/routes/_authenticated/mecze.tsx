@@ -66,7 +66,16 @@ function Mecze(){
    <Button variant="outline" size="sm" onClick={()=>void query.refetch()} disabled={query.isFetching}><RefreshCw className={query.isFetching?"animate-spin":""}/> Odśwież</Button>
   </div>
   {!data.api_football_configured&&<div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/40 p-3 text-sm"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning"/><div><strong>Nie wykryto sekretu API_FOOTBALL_KEY.</strong><p className="text-muted-foreground">Terminarz może być wczytany, ale kursy z API-Football nie będą importowane. Model nie zatwierdzi typu bez świeżego kursu belgijskiego.</p></div></div>}
-  {result&&<div className="surface-card mb-4 p-3 text-sm"><strong>Raport bieżącego skanu</strong><div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4"><div>Mecze: {result.matches_found}</div><div>Prognozy: {result.predictions_created}</div><div>Kursy świeże: {result.fresh_belgian_quotes}</div><div>API-Football: {result.api_football_status}</div></div></div>}
+  {result&&<div className="surface-card mb-4 p-3 text-sm">
+   <strong>Raport bieżącego skanu</strong>
+   <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4"><div>Mecze: {result.matches_found}</div><div>Prognozy: {result.predictions_created}</div><div>Kursy świeże: {result.fresh_belgian_quotes}</div><div>API-Football: {result.api_football_status}</div></div>
+   {result.api_football_diagnostic&&<div className="mt-3 rounded-lg border border-border p-3">
+    <div className="font-semibold">{result.api_football_diagnostic.code}</div>
+    <p className="mt-1 text-muted-foreground">{result.api_football_diagnostic.message}</p>
+    {result.api_football_account&&<div className="mt-2 text-xs text-muted-foreground">Pakiet: {result.api_football_account.plan??"nieznany"} · Subskrypcja aktywna: {result.api_football_account.subscription_active==null?"brak danych":result.api_football_account.subscription_active?"tak":"nie"} · Zapytania dzienne pozostałe: {result.api_football_account.requests_remaining??"n/d"} · Limit/min pozostałe: {result.api_football_account.requests_per_minute_remaining??"n/d"}</div>}
+    {result.api_football_import_diagnostics&&<div className="mt-1 text-xs text-muted-foreground">Pozycje od dostawcy: {result.api_football_import_diagnostics.provider_fixtures} · Dopasowane mecze: {result.api_football_import_diagnostics.matched_fixtures} · Obsługiwani bukmacherzy: {result.api_football_import_diagnostics.belgian_bookmakers} · Zaimportowane kursy: {result.api_football_import_diagnostics.mapped_quotes}</div>}
+   </div>}
+  </div>}
   {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description="Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów." action={<Button onClick={()=>scan.mutate()} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
    {matches.map(match=>{
     const rows=byMatch.get(String(match["id"]))??[];
