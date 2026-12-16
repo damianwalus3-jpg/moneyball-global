@@ -107,10 +107,14 @@ export default defineHandler(async (event) => {
     passwordHashReady = probe.length > 0;
   } catch (error) {
     passwordHashReady = false;
-    passwordHashError = error instanceof Error &&
-      /^PASSWORD_HASH_[A-Z0-9_]+$/.test(error.message)
-      ? error.message
-      : "PASSWORD_HASH_UNKNOWN_ERROR";
+    const detail = error as { name?: unknown; code?: unknown; message?: unknown } | null;
+    const message = typeof detail?.message === "string" ? detail.message : "";
+    const name = typeof detail?.name === "string" ? detail.name : "UNKNOWN";
+    const code = typeof detail?.code === "string" ? detail.code : "";
+    const safeMessage = /^PASSWORD_HASH_[A-Z0-9_]+$/.test(message)
+      ? message
+      : message.replace(/[^A-Z0-9_]/gi, "_").slice(0, 80);
+    passwordHashError = [name, code, safeMessage].filter(Boolean).join("_");
   }
 
   const ready = schemaReady && passwordHashReady;
