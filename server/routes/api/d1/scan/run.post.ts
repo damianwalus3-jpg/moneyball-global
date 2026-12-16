@@ -138,11 +138,26 @@ function coverageRecord(value:ExistingPredictionQuote["data_coverage"]):Record<s
   return {};
 }
 async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixtures:Fixture[],existing:Record<string,unknown>[]):Promise<MatchRow[]>{
-  const byExternal=new Map<string,Record<string,unknown>>(),byTeams=new Map<string,Record<string,unknown>>();
-  for(const row of existing){if(row["external_id"]!=null)byExternal.set(String(row["external_id"]),row);byTeams.set(teamKey(row["home_team"])+"|"+teamKey(row["away_team"]),row);}
+  const byExternal=new Map<string,Record<string,unknown>>();
+  for(const row of existing){
+    if(row["external_id"]!=null)byExternal.set(String(row["source"]??"")+":"+String(row["external_id"]),row);
+  }
   const now=new Date().toISOString(),saved:MatchRow[]=[];
   for(const f of fixtures){
-    const old=byExternal.get(f.external_id)??byTeams.get(teamKey(f.home_team)+"|"+teamKey(f.away_team));
+    const exact=byExternal.get(f.source+":"+f.external_id);
+    let old=exact??undefined,bestDelta=Number.POSITIVE_INFINITY;
+    if(!old){
+      const targetKickoff=Date.parse(f.kickoff_at);
+      for(const row of existing){
+        if(!teamNamesMatch(row["home_team"],f.home_team)||!teamNamesMatch(row["away_team"],f.away_team))continue;
+        const oldKickoff=Date.parse(String(row["kickoff_at"]??""));
+        const delta=Math.abs(oldKickoff-targetKickoff);
+        if(Number.isFinite(oldKickoff)&&delta<=4*60*60*1000&&delta<bestDelta){
+          old=row;
+          bestDelta=delta;
+        }
+      }
+    }
     if(old){
       const id=String(old["id"]),oldStatus=String(old["status"]??"scheduled").toLowerCase();
       const status=f.source==="API-Football"?f.status:(["finished","ft","aet","pen","live","inplay","1h","2h","ht"].includes(oldStatus)?oldStatus:f.status);
@@ -153,7 +168,7 @@ async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixture
       const id=crypto.randomUUID();
       await db.prepare("INSERT INTO matches (id,owner_id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status,created_at,updated_at,league,kickoff_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .bind(id,owner,scan,f.external_id,f.source,f.competition,f.country,f.gender,f.home_team,f.away_team,f.kickoff_at,f.status,now,now,f.competition,f.kickoff_date).run();
-      const row={...f,id,owner_id:owner};saved.push(row);byExternal.set(f.external_id,row);byTeams.set(teamKey(f.home_team)+"|"+teamKey(f.away_team),row);
+      const row={...f,id,owner_id:owner};saved.push(row);byExternal.set(f.source+":"+f.external_id,row);
     }
   }
   return saved;
