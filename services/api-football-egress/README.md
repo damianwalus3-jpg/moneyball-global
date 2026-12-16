@@ -70,5 +70,5 @@ After the Worker deployment, `/api/d1/health` should report `api_football_transp
 From the repository root:
 
 ```sh
-node --test services/api-football-egress/server.test.mjs
+bun run test -- services/api-football-egress/server.test.mjs
 ```
