@@ -17,6 +17,12 @@ describe("API-Football safe diagnostics", () => {
     expect(classifyApiFootballFailure(200, { requests: "daily quota exceeded" }).code).toBe("RATE_LIMIT");
   });
 
+  it("distinguishes serverless IP protection from an invalid key", () => {
+    const result = classifyApiFootballFailure(403, { message: "Requests blocked by firewall due to abnormal traffic" });
+    expect(result.code).toBe("RATE_LIMIT");
+    expect(result.message).toContain("współdzielony adres IP");
+  });
+
   it("recognizes plan or endpoint access failures", () => {
     expect(classifyApiFootballFailure(200, { endpoint: "not available on your plan" }).code).toBe("PLAN_ACCESS");
   });
