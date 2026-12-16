@@ -183,7 +183,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(result.api_football_fixture_error?.code).toBe("RATE_LIMIT");
+    expect(result.api_football_fixtures_total).toBe(1);
     expect(result.api_football_fixtures_eligible).toBe(0);
+    expect(result.api_football_filter_diagnostics.reasons.missing_league_catalog).toBe(1);
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
