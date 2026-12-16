@@ -1,5 +1,4 @@
 import { isEligibleApiFootballDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope";
-import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 export interface ApiFootballDailyFixture {
