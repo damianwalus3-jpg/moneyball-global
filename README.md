@@ -15,7 +15,7 @@ Polish-language football data and prediction tracking application. The existing 
 
 ## Main workflows
 
-- Daily fixtures from all eligible geographic-European domestic senior men's league tiers, sourced from API-Football directly in the signed-in browser; cup, international, women's, youth and reserve teams are excluded
+- Daily fixtures from all eligible geographic-European domestic senior men's league tiers, sourced from API-Football directly in the signed-in browser; fixture inclusion uses API-Football `league.type=League` plus the project's geographic Europe and explicit cup/international/women's/youth/reserve exclusions, not a local-name allowlist
 - Prediction engine MONEYBALL GLOBAL 3.8 with explicit data coverage and missing-data reporting
 - 1X2 probabilities, Double Chance derived from 1X2, and a separate Poisson goals model
 - Three-leg coupon generation using only active-model or manual candidates above 75%
@@ -76,3 +76,9 @@ The production target is the existing Cloudflare Worker `moneyball-global`, conf
 - New predictions are created only for future fixtures in scheduled status. A stored odds lock does not bypass existing model evidence/history, probability or EV +3% approval gates. Every virtual selection/coupon uses a fixed €5 stake; the app does not place real-money bets.
 - Automatic daily scan is triggered once per Brussels day when the signed-in user opens /mecze with a key saved. It does not execute in the background while all app sessions are closed.
 - A real authenticated scan with nonzero fixture matches and confirmed Belgian bookmaker quotes is still required before claiming that live bookmaker import works end to end.
+
+## Coupon presentation
+
+- Preview and history show every coupon event separately, including match, selection, model probability, accepted leg price and locked bookmaker/source when recorded.
+- Coupon totals use the originally stored combined price and gross return first. If those are absent, they are calculated only when every leg has a real odds value. Missing historical prices remain unavailable; the UI must never invent `0.00` odds or returns.
+- Fixed virtual stake remains €5; no real-money betting is performed.
