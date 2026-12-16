@@ -30,6 +30,7 @@ def main() -> None:
     provider = states.get("provider_odds")
     last_id = "" if not provider or provider.get("last_id") is None else str(provider["last_id"])
     imported_rows = 0 if not provider else int(provider.get("imported_rows") or 0)
+    expected_rows = 0 if not provider else int(provider.get("expected_rows") or 0)
     status = "pending" if not provider else str(provider.get("status") or "pending")
     skip = "true" if status == "complete" else "false"
 
