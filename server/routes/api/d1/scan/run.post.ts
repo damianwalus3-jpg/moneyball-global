@@ -1,5 +1,5 @@
 import { defineHandler } from "nitro";
-import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding } from "../../../../utils/d1-auth";
+import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding, type D1WorkerEnv } from "../../../../utils/d1-auth";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
 import { isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
 import { isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
@@ -7,9 +7,7 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/func
 import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
-import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
-import { apiFootballTransportMode, buildApiFootballRequest, isApiFootballConfigured } from "../../../../utils/api-football-transport";
-import type { D1WorkerEnv } from "../../../../utils/d1-auth";
+import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -89,18 +87,6 @@ async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixture
   }
   return saved;
 }
-async function fetchApiFootball(env:D1WorkerEnv,apiPath:string,timeoutMs:number):Promise<Response>{
-  const mode=apiFootballTransportMode(env);
-  if(mode==="misconfigured")throw new ApiFootballRequestError({
-    code:"EGRESS_CONFIGURATION",message:"Konfiguracja dedykowanego wyjścia API-Football jest niepełna. Ustaw jednocześnie URL i token przekaźnika.",http_status:null
-  });
-  const request=buildApiFootballRequest(env,apiPath);
-  if(!request)throw new ApiFootballRequestError({
-    code:"EGRESS_CONFIGURATION",message:"Nieprawidłowy adres lub ścieżka dedykowanego przekaźnika API-Football.",http_status:null
-  });
-  try{return await fetch(request.url,{headers:request.headers,signal:AbortSignal.timeout(timeoutMs)});}
-  catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
-}
 class ApiFootballRequestError extends Error {
   constructor(readonly diagnostic:ApiFootballFailure) { super(diagnostic.message); this.name="ApiFootballRequestError"; }
 }
@@ -112,7 +98,9 @@ function hasApiFootballErrors(errors:unknown):boolean{
 }
 type ApiFootballAccountStatus={plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null};
 async function readApiFootballAccountStatus(env:D1WorkerEnv):Promise<ApiFootballAccountStatus>{
-  const response=await fetchApiFootball(env,"/status",15000);
+  let response:Response;
+  try{response=await fetchApiFootball({apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},"/status",15000);}
+  catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
   const payload=await response.json().catch(()=>null) as Record<string,unknown>|null;
   if(!response.ok||!payload||hasApiFootballErrors(payload["errors"]))throw new ApiFootballRequestError(classifyApiFootballFailure(response.status,payload?.["errors"]));
   const account=payload["response"]&&typeof payload["response"]==="object"?payload["response"] as Record<string,unknown>:null;
@@ -126,10 +114,12 @@ async function readApiFootballAccountStatus(env:D1WorkerEnv):Promise<ApiFootball
 }
 type OddsImportStats={imported:number;provider_fixtures:number;matched_fixtures:number;belgian_bookmakers:number;mapped_quotes:number};
 async function importOdds(env:D1WorkerEnv,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<OddsImportStats>{
-  if(!isApiFootballConfigured(env))return {imported:0,provider_fixtures:0,matched_fixtures:0,belgian_bookmakers:0,mapped_quotes:0};
+  if(!env.API_FOOTBALL_KEY)return {imported:0,provider_fixtures:0,matched_fixtures:0,belgian_bookmakers:0,mapped_quotes:0};
   const payloads:Array<Record<string,unknown>>=[];
   for(let page=1;page<=10;page++){
-    const res=await fetchApiFootball(env,"/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,25000);
+    let res:Response;
+    try{res=await fetchApiFootball({apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},"/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,25000);}
+    catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
     const payload=await res.json().catch(()=>null) as {errors?:unknown;response?:Array<Record<string,unknown>>;paging?:{total?:number}}|null;
     if(!res.ok||!payload||hasApiFootballErrors(payload.errors))throw new ApiFootballRequestError(classifyApiFootballFailure(res.status,payload?.errors));
     payloads.push(...(payload.response??[]));
@@ -212,11 +202,11 @@ export default defineHandler(async(event)=>{
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
     await mirrorD1MatchesToOdds(oddsDb,matches);
-    let imported=0,apiStatus=apiFootballTransportMode(env)==="not_configured"?"not_configured":"configured";
+    let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
     let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
     let apiAccount:ApiFootballAccountStatus|null=null;
     let importDiagnostic:OddsImportStats|null=null;
-    if(apiFootballTransportMode(env)!=="not_configured"){
+    if(env.API_FOOTBALL_KEY){
       try{
         apiAccount=await readApiFootballAccountStatus(env);
         importDiagnostic=await importOdds(env,day,matches,oddsDb);
