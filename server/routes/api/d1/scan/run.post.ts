@@ -7,6 +7,7 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/func
 import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
+import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, type ApiFootballFailure } from "../../../../utils/api-football";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -86,19 +87,51 @@ async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixture
   }
   return saved;
 }
-async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<number>{
-  if(!key)return 0;
+class ApiFootballRequestError extends Error {
+  constructor(readonly diagnostic:ApiFootballFailure) { super(diagnostic.message); this.name="ApiFootballRequestError"; }
+}
+function hasApiFootballErrors(errors:unknown):boolean{
+  if(errors==null||errors===false||errors==="")return false;
+  if(Array.isArray(errors))return errors.length>0;
+  if(typeof errors==="object")return Object.keys(errors as Record<string,unknown>).length>0;
+  return Boolean(String(errors).trim());
+}
+function numericHeader(headers:Headers,name:string):number|null{
+  const value=headers.get(name);if(value==null)return null;const parsed=Number(value);return Number.isFinite(parsed)?parsed:null;
+}
+type ApiFootballAccountStatus={plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null};
+async function readApiFootballAccountStatus(key:string):Promise<ApiFootballAccountStatus>{
+  let response:Response;
+  try{response=await fetch("https://v3.football.api-sports.io/status",{headers:{"x-apisports-key":key},signal:AbortSignal.timeout(15000)});}
+  catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
+  const payload=await response.json().catch(()=>null) as Record<string,unknown>|null;
+  if(!response.ok||!payload||hasApiFootballErrors(payload["errors"]))throw new ApiFootballRequestError(classifyApiFootballFailure(response.status,payload?.["errors"]));
+  const account=payload["response"]&&typeof payload["response"]==="object"?payload["response"] as Record<string,unknown>:null;
+  const subscription=account?.["subscription"]&&typeof account["subscription"]==="object"?account["subscription"] as Record<string,unknown>:null;
+  const requests=account?.["requests"]&&typeof account["requests"]==="object"?account["requests"] as Record<string,unknown>:null;
+  if(!subscription)throw new ApiFootballRequestError({code:"INVALID_RESPONSE",message:"API-Football odpowiedziało na status, ale nie zwróciło informacji o subskrypcji.",http_status:response.status});
+  const active=typeof subscription["active"]==="boolean"?subscription["active"] as boolean:null;
+  if(active===false)throw new ApiFootballRequestError({code:"PLAN_ACCESS",message:"Subskrypcja API-Football jest nieaktywna lub wygasła.",http_status:response.status});
+  const current=Number(requests?.["current"]),limit=Number(requests?.["limit_day"]);
+  return {plan:subscription["plan"]==null?null:String(subscription["plan"]),subscription_active:active,requests_current:Number.isFinite(current)?current:null,requests_limit_day:Number.isFinite(limit)?limit:null,requests_remaining:Number.isFinite(current)&&Number.isFinite(limit)?Math.max(0,limit-current):null,requests_per_minute_remaining:numericHeader(response.headers,"x-ratelimit-remaining")};
+}
+type OddsImportStats={imported:number;provider_fixtures:number;matched_fixtures:number;belgian_bookmakers:number;mapped_quotes:number};
+async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<OddsImportStats>{
+  if(!key)return {imported:0,provider_fixtures:0,matched_fixtures:0,belgian_bookmakers:0,mapped_quotes:0};
   const payloads:Array<Record<string,unknown>>=[];
   for(let page=1;page<=10;page++){
-    const res=await fetch("https://v3.football.api-sports.io/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,{headers:{"x-apisports-key":key,"Accept":"application/json"},signal:AbortSignal.timeout(25000)});
+    let res:Response;
+    try{res=await fetch("https://v3.football.api-sports.io/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,{headers:{"x-apisports-key":key},signal:AbortSignal.timeout(25000)});}
+    catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
     const payload=await res.json().catch(()=>null) as {errors?:unknown;response?:Array<Record<string,unknown>>;paging?:{total?:number}}|null;
-    if(!res.ok||!payload||(payload.errors&&Object.keys(payload.errors as object).length>0))throw new Error("API-Football odds HTTP "+res.status);
+    if(!res.ok||!payload||hasApiFootballErrors(payload.errors))throw new ApiFootballRequestError(classifyApiFootballFailure(res.status,payload?.errors));
     payloads.push(...(payload.response??[]));
     if(page>=Number(payload.paging?.total??1))break;
   }
   const now=Date.now(),nowIso=new Date(now).toISOString();
   const columns=["id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport","market_group_id","market_id","market_name","selection_id","selection_label","selection_side","selection_line","selection_handicap","odds","suspended","phase","price_timestamp","provider_polled_at","captured_at","mapped_market","mapped_selection"];
   const rows:Array<Array<string|number|null>>=[];
+  let matchedFixtures=0,belgianBookmakers=0;
   for(const item of payloads){
     const fixture=item["fixture"] as Record<string,unknown>|undefined,teams=item["teams"] as Record<string,unknown>|undefined;
     const h=teams?.["home"] as Record<string,unknown>|undefined,a=teams?.["away"] as Record<string,unknown>|undefined;
@@ -106,6 +139,7 @@ async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1Data
     if(!Number.isFinite(kickoff)||kickoff<=now)continue;
     const match=matches.find(x=>teamKey(x.home_team)===teamKey(h?.["name"])&&teamKey(x.away_team)===teamKey(a?.["name"])&&Math.abs(Date.parse(x.kickoff_at)-kickoff)<=4*60*60*1000);
     if(!match)continue;
+    matchedFixtures++;
     const update=String(item["update"]??"");const updateMs=Date.parse(update);
     if(!Number.isFinite(updateMs)||updateMs>now||now-updateMs>SIX_HOURS)continue;
     const fixtureId=String(fixture?.["id"]??"");
@@ -113,6 +147,7 @@ async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1Data
     for(const book of books){
       const name=String(book["name"]??""),norm=name.toLowerCase().replace(/[^a-z0-9]+/g,"");
       if(!BOOKMAKERS.some(x=>norm.includes(x)))continue;
+      belgianBookmakers++;
       const bets=Array.isArray(book["bets"])?book["bets"] as Array<Record<string,unknown>>:[];
       for(const bet of bets){
         const values=Array.isArray(bet["values"])?bet["values"] as Array<Record<string,unknown>>:[];
@@ -128,7 +163,7 @@ async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1Data
     const chunk=rows.slice(offset,offset+40),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
     await oddsDb.prepare("INSERT INTO provider_odds ("+columns.join(",")+") VALUES "+values).bind(...chunk.flat()).run();
   }
-  return rows.length;
+  return {imported:rows.length,provider_fixtures:payloads.length,matched_fixtures:matchedFixtures,belgian_bookmakers:belgianBookmakers,mapped_quotes:rows.length};
 }
 async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[]):Promise<Map<string,QuoteRow[]>>{
   const output=new Map<string,QuoteRow[]>();
@@ -171,7 +206,26 @@ export default defineHandler(async(event)=>{
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
     await mirrorD1MatchesToOdds(oddsDb,matches);
     let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
-    if(env.API_FOOTBALL_KEY){try{imported=await importOdds(env.API_FOOTBALL_KEY,day,matches,oddsDb);apiStatus="checked";}catch{apiStatus="provider_error";}}
+    let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
+    let apiAccount:ApiFootballAccountStatus|null=null;
+    let importDiagnostic:OddsImportStats|null=null;
+    if(env.API_FOOTBALL_KEY){
+      try{
+        apiAccount=await readApiFootballAccountStatus(env.API_FOOTBALL_KEY);
+        importDiagnostic=await importOdds(env.API_FOOTBALL_KEY,day,matches,oddsDb);
+        imported=importDiagnostic.imported;
+        apiStatus=imported>0?"checked":"checked_no_quotes";
+        if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"API-Football zaakceptowało klucz i zwróciło "+imported+" obsługiwanych kursów.",http_status:200};
+        else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Klucz i subskrypcja są aktywne, ale API nie zwróciło kursów przedmeczowych dla tej daty. Dostępność kursów zależy od ligi i terminu meczu.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"API zwróciło "+importDiagnostic.provider_fixtures+" pozycji, ale żadna nie pasuje do dzisiejszych meczów FootyNomad po nazwach drużyn i czasie rozpoczęcia.",http_status:200};
+        else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano, ale odpowiedź nie zawierała obsługiwanych bukmacherów: Bwin, Unibet, Ladbrokes, Circus lub betFIRST.",http_status:200};
+        else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Znaleziono obsługiwanych bukmacherów, ale ich rynki nie pasują do mapowanych typów MONEYBALL.",http_status:200};
+      }catch(error){
+        const diagnostic=error instanceof ApiFootballRequestError?error.diagnostic:{code:"PROVIDER_ERROR",message:"Nieoczekiwany błąd podczas komunikacji z API-Football.",http_status:null};
+        apiStatus="provider_error";
+        apiDiagnostic={code:diagnostic.code,message:diagnostic.message,http_status:diagnostic.http_status};
+      }
+    }
     const quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     const quoteCount=[...quotes.values()].reduce((sum,list)=>sum+list.length,0);
     let approved=0,rejected=0;const statements=[];const now=new Date().toISOString();
@@ -230,11 +284,20 @@ export default defineHandler(async(event)=>{
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='completed',matches_found=?,matches_count=?,notes=? WHERE id=? AND owner_id=?")
       .bind(completed,matches.length,matches.length,
         "Mecze: "+matches.length+"; prognozy: "+statements.length+"; zatwierdzone: "+approved+
-        "; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus+".",scanId,user.id).run();
+        "; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus+
+        (apiDiagnostic?"; diagnoza: "+apiDiagnostic.code+" — "+apiDiagnostic.message:"")+
+        (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
+          +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
+          +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
+        (importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
+          +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
+          +"; bukmacherzy: "+importDiagnostic.belgian_bookmakers
+          +"; mapowane kursy: "+importDiagnostic.mapped_quotes:"")+".",scanId,user.id).run();
     return jsonResponse({
       ok:true,scan_id:scanId,date:day,matches_found:matches.length,predictions_created:statements.length,
       approved,rejected,fresh_belgian_quotes:quoteCount,api_football_odds_imported:imported,
-      api_football_status:apiStatus,stake_per_coupon:STAKE,history_source:"D1 verified match_results",
+      api_football_status:apiStatus,api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,
+      stake_per_coupon:STAKE,history_source:"D1 verified match_results",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
