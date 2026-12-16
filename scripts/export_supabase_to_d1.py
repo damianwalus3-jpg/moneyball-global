@@ -274,6 +274,7 @@ def main() -> None:
     parser.add_argument("--phase", choices=("core", "provider_odds"), required=True)
     parser.add_argument("--provider-after-id", default="")
     parser.add_argument("--provider-imported-before", type=int, default=0)
+    parser.add_argument("--provider-expected-rows", type=int, default=0)
     parser.add_argument("--out-dir", type=Path, default=Path("d1-import"))
     args = parser.parse_args()
 
@@ -359,7 +360,14 @@ def main() -> None:
             )
             with conn.cursor() as cur:
                 cur.execute("SELECT COUNT(*) FROM public.provider_odds WHERE owner_id = %s::uuid", (owner_id,))
-                provider_total = int(cur.fetchone()[0])
+                provider_total_actual = int(cur.fetchone()[0])
+
+            provider_total = args.provider_expected_rows or provider_total_actual
+            if provider_total != provider_total_actual:
+                fail(
+                    "The provider_odds source row count changed during the multi-day export. "
+                    "Stop and review the D1 import cursor before continuing."
+                )
 
             imported_after = args.provider_imported_before + count
             if imported_after > provider_total:
