@@ -104,26 +104,40 @@ export function constantTimeEqual(left: string, right: string): boolean {
 }
 
 export async function hashPassword(password: string, salt: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
   const saltBytes = fromBase64(salt);
-  const saltBuffer = new ArrayBuffer(saltBytes.byteLength);
-  new Uint8Array(saltBuffer).set(saltBytes);
-  const derived = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: saltBuffer,
-      iterations: 210_000,
-      hash: "SHA-256",
-    },
-    key,
-    256,
-  );
+  if (saltBytes.byteLength < 16) {
+    throw new Error("PASSWORD_HASH_INVALID_SALT");
+  }
+
+  let key: CryptoKey;
+  try {
+    key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(password),
+      { name: "PBKDF2" },
+      false,
+      ["deriveBits"],
+    );
+  } catch {
+    throw new Error("PASSWORD_HASH_IMPORT_FAILED");
+  }
+
+  let derived: ArrayBuffer;
+  try {
+    derived = await crypto.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        salt: saltBytes,
+        iterations: 210_000,
+        hash: { name: "SHA-256" },
+      },
+      key,
+      256,
+    );
+  } catch {
+    throw new Error("PASSWORD_HASH_DERIVE_FAILED");
+  }
+
   return toBase64(new Uint8Array(derived));
 }
 
