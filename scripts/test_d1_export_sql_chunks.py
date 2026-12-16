@@ -143,6 +143,25 @@ def main() -> None:
         else:
             raise AssertionError("Oversized row was not rejected before D1 import")
 
+        # Destination verification must be one SELECT statement so Wrangler
+        # --command returns the actual table-count rows (multi-statement
+        # --file mode only exposed aggregate execution metadata).
+        verify_dir = root / "verification"
+        verify_dir.mkdir()
+        verify_db = sqlite3.connect(":memory:")
+        verify_db.execute("CREATE TABLE app_users (id TEXT PRIMARY KEY)")
+        verify_db.execute("CREATE TABLE matches (id TEXT PRIMARY KEY)")
+        verify_db.executemany("INSERT INTO app_users (id) VALUES (?)", [("owner",)])
+        verify_db.executemany("INSERT INTO matches (id) VALUES (?)", [("m1",), ("m2",)])
+        exporter.write_verification_sql(
+            verify_dir,
+            {"app_users": 1, "matches": 2},
+        )
+        verify_sql = (verify_dir / "verify.sql").read_text(encoding="utf-8")
+        assert verify_sql.count(";") == 1, "Verification must contain exactly one SQL statement"
+        rows = verify_db.execute(verify_sql).fetchall()
+        assert rows == [("app_users", 1, 1), ("matches", 2, 2)], rows
+
         print(
             "PASS: project work-log arrays/JSONB preserved; 610 rows exported in 3 small files; all INSERTs under 92 KB; "
             "SQLite replay and idempotent retry preserved exactly 610 rows; "
