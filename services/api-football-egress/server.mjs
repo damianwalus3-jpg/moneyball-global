@@ -1,100 +1,111 @@
-import { createServer } from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import http from "node:http";
 import { pathToFileURL } from "node:url";
 
 const API_ORIGIN = "https://v3.football.api-sports.io";
-const SAFE_RATE_HEADERS = [
-  "x-ratelimit-requests-limit",
-  "x-ratelimit-requests-remaining",
-  "x-ratelimit-limit",
-  "x-ratelimit-remaining",
-];
+const WINDOW_MS = 60_000;
+const MAX_REQUESTS_PER_WINDOW = 240;
 
-function safeEqual(left, right) {
+function constantTimeEqual(left, right) {
   const a = Buffer.from(left);
   const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let i = 0; i < a.length; i += 1) difference |= a[i] ^ b[i];
+  return difference === 0;
 }
 
-function json(status, body, headers = {}) {
-  return new Response(JSON.stringify(body), {
+function allowedTarget(url) {
+  if (url.pathname === "/v1/status") return url.search === "" ? "/status" : null;
+  if (url.pathname !== "/v1/odds") return null;
+  const allowed = new Set(["date", "timezone", "page"]);
+  for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
+  const date = url.searchParams.get("date") || "";
+  const timezone = url.searchParams.get("timezone") || "";
+  const page = Number(url.searchParams.get("page") || "1");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  if (timezone !== "Europe/Brussels") return null;
+  if (!Number.isInteger(page) || page < 1 || page > 10) return null;
+  return "/odds" + url.search;
+}
+
+function json(status, value, headers = {}) {
+  return new Response(JSON.stringify(value), {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers },
   });
 }
 
-function resolveUpstream(requestUrl) {
-  const url = new URL(requestUrl);
-  if (url.pathname === "/v1/status" && !url.search) return "/status";
-  if (url.pathname !== "/v1/odds") return null;
-  const date = url.searchParams.get("date") ?? "";
-  const timezone = url.searchParams.get("timezone") ?? "";
-  const page = url.searchParams.get("page") ?? "1";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || timezone !== "Europe/Brussels" || !/^(?:[1-9]|10)$/.test(page)) return null;
-  if ([...url.searchParams.keys()].some((key) => !["date", "timezone", "page"].includes(key))) return null;
-  return "/odds?date=" + encodeURIComponent(date) + "&timezone=Europe%2FBrussels&page=" + page;
-}
-
-export function createHandler({ env = process.env, fetchImpl = fetch } = {}) {
+export function createHandler({ env = process.env, fetchImpl = fetch, now = Date.now } = {}) {
+  const requestTimes = [];
   return async function handle(request) {
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/health") {
-      return json(200, { ok: true, service: "moneyball-api-football-egress", api_key_configured: Boolean(env.API_FOOTBALL_KEY), auth_configured: Boolean(env.MONEYBALL_EGRESS_TOKEN) });
+    const apiKey = env.API_FOOTBALL_KEY || "";
+    const token = env.MONEYBALL_EGRESS_TOKEN || "";
+
+    if (request.method === "GET" && (url.pathname === "/health" || url.pathname === "/healthz")) {
+      return json(200, { ok: true, service: "moneyball-api-football-egress", api_key_configured: Boolean(apiKey) });
     }
-    if (request.method !== "GET") return json(405, { error: "METHOD_NOT_ALLOWED" }, { allow: "GET" });
-    if (!env.API_FOOTBALL_KEY || !env.MONEYBALL_EGRESS_TOKEN || env.MONEYBALL_EGRESS_TOKEN.length < 32) {
-      return json(503, { error: "EGRESS_NOT_CONFIGURED" });
+    if (!apiKey || token.length < 32) return json(503, { error: "RELAY_NOT_CONFIGURED" });
+    if (request.method !== "GET") return json(405, { error: "METHOD_NOT_ALLOWED" });
+
+    const authorization = request.headers.get("authorization") || "";
+    const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    if (!supplied || !constantTimeEqual(supplied, token)) return json(401, { error: "UNAUTHORIZED" });
+
+    const target = allowedTarget(url);
+    if (!target) return json(400, { error: "UNSUPPORTED_API_FOOTBALL_REQUEST" });
+
+    const timestamp = now();
+    while (requestTimes.length && timestamp - requestTimes[0] >= WINDOW_MS) requestTimes.shift();
+    if (requestTimes.length >= MAX_REQUESTS_PER_WINDOW) {
+      return json(429, { error: "EGRESS_RATE_LIMIT" }, { "retry-after": "60" });
     }
-    const expected = "Bearer " + env.MONEYBALL_EGRESS_TOKEN;
-    if (!safeEqual(request.headers.get("authorization") ?? "", expected)) {
-      return json(401, { error: "UNAUTHORIZED" });
-    }
-    const upstreamPath = resolveUpstream(request.url);
-    if (!upstreamPath) return json(400, { error: "UNSUPPORTED_API_REQUEST" });
+    requestTimes.push(timestamp);
+
     let upstream;
     try {
-      upstream = await fetchImpl(API_ORIGIN + upstreamPath, {
+      upstream = await fetchImpl(API_ORIGIN + target, {
         method: "GET",
-        headers: { "x-apisports-key": env.API_FOOTBALL_KEY },
-        signal: AbortSignal.timeout(upstreamPath === "/status" ? 15000 : 25000),
+        headers: { "x-apisports-key": apiKey },
+        signal: AbortSignal.timeout(25_000),
       });
     } catch {
-      return json(502, { errors: { relay: "UPSTREAM_NETWORK_ERROR" }, response: [] });
+      return json(502, { error: "UPSTREAM_NETWORK_ERROR" });
     }
-    const headers = {};
-    for (const name of SAFE_RATE_HEADERS) {
-      const value = upstream.headers.get(name);
-      if (value !== null) headers[name] = value;
-    }
-    const body = await upstream.text();
-    return new Response(body, {
-      status: upstream.status,
-      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers },
+
+    const headers = new Headers({
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
     });
+    for (const name of ["x-ratelimit-requests-limit", "x-ratelimit-requests-remaining", "x-ratelimit-limit", "x-ratelimit-remaining"]) {
+      const value = upstream.headers.get(name);
+      if (value !== null) headers.set(name, value);
+    }
+    return new Response(await upstream.arrayBuffer(), { status: upstream.status, headers });
   };
 }
 
-export function start() {
-  const handler = createHandler();
-  const server = createServer(async (incoming, outgoing) => {
+function startServer() {
+  const handle = createHandler({ env: process.env });
+  const port = Number(process.env.PORT || 8080);
+  const server = http.createServer(async (req, res) => {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(req.headers)) {
+      if (Array.isArray(value)) headers.set(name, value.join(", "));
+      else if (value !== undefined) headers.set(name, value);
+    }
+    const request = new Request("http://127.0.0.1" + (req.url || "/"), { method: req.method, headers });
     try {
-      const headers = new Headers();
-      for (const [name, value] of Object.entries(incoming.headers)) {
-        if (Array.isArray(value)) headers.set(name, value.join(", "));
-        else if (value !== undefined) headers.set(name, value);
-      }
-      const request = new Request("http://127.0.0.1" + (incoming.url ?? "/"), { method: incoming.method ?? "GET", headers });
-      const response = await handler(request);
-      outgoing.writeHead(response.status, Object.fromEntries(response.headers.entries()));
-      outgoing.end(Buffer.from(await response.arrayBuffer()));
+      const response = await handle(request);
+      res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+      res.end(Buffer.from(await response.arrayBuffer()));
     } catch {
-      outgoing.writeHead(500, { "content-type": "application/json", "cache-control": "no-store" });
-      outgoing.end(JSON.stringify({ error: "INTERNAL_ERROR" }));
+      res.writeHead(500, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify({ error: "INTERNAL_ERROR" }));
     }
   });
-  const port = Number(process.env.PORT ?? 8080);
-  server.listen(port, "0.0.0.0", () => process.stdout.write("API-Football egress relay listening on " + port + "\n"));
-  return server;
+  server.listen(port, "0.0.0.0");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) start();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startServer();
