@@ -5,6 +5,15 @@ import {
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
 
+interface DatabaseInspection {
+  name: string;
+  ready: boolean;
+  error?: string;
+  migrations_applied?: number;
+  migrations_required?: number;
+  missing_tables?: string[];
+}
+
 const REQUIRED_MIGRATIONS = [
   "0001_initial.sql",
   "0002_moneyball_tracker_scan_state.sql",
@@ -17,7 +26,7 @@ async function inspectDatabase(
   db: D1DatabaseBinding | undefined,
   name: string,
   requiredTables: readonly string[],
-): Promise<Record<string, unknown>> {
+): Promise<DatabaseInspection> {
   if (!db) {
     return { name, ready: false, error: "binding_missing" };
   }
