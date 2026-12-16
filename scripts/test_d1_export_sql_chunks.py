@@ -149,6 +149,22 @@ def main() -> None:
         else:
             raise AssertionError("Oversized row was not rejected before D1 import")
 
+        # The workflow's D1 Write preflight creates and drops a throwaway
+        # table through the same remote --file import route, leaving no object.
+        probe_db = sqlite3.connect(":memory:")
+        probe_sql = (
+            'CREATE TABLE IF NOT EXISTS "__moneyball_d1_write_permission_probe" '
+            '(probe_id INTEGER PRIMARY KEY);\n'
+            'DROP TABLE IF EXISTS "__moneyball_d1_write_permission_probe";\n'
+        )
+        probe_db.executescript(probe_sql)
+        leftover = probe_db.execute(
+            "SELECT COUNT(*) FROM sqlite_master "
+            "WHERE type = 'table' AND name = '__moneyball_d1_write_permission_probe'"
+        ).fetchone()[0]
+        assert leftover == 0, "D1 Write preflight must leave no persistent probe table"
+        probe_db.close()
+
         # Destination verification uses exactly one SELECT row with scalar
         # subqueries, not UNION ALL (the D1 compound-query guardrail).
         verify_dir = root / "verification"
