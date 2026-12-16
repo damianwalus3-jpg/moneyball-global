@@ -184,17 +184,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          import_table_parts() {
+            local database="$1"
+            local table="$2"
+            shopt -s nullglob
+            local files=(/tmp/moneyball-d1-import/"$table".part*.sql)
+            if (( ${#files[@]} == 0 )); then
+              echo "Skipping empty table: $table"
+              return
+            fi
+            for file in "${files[@]}"; do
+              echo "Importing $database / $table / $(basename "$file")"
+              bunx wrangler d1 execute "$database" --remote --file "$file"
+            done
+          }
+
           while IFS= read -r table; do
-            file="/tmp/moneyball-d1-import/$table.sql"
-            if [[ "$table" == "app_users" ]]; then
-              file="/tmp/moneyball-d1-import/app_users.sql"
-            fi
-            if [[ -s "$file" ]]; then
-              echo "Importing core table: $table"
-              bunx wrangler d1 execute moneyball-global-db --remote --file "$file"
-            else
-              echo "Skipping empty core table: $table"
-            fi
+            import_table_parts "moneyball-global-db" "$table"
           done < <(python -c 'import json; print("\n".join(json.load(open("/tmp/moneyball-d1-import/manifest.json"))["tables"].keys()))')
 
       - name: Import prediction history into the selected shard
@@ -211,14 +217,17 @@ jobs:
           else
             database="moneyball-predictions-b-db"
           fi
+          shopt -s nullglob
           for table in app_users scan_runs matches predictions; do
-            file="/tmp/moneyball-d1-import/$table.sql"
-            if [[ -s "$file" ]]; then
-              echo "Importing $table into $database"
-              bunx wrangler d1 execute "$database" --remote --file "$file"
-            else
+            files=(/tmp/moneyball-d1-import/"$table".part*.sql)
+            if (( ${#files[@]} == 0 )); then
               echo "Skipping empty $table"
+              continue
             fi
+            for file in "${files[@]}"; do
+              echo "Importing $database / $table / $(basename "$file")"
+              bunx wrangler d1 execute "$database" --remote --file "$file"
+            done
           done
 
       - name: Import odds database dependencies before the first odds batch
@@ -229,12 +238,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          shopt -s nullglob
           for table in app_users scan_runs matches; do
-            file="/tmp/moneyball-d1-import/$table.sql"
-            if [[ -s "$file" ]]; then
-              echo "Importing $table into odds database"
+            files=(/tmp/moneyball-d1-import/"$table".part*.sql)
+            for file in "${files[@]}"; do
+              echo "Importing odds dependency: $table / $(basename "$file")"
               bunx wrangler d1 execute moneyball-provider-odds-db --remote --file "$file"
-            fi
+            done
           done
 
       - name: Import the provider-odds batch
@@ -243,12 +253,16 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [[ -s /tmp/moneyball-d1-import/provider_odds.sql ]]; then
-            bunx wrangler d1 execute moneyball-provider-odds-db --remote \
-              --file /tmp/moneyball-d1-import/provider_odds.sql
-          else
+          set -euo pipefail
+          shopt -s nullglob
+          files=(/tmp/moneyball-d1-import/provider_odds.part*.sql)
+          if (( ${#files[@]} == 0 )); then
             echo "No provider odds rows remain after the stored cursor."
           fi
+          for file in "${files[@]}"; do
+            echo "Importing provider odds / $(basename "$file")"
+            bunx wrangler d1 execute moneyball-provider-odds-db --remote --file "$file"
+          done
 
       - name: Verify source counts against destination D1 counts
         if: inputs.phase == 'core' || ((inputs.phase == 'predictions_a' || inputs.phase == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || (inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
