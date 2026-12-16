@@ -7,6 +7,7 @@ export interface ExistingPredictionQuote {
   created_at: string;
   verdict?: string | null;
   data_coverage: Record<string, unknown> | string | null;
+  storage?: "main" | "a" | "b";
 }
 
 export interface FrozenPredictionQuote extends ExistingPredictionQuote {
@@ -36,7 +37,7 @@ function normalized(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-export function asFrozenPredictionQuote(row: ExistingPredictionQuote): FrozenPredictionQuote | null {
+export function asFrozenPredictionQuote(row: ExistingPredictionQuote, nowMs = Date.now()): FrozenPredictionQuote | null {
   const odds = Number(row.odds);
   const coverage = parseCoverage(row.data_coverage);
   if (!coverage || !Number.isFinite(odds) || odds <= 1) return null;
@@ -50,9 +51,11 @@ export function asFrozenPredictionQuote(row: ExistingPredictionQuote): FrozenPre
   const suspended = coverage["odds_suspended"] === true ||
     String(coverage["odds_suspended"] ?? "").toLowerCase() === "true";
   const allowedBookmaker = BELGIAN_BOOKMAKERS.some((name) => normalized(bookmaker).includes(name));
+  const manualUrl = String(coverage["odds_source_url"] ?? "").trim();
+  const validManualUrl = source.toLowerCase() !== "manual" || /^https?:\/\/[^\s]+$/i.test(manualUrl);
 
   if (!source || /tipsaudit|fair.?market|fair.?odds|strikerapi/i.test(source) ||
-      !allowedBookmaker || !Number.isFinite(capturedMs) || phase !== "prematch" ||
+      !allowedBookmaker || !validManualUrl || !Number.isFinite(capturedMs) || capturedMs > nowMs || phase !== "prematch" ||
       status !== "CONFIRMED" || suspended) {
     return null;
   }

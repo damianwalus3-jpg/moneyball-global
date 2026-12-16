@@ -53,4 +53,27 @@ describe("D1 Poisson prediction engine", () => {
     expect(expectedValuePercent(80, 1.5)).toBe(20);
     expect(modelCoverage(home, away)).toBe(30);
   });
+  it("reuses verified history across Serbian abbreviations and transliterations", () => {
+    const aliasRows: HistoricalMatchRow[] = [
+      {
+        id: "alias-1",
+        home_team: "Metalac Gornji Milanovac",
+        away_team: "Loznica",
+        kickoff_at: "2026-12-10T18:00:00.000Z",
+        home_score: 2,
+        away_score: 0,
+      },
+      {
+        id: "alias-2",
+        home_team: "ФК Лозница",
+        away_team: "Metalac GM",
+        kickoff_at: "2026-12-03T18:00:00.000Z",
+        home_score: 1,
+        away_score: 1,
+      },
+    ];
+    expect(summarizeTeamForm(aliasRows, "Metalac GM").matches).toBe(2);
+    expect(summarizeTeamForm(aliasRows, "FK Loznica").matches).toBe(2);
+    expect(summarizeTeamForm(aliasRows, "United").matches).toBe(0);
+  });
 });

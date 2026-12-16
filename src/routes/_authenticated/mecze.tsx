@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, CheckCircle2, RefreshCw, ScanLine, XCircle, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -7,9 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fmtOdds, fmtPct } from "@/lib/format";
-import { liveD1MatchPageQuery } from "@/lib/queries";
+import { d1LatestScanRunQuery, liveD1MatchPageQuery } from "@/lib/queries";
 import { runD1DailyScan, type D1ScanResult } from "@/lib/d1-api";
-import { clearBrowserApiFootballKey, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
+import { brusselsDateKey, clearBrowserApiFootballKey, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -32,6 +32,8 @@ function form(value:unknown){
 }
 function Mecze(){
  const query=useQuery(liveD1MatchPageQuery()),client=useQueryClient();
+ const latestScanQuery=useQuery({...d1LatestScanRunQuery(),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:5*60_000});
+ const autoScanAttemptedDate=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
@@ -51,7 +53,17 @@ function Mecze(){
   },
   onError:(e:Error)=>toast.error(e.message),
  });
- const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
+ const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}autoScanAttemptedDate.current=today;scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
+ const today=brusselsDateKey();
+ useEffect(()=>{
+  if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||autoScanAttemptedDate.current===today)return;
+  autoScanAttemptedDate.current=today;
+  const lastScan=latestScanQuery.data;
+  if(String(lastScan?.scan_date??"")!==today){
+   toast.info("Automatycznie uruchamiam dzienny skan europejskich lig.");
+   scan.mutate();
+  }
+ },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  if(query.isPending)return <PageLoader/>;
  if(query.isError||!query.data)return <div className="surface-card p-5 text-sm text-destructive">Nie udało się pobrać meczów z D1. <Button variant="outline" size="sm" onClick={()=>void query.refetch()}>Spróbuj ponownie</Button></div>;
  const data=query.data,matches=data.matches as R[],predictions=data.predictions as R[];
@@ -61,7 +73,7 @@ function Mecze(){
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
-   description="Skanujemy dzisiejsze europejskie ligi seniorów mężczyzn. Każda prognoza otrzymuje decyzję zatwierdź/odrzuć oraz uzasadnienie."
+   description="Codziennie pobieramy pełny terminarz europejskich lig krajowych seniorów mężczyzn, analizujemy wszystkie przyszłe mecze i zapisujemy pierwszy potwierdzony kurs bez jego późniejszej podmiany."
    actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":"Uruchom skan"}</Button>}/>
   <div className="surface-card mb-4 space-y-3 p-3">
    <div>
@@ -90,10 +102,16 @@ function Mecze(){
    <div className="surface-card mb-4 p-3 text-sm">
     <strong>Raport bieżącego skanu</strong>
     <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
-     <div>Mecze: {result.matches_found}</div>
-     <div>Prognozy: {result.predictions_created}</div>
-     <div>Kursy świeże: {result.fresh_belgian_quotes}</div>
+     <div>Mecze europejskie: {result.matches_found}</div>
+     <div>Prognozy zapisane: {result.predictions_created}</div>
+     <div>Kursy bukmacherskie: {result.fresh_belgian_quotes}</div>
      <div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div>
+    </div>
+    <div className="mt-2 text-xs text-muted-foreground">
+     Terminarz: {result.api_football_fixtures_eligible??result.matches_found} kwalifikujących się lig · źródło: {result.api_football_fixture_source??"—"} · kursy: {result.api_football_odds_pages_fetched??0}/{result.api_football_odds_pages_total??0} stron {result.api_football_odds_complete===false?"(częściowo)":""}
+    </div>
+    <div className="mt-1 text-xs text-muted-foreground">
+     Rynki z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0} · zablokowane typy użyte ponownie: {result.locked_predictions_reused??0} · powtórzone odrzucenia bez kursu pominięte: {result.duplicate_unpriced_predictions_skipped??0}
     </div>
     {result.api_football_diagnostic && (
      <div className="mt-3 rounded-lg border border-border p-3">
@@ -107,7 +125,7 @@ function Mecze(){
       {result.api_football_import_diagnostics && (
        <>
         <div className="mt-1 text-xs text-muted-foreground">
-         Pozycje API: {result.api_football_import_diagnostics.provider_fixtures} · Dopasowane mecze: {result.api_football_import_diagnostics.matched_fixtures} · Nazwy drużyn: {result.api_football_import_diagnostics.team_names_matched} · Różnica godzin: {result.api_football_import_diagnostics.time_mismatch_fixtures} · Rozpoczęte/zakończone: {result.api_football_import_diagnostics.started_or_finished_fixtures} · Bukmacherzy: {result.api_football_import_diagnostics.belgian_bookmakers} · Kursy: {result.api_football_import_diagnostics.mapped_quotes}
+         Odpowiedź kursowa API: {result.api_football_import_diagnostics.provider_fixtures} wydarzeń · Dopasowane do terminarza: {result.api_football_import_diagnostics.matched_fixtures} · Po stałym ID: {result.api_football_import_diagnostics.matched_by_fixture_id} · Nazwy drużyn: {result.api_football_import_diagnostics.team_names_matched} · Różnica godzin: {result.api_football_import_diagnostics.time_mismatch_fixtures} · Rozpoczęte/zakończone bez kursu prematch: {result.api_football_import_diagnostics.started_or_finished_fixtures} · Bukmacherzy belgijscy: {result.api_football_import_diagnostics.belgian_bookmakers} · Kursy wczytane: {result.api_football_import_diagnostics.mapped_quotes}
         </div>
         {result.api_football_import_diagnostics.unmatched_samples.length > 0 && (
          <div className="mt-1 text-xs text-muted-foreground">
@@ -125,12 +143,13 @@ function Mecze(){
     const rows=byMatch.get(String(match["id"]))??[];
     return <article key={String(match["id"])} className="surface-card p-4">
      <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="text-xs text-muted-foreground">{when(match["kickoff_at"])} · {val(match["status"])}</div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
-     {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">Brak zapisanej prognozy. Uruchom skan, aby przeprowadzić analizę.</p>:<div className="mt-3 grid gap-2">
+     {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
        const odds=num(p["odds"]),ev=num(cov["ev_percent"]),prob=num(p["probability"]),gross=odds==null?null:Math.round(5*odds*100)/100,chosen=p["verdict"]==="WYBRANY";
        return <div key={String(p["id"])} className="rounded-lg border border-border p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={chosen?"success":"destructive"}>{chosen?"ZATWIERDZONY":"ODRZUCONY"}</Badge></div>
+        {cov["odds_locked"]===true&&<div className="mt-1 text-xs text-success">Kurs zablokowany: {val(cov["odds_bookmaker"])} · {when(cov["odds_captured_at"])}</div>}
         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
          <div><span className="text-muted-foreground">Model</span><div className="num font-semibold">{fmtPct(prob)}</div></div>
          <div><span className="text-muted-foreground">Kurs</span><div className="num font-semibold">{fmtOdds(odds)}</div></div>
