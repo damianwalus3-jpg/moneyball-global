@@ -10,6 +10,7 @@ import { fmtOdds, fmtPct } from "@/lib/format";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery } from "@/lib/queries";
 import { runD1DailyScan, type D1ScanResult } from "@/lib/d1-api";
 import { brusselsDateKey, clearBrowserApiFootballKey, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
+import { shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -59,7 +60,7 @@ function Mecze(){
   if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||autoScanAttemptedDate.current===today)return;
   autoScanAttemptedDate.current=today;
   const lastScan=latestScanQuery.data;
-  if(String(lastScan?.scan_date??"")!==today){
+  if(shouldRunEuropeDailyScan(lastScan,today)){
    toast.info("Automatycznie uruchamiam dzienny skan europejskich lig.");
    scan.mutate();
   }
