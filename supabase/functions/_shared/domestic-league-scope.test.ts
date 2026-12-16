@@ -6,7 +6,7 @@ Deno.test("raw source inventory includes senior men's domestic leagues at every 
     ["Czech Republic","3. liga - CFL B"],["England","National League - North"],
     ["England","Non League Premier - Isthmian"],["Scotland","Football League - Lowland League"],
     ["Ukraine","Persha Liga"],["Germany","Oberliga - Hessen"],["Bulgaria","Third League - Northeast"],
-    ["Bosnia","1st League - RS"],["Poland","III Liga - Group 3"],["Spain","Tercera División RFEF - Group 13"],["Lithuania","TOPLYGA"],["Albania","Abissnet Superiore"],["San Marino","Campionato Sammarinese"],["Finland","Kakkonen"],["Faroe Islands","Meistaradeildin menn"]
+    ["Bosnia","1st League - RS"],["Poland","III Liga - Group 3"],["Spain","Tercera División RFEF - Group 13"],["Spain","Tercera Federación - Group 1"],["Lithuania","TOPLYGA"],["Albania","Abissnet Superiore"],["San Marino","Campionato Sammarinese"],["Finland","Kakkonen"],["Faroe Islands","Meistaradeildin menn"]
   ];
   for (const [country,competition] of accepted) {
     if (!isEligibleDomesticSeniorLeague(country,competition)) throw new Error(`Expected raw senior fixture: ${country} / ${competition}`);
