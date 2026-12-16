@@ -1,5 +1,5 @@
 import { defineHandler } from "nitro";
-import { getD1Environment, jsonResponse, readCookie, sha256, validOrigin } from "../../../../utils/d1-auth";
+import { getD1Environment, jsonResponse, readCookie, sha256, validOrigin } from "../../../utils/d1-auth";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
