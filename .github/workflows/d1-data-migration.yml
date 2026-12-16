@@ -1,0 +1,193 @@
+name: MONEYBALL Supabase to D1 data migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: "diagnose = connection check only; core = owner and all core records; provider_odds = next cursor batch"
+        required: true
+        type: choice
+        options:
+          - diagnose
+          - core
+          - provider_odds
+        default: diagnose
+      confirm_import:
+        description: "Confirm an actual write to the separate Cloudflare D1 database"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moneyball-d1-import
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PostgreSQL export driver
+        run: python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
+
+      - name: Verify the source database connection without exporting records
+        if: inputs.phase == 'diagnose'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: python scripts/test_supabase_db_connection.py
+
+      - name: Require explicit confirmation before writing data
+        if: inputs.phase != 'diagnose'
+        shell: bash
+        env:
+          CONFIRM_IMPORT: ${{ inputs.confirm_import }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ "$CONFIRM_IMPORT" != "true" ]]; then
+            echo "Set confirm_import=true to write to the separate Cloudflare D1 database."
+            exit 1
+          fi
+          if [[ -z "$SUPABASE_DB_URL" ]]; then
+            echo "SUPABASE_DB_URL GitHub Actions secret is missing."
+            exit 1
+          fi
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "Cloudflare deployment secrets are missing."
+            exit 1
+          fi
+
+      - name: Export core data as ordered idempotent SQL
+        if: inputs.phase == 'core'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          python scripts/export_supabase_to_d1.py \
+            --phase core \
+            --out-dir /tmp/moneyball-d1-import
+          echo "### Core export manifest (counts only)" >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          p = json.load(open("/tmp/moneyball-d1-import/manifest.json"))
+          print("| Table | Source rows |")
+          print("|---|---:|")
+          for name, count in p["tables"].items():
+              print(f"| {name} | {count} |")
+          print(f"\nTotal rows prepared: **{p['rows_written_to_sql']}**")
+          PY
+
+      - name: Read the durable provider-odds import cursor
+        id: provider_state
+        if: inputs.phase == 'provider_odds'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bunx wrangler d1 execute moneyball-global-db --remote --json \
+            --command "SELECT dataset, last_id, imported_rows, expected_rows, status FROM moneyball_import_state WHERE dataset IN ('core','provider_odds')" \
+            > /tmp/moneyball-provider-state.json
+          python scripts/read_d1_import_state.py \
+            /tmp/moneyball-provider-state.json \
+            "$GITHUB_OUTPUT"
+
+      - name: Export the next provider-odds UUID batch
+        if: inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PROVIDER_AFTER_ID: ${{ steps.provider_state.outputs.last_id }}
+          PROVIDER_IMPORTED_BEFORE: ${{ steps.provider_state.outputs.imported_rows }}
+          PROVIDER_EXPECTED_ROWS: ${{ steps.provider_state.outputs.expected_rows }}
+        run: |
+          python scripts/export_supabase_to_d1.py \
+            --phase provider_odds \
+            --provider-after-id "$PROVIDER_AFTER_ID" \
+            --provider-imported-before "$PROVIDER_IMPORTED_BEFORE" \
+            --provider-expected-rows "$PROVIDER_EXPECTED_ROWS" \
+            --out-dir /tmp/moneyball-d1-import
+
+      - name: Import the core records in foreign-key order
+        if: inputs.phase == 'core'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r table; do
+            case "$table" in
+              app_users) file="/tmp/moneyball-d1-import/000_app_users.sql" ;;
+              *) file="/tmp/moneyball-d1-import/$table.sql" ;;
+            esac
+            if [[ -s "$file" ]]; then
+              echo "Importing $table"
+              bunx wrangler d1 execute moneyball-global-db --remote --file "$file"
+            else
+              echo "Skipping $table (source table has zero rows)"
+            fi
+          done < <(python -c 'import json; print("\n".join(json.load(open("/tmp/moneyball-d1-import/manifest.json"))["tables"].keys()))')
+
+      - name: Import the provider-odds batch
+        if: inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -s /tmp/moneyball-d1-import/provider_odds.sql ]]; then
+            bunx wrangler d1 execute moneyball-global-db --remote \
+              --file /tmp/moneyball-d1-import/provider_odds.sql
+          else
+            echo "No provider odds rows remain after the stored cursor."
+          fi
+
+      - name: Verify source counts against destination D1 counts
+        if: inputs.phase == 'core' || (inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler d1 execute moneyball-global-db --remote --json \
+            --file /tmp/moneyball-d1-import/verify.sql \
+            > /tmp/moneyball-d1-import/verification.json
+          python scripts/check_d1_import.py \
+            /tmp/moneyball-d1-import/manifest.json \
+            /tmp/moneyball-d1-import/verification.json
+
+      - name: Save the completed core-import marker
+        if: inputs.phase == 'core'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bunx wrangler d1 execute moneyball-global-db --remote \
+            --file /tmp/moneyball-d1-import/core_state.sql
+
+      - name: Save provider-odds cursor only after count verification
+        if: inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bunx wrangler d1 execute moneyball-global-db --remote \
+            --file /tmp/moneyball-d1-import/provider_odds_state.sql
+
+      - name: Report that all provider odds were already imported
+        if: inputs.phase == 'provider_odds' && steps.provider_state.outputs.skip == 'true'
+        run: echo "All provider odds rows are already imported and verified."

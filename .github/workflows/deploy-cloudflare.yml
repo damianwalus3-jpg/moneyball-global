@@ -47,4 +47,19 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify the parallel D1 backend through the production Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://moneyball-global.damianwalus3.workers.dev/api/d1/health"
+          for attempt in 1 2 3 4 5; do
+            if response="$(curl --fail --silent --show-error "$url")"; then
+              echo "$response"
+              echo "$response" | grep -q '"schema_ready":true'
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "D1 health endpoint did not become ready after the Worker deployment."
+          exit 1
 
