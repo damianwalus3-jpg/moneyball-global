@@ -1,0 +1,52 @@
+import { defineHandler } from "nitro";
+import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
+
+export default defineHandler(async (event) => {
+  const request = event.req as unknown as Request;
+  const db = getD1Environment(request)?.DB;
+  if (!db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
+  const user = await getSessionUser(db, request);
+  if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
+
+  try {
+    const result = await db.prepare(
+      `SELECT c.id, c.name, c.coupon_type, c.status, c.target_legs, c.combined_odds,
+              c.stake, c.potential_return, c.created_at, c.settled_at, c.notes,
+              COALESCE((
+                SELECT json_group_array(json_object(
+                  'id', l.id,
+                  'leg_number', l.leg_number,
+                  'prediction_id', l.prediction_id,
+                  'match_id', l.match_id,
+                  'odds', l.odds,
+                  'status', l.status,
+                  'home_team', m.home_team,
+                  'away_team', m.away_team,
+                  'competition', m.competition,
+                  'kickoff_at', m.kickoff_at,
+                  'market', p.market,
+                  'selection', p.selection,
+                  'probability', p.probability
+                ))
+                FROM coupon_legs l
+                LEFT JOIN matches m ON m.id = l.match_id AND m.owner_id = l.owner_id
+                LEFT JOIN predictions p ON p.id = l.prediction_id AND p.owner_id = l.owner_id
+                WHERE l.coupon_id = c.id AND l.owner_id = c.owner_id
+              ), '[]') AS legs
+         FROM coupons c
+        WHERE c.owner_id = ?
+        ORDER BY c.created_at DESC
+        LIMIT 100`,
+    ).bind(user.id).all<Record<string, unknown>>();
+
+    const coupons = (result.results ?? []).map((row) => {
+      let legs: unknown[] = [];
+      try { legs = JSON.parse(String(row.legs ?? "[]")) as unknown[]; } catch { legs = []; }
+      return { ...row, legs };
+    });
+
+    return jsonResponse({ ok: true, coupons });
+  } catch {
+    return jsonResponse({ ok: false, error: "COUPONS_QUERY_FAILED" }, 503);
+  }
+});
