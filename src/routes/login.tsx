@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getSupabase } from "@/lib/supabase";
 import { readRememberedEmail, rememberEmail } from "@/lib/device-session";
+import { isSupabaseEgressRestriction, SUPABASE_EGRESS_RESTRICTION_MESSAGE } from "@/lib/supabase-errors";
 
 export const Route = createFileRoute("/login")({
   ssr: false,
@@ -39,11 +40,13 @@ function Login() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [quotaBlocked, setQuotaBlocked] = useState(false);
 
   async function restoreAccess(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setInfo("");
+    setQuotaBlocked(false);
     const normalizedEmail = email.trim();
     if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
       setError("Podaj adres e-mail powiązany z dotychczasowym kontem MONEYBALL.");
@@ -71,9 +74,14 @@ function Login() {
       setInfo("Wysłaliśmy jednorazowy link. Otwórz wiadomość na tym urządzeniu — aplikacja uruchomi się automatycznie.");
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Nie udało się wysłać linku.";
-      setError(/rate.?limit|too many requests/i.test(message)
-        ? "Za dużo prób w krótkim czasie. Odczekaj chwilę i spróbuj ponownie."
-        : message);
+      if (isSupabaseEgressRestriction(cause)) {
+        setQuotaBlocked(true);
+        setError(SUPABASE_EGRESS_RESTRICTION_MESSAGE);
+      } else {
+        setError(/rate.?limit|too many requests/i.test(message)
+          ? "Za dużo prób w krótkim czasie. Odczekaj chwilę i spróbuj ponownie."
+          : message);
+      }
     } finally {
       setBusy(false);
     }
@@ -104,6 +112,16 @@ function Login() {
               />
             </Field>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {quotaBlocked && (
+              <a
+                href="https://supabase.com/dashboard"
+                target="_blank"
+                rel="noreferrer"
+                className="text-sm underline underline-offset-4"
+              >
+                Otwórz Supabase — sprawdź Usage i Billing
+              </a>
+            )}
             {info && <p role="status" className="text-sm text-success">{info}</p>}
             <Button type="submit" size="lg" disabled={busy || !email.trim()}>
               {busy ? "Wysyłanie linku…" : "Przywróć dostęp jednym linkiem"}
