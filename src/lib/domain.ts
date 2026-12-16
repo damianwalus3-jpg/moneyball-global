@@ -341,7 +341,7 @@ export function isCouponCandidate(prediction: Prediction, match: Match | undefin
   if (!match || !isEligibleEuropeanMatch(match)) return false;
   if (prediction.verdict !== "WYBRANY" || prediction.settlement_status !== "pending") return false;
   if (prediction.probability == null || !Number.isFinite(Number(prediction.probability)) || Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY) return false;
-  if (isFinishedStatus(match.status) || ["live","inplay","1h","2h","ht"].includes(String(match.status ?? "").toLowerCase())) return false;
+  if (String(match.status ?? "").toLowerCase() !== "scheduled") return false;
   if (!match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs) return false;
   return hasSufficientPredictionEvidence(prediction) && prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
 }
