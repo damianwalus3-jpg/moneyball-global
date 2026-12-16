@@ -41,7 +41,7 @@ export default defineHandler(async (event) => {
 
     const coupons = (result.results ?? []).map((row) => {
       let legs: unknown[] = [];
-      try { legs = JSON.parse(String(row.legs ?? "[]")) as unknown[]; } catch { legs = []; }
+      try { legs = JSON.parse(String(row["legs"] ?? "[]")) as unknown[]; } catch { legs = []; }
       return { ...row, legs };
     });
 
