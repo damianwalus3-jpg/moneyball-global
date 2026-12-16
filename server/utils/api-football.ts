@@ -24,23 +24,13 @@ function errorText(errors: unknown): string {
 }
 
 /** Maps provider responses to safe, user-facing diagnostics. Never returns raw provider text or credentials. */
-export function classifyApiFootballFailure(
-  httpStatus: number | null,
-  errors?: unknown,
-): ApiFootballFailure {
+export function classifyApiFootballFailure(httpStatus: number | null, errors?: unknown): ApiFootballFailure {
   const text = errorText(errors);
 
-  if (httpStatus === 401 || httpStatus === 403 || /invalid.?api.?key|unauthori[sz]ed|invalid token|api.?key.*(invalid|missing)|token.*(invalid|missing)/.test(text)) {
-    return {
-      code: "AUTHENTICATION_ERROR",
-      message: "API-Football odrzuciło klucz. Sprawdź sekret API_FOOTBALL_KEY w produkcyjnym Workerze.",
-      http_status: httpStatus,
-    };
-  }
-  if (httpStatus === 429 || /rate.?limit|too many requests|quota|requests.*(limit|exceed)|limit.*requests/.test(text)) {
+  if (httpStatus === 429 || /rate.?limit|too many requests|quota|requests.*(limit|exceed)|limit.*requests|firewall|abnormal traffic|ip.*(block|limit)|blocked/.test(text)) {
     return {
       code: "RATE_LIMIT",
-      message: "API-Football zgłosiło limit zapytań lub ochronę antynadużyciową. Nie ponawiaj skanu; sprawdź limity i status konta dostawcy.",
+      message: "API-Football zgłosiło limit zapytań lub blokadę ochronną. W środowiskach serverless współdzielony adres IP może mieć znaczenie. Nie ponawiaj skanu; sprawdź limity i panel dostawcy.",
       http_status: httpStatus,
     };
   }
@@ -48,6 +38,13 @@ export function classifyApiFootballFailure(
     return {
       code: "PLAN_ACCESS",
       message: "Klucz został rozpoznany, ale konto lub pakiet nie ma aktywnego dostępu do tego endpointu.",
+      http_status: httpStatus,
+    };
+  }
+  if (httpStatus === 401 || httpStatus === 403 || /invalid.?api.?key|unauthori[sz]ed|invalid token|api.?key.*(invalid|missing)|token.*(invalid|missing)/.test(text)) {
+    return {
+      code: "AUTHENTICATION_ERROR",
+      message: "API-Football odrzuciło klucz. Sprawdź sekret API_FOOTBALL_KEY w produkcyjnym Workerze.",
       http_status: httpStatus,
     };
   }
