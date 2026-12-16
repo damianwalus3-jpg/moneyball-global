@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { buildD1CouponPageData, normalizeD1Prediction } from "../../server/utils/d1-coupon-page";
+
+const match = {
+  id: "match-1",
+  owner_id: "owner-1",
+  scan_run_id: null,
+  external_id: "fixture-1",
+  source: "manual",
+  competition: "Premier League",
+  country: "England",
+  gender: "men",
+  home_team: "Arsenal",
+  away_team: "Chelsea",
+  kickoff_at: "2026-12-16T18:00:00.000Z",
+  kickoff_date: "2026-12-16",
+  status: "scheduled",
+  created_at: "2026-12-15T12:00:00.000Z",
+  updated_at: "2026-12-15T12:00:00.000Z",
+};
+
+const prediction = {
+  id: "prediction-1",
+  owner_id: "owner-1",
+  match_id: "match-1",
+  model_version: "moneyball-v1",
+  market: "1X2",
+  selection: "1",
+  probability: 82,
+  confidence: "HIGH",
+  verdict: "WYBRANY",
+  rationale: "Model evidence verified.",
+  created_at: "2026-12-16T08:00:00.000Z",
+  group_name: "MAIN",
+  odds: 2.5,
+  settlement_status: "pending",
+  verified: 1,
+  note: null,
+  data_source: "STRIKERAPI_ODDS",
+  data_coverage: JSON.stringify({ books: 3, model_coverage: 72 }),
+  scan_run_id: null,
+  stake: null,
+  potential_return: null,
+  profit_loss: null,
+  decision_status: "FINAL",
+  source_class: "MODEL",
+};
+
+describe("D1 coupon-page assembly", () => {
+  it("merges linked picks and today's predictions, enriches legs and filters unsupported matches", () => {
+    const excludedMatch = {
+      ...match,
+      id: "match-women",
+      competition: "La Liga",
+      country: "Spain",
+      gender: "women",
+      home_team: "Barcelona",
+      away_team: "Real Madrid",
+    };
+    const excludedPrediction = { ...prediction, id: "prediction-women", match_id: "match-women" };
+    const page = buildD1CouponPageData({
+      todayMatches: [match, excludedMatch],
+      historicalMatches: [match, excludedMatch],
+      linkedPredictions: [prediction],
+      todayPredictions: [prediction, excludedPrediction],
+      coupons: [{
+        id: "coupon-1",
+        owner_id: "owner-1",
+        scan_run_id: null,
+        name: "MONEYBALL #1",
+        coupon_type: "MAIN",
+        status: "pending",
+        target_legs: 1,
+        combined_odds: null,
+        total_odds: null,
+        stake: 4,
+        potential_return: 10,
+        created_at: "2026-12-16T08:30:00.000Z",
+        settled_at: null,
+        notes: null,
+        source_class: "MODEL",
+      }],
+      legs: [{
+        id: "leg-1",
+        owner_id: "owner-1",
+        coupon_id: "coupon-1",
+        prediction_id: "prediction-1",
+        leg_number: 1,
+        odds: null,
+        status: "pending",
+        created_at: "2026-12-16T08:30:00.000Z",
+        match_id: null,
+      }],
+      results: [{
+        id: "result-1",
+        owner_id: "owner-1",
+        match_id: "match-1",
+        home_score: 2,
+        away_score: 0,
+        outcome_1x2: "1",
+        verified: 1,
+        source: "official",
+        finished_at: "2026-12-16T20:00:00.000Z",
+        verified_at: "2026-12-16T20:05:00.000Z",
+        created_at: "2026-12-16T20:00:00.000Z",
+      }],
+    });
+
+    expect(page.matches.map((item) => item.id)).toEqual(["match-1"]);
+    expect(page.predictions.map((item) => item.id)).toEqual(["prediction-1"]);
+    expect(page.coupons).toHaveLength(1);
+    expect(page.coupons[0]?.combined_odds).toBe(2.5);
+    expect(page.coupons[0]?.combined_probability).toBe(82);
+    expect(page.legs[0]?.match_id).toBe("match-1");
+    expect(page.legs[0]?.odds).toBe(2.5);
+    expect(page.legs[0]?.pick).toBe("1");
+    expect(page.results[0]?.home_goals).toBe(2);
+    expect(page.results[0]?.settled_at).toBe("2026-12-16T20:00:00.000Z");
+  });
+
+  it("parses serialized JSON coverage and boolean values from SQLite rows", () => {
+    const row = normalizeD1Prediction(prediction);
+    expect(row.data_coverage).toEqual({ books: 3, model_coverage: 72 });
+    expect(row.verified).toBe(true);
+    expect(row.prediction_type).toBe("1X2");
+    expect(row.pick).toBe("1");
+    expect(row.selection_status).toBe("WYBRANY");
+  });
+
+  it("does not include a coupon if a linked prediction is missing from the imported owner data", () => {
+    const page = buildD1CouponPageData({
+      todayMatches: [match],
+      historicalMatches: [match],
+      linkedPredictions: [],
+      todayPredictions: [],
+      coupons: [{
+        id: "coupon-1",
+        owner_id: "owner-1",
+        name: "MONEYBALL #1",
+        coupon_type: "MAIN",
+        status: "pending",
+        target_legs: 1,
+        created_at: "2026-12-16T08:30:00.000Z",
+      }],
+      legs: [{
+        id: "leg-1",
+        owner_id: "owner-1",
+        coupon_id: "coupon-1",
+        prediction_id: "missing-prediction",
+        leg_number: 1,
+        status: "pending",
+        created_at: "2026-12-16T08:30:00.000Z",
+      }],
+      results: [],
+    });
+
+    expect(page.coupons).toEqual([]);
+    expect(page.legs).toEqual([]);
+  });
+});
