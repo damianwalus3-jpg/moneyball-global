@@ -30,9 +30,16 @@ export default defineHandler(async (event) => {
   const suppliedCode = typeof setupCodeValue === "string" ? setupCodeValue : "";
   const email = typeof emailValue === "string" ? emailValue.trim().toLowerCase() : "";
   const password = typeof passwordValue === "string" ? passwordValue : "";
-  if (!(await allowAuthAttempt(db, request, email || "owner-setup", 3))) {
-    return jsonResponse({ ok: false, error: "TOO_MANY_SETUP_ATTEMPTS" }, 429, { "Retry-After": "600" });
+
+  try {
+    if (!(await allowAuthAttempt(db, request, email || "owner-setup", 3))) {
+      return jsonResponse({ ok: false, error: "TOO_MANY_SETUP_ATTEMPTS" }, 429, { "Retry-After": "600" });
+    }
+  } catch (error) {
+    console.error("Moneyball D1 auth rate-limit check failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonResponse({ ok: false, error: "OWNER_RATE_LIMIT_UNAVAILABLE" }, 503);
   }
+
   if (!constantTimeEqual(suppliedCode, setupCode)) {
     return jsonResponse({ ok: false, error: "INVALID_SETUP_CODE" }, 403);
   }
@@ -43,10 +50,13 @@ export default defineHandler(async (event) => {
     return jsonResponse({ ok: false, error: "PASSWORD_MUST_BE_12_TO_128_CHARACTERS" }, 400);
   }
 
+  let stage = "OWNER_LOOKUP";
   try {
     const existing = await db.prepare(
       "SELECT id, email, password_hash, disabled FROM app_users WHERE email = ? COLLATE NOCASE LIMIT 1",
     ).bind(email).first<{ id: string; email: string; password_hash: string; disabled: number }>();
+
+    stage = "OWNER_COUNT";
     const users = await db.prepare("SELECT COUNT(*) AS count FROM app_users").first<{ count: number }>();
     const initialized = Number(users?.count ?? 0);
 
@@ -59,24 +69,41 @@ export default defineHandler(async (event) => {
     if (existing.disabled) return jsonResponse({ ok: false, error: "ACCOUNT_DISABLED" }, 403);
     if (existing.password_hash) return jsonResponse({ ok: false, error: "ACCOUNT_ALREADY_INITIALIZED" }, 409);
 
-    // D1 activation may only initialize the already-imported Supabase owner.
-    // It must never create a fresh UUID which would orphan historical owner_id links.
+    // Reuse the imported owner ID so historical records remain attached to the same account.
     const userId = existing.id;
+
+    stage = "PASSWORD_HASH";
     const salt = randomSalt();
     const passwordHash = await hashPassword(password, salt);
     const now = new Date().toISOString();
 
-    await db.prepare(
+    stage = "PASSWORD_SAVE";
+    const update = await db.prepare(
       "UPDATE app_users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ? AND password_hash = ''",
     ).bind(passwordHash, salt, now, userId).run();
+    if (update.success === false) {
+      return jsonResponse({ ok: false, error: "OWNER_PASSWORD_SAVE_FAILED" }, 500);
+    }
+    if (typeof update.meta?.changes === "number" && update.meta.changes !== 1) {
+      const current = await db.prepare(
+        "SELECT password_hash FROM app_users WHERE id = ? LIMIT 1",
+      ).bind(userId).first<{ password_hash: string }>();
+      if (current?.password_hash) {
+        return jsonResponse({ ok: false, error: "ACCOUNT_ALREADY_INITIALIZED" }, 409);
+      }
+      return jsonResponse({ ok: false, error: "OWNER_PASSWORD_SAVE_FAILED" }, 500);
+    }
 
+    stage = "SESSION_CREATE";
     const session = await createSession(db, userId);
     return jsonResponse(
       { ok: true, user: { id: userId, email }, expiresAt: session.expiresAt },
       201,
       { "Set-Cookie": session.cookie },
     );
-  } catch {
-    return jsonResponse({ ok: false, error: "OWNER_SETUP_FAILED" }, 500);
+  } catch (error) {
+    // Diagnostic stage is safe to return; internal DB details and credentials stay out of the response.
+    console.error("Moneyball D1 owner activation failed", stage, error instanceof Error ? error.name : "UnknownError");
+    return jsonResponse({ ok: false, error: "OWNER_SETUP_FAILED_" + stage }, 500);
   }
 });
