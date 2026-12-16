@@ -15,12 +15,13 @@ Polish-language football data and prediction tracking application. The existing 
 
 ## Main workflows
 
-- European domestic fixtures, primarily the first and second tiers, from FootyNomad and public no-key sources
+- Daily fixtures from all eligible geographic-European domestic senior men's league tiers, sourced from API-Football and filtered to exclude cups, international tournaments, women's, youth and reserve teams
 - Prediction engine MONEYBALL GLOBAL 3.8 with explicit data coverage and missing-data reporting
 - 1X2 probabilities, Double Chance derived from 1X2, and a separate Poisson goals model
 - Three-leg coupon generation using only active-model or manual candidates above 75%
 - Result settlement and coupon settlement
-- Fixed €4 virtual analytical stake for every selected single pick and generated coupon; the app does not place real-money bets
+- Fixed €5 virtual analytical stake for every selected pick and generated coupon; the app does not place real-money bets
+- First confirmed, unsuspended pre-match quote from an approved Belgian bookmaker is frozen per match/market/selection; later scans never replace the stored prediction price
 - Tracking of bookmaker odds, gross potential return and settled net profit/loss when the required data is available
 - CSV/JSON import, export and backup
 
@@ -64,3 +65,13 @@ The `.github/workflows/ci.yml` workflow runs tests, Edge Function type checks, T
 ## Production deployment
 
 The production target is the existing Cloudflare Worker `moneyball-global`, configured in `vite.config.ts` with Nitro's `cloudflare_module` preset. Keep the existing Worker and the existing Supabase project; do not create another app or move deployment to Vercel. A GitHub commit alone does not prove that Cloudflare has deployed it: verify the Worker deployment and the public URL separately.
+
+## Daily European scan and frozen bookmaker prices
+
+- The daily scan runs once per Europe/Brussels calendar day when the signed-in user opens /mecze and has saved the existing API-Football Pro key in that browser. It is not a background job and cannot run while all app sessions are closed.
+- The API key remains in browser-local storage and is sent only to API-Football from that browser; it is not included in the POST payload to Moneyball or stored in D1. Never paste the key into chat or commit it.
+- The app imports all eligible geographic-European domestic senior men's leagues (not only the top two), excluding cups, international competitions, women's, youth and reserve teams. Geographic scope follows the existing project M49 list; this is intentionally narrower than the full UEFA membership list.
+- /odds pagination is followed and incomplete coverage is reported as partial. API-Football documents 10 results per page, pre-match availability 1–14 days before a fixture, seven-day odds history and updates approximately every three hours: https://www.api-football.com/documentation-v3
+- The first confirmed quote from Bwin, Unibet, Ladbrokes, Circus or betFIRST is locked per match/market/selection. Later scans may store new raw provider snapshots, but the prediction's locked price remains unchanged.
+- A locked price does not bypass model approval: future scheduled fixture, evidence/history requirements, probability threshold and EV +3% remain mandatory. No missing price or model input is fabricated.
+- Runtime verification is required after deployment: one user-initiated scan from the authenticated /mecze page must report matched fixtures and real confirmed Belgian quotes before the production flow is considered proven.
