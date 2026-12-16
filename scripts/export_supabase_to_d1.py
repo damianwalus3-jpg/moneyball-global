@@ -358,6 +358,13 @@ def export_table(
     return count
 
 
+def count_value(row: Any) -> int:
+    """Read COUNT(*) from either psycopg tuple rows or dict_row mappings."""
+    if isinstance(row, dict):
+        return int(row["count"])
+    return int(row[0])
+
+
 def count_source_table(conn, table: str, columns: tuple[str, ...], owner_id: str) -> int:
     """Count exactly the rows export_table would include, without exporting them."""
     actual = available_columns(conn, table)
@@ -374,7 +381,7 @@ def count_source_table(conn, table: str, columns: tuple[str, ...], owner_id: str
     with conn.cursor() as cur:
         cur.execute(f"SELECT COUNT(*) FROM public.{quote_ident(table)}{where}", params)
         row = cur.fetchone()
-    return int(row[0])
+    return count_value(row)
 
 
 def count_core_predictions(conn, owner_id: str) -> int:
@@ -390,7 +397,7 @@ def count_core_predictions(conn, owner_id: str) -> int:
             (owner_id,),
         )
         row = cur.fetchone()
-    return int(row[0])
+    return count_value(row)
 
 
 def export_predictions(
