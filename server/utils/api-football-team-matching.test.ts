@@ -19,7 +19,7 @@ describe("cross-provider API-Football team matching", () => {
   it("removes Serbian club prefixes and normalizes diacritics", () => {
     expect(normalizeTeamName("FK Loznica")).toBe("loznica");
     expect(normalizeTeamName("Železničar")).toBe("zeleznicar");
-    expect(normalizeTeamName("ФК Лозница")).toBe("fk loznica");
+    expect(normalizeTeamName("ФК Лозница")).toBe("loznica");
   });
 
   it("matches an abbreviated city suffix to its full initials", () => {
