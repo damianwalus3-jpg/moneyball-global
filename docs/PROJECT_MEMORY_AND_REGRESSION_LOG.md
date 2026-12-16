@@ -1739,3 +1739,12 @@ Regression check:
 - D1 production cutover and user-data migration are still false. Do not claim that Supabase user data has been migrated or that D1 is the only source of truth.
 - A follow-up audit found that the first implementation loaded existing matches only from today's date. A postponed API-Football match could therefore create a second internal match row after a date change, splitting its prediction history and odds lock. The follow-up branch fix/rescheduled-fixture-stable-id-20261216 widens lookup to existing API-Football match identities across dates and preserves the stable provider ID.
 - The next acceptance check is one user-initiated scan from the authenticated Android /mecze screen on a day with upcoming eligible fixtures; inspect matched fixtures, exact ID matches, approved Belgian bookmakers, mapped quotes and fresh confirmed prices. Never ask the user to paste the key into chat or repeat the paid scan unnecessarily.
+
+## Final follow-up — PR #113 merged and deployed (2026-12-16)
+
+- Follow-up PR #113 is merged as `42845f91a095c629ac0748de4ae23a0234e9feec`. The API-Football match lookup now finds the same source + stable fixture ID across Brussels calendar dates, so rescheduled fixtures update the prior row and retain their predictions/locked price.
+- Latest production main docs checkpoint commit: `84ae31154487f66dcedfd5b340a2855e5fedb434`; detailed current checkpoint: `docs/MONEYBALL_EUROPEAN_SCAN_ODDS_LOCK_CHECKPOINT_2026-12-16.md`.
+- Post-merge Moneyball CI run `49895636725`: SUCCESS; 199/199 tests across 29/29 Vitest files; Deno scope/type checks, TypeScript, build and Wrangler dry-run all passed.
+- Post-merge Cloudflare deploy run `49895636305`: SUCCESS; production Worker version `17953b73-840c-40b6-8179-707045f8834a` live at https://moneyball-global.damianwalus3.workers.dev.
+- Deployment health: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, API-Football key configured. Main, predictions_a, predictions_b and odds D1 databases each ready with 7/7 migrations and no missing tables.
+- This does not prove a live user-authenticated bookmaker scan. `production_cutover=false` and `user_data_migrated=false` remain unchanged. Next operational proof is one scan from the authenticated Android `/mecze` page using the API key already saved locally; record exact fixture matches and confirmed Belgian quotes. Never request the key in chat.
