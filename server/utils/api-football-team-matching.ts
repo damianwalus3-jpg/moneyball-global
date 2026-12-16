@@ -27,6 +27,7 @@ export function normalizeTeamName(value: unknown): string {
     .split(/\s+/)
     .filter(Boolean);
   while (tokens.length && PREFIXES.has(tokens[0]!)) tokens.shift();
+  while (tokens.length && PREFIXES.has(tokens[tokens.length - 1]!)) tokens.pop();
   return tokens.join(" ");
 }
 
