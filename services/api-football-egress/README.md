@@ -1,6 +1,6 @@
 # MONEYBALL API-Football fixed-egress relay
 
-This small Cloud Run service forwards only the two API-Football GET endpoints Moneyball needs (the CI pipeline also validates the relay's Node.js syntax): `/status` and `/odds`. It keeps the paid API key on the relay, authenticates the Worker with a separate random bearer token, rejects every other path/method/query, and forwards only documented rate-limit response headers. It never logs request headers, tokens, API keys, or query strings.
+This small Cloud Run service forwards only the two API-Football GET endpoints Moneyball needs (the CI pipeline also validates the relay's Node.js syntax): `/v1/status` and `/v1/odds`. It keeps the paid API key on the relay, authenticates the Worker with a separate random bearer token, rejects every other path/method/query, and forwards only documented rate-limit response headers. It never logs request headers, tokens, API keys, or query strings.
 
 ## Why this exists
 
@@ -27,7 +27,7 @@ Choose one region and use it consistently. Example: `europe-west1`.
 1. Create a custom VPC and subnet.
 2. Reserve one regional external IPv4 address.
 3. Create a Cloud Router and Cloud NAT using that reserved address.
-4. Create Secret Manager secrets named `API_FOOTBALL_KEY` and `API_FOOTBALL_PROXY_TOKEN`.
+4. Create Secret Manager secrets named `API_FOOTBALL_KEY` and `MONEYBALL_EGRESS_TOKEN`.
 5. Grant the Cloud Run runtime service account access to those two secrets.
 6. Deploy this directory to Cloud Run with Direct VPC egress enabled, the chosen VPC/subnet, and egress set to `all`.
 7. Set Cloud Run maximum instances to 1 initially; this keeps relay traffic predictable.
