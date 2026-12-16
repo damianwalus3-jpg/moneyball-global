@@ -37,6 +37,7 @@ function Mecze(){
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
+ const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
  const scan=useMutation({
   mutationFn:runD1DailyScan,
   onSuccess:async(result:D1ScanResult)=>{
@@ -61,7 +62,7 @@ function Mecze(){
  return <div>
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
    description="Skanujemy dzisiejsze europejskie ligi seniorów mężczyzn. Każda prognoza otrzymuje decyzję zatwierdź/odrzuć oraz uzasadnienie."
-   actions={<Button onClick={()=>scan.mutate()} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":"Uruchom skan"}</Button>}/>
+   actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":"Uruchom skan"}</Button>}/>
   <div className="surface-card mb-4 space-y-3 p-3">
    <div>
     <div className="font-semibold text-sm">Klucz API-Football · zapis lokalny</div>
@@ -95,7 +96,7 @@ function Mecze(){
     {result.api_football_import_diagnostics&&<div className="mt-1 text-xs text-muted-foreground">Pozycje od dostawcy: {result.api_football_import_diagnostics.provider_fixtures} · Dopasowane mecze: {result.api_football_import_diagnostics.matched_fixtures} · Obsługiwani bukmacherzy: {result.api_football_import_diagnostics.belgian_bookmakers} · Zaimportowane kursy: {result.api_football_import_diagnostics.mapped_quotes}</div>}
    </div>}
   </div>}
-  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description="Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów." action={<Button onClick={()=>scan.mutate()} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
+  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description="Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów." action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
    {matches.map(match=>{
     const rows=byMatch.get(String(match["id"]))??[];
     return <article key={String(match["id"])} className="surface-card p-4">
