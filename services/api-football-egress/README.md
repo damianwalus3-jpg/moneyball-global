@@ -45,10 +45,10 @@ gcloud run deploy moneyball-api-football-egress \
   --vpc-egress all-traffic \
   --max 1 \
   --min 0 \
-  --set-secrets API_FOOTBALL_KEY=API_FOOTBALL_KEY:latest,API_FOOTBALL_PROXY_TOKEN=API_FOOTBALL_PROXY_TOKEN:latest
+  --set-secrets API_FOOTBALL_KEY=API_FOOTBALL_KEY:latest,MONEYBALL_EGRESS_TOKEN=MONEYBALL_EGRESS_TOKEN:latest
 ```
 
-The service is internet-reachable because the Cloudflare Worker must call it, but every API route except `/healthz` requires the 32+ character bearer token. The relay itself stores the API key. Do not put either secret in source control or expose the bearer token in the browser.
+The service is internet-reachable because the Cloudflare Worker must call it, but `/v1/status` and `/v1/odds` require the 32+ character bearer token. The health endpoint exposes readiness only. The relay itself stores the API key. The Cloud Run secret is named `MONEYBALL_EGRESS_TOKEN`; configure the same value in the Worker secret `API_FOOTBALL_PROXY_TOKEN`. Do not put either secret in source control or expose the bearer token in the browser.
 
 ## Configure the Cloudflare Worker after the relay is deployed
 
