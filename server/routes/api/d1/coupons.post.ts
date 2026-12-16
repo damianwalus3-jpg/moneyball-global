@@ -277,16 +277,18 @@ export default defineHandler(async (event) => {
       statements.push(db.prepare(
         "INSERT INTO bankroll_transactions " +
           "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
-          "SELECT ?, ?, 'stake', 4, ROUND(COALESCE(" +
+          "SELECT ?, ?, 'stake', ?, ROUND(COALESCE(" +
           " (SELECT balance_after FROM bankroll_transactions WHERE owner_id = ? AND balance_after IS NOT NULL ORDER BY occurred_at DESC, id DESC LIMIT 1)," +
           " (SELECT SUM(CASE WHEN transaction_type IN ('deposit','return') THEN ABS(amount) WHEN transaction_type = 'adjustment' THEN amount ELSE -ABS(amount) END) FROM bankroll_transactions WHERE owner_id = ?)," +
-          " 0) - 4, 2), ?, ?, ?, 'stake' " +
+          " 0) - ?, 2), ?, ?, ?, 'stake' " +
           "WHERE EXISTS (SELECT 1 FROM coupons WHERE id = ? AND owner_id = ?)",
       ).bind(
         crypto.randomUUID(),
         user.id,
+        input.options.stake,
         user.id,
         user.id,
+        input.options.stake,
         couponId,
         createdAt,
         "Stawka kuponu " + couponName,

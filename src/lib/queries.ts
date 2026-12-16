@@ -2,7 +2,7 @@ import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient, useSus
 import { toast } from "sonner";
 import { fetchAll, fetchDashboardSelectedPicks, fetchDashboardSummary, fetchCouponFinanceSummary, fetchLatestScanRun, fetchCouponPageData, fetchMatchPageData, fetchMatchesByIds, fetchCouponLegsByPredictionIds, fetchResultsPage, fetchHistoryPage, fetchStatisticsPageData, fetchTrackerCategories, fetchJackpotEntries, fetchTrackerCategorySummary } from "./db";
 import type { HistoryPageCursor, ResultsPageCursor } from "./db";
-import { fetchD1CouponPageData, fetchD1LatestScanRun } from "./d1-api";
+import { fetchD1CouponPageData, fetchD1LatestScanRun, fetchD1MatchPage, fetchD1Statistics } from "./d1-api";
 import type { TableName, TableRows } from "./types";
 
 /** Dashboard summaries refresh every two minutes; never poll while the tab is hidden. */
@@ -311,5 +311,31 @@ export function useAction<TArgs, TResult = unknown>(
       await Promise.all([qc.invalidateQueries({ queryKey: ["table"] }), qc.resetQueries({ queryKey: ["prediction-pages"] }), qc.invalidateQueries({ queryKey: ["coupon-page-data"] }), qc.resetQueries({ queryKey: ["results-pages"] }), qc.resetQueries({ queryKey: ["history-pages"] }), qc.invalidateQueries({ queryKey: ["match-predictions"] }), qc.invalidateQueries({ queryKey: ["match-settlement-context"] }), qc.invalidateQueries({ queryKey: ["statistics-page-data"] })]);
       toast.error(e.message);
     },
+  });
+}
+
+
+/** Production pages read the authenticated Cloudflare D1 owner dataset. */
+export function liveD1MatchPageQuery() {
+  return queryOptions({
+    queryKey: ["live-d1-match-page"] as const,
+    queryFn: fetchD1MatchPage,
+    retry: false,
+    staleTime: 60_000,
+    gcTime: 600_000,
+    refetchInterval: 15 * 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
+}
+export function liveD1StatisticsQuery() {
+  return queryOptions({
+    queryKey: ["live-d1-statistics"] as const,
+    queryFn: fetchD1Statistics,
+    retry: false,
+    staleTime: 60_000,
+    gcTime: 600_000,
+    refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
   });
 }

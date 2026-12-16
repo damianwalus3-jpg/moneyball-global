@@ -7,7 +7,7 @@ export interface D1CouponWriteOptions {
   namePrefix: string;
   couponType: D1CouponType;
   scanRunId?: string | null;
-  stake: 4;
+  stake: 5;
   notes?: string | null;
   targetLegs: 1 | 3;
 }
@@ -127,7 +127,7 @@ export async function createD1CouponBatch(
   options: D1CouponWriteOptions,
 ): Promise<D1CouponWriteResult> {
   if (!batches.length) throw new Error("Brak kuponów do zapisania.");
-  if (options.stake !== 4) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 4,00 €.");
+  if (options.stake !== 5) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 €.");
   if ((options.targetLegs === 1 && options.couponType !== "MAIN") ||
       (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "EXTRA")) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
@@ -146,7 +146,7 @@ export async function createD1CouponBatch(
         namePrefix: options.namePrefix,
         couponType: options.couponType,
         scanRunId: options.scanRunId ?? null,
-        stake: 4,
+        stake: 5,
         notes: options.notes ?? null,
         targetLegs: options.targetLegs,
       },
@@ -206,3 +206,28 @@ export async function reconcileD1Coupon(couponId: string): Promise<D1CouponRecon
     officialFinance: result.official_finance === true,
   };
 }
+
+
+export interface D1MatchPage {
+ date:string;
+ matches:Array<Record<string,unknown>>;
+ predictions:Array<Record<string,unknown>>;
+ latest_scan:Record<string,unknown>|null;
+ api_football_configured:boolean;
+}
+export interface D1ScanResult {
+ scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
+ fresh_belgian_quotes:number;api_football_odds_imported:number;api_football_status:string;stake_per_coupon:number;
+}
+export interface D1HistoryResult { predictions:Array<Record<string,unknown>>; next_cursor:string|null }
+export interface D1Statistics {
+ predictions:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};
+ coupons:{total:number;pending:number;won:number;lost:number;void:number};
+ finance:{total_staked:number;total_returned:number;net_profit:number;bankroll:number|null;currency:string};
+ markets:Array<{market:string;total:number;approved:number;rejected:number}>;
+ fresh_quotes:number;
+}
+export async function fetchD1MatchPage():Promise<D1MatchPage>{return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches");}
+export async function runD1DailyScan():Promise<D1ScanResult>{return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify({})});}
+export async function fetchD1History(limit=100):Promise<D1HistoryResult>{return await d1Request<D1ApiEnvelope&D1HistoryResult>("/api/d1/history?limit="+encodeURIComponent(String(Math.max(1,Math.min(100,limit)))));}
+export async function fetchD1Statistics():Promise<D1Statistics>{return await d1Request<D1ApiEnvelope&D1Statistics>("/api/d1/statistics");}

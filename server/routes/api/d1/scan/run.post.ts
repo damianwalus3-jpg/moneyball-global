@@ -1,0 +1,242 @@
+import { defineHandler } from "nitro";
+import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding } from "../../../../utils/d1-auth";
+import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
+import { isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
+import { isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
+import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
+import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
+
+type Fixture = {
+  external_id:string; source:string; competition:string|null; country:string; gender:string;
+  home_team:string; away_team:string; kickoff_at:string; kickoff_date:string; status:string;
+};
+type MatchRow = Fixture & { id:string; owner_id:string };
+type QuoteRow = Record<string,unknown> & {
+  id:string; match_id:string; provider:string; bookmaker:string; odds:number; phase:string;
+  suspended:number|boolean; price_timestamp:string; provider_polled_at:string; captured_at:string;
+  mapped_market:string; mapped_selection:string;
+};
+const STAKE=5, MODEL="MONEYBALL D1 POISSON 1.0", SIX_HOURS=6*60*60*1000;
+const BOOKMAKERS=["bwin","unibet","ladbrokes","circus","betfirst"];
+function dayKey(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
+function clean(s:string){return s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&nbsp;/g," ").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();}
+function teamKey(v:unknown){return String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\b(fc|cf|sc|ac|afc|club)\b/g," ").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");}
+function mapMarket(bet:Record<string,unknown>,v:Record<string,unknown>){
+  const m=teamKey(bet["name"]),label=teamKey(v["value"]);
+  if(m==="match winner"){const pick=label==="home"?"1":label==="draw"?"X":label==="away"?"2":null;return pick?{market:"1X2",selection:pick}:null;}
+  if(m==="double chance"){const compact=label.replace(/\s+/g,"");const pick=compact==="homedraw"?"1X":compact==="drawaway"?"X2":compact==="homeaway"?"12":null;return pick?{market:"DOUBLE_CHANCE",selection:pick}:null;}
+  if(m==="both teams score"){const pick=label==="yes"?"BTTS_YES":label==="no"?"BTTS_NO":null;return pick?{market:"GOALS",selection:pick}:null;}
+  if(m==="goals over under"||m==="over under"){const raw=String(v["value"]??""),dir=/^over\b/i.test(raw)?"OVER":/^under\b/i.test(raw)?"UNDER":null;const line=(raw.match(/([0-9]+(?:[.,][0-9]+)?)/)??[])[1]?.replace(",",".");return dir&&["1.5","2.5","3.5"].includes(line??"")?{market:"GOALS",selection:dir+"_"+line}:null;}
+  return null;
+}
+async function readFixtures(day:string):Promise<Fixture[]>{
+  const res=await fetch("https://footynomad.com/fixtures/"+day,{headers:{"User-Agent":"MONEYBALL-GLOBAL/2.0","Accept":"text/html"},signal:AbortSignal.timeout(20000)});
+  if(!res.ok)throw new Error("FootyNomad HTTP "+res.status);
+  const html=await res.text(),re=/<a\b([^>]*\bhref=["'](?:https?:\/\/footynomad\.com)?\/fixture\/[^"']+["'][^>]*)>([\s\S]*?)<\/a>/gi,fixtures:Fixture[]=[];
+  let m:RegExpExecArray|null;
+  while((m=re.exec(html))!==null){
+    const attrs=m[1]??"",body=m[2]??"",href=(attrs.match(/href=["']([^"']+)/i)??[])[1]??"",external=(href.match(/\/fixture\/(\d+)/)??[])[1]??"";
+    const home=clean((body.match(/<span[^>]*class=["'][^"']*ticket-home[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)??[])[1]??"");
+    const away=clean((body.match(/<span[^>]*class=["'][^"']*ticket-away[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)??[])[1]??"");
+    const time=(body.match(/<time[^>]*datetime=["']([^"']+)/i)??[])[1]??"";
+    if(!external||!home||!away||!time)continue;
+    const section=footyNomadSectionAt(html,m.index);
+    const country=section.countryHtml?clean(section.countryHtml).replace(/\s+\d+$/,"").trim():"";
+    const competition=clean((section.summaryHtml.match(/href=["']\/league\/[^"']+["'][^>]*>([\s\S]*?)<\/a>/i)??[])[1]??"");
+    if(!country||!isGeographicEuropeCountry(country)||!isEligibleDomesticSeniorLeague(country,competition))continue;
+    if(isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
+    const kickoff=new Date(time);if(!Number.isFinite(kickoff.getTime()))continue;
+    const kickoffDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(kickoff);
+    if(kickoffDate!==day)continue;
+    const cls=(attrs.match(/class=["']([^"']+)/i)??[])[1]??"";
+    const status=cls.includes("ticket-live")?"live":cls.includes("ticket-ft")?"finished":cls.includes("ticket-pst")?"postponed":cls.includes("ticket-canc")?"cancelled":"scheduled";
+    fixtures.push({external_id:external,source:"FootyNomad",competition:competition||null,country,gender:"men",home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),kickoff_date:kickoffDate,status});
+  }
+  return [...new Map(fixtures.map(x=>[x.external_id,x])).values()];
+}
+async function readHistory(db:D1DatabaseBinding,owner:string):Promise<HistoricalMatchRow[]>{
+  const r=await db.prepare(
+    "SELECT m.id,m.home_team,m.away_team,m.competition,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
+    "FROM match_results r JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
+    "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+    "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
+  ).bind(owner).all<Record<string,unknown>>();
+  return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"])}));
+}
+async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixtures:Fixture[],existing:Record<string,unknown>[]):Promise<MatchRow[]>{
+  const byExternal=new Map<string,Record<string,unknown>>(),byTeams=new Map<string,Record<string,unknown>>();
+  for(const row of existing){if(row["external_id"]!=null)byExternal.set(String(row["external_id"]),row);byTeams.set(teamKey(row["home_team"])+"|"+teamKey(row["away_team"]),row);}
+  const now=new Date().toISOString(),saved:MatchRow[]=[];
+  for(const f of fixtures){
+    const old=byExternal.get(f.external_id)??byTeams.get(teamKey(f.home_team)+"|"+teamKey(f.away_team));
+    if(old){
+      const id=String(old["id"]),oldStatus=String(old["status"]??"scheduled").toLowerCase();
+      const status=["finished","ft","aet","pen","live","inplay","1h","2h","ht"].includes(oldStatus)?oldStatus:f.status;
+      await db.prepare("UPDATE matches SET scan_run_id=?,competition=?,country=?,gender=?,home_team=?,away_team=?,kickoff_at=?,kickoff_date=?,status=?,updated_at=? WHERE id=? AND owner_id=?")
+        .bind(scan,f.competition,f.country,f.gender,f.home_team,f.away_team,f.kickoff_at,f.kickoff_date,status,now,id,owner).run();
+      saved.push({...f,id,owner_id:owner,status});
+    }else{
+      const id=crypto.randomUUID();
+      await db.prepare("INSERT INTO matches (id,owner_id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status,created_at,updated_at,league,kickoff_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(id,owner,scan,f.external_id,f.source,f.competition,f.country,f.gender,f.home_team,f.away_team,f.kickoff_at,f.status,now,now,f.competition,f.kickoff_date).run();
+      const row={...f,id,owner_id:owner};saved.push(row);byExternal.set(f.external_id,row);byTeams.set(teamKey(f.home_team)+"|"+teamKey(f.away_team),row);
+    }
+  }
+  return saved;
+}
+async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<number>{
+  if(!key)return 0;
+  const payloads:Array<Record<string,unknown>>=[];
+  for(let page=1;page<=10;page++){
+    const res=await fetch("https://v3.football.api-sports.io/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,{headers:{"x-apisports-key":key,"Accept":"application/json"},signal:AbortSignal.timeout(25000)});
+    const payload=await res.json().catch(()=>null) as {errors?:unknown;response?:Array<Record<string,unknown>>;paging?:{total?:number}}|null;
+    if(!res.ok||!payload||(payload.errors&&Object.keys(payload.errors as object).length>0))throw new Error("API-Football odds HTTP "+res.status);
+    payloads.push(...(payload.response??[]));
+    if(page>=Number(payload.paging?.total??1))break;
+  }
+  const now=Date.now(),nowIso=new Date(now).toISOString();
+  const columns=["id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport","market_group_id","market_id","market_name","selection_id","selection_label","selection_side","selection_line","selection_handicap","odds","suspended","phase","price_timestamp","provider_polled_at","captured_at","mapped_market","mapped_selection"];
+  const rows:Array<Array<string|number|null>>=[];
+  for(const item of payloads){
+    const fixture=item["fixture"] as Record<string,unknown>|undefined,teams=item["teams"] as Record<string,unknown>|undefined;
+    const h=teams?.["home"] as Record<string,unknown>|undefined,a=teams?.["away"] as Record<string,unknown>|undefined;
+    const kickoff=Date.parse(String(fixture?.["date"]??""));
+    if(!Number.isFinite(kickoff)||kickoff<=now)continue;
+    const match=matches.find(x=>teamKey(x.home_team)===teamKey(h?.["name"])&&teamKey(x.away_team)===teamKey(a?.["name"])&&Math.abs(Date.parse(x.kickoff_at)-kickoff)<=4*60*60*1000);
+    if(!match)continue;
+    const update=String(item["update"]??"");const updateMs=Date.parse(update);
+    if(!Number.isFinite(updateMs)||updateMs>now||now-updateMs>SIX_HOURS)continue;
+    const fixtureId=String(fixture?.["id"]??"");
+    const books=Array.isArray(item["bookmakers"])?item["bookmakers"] as Array<Record<string,unknown>>:[];
+    for(const book of books){
+      const name=String(book["name"]??""),norm=name.toLowerCase().replace(/[^a-z0-9]+/g,"");
+      if(!BOOKMAKERS.some(x=>norm.includes(x)))continue;
+      const bets=Array.isArray(book["bets"])?book["bets"] as Array<Record<string,unknown>>:[];
+      for(const bet of bets){
+        const values=Array.isArray(bet["values"])?bet["values"] as Array<Record<string,unknown>>:[];
+        for(const v of values){
+          const mapped=mapMarket(bet,v),odds=Number(v["odd"]);
+          if(!mapped||!Number.isFinite(odds)||odds<=1)continue;
+          rows.push([crypto.randomUUID(),match.owner_id,match.id,"API-Football",fixtureId,name,"soccer",String(bet["id"]??bet["name"]??""),String(bet["id"]??bet["name"]??""),String(bet["name"]??""),String(v["value"]??""),String(v["value"]??""),null,null,null,odds,0,"prematch",update,nowIso,nowIso,mapped.market,mapped.selection]);
+        }
+      }
+    }
+  }
+  for(let offset=0;offset<rows.length;offset+=40){
+    const chunk=rows.slice(offset,offset+40),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
+    await oddsDb.prepare("INSERT INTO provider_odds ("+columns.join(",")+") VALUES "+values).bind(...chunk.flat()).run();
+  }
+  return rows.length;
+}
+async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[]):Promise<Map<string,QuoteRow[]>>{
+  const output=new Map<string,QuoteRow[]>();
+  for(let offset=0;offset<matchIds.length;offset+=70){
+    const chunk=matchIds.slice(offset,offset+70);if(!chunk.length)continue;
+    const params=chunk.map(()=>"?").join(",");
+    const result=await oddsDb.prepare("SELECT id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp,provider_polled_at,captured_at,mapped_market,mapped_selection FROM provider_odds WHERE owner_id=? AND match_id IN ("+params+") AND captured_at>=? ORDER BY captured_at DESC LIMIT 2500")
+      .bind(owner,...chunk,new Date(Date.now()-SIX_HOURS).toISOString()).all<QuoteRow>();
+    for(const row of result.results??[]){
+      const quote={...row,suspended:Number(row.suspended)===0||row.suspended===false?false:true} as QuoteRow;
+      if(!isFreshConfirmedBelgianProviderQuote(quote))continue;
+      const list=output.get(row.match_id)??[];list.push(quote);output.set(row.match_id,list);
+    }
+  }
+  for(const list of output.values())list.sort(compareBelgianProviderQuotes);
+  return output;
+}
+function formLabel(form:TeamFormSummary){return form.wins+"W-"+form.draws+"D-"+form.losses+"L, gole "+form.goals_for+":"+form.goals_against+" ("+form.matches+" meczów)";}
+export default defineHandler(async(event)=>{
+  const request=event.req as unknown as Request;
+  if(!validOrigin(request))return jsonResponse({ok:false,error:"INVALID_ORIGIN"},403);
+  const env=getD1Environment(request),db=env?.DB,oddsDb=env?.ODDS;
+  if(!db||!oddsDb)return jsonResponse({ok:false,error:"D1_SHARD_BINDING_UNAVAILABLE"},503);
+  const user=await getSessionUser(db,request);if(!user)return jsonResponse({ok:false,error:"UNAUTHENTICATED"},401);
+  const day=dayKey();
+  const latest=await db.prepare("SELECT id,started_at FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day).first<{id:string;started_at:string}>();
+  const last=Date.parse(String(latest?.started_at??""));
+  if(Number.isFinite(last)&&Date.now()-last<10*60*1000)return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
+  const scanId=crypto.randomUUID(),started=new Date().toISOString();
+  await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,'FootyNomad + D1 Poisson',?,NULL,'started',0,NULL,?,0)")
+    .bind(scanId,user.id,day,started,started).run();
+  try{
+    const [fixtures,history,existing]=await Promise.all([
+      readFixtures(day),readHistory(db,user.id),
+      db.prepare("SELECT id,external_id,source,home_team,away_team,kickoff_at,status FROM matches WHERE owner_id=? AND (kickoff_date=? OR substr(kickoff_at,1,10)=?) LIMIT 300")
+        .bind(user.id,day,day).all<Record<string,unknown>>(),
+    ]);
+    const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
+    let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
+    if(env.API_FOOTBALL_KEY){try{imported=await importOdds(env.API_FOOTBALL_KEY,day,matches,oddsDb);apiStatus="checked";}catch{apiStatus="provider_error";}}
+    const quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
+    const quoteCount=[...quotes.values()].reduce((sum,list)=>sum+list.length,0);
+    let approved=0,rejected=0;const statements=[];const now=new Date().toISOString();
+    for(const match of matches){
+      const home=summarizeTeamForm(history,match.home_team),away=summarizeTeamForm(history,match.away_team),coverage=modelCoverage(home,away);
+      const picks=calculatePoissonPicks(home,away),available=quotes.get(match.id)??[];
+      const markets=picks.length?picks:[
+        {market:"1X2",selection:"—",probability:null},
+        {market:"DOUBLE_CHANCE",selection:"—",probability:null},
+        {market:"GOALS",selection:"—",probability:null},
+      ];
+      for(const pick of markets){
+        const quote=pick.probability==null?null:available.find(q=>String(q.mapped_market).toUpperCase()===pick.market&&String(q.mapped_selection).toUpperCase()===pick.selection)??null;
+        const probability=pick.probability==null?0:Number(pick.probability),ev=quote?expectedValuePercent(probability,Number(quote.odds)):null;
+        let rejection:string|null=null;
+        if(pick.probability==null)rejection="Brak minimum 3 zweryfikowanych wyników każdej drużyny — model nie wyliczył prognozy.";
+        else if(Math.min(home.matches,away.matches)<4||coverage<55)rejection="Za mało zweryfikowanej historii: wymagane minimum 4 mecze każdej drużyny.";
+        else if(probability<=75)rejection="Prawdopodobieństwo modelu nie przekracza 75%.";
+        else if(!quote)rejection="Brak świeżego, potwierdzonego kursu bukmacherskiego.";
+        else if(ev==null||ev<3)rejection="EV modelu jest niższe niż wymagane +3%.";
+        const verdict=rejection?"ODRZUCONY":"WYBRANY";
+        const coverageData={
+          model_source_type:"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
+          model_coverage:coverage,home_history_matches:home.matches,away_history_matches:away.matches,
+          expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
+          expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
+          expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
+          home_form:home,away_form:away,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
+          odds_source:quote?String(quote.provider):null,odds_bookmaker:quote?String(quote.bookmaker):null,
+          odds_captured_at:quote?String(quote.captured_at):null,odds_provider_polled_at:quote?String(quote.provider_polled_at):null,
+          odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,
+          odds_suspended:quote?false:null,odds_source_url:null,xg_status:"UNAVAILABLE",shots_status:"UNAVAILABLE",
+          lineups_status:"UNAVAILABLE",injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
+        };
+        const marketType=pick.market==="DOUBLE_CHANCE"?"DC":pick.market,id=crypto.randomUUID();
+        statements.push(db.prepare(
+          "INSERT INTO predictions (id,owner_id,match_id,model_version,market,selection,probability,confidence,verdict,rationale,created_at,group_name,odds,settlement_status,verified,data_source,data_coverage,prediction_type,pick,selection_status,rejection_reason,result_status,scan_run_id,stake,potential_return,decision_status,source_class) " +
+          "VALUES (?,?,?,?,?,?,?,?,?,?,?,'MODEL',?,'pending',0,?,?,?,?,?,?,'pending',?,?,?,?,'MODEL')"
+        ).bind(
+          id,user.id,match.id,MODEL,pick.market,pick.selection,pick.probability,
+          pick.probability==null?"NONE":Math.min(home.matches,away.matches)>=6?"HIGH":"MEDIUM",
+          verdict,
+          pick.probability==null?"Model nie wyliczył prognozy z powodu braku historii.":
+            "Poisson z ostatnich zweryfikowanych wyników. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
+            ". Oczekiwane gole "+pick.expected_home_goals.toFixed(2)+":"+pick.expected_away_goals.toFixed(2)+
+            ". xG, strzały, potwierdzone składy i kontuzje nie były dostępne w tym skanie.",
+          now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
+          verdict,rejection,scanId,STAKE,verdict==="WYBRANY"&&quote?Math.round(STAKE*Number(quote.odds)*100)/100:null,
+          verdict==="WYBRANY"?"FINAL":"REJECTED"
+        ));
+        if(verdict==="WYBRANY")approved++;else rejected++;
+      }
+    }
+    for(let offset=0;offset<statements.length;offset+=40)await db.batch(statements.slice(offset,offset+40));
+    const completed=new Date().toISOString();
+    await db.prepare("UPDATE scan_runs SET completed_at=?,status='completed',matches_found=?,matches_count=?,notes=? WHERE id=? AND owner_id=?")
+      .bind(completed,matches.length,matches.length,
+        "Mecze: "+matches.length+"; prognozy: "+statements.length+"; zatwierdzone: "+approved+
+        "; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus+".",scanId,user.id).run();
+    return jsonResponse({
+      ok:true,scan_id:scanId,date:day,matches_found:matches.length,predictions_created:statements.length,
+      approved,rejected,fresh_belgian_quotes:quoteCount,api_football_odds_imported:imported,
+      api_football_status:apiStatus,stake_per_coupon:STAKE,history_source:"D1 verified match_results",
+      model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
+    },201);
+  }catch(error){
+    const message=error instanceof Error?error.message:"UNKNOWN_SCAN_ERROR";
+    await db.prepare("UPDATE scan_runs SET completed_at=?,status='failed',notes=? WHERE id=? AND owner_id=?")
+      .bind(new Date().toISOString(),"Skan nieudany: "+message.slice(0,350),scanId,user.id).run().catch(()=>null);
+    return jsonResponse({ok:false,error:"SCAN_FAILED",message},503);
+  }
+});

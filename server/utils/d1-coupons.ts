@@ -41,8 +41,8 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   ) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
-  if (opts["stake"] !== 4) {
-    throw new Error("Stała stawka MONEYBALL wynosi dokładnie 4,00 € na kupon.");
+  if (opts["stake"] !== 5) {
+    throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 € na kupon.");
   }
 
   const namePrefix = typeof opts["namePrefix"] === "string" ? opts["namePrefix"].trim() : "";
@@ -98,7 +98,7 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
       namePrefix,
       couponType: couponType as MoneyballNewCouponType,
       scanRunId,
-      stake: 4,
+      stake: 5,
       notes,
       targetLegs,
     },
