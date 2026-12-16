@@ -87,8 +87,8 @@ export function readRateLimitRemaining(headers: Headers): number | null {
 
 export interface ApiFootballTransportConfig {
   apiKey: string;
-  proxyUrl?: string;
-  proxyToken?: string;
+  proxyUrl?: string | undefined;
+  proxyToken?: string | undefined;
 }
 
 /**
