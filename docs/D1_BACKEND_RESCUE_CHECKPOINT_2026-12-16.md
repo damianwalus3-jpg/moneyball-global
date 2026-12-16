@@ -177,11 +177,22 @@ Workflow run #8, `MONEYBALL D1 free-shard diagnostics`, completed successfully. 
 - Added `scripts/test_d1_export_sql_chunks.py`: it exports 610 synthetic rows into three files, checks every statement under the 92 KB safety bound, replays all parts into SQLite, replays them a second time to prove idempotency, and confirms that oversized single rows are rejected.
 - CI run #1603 completed successfully on this branch: the D1 chunk/export regression, application tests, TypeScript and build all passed. The regression proves 610 rows are preserved after import and retry.
 
-### Current validation and external-check note
-- The production Worker from PR #82 is live and `/api/d1/health` returned `schema_ready: true` for its single original D1 database.
-- D1 diagnostic run #8 applied and verified migrations 0001–0005 on all four WEUR databases.
-- The Cloudflare GitHub App's separate `Workers Builds` PR check still reports failure on the feature branch. Its private dashboard log could not be inspected in this session. This is separate from the green Moneyball CI build and has not yet been shown to be a production deploy failure.
-- The D1 free-shard code is not yet merged/deployed. No business rows have been imported; Supabase remains the source of truth.
+### Current validation and deployment state
+- PR #83 is merged into `main` at commit `9ea59698c4100016629ca78317861f9509d8ab3a`.
+- Production Cloudflare Worker deployment run #1137 completed successfully (GitHub Actions run ID `49767489009`).
+- The production Worker health response confirmed `schema_ready: true` for all four WEUR databases, each with all five migrations applied and no missing required tables before migration 0006 was added.
+- The corresponding main-branch Moneyball CI run #1607 completed successfully. Wrangler dry-run confirmed all four bindings in the generated Worker package.
+- The separate Cloudflare GitHub App preview check had reported failure on earlier PR commits. Its private build log was not inspected because the browser session was unavailable; however, the actual main-branch production deploy and the four-database production health check both succeeded.
+- **No business data has been imported yet.** The original Supabase database remains untouched and is still the source of truth. The response explicitly reported `production_cutover: false` and `user_data_migrated: false`.
+- The production frontend still uses Supabase; the new D1 API is deployed in parallel but has not taken over user traffic.
+- The Supabase organization remains on Free and the project remains `ACTIVE_HEALTHY`; the earlier `402 exceed_egress_quota` service restriction has not been confirmed as lifted.
+
+### Next required migration step
+- A repository secret named `SUPABASE_DB_URL` must be configured using the Supabase PostgreSQL Session Pooler URI (or direct PostgreSQL URI if direct connectivity is available). Keep it in GitHub Actions secrets only; never paste credentials into chat or commits.
+- Run the D1 migration workflow in `diagnose` mode first. This is read-only and tests PostgreSQL connectivity without exporting data.
+- If diagnosis succeeds, run `core` with `confirm_import=true`; then import `predictions_a`, `predictions_b` and `provider_odds` in separate resumable stages.
+- If the direct database connection still fails because the Supabase service restriction applies, stop the export. Do not assume the PostgreSQL connection or Supavisor bypasses the egress quota.
+- Only after every destination count and `PRAGMA foreign_key_check` passes may the D1 owner login be activated or frontend traffic be moved.
 
 ### Measured prediction shard distribution
 A fresh read-only source query grouped the actual 51,862 prediction rows by UUID parity after retaining every prediction referenced by coupon legs or odds snapshots:
@@ -189,3 +200,28 @@ A fresh read-only source query grouped the actual 51,862 prediction rows by UUID
 - Prediction shard A: 25,971 rows (~165 MB row payload).
 - Prediction shard B: 25,867 rows (~164 MB row payload).
 This confirms the UUID rule produces a balanced split on the current source dataset and preserves all 24 referenced predictions in the operational database.
+
+## Update — preserve the production project work log
+
+A complete read-only inventory of every `public` base table was taken before the first export. All non-empty business/system tables are included in the staged D1 export. The inventory found 10 rows in `project_work_log`, a deployment/test-history ledger not present in the initial D1 schema. It is now explicitly included rather than silently omitted.
+
+### New D1 migration 0006
+- `cloudflare/migrations/0006_preserve_project_work_log.sql` creates the D1 `project_work_log` table, preserving the original integer IDs, task keys/titles, status, summaries, commit SHAs, deployment references, blockers and timestamps.
+- PostgreSQL `changed_files` arrays and `test_results` JSONB objects are serialized as JSON text in D1; no list/object structure is flattened into an opaque summary.
+- The source indexes on `(created_at DESC)` and `(task_key, created_at DESC)` are recreated in D1.
+- The core exporter now includes all 10 source work-log rows in its foreign-key-independent operational dataset.
+- The production readiness endpoint now requires `project_work_log` on the main D1 database and requires all six migration markers on each of the four databases.
+- The D1 diagnostics workflow applies migrations 0001–0006 to all four WEUR databases and verifies the six markers before the deployment health gate can pass.
+
+### Empty source tables deliberately not exported
+The inventory also confirmed zero rows in the retired `mb3_*` tables, `moneyball_password_recovery`, `moneyball_tracker_source_audit`, and `moneyball_jackpot_entries`. No rows from those empty tables are being dropped. Password recovery data is not exported by design; even if records appear later, the old recovery tokens must not be copied as active credentials.
+
+### Updated source row counts
+- Main operational core with the project work log included: approximately 20.4k records before export, including the owner row and the 24 prediction rows retained for foreign-key dependencies.
+- Prediction history remains split: 25,971 rows to A, 25,867 to B, and 24 coupon/odds-linked rows in main.
+- Provider odds: 219,022 rows to ODDS, in 20k-record cursor batches.
+
+### Current state of this 0006 change
+- Migration 0006 and exporter inclusion are prepared on branch `fix/d1-preserve-project-work-log-20261216`.
+- The four production D1 databases currently have migrations 0001–0005 and pass readiness. Migration 0006 must pass its deployment diagnostic before the health endpoint can expect it.
+- No business rows have been exported or imported. Supabase remains intact and remains the source of truth.

@@ -69,6 +69,7 @@ CORE_TABLES: list[tuple[str, tuple[str, ...]]] = [
     ("match_market_data", ("id","owner_id","match_id","source","provider_data","captured_at")),
     ("match_result_sources", ("id","match_id","source","external_match_id","source_status","home_score","away_score","source_url","fetched_at","raw")),
     ("mb_project_sources", ("id","source_name","role","enabled","coverage","access_notes","status","updated_at")),
+    ("project_work_log", ("id","task_key","task_title","status","summary","changed_files","commit_sha","deployment_ref","test_results","blocker","created_at")),
     ("moneyball_tracker_categories", ("id","owner_id","category_key","display_name","description","category_group","sort_order","is_system","include_in_official_finance","created_at","is_active")),
     ("moneyball_tracker_category_aliases", ("id","source_table","source_value","category_id","created_at")),
     ("moneyball_tracker_source_audit", ("id","owner_id","entity_type","entity_id","previous_source_class","new_source_class","note","changed_by","changed_at")),
@@ -152,7 +153,7 @@ def write_batch(handle, table: str, col_sql: str, columns: tuple[str, ...], rows
                 f"D1 statement safety limit is {MAX_INSERT_SQL_BYTES}. "
                 "Refusing to truncate or silently omit source data."
             )
-        if tuples and current_bytes + separator_bytes + row_bytes + 1 > MAX_INSERT_SQL_BYTES:
+        if tuples and current_bytes + separator_bytes + row_bytes + 2 > MAX_INSERT_SQL_BYTES:
             handle.write(prefix + "\n" + ",\n".join(tuples) + ";\n")
             tuples = []
             current_bytes = prefix_bytes
