@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   findMatchingTeamFixture,
   hasSameTeamsNearKickoff,
+  isUpcomingPreMatchFixture,
   normalizeTeamName,
   teamNamesMatch,
 } from "./api-football-team-matching";
@@ -59,4 +60,12 @@ describe("cross-provider API-Football team matching", () => {
       Date.parse("2026-12-16T16:02:00.000Z"), fixtures,
     )).toBe(true);
   });
+  it("allows only future scheduled fixtures into the pre-match scan", () => {
+    const now = Date.parse("2026-12-16T18:00:00.000Z");
+    expect(isUpcomingPreMatchFixture("scheduled", "2026-12-16T20:00:00.000Z", now)).toBe(true);
+    expect(isUpcomingPreMatchFixture("finished", "2026-12-16T17:00:00.000Z", now)).toBe(false);
+    expect(isUpcomingPreMatchFixture("live", "2026-12-16T18:30:00.000Z", now)).toBe(false);
+    expect(isUpcomingPreMatchFixture("scheduled", "not-a-date", now)).toBe(false);
+  });
+
 });
