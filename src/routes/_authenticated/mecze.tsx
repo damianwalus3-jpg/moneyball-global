@@ -32,7 +32,7 @@ function form(value:unknown){
 }
 function Mecze(){
  const query=useQuery(liveD1MatchPageQuery()),client=useQueryClient();
- const latestScanQuery=useQuery({...d1LatestScanRunQuery(),staleTime:0,refetchOnMount:"always",refetchInterval:5*60_000});
+ const latestScanQuery=useQuery({...d1LatestScanRunQuery(),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:5*60_000});
  const autoScanAttemptedDate=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
