@@ -13,10 +13,11 @@ export default defineHandler(async (event) => {
       "SELECT id, transaction_type, amount, balance_after, coupon_id, occurred_at, note FROM bankroll_transactions WHERE owner_id = ? ORDER BY occurred_at DESC, rowid DESC LIMIT 200",
     ).bind(user.id).all<Record<string, unknown>>();
     const rows = result.results ?? [];
+    const latest = rows[0];
     return jsonResponse({
       ok: true,
       transactions: rows,
-      balance: rows.length ? rows[0].balance_after ?? null : null,
+      balance: latest ? latest["balance_after"] ?? null : null,
       currency: "EUR",
     });
   } catch {
