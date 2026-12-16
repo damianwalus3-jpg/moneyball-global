@@ -108,6 +108,8 @@ export async function hashPassword(password: string, salt: string): Promise<stri
   if (saltBytes.byteLength < 16) {
     throw new Error("PASSWORD_HASH_INVALID_SALT");
   }
+  const saltBuffer = new ArrayBuffer(saltBytes.byteLength);
+  new Uint8Array(saltBuffer).set(saltBytes);
 
   let key: CryptoKey;
   try {
@@ -127,7 +129,7 @@ export async function hashPassword(password: string, salt: string): Promise<stri
     derived = await crypto.subtle.deriveBits(
       {
         name: "PBKDF2",
-        salt: saltBytes,
+        salt: saltBuffer,
         iterations: 210_000,
         hash: { name: "SHA-256" },
       },
