@@ -79,7 +79,7 @@ function Kupony(){
       <div className="flex items-center justify-between gap-2"><span className="eyebrow">ZDARZENIE {index+1}</span>{locked&&<Badge variant="success">KURS ZABLOKOWANY</Badge>}</div>
       <div className="mt-1 font-semibold">{matchLabel(matchById.get(p.match_id))}</div>
       <div className="mt-1 text-sm">{couponSelection(p.market,p.selection)}</div>
-      <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm"><span className="text-muted-foreground">Model {fmtPct(p.probability)} · Kurs {fmtOdds(p.odds)}</span><strong>{fmtOdds(p.odds)}</strong></div>
+      <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm"><span className="text-muted-foreground">Prawdopodobieństwo modelu {fmtPct(p.probability)}</span><strong>Kurs {fmtOdds(p.odds)}</strong></div>
       {coverage["odds_bookmaker"]&&<div className="mt-1 text-xs text-muted-foreground">Bukmacher: {String(coverage["odds_bookmaker"])} · cena zapisana jako pierwsza potwierdzona</div>}
      </div>;
     })}
