@@ -65,7 +65,7 @@ function Mecze(){
   <div className="surface-card mb-4 space-y-3 p-3">
    <div>
     <div className="font-semibold text-sm">Klucz API-Football · zapis lokalny</div>
-    <p className="mt-1 text-xs text-muted-foreground">Kursy będą pobierane bezpośrednio z Twojego telefonu. Klucz pozostaje w pamięci tej przeglądarki i nie jest wysyłany do serwera MONEYBALL ani zapisywany w jego bazie.</p>
+    <p className="mt-1 text-xs text-muted-foreground">Kursy będą pobierane bezpośrednio z Twojego telefonu. Klucz jest zapisany lokalnie w tej przeglądarce; nie trafia do serwera MONEYBALL ani do jego bazy. Używaj tej opcji wyłącznie na swoim prywatnym telefonie i usuń klucz przed oddaniem urządzenia.</p>
    </div>
    <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
    <div className="flex flex-wrap items-center gap-2">
