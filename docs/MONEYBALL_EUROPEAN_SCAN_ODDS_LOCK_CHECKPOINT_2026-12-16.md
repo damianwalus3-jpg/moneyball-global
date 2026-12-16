@@ -7,7 +7,7 @@ Date: 2026-12-16 (Europe/Brussels)
 - Production branch: main
 - Production commit: 314f78e10f19eb9adbe418fadc376d4514b823a1
 - Production Worker: https://moneyball-global.damianwalus3.workers.dev
-- Worker Version ID: 17953b73-840c-40b6-8179-707045f8834a
+- Worker Version ID: e9f97cac-1a8c-41ae-8764-d806c74c8215
 - Production target remains Cloudflare Workers. Keep the existing app and databases; do not use Vercel as a production target or create another project.
 
 ## Functionality now in main
@@ -22,9 +22,9 @@ Date: 2026-12-16 (Europe/Brussels)
 9. Daily auto-scan is triggered when the signed-in user opens `/mecze` with the local API key saved; it is not a background task while all browsers are closed.
 
 ## Verified CI and deployment
-- Moneyball CI run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49895636725 — SUCCESS.
-- Test suite: 199/199 Vitest tests passed (29/29 files). Deno shared-scope tests and Supabase Edge Function type-check, TypeScript, build and Wrangler dry-run passed.
-- Cloudflare deployment run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49895636305 — SUCCESS.
+- Moneyball CI run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49901346354 — SUCCESS.
+- Test suite: 203/203 Vitest tests passed (30/30 files). Deno shared-scope tests and Supabase Edge Function type-check, TypeScript, build and Wrangler dry-run passed.
+- Cloudflare deployment run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49901346405 — SUCCESS.
 - Worker health after deployment: `ok=true`, `auth_crypto_ready=true`, `api_football_key_configured=true`, `schema_ready=true`.
 - All four production D1 databases (main, predictions_a, predictions_b, odds) were ready; each had 7/7 migrations and no missing tables.
 - The health check explicitly reported `production_cutover=false` and `user_data_migrated=false`; no user-data migration or production cutover is claimed.
@@ -56,3 +56,19 @@ Date: 2026-12-16 (Europe/Brussels)
 - Live production /api/d1/health: ok=true, auth_crypto_ready=true, api_football_key_configured=true, schema ready, all four databases ready 7/7 migrations, no missing tables. The API key remains in browser localStorage and is not sent to Moneyball/D1. Health reports api_football_transport=direct only for Worker fallback; the actual scan initiated in Android browser reports browser.
 - No D1 migrations, destructive data changes, paid services or new infrastructure were introduced. D1 still reports production_cutover=false and user_data_migrated=false.
 - Production acceptance is still pending: the user has not yet run the new full-European scan after this release. The previous same-day scan was legacy FootyNomad, so after reloading the authenticated /mecze page with the already-saved local key, the version gate now triggers one new full API-Football scan for the Brussels day. Verify api_football_fixture_source=API-Football, api_football_transport=browser, eligible fixture count, odds pages, exact ID matches, Belgian bookmaker coverage and fresh quotes. Do not claim bookmaker end-to-end success until fresh confirmed quotes are actually imported.
+
+
+## 2026-12-16 — PR #115: fixture coverage and coupon display
+
+- PR #115: https://github.com/damianwalus3-jpg/moneyball-global/pull/115 — merged as `0e775a9e9ffb56bde06ca702d8e954139cd3a2f9`.
+- Why the user saw only 4 matches: API-Football already identifies a competition's format via `league.type`, but the app also required a hand-maintained keyword in the local competition name. That second allowlist could reject legitimate lower-tier senior men's leagues with less familiar/local names. The new API-specific gate accepts `league.type=League` within the established geographic UN M49 Europe country set, while keeping explicit exclusions for cups, international/friendly competitions, women's, youth, reserve/B teams and non-European countries. The stricter name-based helper remains for non-API sources; OpenMatchday tiers remain separately constrained.
+- The scan report now separates raw provider fixture count (`api_football_fixtures_total`), the number that pass the European league filter (`api_football_fixtures_eligible`), and the derived excluded count. This is the diagnostic needed to determine whether a future low fixture count comes from the API response or from our filter. Do not promise a specific match count without a real scan.
+- Coupon preview and history now render each event separately, with match, selected outcome, model probability, leg odds, and a locked-price/bookmaker label when recorded. Summary shows €5 stake, combined odds and gross return; net profit is shown when calculable.
+- Coupon display uses immutable stored coupon odds/return first. If those are unavailable it derives totals only from a complete set of real leg prices. Missing prices remain unavailable (`—`) and are not represented as artificial `0.00` values. Historical zero stake remains as stored and is not rewritten.
+- Added `src/lib/coupon-display.ts` and regression tests for missing prices, full three-leg calculations, stored immutable odds and incomplete legs.
+- PR #115 exact-head CI run `49901116742`: SUCCESS. Vitest: 203/203 tests across 30/30 files. Deno geographic/all-tier scope and Edge Function checks, TypeScript, build and Wrangler dry-run all passed.
+- Post-merge main CI run `49901346354`: SUCCESS. Vitest 203/203, 30/30 files; Deno tests/checks, TypeScript, build and Wrangler dry-run all passed.
+- Post-merge Cloudflare deployment run `49901346405`: SUCCESS. Worker version `e9f97cac-1a8c-41ae-8764-d806c74c8215` is live at https://moneyball-global.damianwalus3.workers.dev. Health returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, `api_football_key_configured=true`; all four D1 databases were ready with 7/7 migrations and no missing tables.
+- The unrelated Vercel free-deployment-cap failure is not a production failure; the product deploys on Cloudflare. Do not use Vercel as a production target.
+- Remaining operational proof: the user still needs one fresh manual scan from Android `/mecze` after reloading the newly deployed app. The report should show raw API fixtures, accepted Europe fixtures, excluded fixtures, odds page coverage, exact fixture-ID matches, Belgian bookmaker coverage and fresh quotes. Do not ask for the API key in chat. The saved browser-local key remains on the device. If a scan cooldown is active, wait for the cooldown rather than repeatedly consuming API quota.
+- Production commit: `0e775a9e9ffb56bde06ca702d8e954139cd3a2f9`; Worker version: `e9f97cac-1a8c-41ae-8764-d806c74c8215`.
