@@ -1,5 +1,6 @@
 import { defineHandler } from "nitro";
 import {
+  allowAuthAttempt,
   createSession,
   getD1Environment,
   hashPassword,
@@ -20,6 +21,9 @@ export default defineHandler(async (event) => {
   const password = typeof body?.password === "string" ? body.password : "";
   if (!/^\S+@\S+\.\S+$/.test(email) || password.length > 128) {
     return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 400);
+  }
+  if (!(await allowAuthAttempt(db, request, email, 8))) {
+    return jsonResponse({ ok: false, error: "TOO_MANY_LOGIN_ATTEMPTS" }, 429, { "Retry-After": "600" });
   }
 
   try {
