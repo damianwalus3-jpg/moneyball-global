@@ -212,3 +212,7 @@ FootyNomad's 21 Nov 2026 page contains Belarus Premier League (8) and 1. Divisio
 
 ## D1 password authentication — merged and deployed 2026-12-16
 `docs/D1_PASSWORD_AUTH_CHECKPOINT_2026-12-16.md` records the PBKDF2-SHA256 password login release (PR #99, main commit `cc6b2a7`). Main CI `49846790755` and Cloudflare deploy `49846790903` passed; live health confirms all four D1 databases ready and migrations 7/7. Android first-activation/password-only sign-in smoke test is still pending. Production D1 health also reports `API_FOOTBALL_KEY` not configured and `production_cutover=false` / `user_data_migrated=false`.
+
+
+## D1 coupon save idempotency — merged and deployed 2026-12-16
+PR #100 merged to main as `ef7a7e7e772dd773e24bb74efeef060c3edbd4b7`. The client now keeps one stable idempotency key per generated coupon preview, reusing it for retries after ambiguous network failures so one click/operation cannot create duplicate coupon and EUR 5 bankroll stake entries. Regression test added. PR CI `49864879727`, main CI `49865117465` and Cloudflare deploy `49865117450` all SUCCESS. Deployed Worker version `41936eb3-0295-4eb9-9b6e-903470a8a731`; live health confirms all 4 D1 DBs ready, 7/7 migrations, no missing tables. The API-Football key remains unconfigured, and D1 production cutover/data migration and Android authenticated end-to-end verification remain incomplete. See `docs/D1_BACKEND_RESCUE_CHECKPOINT_2026-12-16.md`.
