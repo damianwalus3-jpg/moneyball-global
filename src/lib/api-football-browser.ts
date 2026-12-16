@@ -113,7 +113,7 @@ function classifyProviderError(status: number | null, errors: unknown): BrowserO
 function providerError(error: unknown): BrowserOddsError {
   const diagnostic = (error as Error & { diagnostic?: BrowserOddsError })?.diagnostic;
   if (diagnostic) return diagnostic;
-  if (error instanceof Error && error.message === "INVALID_API_RESPONSE") {
+  if (error instanceof Error && ["INVALID_API_RESPONSE", "EMPTY_LEAGUE_CATALOG", "INVALID_LEAGUE_CATALOG", "FIXTURE_RESPONSE_LIMIT", "TOO_MANY_FIXTURE_SEASONS"].includes(error.message)) {
     return { code: "INVALID_RESPONSE", message: "API-Football zwróciło nieprawidłową odpowiedź.", http_status: null };
   }
   return {
@@ -450,7 +450,7 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: [],
       api_football_fixtures_total: 0,
       api_football_fixtures_eligible: 0,
-      api_football_filter_diagnostics: { reasons: {}, samples: [] },
+      api_football_filter_diagnostics: { reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0, stale_catalog_seasons: [] },
       api_football_odds: [],
       api_football_fixture_error: providerError(error),
       api_football_odds_pages_fetched: 0,
