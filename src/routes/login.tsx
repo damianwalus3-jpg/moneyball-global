@@ -35,7 +35,6 @@ export const Route = createFileRoute("/login")({
 });
 
 function Login() {
-  const search = Route.useSearch();
   const [email, setEmail] = useState(readRememberedEmail());
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -63,7 +62,8 @@ function Login() {
         email: normalizedEmail,
         options: {
           shouldCreateUser: false,
-          emailRedirectTo: window.location.origin + (search.redirect ?? "/panel"),
+          // Return to the app origin; the root route forwards the authenticated session to /panel.
+          emailRedirectTo: window.location.origin,
         },
       });
       if (authError) throw authError;
