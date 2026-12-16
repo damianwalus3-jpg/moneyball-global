@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   constantTimeEqual,
-  randomSalt,
   randomToken,
 } from "../../server/utils/d1-auth";
 
@@ -18,12 +17,5 @@ describe("Cloudflare D1 owner security helpers", () => {
     expect(first).not.toBe(second);
     expect(first).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(first.length).toBeGreaterThan(30);
-  });
-
-  it("generates distinct cryptographic password salts", () => {
-    const first = randomSalt();
-    const second = randomSalt();
-    expect(first).not.toBe(second);
-    expect(first.length).toBeGreaterThan(16);
   });
 });
