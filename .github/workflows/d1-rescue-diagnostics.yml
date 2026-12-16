@@ -21,6 +21,11 @@ jobs:
         uses: actions/checkout@v4
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
+      - name: Inventory all Cloudflare D1 databases (read-only)
+        run: bunx wrangler d1 list
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify configured D1 database exists
         run: bunx wrangler d1 info moneyball-global-db --json
         env:
