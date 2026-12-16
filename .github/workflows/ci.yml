@@ -42,9 +42,11 @@ jobs:
       - name: Type-check Supabase Edge Functions
         run: deno check --node-modules-dir=auto --no-lock supabase/functions/*/index.ts
       - name: Validate D1 data migration utilities
-        run: python3 -m py_compile scripts/export_supabase_to_d1.py scripts/check_d1_import.py scripts/read_d1_import_state.py scripts/test_supabase_db_connection.py scripts/check_d1_foreign_keys.py scripts/test_d1_export_sql_chunks.py
+        run: python3 -m py_compile scripts/export_supabase_to_d1.py scripts/check_d1_import.py scripts/read_d1_import_state.py scripts/test_supabase_db_connection.py scripts/check_d1_foreign_keys.py scripts/test_d1_export_sql_chunks.py scripts/test_check_d1_import.py
       - name: Test bounded D1 SQL import chunks and idempotent retry
         run: python3 scripts/test_d1_export_sql_chunks.py
+      - name: Test flat and nested Wrangler D1 verification JSON
+        run: python3 scripts/test_check_d1_import.py
       - name: Run tests
         run: bun run test
       - name: Type-check
