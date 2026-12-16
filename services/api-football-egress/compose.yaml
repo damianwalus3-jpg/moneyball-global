@@ -1,0 +1,35 @@
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      API_FOOTBALL_KEY: ${API_FOOTBALL_KEY:?Set API_FOOTBALL_KEY}
+      MONEYBALL_EGRESS_TOKEN: ${MONEYBALL_EGRESS_TOKEN:?Set MONEYBALL_EGRESS_TOKEN}
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      EGRESS_HOST: ${EGRESS_HOST:?Set EGRESS_HOST to your DNS hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - relay
+volumes:
+  caddy_data:
+  caddy_config:
