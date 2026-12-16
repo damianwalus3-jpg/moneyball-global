@@ -113,7 +113,7 @@ async function readApiFootballAccountStatus(key:string):Promise<ApiFootballAccou
   const active=typeof subscription["active"]==="boolean"?subscription["active"] as boolean:null;
   if(active===false)throw new ApiFootballRequestError({code:"PLAN_ACCESS",message:"Subskrypcja API-Football jest nieaktywna lub wygasła.",http_status:response.status});
   const current=Number(requests?.["current"]),limit=Number(requests?.["limit_day"]);
-  return {plan:subscription["plan"]==null?null:String(subscription["plan"]),subscription_active:active,requests_current:Number.isFinite(current)?current:null,requests_limit_day:Number.isFinite(limit)?limit:null,requests_remaining:Number.isFinite(current)&&Number.isFinite(limit)?Math.max(0,limit-current):null,requests_per_minute_remaining:numericHeader(response.headers,"x-ratelimit-remaining")};
+  return {plan:subscription["plan"]==null?null:String(subscription["plan"]),subscription_active:active,requests_current:Number.isFinite(current)?current:null,requests_limit_day:Number.isFinite(limit)?limit:null,requests_remaining:Number.isFinite(current)&&Number.isFinite(limit)?Math.max(0,limit-current):null,requests_per_minute_remaining:numericHeader(response.headers,"X-RateLimit-Remaining")};
 }
 type OddsImportStats={imported:number;provider_fixtures:number;matched_fixtures:number;belgian_bookmakers:number;mapped_quotes:number};
 async function importOdds(key:string,day:string,matches:MatchRow[],oddsDb:D1DatabaseBinding):Promise<OddsImportStats>{
