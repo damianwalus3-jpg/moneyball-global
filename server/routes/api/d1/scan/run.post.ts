@@ -206,7 +206,26 @@ export default defineHandler(async(event)=>{
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
     await mirrorD1MatchesToOdds(oddsDb,matches);
     let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
-    if(env.API_FOOTBALL_KEY){try{imported=await importOdds(env.API_FOOTBALL_KEY,day,matches,oddsDb);apiStatus="checked";}catch{apiStatus="provider_error";}}
+    let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
+    let apiAccount:ApiFootballAccountStatus|null=null;
+    let importDiagnostic:OddsImportStats|null=null;
+    if(env.API_FOOTBALL_KEY){
+      try{
+        apiAccount=await readApiFootballAccountStatus(env.API_FOOTBALL_KEY);
+        importDiagnostic=await importOdds(env.API_FOOTBALL_KEY,day,matches,oddsDb);
+        imported=importDiagnostic.imported;
+        apiStatus=imported>0?"checked":"checked_no_quotes";
+        if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"API-Football zaakceptowało klucz i zwróciło "+imported+" obsługiwanych kursów.",http_status:200};
+        else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Klucz i subskrypcja są aktywne, ale API nie zwróciło kursów przedmeczowych dla tej daty. Dostępność kursów zależy od ligi i terminu meczu.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"API zwróciło "+importDiagnostic.provider_fixtures+" pozycji, ale żadna nie pasuje do dzisiejszych meczów FootyNomad po nazwach drużyn i czasie rozpoczęcia.",http_status:200};
+        else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano, ale odpowiedź nie zawierała obsługiwanych bukmacherów: Bwin, Unibet, Ladbrokes, Circus lub betFIRST.",http_status:200};
+        else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Znaleziono obsługiwanych bukmacherów, ale ich rynki nie pasują do mapowanych typów MONEYBALL.",http_status:200};
+      }catch(error){
+        const diagnostic=error instanceof ApiFootballRequestError?error.diagnostic:{code:"PROVIDER_ERROR",message:"Nieoczekiwany błąd podczas komunikacji z API-Football.",http_status:null};
+        apiStatus="provider_error";
+        apiDiagnostic={code:diagnostic.code,message:diagnostic.message,http_status:diagnostic.http_status};
+      }
+    }
     const quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     const quoteCount=[...quotes.values()].reduce((sum,list)=>sum+list.length,0);
     let approved=0,rejected=0;const statements=[];const now=new Date().toISOString();
@@ -265,11 +284,20 @@ export default defineHandler(async(event)=>{
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='completed',matches_found=?,matches_count=?,notes=? WHERE id=? AND owner_id=?")
       .bind(completed,matches.length,matches.length,
         "Mecze: "+matches.length+"; prognozy: "+statements.length+"; zatwierdzone: "+approved+
-        "; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus+".",scanId,user.id).run();
+        "; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus+
+        (apiDiagnostic?"; diagnoza: "+apiDiagnostic.code+" — "+apiDiagnostic.message:"")+
+        (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
+          +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
+          +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
+        (importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
+          +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
+          +"; bukmacherzy: "+importDiagnostic.belgian_bookmakers
+          +"; mapowane kursy: "+importDiagnostic.mapped_quotes:"")+".",scanId,user.id).run();
     return jsonResponse({
       ok:true,scan_id:scanId,date:day,matches_found:matches.length,predictions_created:statements.length,
       approved,rejected,fresh_belgian_quotes:quoteCount,api_football_odds_imported:imported,
-      api_football_status:apiStatus,stake_per_coupon:STAKE,history_source:"D1 verified match_results",
+      api_football_status:apiStatus,api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,
+      stake_per_coupon:STAKE,history_source:"D1 verified match_results",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
