@@ -162,6 +162,38 @@ function asFixtureRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function compactOddsFixture(item: Record<string, unknown>): Record<string, unknown> {
+  const fixture = item["fixture"] as Record<string, unknown> | undefined;
+  const teams = item["teams"] as Record<string, unknown> | undefined;
+  const home = teams?.["home"] as Record<string, unknown> | undefined;
+  const away = teams?.["away"] as Record<string, unknown> | undefined;
+  const bookmakers = Array.isArray(item["bookmakers"]) ? item["bookmakers"] as unknown[] : [];
+  return {
+    fixture: {
+      id: fixture?.["id"] ?? null,
+      date: fixture?.["date"] ?? null,
+    },
+    teams: {
+      home: { name: home?.["name"] ?? "" },
+      away: { name: away?.["name"] ?? "" },
+    },
+    update: item["update"] ?? null,
+    bookmakers: bookmakers.filter(asFixtureRecord).map((book) => ({
+      name: book["name"] ?? "",
+      bets: (Array.isArray(book["bets"]) ? book["bets"] as unknown[] : [])
+        .filter(asFixtureRecord).map((bet) => ({
+          id: bet["id"] ?? null,
+          name: bet["name"] ?? "",
+          values: (Array.isArray(bet["values"]) ? bet["values"] as unknown[] : [])
+            .filter(asFixtureRecord).map((value) => ({
+              value: value["value"] ?? "",
+              odd: value["odd"] ?? null,
+            })),
+        })),
+    })),
+  };
+}
+
 async function fetchDayFixtures(key: string, date: string): Promise<{ fixtures: Array<Record<string, unknown>>; total: number }> {
   const body = await requestProviderPayload(
     key,
@@ -190,7 +222,7 @@ async function fetchAllDayOdds(
         "&timezone=" + encodeURIComponent("Europe/Brussels") + "&page=" + page,
     );
     const records = (body.response as unknown[]).filter(asFixtureRecord);
-    odds.push(...records);
+    odds.push(...records.map(compactOddsFixture));
     pagesFetched = page;
     const total = Number(body.paging?.total ?? page);
     pagesTotal = Number.isFinite(total) ? Math.max(page, Math.floor(total)) : page;
