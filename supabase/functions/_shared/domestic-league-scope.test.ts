@@ -1,4 +1,4 @@
-import { isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition } from "./domestic-league-scope.ts";
+import { isEligibleApiFootballDomesticSeniorLeague, isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition } from "./domestic-league-scope.ts";
 
 Deno.test("raw source inventory includes senior men's domestic leagues at every tier", () => {
   const accepted: Array<[string,string]> = [
@@ -57,5 +57,34 @@ Deno.test("OpenMatchday tier metadata admits only folders one and two", () => {
   }
   for (const folder of ["ENG_3_League-One","ENG_4_League-Two","ENG_1_FA-Cup","ENG_1_Womens-Super-League","invalid"]) {
     if (isEligibleOpenMatchdayTier(folder)) throw new Error(`Unexpected eligible folder: ${folder}`);
+  }
+});
+
+
+Deno.test("API-Football League type accepts every geographic-European domestic tier regardless of local naming", () => {
+  const accepted: Array<[string,string,string]> = [
+    ["Poland","Senior Football Competition","League"],
+    ["England","Regional Premier Series","League"],
+    ["Germany","Landesklasse Staffel 4","League"],
+    ["France","Division Territoriale A","League"],
+  ];
+  for (const [country,competition,type] of accepted) {
+    if (!isEligibleApiFootballDomesticSeniorLeague(country,competition,type)) {
+      throw new Error(`Expected API-Football domestic league: ${country} / ${competition}`);
+    }
+  }
+  const rejected: Array<[string,string,string]> = [
+    ["England","National Cup","League"],
+    ["Spain","Copa Regional","Cup"],
+    ["World","UEFA Nations League","League"],
+    ["Sweden","Damallsvenskan","League"],
+    ["England","Premier League 2","League"],
+    ["USA","Major League Soccer","League"],
+    ["England","Regional Premier Series","Regional"],
+  ];
+  for (const [country,competition,type] of rejected) {
+    if (isEligibleApiFootballDomesticSeniorLeague(country,competition,type)) {
+      throw new Error(`Unexpected API-Football competition: ${country} / ${competition} / ${type}`);
+    }
   }
 });
