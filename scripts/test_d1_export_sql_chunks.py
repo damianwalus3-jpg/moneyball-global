@@ -27,10 +27,12 @@ def check_statement_sizes_and_execute(path: Path, connection: sqlite3.Connection
     count = 0
 
     for line in content.splitlines(keepends=True):
+        if not pending and line.lstrip().startswith("--"):
+            continue
         pending += line
         if sqlite3.complete_statement(pending):
             statement = pending.strip()
-            if statement.upper().startswith("INSERT"):
+            if statement:
                 size = len(statement.encode("utf-8"))
                 assert size <= exporter.MAX_INSERT_SQL_BYTES, (
                     f"INSERT statement is {size} bytes, above "
