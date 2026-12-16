@@ -253,7 +253,7 @@ export default defineHandler(async(event)=>{
     api_football_source?:unknown;api_football_date?:unknown;
     api_football_fixture_source?:unknown;api_football_fixtures?:unknown;
     api_football_fixture_error?:unknown;api_football_fixtures_total?:unknown;
-    api_football_fixtures_eligible?:unknown;
+    api_football_fixtures_eligible?:unknown;api_football_filter_diagnostics?:unknown;
     api_football_odds?:unknown;api_football_error?:unknown;
     api_football_odds_pages_fetched?:unknown;api_football_odds_pages_total?:unknown;
     api_football_odds_complete?:unknown;
@@ -264,8 +264,9 @@ export default defineHandler(async(event)=>{
     ?scanInput.api_football_fixture_error as Record<string,unknown>:null;
   const browserOddsError=scanInput.api_football_error&&typeof scanInput.api_football_error==="object"
     ?scanInput.api_football_error as Record<string,unknown>:null;
-  const hasCanonicalBrowserFixtures=browserMode&&scanInput.api_football_fixture_source==="api-football"
-    &&!browserFixtureError&&Array.isArray(scanInput.api_football_fixtures);
+  const hasBrowserFixturePayload=browserMode&&scanInput.api_football_fixture_source==="api-football"
+    &&Array.isArray(scanInput.api_football_fixtures);
+  const hasCanonicalBrowserFixtures=hasBrowserFixturePayload&&!browserFixtureError;
   const browserFixtures=hasCanonicalBrowserFixtures
     ?mapApiFootballFixtures((scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000),day)
     :null;
@@ -285,7 +286,7 @@ export default defineHandler(async(event)=>{
     .bind(scanId,user.id,day,browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
   try{
     const [fixtures,history,existing]=await Promise.all([
-      hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),readHistory(db,user.id),
+      hasBrowserFixturePayload?Promise.resolve(browserFixtures??[]):readFixtures(day),readHistory(db,user.id),
       db.prepare("SELECT id,external_id,source,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND ((kickoff_date=? OR substr(kickoff_at,1,10)=?) OR source='API-Football')")
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
@@ -491,10 +492,10 @@ export default defineHandler(async(event)=>{
       ok:true,scan_id:scanId,date:day,matches_found:matches.length,predictions_created:statements.length,
       approved,rejected,fresh_belgian_quotes:quoteCount,api_football_odds_imported:imported,
       api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",
-      api_football_fixture_source:hasCanonicalBrowserFixtures?"API-Football":"FootyNomad",
+      api_football_fixture_source:hasBrowserFixturePayload?"API-Football":"FootyNomad",
       api_football_fixtures_total:Number(scanInput.api_football_fixtures_total??matches.length),
-      api_football_fixtures_eligible:hasCanonicalBrowserFixtures?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,
-      api_football_filter_diagnostics:hasCanonicalBrowserFixtures&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
+      api_football_fixtures_eligible:hasBrowserFixturePayload?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,
+      api_football_filter_diagnostics:hasBrowserFixturePayload&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
       api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
       api_football_odds_complete:oddsPaginationComplete,
       api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,

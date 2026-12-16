@@ -1,10 +1,15 @@
 import { isEligibleApiFootballDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
 const API_BASE = "https://v3.football.api-sports.io";
 const MAX_ODDS_PAGES = 100;
 const MAX_FIXTURES = 5000;
+const LEAGUE_CATALOG_CACHE_PREFIX = "moneyball.apiFootball.leagueCatalog.v1.";
+const LEAGUE_CATALOG_TTL_MS = 12 * 60 * 60 * 1000;
+const LEAGUE_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_SEASON_CATALOGS_PER_SCAN = 4;
 
 export interface BrowserOddsError {
   code: "RATE_LIMIT" | "AUTHENTICATION_ERROR" | "PLAN_ACCESS" | "PROVIDER_ERROR" | "NETWORK_ERROR" | "INVALID_RESPONSE" | "PAGINATION_LIMIT";
@@ -19,7 +24,7 @@ export interface BrowserOddsInput {
   api_football_fixtures: Array<Record<string, unknown>>;
   api_football_fixtures_total: number;
   api_football_fixtures_eligible: number;
-  api_football_filter_diagnostics: { reasons: Record<string, number>; samples: Array<{ country: string; competition: string; type: string; home: string; away: string; reason: string }> };
+  api_football_filter_diagnostics: { reasons: Record<string, number>; samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }>; catalog_seasons: number[]; catalog_cache_hits: number; stale_catalog_seasons: number[] };
   api_football_odds: Array<Record<string, unknown>>;
   api_football_error?: BrowserOddsError;
   api_football_fixture_error?: BrowserOddsError;
@@ -109,7 +114,7 @@ function classifyProviderError(status: number | null, errors: unknown): BrowserO
 function providerError(error: unknown): BrowserOddsError {
   const diagnostic = (error as Error & { diagnostic?: BrowserOddsError })?.diagnostic;
   if (diagnostic) return diagnostic;
-  if (error instanceof Error && error.message === "INVALID_API_RESPONSE") {
+  if (error instanceof Error && ["INVALID_API_RESPONSE", "EMPTY_LEAGUE_CATALOG", "INVALID_LEAGUE_CATALOG", "FIXTURE_RESPONSE_LIMIT", "TOO_MANY_FIXTURE_SEASONS"].includes(error.message)) {
     return { code: "INVALID_RESPONSE", message: "API-Football zwróciło nieprawidłową odpowiedź.", http_status: null };
   }
   return {
@@ -140,56 +145,187 @@ async function requestProviderPayload(key: string, path: string): Promise<Provid
   return body;
 }
 
-type FixtureFilterReason = "eligible" | "missing_metadata" | "non_europe_country" | "not_league_type" | "excluded_competition" | "excluded_team" | "women";
+type FixtureFilterReason =
+  | "eligible"
+  | "missing_metadata"
+  | "missing_league_catalog"
+  | "invalid_league_catalog"
+  | "non_europe_country"
+  | "cup"
+  | "excluded_competition"
+  | "excluded_team"
+  | "women";
 
-function fixtureFilterReason(item: Record<string, unknown>): FixtureFilterReason {
+interface ApiFootballLeagueMetadata {
+  id: string;
+  name: string;
+  country: string;
+  type: string;
+}
+
+interface CachedLeagueCatalog {
+  cachedAt: number;
+  entries: Record<string, ApiFootballLeagueMetadata>;
+}
+
+interface LeagueCatalogLoad {
+  entries: Map<string, ApiFootballLeagueMetadata>;
+  cacheHit: boolean;
+  stale: boolean;
+}
+
+function readLeagueCatalogCache(season: number): CachedLeagueCatalog | null {
+  const raw = storage()?.getItem(LEAGUE_CATALOG_CACHE_PREFIX + season);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as CachedLeagueCatalog;
+    if (!value || typeof value.cachedAt !== "number" || !value.entries || typeof value.entries !== "object") return null;
+    const entries: Record<string, ApiFootballLeagueMetadata> = {};
+    for (const [id, candidate] of Object.entries(value.entries)) {
+      if (!candidate || typeof candidate !== "object") continue;
+      const metadata = candidate as Partial<ApiFootballLeagueMetadata>;
+      if (metadata.id !== id || typeof metadata.name !== "string" || !metadata.name ||
+          typeof metadata.country !== "string" || !metadata.country ||
+          (metadata.type !== "league" && metadata.type !== "cup")) continue;
+      entries[id] = {
+        id,
+        name: metadata.name,
+        country: metadata.country,
+        type: metadata.type,
+      };
+    }
+    if (Object.keys(entries).length === 0) return null;
+    return { cachedAt: value.cachedAt, entries };
+  } catch {
+    return null;
+  }
+}
+
+function toLeagueMetadata(value: unknown): ApiFootballLeagueMetadata | null {
+  if (!asFixtureRecord(value)) return null;
+  const league = value["league"] as Record<string, unknown> | undefined;
+  const country = value["country"] as Record<string, unknown> | undefined;
+  const id = String(league?.["id"] ?? "").trim();
+  const name = String(league?.["name"] ?? "").trim();
+  const countryName = String(country?.["name"] ?? "").trim();
+  const type = String(league?.["type"] ?? "").trim().toLowerCase();
+  if (!id || !name || !countryName || (type !== "league" && type !== "cup")) return null;
+  return { id, name, country: countryName, type };
+}
+
+async function fetchLeagueCatalog(key: string, season: number): Promise<LeagueCatalogLoad> {
+  const cached = readLeagueCatalogCache(season);
+  const age = cached ? Date.now() - cached.cachedAt : Number.POSITIVE_INFINITY;
+  if (cached && age >= 0 && age < LEAGUE_CATALOG_TTL_MS) {
+    return { entries: new Map(Object.entries(cached.entries)), cacheHit: true, stale: false };
+  }
+
+  try {
+    // The /fixtures payload does not provide authoritative league type metadata.
+    // /leagues is the source of truth for league.id -> type/country/name.
+    const body = await requestProviderPayload(key, "/leagues?season=" + encodeURIComponent(String(season)));
+    const records = (body.response as unknown[]).filter(asFixtureRecord);
+    if (records.length === 0) throw new Error("EMPTY_LEAGUE_CATALOG");
+    const entries = new Map<string, ApiFootballLeagueMetadata>();
+    for (const record of records) {
+      const metadata = toLeagueMetadata(record);
+      if (metadata) entries.set(metadata.id, metadata);
+    }
+    if (entries.size === 0) throw new Error("INVALID_LEAGUE_CATALOG");
+    const stored: CachedLeagueCatalog = {
+      cachedAt: Date.now(),
+      entries: Object.fromEntries(entries),
+    };
+    try {
+      storage()?.setItem(LEAGUE_CATALOG_CACHE_PREFIX + season, JSON.stringify(stored));
+    } catch {
+      // The scan remains correct even if device storage is full or unavailable.
+    }
+    return { entries, cacheHit: false, stale: false };
+  } catch (error) {
+    // A recent cached catalogue is safe as a temporary fallback when API-Football
+    // is rate-limited; never infer type from a fixture's absent field or name.
+    if (cached && age >= 0 && age < LEAGUE_CATALOG_STALE_MAX_MS) {
+      return { entries: new Map(Object.entries(cached.entries)), cacheHit: true, stale: true };
+    }
+    throw error;
+  }
+}
+
+function fixtureSeason(item: Record<string, unknown>, fallbackYear: number): number {
   const league = item["league"] as Record<string, unknown> | undefined;
+  const value = Number(league?.["season"]);
+  return Number.isInteger(value) && value >= 1900 && value <= fallbackYear + 2 ? value : fallbackYear;
+}
+
+function leagueMetadataForFixture(
+  item: Record<string, unknown>,
+  catalogs: Map<string, ApiFootballLeagueMetadata>,
+): ApiFootballLeagueMetadata | null {
+  const league = item["league"] as Record<string, unknown> | undefined;
+  const id = String(league?.["id"] ?? "").trim();
+  return id ? catalogs.get(id) ?? null : null;
+}
+
+function fixtureFilterReason(
+  item: Record<string, unknown>,
+  catalogs: Map<string, ApiFootballLeagueMetadata>,
+): FixtureFilterReason {
   const teams = item["teams"] as Record<string, unknown> | undefined;
   const home = teams?.["home"] as Record<string, unknown> | undefined;
   const away = teams?.["away"] as Record<string, unknown> | undefined;
-  const country = String(league?.["country"] ?? "");
-  const competition = String(league?.["name"] ?? "");
-  const type = String(league?.["type"] ?? "").trim().toLowerCase();
   const homeName = String(home?.["name"] ?? "");
   const awayName = String(away?.["name"] ?? "");
-  if (!country || !competition || !homeName || !awayName) return "missing_metadata";
-  if (!isGeographicEuropeCountry(country)) return "non_europe_country";
-  if (type !== "league") return "not_league_type";
-  if (!isEligibleApiFootballDomesticSeniorLeague(country, competition, type)) return "excluded_competition";
+  if (!homeName || !awayName) return "missing_metadata";
+
+  const rawLeague = item["league"] as Record<string, unknown> | undefined;
+  const leagueId = String(rawLeague?.["id"] ?? "").trim();
+  if (!leagueId) return "missing_metadata";
+  const metadata = leagueMetadataForFixture(item, catalogs);
+  if (!metadata) return "missing_league_catalog";
+  if (!metadata.country || !metadata.name || !metadata.type) return "invalid_league_catalog";
+  if (!isGeographicEuropeCountry(metadata.country)) return "non_europe_country";
+  if (metadata.type !== "league") return "cup";
+  if (!isEligibleApiFootballDomesticSeniorLeague(metadata.country, metadata.name, metadata.type)) return "excluded_competition";
   if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return "excluded_team";
-  if (isWomensTeam(homeName + " " + awayName + " " + competition)) return "women";
+  if (isWomensTeam(homeName + " " + awayName + " " + metadata.name)) return "women";
   return "eligible";
 }
 
-function collectFixtureFilterDiagnostics(all: Array<Record<string, unknown>>) {
+function collectFixtureFilterDiagnostics(
+  all: Array<Record<string, unknown>>,
+  catalogs: Map<string, ApiFootballLeagueMetadata>,
+  catalogSeasons: number[],
+  catalogCacheHits: number,
+  staleCatalogSeasons: number[],
+) {
   const reasons: Record<string, number> = {
-    eligible: 0, missing_metadata: 0, non_europe_country: 0,
-    not_league_type: 0, excluded_competition: 0, excluded_team: 0, women: 0,
+    eligible: 0, missing_metadata: 0, missing_league_catalog: 0, invalid_league_catalog: 0,
+    non_europe_country: 0, cup: 0, excluded_competition: 0, excluded_team: 0, women: 0,
   };
-  const samples: Array<{ country: string; competition: string; type: string; home: string; away: string; reason: string }> = [];
+  const samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }> = [];
   for (const item of all) {
-    const reason = fixtureFilterReason(item);
-    reasons[reason] += 1;
+    const reason = fixtureFilterReason(item, catalogs);
+    reasons[reason] = (reasons[reason] ?? 0) + 1;
     if (reason !== "eligible" && samples.length < 12) {
-      const league = item["league"] as Record<string, unknown> | undefined;
+      const rawLeague = item["league"] as Record<string, unknown> | undefined;
       const teams = item["teams"] as Record<string, unknown> | undefined;
       const home = teams?.["home"] as Record<string, unknown> | undefined;
       const away = teams?.["away"] as Record<string, unknown> | undefined;
+      const metadata = leagueMetadataForFixture(item, catalogs);
       samples.push({
-        country: String(league?.["country"] ?? ""),
-        competition: String(league?.["name"] ?? ""),
-        type: String(league?.["type"] ?? ""),
+        country: metadata?.country ?? String(rawLeague?.["country"] ?? ""),
+        competition: metadata?.name ?? String(rawLeague?.["name"] ?? ""),
+        type: metadata?.type ?? String(rawLeague?.["type"] ?? ""),
         home: String(home?.["name"] ?? ""),
         away: String(away?.["name"] ?? ""),
+        league_id: String(rawLeague?.["id"] ?? ""),
+        season: rawLeague?.["season"] == null || !Number.isInteger(Number(rawLeague["season"])) ? null : Number(rawLeague["season"]),
         reason,
       });
     }
   }
-  return { reasons, samples };
-}
-
-function isEligibleEuropeanSeniorFixture(item: Record<string, unknown>): boolean {
-  return fixtureFilterReason(item) === "eligible";
+  return { reasons, samples, catalog_seasons: catalogSeasons, catalog_cache_hits: catalogCacheHits, stale_catalog_seasons: staleCatalogSeasons };
 }
 
 function asFixtureRecord(value: unknown): value is Record<string, unknown> {
@@ -228,17 +364,68 @@ function compactOddsFixture(item: Record<string, unknown>): Record<string, unkno
   };
 }
 
-async function fetchDayFixtures(key: string, date: string): Promise<{ fixtures: Array<Record<string, unknown>>; total: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics> }> {
+async function fetchDayFixtures(key: string, date: string): Promise<{
+  fixtures: Array<Record<string, unknown>>;
+  total: number;
+  filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics>;
+  catalogError?: BrowserOddsError;
+}> {
   const body = await requestProviderPayload(
     key,
     "/fixtures?date=" + encodeURIComponent(date) + "&timezone=" + encodeURIComponent("Europe/Brussels"),
   );
   const all = (body.response as unknown[]).filter(asFixtureRecord);
-  const fixtures = all.filter(isEligibleEuropeanSeniorFixture);
-  if (all.length > MAX_FIXTURES) {
-    throw new Error("FIXTURE_RESPONSE_LIMIT");
+  if (all.length > MAX_FIXTURES) throw new Error("FIXTURE_RESPONSE_LIMIT");
+  if (all.length === 0) {
+    const emptyCatalogs = new Map<string, ApiFootballLeagueMetadata>();
+    return {
+      fixtures: [],
+      total: 0,
+      filterDiagnostics: collectFixtureFilterDiagnostics([], emptyCatalogs, [], 0, []),
+    };
   }
-  return { fixtures, total: all.length, filterDiagnostics: collectFixtureFilterDiagnostics(all) };
+
+  const fallbackYear = Number(date.slice(0, 4));
+  const seasons = [...new Set(all.map((item) => fixtureSeason(item, fallbackYear)))].sort((a, b) => a - b);
+  if (seasons.length > MAX_SEASON_CATALOGS_PER_SCAN) throw new Error("TOO_MANY_FIXTURE_SEASONS");
+
+  const catalogs = new Map<string, ApiFootballLeagueMetadata>();
+  const cacheHits = { value: 0 };
+  const staleSeasons: number[] = [];
+  try {
+    // Sequential requests avoid bursting the user's API-Football per-minute quota.
+    for (const season of seasons) {
+      const loaded = await fetchLeagueCatalog(key, season);
+      if (loaded.cacheHit) cacheHits.value += 1;
+      if (loaded.stale) staleSeasons.push(season);
+      for (const [id, metadata] of loaded.entries) catalogs.set(id, metadata);
+    }
+  } catch (error) {
+    return {
+      fixtures: [],
+      total: all.length,
+      filterDiagnostics: collectFixtureFilterDiagnostics(all, new Map<string, ApiFootballLeagueMetadata>(), seasons, cacheHits.value, staleSeasons),
+      catalogError: providerError(error),
+    };
+  }
+
+  const eligible = all.filter((item) => fixtureFilterReason(item, catalogs) === "eligible");
+  const fixtures = eligible.map((item) => {
+    const rawLeague = item["league"] as Record<string, unknown>;
+    const metadata = leagueMetadataForFixture(item, catalogs)!;
+    return {
+      ...item,
+      league: {
+        ...rawLeague,
+        id: Number(rawLeague["id"]),
+        name: metadata.name,
+        country: metadata.country,
+        type: metadata.type,
+      },
+    };
+  });
+  const filterDiagnostics = collectFixtureFilterDiagnostics(all, catalogs, seasons, cacheHits.value, staleSeasons);
+  return { fixtures, total: all.length, filterDiagnostics };
 }
 
 async function fetchAllDayOdds(
@@ -278,7 +465,7 @@ export async function prepareBrowserApiFootballScanInput(
 ): Promise<BrowserOddsInput> {
   if (!key) throw new Error("Zapisz swój klucz API-Football w polu na stronie Mecze.");
 
-  let fixtureData: { fixtures: Array<Record<string, unknown>>; total: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics> };
+  let fixtureData: { fixtures: Array<Record<string, unknown>>; total: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics>; catalogError?: BrowserOddsError };
   try {
     fixtureData = await fetchDayFixtures(key, date);
   } catch (error) {
@@ -289,9 +476,26 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: [],
       api_football_fixtures_total: 0,
       api_football_fixtures_eligible: 0,
-      api_football_filter_diagnostics: { reasons: {}, samples: [] },
+      api_football_filter_diagnostics: { reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0, stale_catalog_seasons: [] },
       api_football_odds: [],
       api_football_fixture_error: providerError(error),
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: false,
+    };
+  }
+
+  if (fixtureData.catalogError) {
+    return {
+      api_football_source: "browser",
+      api_football_date: date,
+      api_football_fixture_source: "api-football",
+      api_football_fixtures: [],
+      api_football_fixtures_total: fixtureData.total,
+      api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: fixtureData.filterDiagnostics,
+      api_football_odds: [],
+      api_football_fixture_error: fixtureData.catalogError,
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
       api_football_odds_complete: false,
@@ -344,6 +548,7 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: fixtureData.fixtures,
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: fixtureData.fixtures.length,
+      api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: [],
       api_football_error: providerError(error),
       api_football_odds_pages_fetched: 0,
