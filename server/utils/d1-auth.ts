@@ -170,10 +170,13 @@ async function derivePasswordHash(password: string, salt: string): Promise<strin
     false,
     ["deriveBits"],
   );
+  const saltBytes = decodeSaltHex(salt);
+  const saltBuffer = new ArrayBuffer(saltBytes.byteLength);
+  new Uint8Array(saltBuffer).set(saltBytes);
   const derived = await crypto.subtle.deriveBits(
     {
       name: "PBKDF2",
-      salt: decodeSaltHex(salt),
+      salt: saltBuffer,
       iterations: PASSWORD_HASH_ITERATIONS,
       hash: "SHA-256",
     },
