@@ -88,6 +88,6 @@ describe("D1 odds shard match mirroring", () => {
     } as unknown as D1DatabaseBinding;
 
     await expect(mirrorD1MatchesToOdds(oddsDb, [match(1), match(2)]))
-      .rejects.toThrow("bazy kursów D1");
+      .rejects.toThrow("Nie udało się zsynchronizować meczów");
   });
 });
