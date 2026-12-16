@@ -1,0 +1,19 @@
+export const EUROPE_DAILY_SCAN_SOURCE = "API-Football Europe + D1 Poisson";
+
+export interface DailyScanIdentity {
+  scan_date?: unknown;
+  source?: unknown;
+}
+
+/**
+ * Run the daily browser scan when today's record is absent or was created by
+ * the legacy/incomplete fixture source. This lets a newly deployed full scan
+ * replace the same-day FootyNomad run once, without repeated scans.
+ */
+export function shouldRunEuropeDailyScan(
+  latest: DailyScanIdentity | null | undefined,
+  today: string,
+): boolean {
+  return String(latest?.scan_date ?? "") !== today ||
+    String(latest?.source ?? "") !== EUROPE_DAILY_SCAN_SOURCE;
+}
