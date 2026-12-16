@@ -39,6 +39,8 @@ jobs:
         run: deno test --no-check supabase/functions/_shared/movi-odds-config.test.ts
       - name: Test public-source service-role key fallback
         run: deno test --no-check supabase/functions/_shared/public-source-auth.test.ts
+      - name: Install Supabase Edge Runtime type dependency
+        run: bun add --no-save openai@4.52.5
       - name: Type-check Supabase Edge Functions
         run: deno check --minimum-dependency-age=0 --node-modules-dir=manual --no-lock supabase/functions/*/index.ts
       - name: Validate D1 data migration utilities
