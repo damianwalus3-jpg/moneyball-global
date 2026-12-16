@@ -221,9 +221,17 @@ export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
  fresh_belgian_quotes:number;api_football_odds_imported:number;api_football_status:string;
  api_football_transport?:"browser"|"worker";
+ api_football_fixture_source?:"API-Football"|"FootyNomad";
+ api_football_fixtures_total?:number;
+ api_football_fixtures_eligible?:number;
+ api_football_odds_pages_fetched?:number;
+ api_football_odds_pages_total?:number;
+ api_football_odds_complete?:boolean;
+ locked_predictions_reused?:number;
+ duplicate_unpriced_predictions_skipped?:number;
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_account?:{plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null}|null;
- api_football_import_diagnostics?:{imported:number;provider_fixtures:number;matched_fixtures:number;team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;unmatched_samples:string[];belgian_bookmakers:number;mapped_quotes:number}|null;
+ api_football_import_diagnostics?:{imported:number;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;unmatched_samples:string[];belgian_bookmakers:number;mapped_quotes:number}|null;
  stake_per_coupon:number;
 }
 export interface D1HistoryResult { predictions:Array<Record<string,unknown>>; next_cursor:string|null }
