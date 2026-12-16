@@ -29,9 +29,9 @@ export default defineHandler(async(event)=>{
    const key=String(row["market"]??"UNKNOWN"),v=marketMap.get(key)??{market:key,total:0,approved:0,rejected:0};
    v.total+=Number(row["total"]??0);v.approved+=Number(row["approved"]??0);v.rejected+=Number(row["rejected"]??0);marketMap.set(key,v);
   }
-  const staked=Number(ledger?.total_staked??0),returned=Number(ledger?.total_returned??0),settled=predictions.won+predictions.lost;
+  const staked=Number(ledger?.["total_staked"]??0),returned=Number(ledger?.["total_returned"]??0),settled=predictions.won+predictions.lost;
   return jsonResponse({ok:true,predictions:{...predictions,win_rate:settled?Math.round(predictions.won/settled*1000)/10:null},
-   coupons:{total:Number(coupons?.total??0),pending:Number(coupons?.pending??0),won:Number(coupons?.won??0),lost:Number(coupons?.lost??0),void:Number(coupons?.void??0)},
+   coupons:{total:Number(coupons?.["total"]??0),pending:Number(coupons?.["pending"]??0),won:Number(coupons?.["won"]??0),lost:Number(coupons?.["lost"]??0),void:Number(coupons?.["void"]??0)},
    finance:{total_staked:Math.round(staked*100)/100,total_returned:Math.round(returned*100)/100,net_profit:Math.round((returned-staked)*100)/100,bankroll:balance?.balance_after??null,currency:"EUR"},
    markets:[...marketMap.values()],fresh_quotes:Number(quotes?.count??0)});
  }catch{return jsonResponse({ok:false,error:"STATISTICS_QUERY_FAILED"},503);}

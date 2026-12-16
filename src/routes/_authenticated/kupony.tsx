@@ -45,7 +45,7 @@ function Kupony(){
   onSuccess:async()=>{toast.success("Kupon anulowany, historia zachowana.");await client.invalidateQueries({queryKey:["d1-coupon-page-data"]});await client.invalidateQueries({queryKey:["d1-dashboard"]});},
   onError:(e:Error)=>toast.error(e.message)
  });
- function generate(){if(legsCount===1){setPreview(uniqueCandidates.length?[[uniqueCandidates[0]]]:[]);return;}setPreview(buildCouponBatch(uniqueCandidates,1));}
+ function generate(){if(legsCount===1){const first=uniqueCandidates[0];setPreview(first?[[first]]:[]);return;}setPreview(buildCouponBatch(uniqueCandidates,1));}
  const open=coupons.filter(c=>c.status==="pending"),won=coupons.filter(c=>c.status==="won").length,lost=coupons.filter(c=>c.status==="lost").length;
  return <div>
   <PageHeader eyebrow="Wyłącznie zatwierdzone prognozy z aktualnym kursem" title="Kupony" description="Każdy nowy kupon ma stawkę €5. Kurs łączny × stawka pokazuje szacowany zwrot brutto."/>

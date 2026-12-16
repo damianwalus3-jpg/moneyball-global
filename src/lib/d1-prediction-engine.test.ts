@@ -43,7 +43,7 @@ describe("D1 Poisson prediction engine", () => {
     const picks = calculatePoissonPicks(home, away);
     expect(picks.map((pick) => pick.market)).toEqual(["1X2", "DOUBLE_CHANCE", "GOALS"]);
     expect(picks.every((pick) => pick.probability >= 0 && pick.probability <= 100)).toBe(true);
-    expect(picks[0].expected_total_goals).toBeGreaterThan(0);
+    expect(picks[0]!.expected_total_goals).toBeGreaterThan(0);
   });
 
   it("requires sufficient history and calculates value after odds are known", () => {
