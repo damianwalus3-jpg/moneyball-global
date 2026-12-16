@@ -115,6 +115,6 @@ export function hasPriorUnpricedPrediction(
     row.match_id === matchId &&
     row.market.toUpperCase() === market.toUpperCase() &&
     row.selection.toUpperCase() === selection.toUpperCase() &&
-    (row.odds == null || !Number.isFinite(Number(row.odds)) || Number(row.odds) <= 1),
+    !asFrozenPredictionQuote(row),
   );
 }
