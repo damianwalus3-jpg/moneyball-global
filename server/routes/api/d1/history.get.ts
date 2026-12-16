@@ -30,7 +30,7 @@ export default defineHandler(async (event) => {
     const rows = result.results ?? [];
     const last = rows.length ? rows[rows.length - 1] : null;
     const nextCursor = rows.length === limit && last
-      ? String(last.created_at) + "|" + String(last.id)
+      ? String(last["created_at"]) + "|" + String(last["id"])
       : null;
     return jsonResponse({
       ok: true,
