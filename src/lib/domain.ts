@@ -19,7 +19,7 @@ export const CANDIDATE_MIN_PROBABILITY = 75;
 export const ACTIVE_MODEL_VERSION = "MONEYBALL GLOBAL 3.8";
 
 export function isActivePredictionVersion(version: string | null | undefined): boolean {
-  return version === ACTIVE_MODEL_VERSION || (version ?? "").startsWith("MANUAL");
+  return version === ACTIVE_MODEL_VERSION || (version ?? "").startsWith("MANUAL") || (version ?? "").startsWith("MONEYBALL D1 POISSON");
 }
 
 export const PICKS: Record<Market, Selection[]> = {
