@@ -52,7 +52,7 @@ export function asFrozenPredictionQuote(row: ExistingPredictionQuote, nowMs = Da
     String(coverage["odds_suspended"] ?? "").toLowerCase() === "true";
   const allowedBookmaker = BELGIAN_BOOKMAKERS.some((name) => normalized(bookmaker).includes(name));
   const manualUrl = String(coverage["odds_source_url"] ?? "").trim();
-  const validManualUrl = source.toLowerCase() !== "manual" || /^https?:\/\/[^\\s]+$/i.test(manualUrl);
+  const validManualUrl = source.toLowerCase() !== "manual" || /^https?:\/\/[^\s]+$/i.test(manualUrl);
 
   if (!source || /tipsaudit|fair.?market|fair.?odds|strikerapi/i.test(source) ||
       !allowedBookmaker || !validManualUrl || !Number.isFinite(capturedMs) || capturedMs > nowMs || phase !== "prematch" ||
