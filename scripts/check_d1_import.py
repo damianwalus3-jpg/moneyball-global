@@ -60,30 +60,49 @@ def walk_dicts(value: Any) -> Iterator[dict[str, Any]]:
 
 
 def extract_actual_counts(payload: Any) -> dict[str, int]:
-    """Extract SELECT aliases from flat or nested Wrangler result envelopes."""
+    """Extract row counts from tall or wide Wrangler SELECT result envelopes."""
     actual: dict[str, int] = {}
     for row in walk_dicts(payload):
         normalized = {str(key).strip().lower(): value for key, value in row.items()}
+
+        # Tall result shape: table_name + actual.
         table = next((normalized[key] for key in TABLE_KEYS if key in normalized), None)
         count = next((normalized[key] for key in COUNT_KEYS if key in normalized), None)
-        if table is None or count is None:
-            continue
+        if table is not None and count is not None:
+            table_name = str(table)
+            try:
+                row_count = int(count)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"D1 returned a non-integer row count for {table_name!r}."
+                ) from exc
+            previous = actual.get(table_name)
+            if previous is not None and previous != row_count:
+                raise ValueError(
+                    f"D1 returned conflicting row counts for {table_name!r}: "
+                    f"{previous} and {row_count}."
+                )
+            actual[table_name] = row_count
 
-        table_name = str(table)
-        try:
-            row_count = int(count)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(
-                f"D1 returned a non-integer row count for {table_name!r}."
-            ) from exc
-
-        previous = actual.get(table_name)
-        if previous is not None and previous != row_count:
-            raise ValueError(
-                f"D1 returned conflicting row counts for {table_name!r}: "
-                f"{previous} and {row_count}."
-            )
-        actual[table_name] = row_count
+        # Wide result shape: one SELECT row with aliases such as
+        # app_users__count and matches__count.
+        for key, value in normalized.items():
+            if not key.endswith("__count"):
+                continue
+            table_name = key[:-7]
+            try:
+                row_count = int(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"D1 returned a non-integer row count for {table_name!r}."
+                ) from exc
+            previous = actual.get(table_name)
+            if previous is not None and previous != row_count:
+                raise ValueError(
+                    f"D1 returned conflicting row counts for {table_name!r}: "
+                    f"{previous} and {row_count}."
+                )
+            actual[table_name] = row_count
 
     return actual
 
