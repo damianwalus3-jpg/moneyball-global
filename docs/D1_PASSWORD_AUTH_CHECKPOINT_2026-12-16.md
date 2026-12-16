@@ -10,7 +10,7 @@ The deployed D1 recovery login used MONEYBALL_OWNER_SETUP_CODE for both initial 
 
 Branch: fix/d1-password-auth-20261216
 
-- POST /api/d1/auth/setup: one-time owner activation. Requires the existing imported owner email, the Worker setup secret and a new 12–128 character password. It retains the imported owner UUID and only replaces the legacy access marker/empty password fields with a PBKDF2-SHA256 password hash and random salt.
+- POST /api/d1/auth/setup: one-time owner activation. Requires the existing imported owner email, the Worker setup secret and a new 12–128 character password. It retains the imported owner UUID, replaces the legacy access marker/empty password fields with a PBKDF2-SHA256 password hash and random salt, and expires any sessions created by the legacy key-only login.
 - POST /api/d1/auth/login: verifies email + password using PBKDF2-SHA256. Normal login does not read or require the Worker setup secret.
 - POST /api/d1/auth/reset: uses the Worker secret as a recovery factor, sets a new PBKDF2 password, expires existing sessions, and issues a new 30-day session.
 - Sessions remain HttpOnly, Secure, SameSite=Lax cookies. Existing session storage and owner isolation are unchanged.
@@ -42,6 +42,7 @@ Key commits:
 - 8b5b54268d87a21e4c7ff9595b87a4a0a069b5e4 — password-only login.
 - 33022d4543d1e94c6c0fa270ecd89b9dfeecf89b — three-mode login UI.
 - ab3f28039aafa8172bfe4fd36289cc3147209353 — PBKDF2 tests.
+- 2be9ae6fea2d2338ef795a80332e715b7cce000e — expire legacy key-only sessions on first password activation.
 
 ## Release gate — not yet deployed
 
