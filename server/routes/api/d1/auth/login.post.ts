@@ -1,0 +1,54 @@
+import { defineHandler } from "nitro";
+import {
+  createSession,
+  getD1Environment,
+  hashPassword,
+  jsonResponse,
+  parseJson,
+  constantTimeEqual,
+  validOrigin,
+} from "../../../../utils/d1-auth";
+
+export default defineHandler(async (event) => {
+  const request = event.req as unknown as Request;
+  if (!validOrigin(request)) return jsonResponse({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
+  const db = getD1Environment(request)?.DB;
+  if (!db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
+
+  const body = await parseJson<Record<string, unknown>>(request);
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (!/^\S+@\S+\.\S+$/.test(email) || password.length > 128) {
+    return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 400);
+  }
+
+  try {
+    const user = await db.prepare(
+      "SELECT id, email, password_hash, password_salt, disabled FROM app_users WHERE email = ? COLLATE NOCASE LIMIT 1",
+    ).bind(email).first<{
+      id: string;
+      email: string;
+      password_hash: string;
+      password_salt: string;
+      disabled: number;
+    }>();
+
+    if (!user || user.disabled || !user.password_hash || !user.password_salt) {
+      return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
+    }
+
+    const candidate = await hashPassword(password, user.password_salt);
+    if (!constantTimeEqual(candidate, user.password_hash)) {
+      return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
+    }
+
+    const session = await createSession(db, user.id);
+    return jsonResponse(
+      { ok: true, user: { id: user.id, email: user.email }, expiresAt: session.expiresAt },
+      200,
+      { "Set-Cookie": session.cookie },
+    );
+  } catch {
+    return jsonResponse({ ok: false, error: "AUTHENTICATION_UNAVAILABLE" }, 503);
+  }
+});
