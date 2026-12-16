@@ -358,6 +358,41 @@ def export_table(
     return count
 
 
+def count_source_table(conn, table: str, columns: tuple[str, ...], owner_id: str) -> int:
+    """Count exactly the rows export_table would include, without exporting them."""
+    actual = available_columns(conn, table)
+    missing = [column for column in columns if column not in actual]
+    if missing:
+        fail(f"{table} is missing required source columns: {', '.join(missing)}")
+
+    params: list[Any] = []
+    where = ""
+    if "owner_id" in columns and table != "moneyball_tracker_categories":
+        where = " WHERE owner_id = %s::uuid"
+        params.append(owner_id)
+
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT COUNT(*) FROM public.{quote_ident(table)}{where}", params)
+        row = cur.fetchone()
+    return int(row[0])
+
+
+def count_core_predictions(conn, owner_id: str) -> int:
+    """Count coupon/odds-referenced picks retained in the operational database."""
+    referenced = """(
+      EXISTS (SELECT 1 FROM public.coupon_legs cl WHERE cl.prediction_id = p.id)
+      OR EXISTS (SELECT 1 FROM public.odds_snapshots os WHERE os.prediction_id = p.id)
+    )"""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT COUNT(*) FROM public.predictions p "
+            "WHERE p.owner_id = %s::uuid AND " + referenced,
+            (owner_id,),
+        )
+        row = cur.fetchone()
+    return int(row[0])
+
+
 def export_predictions(
     conn,
     out_dir: Path,
@@ -443,8 +478,9 @@ def write_verification_sql(out_dir: Path, expected: dict[str, int]) -> None:
         "(SELECT COUNT(*) FROM " + quote_ident(table) + ") AS " + quote_ident(table + "__count")
         for table in expected
     ]
-    content = "-- One-row destination count check using scalar subqueries without UNION.\n"
-    content += "SELECT " + ",\n       ".join(columns) + ";\n"
+    # Keep generated SQL comment-free: Wrangler's --command parser can
+    # interpret "-- ..." inside the SQL argument as CLI options.
+    content = "SELECT " + ",\n       ".join(columns) + ";\n"
     (out_dir / "verify.sql").write_text(content, encoding="utf-8")
 
 
@@ -468,7 +504,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--phase",
-        choices=("core", "predictions_a", "predictions_b", "provider_odds"),
+        choices=("core", "verify_core", "predictions_a", "predictions_b", "provider_odds"),
         required=True,
     )
     parser.add_argument("--provider-after-id", default="")
@@ -500,11 +536,21 @@ def main() -> None:
             manifest["rows_written_to_sql"] += count
             print(f"Exported {table}: {count} rows")
 
-        if args.phase == "core":
-            add_table("app_users", export_owner_user(args.out_dir, owner_id, user))
+        if args.phase in ("core", "verify_core"):
+            if args.phase == "core":
+                add_table("app_users", export_owner_user(args.out_dir, owner_id, user))
+            else:
+                # The read-only count phase verifies the original owner row exists
+                # in Supabase without generating or exporting any row data.
+                add_table("app_users", 1)
 
             for table, columns in CORE_TABLES:
-                if table == "predictions":
+                if args.phase == "verify_core":
+                    if table == "predictions":
+                        count = count_core_predictions(conn, owner_id)
+                    else:
+                        count = count_source_table(conn, table, columns, owner_id)
+                elif table == "predictions":
                     count = export_predictions(
                         conn, args.out_dir, owner_id, shard=None, coupon_linked_only=True
                     )
@@ -512,7 +558,7 @@ def main() -> None:
                     count = export_table(conn, args.out_dir, table, columns, owner_id=owner_id)
                 add_table(table, count)
 
-            if manifest["rows_written_to_sql"] > 90_000:
+            if args.phase == "core" and manifest["rows_written_to_sql"] > 90_000:
                 fail("Core import exceeds the 90,000-row daily safety ceiling.")
 
             manifest["verify_expected"] = dict(manifest["tables"])
