@@ -161,7 +161,7 @@ describe("browser-direct API-Football scan transport", () => {
     expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures");
     expect(new Headers(fixturesInit.headers).get("x-apisports-key")).toBe(key);
     const [catalogUrl, catalogInit] = fetchMock.mock.calls[1] as [string, RequestInit];
-    expect(String(catalogUrl)).toContain("v3.football.api-sports.io/leagues?season=" + scanSeason");
+    expect(String(catalogUrl)).toContain("v3.football.api-sports.io/leagues?season=" + scanSeason);
     expect(new Headers(catalogInit.headers).get("x-apisports-key")).toBe(key);
     const [oddsUrl, oddsInit] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(String(oddsUrl)).toContain("v3.football.api-sports.io/odds");
