@@ -102,8 +102,12 @@ export default defineHandler(async (event) => {
       { "Set-Cookie": session.cookie },
     );
   } catch (error) {
-    // Diagnostic stage is safe to return; internal DB details and credentials stay out of the response.
-    console.error("Moneyball D1 owner activation failed", stage, error instanceof Error ? error.name : "UnknownError");
-    return jsonResponse({ ok: false, error: "OWNER_SETUP_FAILED_" + stage }, 500);
+    // Only fixed diagnostic codes are returned; database details and credentials stay private.
+    const safeDetail = error instanceof Error &&
+      ["PASSWORD_HASH_INVALID_SALT", "PASSWORD_HASH_IMPORT_FAILED", "PASSWORD_HASH_DERIVE_FAILED"].includes(error.message)
+      ? "_" + error.message.replace("PASSWORD_HASH_", "")
+      : "";
+    console.error("Moneyball D1 owner activation failed", stage, safeDetail || (error instanceof Error ? error.name : "UnknownError"));
+    return jsonResponse({ ok: false, error: "OWNER_SETUP_FAILED_" + stage + safeDetail }, 500);
   }
 });
