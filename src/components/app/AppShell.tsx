@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import logo from "@/assets/logo.png";
-import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
