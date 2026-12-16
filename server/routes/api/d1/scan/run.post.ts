@@ -113,9 +113,9 @@ async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixture
     const old=byExternal.get(f.external_id)??byTeams.get(teamKey(f.home_team)+"|"+teamKey(f.away_team));
     if(old){
       const id=String(old["id"]),oldStatus=String(old["status"]??"scheduled").toLowerCase();
-      const status=["finished","ft","aet","pen","live","inplay","1h","2h","ht"].includes(oldStatus)?oldStatus:f.status;
-      await db.prepare("UPDATE matches SET scan_run_id=?,competition=?,country=?,gender=?,home_team=?,away_team=?,kickoff_at=?,kickoff_date=?,status=?,updated_at=? WHERE id=? AND owner_id=?")
-        .bind(scan,f.competition,f.country,f.gender,f.home_team,f.away_team,f.kickoff_at,f.kickoff_date,status,now,id,owner).run();
+      const status=f.source==="API-Football"?f.status:(["finished","ft","aet","pen","live","inplay","1h","2h","ht"].includes(oldStatus)?oldStatus:f.status);
+      await db.prepare("UPDATE matches SET scan_run_id=?,external_id=?,source=?,competition=?,country=?,gender=?,home_team=?,away_team=?,kickoff_at=?,kickoff_date=?,status=?,updated_at=? WHERE id=? AND owner_id=?")
+        .bind(scan,f.external_id,f.source,f.competition,f.country,f.gender,f.home_team,f.away_team,f.kickoff_at,f.kickoff_date,status,now,id,owner).run();
       saved.push({...f,id,owner_id:owner,status});
     }else{
       const id=crypto.randomUUID();
