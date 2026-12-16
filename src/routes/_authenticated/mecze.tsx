@@ -111,6 +111,17 @@ function Mecze(){
     <div className="mt-2 text-xs text-muted-foreground">
      API-Football: {result.api_football_fixtures_total??result.matches_found} spotkań w odpowiedzi · {result.api_football_fixtures_eligible??result.matches_found} po filtrze lig europejskich · {Math.max(0,Number(result.api_football_fixtures_total??result.matches_found)-Number(result.api_football_fixtures_eligible??result.matches_found))} wykluczonych · źródło: {result.api_football_fixture_source??"—"} · kursy: {result.api_football_odds_pages_fetched??0}/{result.api_football_odds_pages_total??0} stron {result.api_football_odds_complete===false?"(częściowo)":""}
     </div>
+    {result.api_football_filter_diagnostics&&(
+     <div className="mt-3 rounded-lg border border-border p-3">
+      <div className="font-semibold">Dlaczego mecze odpadły z filtra?</div>
+      <div className="mt-1 grid grid-cols-2 gap-1 text-xs text-muted-foreground sm:grid-cols-3">
+       {Object.entries(result.api_football_filter_diagnostics.reasons).map(([reason,count])=><div key={reason}>{reason}: {count}</div>)}
+      </div>
+      {result.api_football_filter_diagnostics.samples.length>0&&<div className="mt-2 space-y-1 text-xs text-muted-foreground">
+       {result.api_football_filter_diagnostics.samples.slice(0,8).map((sample,index)=><div key={index}>{sample.country} · {sample.competition} · {sample.type||"brak typu"} · {sample.home} – {sample.away} → {sample.reason}</div>)}
+      </div>}
+     </div>
+    )}
     <div className="mt-1 text-xs text-muted-foreground">
      Rynki z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0} · zablokowane typy użyte ponownie: {result.locked_predictions_reused??0} · powtórzone odrzucenia bez kursu pominięte: {result.duplicate_unpriced_predictions_skipped??0}
     </div>
