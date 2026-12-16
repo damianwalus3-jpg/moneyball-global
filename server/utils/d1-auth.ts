@@ -114,6 +114,40 @@ export async function sha256(value: string): Promise<string> {
   return toBase64(new Uint8Array(digest));
 }
 
+export async function allowAuthAttempt(
+  db: D1DatabaseBinding,
+  request: Request,
+  identity: string,
+  maximumAttempts: number,
+  windowMilliseconds = 10 * 60 * 1000,
+): Promise<boolean> {
+  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+  const bucketHash = await sha256(`moneyball-auth|${ip}|${identity.toLowerCase()}`);
+  const now = Date.now();
+  const isoNow = new Date(now).toISOString();
+
+  await db.prepare(
+    `INSERT INTO moneyball_auth_attempts (bucket_hash, attempts, window_started_at, updated_at)
+     VALUES (?, 1, ?, ?)
+     ON CONFLICT(bucket_hash) DO UPDATE SET
+       attempts = CASE
+         WHEN moneyball_auth_attempts.window_started_at <= ? THEN 1
+         ELSE moneyball_auth_attempts.attempts + 1
+       END,
+       window_started_at = CASE
+         WHEN moneyball_auth_attempts.window_started_at <= ? THEN excluded.window_started_at
+         ELSE moneyball_auth_attempts.window_started_at
+       END,
+       updated_at = excluded.updated_at`,
+  ).bind(bucketHash, now, isoNow, now - windowMilliseconds, now - windowMilliseconds).run();
+
+  const state = await db.prepare(
+    "SELECT attempts FROM moneyball_auth_attempts WHERE bucket_hash = ? LIMIT 1",
+  ).bind(bucketHash).first<{ attempts: number }>();
+
+  return Number(state?.attempts ?? maximumAttempts + 1) <= maximumAttempts;
+}
+
 export function randomToken(byteLength = 32): string {
   const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
   return toBase64(bytes).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
