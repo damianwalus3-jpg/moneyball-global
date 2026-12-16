@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createD1CouponBatch,
   fetchD1CouponPageData,
   fetchD1LatestScanRun,
   getD1Session,
 } from "./d1-api";
+import type { Prediction } from "./types";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -64,14 +66,7 @@ describe("D1 read client", () => {
 });
 
 
-import { createD1CouponBatch } from "./d1-api";
-import type { Prediction } from "./types";
-
 describe("D1 coupon write idempotency", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
 
   it("reuses the same request ID when the same pending save is retried", async () => {
     const requestBodies: Record<string, unknown>[] = [];
