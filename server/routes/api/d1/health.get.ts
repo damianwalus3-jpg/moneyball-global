@@ -101,17 +101,23 @@ export default defineHandler(async (event) => {
 
   // Exercise the same PBKDF2 path used by owner activation without touching user data.
   let passwordHashReady = false;
+  let passwordHashError: string | null = null;
   try {
     const probe = await hashPassword("moneyball-production-crypto-probe", randomSalt());
     passwordHashReady = probe.length > 0;
-  } catch {
+  } catch (error) {
     passwordHashReady = false;
+    passwordHashError = error instanceof Error &&
+      /^PASSWORD_HASH_[A-Z0-9_]+$/.test(error.message)
+      ? error.message
+      : "PASSWORD_HASH_UNKNOWN_ERROR";
   }
 
   const ready = schemaReady && passwordHashReady;
   return jsonResponse({
     ok: ready,
     password_hash_ready: passwordHashReady,
+    password_hash_error: passwordHashError,
     backend: "cloudflare-d1-free-shards",
     region: "WEUR",
     schema_ready: schemaReady,
