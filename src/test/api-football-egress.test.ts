@@ -15,7 +15,7 @@ describe("API-Football fixed-egress transport", () => {
     expect(response.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
-    expect(String(url)).toBe("https://relay-abc.run.app/odds?date=2026-12-16&timezone=Europe%2FBrussels&page=1");
+    expect(String(url)).toBe("https://relay-abc.run.app/v1/odds?date=2026-12-16&timezone=Europe%2FBrussels&page=1");
     expect(init.method).toBe("GET");
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer " + "a".repeat(40));
     expect(new Headers(init.headers).get("x-apisports-key")).toBeNull();
