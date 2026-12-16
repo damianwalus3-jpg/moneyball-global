@@ -435,3 +435,15 @@ The current implementation uses:
 - The core phase remains available as a safe, idempotent fallback if count-only verification reveals any missing destination rows. Do not start prediction or odds shard imports until verify_core succeeds and the marker is present.
 - Regression coverage now asserts that generated Wrangler --command SQL starts directly with SELECT and contains no full-line SQL comments.
 - Current code change is on branch fix/d1-core-verification-only-20261216; it must pass CI and be merged before using the new verify_core phase.
+
+
+## Update — verify_core dict-row fix merged and deployed (2026-12-16)
+
+- The first count-only verification attempt, workflow run #6 / ID 49798177298, selected `verify_core` correctly and did not begin any row import. It failed during the source-count step because psycopg `dict_row` results were read using positional index `row[0]`, producing `KeyError: 0`.
+- PR #92, **Fix verify_core COUNT rows with psycopg dict_row**, added `count_value` to support both dictionary and tuple cursor row shapes and added a regression test for both forms.
+- PR #92 was merged into `main` at commit `3c55b34b217825dc0bf26a1426b67dc9c47e1717`.
+- Main-branch Moneyball CI run #1647 (run ID `49798545854`) completed successfully: D1 utility validation, SQL chunk/idempotency tests, Wrangler JSON parser tests, full application tests, TypeScript, build and Wrangler dry-run all passed.
+- Cloudflare deploy #1162 (run ID `49798545974`) completed successfully: tests, TypeScript, Worker build, deployment, and verification of all four production D1 databases plus seven migrations all passed.
+- The latest deployed main therefore contains the count-only verification fix. The only remaining CORE action is a new manual workflow dispatch with branch `main`, phase `verify_core`, and confirmation `true`.
+- Do not use phase `core` for this next step unless the count-only verification detects actual missing destination rows. `verify_core` performs no business-row re-import; it compares source counts, checks destination counts, runs the foreign-key integrity check, and writes the completion marker only after success.
+- Supabase remains read-only and the production frontend has not been switched to D1. CORE is not declared complete until the verification logs and `core=complete` marker are confirmed.
