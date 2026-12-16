@@ -121,6 +121,8 @@ def write_inserts(
         if batch:
             write_batch(handle, table, col_sql, columns, batch)
             total += len(batch)
+    if total == 0:
+        output.unlink(missing_ok=True)
     return total
 
 
