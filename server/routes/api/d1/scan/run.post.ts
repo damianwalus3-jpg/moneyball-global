@@ -242,13 +242,30 @@ export default defineHandler(async(event)=>{
   const day=dayKey();
   const scanInput=await request.json().catch(()=>({})) as {
     api_football_source?:unknown;api_football_date?:unknown;
+    api_football_fixture_source?:unknown;api_football_fixtures?:unknown;
+    api_football_fixture_error?:unknown;api_football_fixtures_total?:unknown;
+    api_football_fixtures_eligible?:unknown;
     api_football_odds?:unknown;api_football_error?:unknown;
+    api_football_odds_pages_fetched?:unknown;api_football_odds_pages_total?:unknown;
+    api_football_odds_complete?:unknown;
   };
   const browserMode=scanInput.api_football_source==="browser";
   if(browserMode&&scanInput.api_football_date!==day)return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
+  const browserFixtureError=scanInput.api_football_fixture_error&&typeof scanInput.api_football_fixture_error==="object"
+    ?scanInput.api_football_fixture_error as Record<string,unknown>:null;
+  const browserOddsError=scanInput.api_football_error&&typeof scanInput.api_football_error==="object"
+    ?scanInput.api_football_error as Record<string,unknown>:null;
+  const hasCanonicalBrowserFixtures=browserMode&&scanInput.api_football_fixture_source==="api-football"
+    &&!browserFixtureError&&Array.isArray(scanInput.api_football_fixtures);
+  const browserFixtures=hasCanonicalBrowserFixtures
+    ?mapApiFootballFixtures((scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000),day)
+    :null;
   const browserOdds=browserMode&&Array.isArray(scanInput.api_football_odds)
     ?scanInput.api_football_odds.filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,1000)
     :undefined;
+  const oddsPagesFetched=Number(scanInput.api_football_odds_pages_fetched??0);
+  const oddsPagesTotal=Number(scanInput.api_football_odds_pages_total??0);
+  const oddsPaginationComplete=scanInput.api_football_odds_complete!==false;
   const latest=await db.prepare("SELECT id,started_at FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day).first<{id:string;started_at:string}>();
   const last=Date.parse(String(latest?.started_at??""));
   if(Number.isFinite(last)&&Date.now()-last<10*60*1000)return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
@@ -257,8 +274,8 @@ export default defineHandler(async(event)=>{
     .bind(scanId,user.id,day,started,started).run();
   try{
     const [fixtures,history,existing]=await Promise.all([
-      readFixtures(day),readHistory(db,user.id),
-      db.prepare("SELECT id,external_id,source,home_team,away_team,kickoff_at,status FROM matches WHERE owner_id=? AND (kickoff_date=? OR substr(kickoff_at,1,10)=?) LIMIT 300")
+      hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),readHistory(db,user.id),
+      db.prepare("SELECT id,external_id,source,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND (kickoff_date=? OR substr(kickoff_at,1,10)=?)")
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
