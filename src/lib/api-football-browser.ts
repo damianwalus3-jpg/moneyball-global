@@ -208,7 +208,7 @@ function toLeagueMetadata(value: unknown): ApiFootballLeagueMetadata | null {
   const name = String(league?.["name"] ?? "").trim();
   const countryName = String(country?.["name"] ?? "").trim();
   const type = String(league?.["type"] ?? "").trim().toLowerCase();
-  if (!id || !name || !countryName || !type) return null;
+  if (!id || !name || !countryName || (type !== "league" && type !== "cup")) return null;
   return { id, name, country: countryName, type };
 }
 
