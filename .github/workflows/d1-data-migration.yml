@@ -1,0 +1,153 @@
+name: MONEYBALL Supabase to D1 data migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: "diagnose = connection check only; core = owner and all core records; provider_odds = one 40k batch"
+        required: true
+        type: choice
+        options:
+          - diagnose
+          - core
+          - provider_odds
+        default: diagnose
+      provider_batch:
+        description: "Provider odds batch (1-6, one run per day)"
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+          - "5"
+          - "6"
+        default: "1"
+      confirm_import:
+        description: "Confirm an actual write to the separate Cloudflare D1 database"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moneyball-d1-import
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PostgreSQL export driver
+        run: python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
+
+      - name: Verify the source database connection without exporting records
+        if: inputs.phase == 'diagnose'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: python scripts/test_supabase_db_connection.py
+
+      - name: Require explicit confirmation before writing data
+        if: inputs.phase != 'diagnose'
+        shell: bash
+        env:
+          CONFIRM_IMPORT: ${{ inputs.confirm_import }}
+        run: |
+          set -euo pipefail
+          if [[ "$CONFIRM_IMPORT" != "true" ]]; then
+            echo "Set confirm_import=true to write to the separate Cloudflare D1 database."
+            exit 1
+          fi
+          if [[ -z "${{ secrets.SUPABASE_DB_URL }}" ]]; then
+            echo "SUPABASE_DB_URL GitHub Actions secret is missing."
+            exit 1
+          fi
+          if [[ -z "${{ secrets.CLOUDFLARE_API_TOKEN }}" || -z "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" ]]; then
+            echo "Cloudflare deployment secrets are missing."
+            exit 1
+          fi
+
+      - name: Export core data as ordered idempotent SQL
+        if: inputs.phase == 'core'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          python scripts/export_supabase_to_d1.py \
+            --phase core \
+            --out-dir /tmp/moneyball-d1-import
+          echo "### Core export manifest (counts only)" >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          p = json.load(open("/tmp/moneyball-d1-import/manifest.json"))
+          print("| Table | Source rows |")
+          print("|---|---:|")
+          for name, count in p["tables"].items():
+              print(f"| {name} | {count} |")
+          print(f"\nTotal rows prepared: **{p['rows_written_to_sql']}**")
+          PY
+
+      - name: Export one provider-odds batch
+        if: inputs.phase == 'provider_odds'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          python scripts/export_supabase_to_d1.py \
+            --phase provider_odds \
+            --provider-batch "${{ inputs.provider_batch }}" \
+            --out-dir /tmp/moneyball-d1-import
+
+      - name: Import the core records in foreign-key order
+        if: inputs.phase == 'core'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r table; do
+            case "$table" in
+              app_users) file="/tmp/moneyball-d1-import/000_app_users.sql" ;;
+              *) file="/tmp/moneyball-d1-import/$table.sql" ;;
+            esac
+            echo "Importing $table"
+            bunx wrangler d1 execute moneyball-global-db --remote --file "$file"
+          done < <(python -c 'import json; print("\\n".join(json.load(open("/tmp/moneyball-d1-import/manifest.json"))["tables"].keys()))')
+
+      - name: Import one provider-odds batch
+        if: inputs.phase == 'provider_odds'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bunx wrangler d1 execute moneyball-global-db --remote \
+            --file /tmp/moneyball-d1-import/provider_odds.sql
+
+      - name: Verify source counts against destination D1 counts
+        if: inputs.phase == 'core' || inputs.phase == 'provider_odds'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler d1 execute moneyball-global-db --remote --json \
+            --file /tmp/moneyball-d1-import/verify.sql \
+            > /tmp/moneyball-d1-import/verification.json
+          python scripts/check_d1_import.py \
+            /tmp/moneyball-d1-import/manifest.json \
+            /tmp/moneyball-d1-import/verification.json
