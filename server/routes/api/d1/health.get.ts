@@ -1,7 +1,9 @@
 import { defineHandler } from "nitro";
 import {
   getD1Environment,
+  hashPassword,
   jsonResponse,
+  randomSalt,
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
 
@@ -95,13 +97,24 @@ export default defineHandler(async (event) => {
   ]);
 
   const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
-  const ready = Object.values(databases).every((database) => database.ready === true);
+  const schemaReady = Object.values(databases).every((database) => database.ready === true);
 
+  // Exercise the same PBKDF2 path used by owner activation without touching user data.
+  let passwordHashReady = false;
+  try {
+    const probe = await hashPassword("moneyball-production-crypto-probe", randomSalt());
+    passwordHashReady = probe.length > 0;
+  } catch {
+    passwordHashReady = false;
+  }
+
+  const ready = schemaReady && passwordHashReady;
   return jsonResponse({
     ok: ready,
+    password_hash_ready: passwordHashReady,
     backend: "cloudflare-d1-free-shards",
     region: "WEUR",
-    schema_ready: ready,
+    schema_ready: schemaReady,
     databases,
     mode: "parallel-shards-readiness-only",
     production_cutover: false,
