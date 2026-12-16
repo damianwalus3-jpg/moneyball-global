@@ -114,7 +114,9 @@ export async function hashPassword(password: string, salt: string): Promise<stri
   return await new Promise<string>((resolve, reject) => {
     pbkdf2(password, saltBytes, 210_000, 32, "sha256", (error, derived) => {
       if (error) {
-        const errorCode = typeof error.code === "string" ? error.code : error.name || "UNKNOWN";
+        const errorCode = typeof (error as NodeJS.ErrnoException).code === "string"
+          ? (error as NodeJS.ErrnoException).code!
+          : error.name || "UNKNOWN";
         reject(new Error("PASSWORD_HASH_DERIVE_FAILED_" + errorCode.replace(/[^A-Z0-9_]/gi, "_")));
         return;
       }
