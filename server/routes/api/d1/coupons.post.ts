@@ -241,7 +241,7 @@ export default defineHandler(async (event) => {
       ).bind(
         couponId,
         user.id,
-        input.options.scanRunId,
+        input.options.scanRunId ?? null,
         couponName,
         input.options.couponType,
         input.options.targetLegs,
@@ -249,7 +249,7 @@ export default defineHandler(async (event) => {
         input.options.stake,
         potentialReturn,
         createdAt,
-        input.options.notes,
+        input.options.notes ?? null,
         odds,
         selected.reduce((total, prediction) => total * (Number(prediction.probability) / 100), 1) * 100,
       ));
