@@ -50,26 +50,25 @@ export default defineHandler(async (event) => {
     const users = await db.prepare("SELECT COUNT(*) AS count FROM app_users").first<{ count: number }>();
     const initialized = Number(users?.count ?? 0);
 
-    if (existing?.disabled) return jsonResponse({ ok: false, error: "ACCOUNT_DISABLED" }, 403);
-    if (existing?.password_hash) return jsonResponse({ ok: false, error: "ACCOUNT_ALREADY_INITIALIZED" }, 409);
-    if (!existing && initialized > 0) {
+    if (initialized === 0) {
+      return jsonResponse({ ok: false, error: "OWNER_DATA_IMPORT_REQUIRED" }, 409);
+    }
+    if (!existing) {
       return jsonResponse({ ok: false, error: "OWNER_ACCOUNT_NOT_FOUND; CHECK_IMPORTED_OWNER_EMAIL" }, 409);
     }
+    if (existing.disabled) return jsonResponse({ ok: false, error: "ACCOUNT_DISABLED" }, 403);
+    if (existing.password_hash) return jsonResponse({ ok: false, error: "ACCOUNT_ALREADY_INITIALIZED" }, 409);
 
-    const userId = existing?.id ?? crypto.randomUUID();
+    // D1 activation may only initialize the already-imported Supabase owner.
+    // It must never create a fresh UUID which would orphan historical owner_id links.
+    const userId = existing.id;
     const salt = randomSalt();
     const passwordHash = await hashPassword(password, salt);
     const now = new Date().toISOString();
 
-    if (existing) {
-      await db.prepare(
-        "UPDATE app_users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ? AND password_hash = ''",
-      ).bind(passwordHash, salt, now, userId).run();
-    } else {
-      await db.prepare(
-        "INSERT INTO app_users (id, email, password_hash, password_salt, created_at, updated_at, disabled) VALUES (?, ?, ?, ?, ?, ?, 0)",
-      ).bind(userId, email, passwordHash, salt, now, now).run();
-    }
+    await db.prepare(
+      "UPDATE app_users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ? AND password_hash = ''",
+    ).bind(passwordHash, salt, now, userId).run();
 
     const session = await createSession(db, userId);
     return jsonResponse(
