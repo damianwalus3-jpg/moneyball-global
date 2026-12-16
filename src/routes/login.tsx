@@ -23,11 +23,15 @@ export const Route = createFileRoute("/login")({
   component: Login,
 });
 
+type LoginMode = "activate" | "login" | "reset";
+
 function Login() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"activate" | "login">("activate");
+  const [mode, setMode] = useState<LoginMode>("activate");
   const [email, setEmail] = useState("");
   const [setupCode, setSetupCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -39,31 +43,49 @@ function Login() {
     return () => { active = false; };
   }, [navigate]);
 
+  function changeMode(next: LoginMode) {
+    setMode(next);
+    setSetupCode("");
+    setPassword("");
+    setConfirmPassword("");
+    setError("");
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      const endpoint = mode === "activate" ? "/api/d1/auth/setup" : "/api/d1/auth/login";
+      const endpoint = mode === "activate"
+        ? "/api/d1/auth/setup"
+        : mode === "reset"
+          ? "/api/d1/auth/reset"
+          : "/api/d1/auth/login";
+      const payload = mode === "login"
+        ? { email, password }
+        : { email, setupCode, password };
       const response = await fetch(endpoint, {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, setupCode }),
+        body: JSON.stringify(payload),
       });
       const result = await response.json() as { ok?: boolean; error?: string };
       if (!response.ok || !result.ok) {
         const messages: Record<string, string> = {
           D1_BINDING_UNAVAILABLE: "Baza D1 nie jest jeszcze podłączona do Workera.",
-          OWNER_SETUP_NOT_CONFIGURED: "Brak klucza dostępu w środowisku Production.",
+          OWNER_SETUP_NOT_CONFIGURED: "Brak klucza aktywacji/odzyskiwania w środowisku Production.",
           OWNER_DATA_IMPORT_REQUIRED: "Dane właściciela nie zostały jeszcze zaimportowane.",
           OWNER_ACCOUNT_NOT_FOUND: "Nie znaleziono konta właściciela w zaimportowanych danych.",
           ACCOUNT_DISABLED: "Konto właściciela jest wyłączone.",
-          INVALID_SETUP_CODE: "Klucz dostępu jest nieprawidłowy.",
-          INVALID_CREDENTIALS: "Nieprawidłowy e-mail lub klucz dostępu.",
-          OWNER_ACCESS_KEY_SAVE_FAILED: "Nie udało się aktywować dostępu w bazie D1.",
+          INVALID_SETUP_CODE: "Klucz aktywacji lub odzyskiwania jest nieprawidłowy.",
+          INVALID_CREDENTIALS: "Nieprawidłowy e-mail lub hasło.",
+          INVALID_PASSWORD: "Hasło musi mieć od 12 do 128 znaków.",
+          OWNER_ALREADY_ACTIVATED: "Konto ma już ustawione hasło. Zaloguj się albo użyj odzyskiwania hasła.",
+          PASSWORD_SETUP_REQUIRED: "To konto wymaga jednorazowej aktywacji. Użyj klucza Cloudflare i ustaw nowe hasło.",
+          PASSWORD_RESET_FAILED: "Nie udało się bezpiecznie zmienić hasła. Spróbuj ponownie.",
           OWNER_RATE_LIMIT_UNAVAILABLE: "Nie działa zabezpieczenie prób logowania. Problem jest po stronie bazy D1.",
-          TOO_MANY_SETUP_ATTEMPTS: "Za dużo prób aktywacji. Odczekaj 10 minut.",
+          TOO_MANY_SETUP_ATTEMPTS: "Za dużo prób. Odczekaj 10 minut.",
           TOO_MANY_LOGIN_ATTEMPTS: "Za dużo prób logowania. Odczekaj 10 minut.",
           AUTHENTICATION_UNAVAILABLE: "Usługa logowania jest chwilowo niedostępna.",
         };
@@ -77,42 +99,102 @@ function Login() {
     }
   }
 
+  const setupMode = mode !== "login";
+  const canSubmit = email.trim().length > 0 &&
+    password.length >= 12 && password.length <= 128 &&
+    (!setupMode || (setupCode.length >= 24 && confirmPassword === password));
+
+  const title = mode === "activate"
+    ? "Aktywuj dostęp"
+    : mode === "reset"
+      ? "Odzyskaj dostęp"
+      : "Otwórz Moneyball";
+  const description = mode === "activate"
+    ? "Klucz z Cloudflare służy wyłącznie do jednorazowej aktywacji. Ustaw własne hasło do codziennego logowania."
+    : mode === "reset"
+      ? "Użyj zachowanego klucza odzyskiwania, aby ustawić nowe hasło. Poprzednie sesje zostaną wygaszone."
+      : "Zaloguj się swoim hasłem. Klucz Cloudflare nie jest potrzebny do zwykłego logowania.";
+
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex justify-center"><Brand /></div>
         <div className="surface-card p-6">
           <div className="eyebrow text-primary">Bezpieczny dostęp D1</div>
-          <h1 className="mt-1 text-3xl font-bold uppercase">{mode === "activate" ? "Aktywuj dostęp" : "Otwórz Moneyball"}</h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            {mode === "activate"
-              ? "Jednorazowa aktywacja kluczem dostępu. Przeglądarka zapamięta sesję na 30 dni."
-              : "Wpisz ten sam klucz, aby odnowić sesję na kolejne 30 dni."}
-          </p>
+          <h1 className="mt-1 text-3xl font-bold uppercase">{title}</h1>
+          <p className="mt-3 text-sm text-muted-foreground">{description}</p>
           <form onSubmit={submit} className="mt-5 grid gap-4">
             <Field label="E-mail konta MONEYBALL" htmlFor="email">
               <Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </Field>
-            <Field label="Klucz dostępu Moneyball (sekret z Cloudflare)" htmlFor="setupCode">
+            {setupMode && (
+              <Field label="Klucz z Cloudflare" htmlFor="setupCode">
+                <Input
+                  id="setupCode"
+                  type="password"
+                  autoComplete="off"
+                  minLength={24}
+                  maxLength={256}
+                  value={setupCode}
+                  onChange={(e) => setSetupCode(e.target.value)}
+                  required
+                />
+              </Field>
+            )}
+            <Field label={mode === "login" ? "Hasło konta" : "Nowe hasło (12–128 znaków)"} htmlFor="password">
               <Input
-                id="setupCode"
+                id="password"
                 type="password"
-                autoComplete="current-password"
-                minLength={24}
-                maxLength={256}
-                value={setupCode}
-                onChange={(e) => setSetupCode(e.target.value)}
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                minLength={12}
+                maxLength={128}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
                 required
               />
             </Field>
+            {setupMode && (
+              <Field label="Powtórz nowe hasło" htmlFor="confirmPassword">
+                <Input
+                  id="confirmPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={128}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                />
+              </Field>
+            )}
+            {setupMode && confirmPassword && confirmPassword !== password && (
+              <p className="text-sm text-destructive">Hasła nie są identyczne.</p>
+            )}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" size="lg" disabled={busy || !email.trim() || setupCode.length < 24}>
-              {busy ? "Łączenie…" : mode === "activate" ? "Aktywuj i otwórz panel" : "Zaloguj i otwórz panel"}
+            <Button type="submit" size="lg" disabled={busy || !canSubmit}>
+              {busy ? "Łączenie…" : mode === "activate" ? "Aktywuj konto" : mode === "reset" ? "Ustaw nowe hasło" : "Zaloguj i otwórz panel"}
             </Button>
           </form>
-          <button type="button" className="mt-4 w-full text-sm text-primary underline" onClick={() => { setError(""); setMode(mode === "activate" ? "login" : "activate"); }}>
-            {mode === "activate" ? "Konto już aktywowane? Zaloguj się" : "Pierwsze uruchomienie? Aktywuj konto"}
-          </button>
+          <div className="mt-4 grid gap-2 text-center text-sm">
+            {mode === "activate" ? (
+              <button type="button" className="text-primary underline" onClick={() => changeMode("login")}>
+                Konto już aktywowane? Zaloguj się
+              </button>
+            ) : mode === "login" ? (
+              <>
+                <button type="button" className="text-primary underline" onClick={() => changeMode("activate")}>
+                  Pierwsze uruchomienie? Aktywuj konto
+                </button>
+                <button type="button" className="text-primary underline" onClick={() => changeMode("reset")}>
+                  Nie pamiętasz hasła? Odzyskaj dostęp
+                </button>
+              </>
+            ) : (
+              <button type="button" className="text-primary underline" onClick={() => changeMode("login")}>
+                Wróć do logowania
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>
