@@ -39,14 +39,19 @@ export default defineHandler(async (event) => {
 
     if (!coupon) return jsonResponse({ ok: false, error: "COUPON_NOT_FOUND" }, 404);
     if (coupon.status === "cancelled") {
-      const currentBalance = await db.prepare(
-        "SELECT balance_after FROM bankroll_transactions WHERE owner_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 1",
-      ).bind(user.id).first<{ balance_after: number | null }>();
+      const [currentBalance, existingRefund] = await Promise.all([
+        db.prepare(
+          "SELECT balance_after FROM bankroll_transactions WHERE owner_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 1",
+        ).bind(user.id).first<{ balance_after: number | null }>(),
+        db.prepare(
+          "SELECT amount FROM bankroll_transactions WHERE owner_id = ? AND coupon_id = ? AND transaction_type = 'return' LIMIT 1",
+        ).bind(user.id, couponId).first<{ amount: number }>(),
+      ]);
       return jsonResponse({
         ok: true,
         coupon_id: couponId,
         status: "cancelled",
-        refund: 0,
+        refund: coupon.source_class === "PAPER" ? 0 : Number(existingRefund?.amount ?? 0),
         balance: currentBalance?.balance_after ?? null,
         idempotent_replay: true,
       });
@@ -56,19 +61,21 @@ export default defineHandler(async (event) => {
     }
 
     const now = new Date().toISOString();
-    await db.batch([
+    const results = await db.batch([
       db.prepare(
         "UPDATE coupons SET status = 'cancelled', settled_at = ? WHERE id = ? AND owner_id = ? AND status = 'pending'",
       ).bind(now, couponId, user.id),
       db.prepare(
-        "UPDATE coupon_legs SET status = 'void', result_status = 'void' WHERE owner_id = ? AND coupon_id = ? AND status <> 'void'",
-      ).bind(user.id, couponId),
+        "UPDATE coupon_legs SET status = 'void', result_status = 'void' " +
+          "WHERE owner_id = ? AND coupon_id = ? AND status <> 'void' " +
+          "AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = 'cancelled')",
+      ).bind(user.id, couponId, couponId, user.id),
       db.prepare(
         "INSERT INTO bankroll_transactions " +
           "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
           "SELECT ?, c.owner_id, 'return', c.stake, NULL, c.id, ?, ?, 'payout' " +
           "FROM coupons c " +
-          "WHERE c.id = ? AND c.owner_id = ? " +
+          "WHERE c.id = ? AND c.owner_id = ? AND c.status = 'cancelled' " +
           "AND COALESCE(c.source_class, 'UNCLASSIFIED') <> 'PAPER' " +
           "AND COALESCE(c.stake, 0) > 0 " +
           "AND EXISTS (SELECT 1 FROM bankroll_transactions s WHERE s.owner_id = c.owner_id AND s.coupon_id = c.id AND s.transaction_type = 'stake') " +
@@ -90,11 +97,19 @@ export default defineHandler(async (event) => {
           " FROM bankroll_transactions WHERE owner_id = ?" +
           ") UPDATE bankroll_transactions " +
           "SET balance_after = (SELECT running_balance FROM ledger WHERE ledger.id = bankroll_transactions.id) " +
-          "WHERE owner_id = ?",
-      ).bind(user.id, user.id),
+          "WHERE owner_id = ? " +
+          "AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = 'cancelled')",
+      ).bind(user.id, user.id, couponId, user.id),
     ]);
 
-    const [refund, balance] = await Promise.all([
+    if (results.some((result) => !result.success)) {
+      return jsonResponse({ ok: false, error: "COUPON_CANCEL_FAILED" }, 503);
+    }
+
+    const [currentCoupon, refund, balance] = await Promise.all([
+      db.prepare(
+        "SELECT status FROM coupons WHERE id = ? AND owner_id = ? LIMIT 1",
+      ).bind(couponId, user.id).first<{ status: string }>(),
       db.prepare(
         "SELECT amount FROM bankroll_transactions WHERE owner_id = ? AND coupon_id = ? AND transaction_type = 'return' ORDER BY occurred_at DESC, id DESC LIMIT 1",
       ).bind(user.id, couponId).first<{ amount: number }>(),
@@ -103,13 +118,21 @@ export default defineHandler(async (event) => {
       ).bind(user.id).first<{ balance_after: number | null }>(),
     ]);
 
+    if (currentCoupon?.status !== "cancelled") {
+      return jsonResponse({
+        ok: false,
+        error: "COUPON_STATE_CHANGED",
+        current_status: currentCoupon?.status ?? null,
+      }, 409);
+    }
+
     return jsonResponse({
       ok: true,
       coupon_id: couponId,
       status: "cancelled",
       refund: coupon.source_class === "PAPER" ? 0 : Number(refund?.amount ?? 0),
       balance: balance?.balance_after ?? null,
-      idempotent_replay: false,
+      idempotent_replay: Number(results[0]?.meta?.changes ?? 0) === 0,
     });
   } catch {
     return jsonResponse({ ok: false, error: "COUPON_CANCEL_FAILED" }, 503);
