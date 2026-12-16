@@ -30,7 +30,7 @@ Choose one region and use it consistently. Example: `europe-west1`.
 4. Create Secret Manager secrets named `API_FOOTBALL_KEY` and `MONEYBALL_EGRESS_TOKEN`.
 5. Grant the Cloud Run runtime service account access to those two secrets.
 6. Deploy this directory to Cloud Run with Direct VPC egress enabled, the chosen VPC/subnet, and egress set to `all`.
-7. Set Cloud Run maximum instances to 1 initially; this keeps relay traffic predictable.
+7. Set Cloud Run maximum instances to 1 initially; this keeps relay traffic predictable. The relay health handler supports both `/health` and `/healthz`.
 8. Verify `https://<cloud-run-service-url>/healthz` returns `{"ok":true,...}`.
 
 Example deploy command after VPC, NAT, secrets and IAM are ready:
