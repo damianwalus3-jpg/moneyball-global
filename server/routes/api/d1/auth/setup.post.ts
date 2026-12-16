@@ -104,7 +104,7 @@ export default defineHandler(async (event) => {
   } catch (error) {
     // Only fixed diagnostic codes are returned; database details and credentials stay private.
     const safeDetail = error instanceof Error &&
-      ["PASSWORD_HASH_INVALID_SALT", "PASSWORD_HASH_IMPORT_FAILED", "PASSWORD_HASH_DERIVE_FAILED"].includes(error.message)
+      /^PASSWORD_HASH_(INVALID_SALT|IMPORT_FAILED|DERIVE_FAILED(?:_[A-Z0-9_]+)?)$/.test(error.message)
       ? "_" + error.message.replace("PASSWORD_HASH_", "")
       : "";
     console.error("Moneyball D1 owner activation failed", stage, safeDetail || (error instanceof Error ? error.name : "UnknownError"));
