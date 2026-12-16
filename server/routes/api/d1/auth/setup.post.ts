@@ -24,9 +24,9 @@ export default defineHandler(async (event) => {
   }
 
   const body = await parseJson<Record<string, unknown>>(request);
-  const suppliedCode = typeof body?.setupCode === "string" ? body.setupCode : "";
-  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-  const password = typeof body?.password === "string" ? body.password : "";
+  const suppliedCode = typeof body?.["setupCode"] === "string" ? body.setupCode : "";
+  const email = typeof body?.["email"] === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body?.["password"] === "string" ? body.password : "";
   if (!(await allowAuthAttempt(db, request, email || "owner-setup", 3))) {
     return jsonResponse({ ok: false, error: "TOO_MANY_SETUP_ATTEMPTS" }, 429, { "Retry-After": "600" });
   }
