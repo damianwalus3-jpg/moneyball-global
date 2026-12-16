@@ -143,6 +143,77 @@ export function randomToken(byteLength = 32): string {
   return toBase64(bytes).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
+const PASSWORD_HASH_ITERATIONS = 120_000;
+
+function randomSaltHex(byteLength = 16): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(byteLength)))
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function decodeSaltHex(value: string): Uint8Array {
+  if (!/^(?:[0-9a-f]{2}){16,32}$/i.test(value)) {
+    throw new Error("Invalid password salt.");
+  }
+  const bytes = new Uint8Array(value.length / 2);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(value.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function derivePasswordHash(password: string, salt: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: decodeSaltHex(salt),
+      iterations: PASSWORD_HASH_ITERATIONS,
+      hash: "SHA-256",
+    },
+    key,
+    256,
+  );
+  return toBase64(new Uint8Array(derived));
+}
+
+export async function hashPassword(
+  password: string,
+  salt = randomSaltHex(),
+): Promise<{ password_hash: string; password_salt: string }> {
+  if (password.length < 12 || password.length > 128) {
+    throw new Error("Password must contain 12–128 characters.");
+  }
+  return {
+    password_hash: await derivePasswordHash(password, salt),
+    password_salt: salt,
+  };
+}
+
+export async function verifyPassword(
+  password: string,
+  storedHash: string,
+  storedSalt: string,
+): Promise<boolean> {
+  if (!password || !storedHash || !storedSalt ||
+      storedHash === OWNER_KEY_AUTH_MARKER || storedSalt === OWNER_KEY_AUTH_MARKER) {
+    return false;
+  }
+  try {
+    const actualHash = await derivePasswordHash(password, storedSalt);
+    return constantTimeEqual(actualHash, storedHash);
+  } catch {
+    return false;
+  }
+}
+
+
 export async function parseJson<T extends Record<string, unknown>>(request: Request): Promise<T | null> {
   try {
     const value: unknown = await request.json();
