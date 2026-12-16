@@ -160,8 +160,12 @@ def main() -> None:
         }
         exporter.write_verification_sql(verify_dir, expected_counts)
         verify_sql = (verify_dir / "verify.sql").read_text(encoding="utf-8")
-        assert verify_sql.count(";") == 1, "Verification must contain exactly one SQL statement"
-        assert "UNION" not in verify_sql.upper(), "Verification must not use a compound SELECT"
+        sql_without_comments = "\n".join(
+            line for line in verify_sql.splitlines()
+            if not line.lstrip().startswith("--")
+        )
+        assert sql_without_comments.count(";") == 1, "Verification must contain exactly one SQL statement"
+        assert "UNION" not in sql_without_comments.upper(), "Verification must not use a compound SELECT"
         cursor = verify_db.execute(verify_sql)
         count_row = cursor.fetchone()
         actual_counts = {
