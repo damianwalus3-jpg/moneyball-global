@@ -82,9 +82,12 @@ CORE_TABLES: list[tuple[str, tuple[str, ...]]] = [
 # while leaving space for operational writes from the live application.
 PROVIDER_ROWS_PER_BATCH = 20_000
 ROWS_PER_SQL_INSERT = 80
+D1_MAX_SQL_BYTES = 100_000
+SQL_SAFETY_MARGIN_BYTES = 8_000
+MAX_INSERT_SQL_BYTES = D1_MAX_SQL_BYTES - SQL_SAFETY_MARGIN_BYTES
 # Wrangler sends a SQL file to the D1 API as a request. Keep every generated
 # file small so a large history export never becomes one huge HTTP payload.
-ROWS_PER_SQL_FILE = 500
+ROWS_PER_SQL_FILE = 250
 PROVIDER_ROWS_PER_SQL_FILE = 250
 SHARD_UUID_HEX = {
     "a": ["0", "2", "4", "6", "8", "a", "c", "e"],
@@ -132,14 +135,34 @@ def sql_literal(value: Any) -> str:
 
 
 def write_batch(handle, table: str, col_sql: str, columns: tuple[str, ...], rows: list[dict[str, Any]]) -> None:
-    tuples = []
+    """Write bounded INSERT statements under D1's 100 KB statement limit."""
+    prefix = "INSERT OR IGNORE INTO " + quote_ident(table) + " (" + col_sql + ") VALUES"
+    prefix_bytes = len(prefix.encode("utf-8"))
+    tuples: list[str] = []
+    current_bytes = prefix_bytes
+
     for row in rows:
         values = ", ".join(sql_literal(row.get(column)) for column in columns)
-        tuples.append("(" + values + ")")
-    handle.write(
-        "INSERT OR IGNORE INTO " + quote_ident(table) + " (" + col_sql + ") VALUES\n"
-        + ",\n".join(tuples) + ";\n"
-    )
+        row_sql = "(" + values + ")"
+        row_bytes = len(row_sql.encode("utf-8"))
+        separator_bytes = 2 if tuples else 1  # comma/newline or space
+        if prefix_bytes + row_bytes + 1 > MAX_INSERT_SQL_BYTES:
+            fail(
+                f"One {table} row needs {prefix_bytes + row_bytes + 1} SQL bytes; "
+                f"D1 statement safety limit is {MAX_INSERT_SQL_BYTES}. "
+                "Refusing to truncate or silently omit source data."
+            )
+        if tuples and current_bytes + separator_bytes + row_bytes + 1 > MAX_INSERT_SQL_BYTES:
+            handle.write(prefix + "\\n" + ",\\n".join(tuples) + ";\\n")
+            tuples = []
+            current_bytes = prefix_bytes
+            separator_bytes = 1
+
+        tuples.append(row_sql)
+        current_bytes += separator_bytes + row_bytes
+
+    if tuples:
+        handle.write(prefix + "\\n" + ",\\n".join(tuples) + ";\\n")
 
 
 def write_inserts(
