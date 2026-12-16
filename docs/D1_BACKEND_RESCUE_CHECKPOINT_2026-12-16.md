@@ -277,7 +277,8 @@ This section supersedes the earlier "Latest validated state" commit reference ab
 
 ### Current repository and release
 - Production branch: `main`.
-- Current main commit: `5249cee5646f8049d5bf5f49fb553c2f8f1d9461` — PR #90, merged 2026-12-16 10:28:10 UTC.
+- Application code state audited immediately before the checkpoint-only documentation update: `5249cee5646f8049d5bf5f49fb553c2f8f1d9461` — PR #90, merged 2026-12-16 10:28:10 UTC.
+- The first checkpoint update was committed on `main` as `d6fb28cce481ad45379f3d865178d5f2145bd969`; it changed documentation only and did not alter application code.
 - Latest Moneyball CI run: #1626, GitHub Actions run ID `49775178116`, completed successfully.
 - Latest Cloudflare deployment: #1143, GitHub Actions run ID `49775178381`, completed successfully after the current main commit.
 - PR #87 — `4e7719b696ed6e24d7d601b24cc2380e9b22e827`: atomic D1 coupon creation, cancellation and finance reconciliation; migration 0007; idempotency receipts; owner validation; €4 fixed analytical stake; regression tests.
