@@ -1,0 +1,208 @@
+import type { CouponPageData } from "./db";
+import type { Coupon, Prediction, ScanRun } from "./types";
+
+export type D1CouponType = "MAIN" | "MEGA" | "EXTRA";
+
+export interface D1CouponWriteOptions {
+  namePrefix: string;
+  couponType: D1CouponType;
+  scanRunId?: string | null;
+  stake: 4;
+  notes?: string | null;
+  targetLegs: 1 | 3;
+}
+
+export interface D1CouponWriteResult {
+  couponIds: string[];
+  created: number;
+  idempotentReplay: boolean;
+}
+
+export interface D1CouponCancelResult {
+  couponId: string;
+  status: "cancelled";
+  refund: number;
+  balance: number | null;
+  idempotentReplay: boolean;
+}
+
+export interface D1CouponReconcileResult {
+  couponId: string;
+  status: "pending" | "won" | "lost" | "void";
+  legs: number;
+  pendingLegs: number;
+  odds: number | null;
+  potentialReturn: number | null;
+  payout: number | null;
+  balance: number | null;
+  officialFinance: boolean;
+}
+
+interface D1ApiEnvelope {
+  ok?: boolean;
+  error?: string;
+  message?: string;
+  [key: string]: unknown;
+}
+
+async function d1Request<T extends D1ApiEnvelope>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  if (init.body != null && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers,
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error("Nie udało się połączyć z serwerem MONEYBALL D1. Sprawdź internet i spróbuj ponownie.");
+  }
+
+  let payload: D1ApiEnvelope;
+  try {
+    payload = await response.json() as D1ApiEnvelope;
+  } catch {
+    throw new Error("Serwer MONEYBALL D1 zwrócił nieprawidłową odpowiedź.");
+  }
+
+  if (!response.ok || payload.ok !== true) {
+    const error = String(payload.error ?? "");
+    const message = typeof payload.message === "string" ? payload.message : "";
+    if (response.status === 401 || error === "UNAUTHENTICATED") {
+      throw new Error("Sesja D1 nie jest aktywna. Przywróć dostęp do prywatnego panelu.");
+    }
+    const known: Record<string, string> = {
+      PREDICTION_NOT_FOUND_OR_NOT_OWNED: "Nie znaleziono jednej z prognoz na Twoim koncie.",
+      MATCH_NOT_FOUND_OR_NOT_OWNED: "Nie znaleziono meczu powiązanego z prognozą.",
+      PREDICTION_NOT_ELIGIBLE: "Jedna z prognoz nie spełnia aktualnych zasad zapisu kuponu.",
+      MATCH_NOT_ELIGIBLE: "Kupon może zawierać tylko kwalifikujące się mecze dzisiejsze.",
+      ODDS_NOT_FRESH_OR_NOT_CONFIRMED: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      COUPON_STATE_CHANGED: "Status kuponu zmienił się w czasie operacji. Odśwież dane.",
+      ONLY_PENDING_COUPONS_CAN_BE_CANCELLED: "Można anulować wyłącznie kupony pozostające w grze.",
+      CANCELLED_COUPON_CANNOT_BE_RECONCILED: "Anulowanego kuponu nie można ponownie rozliczyć.",
+    };
+    throw new Error(message || known[error] || "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ").");
+  }
+
+  return payload as T;
+}
+
+export async function fetchD1CouponPageData(): Promise<CouponPageData> {
+  const result = await d1Request<D1ApiEnvelope & { data: CouponPageData }>(
+    "/api/d1/coupon-page-data",
+  );
+  return result.data;
+}
+
+export async function fetchD1LatestScanRun(): Promise<ScanRun | null> {
+  const result = await d1Request<D1ApiEnvelope & { scan: ScanRun | null }>(
+    "/api/d1/scan/latest",
+  );
+  return result.scan;
+}
+
+export async function getD1Session(): Promise<{ id: string; email: string } | null> {
+  try {
+    const result = await d1Request<D1ApiEnvelope & { user: { id: string; email: string } }>(
+      "/api/d1/auth/me",
+    );
+    return result.user;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Sesja D1 nie jest aktywna")) return null;
+    throw error;
+  }
+}
+
+export async function createD1CouponBatch(
+  batches: Prediction[][],
+  options: D1CouponWriteOptions,
+): Promise<D1CouponWriteResult> {
+  if (!batches.length) throw new Error("Brak kuponów do zapisania.");
+  if (options.stake !== 4) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 4,00 €.");
+  if ((options.targetLegs === 1 && options.couponType !== "MAIN") ||
+      (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "EXTRA")) {
+    throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
+  }
+
+  const result = await d1Request<D1ApiEnvelope & {
+    coupon_ids: string[];
+    created: number;
+    idempotent_replay: boolean;
+  }>("/api/d1/coupons", {
+    method: "POST",
+    body: JSON.stringify({
+      request_id: crypto.randomUUID(),
+      coupons: batches.map((coupon) => coupon.map((prediction) => prediction.id)),
+      options: {
+        namePrefix: options.namePrefix,
+        couponType: options.couponType,
+        scanRunId: options.scanRunId ?? null,
+        stake: 4,
+        notes: options.notes ?? null,
+        targetLegs: options.targetLegs,
+      },
+    }),
+  });
+  return {
+    couponIds: result.coupon_ids,
+    created: result.created,
+    idempotentReplay: result.idempotent_replay,
+  };
+}
+
+export async function cancelD1Coupon(couponId: string): Promise<D1CouponCancelResult> {
+  const result = await d1Request<D1ApiEnvelope & {
+    coupon_id: string;
+    status: "cancelled";
+    refund: number;
+    balance: number | null;
+    idempotent_replay: boolean;
+  }>("/api/d1/coupons/cancel", {
+    method: "POST",
+    body: JSON.stringify({ coupon_id: couponId }),
+  });
+  return {
+    couponId: result.coupon_id,
+    status: result.status,
+    refund: Number(result.refund ?? 0),
+    balance: result.balance == null ? null : Number(result.balance),
+    idempotentReplay: result.idempotent_replay === true,
+  };
+}
+
+export async function reconcileD1Coupon(couponId: string): Promise<D1CouponReconcileResult> {
+  const result = await d1Request<D1ApiEnvelope & {
+    coupon_id: string;
+    status: "pending" | "won" | "lost" | "void";
+    legs: number;
+    pending_legs: number;
+    odds: number | null;
+    potential_return: number | null;
+    payout: number | null;
+    balance: number | null;
+    official_finance: boolean;
+  }>("/api/d1/coupons/reconcile", {
+    method: "POST",
+    body: JSON.stringify({ coupon_id: couponId }),
+  });
+  return {
+    couponId: result.coupon_id,
+    status: result.status,
+    legs: result.legs,
+    pendingLegs: result.pending_legs,
+    odds: result.odds == null ? null : Number(result.odds),
+    potentialReturn: result.potential_return == null ? null : Number(result.potential_return),
+    payout: result.payout == null ? null : Number(result.payout),
+    balance: result.balance == null ? null : Number(result.balance),
+    officialFinance: result.official_finance === true,
+  };
+}
