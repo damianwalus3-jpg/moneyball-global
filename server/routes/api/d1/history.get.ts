@@ -5,11 +5,9 @@ import {
   jsonResponse,
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
+import { mergePredictionPages, type PredictionHistoryRow } from "../../../utils/d1-shards";
 
-interface PredictionRow extends Record<string, unknown> {
-  id: string;
-  created_at: string;
-}
+interface PredictionRow extends PredictionHistoryRow, Record<string, unknown> {}
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -54,35 +52,21 @@ export default defineHandler(async (event) => {
       queryFor(predictionsB).all<PredictionRow>(),
     ]);
 
-    // Coupon-linked predictions are intentionally retained in the main DB
-    // because coupon_legs references them there. Other history is partitioned
-    // by UUID across the two archive shards. De-duplication keeps this endpoint
-    // safe if an import batch is retried or a row is later reclassified.
-    const unique = new Map<string, PredictionRow>();
-    for (const row of [
-      ...(mainResult.results ?? []),
-      ...(shardAResult.results ?? []),
-      ...(shardBResult.results ?? []),
-    ]) {
-      unique.set(row.id, row);
-    }
-
-    const merged = [...unique.values()].sort((left, right) => {
-      const byDate = right.created_at.localeCompare(left.created_at);
-      return byDate || right.id.localeCompare(left.id);
-    });
-
-    const page = merged.slice(0, limit);
-    const hasMore = merged.length > limit;
-    const last = page.length ? page[page.length - 1] : null;
-    const nextCursor = hasMore && last
-      ? String(last.created_at) + "|" + String(last.id)
-      : null;
+    // Coupon-linked predictions remain in the main DB. The two archive
+    // shards contain every other imported prediction, split by UUID parity.
+    const page = mergePredictionPages(
+      [
+        mainResult.results ?? [],
+        shardAResult.results ?? [],
+        shardBResult.results ?? [],
+      ],
+      limit,
+    );
 
     return jsonResponse({
       ok: true,
-      predictions: page,
-      next_cursor: nextCursor,
+      predictions: page.rows,
+      next_cursor: page.nextCursor,
       sources: {
         main: "moneyball-global-db",
         archive: ["moneyball-predictions-a-db", "moneyball-predictions-b-db"],
