@@ -563,3 +563,24 @@ The current implementation uses:
 - No billing/plan change was made. Do not attempt to bypass the restriction by exposing service_role credentials, replacing Auth with an insecure bypass, or moving production reads to D1. D1 migration is incomplete and does not contain a production-ready auth/session replacement.
 - Immediate unblock requires the organization owner to either upgrade the Supabase organization to Pro in Billing, or wait until the usage quota resets at the next billing-cycle boundary. Check the organization Usage page and Billing page first to confirm the precise exceeded metric and reset date: https://supabase.com/dashboard/org/yxdcleuupvnqbhbquayq/usage and https://supabase.com/dashboard/org/yxdcleuupvnqbhbquayq/billing.
 - Once the provider restriction is lifted, verify the auth OTP flow and the production dashboard's Supabase queries. Do not mark the app accessible until a real login/session and dashboard load are confirmed.
+
+
+## Update — D1 access recovery UI deployed (2026-12-16, Europe/Brussels)
+
+- User configured the Cloudflare Worker production secret `MONEYBALL_OWNER_SETUP_CODE` in the Production environment. Its value was never shared in chat or committed.
+- Added a D1-first activation/login page at `/login`:
+  - first activation submits the existing owner email, the user-entered setup secret and a new password (12–128 characters) to `POST /api/d1/auth/setup`;
+  - subsequent login uses `POST /api/d1/auth/login`;
+  - successful endpoints issue the existing 30-day HttpOnly/Secure/SameSite=Lax session cookie.
+- Protected application route now checks `GET /api/d1/auth/me` and no longer requires Supabase Auth merely to enter the protected panel.
+- Replaced the main panel with an owner-scoped D1 dashboard summary from `GET /api/d1/dashboard` (today's matches/predictions, coupons in play and bankroll). This is a minimal recovery panel, not yet a full D1 replacement for every legacy subpage or scan/provider write flow.
+- Production D1 health/deploy verification is included in the successful Cloudflare deploy job and verifies all four D1 bindings and seven migrations.
+- Source/CI commits:
+  - login + D1 first activation: `3a09601b3047e2c1628287d5c8a8655c948b0a5c`
+  - D1 protected route: `77b6f7e3c5b243b1de12c050db37b6f8f0c14201`
+  - D1 dashboard panel: `ab840807f380fd241a49d1a424b9d5c8c059bcda`
+- Verified GitHub Actions:
+  - CI run `49824804002`: **success** for `ab840807f380fd241a49d1a424b9d5c8c059bcda`.
+  - Cloudflare deploy run `49824804030`: **success** for the same commit; steps include `Deploy to Cloudflare Workers` and `Verify all four production D1 databases and seven migrations`, both success.
+- Remaining user-facing smoke test: open `https://moneyball-global.damianwalus3.workers.dev/login`, activate the already-imported owner with the saved setup secret and chosen password, then confirm redirect to `/panel` and that the D1 dashboard loads. Do not send the setup secret through chat.
+- Supabase is untouched. Its Free-plan Egress restriction remains external; the D1-first login and minimal dashboard remove that dependency for this initial entry flow. Other legacy subpages and prediction/odds generation paths may still require additional D1/API work and must not be described as fully migrated.
