@@ -54,7 +54,7 @@ describe("browser-direct API-Football transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(result.api_football_odds.map(x => (x.fixture as Record<string, unknown>).id)).toEqual([1, 2]);
+    expect(result.api_football_odds.map(x => (x["fixture"] as Record<string, unknown>)["id"])).toEqual([1, 2]);
     expect(result.api_football_pages_fetched).toBe(2);
   });
 
