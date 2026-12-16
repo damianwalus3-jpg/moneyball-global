@@ -10,6 +10,8 @@ export default defineConfig({
   plugins: [
     tanstackStart({ server: { entry: "server" } }),
     nitro({
+      // Enable Nitro filesystem routes from the root server/ directory.
+      serverDir: "./server",
       preset: "cloudflare_module",
       cloudflare: {
         wrangler: {
