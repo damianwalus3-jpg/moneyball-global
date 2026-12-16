@@ -67,17 +67,20 @@ jobs:
         shell: bash
         env:
           CONFIRM_IMPORT: ${{ inputs.confirm_import }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           if [[ "$CONFIRM_IMPORT" != "true" ]]; then
             echo "Set confirm_import=true to write to the separate Cloudflare D1 database."
             exit 1
           fi
-          if [[ -z "${{ secrets.SUPABASE_DB_URL }}" ]]; then
+          if [[ -z "$SUPABASE_DB_URL" ]]; then
             echo "SUPABASE_DB_URL GitHub Actions secret is missing."
             exit 1
           fi
-          if [[ -z "${{ secrets.CLOUDFLARE_API_TOKEN }}" || -z "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" ]]; then
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
             echo "Cloudflare deployment secrets are missing."
             exit 1
           fi
