@@ -441,7 +441,7 @@ def write_verification_sql(out_dir: Path, expected: dict[str, int]) -> None:
         " AS expected FROM " + quote_ident(table)
         for table, count in expected.items()
     ]
-    content = "-- Generated destination row-count checks.\n" + " UNION ALL\n".join(statements) + ";\n"
+    content = "-- Generated destination row-count checks.\n" + ";\n".join(statements) + ";\n"
     (out_dir / "verify.sql").write_text(content, encoding="utf-8")
 
 
