@@ -375,8 +375,20 @@ export default defineHandler(async(event)=>{
     }
     const quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     const quoteCount=[...quotes.values()].reduce((sum,list)=>sum+list.length,0);
-    let approved=0,rejected=0;const statements=[];const now=new Date().toISOString();
+    const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
+    const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
+    const predictionsWithLockedOdds=new Set<string>();
+    let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0;
+    const statements:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
+    const now=new Date().toISOString();
+    const predictionByKey=new Map<string,ExistingPredictionQuote[]>();
+    for(const row of priorPredictions){
+      const key=row.match_id+"|"+row.market.toUpperCase()+"|"+row.selection.toUpperCase();
+      const list=predictionByKey.get(key)??[];list.push(row);predictionByKey.set(key,list);
+    }
+    const selectedCounted=new Set<string>();
     for(const match of matches){
+      if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
       const home=summarizeTeamForm(history,match.home_team),away=summarizeTeamForm(history,match.away_team),coverage=modelCoverage(home,away);
       const picks=calculatePoissonPicks(home,away),available=quotes.get(match.id)??[];
       const markets=picks.length?picks:[
@@ -385,7 +397,44 @@ export default defineHandler(async(event)=>{
         {market:"GOALS",selection:"—",probability:null},
       ];
       for(const pick of markets){
+        const predictionKey=match.id+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
+        const previous=predictionByKey.get(predictionKey)??[];
+        const frozen=findFrozenPredictionQuote(priorPredictions,match.id,pick.market,pick.selection);
+        if(frozen){
+          lockedPredictionsReused++;
+          const storedVerdict=String(frozen.verdict??"ODRZUCONY");
+          if(storedVerdict==="WYBRANY")approved++;else rejected++;
+          const existingCoverage=coverageRecord(frozen.data_coverage);
+          const isLocked=existingCoverage["odds_locked"]===true&&
+            String(existingCoverage["odds_lock_policy"]??"")==="FIRST_CONFIRMED_PREMATCH_SNAPSHOT"&&
+            typeof existingCoverage["odds_locked_at"]==="string";
+          if(!isLocked){
+            const lockedCoverage={
+              ...existingCoverage,
+              odds_locked:true,
+              odds_lock_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
+              odds_locked_at:now,
+              odds_status:"CONFIRMED",
+            };
+            const storeDb=frozen.storage==="a"?env.PREDICTIONS_A:frozen.storage==="b"?env.PREDICTIONS_B:db;
+            if(storeDb){
+              lockStatements.push({
+                store:frozen.storage??"main",
+                statement:storeDb.prepare(
+                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1)"
+                ).bind(JSON.stringify(lockedCoverage),frozen.id,frozen.storage==="main"||!frozen.storage?user.id:user.id,frozen.odds),
+              });
+            }
+          }
+          continue;
+        }
+
         const quote=pick.probability==null?null:available.find(q=>String(q.mapped_market).toUpperCase()===pick.market&&String(q.mapped_selection).toUpperCase()===pick.selection)??null;
+        if(!quote&&hasPriorUnpricedPrediction(previous,match.id,pick.market,pick.selection)){
+          duplicateUnpricedSkipped++;
+          rejected++;
+          continue;
+        }
         const probability=pick.probability==null?0:Number(pick.probability),ev=quote?expectedValuePercent(probability,Number(quote.odds)):null;
         let rejection:string|null=null;
         if(pick.probability==null)rejection="Brak minimum 3 zweryfikowanych wyników każdej drużyny — model nie wyliczył prognozy.";
@@ -404,8 +453,11 @@ export default defineHandler(async(event)=>{
           odds_source:quote?String(quote.provider):null,odds_bookmaker:quote?String(quote.bookmaker):null,
           odds_captured_at:quote?String(quote.captured_at):null,odds_provider_polled_at:quote?String(quote.provider_polled_at):null,
           odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,
-          odds_suspended:quote?false:null,odds_source_url:null,xg_status:"UNAVAILABLE",shots_status:"UNAVAILABLE",
-          lineups_status:"UNAVAILABLE",injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
+          odds_suspended:quote?false:null,odds_source_url:null,
+          odds_locked:quote!=null,odds_lock_policy:quote?"FIRST_CONFIRMED_PREMATCH_SNAPSHOT":null,
+          odds_locked_at:quote?now:null,odds_quote_id:quote?String(quote.id):null,
+          xg_status:"UNAVAILABLE",shots_status:"UNAVAILABLE",lineups_status:"UNAVAILABLE",
+          injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
         };
         const marketType=pick.market==="DOUBLE_CHANCE"?"DC":pick.market,id=crypto.randomUUID();
         statements.push(db.prepare(
@@ -424,7 +476,13 @@ export default defineHandler(async(event)=>{
           verdict==="WYBRANY"?"FINAL":"REJECTED"
         ));
         if(verdict==="WYBRANY")approved++;else rejected++;
+        if(quote)selectedCounted.add(predictionKey);
       }
+    }
+    for(const store of ["main","a","b"] as const){
+      const batch=lockStatements.filter(item=>item.store===store).map(item=>item.statement);
+      const target=store==="a"?env.PREDICTIONS_A:store==="b"?env.PREDICTIONS_B:db;
+      if(batch.length&&target)for(let offset=0;offset<batch.length;offset+=40)await target.batch(batch.slice(offset,offset+40));
     }
     for(let offset=0;offset<statements.length;offset+=40)await db.batch(statements.slice(offset,offset+40));
     const completed=new Date().toISOString();
