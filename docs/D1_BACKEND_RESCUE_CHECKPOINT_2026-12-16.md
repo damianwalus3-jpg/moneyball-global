@@ -182,3 +182,10 @@ Workflow run #8, `MONEYBALL D1 free-shard diagnostics`, completed successfully. 
 - D1 diagnostic run #8 applied and verified migrations 0001–0005 on all four WEUR databases.
 - The Cloudflare GitHub App's separate `Workers Builds` PR check still reports failure on the feature branch. Its private dashboard log could not be inspected in this session. This is separate from the green Moneyball CI build and has not yet been shown to be a production deploy failure.
 - The D1 free-shard code is not yet merged/deployed. No business rows have been imported; Supabase remains the source of truth.
+
+### Measured prediction shard distribution
+A fresh read-only source query grouped the actual 51,862 prediction rows by UUID parity after retaining every prediction referenced by coupon legs or odds snapshots:
+- Main DB: 24 foreign-key dependency predictions (~182 KB row payload).
+- Prediction shard A: 25,971 rows (~165 MB row payload).
+- Prediction shard B: 25,867 rows (~164 MB row payload).
+This confirms the UUID rule produces a balanced split on the current source dataset and preserves all 24 referenced predictions in the operational database.
