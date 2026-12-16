@@ -304,7 +304,7 @@ function collectFixtureFilterDiagnostics(
         home: String(home?.["name"] ?? ""),
         away: String(away?.["name"] ?? ""),
         league_id: String(rawLeague?.["id"] ?? ""),
-        season: rawLeague?.["season"] == null ? null : Number(rawLeague["season"]),
+        season: rawLeague?.["season"] == null || !Number.isInteger(Number(rawLeague["season"])) ? null : Number(rawLeague["season"]),
         reason,
       });
     }
@@ -449,7 +449,7 @@ export async function prepareBrowserApiFootballScanInput(
 ): Promise<BrowserOddsInput> {
   if (!key) throw new Error("Zapisz swój klucz API-Football w polu na stronie Mecze.");
 
-  let fixtureData: { fixtures: Array<Record<string, unknown>>; total: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics> };
+  let fixtureData: { fixtures: Array<Record<string, unknown>>; total: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics>; catalogError?: BrowserOddsError };
   try {
     fixtureData = await fetchDayFixtures(key, date);
   } catch (error) {
