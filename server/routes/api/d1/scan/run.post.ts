@@ -9,6 +9,7 @@ import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTe
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
+import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -104,6 +105,37 @@ async function readHistory(db:D1DatabaseBinding,owner:string):Promise<Historical
     "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
   ).bind(owner).all<Record<string,unknown>>();
   return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"])}));
+}
+async function readExistingPredictions(
+  db:D1DatabaseBinding,
+  owner:string,
+  matchIds:string[],
+  predictionsA?:D1DatabaseBinding,
+  predictionsB?:D1DatabaseBinding,
+):Promise<Array<ExistingPredictionQuote & {storage:"main"|"a"|"b"}>>{
+  const ids=[...new Set(matchIds.filter(Boolean))],output:Array<ExistingPredictionQuote & {storage:"main"|"a"|"b"}>=[];
+  const stores:Array<{name:"main"|"a"|"b";db:D1DatabaseBinding}>= [{name:"main",db},...(predictionsA?[{name:"a" as const,db:predictionsA}]:[]),...(predictionsB?[{name:"b" as const,db:predictionsB}]:[])];
+  for(let offset=0;offset<ids.length;offset+=70){
+    const chunk=ids.slice(offset,offset+70),placeholders=chunk.map(()=>"?").join(",");
+    const results=await Promise.all(stores.map(async store=>{
+      const result=await store.db.prepare(
+        "SELECT id,match_id,market,selection,odds,created_at,verdict,data_coverage FROM predictions WHERE owner_id=? AND match_id IN ("+placeholders+") ORDER BY created_at ASC,id ASC"
+      ).bind(owner,...chunk).all<Record<string,unknown>>();
+      return (result.results??[]).map(row=>({
+        id:String(row["id"]),match_id:String(row["match_id"]),market:String(row["market"]),
+        selection:String(row["selection"]),odds:row["odds"]==null?null:Number(row["odds"]),
+        created_at:String(row["created_at"]??""),verdict:row["verdict"]==null?null:String(row["verdict"]),
+        data_coverage:row["data_coverage"] as Record<string,unknown>|string|null,storage:store.name,
+      }));
+    }));
+    for(const rows of results)output.push(...rows);
+  }
+  return [...new Map(output.map(row=>[row.id,row])).values()].sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
+}
+function coverageRecord(value:ExistingPredictionQuote["data_coverage"]):Record<string,unknown>{
+  if(value&&typeof value==="object"&&!Array.isArray(value))return value;
+  if(typeof value==="string"){try{const parsed:unknown=JSON.parse(value);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))return parsed as Record<string,unknown>;}catch{/* invalid legacy coverage */}}
+  return {};
 }
 async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixtures:Fixture[],existing:Record<string,unknown>[]):Promise<MatchRow[]>{
   const byExternal=new Map<string,Record<string,unknown>>(),byTeams=new Map<string,Record<string,unknown>>();
