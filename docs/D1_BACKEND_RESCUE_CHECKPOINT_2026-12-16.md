@@ -269,3 +269,54 @@ This section is the current state of the rescue. It supersedes earlier lines in 
 - If diagnosis succeeds, run `core` with `confirm_import=true`, then `predictions_a`, `predictions_b` and `provider_odds` in separate stages. Wait for every row-count and foreign-key verification to pass.
 - Only after the original owner UUID is imported should `MONEYBALL_OWNER_SETUP_CODE` be set in Cloudflare and the one-time D1 owner login initialized. The user must set a new D1 password; old Supabase password hashes/sessions are intentionally not migrated.
 - Do not switch any frontend routes until the data import, owner login, coupon/leg relationships, results, odds and bankroll totals are all reconciled and an Android end-to-end check succeeds.
+
+
+## Update — current main after PRs #87–#90 (2026-12-16, Europe/Brussels)
+
+This section supersedes the earlier "Latest validated state" commit reference above.
+
+### Current repository and release
+- Production branch: `main`.
+- Current main commit: `5249cee5646f8049d5bf5f49fb553c2f8f1d9461` — PR #90, merged 2026-12-16 10:28:10 UTC.
+- Latest Moneyball CI run: #1626, GitHub Actions run ID `49775178116`, completed successfully.
+- Latest Cloudflare deployment: #1143, GitHub Actions run ID `49775178381`, completed successfully after the current main commit.
+- PR #87 — `4e7719b696ed6e24d7d601b24cc2380e9b22e827`: atomic D1 coupon creation, cancellation and finance reconciliation; migration 0007; idempotency receipts; owner validation; €4 fixed analytical stake; regression tests.
+- PR #88 — `54beb0a7e740782429287339e367313e7d4f75f1`: production diagnostics now require exactly 7/7 migrations on all four shards, all shards ready, no missing tables, and explicitly require `production_cutover=false` and `user_data_migrated=false`.
+- PR #89 — `d4c3e9a6cd216a8673ced3462afb7a0ce61a84f5`: owner-scoped D1 coupon-page read API, scan/latest read API, shard aggregation, typed browser API client and regression tests.
+- PR #90 — current main commit: added isolated React Query query entries/cache keys for D1 coupon-page and latest-scan reads. The existing active page intentionally remains on Supabase.
+- D1 diagnostics workflow run #14 (`49773303209`) completed successfully after the exact 7/7 health gate was introduced.
+
+### What is now implemented and deployed
+- Four existing WEUR D1 databases and migration markers 0001–0007.
+- D1 health gate checks all four bindings and exact 7/7 migration readiness.
+- Parallel D1 owner authentication/session endpoints and owner-scoped match, result, dashboard, history, coupon and bankroll reads.
+- Three-shard prediction history merge and isolated coupon-page read path.
+- Atomic coupon create/cancel/reconcile APIs, idempotent request receipts and transactional bankroll ledger rules.
+- Current Worker deploy #1143 and current main CI #1626 are successful.
+- No production cutover has been performed. The live application frontend remains Supabase-backed.
+
+### Remaining blocker — source data access; no user records migrated
+- No business records have been imported to any D1 shard. Supabase remains the untouched source of truth and rollback copy.
+- The latest checkpoint still records the Supabase organization-level `402 exceed_egress_quota` restriction. A direct PostgreSQL or Session Pooler connection must not be assumed to bypass that restriction.
+- The required owner-side prerequisite remains a GitHub Actions repository secret named `SUPABASE_DB_URL`, containing the Supabase PostgreSQL Session Pooler connection URI (or a direct PostgreSQL URI only when direct connectivity is available). Set it only in GitHub repository Settings → Secrets and variables → Actions. Never send the URI/password in chat, issues, commits or source code.
+- The current migration workflow is `.github/workflows/d1-data-migration.yml`, with phases `diagnose`, `core`, `predictions_a`, `predictions_b` and `provider_odds`. Start with `diagnose`; it performs a read-only connectivity test and writes no user data.
+- If diagnosis returns 402 or another Supabase service restriction, stop data export/import and restore source access first. Do not initialize a new D1 owner or switch UI routes.
+- If diagnosis succeeds: run `core` with `confirm_import=true`; then `predictions_a`; then `predictions_b`; then resumable `provider_odds` batches. Each writing phase must finish source/destination row-count verification and `PRAGMA foreign_key_check` before its durable completion marker is written.
+- Expected export scope from the source audit: approximately 20.4k core rows including the owner and project work log; 25,971 prediction rows in shard A; 25,867 in shard B; 219,022 provider-odds rows in resumable 20k UUID batches. Preserve original owner UUID, IDs, coupon-leg references, nullable odds and work-log JSON.
+- After every phase is verified, reconcile per-table counts, original owner UUID, coupon/leg relationships, results, odds and bankroll totals. Keep Supabase intact for rollback.
+
+### Cutover sequence — do not skip gates
+1. Confirm `SUPABASE_DB_URL` is set privately, then run `diagnose` only.
+2. Complete `core`, `predictions_a`, `predictions_b` and every `provider_odds` batch, with counts and foreign keys passing.
+3. Compare the imported owner UUID and all business/finance relationships with the source. Do not create a replacement owner UUID.
+4. Only after import verification, set the Cloudflare Worker secret `MONEYBALL_OWNER_SETUP_CODE`, initialize the existing imported owner row, and have the owner set a new D1 password. Remove or rotate the setup secret after activation.
+5. Switch the app UI from Supabase to the same-origin D1 API only after a successful signed-in Android end-to-end check.
+6. Verify on Android: dashboard, today's Europe/Brussels fixtures, scan summary, MAIN/MEGA coupon reads, coupon create, cancel/refund, reconcile/settlement, match results, prediction history and bankroll ledger. Confirm there are no duplicate stakes/returns or owner leaks.
+7. Keep Supabase available and unchanged as rollback until production D1 operation is stable and all required records are reconciled.
+
+### Current progress boundary
+- Backend/schema/deployment readiness: implemented and deployed; current CI and Worker deploy are green.
+- User-data migration: not started; blocked on confirmed read-only access to the Supabase PostgreSQL source.
+- Frontend cutover: not started by design.
+- Signed-in Android D1 end-to-end validation: not yet completed.
+- Do not claim MONEYBALL is fully recovered or production-cutover complete until all three remaining gates pass.
