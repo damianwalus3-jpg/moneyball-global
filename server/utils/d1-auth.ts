@@ -131,7 +131,7 @@ export async function hashPassword(password: string, salt: string): Promise<stri
         name: "PBKDF2",
         salt: saltBuffer,
         iterations: 210_000,
-        hash: { name: "SHA-256" },
+        hash: "SHA-256",
       },
       key,
       256,
