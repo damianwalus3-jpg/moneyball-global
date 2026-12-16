@@ -1,66 +1,103 @@
-# MONEYBALL API-Football fixed-egress relay
+# MONEYBALL API-Football relay — zero-monthly-cost deployment
 
-This small Cloud Run service forwards only the two API-Football GET endpoints Moneyball needs (the CI pipeline also validates the relay's Node.js syntax): `/v1/status` and `/v1/odds`. It keeps the paid API key on the relay, authenticates the Worker with a separate random bearer token, rejects every other path/method/query, and forwards only documented rate-limit response headers. It never logs request headers, tokens, API keys, or query strings.
+The relay is deliberately separated from the main Moneyball application. The recommended zero-monthly-infrastructure-cost option is an Oracle Cloud Infrastructure (OCI) **Always Free** VM with its own public IPv4 address. Do not create Google Cloud NAT, Cloud Run, a paid VPS, or any other billable resources for this setup.
 
-## Why this exists
+## Why a separate egress host is needed
 
-The 2026-12-16 production scan showed an active Pro subscription and 7,497 daily requests remaining, but API-Football classified the odds request as `RATE_LIMIT`. API-SPORTS documents that shared serverless outbound IPs can trigger firewall/rate-limit protection independently of the per-key daily quota. A dedicated static egress IP is the appropriate next test.
+The production scan on 2026-12-16 showed API-Football Pro active and 7,497 daily requests remaining, but the provider returned `RATE_LIMIT`. API-SPORTS explains that shared serverless egress IPs can trigger network-level protection independently of an API key's daily quota. It specifically lists Cloudflare Workers among platforms whose outbound IPs may be shared. See the official article: https://www.api-football.com/news/post/avoid-rate-limit-and-suspension-issues-with-shared-ips
 
-## Deployment prerequisites
+The relay keeps the rest of Moneyball on Cloudflare. Only API-Football `/status` and `/odds` requests pass through the VM.
 
-- A Google Cloud project with billing enabled.
-- Cloud Run, Compute Engine and Cloud Build APIs enabled.
-- A dedicated static external IPv4 routed through Cloud NAT.
-- The API-Football key and a separate random proxy token stored as Secret Manager secrets.
-- The Cloud Run service must route **all** outbound traffic through the VPC/Cloud NAT. Merely deploying to Cloud Run without the VPC/NAT route does not solve shared egress.
+## Free architecture
 
-## Suggested Cloud Run architecture
+`Moneyball Worker → HTTPS → OCI Always Free VM (reserved public IPv4) → API-Football Pro`
 
-`Moneyball Worker → HTTPS Cloud Run URL → Cloud Run → VPC → Cloud NAT → dedicated static IPv4 → API-Football`
+OCI documents Always Free compute for the life of the account, including up to two AMD E2.1.Micro VMs or Ampere A1 resources (within stated CPU/RAM limits). The E2.1.Micro shape includes one public IP and internet connectivity. Reserved public IPs are persistent and Oracle states that using the reserved-IP feature is free. Official references:
 
-Keep the Worker and D1 databases on Cloudflare. Only API-Football traffic goes through this relay.
+- Always Free compute and networking: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+- Public IP types and management: https://docs.oracle.com/en-us/iaas/Content/Network/Tasks/managingpublicIPs.htm
+- Reserved public IP feature: https://www.oracle.com/cloud/networking/virtual-cloud-network/faq/
 
-## Create the service from Google Cloud Shell
+**Important limitation:** Oracle may reclaim Always Free compute instances it classifies as idle over a seven-day period. This is not a guaranteed production SLA. Always Free capacity may also be temporarily unavailable in the selected home region. Do not upgrade to Pay As You Go or create resources outside the Always Free allowance for this project.
 
-Choose one region and use it consistently. Example: `europe-west1`.
+## 1. Create only an Always Free VM
 
-1. Create a custom VPC and subnet.
-2. Reserve one regional external IPv4 address.
-3. Create a Cloud Router and Cloud NAT using that reserved address.
-4. Create Secret Manager secrets named `API_FOOTBALL_KEY` and `MONEYBALL_EGRESS_TOKEN`.
-5. Grant the Cloud Run runtime service account access to those two secrets.
-6. Deploy this directory to Cloud Run with Direct VPC egress enabled, the chosen VPC/subnet, and egress set to `all`.
-7. Set Cloud Run maximum instances to 1 initially; this keeps relay traffic predictable. The relay health handler supports both `/health` and `/healthz`.
-8. Verify `https://<cloud-run-service-url>/healthz` returns `{"ok":true,...}`.
+1. Open https://cloud.oracle.com/ and create/sign in to an OCI Free Tier account.
+2. Select your home region. Always Free compute must be created in that home region.
+3. Open Compute → Instances → Create instance.
+4. Name it `moneyball-api-egress`.
+5. Select Ubuntu 24.04 (or another currently marked Always Free eligible Ubuntu image).
+6. Select `VM.Standard.E2.1.Micro` and verify the console explicitly shows **Always Free** before creating it. If this shape is unavailable, you may use `VM.Standard.A1.Flex` only within the Always Free allowance (up to 1 OCPU and 6 GB RAM for this small relay).
+7. Use a public subnet, assign a public IPv4 address, and add your SSH public key. Do not create a NAT Gateway or Load Balancer.
+8. Create the instance only if the final cost summary shows zero monthly cost / Always Free eligible resources.
 
-Example deploy command after VPC, NAT, secrets and IAM are ready:
+## 2. Keep the public IP stable
+
+In the instance details, open the primary VNIC and its primary private IP. Create a **Reserved Public IP** in the same region and assign it to that private IP. Oracle documents reserved public IPs as persistent across instance replacement; the reserved-IP feature itself has no charge. Record the address. Do not delete the reserved IP when rebuilding the VM.
+
+If the console does not offer a free/eligible reserved public IP in your tenancy, stop rather than selecting any paid networking service. An ephemeral IP is not an acceptable production substitute because it can change when the instance is terminated.
+
+## 3. Allow only the required inbound ports
+
+In the VM's Network Security Group or subnet Security List, add ingress rules:
+
+- TCP 22 from your own current IP only (SSH administration).
+- TCP 80 from `0.0.0.0/0` (Let's Encrypt certificate validation and HTTP redirect).
+- TCP 443 from `0.0.0.0/0` (HTTPS requests from Cloudflare Worker).
+
+Do **not** open port 8080. The relay binds to localhost on the VM. Use SSH keys; do not enable password SSH login.
+
+## 4. Set up a free HTTPS hostname
+
+For a quick no-purchase hostname, use the public IP with nip.io, for example `203.0.113.10.nip.io` (replace the example address with the reserved IP shown in OCI). The nip.io hostname resolves to the embedded IPv4 address. The setup script requests a free Let's Encrypt certificate through Certbot.
+
+If nip.io is unavailable in your network, use a domain you already own; do not buy a domain just for this project.
+
+## 5. Install the relay from the VM
+
+Connect to the Ubuntu VM over SSH from OCI Cloud Shell (available in the browser) or another SSH client. Then run:
 
 ```bash
-gcloud run deploy moneyball-api-football-egress \
-  --source services/api-football-egress \
-  --region europe-west1 \
-  --allow-unauthenticated \
-  --network api-football-vpc \
-  --subnet api-football-subnet \
-  --vpc-egress all-traffic \
-  --max 1 \
-  --min 0 \
-  --set-secrets API_FOOTBALL_KEY=API_FOOTBALL_KEY:latest,MONEYBALL_EGRESS_TOKEN=MONEYBALL_EGRESS_TOKEN:latest
+curl -fsSL https://raw.githubusercontent.com/damianwalus3-jpg/moneyball-global/main/services/api-football-egress/setup-oci.sh -o setup-oci.sh
+sudo bash setup-oci.sh
 ```
 
-The service is internet-reachable because the Cloudflare Worker must call it, but `/v1/status` and `/v1/odds` require the 32+ character bearer token. The health endpoint exposes readiness only. The relay itself stores the API key. The Cloud Run secret is named `MONEYBALL_EGRESS_TOKEN`; configure the same value in the Worker secret `API_FOOTBALL_PROXY_TOKEN`. Do not put either secret in source control or expose the bearer token in the browser.
+The installer asks for:
+- HTTPS hostname (the IP-based `.nip.io` hostname or a domain you already own).
+- Email for Let's Encrypt certificate expiry notices.
+- API-Football Pro key (input is hidden).
+- A separate bearer token of at least 40 random characters (input is hidden).
 
-## Configure the Cloudflare Worker after the relay is deployed
+Generate a strong token in the VM shell with `openssl rand -hex 32`, then paste it at the prompt. The installer stores both secrets in `/etc/moneyball-egress.env` with root-only permissions, installs the Node relay as a systemd service, and configures Nginx + Let's Encrypt HTTPS. It does not print the secrets.
 
-Add these **Production secrets** to the `moneyball-global` Worker:
+After installation, check:
+```bash
+curl -fsS https://YOUR-HOSTNAME/healthz
+```
+Expected response includes `"ok":true`. This checks relay readiness only; it does not yet prove API-Football accepts the egress IP.
 
-- `API_FOOTBALL_PROXY_URL`: the HTTPS Cloud Run service origin, with no path/query.
-- `API_FOOTBALL_PROXY_TOKEN`: the same random token stored in Secret Manager.
+## 6. Connect Cloudflare Worker
 
-The existing `API_FOOTBALL_KEY` remains in Worker for rollback/direct mode, but when `API_FOOTBALL_PROXY_URL` is configured, the relay's API key is used for upstream requests.
+In Cloudflare Dashboard → Workers & Pages → `moneyball-global` → Settings → Variables and Secrets → **Production**, add:
 
-Then run exactly one authenticated scan in `/mecze`. Confirm the plan is Pro, the API responds without `RATE_LIMIT`, and the imported/fresh Belgian quote counts are inspected. Do not repeat paid scans if the relay still reports a rate-limit/firewall response.
+- `API_FOOTBALL_PROXY_URL`: `https://YOUR-HOSTNAME` (origin only, no path).
+- `API_FOOTBALL_PROXY_TOKEN`: exactly the bearer token entered into the installer (same value as relay `MONEYBALL_EGRESS_TOKEN`).
 
-## Cost and safety
+Keep the existing `API_FOOTBALL_KEY` secret in Cloudflare for direct-mode rollback. When the proxy URL is set, the relay is used for API-Football calls and the provider key remains on the VM.
 
-Cloud Run request compute may be low for this small relay, but a VPC, Cloud NAT and reserved IPv4 have ongoing charges. Check the current Google Cloud pricing calculator before enabling NAT. Do not create the resources until the monthly budget is accepted. If cost is too high, a small VPS with a dedicated public IPv4 can provide the same egress architecture, but it needs a stable HTTPS ingress URL and equivalent secret/access controls.
+## 7. One controlled verification scan
+
+Only after HTTPS health is good and both Worker secrets are configured, run **one** authenticated scan from Moneyball `/mecze`. Confirm:
+- API-Football status is `checked`, not `provider_error` or `RATE_LIMIT`.
+- `api_football_odds_imported` is greater than zero.
+- `fresh_belgian_quotes` is greater than zero.
+
+If the provider still returns `RATE_LIMIT`, stop; do not retry repeatedly. We will inspect the response and provider support route first.
+
+## Cost and reliability guardrails
+
+- No Google Cloud NAT, Cloud Run, paid VPS, paid proxy, paid DNS, or other paid add-ons.
+- Use only OCI resources explicitly labelled **Always Free** and the free reserved-public-IP feature.
+- Oracle may reclaim Always Free VMs it deems idle during a seven-day period; this free option is best-effort, not a production uptime guarantee.
+- OCI sign-up may request payment-card verification. Do not upgrade the account or select Pay As You Go resources for this relay.
+- The API-Football Pro subscription is already your existing paid service; this guide adds no new paid service.

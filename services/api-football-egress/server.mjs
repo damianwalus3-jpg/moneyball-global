@@ -105,7 +105,7 @@ function startServer() {
       res.end(JSON.stringify({ error: "INTERNAL_ERROR" }));
     }
   });
-  server.listen(port, "0.0.0.0");
+  server.listen(port, process.env.HOST || "0.0.0.0");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startServer();
