@@ -9,6 +9,7 @@ import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTe
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
+import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 
 type Fixture = {
@@ -58,44 +59,6 @@ async function readFixtures(day:string):Promise<Fixture[]>{
     fixtures.push({external_id:external,source:"FootyNomad",competition:competition||null,country,gender:"men",home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),kickoff_date:kickoffDate,status});
   }
   return [...new Map(fixtures.map(x=>[x.external_id,x])).values()];
-}
-function mapApiFootballFixtures(values:Array<Record<string,unknown>>,day:string):Fixture[]{
-  const fixtures:Fixture[]=[];
-  const seen=new Set<string>();
-  for(const item of values){
-    const fixture=item["fixture"] as Record<string,unknown>|undefined;
-    const league=item["league"] as Record<string,unknown>|undefined;
-    const teams=item["teams"] as Record<string,unknown>|undefined;
-    const home=teams?.["home"] as Record<string,unknown>|undefined;
-    const away=teams?.["away"] as Record<string,unknown>|undefined;
-    const id=String(fixture?.["id"]??"").trim();
-    const homeName=String(home?.["name"]??"").trim(),awayName=String(away?.["name"]??"").trim();
-    const country=String(league?.["country"]??"").trim(),competition=String(league?.["name"]??"").trim();
-    const leagueType=String(league?.["type"]??"").trim().toLowerCase();
-    const kickoff=new Date(String(fixture?.["date"]??""));
-    if(!id||seen.has(id)||!homeName||!awayName||!country||!competition||!Number.isFinite(kickoff.getTime()))continue;
-    if(leagueType&&leagueType!=="league")continue;
-    if(!isGeographicEuropeCountry(country)||!isEligibleDomesticSeniorLeague(country,competition))continue;
-    if(isExcludedSeniorTeam(homeName)||isExcludedSeniorTeam(awayName)||isWomensTeam(homeName+" "+awayName+" "+competition))continue;
-    const kickoffDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(kickoff);
-    if(kickoffDate!==day)continue;
-    const statusShort=String((fixture?.["status"] as Record<string,unknown>|undefined)?.["short"]??"NS").toUpperCase();
-    const status=statusShort==="NS"?"scheduled"
-      :statusShort==="TBD"?"time_to_be_defined"
-      :["1H","HT","2H","ET","BT","P","LIVE","INT","SUSP"].includes(statusShort)?"live"
-      :["FT","AET","PEN"].includes(statusShort)?"finished"
-      :statusShort==="PST"?"postponed"
-      :statusShort==="CANC"?"cancelled"
-      :["ABD"].includes(statusShort)?"abandoned"
-      :["AWD","WO"].includes(statusShort)?"finished":"unknown";
-    seen.add(id);
-    fixtures.push({
-      external_id:id,source:"API-Football",competition,country,gender:"men",
-      home_team:homeName,away_team:awayName,kickoff_at:kickoff.toISOString(),
-      kickoff_date:kickoffDate,status,
-    });
-  }
-  return fixtures;
 }
 async function readHistory(db:D1DatabaseBinding,owner:string):Promise<HistoricalMatchRow[]>{
   const r=await db.prepare(
