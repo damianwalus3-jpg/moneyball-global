@@ -179,7 +179,22 @@ function readLeagueCatalogCache(season: number): CachedLeagueCatalog | null {
   try {
     const value = JSON.parse(raw) as CachedLeagueCatalog;
     if (!value || typeof value.cachedAt !== "number" || !value.entries || typeof value.entries !== "object") return null;
-    return value;
+    const entries: Record<string, ApiFootballLeagueMetadata> = {};
+    for (const [id, candidate] of Object.entries(value.entries)) {
+      if (!candidate || typeof candidate !== "object") continue;
+      const metadata = candidate as Partial<ApiFootballLeagueMetadata>;
+      if (metadata.id !== id || typeof metadata.name !== "string" || !metadata.name ||
+          typeof metadata.country !== "string" || !metadata.country ||
+          (metadata.type !== "league" && metadata.type !== "cup")) continue;
+      entries[id] = {
+        id,
+        name: metadata.name,
+        country: metadata.country,
+        type: metadata.type,
+      };
+    }
+    if (Object.keys(entries).length === 0) return null;
+    return { cachedAt: value.cachedAt, entries };
   } catch {
     return null;
   }
