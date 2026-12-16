@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Stream a read-only Supabase PostgreSQL export into idempotent Cloudflare D1 SQL files.
+"""Read-only, owner-preserving PostgreSQL export for the MONEYBALL D1 rescue.
 
-The existing Supabase owner UUID and every business-record UUID are preserved.
-No source records are modified. Provider odds are deliberately split into
-separate 40k-row batches to respect Cloudflare D1 Free daily write limits.
+Core records are exported in foreign-key order (roughly 72k rows today).
+The large provider_odds table is exported by stable UUID keyset batches of
+40,000 rows. A cursor is kept in D1 after each verified batch.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import json
 import math
 import os
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable
@@ -36,6 +36,7 @@ CORE_TABLES: list[tuple[str, tuple[str, ...]]] = [
     ("match_market_data", ("id","owner_id","match_id","source","provider_data","captured_at")),
     ("match_result_sources", ("id","match_id","source","external_match_id","source_status","home_score","away_score","source_url","fetched_at","raw")),
     ("mb_project_sources", ("id","source_name","role","enabled","coverage","access_notes","status","updated_at")),
+    # All system categories have owner_id NULL; export the whole registry.
     ("moneyball_tracker_categories", ("id","owner_id","category_key","display_name","description","category_group","sort_order","is_system","include_in_official_finance","created_at","is_active")),
     ("moneyball_tracker_category_aliases", ("id","source_table","source_value","category_id","created_at")),
     ("moneyball_tracker_source_audit", ("id","owner_id","entity_type","entity_id","previous_source_class","new_source_class","note","changed_by","changed_at")),
@@ -53,8 +54,6 @@ PROVIDER_ODDS_COLUMNS = (
     "mapped_selection",
 )
 
-# D1 batch files are kept deliberately small. The provider_odds table is split
-# into six 40,000-row slices (last slice contains the remainder).
 ROWS_PER_SQL_INSERT = 80
 PROVIDER_ROWS_PER_BATCH = 40_000
 
@@ -75,7 +74,7 @@ def sql_literal(value: Any) -> str:
         return "NULL"
     if isinstance(value, bool):
         return "1" if value else "0"
-    if isinstance(value, (int,)):
+    if isinstance(value, int):
         return str(value)
     if isinstance(value, Decimal):
         if not value.is_finite():
@@ -125,7 +124,7 @@ def write_inserts(
     return total
 
 
-def write_batch(handle, table, col_sql, columns, rows) -> None:
+def write_batch(handle, table: str, col_sql: str, columns: tuple[str, ...], rows: list[dict[str, Any]]) -> None:
     tuples = []
     for row in rows:
         values = ", ".join(sql_literal(row.get(column)) for column in columns)
@@ -194,19 +193,23 @@ def export_table(
     *,
     owner_id: str | None,
     batch_limit: int | None = None,
-    batch_offset: int = 0,
-) -> int:
+    after_id: str | None = None,
+) -> tuple[int, str | None]:
     actual = available_columns(conn, table)
     missing = [column for column in columns if column not in actual]
     if missing:
         fail(f"{table} is missing required source columns: {', '.join(missing)}")
 
     select_columns = ", ".join(quote_ident(column) for column in columns)
-    where = ""
+    where_parts: list[str] = []
     params: list[Any] = []
     if "owner_id" in columns and owner_id is not None and table != "moneyball_tracker_categories":
-        where = " WHERE owner_id = %s::uuid"
+        where_parts.append("owner_id = %s::uuid")
         params.append(owner_id)
+    if after_id:
+        where_parts.append("id > %s::uuid")
+        params.append(after_id)
+    where = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 
     if table == "moneyball_reschedule_sync_state":
         order = " ORDER BY singleton"
@@ -219,22 +222,25 @@ def export_table(
 
     limit_sql = ""
     if batch_limit is not None:
-        limit_sql = " LIMIT %s OFFSET %s"
-        params.extend([batch_limit, batch_offset])
+        limit_sql = " LIMIT %s"
+        params.append(batch_limit)
 
     query = f"SELECT {select_columns} FROM public.{quote_ident(table)}{where}{order}{limit_sql}"
     target = out_dir / f"{table}.sql"
 
-    # Server-side cursor keeps memory bounded while the database stays read-only.
     count = 0
+    last_id: str | None = None
     with conn.cursor(name=f"d1_export_{table}", row_factory=dict_row) as cur:
         cur.itersize = 500
         cur.execute(query, params)
+
         def rows():
-            nonlocal count
+            nonlocal count, last_id
             for row in cur:
-                # The source contains a single owner's data. Recreate active
-                # prediction leases as idle; lease tokens are process-local.
+                if "id" in row:
+                    last_id = str(row["id"])
+                # Lease tokens are process-local. Start each migrated scan
+                # state as idle so old worker leases are never revived.
                 if table == "moneyball_prediction_scan_state":
                     row["lease_token"] = None
                     row["lease_until"] = None
@@ -245,33 +251,43 @@ def export_table(
                 yield row
 
         write_inserts(target, table, columns, rows())
-    return count
+    return count, last_id
+
+
+def write_import_state(output: Path, dataset: str, last_id: str | None, imported: int, expected: int, status: str) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    sql = (
+        "INSERT INTO moneyball_import_state "
+        "(dataset,last_id,imported_rows,expected_rows,status,updated_at) VALUES ("
+        + ", ".join(sql_literal(value) for value in (dataset,last_id,imported,expected,status,now))
+        + ") ON CONFLICT(dataset) DO UPDATE SET "
+        "last_id=excluded.last_id, imported_rows=excluded.imported_rows, "
+        "expected_rows=excluded.expected_rows, status=excluded.status, updated_at=excluded.updated_at;\n"
+    )
+    (output.parent / f"{dataset}_state.sql").write_text(sql, encoding="utf-8")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--phase", choices=("core", "provider_odds"), required=True)
-    parser.add_argument("--provider-batch", type=int, choices=range(1, 7), default=1)
+    parser.add_argument("--provider-after-id", default="")
+    parser.add_argument("--provider-imported-before", type=int, default=0)
     parser.add_argument("--out-dir", type=Path, default=Path("d1-import"))
     args = parser.parse_args()
 
     database_url = os.environ.get("SUPABASE_DB_URL", "").strip()
-    if not database_url:
-        fail("SUPABASE_DB_URL GitHub Actions secret is not configured.")
-    if "://" not in database_url:
-        fail("SUPABASE_DB_URL does not look like a PostgreSQL connection URI.")
+    if not database_url or "://" not in database_url:
+        fail("SUPABASE_DB_URL GitHub Actions secret is missing or is not a PostgreSQL connection URI.")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, Any] = {
         "phase": args.phase,
         "tables": {},
         "rows_written_to_sql": 0,
-        "provider_batch": args.provider_batch if args.phase == "provider_odds" else None,
         "source_changed": False,
     }
 
     try:
-        # Force TLS and a short connection timeout; never print connection data.
         conn = psycopg.connect(
             database_url,
             sslmode="require",
@@ -279,7 +295,7 @@ def main() -> None:
             row_factory=dict_row,
         )
     except Exception as exc:
-        fail(f"Could not connect to the source PostgreSQL database ({type(exc).__name__}).")
+        fail(f"Could not connect to source PostgreSQL ({type(exc).__name__}); connection details were not printed.")
 
     with conn:
         with conn.cursor() as cur:
@@ -288,64 +304,88 @@ def main() -> None:
         owner_id, user = source_owner_and_user(conn)
 
         if args.phase == "core":
-            # Preserve the only existing owner ID and e-mail but do not import
-            # any Supabase password hash, refresh token or access token.
-            user_created = user["created_at"]
+            # Never migrate Supabase password hashes or active auth sessions.
+            # Preserve the source owner UUID so every owner_id FK remains valid.
+            created = user["created_at"]
             user_row = {
                 "id": owner_id,
                 "email": user["email"],
                 "password_hash": "",
                 "password_salt": "",
-                "created_at": user_created,
-                "updated_at": user_created,
+                "created_at": created,
+                "updated_at": created,
                 "disabled": 0,
             }
-            user_file = args.out_dir / "000_app_users.sql"
             write_inserts(
-                user_file,
+                args.out_dir / "000_app_users.sql",
                 "app_users",
                 ("id","email","password_hash","password_salt","created_at","updated_at","disabled"),
                 [user_row],
             )
             manifest["tables"]["app_users"] = 1
-            manifest["rows_written_to_sql"] += 1
+            manifest["rows_written_to_sql"] = 1
 
-            for index, (table, columns) in enumerate(CORE_TABLES, start=1):
-                count = export_table(
-                    conn, args.out_dir, table, columns,
-                    owner_id=owner_id,
-                )
+            for table, columns in CORE_TABLES:
+                count, _ = export_table(conn, args.out_dir, table, columns, owner_id=owner_id)
                 manifest["tables"][table] = count
                 manifest["rows_written_to_sql"] += count
                 print(f"Exported {table}: {count} rows")
 
             if manifest["rows_written_to_sql"] > 90_000:
-                fail(
-                    "Core import would exceed the 90,000-row safety ceiling for a "
-                    "100,000-rows/day D1 Free limit. Split the core import before writing to D1."
-                )
-        else:
-            batch_size = PROVIDER_ROWS_PER_BATCH
-            offset = (args.provider_batch - 1) * batch_size
-            count = export_table(
-                conn, args.out_dir, "provider_odds", PROVIDER_ODDS_COLUMNS,
-                owner_id=owner_id,
-                batch_limit=batch_size,
-                batch_offset=offset,
+                fail("Core import exceeds the 90,000-row daily safety ceiling; split it before writing to D1.")
+
+            manifest["verify_expected"] = dict(manifest["tables"])
+            write_import_state(
+                args.out_dir / "core_state.sql",
+                "core",
+                None,
+                manifest["rows_written_to_sql"],
+                manifest["rows_written_to_sql"],
+                "complete",
             )
+        else:
+            if args.provider_imported_before < 0:
+                fail("provider-imported-before must be non-negative.")
+            count, last_id = export_table(
+                conn,
+                args.out_dir,
+                "provider_odds",
+                PROVIDER_ODDS_COLUMNS,
+                owner_id=owner_id,
+                batch_limit=PROVIDER_ROWS_PER_BATCH,
+                after_id=args.provider_after_id or None,
+            )
+            with conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM public.provider_odds WHERE owner_id = %s::uuid", (owner_id,))
+                provider_total = int(cur.fetchone()[0])
+
+            imported_after = args.provider_imported_before + count
+            if imported_after > provider_total:
+                fail("Provider-odds cursor exceeds the current source table row count.")
+            if count == 0 and imported_after < provider_total:
+                fail("Provider-odds keyset returned no rows before reaching the source total.")
+            status = "complete" if imported_after >= provider_total else "in_progress"
+
             manifest["tables"]["provider_odds"] = count
             manifest["rows_written_to_sql"] = count
-            manifest["provider_batch_offset"] = offset
-            print(f"Exported provider_odds batch {args.provider_batch}: {count} rows")
-
-    if args.phase == "core":
-        manifest["verify_expected"] = dict(manifest["tables"])
-    else:
-        manifest["verify_expected"] = {
-            "app_users": 1,
-            "provider_odds": (args.provider_batch - 1) * PROVIDER_ROWS_PER_BATCH
-            + manifest["tables"]["provider_odds"],
-        }
+            manifest["provider_odds_last_id"] = last_id or args.provider_after_id or None
+            manifest["provider_rows_before"] = args.provider_imported_before
+            manifest["provider_rows_after"] = imported_after
+            manifest["provider_source_total"] = provider_total
+            manifest["provider_status"] = status
+            manifest["verify_expected"] = {
+                "app_users": 1,
+                "provider_odds": imported_after,
+            }
+            write_import_state(
+                args.out_dir / "provider_odds_state.sql",
+                "provider_odds",
+                last_id or args.provider_after_id or None,
+                imported_after,
+                provider_total,
+                status,
+            )
+            print(f"Exported provider_odds: {count} rows; progress {imported_after}/{provider_total}")
 
     expected = manifest["verify_expected"]
     verification_sql = " UNION ALL\n".join(
@@ -358,13 +398,14 @@ def main() -> None:
         for table, count in expected.items()
     ) + ";\n"
     (args.out_dir / "verify.sql").write_text(
-        "-- Destination count checks generated from the read-only export manifest.\n"
+        "-- Source-to-destination count checks generated by the read-only export.\n"
         + verification_sql,
         encoding="utf-8",
     )
-
-    manifest_path = args.out_dir / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
+    (args.out_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, default=str),
+        encoding="utf-8",
+    )
     print("Export complete. Source transaction was read-only; no Supabase data was changed.")
     print(json.dumps(manifest, indent=2, default=str))
 
