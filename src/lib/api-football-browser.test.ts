@@ -164,7 +164,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_fixtures_total).toBe(1);
     expect(result.api_football_fixtures_eligible).toBe(0);
     expect(result.api_football_fixtures).toEqual([]);
-    expect(result.api_football_filter_diagnostics.reasons.non_europe_country).toBe(1);
+    expect(result.api_football_filter_diagnostics!.reasons["non_europe_country"]).toBe(1);
     expect(result.api_football_odds).toEqual([]);
     expect(result.api_football_odds_complete).toBe(true);
   });
