@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import {
+  findMatchingTeamFixture,
+  hasSameTeamsNearKickoff,
+  normalizeTeamName,
+  teamNamesMatch,
+} from "./api-football-team-matching";
+
+const fixtures = [
+  {
+    id: "loznica-metalac",
+    home_team: "Loznica",
+    away_team: "Metalac GM",
+    kickoff_at: "2026-12-16T16:00:00.000Z",
+  },
+];
+
+describe("cross-provider API-Football team matching", () => {
+  it("removes Serbian club prefixes and normalizes diacritics", () => {
+    expect(normalizeTeamName("FK Loznica")).toBe("loznica");
+    expect(normalizeTeamName("Železničar")).toBe("zeleznicar");
+    expect(normalizeTeamName("ФК Лозница")).toBe("fk loznica");
+  });
+
+  it("matches an abbreviated city suffix to its full initials", () => {
+    expect(teamNamesMatch("Metalac GM", "Metalac Gornji Milanovac")).toBe(true);
+    expect(teamNamesMatch("FK Metalac Gornji Milanovac", "Metalac GM")).toBe(true);
+  });
+
+  it("does not match teams only because both include a generic word", () => {
+    expect(teamNamesMatch("Manchester City", "Leicester City")).toBe(false);
+    expect(teamNamesMatch("United", "Manchester United")).toBe(false);
+    expect(teamNamesMatch("Loznica", "Metalac")).toBe(false);
+  });
+
+  it("matches provider fixtures using both ordered teams and kickoff", () => {
+    expect(findMatchingTeamFixture(
+      "FK Loznica",
+      "FK Metalac Gornji Milanovac",
+      Date.parse("2026-12-16T16:02:00.000Z"),
+      fixtures,
+    )?.id).toBe("loznica-metalac");
+  });
+
+  it("does not match reversed teams or distant kickoff times", () => {
+    expect(findMatchingTeamFixture(
+      "Metalac GM", "Loznica",
+      Date.parse("2026-12-16T16:02:00.000Z"), fixtures,
+    )).toBeNull();
+    expect(findMatchingTeamFixture(
+      "Loznica", "Metalac Gornji Milanovac",
+      Date.parse("2026-12-17T16:02:00.000Z"), fixtures,
+    )).toBeNull();
+  });
+
+  it("can identify matching teams when the pre-match kickoff has already passed", () => {
+    expect(hasSameTeamsNearKickoff(
+      "Loznica", "Metalac Gornji Milanovac",
+      Date.parse("2026-12-16T16:02:00.000Z"), fixtures,
+    )).toBe(true);
+  });
+});
