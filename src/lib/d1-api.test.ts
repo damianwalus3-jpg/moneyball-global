@@ -102,7 +102,7 @@ describe("D1 coupon write idempotency", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(requestBodies.map((body) => body["request_id"])).toEqual([requestId, requestId]);
-    expect(requestBodies.every((body) => body["stake"] === 5)).toBe(true);
+    expect(requestBodies.every((body) => (body["options"] as Record<string, unknown>)["stake"] === 5)).toBe(true);
     expect(requestBodies.every((body) => Array.isArray(body["coupons"]))).toBe(true);
   });
 });
