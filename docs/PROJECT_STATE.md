@@ -1704,3 +1704,15 @@ The new `moneyball_manual_prediction_scan_page` RPC uses the strict helper. The 
 - User should not scan again if no upcoming games remain today. At next available day with future European fixtures, use the saved device-local key and run exactly one scan. Do not repeatedly consume the paid API quota.
 - Success criteria: `matched_fixtures > 0`, `fresh_belgian_quotes > 0`, and inspect bookmaker + market coverage. If no fixture match remains, the report now exposes sample API team pairs and distinguishes team-name vs kickoff mismatch.
 - Existing approval gates remain untouched: fresh confirmed Belgian quotes, Poisson coverage/probability, +3% EV, and fixed €5 coupon stake. No odds are fabricated and no gates are bypassed.
+
+
+## 2026-12-16 — European daily scan and immutable bookmaker odds (integration pending)
+
+- Active branch: feat/european-daily-scan-frozen-odds-20261216, created from current main commit 2256335af010d6ecd7700193262613a7dd1d3268.
+- Rebuilt the 15-file implementation from superseded PR #109 on a clean current-main base. The previous branch was 42 commits ahead / 3 behind; the 3 main-only commits added the same fixture-scope and odds-lock paths, making the old PR non-mergeable. The clean branch includes the newer main fixture-scope helper and the stronger odds-lock validation.
+- Added the all-tier API-Football daily fixture mapper and browser scan; European geographic domestic senior men's scope; stable fixture-ID matching; paginated pre-match odds retrieval with partial-coverage reporting; future-scheduled-only prediction generation; first confirmed Belgian bookmaker quote lock per match/market/selection; and regression tests for fixtures, matching, Poisson form and immutable quotes.
+- Standard fixed virtual stake is now documented as €5 in README and the branch's D1 coupon API. Approved books remain Bwin, Unibet, Ladbrokes, Circus and betFIRST. Model probability/evidence and EV +3% gates remain unchanged.
+- API key remains in browser-local storage; it is sent directly from the browser to API-Football and is not included in Moneyball requests or stored in D1. Automatic daily scan only triggers when the signed-in user opens /mecze; it is not a background task.
+- API-Football official docs confirm /odds pagination of 10 records per page, odds availability 1–14 days before fixtures, seven-day history and roughly three-hour refresh cadence: https://www.api-football.com/documentation-v3
+- Baseline main CI run 49890336808 and Cloudflare production deploy run 49890336667 were successful for 2256335. New feature branch has not yet passed CI or Cloudflare verification; no production readiness claim is made. Real authenticated scan with matched fixtures and fresh Belgian quotes remains pending.
+- Detailed checkpoint: docs/MONEYBALL_EUROPEAN_SCAN_ODDS_LOCK_CHECKPOINT_2026-12-16.md. Project context index and README updated on this branch.
