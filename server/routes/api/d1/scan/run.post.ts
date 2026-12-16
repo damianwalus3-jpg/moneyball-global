@@ -187,12 +187,12 @@ async function importOdds(env:D1WorkerEnv,day:string,matches:MatchRow[],oddsDb:D
     const fixtureId=String(fixture?.["id"]??"");
     const kickoff=Date.parse(String(fixture?.["date"]??""));
     if(!Number.isFinite(kickoff))continue;
-    let match=fixtureId?apiMatchesByFixtureId.get(fixtureId):undefined;
+    let match:MatchRow|undefined=fixtureId?apiMatchesByFixtureId.get(fixtureId):undefined;
     if(match){matchedByFixtureId++;}
     else{
       const sameTeams=matches.filter(x=>teamNamesMatch(x.home_team,homeName)&&teamNamesMatch(x.away_team,awayName));
       if(sameTeams.length>0)teamNamesMatched++;
-      match=findMatchingTeamFixture(homeName,awayName,kickoff,matches);
+      match=findMatchingTeamFixture(homeName,awayName,kickoff,matches)??undefined;
       if(!match){
         if(sameTeams.length>0)timeMismatchFixtures++;
         if(unmatchedSamples.length<5&&homeName&&awayName)unmatchedSamples.push(homeName+" — "+awayName);
@@ -203,7 +203,6 @@ async function importOdds(env:D1WorkerEnv,day:string,matches:MatchRow[],oddsDb:D
     if(kickoff<=now){startedOrFinishedFixtures++;continue;}
     const update=String(item["update"]??"");const updateMs=Date.parse(update);
     if(!Number.isFinite(updateMs)||updateMs>now||now-updateMs>SIX_HOURS)continue;
-    const fixtureId=String(fixture?.["id"]??"");
     const books=Array.isArray(item["bookmakers"])?item["bookmakers"] as Array<Record<string,unknown>>:[];
     for(const book of books){
       const name=String(book["name"]??""),norm=name.toLowerCase().replace(/[^a-z0-9]+/g,"");
