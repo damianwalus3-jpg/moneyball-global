@@ -492,7 +492,7 @@ export default defineHandler(async(event)=>{
       ok:true,scan_id:scanId,date:day,matches_found:matches.length,predictions_created:statements.length,
       approved,rejected,fresh_belgian_quotes:quoteCount,api_football_odds_imported:imported,
       api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",
-      api_football_fixture_source:hasCanonicalBrowserFixtures?"API-Football":"FootyNomad",
+      api_football_fixture_source:hasBrowserFixturePayload?"API-Football":"FootyNomad",
       api_football_fixtures_total:Number(scanInput.api_football_fixtures_total??matches.length),
       api_football_fixtures_eligible:hasBrowserFixturePayload?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,
       api_football_filter_diagnostics:hasBrowserFixturePayload&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
