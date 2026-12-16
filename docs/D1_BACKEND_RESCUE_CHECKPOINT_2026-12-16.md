@@ -108,9 +108,8 @@ Only after diagnosis succeeds should the `core` phase be run with `confirm_impor
 
 ### Current cutover boundary
 - No business records have been imported to D1 yet.
-- No production frontend switch has been made.
-- Supabase is still the untouched source of truth and rollback copy.
-- D1 owner setup is deliberately disabled until the original owner row is imported. It can only initialize that existing row; it cannot create a new UUID.
+- The Supabase PostgreSQL database remains untouched and is still the source of truth.
+- D1 owner setup is deliberately disabled until the original owner row is imported. It can only initialize that existing UUID; it cannot create a new UUID.
 - The worker setup secret `MONEYBALL_OWNER_SETUP_CODE` is still not set and must only be configured after successful data import.
 
 ## Update — four-database free-plan sharding (2026-12-16)
@@ -241,15 +240,6 @@ This section is the current state of the rescue. It supersedes earlier lines in 
   - `moneyball-predictions-a-db` — historical prediction shard A.
   - `moneyball-predictions-b-db` — historical prediction shard B.
   - `moneyball-provider-odds-db` — provider quote history.
-- The production Worker remains in `parallel-shards-readiness-only` mode and explicitly returns `production_cutover=false`, `user_data_migrated=false`.
-
-### Final source inventory and export scope
-- Read-only PostgreSQL inventory confirmed all 27 public base tables. All non-empty business/system tables are included in the staged export, including 10 `project_work_log` rows.
-- The retired `mb3_*` tables, `moneyball_password_recovery`, `moneyball_tracker_source_audit` and `moneyball_jackpot_entries` currently contain zero rows. No password-recovery tokens, Supabase password hashes or active auth sessions are exported.
-- Main core currently contains approximately 20.4k records including the original owner row and 24 prediction records required by coupon/odds foreign keys.
-- Prediction history is partitioned by UUID first-nibble parity: 25,971 rows to A, 25,867 to B, and 24 referenced rows remain in main.
-- Provider odds: 219,022 records in ODDS, staged in UUID-keyset batches of 20,000, each split into numbered SQL files.
-- The main core export includes the project work log. Its PostgreSQL `changed_files` array and `test_results` JSONB are stored as JSON text in D1, while original IDs, task keys, statuses, commits, deployment references, blockers and timestamps are preserved.
 
 ### Migration and retry safety
 - Migrations `0001` through `0006` are applied and verified on all four production D1 databases.
@@ -262,14 +252,13 @@ This section is the current state of the rescue. It supersedes earlier lines in 
 - No business rows have yet been copied into D1. The original Supabase PostgreSQL database remains untouched and is still the source of truth.
 - The production frontend still uses Supabase; it has not been switched to D1. The parallel D1 API is deployed, but the full app cutover has not happened.
 - The Supabase organization remains on Free and the project is `ACTIVE_HEALTHY`; the prior `402 exceed_egress_quota` restriction has not been confirmed as lifted.
-- The only required owner-side prerequisite for the read-only export is a GitHub Actions repository secret named `SUPABASE_DB_URL`, set to the Supabase PostgreSQL Session Pooler connection URI (or direct PostgreSQL URI if direct connection is available). Keep it in GitHub Secrets only; never paste credentials into chat, issues or commits.
+- The only required owner-side prerequisite for the read-only export is a GitHub Actions repository secret named `SUPABASE_DB_URL`, set to the Supabase PostgreSQL Session Pooler connection URI (or direct PostgreSQL URI if direct connectivity is available). Keep it in GitHub Secrets only; never paste credentials into chat, issues or commits.
 - On Android: open the GitHub repository `damianwalus3-jpg/moneyball-global` → Settings → Secrets and variables → Actions → New repository secret. Use the exact name `SUPABASE_DB_URL` and paste the PostgreSQL Session Pooler URI from Supabase Dashboard → Project → Connect. Save it.
 - After that secret is saved, run the GitHub Actions workflow `MONEYBALL Supabase to free D1 shards migration` in `diagnose` mode first. This tests a read-only PostgreSQL connection. It does not export or write any records.
 - If the connection is still rejected by Supabase's egress restriction, stop. A Session Pooler connection is not assumed to bypass the service quota. The source must first become accessible again, or the owner must restore service/upgrade the plan.
 - If diagnosis succeeds, run `core` with `confirm_import=true`, then `predictions_a`, `predictions_b` and `provider_odds` in separate stages. Wait for every row-count and foreign-key verification to pass.
 - Only after the original owner UUID is imported should `MONEYBALL_OWNER_SETUP_CODE` be set in Cloudflare and the one-time D1 owner login initialized. The user must set a new D1 password; old Supabase password hashes/sessions are intentionally not migrated.
 - Do not switch any frontend routes until the data import, owner login, coupon/leg relationships, results, odds and bankroll totals are all reconciled and an Android end-to-end check succeeds.
-
 
 ## Update — current main after PRs #87–#90 (2026-12-16, Europe/Brussels)
 
@@ -299,12 +288,11 @@ This section supersedes the earlier "Latest validated state" commit reference ab
 ### Remaining blocker — source data access; no user records migrated
 - No business records have been imported to any D1 shard. Supabase remains the untouched source of truth and rollback copy.
 - The latest checkpoint still records the Supabase organization-level `402 exceed_egress_quota` restriction. A direct PostgreSQL or Session Pooler connection must not be assumed to bypass that restriction.
-- The required owner-side prerequisite remains a GitHub Actions repository secret named `SUPABASE_DB_URL`, containing the Supabase PostgreSQL Session Pooler connection URI (or a direct PostgreSQL URI only when direct connectivity is available). Set it only in GitHub repository Settings → Secrets and variables → Actions. Never send the URI/password in chat, issues, commits or source code.
+- The required owner-side prerequisite remains a GitHub Actions repository secret named `SUPABASE_DB_URL`, containing the Supabase PostgreSQL Session Pooler connection URI (or a direct PostgreSQL URI only when direct connectivity is available). Set it only in GitHub repository Settings → Secrets and variables → Actions. Never send the URI/password in chat, issues or commits.
 - The current migration workflow is `.github/workflows/d1-data-migration.yml`, with phases `diagnose`, `core`, `predictions_a`, `predictions_b` and `provider_odds`. Start with `diagnose`; it performs a read-only connectivity test and writes no user data.
 - If diagnosis returns 402 or another Supabase service restriction, stop data export/import and restore source access first. Do not initialize a new D1 owner or switch UI routes.
 - If diagnosis succeeds: run `core` with `confirm_import=true`; then `predictions_a`; then `predictions_b`; then resumable `provider_odds` batches. Each writing phase must finish source/destination row-count verification and `PRAGMA foreign_key_check` before its durable completion marker is written.
 - Expected export scope from the source audit: approximately 20.4k core rows including the owner and project work log; 25,971 prediction rows in shard A; 25,867 in shard B; 219,022 provider-odds rows in resumable 20k UUID batches. Preserve original owner UUID, IDs, coupon-leg references, nullable odds and work-log JSON.
-- After every phase is verified, reconcile per-table counts, original owner UUID, coupon/leg relationships, results, odds and bankroll totals. Keep Supabase intact for rollback.
 
 ### Cutover sequence — do not skip gates
 1. Confirm `SUPABASE_DB_URL` is set privately, then run `diagnose` only.
@@ -321,3 +309,44 @@ This section supersedes the earlier "Latest validated state" commit reference ab
 - Frontend cutover: not started by design.
 - Signed-in Android D1 end-to-end validation: not yet completed.
 - Do not claim MONEYBALL is fully recovered or production-cutover complete until all three remaining gates pass.
+
+## Update — read-only Supabase diagnosis passed (2026-12-16, Europe/Brussels)
+
+This update is based on the completed GitHub Actions run and its actual job logs, not only the green summary badge.
+
+### Confirmed run
+- Workflow: `MONEYBALL Supabase to free D1 shards migration`.
+- Run number: #1; GitHub Actions run ID: `49781433138`.
+- Branch: `main`; commit: `cfa13f9d42bd2036b17f60f92dd6dd6b971f04f0`.
+- Result: job `migrate` completed successfully in 18 seconds; the full run completed successfully in 22 seconds.
+- The step `Verify the source database connection without exporting records` completed successfully.
+- The workflow's import confirmation, export, all D1 write, count-verification and foreign-key import steps were skipped, as expected for `phase=diagnose` and `confirm_import=false`.
+
+### Actual PostgreSQL diagnostic output
+- PostgreSQL connection: **PASS**.
+- Database: `postgres`; server version: `17.11`.
+- Distinct business owner IDs reported by the diagnostic: **1**.
+- Read-only table counts reported:
+  - `matches`: 5,155
+  - `predictions`: 51,862
+  - `coupons`: 10
+  - `coupon_legs`: 25
+  - `match_results`: 2,415
+  - `bankroll_transactions`: 10
+  - `provider_odds`: 219,022
+- Total rows counted by the diagnostic: **278,499**.
+- The log explicitly states: `No source records were changed or exported.`
+- Diagnostic completion message: `Connection diagnostic complete.`
+
+### What this proves — and what it does not
+- The GitHub Actions secret `SUPABASE_DB_URL` is being read successfully by the workflow, and the PostgreSQL Session Pooler connection currently works.
+- This successful database connection is sufficient to move to a separately controlled export/import phase; it does not mean the data has already been migrated.
+- The successful connection does not by itself establish that the earlier Supabase HTTP/egress restriction has been lifted for every API. The verified fact is that this PostgreSQL read-only diagnostic passed.
+- No business records were exported, inserted into D1, modified or deleted by this run.
+- Supabase remains the source of truth. D1 remains a parallel backend; frontend cutover remains false.
+
+### Next gated action
+- Before any write, re-check the exporter and import workflow against the exact current `main` revision and reconcile the diagnostic counts with the exporter manifest/table inventory. In particular, do not assume the diagnostic's selected-table total is identical to the full 27-table export manifest.
+- Then the next possible write phase is `core` with `confirm_import=true`, but only after confirming the correct Cloudflare credentials/secrets are present and that the core import's preflight row ceiling and D1 daily write budget are satisfied.
+- Keep the Supabase source intact. Do not run prediction shards or provider odds before the core-complete marker is verified.
+- Since the database URI/password was accidentally pasted into the chat during setup, rotate the database password when operationally safe and update the GitHub Actions secret privately; never expose the new URI in chat or screenshots.
