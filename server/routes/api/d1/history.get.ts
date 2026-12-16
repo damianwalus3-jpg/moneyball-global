@@ -1,5 +1,10 @@
 import { defineHandler } from "nitro";
-import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
+import {
+  getD1Environment,
+  getSessionUser,
+  jsonResponse,
+  type D1DatabaseBinding,
+} from "../../../utils/d1-auth";
 
 interface PredictionRow extends Record<string, unknown> {
   id: string;
@@ -33,7 +38,7 @@ export default defineHandler(async (event) => {
     const cursorClause = beforeCreatedAt && beforeId
       ? " AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))"
       : "";
-    const queryFor = (source: typeof db) => {
+    const queryFor = (source: D1DatabaseBinding) => {
       const sql = baseSelect +
         " WHERE p.owner_id = ?" + cursorClause +
         " ORDER BY p.created_at DESC, p.id DESC LIMIT ?";
