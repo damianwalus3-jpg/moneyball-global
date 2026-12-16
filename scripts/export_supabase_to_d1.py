@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
-"""Read-only, owner-preserving PostgreSQL export for the MONEYBALL D1 rescue.
+"""Read-only, owner-preserving PostgreSQL export for the MONEYBALL free D1 shards.
 
-Core records are exported in foreign-key order (roughly 72k rows today).
-The large provider_odds table is exported by stable UUID keyset batches of
-40,000 rows. A cursor is kept in D1 after each verified batch.
+Layout:
+- core: app, fixtures, coupon/finance history and only predictions referenced by
+  coupon legs or odds snapshots (required by the main database foreign keys).
+- predictions_a / predictions_b: remaining predictions split deterministically
+  by the first UUID hex digit; each shard includes the user, scan runs and
+  fixtures required by its foreign keys.
+- provider_odds: quote history in its own D1 database, exported in UUID-keyset
+  batches so imports can be resumed across days.
+
+The PostgreSQL transaction is READ ONLY. No Supabase auth secrets, passwords,
+refresh tokens or sessions are exported.
 """
 from __future__ import annotations
 
@@ -16,16 +24,39 @@ import sys
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, NoReturn
 
 import psycopg
 from psycopg.rows import dict_row
 
 
+APP_USER_COLUMNS = (
+    "id", "email", "password_hash", "password_salt",
+    "created_at", "updated_at", "disabled",
+)
+
+PREDICTION_COLUMNS = (
+    "id","owner_id","match_id","model_version","market","selection",
+    "probability","confidence","verdict","rationale","created_at","group_name",
+    "odds","settlement_status","verified","note","data_source","data_coverage",
+    "prediction_type","pick","selection_status","rejection_reason","result_status",
+    "settled_at","notes","scan_run_id","stake","potential_return","profit_loss",
+    "decision_status","source_class",
+)
+
+PROVIDER_ODDS_COLUMNS = (
+    "id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport",
+    "market_group_id","market_id","market_name","selection_id","selection_label",
+    "selection_side","selection_line","selection_handicap","odds","suspended","phase",
+    "price_timestamp","provider_polled_at","captured_at","raw_quote","mapped_market",
+    "mapped_selection",
+)
+
+# Tables required by the main, operational database. Predictions are exported
+# separately so the large historical table can be sharded below 500 MB/DB.
 CORE_TABLES: list[tuple[str, tuple[str, ...]]] = [
     ("scan_runs", ("id","owner_id","scan_date","source","started_at","completed_at","status","matches_found","notes","created_at","matches_count")),
     ("matches", ("id","owner_id","scan_run_id","external_id","source","competition","country","gender","home_team","away_team","kickoff_at","status","created_at","updated_at","league","notes","kickoff_date")),
-    ("predictions", ("id","owner_id","match_id","model_version","market","selection","probability","confidence","verdict","rationale","created_at","group_name","odds","settlement_status","verified","note","data_source","data_coverage","prediction_type","pick","selection_status","rejection_reason","result_status","settled_at","notes","scan_run_id","stake","potential_return","profit_loss","decision_status","source_class")),
     ("coupons", ("id","owner_id","scan_run_id","name","coupon_type","status","target_legs","combined_odds","stake","potential_return","created_at","settled_at","notes","batch_id","total_odds","combined_probability","source_class")),
     ("coupon_legs", ("id","owner_id","coupon_id","prediction_id","leg_number","odds","status","created_at","match_id","prediction_type","pick","probability","result_status")),
     ("match_results", ("id","owner_id","match_id","home_score","away_score","outcome_1x2","verified","source","finished_at","verified_at","created_at","home_goals","away_goals","settled_at","notes")),
@@ -36,7 +67,6 @@ CORE_TABLES: list[tuple[str, tuple[str, ...]]] = [
     ("match_market_data", ("id","owner_id","match_id","source","provider_data","captured_at")),
     ("match_result_sources", ("id","match_id","source","external_match_id","source_status","home_score","away_score","source_url","fetched_at","raw")),
     ("mb_project_sources", ("id","source_name","role","enabled","coverage","access_notes","status","updated_at")),
-    # All system categories have owner_id NULL; export the whole registry.
     ("moneyball_tracker_categories", ("id","owner_id","category_key","display_name","description","category_group","sort_order","is_system","include_in_official_finance","created_at","is_active")),
     ("moneyball_tracker_category_aliases", ("id","source_table","source_value","category_id","created_at")),
     ("moneyball_tracker_source_audit", ("id","owner_id","entity_type","entity_id","previous_source_class","new_source_class","note","changed_by","changed_at")),
@@ -46,19 +76,17 @@ CORE_TABLES: list[tuple[str, tuple[str, ...]]] = [
     ("moneyball_provider_cache", ("owner_id","cache_key","provider","payload","fetched_at","expires_at","refreshing_until","updated_at")),
 ]
 
-PROVIDER_ODDS_COLUMNS = (
-    "id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport",
-    "market_group_id","market_id","market_name","selection_id","selection_label",
-    "selection_side","selection_line","selection_handicap","odds","suspended","phase",
-    "price_timestamp","provider_polled_at","captured_at","raw_quote","mapped_market",
-    "mapped_selection",
-)
-
+# Keep one day's batch comfortably below D1 Free's 100,000 row-write ceiling,
+# while leaving space for operational writes from the live application.
+PROVIDER_ROWS_PER_BATCH = 20_000
 ROWS_PER_SQL_INSERT = 80
-PROVIDER_ROWS_PER_BATCH = 40_000
+SHARD_UUID_HEX = {
+    "a": ["0", "2", "4", "6", "8", "a", "c", "e"],
+    "b": ["1", "3", "5", "7", "9", "b", "d", "f"],
+}
 
 
-def fail(message: str) -> "NoReturn":
+def fail(message: str) -> NoReturn:
     print(f"ERROR: {message}", file=sys.stderr)
     raise SystemExit(2)
 
@@ -97,6 +125,17 @@ def sql_literal(value: Any) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
+def write_batch(handle, table: str, col_sql: str, columns: tuple[str, ...], rows: list[dict[str, Any]]) -> None:
+    tuples = []
+    for row in rows:
+        values = ", ".join(sql_literal(row.get(column)) for column in columns)
+        tuples.append("(" + values + ")")
+    handle.write(
+        "INSERT OR IGNORE INTO " + quote_ident(table) + " (" + col_sql + ") VALUES\n"
+        + ",\n".join(tuples) + ";\n"
+    )
+
+
 def write_inserts(
     output: Path,
     table: str,
@@ -124,17 +163,6 @@ def write_inserts(
     if total == 0:
         output.unlink(missing_ok=True)
     return total
-
-
-def write_batch(handle, table: str, col_sql: str, columns: tuple[str, ...], rows: list[dict[str, Any]]) -> None:
-    tuples = []
-    for row in rows:
-        values = ", ".join(sql_literal(row.get(column)) for column in columns)
-        tuples.append("(" + values + ")")
-    handle.write(
-        "INSERT OR IGNORE INTO " + quote_ident(table) + " (" + col_sql + ") VALUES\n"
-        + ",\n".join(tuples) + ";\n"
-    )
 
 
 def source_owner_and_user(conn) -> tuple[str, dict[str, Any]]:
@@ -187,6 +215,24 @@ def available_columns(conn, table: str) -> set[str]:
         return {row["column_name"] for row in cur.fetchall()}
 
 
+def make_owner_row(owner_id: str, user: dict[str, Any]) -> dict[str, Any]:
+    created = user["created_at"]
+    return {
+        "id": owner_id,
+        "email": user["email"],
+        # Password setup is only allowed after the imported source owner exists.
+        "password_hash": "",
+        "password_salt": "",
+        "created_at": created,
+        "updated_at": created,
+        "disabled": 0,
+    }
+
+
+def export_owner_user(out_dir: Path, owner_id: str, user: dict[str, Any]) -> int:
+    return write_inserts(out_dir / "app_users.sql", "app_users", APP_USER_COLUMNS, [make_owner_row(owner_id, user)])
+
+
 def export_table(
     conn,
     out_dir: Path,
@@ -194,24 +240,18 @@ def export_table(
     columns: tuple[str, ...],
     *,
     owner_id: str | None,
-    batch_limit: int | None = None,
-    after_id: str | None = None,
-) -> tuple[int, str | None]:
+) -> int:
     actual = available_columns(conn, table)
     missing = [column for column in columns if column not in actual]
     if missing:
         fail(f"{table} is missing required source columns: {', '.join(missing)}")
 
     select_columns = ", ".join(quote_ident(column) for column in columns)
-    where_parts: list[str] = []
     params: list[Any] = []
+    where = ""
     if "owner_id" in columns and owner_id is not None and table != "moneyball_tracker_categories":
-        where_parts.append("owner_id = %s::uuid")
+        where = " WHERE owner_id = %s::uuid"
         params.append(owner_id)
-    if after_id:
-        where_parts.append("id > %s::uuid")
-        params.append(after_id)
-    where = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 
     if table == "moneyball_reschedule_sync_state":
         order = " ORDER BY singleton"
@@ -219,31 +259,25 @@ def export_table(
         order = " ORDER BY scan_date, external_id"
     elif table == "moneyball_tracker_categories":
         order = " ORDER BY owner_id NULLS FIRST, sort_order, id"
+    elif table == "moneyball_prediction_scan_state":
+        order = " ORDER BY scan_date"
+    elif table == "moneyball_provider_cache":
+        order = " ORDER BY cache_key"
     else:
         order = " ORDER BY " + quote_ident("id") if "id" in columns else ""
 
-    limit_sql = ""
-    if batch_limit is not None:
-        limit_sql = " LIMIT %s"
-        params.append(batch_limit)
-
-    query = f"SELECT {select_columns} FROM public.{quote_ident(table)}{where}{order}{limit_sql}"
-    target = out_dir / f"{table}.sql"
-
+    query = f"SELECT {select_columns} FROM public.{quote_ident(table)}{where}{order}"
     count = 0
-    last_id: str | None = None
+
     with conn.cursor(name=f"d1_export_{table}", row_factory=dict_row) as cur:
         cur.itersize = 500
         cur.execute(query, params)
 
         def rows():
-            nonlocal count, last_id
+            nonlocal count
             for row in cur:
-                if "id" in row:
-                    last_id = str(row["id"])
-                # Lease tokens are process-local. Start each migrated scan
-                # state as idle so old worker leases are never revived.
                 if table == "moneyball_prediction_scan_state":
+                    # Never revive an in-flight lease created by the old worker.
                     row["lease_token"] = None
                     row["lease_until"] = None
                     row["status"] = "idle"
@@ -252,11 +286,69 @@ def export_table(
                 count += 1
                 yield row
 
-        write_inserts(target, table, columns, rows())
-    return count, last_id
+        write_inserts(out_dir / f"{table}.sql", table, columns, rows())
+    return count
 
 
-def write_import_state(output: Path, dataset: str, last_id: str | None, imported: int, expected: int, status: str) -> None:
+def export_predictions(
+    conn,
+    out_dir: Path,
+    owner_id: str,
+    *,
+    shard: str | None,
+    coupon_linked_only: bool = False,
+) -> int:
+    actual = available_columns(conn, "predictions")
+    missing = [column for column in PREDICTION_COLUMNS if column not in actual]
+    if missing:
+        fail("predictions is missing columns: " + ", ".join(missing))
+
+    select_columns = ", ".join("p." + quote_ident(column) for column in PREDICTION_COLUMNS)
+    where_parts = ["p.owner_id = %s::uuid"]
+    params: list[Any] = [owner_id]
+
+    referenced = """(
+      EXISTS (SELECT 1 FROM public.coupon_legs cl WHERE cl.prediction_id = p.id)
+      OR EXISTS (SELECT 1 FROM public.odds_snapshots os WHERE os.prediction_id = p.id)
+    )"""
+
+    if coupon_linked_only:
+        where_parts.append(referenced)
+    else:
+        where_parts.append("NOT " + referenced)
+        if shard:
+            where_parts.append("substr(lower(replace(p.id::text, '-', '')), 1, 1) = ANY(%s)")
+            params.append(SHARD_UUID_HEX[shard])
+
+    query = (
+        "SELECT " + select_columns +
+        " FROM public.predictions p WHERE " + " AND ".join(where_parts) +
+        " ORDER BY p.id"
+    )
+    count = 0
+    with conn.cursor(name=f"d1_export_predictions_{shard or 'core'}", row_factory=dict_row) as cur:
+        cur.itersize = 500
+        cur.execute(query, params)
+
+        def rows():
+            nonlocal count
+            for row in cur:
+                count += 1
+                yield row
+
+        write_inserts(out_dir / "predictions.sql", "predictions", PREDICTION_COLUMNS, rows())
+
+    return count
+
+
+def write_import_state(
+    output: Path,
+    dataset: str,
+    last_id: str | None,
+    imported: int,
+    expected: int,
+    status: str,
+) -> None:
     now = datetime.now(timezone.utc).isoformat()
     sql = (
         "INSERT INTO moneyball_import_state "
@@ -269,27 +361,21 @@ def write_import_state(output: Path, dataset: str, last_id: str | None, imported
     (output.parent / f"{dataset}_state.sql").write_text(sql, encoding="utf-8")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=("core", "provider_odds"), required=True)
-    parser.add_argument("--provider-after-id", default="")
-    parser.add_argument("--provider-imported-before", type=int, default=0)
-    parser.add_argument("--provider-expected-rows", type=int, default=0)
-    parser.add_argument("--out-dir", type=Path, default=Path("d1-import"))
-    args = parser.parse_args()
+def write_verification_sql(out_dir: Path, expected: dict[str, int]) -> None:
+    statements = [
+        "SELECT " + sql_literal(table) +
+        " AS table_name, COUNT(*) AS actual, " + str(int(count)) +
+        " AS expected FROM " + quote_ident(table)
+        for table, count in expected.items()
+    ]
+    content = "-- Generated destination row-count checks.\n" + " UNION ALL\n".join(statements) + ";\n"
+    (out_dir / "verify.sql").write_text(content, encoding="utf-8")
 
+
+def open_source():
     database_url = os.environ.get("SUPABASE_DB_URL", "").strip()
     if not database_url or "://" not in database_url:
         fail("SUPABASE_DB_URL GitHub Actions secret is missing or is not a PostgreSQL connection URI.")
-
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    manifest: dict[str, Any] = {
-        "phase": args.phase,
-        "tables": {},
-        "rows_written_to_sql": 0,
-        "source_changed": False,
-    }
-
     try:
         conn = psycopg.connect(
             database_url,
@@ -299,43 +385,60 @@ def main() -> None:
         )
     except Exception as exc:
         fail(f"Could not connect to source PostgreSQL ({type(exc).__name__}); connection details were not printed.")
+    return conn
 
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--phase",
+        choices=("core", "predictions_a", "predictions_b", "provider_odds"),
+        required=True,
+    )
+    parser.add_argument("--provider-after-id", default="")
+    parser.add_argument("--provider-imported-before", type=int, default=0)
+    parser.add_argument("--provider-expected-rows", type=int, default=0)
+    parser.add_argument("--include-odds-dependencies", action="store_true")
+    parser.add_argument("--out-dir", type=Path, default=Path("d1-import"))
+    args = parser.parse_args()
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    manifest: dict[str, Any] = {
+        "phase": args.phase,
+        "shard": args.phase[-1] if args.phase in ("predictions_a", "predictions_b") else None,
+        "tables": {},
+        "rows_written_to_sql": 0,
+        "source_changed": False,
+    }
+
+    conn = open_source()
     with conn:
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
             cur.execute("SET LOCAL statement_timeout = '10min'")
+
         owner_id, user = source_owner_and_user(conn)
 
+        def add_table(table: str, count: int) -> None:
+            manifest["tables"][table] = count
+            manifest["rows_written_to_sql"] += count
+            print(f"Exported {table}: {count} rows")
+
         if args.phase == "core":
-            # Never migrate Supabase password hashes or active auth sessions.
-            # Preserve the source owner UUID so every owner_id FK remains valid.
-            created = user["created_at"]
-            user_row = {
-                "id": owner_id,
-                "email": user["email"],
-                "password_hash": "",
-                "password_salt": "",
-                "created_at": created,
-                "updated_at": created,
-                "disabled": 0,
-            }
-            write_inserts(
-                args.out_dir / "000_app_users.sql",
-                "app_users",
-                ("id","email","password_hash","password_salt","created_at","updated_at","disabled"),
-                [user_row],
-            )
-            manifest["tables"]["app_users"] = 1
-            manifest["rows_written_to_sql"] = 1
+            add_table("app_users", export_owner_user(args.out_dir, owner_id, user))
 
             for table, columns in CORE_TABLES:
-                count, _ = export_table(conn, args.out_dir, table, columns, owner_id=owner_id)
-                manifest["tables"][table] = count
-                manifest["rows_written_to_sql"] += count
-                print(f"Exported {table}: {count} rows")
+                add_table(table, export_table(conn, args.out_dir, table, columns, owner_id=owner_id))
+
+            # Coupon legs and odds snapshots have FKs to predictions in the
+            # main DB. The read-only audit currently finds 24 such rows.
+            add_table(
+                "predictions",
+                export_predictions(conn, args.out_dir, owner_id, shard=None, coupon_linked_only=True),
+            )
 
             if manifest["rows_written_to_sql"] > 90_000:
-                fail("Core import exceeds the 90,000-row daily safety ceiling; split it before writing to D1.")
+                fail("Core import exceeds the 90,000-row daily safety ceiling.")
 
             manifest["verify_expected"] = dict(manifest["tables"])
             write_import_state(
@@ -346,10 +449,37 @@ def main() -> None:
                 manifest["rows_written_to_sql"],
                 "complete",
             )
+
+        elif args.phase in ("predictions_a", "predictions_b"):
+            shard = args.phase[-1]
+            add_table("app_users", export_owner_user(args.out_dir, owner_id, user))
+            for table in ("scan_runs", "matches"):
+                columns = dict(CORE_TABLES)[table]
+                add_table(table, export_table(conn, args.out_dir, table, columns, owner_id=owner_id))
+
+            add_table("predictions", export_predictions(conn, args.out_dir, owner_id, shard=shard))
+            manifest["verify_expected"] = dict(manifest["tables"])
+            write_import_state(
+                args.out_dir / f"{args.phase}_state.sql",
+                args.phase,
+                None,
+                manifest["rows_written_to_sql"],
+                manifest["rows_written_to_sql"],
+                "complete",
+            )
+
         else:
             if args.provider_imported_before < 0:
                 fail("provider-imported-before must be non-negative.")
-            count, last_id = export_table(
+
+            if args.include_odds_dependencies:
+                add_table("app_users", export_owner_user(args.out_dir, owner_id, user))
+                for table in ("scan_runs", "matches"):
+                    columns = dict(CORE_TABLES)[table]
+                    add_table(table, export_table(conn, args.out_dir, table, columns, owner_id=owner_id))
+                manifest["odds_dependencies"] = dict(manifest["tables"])
+
+            provider_count, last_id = export_table_with_cursor(
                 conn,
                 args.out_dir,
                 "provider_odds",
@@ -364,29 +494,30 @@ def main() -> None:
 
             provider_total = args.provider_expected_rows or provider_total_actual
             if provider_total != provider_total_actual:
-                fail(
-                    "The provider_odds source row count changed during the multi-day export. "
-                    "Stop and review the D1 import cursor before continuing."
-                )
+                fail("provider_odds row count changed during the multi-day export; stop before continuing.")
 
-            imported_after = args.provider_imported_before + count
+            imported_after = args.provider_imported_before + provider_count
             if imported_after > provider_total:
                 fail("Provider-odds cursor exceeds the current source table row count.")
-            if count == 0 and imported_after < provider_total:
-                fail("Provider-odds keyset returned no rows before reaching the source total.")
-            status = "complete" if imported_after >= provider_total else "in_progress"
+            if provider_count == 0 and imported_after < provider_total:
+                fail("Provider-odds UUID cursor returned no rows before reaching the source total.")
 
-            manifest["tables"]["provider_odds"] = count
-            manifest["rows_written_to_sql"] = count
+            status = "complete" if imported_after >= provider_total else "in_progress"
+            add_table("provider_odds", provider_count)
             manifest["provider_odds_last_id"] = last_id or args.provider_after_id or None
             manifest["provider_rows_before"] = args.provider_imported_before
             manifest["provider_rows_after"] = imported_after
             manifest["provider_source_total"] = provider_total
             manifest["provider_status"] = status
-            manifest["verify_expected"] = {
-                "app_users": 1,
-                "provider_odds": imported_after,
-            }
+
+            manifest["verify_expected"] = {"provider_odds": imported_after}
+            if args.include_odds_dependencies:
+                manifest["verify_expected"].update({
+                    "app_users": manifest["tables"]["app_users"],
+                    "scan_runs": manifest["tables"]["scan_runs"],
+                    "matches": manifest["tables"]["matches"],
+                })
+
             write_import_state(
                 args.out_dir / "provider_odds_state.sql",
                 "provider_odds",
@@ -395,29 +526,69 @@ def main() -> None:
                 provider_total,
                 status,
             )
-            print(f"Exported provider_odds: {count} rows; progress {imported_after}/{provider_total}")
+            if args.include_odds_dependencies:
+                write_import_state(
+                    args.out_dir / "odds_dependencies_state.sql",
+                    "odds_dependencies",
+                    None,
+                    manifest["tables"]["app_users"] + manifest["tables"]["scan_runs"] + manifest["tables"]["matches"],
+                    manifest["tables"]["app_users"] + manifest["tables"]["scan_runs"] + manifest["tables"]["matches"],
+                    "complete",
+                )
+            print(f"Exported provider_odds: {provider_count} rows; progress {imported_after}/{provider_total}")
 
-    expected = manifest["verify_expected"]
-    verification_sql = " UNION ALL\n".join(
-        "SELECT "
-        + sql_literal(table)
-        + " AS table_name, COUNT(*) AS actual, "
-        + str(int(count))
-        + " AS expected FROM "
-        + quote_ident(table)
-        for table, count in expected.items()
-    ) + ";\n"
-    (args.out_dir / "verify.sql").write_text(
-        "-- Source-to-destination count checks generated by the read-only export.\n"
-        + verification_sql,
-        encoding="utf-8",
-    )
+    write_verification_sql(args.out_dir, manifest["verify_expected"])
     (args.out_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2, default=str),
         encoding="utf-8",
     )
     print("Export complete. Source transaction was read-only; no Supabase data was changed.")
     print(json.dumps(manifest, indent=2, default=str))
+
+
+def export_table_with_cursor(
+    conn,
+    out_dir: Path,
+    table: str,
+    columns: tuple[str, ...],
+    *,
+    owner_id: str,
+    batch_limit: int,
+    after_id: str | None,
+) -> tuple[int, str | None]:
+    actual = available_columns(conn, table)
+    missing = [column for column in columns if column not in actual]
+    if missing:
+        fail(f"{table} is missing columns: {', '.join(missing)}")
+
+    select_columns = ", ".join(quote_ident(column) for column in columns)
+    query = (
+        "SELECT " + select_columns + " FROM public." + quote_ident(table) +
+        " WHERE owner_id = %s::uuid" +
+        (" AND id > %s::uuid" if after_id else "") +
+        " ORDER BY id LIMIT %s"
+    )
+    params: list[Any] = [owner_id]
+    if after_id:
+        params.append(after_id)
+    params.append(batch_limit)
+
+    count = 0
+    last_id: str | None = None
+    with conn.cursor(name=f"d1_export_{table}_batch", row_factory=dict_row) as cur:
+        cur.itersize = 500
+        cur.execute(query, params)
+
+        def rows():
+            nonlocal count, last_id
+            for row in cur:
+                last_id = str(row["id"])
+                count += 1
+                yield row
+
+        write_inserts(out_dir / f"{table}.sql", table, columns, rows())
+
+    return count, last_id
 
 
 if __name__ == "__main__":
