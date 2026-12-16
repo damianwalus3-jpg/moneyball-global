@@ -1,6 +1,7 @@
 export interface D1Statement {
   bind(...values: (string | number | null)[]): D1Statement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[]; success: boolean }>;
   run(): Promise<{ success: boolean }>;
 }
 
@@ -96,10 +97,13 @@ export async function hashPassword(password: string, salt: string): Promise<stri
     false,
     ["deriveBits"],
   );
+  const saltBytes = fromBase64(salt);
+  const saltBuffer = new ArrayBuffer(saltBytes.byteLength);
+  new Uint8Array(saltBuffer).set(saltBytes);
   const derived = await crypto.subtle.deriveBits(
     {
       name: "PBKDF2",
-      salt: fromBase64(salt),
+      salt: saltBuffer,
       iterations: 210_000,
       hash: "SHA-256",
     },
