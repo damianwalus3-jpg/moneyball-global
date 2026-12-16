@@ -97,9 +97,29 @@ jobs:
           PY
           done
 
-      - name: Confirm the production Worker can see all four D1 databases
+      - name: Confirm the production Worker sees all four D1 databases with seven migrations
+        shell: bash
         run: |
+          set -euo pipefail
           response="$(curl --fail --silent --show-error \
             https://moneyball-global.damianwalus3.workers.dev/api/d1/health)"
           echo "$response"
-          echo "$response" | grep -q '"schema_ready":true'
+          D1_HEALTH_RESPONSE="$response" python - <<'PY'
+          import json, os, sys
+          payload = json.loads(os.environ["D1_HEALTH_RESPONSE"])
+          if payload.get("schema_ready") is not True:
+              raise SystemExit("FAIL: production D1 schema_ready is not true")
+          if payload.get("production_cutover") is not False or payload.get("user_data_migrated") is not False:
+              raise SystemExit("FAIL: unexpected production cutover/data migration state")
+          expected = ("main", "predictions_a", "predictions_b", "odds")
+          databases = payload.get("databases") or {}
+          for key in expected:
+              db = databases.get(key) or {}
+              if db.get("ready") is not True:
+                  raise SystemExit(f"FAIL {key}: database is not ready: {db}")
+              if db.get("migrations_applied") != 7 or db.get("migrations_required") != 7:
+                  raise SystemExit(f"FAIL {key}: expected migration count 7/7, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("missing_tables") != []:
+                  raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
+              print(f"PASS {key}: ready, 7/7 migrations, no missing tables")
+          PY
