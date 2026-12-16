@@ -1,0 +1,176 @@
+import { defineHandler } from "nitro";
+import {
+  getD1Environment,
+  getSessionUser,
+  jsonResponse,
+  validOrigin,
+  type D1DatabaseBinding,
+} from "../../../utils/d1-auth";
+import { buildD1CouponPageData } from "../../../utils/d1-coupon-page";
+import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
+import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
+
+const QUERY_CHUNK = 100;
+
+async function selectByIds(
+  db: D1DatabaseBinding,
+  table: "matches" | "predictions" | "match_results",
+  idColumn: "id" | "match_id",
+  ownerId: string,
+  ids: string[],
+): Promise<Record<string, unknown>[]> {
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  const rows: Record<string, unknown>[] = [];
+  for (let offset = 0; offset < uniqueIds.length; offset += QUERY_CHUNK) {
+    const chunk = uniqueIds.slice(offset, offset + QUERY_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const result = await db.prepare(
+      "SELECT * FROM " + table +
+        " WHERE owner_id = ? AND " + idColumn + " IN (" + placeholders + ")",
+    ).bind(ownerId, ...chunk).all<Record<string, unknown>>();
+    rows.push(...(result.results ?? []));
+  }
+  return rows;
+}
+
+async function selectTodayPredictions(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  matchIds: string[],
+): Promise<Record<string, unknown>[]> {
+  return selectByIds(db, "predictions", "id", ownerId, matchIds.length
+    ? (await selectPredictionIdsForMatches(db, ownerId, matchIds))
+    : []);
+}
+
+async function selectPredictionIdsForMatches(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  matchIds: string[],
+): Promise<string[]> {
+  const result: string[] = [];
+  for (let offset = 0; offset < matchIds.length; offset += QUERY_CHUNK) {
+    const chunk = matchIds.slice(offset, offset + QUERY_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const page = await db.prepare(
+      "SELECT id FROM predictions WHERE owner_id = ? AND match_id IN (" + placeholders + ")",
+    ).bind(ownerId, ...chunk).all<{ id: string }>();
+    result.push(...(page.results ?? []).map((row) => row.id));
+  }
+  return result;
+}
+
+export default defineHandler(async (event) => {
+  const request = event.req as unknown as Request;
+  if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
+
+  const env = getD1Environment(request);
+  const db = env?.DB;
+  const predictionsA = env?.PREDICTIONS_A;
+  const predictionsB = env?.PREDICTIONS_B;
+  if (!db || !predictionsA || !predictionsB) {
+    return jsonResponse({ ok: false, error: "D1_SHARD_BINDING_UNAVAILABLE" }, 503);
+  }
+
+  try {
+    const user = await getSessionUser(db, request);
+    if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
+
+    const day = brusselsDayKey(new Date());
+    const [year = 1970, month = 1, date = 1] = day.split("-").map(Number);
+    const nextDay = new Date(Date.UTC(year, month - 1, date + 1)).toISOString().slice(0, 10);
+    const from = brusselsInputToISO(day + "T00:00");
+    const to = brusselsInputToISO(nextDay + "T00:00");
+    if (!from || !to) {
+      return jsonResponse({ ok: false, error: "BRUSSELS_DAY_RANGE_INVALID" }, 503);
+    }
+
+    const [matchesResult, couponsResult, legsResult] = await Promise.all([
+      db.prepare(
+        "SELECT * FROM matches WHERE owner_id = ? AND " +
+          "((kickoff_at >= ? AND kickoff_at < ?) OR (kickoff_at IS NULL AND kickoff_date = ?)) " +
+          "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC",
+      ).bind(user.id, from, to, day).all<Record<string, unknown>>(),
+      db.prepare(
+        "SELECT * FROM coupons WHERE owner_id = ? ORDER BY created_at DESC",
+      ).bind(user.id).all<Record<string, unknown>>(),
+      db.prepare(
+        "SELECT * FROM coupon_legs WHERE owner_id = ? ORDER BY created_at ASC, leg_number ASC",
+      ).bind(user.id).all<Record<string, unknown>>(),
+    ]);
+
+    const todayMatches = (matchesResult.results ?? []).filter((row) =>
+      isEligibleEuropeanMatch({
+        country: typeof row["country"] === "string" ? row["country"] : null,
+        competition: typeof row["competition"] === "string" ? row["competition"] : null,
+        league: typeof row["league"] === "string" ? row["league"] : null,
+        gender: typeof row["gender"] === "string" ? row["gender"] : null,
+        home_team: String(row["home_team"] ?? ""),
+        away_team: String(row["away_team"] ?? ""),
+        source: typeof row["source"] === "string" ? row["source"] : null,
+        external_id: typeof row["external_id"] === "string" ? row["external_id"] : null,
+      }),
+    );
+    const todayMatchIds = todayMatches.map((row) => String(row["id"]));
+    const coupons = couponsResult.results ?? [];
+    const legs = legsResult.results ?? [];
+    const linkedPredictionIds = legs.map((leg) => String(leg["prediction_id"] ?? "")).filter(Boolean);
+
+    const [linkedPredictions, mainTodayPredictions, shardATodayPredictions, shardBTodayPredictions] = await Promise.all([
+      selectByIds(db, "predictions", "id", user.id, linkedPredictionIds),
+      selectTodayPredictions(db, user.id, todayMatchIds),
+      selectTodayPredictions(predictionsA, user.id, todayMatchIds),
+      selectTodayPredictions(predictionsB, user.id, todayMatchIds),
+    ]);
+
+    const allPredictionRows = new Map<string, Record<string, unknown>>();
+    for (const row of [
+      ...linkedPredictions,
+      ...mainTodayPredictions,
+      ...shardATodayPredictions,
+      ...shardBTodayPredictions,
+    ]) {
+      allPredictionRows.set(String(row["id"]), row);
+    }
+
+    const allMatchIds = [...new Set([
+      ...todayMatchIds,
+      ...[...allPredictionRows.values()].map((row) => String(row["match_id"] ?? "")),
+    ].filter(Boolean))];
+
+    const [historicalMatches, results] = await Promise.all([
+      selectByIds(db, "matches", "id", user.id, allMatchIds),
+      selectByIds(db, "match_results", "match_id", user.id, allMatchIds),
+    ]);
+
+    const data = buildD1CouponPageData({
+      todayMatches,
+      historicalMatches,
+      linkedPredictions,
+      todayPredictions: [
+        ...mainTodayPredictions,
+        ...shardATodayPredictions,
+        ...shardBTodayPredictions,
+      ],
+      coupons,
+      legs,
+      results,
+    });
+
+    return jsonResponse({
+      ok: true,
+      day,
+      data,
+      sources: {
+        operational: "moneyball-global-db",
+        predictions: [
+          "moneyball-global-db",
+          "moneyball-predictions-a-db",
+          "moneyball-predictions-b-db",
+        ],
+      },
+    });
+  } catch {
+    return jsonResponse({ ok: false, error: "COUPON_PAGE_QUERY_FAILED" }, 503);
+  }
+});
