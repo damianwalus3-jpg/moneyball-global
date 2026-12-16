@@ -447,3 +447,22 @@ The current implementation uses:
 - The latest deployed main therefore contains the count-only verification fix. The only remaining CORE action is a new manual workflow dispatch with branch `main`, phase `verify_core`, and confirmation `true`.
 - Do not use phase `core` for this next step unless the count-only verification detects actual missing destination rows. `verify_core` performs no business-row re-import; it compares source counts, checks destination counts, runs the foreign-key integrity check, and writes the completion marker only after success.
 - Supabase remains read-only and the production frontend has not been switched to D1. CORE is not declared complete until the verification logs and `core=complete` marker are confirmed.
+
+
+## Update — CORE verification completed successfully (2026-12-16)
+
+- Manual workflow run #7 / ID `49798973818` on `main`, phase `verify_core`, completed with **success**.
+- This was a count-only recovery/verification pass: source count queries ran successfully; all business-row import steps were skipped, including core rows, prediction archives and provider-odds batches.
+- Destination verification output: **all 22 source table counts match the destination D1**. The counts recorded were:
+  - app_users 1; scan_runs 217; matches 5,155; predictions 24.
+  - coupons 10; coupon_legs 25; match_results 2,415; odds_snapshots 8; bankroll_transactions 10.
+  - moneyball_global_scan_runs 1,957; moneyball_global_fixture_feed 4,671.
+  - match_market_data 3,100; match_result_sources 2,723; mb_project_sources 18; project_work_log 10.
+  - moneyball_tracker_categories 15; moneyball_tracker_category_aliases 14; moneyball_tracker_source_audit 0; moneyball_jackpot_entries 0.
+  - moneyball_prediction_scan_state 16; moneyball_reschedule_sync_state 1; moneyball_provider_cache 1.
+- The checker reported: `D1 import verification passed. All 22 source table counts match the destination.`
+- Foreign-key check: `PASS: PRAGMA foreign_key_check returned zero violations.`
+- The `Save verified core import marker` step completed successfully against remote `moneyball-global-db`. Wrangler reported the state upsert successful (1 query; rows written 2; changed_db true), so CORE completion marker was committed only after both count and FK checks passed.
+- Overall GitHub Actions run conclusion: **success**.
+- Supabase source was only read. No business rows were re-imported in this run.
+- **CORE is now verified complete.** The next migration phases can proceed in this order: `predictions_a`, `predictions_b`, then `provider_odds` (UUID-keyset batches). Keep Supabase intact and do not switch the frontend to D1 until every remaining shard, owner-scoped API read path and Android end-to-end checks pass.
