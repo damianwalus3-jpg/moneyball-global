@@ -51,8 +51,8 @@ const TABLE_REFRESH_BY_NAME: Partial<Record<TableName, TableRefreshPolicy>> = {
   },
   coupon_legs: {
     ...TABLE_REFRESH,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    staleTime: 2 * 60_000,
+    refetchInterval: 5 * 60_000,
   },
 };
 
@@ -249,8 +249,6 @@ export function dashboardSelectedPicksQuery() {
     queryFn: fetchDashboardSelectedPicks,
     retry: false,
     ...LIVE_REFRESH,
-    staleTime: 10_000,
-    refetchInterval: 30_000,
   });
 }
 
