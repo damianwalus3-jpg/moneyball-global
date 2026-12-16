@@ -172,7 +172,7 @@ describe("browser-direct API-Football scan transport", () => {
     expect(body).toContain('"api_football_source":"browser"');
     expect(body).toContain('"api_football_fixture_source":"api-football"');
     expect(body).toContain('"api_football_odds"');
-    expect(body).toContain('"type":"League"');
+    expect(body).toContain('"type":"league"');
     expect(body).toContain('"catalog_seasons":[' + scanSeason + ']');
     expect(body).not.toContain(key);
   });
