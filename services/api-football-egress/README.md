@@ -1,6 +1,6 @@
 # MONEYBALL API-Football fixed-egress relay
 
-This small Cloud Run service forwards only the two API-Football GET endpoints Moneyball needs: `/status` and `/odds`. It keeps the paid API key on the relay, authenticates the Worker with a separate random bearer token, rejects every other path/method/query, and forwards only documented rate-limit response headers. It never logs request headers, tokens, API keys, or query strings.
+This small Cloud Run service forwards only the two API-Football GET endpoints Moneyball needs (the CI pipeline also validates the relay's Node.js syntax): `/status` and `/odds`. It keeps the paid API key on the relay, authenticates the Worker with a separate random bearer token, rejects every other path/method/query, and forwards only documented rate-limit response headers. It never logs request headers, tokens, API keys, or query strings.
 
 ## Why this exists
 
