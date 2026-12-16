@@ -10,6 +10,7 @@ import { cancelD1Coupon, createD1CouponBatch } from "@/lib/d1-api";
 import { d1CouponPageDataQuery, d1LatestScanRunQuery } from "@/lib/queries";
 import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, buildCouponBatch } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
+import { getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
 export const Route=createFileRoute("/_authenticated/kupony")({
  head:()=>({meta:[{title:"Kupony — MONEYBALL GLOBAL 2.0"}]}),
@@ -17,6 +18,16 @@ export const Route=createFileRoute("/_authenticated/kupony")({
  pendingComponent:PageLoader,component:Kupony
 });
 function statusLabel(v:string){return ({pending:"W grze",won:"Wygrany",lost:"Przegrany",void:"Zwrot",cancelled:"Anulowany"} as Record<string,string>)[v]??v;}
+function couponSelection(market:unknown,selection:unknown){
+ const m=String(market??"");const s=String(selection??"—");
+ if(m==="DOUBLE_CHANCE")return s+" · podwójna szansa";
+ if(m==="1X2")return s+" · wynik 1X2";
+ if(m==="GOALS")return s.replace("OVER_","Over ").replace("UNDER_","Under ").replace("BTTS_YES","Obie strzelą: TAK").replace("BTTS_NO","Obie strzelą: NIE");
+ return s;
+}
+function predictionCoverage(value:unknown):Record<string,unknown>{
+ return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
+}
 function Kupony(){
  const client=useQueryClient(),query=useQuery(d1CouponPageDataQuery()),scan=useQuery(d1LatestScanRunQuery());
  const matches=query.data?.matches??[],predictions=query.data?.predictions??[],coupons=query.data?.coupons??[],legs=query.data?.legs??[];
@@ -60,23 +71,56 @@ function Kupony(){
    <label className="mt-3 block text-xs text-muted-foreground">Nazwa kuponu</label><input value={name} onChange={e=>setName(e.target.value)} className="mt-1 h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm"/>
    <div className="mt-3 text-sm text-muted-foreground">Dostępne zatwierdzone typy z kursem: <strong className="text-foreground">{uniqueCandidates.length}</strong>. Mecze użyte w kuponach pozostających w grze są pomijane.</div>
    <div className="mt-3 flex flex-wrap gap-2"><Button onClick={generate} disabled={uniqueCandidates.length<legsCount}>Utwórz podgląd</Button><Button variant="outline" onClick={()=>{saveRequestId.current=null;setPreview([]);}} disabled={!preview.length}>Wyczyść</Button></div>
-   {preview.length>0&&<div className="mt-4 rounded-lg border border-primary/30 p-3"><div className="font-semibold">{legsCount===1?"Kupon single":"Kupon MEGA"}</div>
-    {coupon.map(p=><div key={p.id} className="mt-2 flex flex-wrap justify-between gap-2 text-sm"><span>{matchLabel(matchById.get(p.match_id))} · {p.market} · {p.selection} · {fmtPct(p.probability)}</span><strong>{fmtOdds(p.odds)}</strong></div>)}
-    <div className="mt-3 grid grid-cols-2 gap-3"><div><div className="eyebrow">Kurs łączny</div><div className="num text-xl font-bold">{fmtOdds(combinedOdds)}</div></div><div><div className="eyebrow">Zwrot brutto</div><div className="num text-xl font-bold">{fmtMoney(potentialReturn)}</div></div></div>
-    <div className="mt-1 text-xs text-muted-foreground">Stawka €5 · szacowany zysk netto {fmtMoney(potentialReturn-5)}. To wyliczenie, nie gwarancja.</div>
-    <Button className="mt-3" onClick={()=>save.mutate()} disabled={save.isPending}>{save.isPending?"Zapisuję…":"Zapisz kupon i zarejestruj stawkę 5 €"}</Button>
+   {preview.length>0&&<div className="mt-4 rounded-xl border border-primary/30 p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-bold">{legsCount===1?"Kupon single":"Kupon MEGA"}</div><Badge variant="outline">{coupon.length} zdarzenia</Badge></div>
+    {coupon.map((p,index)=>{
+     const coverage=predictionCoverage(p.data_coverage),locked=coverage["odds_locked"]===true;
+     return <div key={p.id} className="mt-2 rounded-lg border border-border p-3">
+      <div className="flex items-center justify-between gap-2"><span className="eyebrow">ZDARZENIE {index+1}</span>{locked&&<Badge variant="success">KURS ZABLOKOWANY</Badge>}</div>
+      <div className="mt-1 font-semibold">{matchLabel(matchById.get(p.match_id))}</div>
+      <div className="mt-1 text-sm">{couponSelection(p.market,p.selection)}</div>
+      <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm"><span className="text-muted-foreground">Prawdopodobieństwo modelu {fmtPct(p.probability)}</span><strong>Kurs {fmtOdds(p.odds)}</strong></div>
+      {typeof coverage["odds_bookmaker"]==="string"&&<div className="mt-1 text-xs text-muted-foreground">Bukmacher: {coverage["odds_bookmaker"]} · cena zapisana jako pierwsza potwierdzona</div>}
+     </div>;
+    })}
+    <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+     <div><div className="eyebrow">Stawka</div><div className="num text-xl font-bold">{fmtMoney(5)}</div></div>
+     <div><div className="eyebrow">Kurs łączny</div><div className="num text-xl font-bold">{fmtOdds(combinedOdds)}</div></div>
+     <div><div className="eyebrow">Zwrot brutto</div><div className="num text-xl font-bold">{fmtMoney(potentialReturn)}</div></div>
+    </div>
+    <div className="mt-2 text-sm text-muted-foreground">Szacowany zysk netto: <strong className="text-foreground">{fmtMoney(potentialReturn-5)}</strong>. Zwrot brutto nie jest gwarantowaną wygraną.</div>
+    <Button className="mt-3 w-full sm:w-auto" onClick={()=>save.mutate()} disabled={save.isPending}>{save.isPending?"Zapisuję…":"Zapisz kupon i zarejestruj stawkę 5 €"}</Button>
    </div>}
   </section>
   <section><h2 className="mb-2 font-bold uppercase">Historia kuponów</h2>
    {query.isPending?<PageLoader/>:query.isError?<div className="surface-card p-4 text-sm text-destructive">Nie udało się odczytać kuponów z D1. {query.error.message}</div>:coupons.length===0?<EmptyState icon={Ticket} title="Brak kuponów" description="Zatwierdzone typy pojawią się w generatorze po skanie."/>:<div className="grid gap-2">
     {[...coupons].sort((a,b)=>b.created_at.localeCompare(a.created_at)).map(c=>{
-     const couponLegs=legs.filter(l=>l.coupon_id===c.id),prices=couponLegs.map(l=>Number(l.odds??predictionById.get(l.prediction_id)?.odds??0));
-     const combined=c.combined_odds??prices.reduce((t,v)=>t*v,1),gross=c.potential_return??Number(c.stake??5)*combined;
-     return <article key={c.id} className="surface-card p-3"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{c.name}</strong><Badge variant={c.status==="won"?"success":c.status==="lost"?"destructive":c.status==="pending"?"secondary":"outline"}>{statusLabel(c.status)}</Badge></div>
-      <div className="mt-1 text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pl-BE")} · {c.coupon_type} · {c.target_legs} zdarzenia</div>
-      {couponLegs.map(l=><div key={l.id} className="mt-2 text-sm">{matchLabel(matchById.get(l.match_id??""))} · {l.pick??predictionById.get(l.prediction_id)?.selection} · kurs {fmtOdds(l.odds??predictionById.get(l.prediction_id)?.odds)}</div>)}
-      <div className="mt-2 flex flex-wrap gap-x-4 text-sm"><span>Stawka <strong>{fmtMoney(c.stake)}</strong></span><span>Kurs <strong>{fmtOdds(combined)}</strong></span><span>Zwrot brutto <strong>{fmtMoney(gross)}</strong></span></div>
-      {c.status==="pending"&&<Button className="mt-2" size="sm" variant="outline" onClick={()=>cancel.mutate(c.id)} disabled={cancel.isPending}><Trash2/> Anuluj i zwróć stawkę</Button>}
+     const couponLegs=legs.filter(l=>l.coupon_id===c.id).sort((a,b)=>a.leg_number-b.leg_number);
+     const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds??null})));
+     return <article key={c.id} className="surface-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2"><strong className="text-base leading-6">{c.name}</strong><Badge variant={c.status==="won"?"success":c.status==="lost"?"destructive":c.status==="pending"?"secondary":"outline"}>{statusLabel(c.status)}</Badge></div>
+      <div className="mt-1 text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pl-BE")} · {c.coupon_type} · {couponLegs.length} zdarzenia</div>
+      <div className="mt-3 grid gap-2">
+       {couponLegs.map((l,index)=>{
+        const prediction=predictionById.get(l.prediction_id),coverage=predictionCoverage(prediction?.data_coverage);
+        const price=l.odds??prediction?.odds??null,locked=coverage["odds_locked"]===true;
+        const selection=l.pick??prediction?.selection??"—";
+        return <div key={l.id} className="rounded-lg border border-border p-3">
+         <div className="flex items-center justify-between gap-2"><span className="eyebrow">ZDARZENIE {index+1}</span>{locked&&<Badge variant="success">KURS ZABLOKOWANY</Badge>}</div>
+         <div className="mt-1 font-semibold">{matchLabel(matchById.get(l.match_id??prediction?.match_id??""))}</div>
+         <div className="mt-1 text-sm">{couponSelection(prediction?.market,selection)}</div>
+         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm"><span>Kurs <strong>{fmtOdds(price)}</strong></span><span className="text-muted-foreground">{String(coverage["odds_bookmaker"]??"Kurs źródłowy zapisany w typie")}</span></div>
+        </div>;
+       })}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 sm:grid-cols-3">
+       <div><div className="eyebrow">Stawka</div><div className="num text-lg font-bold">{fmtMoney(totals.stake)}</div></div>
+       <div><div className="eyebrow">Kurs łączny</div><div className="num text-lg font-bold">{fmtOdds(totals.combinedOdds)}</div></div>
+       <div><div className="eyebrow">Zwrot brutto</div><div className="num text-lg font-bold">{fmtMoney(totals.grossReturn)}</div></div>
+      </div>
+      {totals.netProfit!=null&&<div className="mt-1 text-xs text-muted-foreground">Zysk netto po odjęciu stawki: <strong className="text-foreground">{fmtMoney(totals.netProfit)}</strong>.</div>}
+      {totals.combinedOdds==null&&<div className="mt-2 text-xs text-warning">Brak pełnego zestawu zapisanych kursów — nie wyświetlam sztucznego kursu 0,00.</div>}
+      {c.status==="pending"&&<Button className="mt-3" size="sm" variant="outline" onClick={()=>cancel.mutate(c.id)} disabled={cancel.isPending}><Trash2/> Anuluj i zwróć stawkę</Button>}
      </article>;
     })}
    </div>}

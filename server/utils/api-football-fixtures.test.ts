@@ -34,8 +34,9 @@ describe("API-Football daily European fixture mapping", () => {
       makeFixture(2, "France", "National 2 - Group C"),
       makeFixture(3, "Poland", "III Liga - Group 1"),
       makeFixture(4, "Spain", "Tercera Federación - Group 1"),
+      makeFixture(5, "Poland", "Senior Football Competition"),
     ], "2026-12-16");
-    expect(rows.map(row => row.external_id)).toEqual(["1", "2", "3", "4"]);
+    expect(rows.map(row => row.external_id)).toEqual(["1", "2", "3", "4", "5"]);
   });
 
   it("excludes cups, international tournaments, women, youth and non-European leagues", () => {
@@ -46,6 +47,8 @@ describe("API-Football daily European fixture mapping", () => {
       makeFixture(4, "Spain", "Primera División", { home: "Real Madrid Castilla" }),
       makeFixture(5, "USA", "Major League Soccer"),
       makeFixture(6, "Israel", "Ligat Winner"),
+      makeFixture(7, "England", "National Cup", { type: "League" }),
+      makeFixture(8, "England", "Unlisted Competition", { type: "Regional" }),
     ], "2026-12-16");
     expect(rows).toEqual([]);
   });

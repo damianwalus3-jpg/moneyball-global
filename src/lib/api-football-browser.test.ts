@@ -60,8 +60,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
           fixture(12, "England", "FA Cup", "Team E", "Team F", "Cup"),
           fixture(13, "USA", "Major League Soccer", "Team G", "Team H"),
           fixture(14, "Sweden", "Damallsvenskan", "Team I", "Team J"),
+          fixture(15, "Poland", "Senior Football Competition", "Team K", "Team L"),
         ],
-        results: 5,
+        results: 6,
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -87,9 +88,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(fixturesInit.credentials).toBe("omit");
 
     expect(result.api_football_fixture_source).toBe("api-football");
-    expect(result.api_football_fixtures_total).toBe(5);
-    expect(result.api_football_fixtures_eligible).toBe(2);
-    expect(result.api_football_fixtures.map(x => (x["fixture"] as Record<string, unknown>)["id"])).toEqual([10, 11]);
+    expect(result.api_football_fixtures_total).toBe(6);
+    expect(result.api_football_fixtures_eligible).toBe(3);
+    expect(result.api_football_fixtures.map(x => (x["fixture"] as Record<string, unknown>)["id"] )).toEqual([10, 11, 15]);
     expect(result.api_football_odds).toHaveLength(2);
     expect(result.api_football_odds_pages_fetched).toBe(2);
     expect(result.api_football_odds_pages_total).toBe(2);

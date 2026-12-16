@@ -109,7 +109,7 @@ function Mecze(){
      <div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div>
     </div>
     <div className="mt-2 text-xs text-muted-foreground">
-     Terminarz: {result.api_football_fixtures_eligible??result.matches_found} kwalifikujących się lig · źródło: {result.api_football_fixture_source??"—"} · kursy: {result.api_football_odds_pages_fetched??0}/{result.api_football_odds_pages_total??0} stron {result.api_football_odds_complete===false?"(częściowo)":""}
+     API-Football: {result.api_football_fixtures_total??result.matches_found} spotkań w odpowiedzi · {result.api_football_fixtures_eligible??result.matches_found} po filtrze lig europejskich · {Math.max(0,Number(result.api_football_fixtures_total??result.matches_found)-Number(result.api_football_fixtures_eligible??result.matches_found))} wykluczonych · źródło: {result.api_football_fixture_source??"—"} · kursy: {result.api_football_odds_pages_fetched??0}/{result.api_football_odds_pages_total??0} stron {result.api_football_odds_complete===false?"(częściowo)":""}
     </div>
     <div className="mt-1 text-xs text-muted-foreground">
      Rynki z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0} · zablokowane typy użyte ponownie: {result.locked_predictions_reused??0} · powtórzone odrzucenia bez kursu pominięte: {result.duplicate_unpriced_predictions_skipped??0}

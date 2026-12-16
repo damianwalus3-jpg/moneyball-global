@@ -1,4 +1,4 @@
-import { isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
@@ -151,8 +151,7 @@ function isEligibleEuropeanSeniorFixture(item: Record<string, unknown>): boolean
   const awayName = String(away?.["name"] ?? "");
 
   if (!country || !competition || !homeName || !awayName) return false;
-  if (type && type !== "league") return false;
-  if (!isEligibleDomesticSeniorLeague(country, competition)) return false;
+  if (!isEligibleApiFootballDomesticSeniorLeague(country, competition, type)) return false;
   if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return false;
   if (isWomensTeam(homeName + " " + awayName + " " + competition)) return false;
   return true;
