@@ -466,3 +466,15 @@ The current implementation uses:
 - Overall GitHub Actions run conclusion: **success**.
 - Supabase source was only read. No business rows were re-imported in this run.
 - **CORE is now verified complete.** The next migration phases can proceed in this order: `predictions_a`, `predictions_b`, then `provider_odds` (UUID-keyset batches). Keep Supabase intact and do not switch the frontend to D1 until every remaining shard, owner-scoped API read path and Android end-to-end checks pass.
+
+
+## Update — Predictions A shard imported and verified (2026-12-16)
+
+- Manual workflow run #9 / ID `49799969270` on `main`, phase `predictions_a`, completed with **success** in 7m30s.
+- CORE marker check passed; existing CORE records were not re-imported.
+- Exported and imported the UUID-partitioned prediction archive into remote database `moneyball-predictions-a-db`.
+- Destination verification passed for all four source tables: `app_users=1`, `scan_runs=217`, `matches=5155`, `predictions=25971`. The checker reported: `D1 import verification passed. All 4 source table counts match the destination.`
+- `PRAGMA foreign_key_check` returned zero violations.
+- `Save verified prediction shard marker` completed successfully against `moneyball-predictions-a-db`.
+- Overall workflow conclusion: **success**. No provider-odds or Predictions B imports were run in this phase.
+- Next eligible phase: `predictions_b`, after confirming the Predictions A marker is readable; then `provider_odds` in resumable UUID batches. Keep Supabase intact and do not switch the frontend to D1 until all remaining migration phases and API/Android end-to-end checks pass.
