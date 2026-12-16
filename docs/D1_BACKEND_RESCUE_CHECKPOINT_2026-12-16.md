@@ -423,3 +423,15 @@ The current implementation uses:
 - Do not start `predictions_a`, `predictions_b` or `provider_odds` until the CORE run completes green and its `core=complete` marker is saved.
 - Supabase remains intact and authoritative. D1 frontend cutover and D1 owner activation remain disabled.
 - The PostgreSQL URI/password was pasted into the chat during setup and has not been rotated, at the user's request. The credential is not stored in repository files or documentation. Avoid displaying it again; rotation remains a security recommendation.
+
+
+## Update — CORE run #5 root cause and count-only recovery (2026-12-16)
+
+- GitHub Actions run #5 (49795799244) completed the Supabase core export and all ordered D1 core import steps successfully. It failed only in **Verify source counts against destination D1 counts**.
+- Exact failure from the runner log: Wrangler rejected the leading SQL comment text in the --command argument as unknown CLI arguments (Unknown arguments: One-row destination count check...). This is a command-line parsing defect, not a PostgreSQL connection failure or an INSERT/foreign-key failure.
+- The import uses INSERT OR IGNORE; the core import step completed successfully and is safe to replay. The source Supabase database remains read-only and unchanged. The core=complete marker was correctly not written because count/FK checks did not pass.
+- The exporter now writes the single-row scalar-count verification SQL without SQL comments. The workflow also strips full-line SQL comments defensively before invoking Wrangler.
+- Added a new workflow phase, verify_core: it opens a read-only Supabase transaction, computes the exact same expected core table counts (including only coupon/odds-referenced predictions), performs no row export and no data re-import, checks all destination D1 counts, runs PRAGMA foreign_key_check, and only then writes the final core=complete marker.
+- The core phase remains available as a safe, idempotent fallback if count-only verification reveals any missing destination rows. Do not start prediction or odds shard imports until verify_core succeeds and the marker is present.
+- Regression coverage now asserts that generated Wrangler --command SQL starts directly with SELECT and contains no full-line SQL comments.
+- Current code change is on branch fix/d1-core-verification-only-20261216; it must pass CI and be merged before using the new verify_core phase.
