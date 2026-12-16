@@ -62,3 +62,14 @@ Official documentation:
 - No D1 migrations or user-data changes were part of this fix.
 - The new API-Football diagnostics are deployed. **Authenticated end-to-end odds import is still not verified** because the scan endpoint requires the user's existing signed-in session and cannot be safely called anonymously. Do not ask for password or API key. The next step is exactly one user-initiated scan from the authenticated `/mecze` screen; the new report will show API status, plan, subscription and quota fields, provider fixture counts, matched fixtures, bookmaker counts, imported mapped quotes and a safe diagnostic code.
 - Do not claim that the original `provider_error` is resolved at provider runtime until this authenticated scan returns `checked`/a diagnostic and fresh Belgian quote count is inspected. If the code is `RATE_LIMIT` and mentions firewall/shared IP, investigate fixed egress/provider relay; do not loop paid scans.
+
+## Follow-up quota-header correction — 2026-12-16
+
+- PR #102 merged to `main`; commit: `6915714e287bb4c8e8f1fd9e00511c9fafe0d3a2`.
+- Corrected the per-minute remaining quota header reader to use API-FOOTBALL's documented `X-RateLimit-Remaining` response header; added unit coverage for numeric, zero, absent and invalid values.
+- Moneyball CI run `49870324221`: SUCCESS. Tests, TypeScript, build and Wrangler dry-run all passed.
+- Cloudflare deploy workflow run `49870324259`: SUCCESS, including deploy and all-four-D1/seven-migration health verification.
+- Fresh live health after this deployment: `ok=true`, `auth_crypto_ready=true`, `api_football_key_configured=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds all ready, 7/7 migrations, zero missing tables.
+- GitHub also received a separate failed `Workers Builds: moneyball-global` check (Cloudflare build ID `898fc6c0-5390-412a-8643-a7ec70b222b9`). Its GitHub summary contains only the dashboard link, no reason or annotations. This is distinct from the successful Nitro/Wrangler deploy workflow and the live health endpoint, both of which succeeded. Investigate the Cloudflare dashboard build separately when authenticated access is available; do not describe the live Worker as unavailable.
+- Still pending: one authenticated user-initiated scan from `/mecze` to validate API-Football at runtime. Inspect its new diagnostic code, account/plan and quota, provider fixture counts, matched fixtures, bookmakers and mapped quotes. Never request the API key or password in chat. Do not retry repeatedly.
+- Provider documentation warns that shared serverless outbound IPs, including Cloudflare Workers, can trigger IP/firewall throttling even when the API key still has quota. If the scan diagnoses `RATE_LIMIT`/firewall, assess a fixed-egress relay rather than repeatedly retrying from Workers.
