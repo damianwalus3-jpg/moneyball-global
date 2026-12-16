@@ -299,3 +299,14 @@ See `docs/API_FOOTBALL_IMPORT_FIX_CHECKPOINT_2026-12-16.md` before further API-F
 - User should not scan again if no upcoming games remain today. At next available day with future European fixtures, use the saved device-local key and run exactly one scan. Do not repeatedly consume the paid API quota.
 - Success criteria: `matched_fixtures > 0`, `fresh_belgian_quotes > 0`, and inspect bookmaker + market coverage. If no fixture match remains, the report now exposes sample API team pairs and distinguishes team-name vs kickoff mismatch.
 - Existing approval gates remain untouched: fresh confirmed Belgian quotes, Poisson coverage/probability, +3% EV, and fixed €5 coupon stake. No odds are fabricated and no gates are bypassed.
+
+
+## Active continuation — 2026-12-16: all-European daily scan and immutable odds
+
+- Continue from branch feat/european-daily-scan-frozen-odds-20261216, created directly from current main to avoid the add/add conflict in superseded PR #109. Its source implementation is the same 15-file change set, now based on the latest main helper code; the unused predictionsWithLockedOdds variable was removed.
+- Current target: all eligible geographic-European domestic senior men's leagues via direct browser API-Football fixture retrieval, paginated pre-match odds import, exact API fixture ID matching, future-scheduled pre-match predictions, and first confirmed Belgian bookmaker quote frozen per match/market/selection.
+- Required approved bookmakers remain Bwin, Unibet, Ladbrokes, Circus and betFIRST. Existing evidence/history, probability and EV +3% gates remain unchanged. Coupon stake is €5.
+- API key remains browser-local and must never be pasted into chat. Daily scan is triggered on app open once per Brussels day; it does not run with the app fully closed.
+- API-Football documents odds pagination of 10 results per page, availability 1–14 days before fixtures, seven-day history and updates roughly every three hours: https://www.api-football.com/documentation-v3
+- Verification after PR creation is pending: GitHub CI, Cloudflare Worker build/deploy, and one real authenticated scan with nonzero fixture-ID matches and confirmed Belgian quotes. Do not mark the feature complete until these pass.
+- New detailed checkpoint: docs/MONEYBALL_EUROPEAN_SCAN_ODDS_LOCK_CHECKPOINT_2026-12-16.md.
