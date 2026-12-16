@@ -443,7 +443,7 @@ def write_verification_sql(out_dir: Path, expected: dict[str, int]) -> None:
         "(SELECT COUNT(*) FROM " + quote_ident(table) + ") AS " + quote_ident(table + "__count")
         for table in expected
     ]
-    content = "-- One-row destination count check; scalar subqueries, no UNION.\n"
+    content = "-- One-row destination count check using scalar subqueries without UNION.\n"
     content += "SELECT " + ",\n       ".join(columns) + ";\n"
     (out_dir / "verify.sql").write_text(content, encoding="utf-8")
 
