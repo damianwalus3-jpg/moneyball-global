@@ -350,3 +350,39 @@ This update is based on the completed GitHub Actions run and its actual job logs
 - Then the next possible write phase is `core` with `confirm_import=true`, but only after confirming the correct Cloudflare credentials/secrets are present and that the core import's preflight row ceiling and D1 daily write budget are satisfied.
 - Keep the Supabase source intact. Do not run prediction shards or provider odds before the core-complete marker is verified.
 - Since the database URI/password was accidentally pasted into the chat during setup, rotate the database password when operationally safe and update the GitHub Actions secret privately; never expose the new URI in chat or screenshots.
+
+
+## Update — CORE first pass and verification parser repair (2026-12-16, Europe/Brussels)
+
+### CORE run #2 — observed outcome
+- Workflow run: #2, GitHub Actions run ID `49783077326`, branch `main`, source commit `12334e4a7508f61e2b512d0f7831373006472f28`.
+- Input phase was `core`; `confirm_import=true`.
+- The source export step completed successfully and emitted **20,391 records across 22 tables**:
+  - app_users 1; scan_runs 217; matches 5,155; coupon-linked predictions 24.
+  - coupons 10; coupon_legs 25; match_results 2,415; odds_snapshots 8; bankroll_transactions 10.
+  - moneyball_global_scan_runs 1,957; moneyball_global_fixture_feed 4,671.
+  - match_market_data 3,100; match_result_sources 2,723; mb_project_sources 18.
+  - project_work_log 10; moneyball_tracker_categories 15; moneyball_tracker_category_aliases 14.
+  - moneyball_tracker_source_audit 0; moneyball_jackpot_entries 0.
+  - moneyball_prediction_scan_state 16; moneyball_reschedule_sync_state 1; moneyball_provider_cache 1.
+- The workflow step **Import core records in foreign-key order** completed successfully. It wrote the exported SQL parts to `moneyball-global-db`.
+- The later **Verify source counts against destination D1 counts** step failed because the old `check_d1_import.py` parser only read a single `results` envelope level. The Wrangler multi-statement file response nests individual D1 results, so the parser found no table rows and printed `got None` for every expected table.
+- This is a result-parser defect, not evidence that each destination table was empty. Because the verification step failed, the foreign-key check and durable `core=complete` marker were correctly skipped. **CORE must not yet be treated as verified or complete.**
+- Existing imports use `INSERT OR IGNORE`, so rerunning `core` after the parser fix is intended to replay safely without creating duplicate rows; the rerun must still prove destination counts and foreign-key integrity before the completion marker is written.
+
+### Repair committed to main
+- `scripts/check_d1_import.py` now recursively walks nested Wrangler JSON envelopes, supports flat and nested response shapes, preserves zero-row tables, handles a JSON document surrounded by ordinary text, and fails with an explicit missing-table diagnostic rather than reporting unexplained `None` values.
+- Added `scripts/test_check_d1_import.py` covering flat and nested Wrangler result envelopes, zero-row tables, text-prefixed JSON, missing count rows and conflicting duplicate counts.
+- Updated `.github/workflows/ci.yml` to compile and run the new regression test.
+- Fix commits:
+  - Parser: `357dc27cccc88a5559e05737f1aa6dcae7151c1c`.
+  - Regression test: `ab16c69cc1d68ef4a30d4e75a9f4e9d9b065c59f`.
+  - CI integration/current main: `fd58191614fdb688dec78a85ff49e8eecfe57075`.
+- Moneyball CI run #1632 (GitHub Actions run ID `49784192780`) completed successfully on the current main commit. Confirmed passing steps include D1 migration utility compilation, the existing bounded SQL/idempotent retry test, the new nested Wrangler JSON regression test, full application tests, TypeScript, build and Wrangler dry-run.
+
+### Next required action
+- Rerun the same migration workflow on current `main` with `phase=core` and `confirm_import=true`. The workflow will re-export the same read-only source snapshot and replay the idempotent INSERT parts.
+- Confirm that all 22 per-table destination counts match the export manifest.
+- Confirm `PRAGMA foreign_key_check` returns zero violations and that the durable `core` marker is saved as complete.
+- Only then may `predictions_a`, `predictions_b` or `provider_odds` be started.
+- Supabase remains intact and authoritative. No frontend cutover or D1 owner activation has been performed.
