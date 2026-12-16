@@ -1,4 +1,4 @@
-import { pbkdf2 } from "node:crypto";
+export const OWNER_KEY_AUTH_MARKER = "MONEYBALL_OWNER_KEY_AUTH_V1";
 
 export interface D1Result {
   success: boolean;
@@ -87,13 +87,6 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function fromBase64(value: string): Uint8Array {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return bytes;
-}
-
 export function constantTimeEqual(left: string, right: string): boolean {
   const a = new TextEncoder().encode(left);
   const b = new TextEncoder().encode(right);
@@ -103,26 +96,6 @@ export function constantTimeEqual(left: string, right: string): boolean {
     difference |= (a[index] ?? 0) ^ (b[index] ?? 0);
   }
   return difference === 0;
-}
-
-export async function hashPassword(password: string, salt: string): Promise<string> {
-  const saltBytes = fromBase64(salt);
-  if (saltBytes.byteLength < 16) {
-    throw new Error("PASSWORD_HASH_INVALID_SALT");
-  }
-
-  return await new Promise<string>((resolve, reject) => {
-    pbkdf2(password, saltBytes, 210_000, 32, "sha256", (error, derived) => {
-      if (error) {
-        const errorCode = typeof (error as NodeJS.ErrnoException).code === "string"
-          ? (error as NodeJS.ErrnoException).code!
-          : error.name || "UNKNOWN";
-        reject(new Error("PASSWORD_HASH_DERIVE_FAILED_" + errorCode.replace(/[^A-Z0-9_]/gi, "_")));
-        return;
-      }
-      resolve(toBase64(new Uint8Array(derived)));
-    });
-  });
 }
 
 export async function sha256(value: string): Promise<string> {
@@ -167,10 +140,6 @@ export async function allowAuthAttempt(
 export function randomToken(byteLength = 32): string {
   const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
   return toBase64(bytes).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-}
-
-export function randomSalt(): string {
-  return toBase64(crypto.getRandomValues(new Uint8Array(16)));
 }
 
 export async function parseJson<T extends Record<string, unknown>>(request: Request): Promise<T | null> {
