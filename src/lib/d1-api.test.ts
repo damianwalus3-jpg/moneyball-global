@@ -4,10 +4,12 @@ import {
   fetchD1CouponPageData,
   fetchD1LatestScanRun,
   getD1Session,
+  runD1DailyScan,
 } from "./d1-api";
 import type { Prediction } from "./types";
 
 afterEach(() => {
+  window.localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -104,5 +106,38 @@ describe("D1 coupon write idempotency", () => {
     expect(requestBodies.map((body) => body["request_id"])).toEqual([requestId, requestId]);
     expect(requestBodies.every((body) => (body["options"] as Record<string, unknown>)["stake"] === 5)).toBe(true);
     expect(requestBodies.every((body) => Array.isArray(body["coupons"]))).toBe(true);
+  });
+});
+
+describe("browser-direct API-Football scan transport", () => {
+  it("sends provider odds to Moneyball but never sends the saved API key", async () => {
+    const key = "test-api-football-key-123456789012345";
+    window.localStorage.setItem("moneyball.apiFootball.browserKey.v1", key);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        errors: [],
+        response: [{ fixture: { id: 7788 }, teams: {}, bookmakers: [] }],
+        paging: { current: 1, total: 1 },
+      }), { status: 200, headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true, scan_id: "scan-1", date: "2026-12-16", matches_found: 1,
+        predictions_created: 3, approved: 0, rejected: 3, fresh_belgian_quotes: 0,
+        api_football_odds_imported: 0, api_football_status: "checked_no_quotes",
+        api_football_transport: "browser", stake_per_coupon: 5,
+      }), { status: 201, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runD1DailyScan();
+    expect(result.scan_id).toBe("scan-1");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [providerUrl, providerInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(String(providerUrl)).toContain("v3.football.api-sports.io/odds");
+    expect(new Headers(providerInit.headers).get("x-apisports-key")).toBe(key);
+    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(moneyballUrl).toBe("/api/d1/scan/run");
+    const body = String(moneyballInit.body);
+    expect(body).toContain('"api_football_source":"browser"');
+    expect(body).toContain('"api_football_odds"');
+    expect(body).not.toContain(key);
   });
 });
