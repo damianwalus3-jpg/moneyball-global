@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient, useSus
 import { toast } from "sonner";
 import { fetchAll, fetchDashboardSelectedPicks, fetchDashboardSummary, fetchCouponFinanceSummary, fetchLatestScanRun, fetchCouponPageData, fetchMatchPageData, fetchMatchesByIds, fetchCouponLegsByPredictionIds, fetchResultsPage, fetchHistoryPage, fetchStatisticsPageData, fetchTrackerCategories, fetchJackpotEntries, fetchTrackerCategorySummary } from "./db";
 import type { HistoryPageCursor, ResultsPageCursor } from "./db";
+import { fetchD1CouponPageData, fetchD1LatestScanRun } from "./d1-api";
 import type { TableName, TableRows } from "./types";
 
 /** Dashboard summaries refresh every two minutes; never poll while the tab is hidden. */
@@ -179,6 +180,38 @@ export function latestScanRunQuery() {
   return queryOptions({
     queryKey: ["latest-scan-run"] as const,
     queryFn: fetchLatestScanRun,
+    retry: false,
+    staleTime: 2 * 60_000,
+    gcTime: 900_000,
+    refetchInterval: 5 * 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+
+/**
+ * Parallel D1-backed queries use separate cache identities from Supabase.
+ * They are intentionally not consumed by the live page until D1 owner
+ * activation, full import and mobile end-to-end checks are complete.
+ */
+export function d1CouponPageDataQuery() {
+  return queryOptions({
+    queryKey: ["d1-coupon-page-data"] as const,
+    queryFn: fetchD1CouponPageData,
+    retry: false,
+    staleTime: 2 * 60_000,
+    gcTime: 900_000,
+    refetchInterval: 5 * 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function d1LatestScanRunQuery() {
+  return queryOptions({
+    queryKey: ["d1-latest-scan-run"] as const,
+    queryFn: fetchD1LatestScanRun,
     retry: false,
     staleTime: 2 * 60_000,
     gcTime: 900_000,
