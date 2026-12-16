@@ -332,6 +332,31 @@ def main() -> None:
             manifest["provider_batch_offset"] = offset
             print(f"Exported provider_odds batch {args.provider_batch}: {count} rows")
 
+    if args.phase == "core":
+        manifest["verify_expected"] = dict(manifest["tables"])
+    else:
+        manifest["verify_expected"] = {
+            "app_users": 1,
+            "provider_odds": (args.provider_batch - 1) * PROVIDER_ROWS_PER_BATCH
+            + manifest["tables"]["provider_odds"],
+        }
+
+    expected = manifest["verify_expected"]
+    verification_sql = " UNION ALL\\n".join(
+        "SELECT "
+        + sql_literal(table)
+        + " AS table_name, COUNT(*) AS actual, "
+        + str(int(count))
+        + " AS expected FROM "
+        + quote_ident(table)
+        for table, count in expected.items()
+    ) + ";\\n"
+    (args.out_dir / "verify.sql").write_text(
+        "-- Destination count checks generated from the read-only export manifest.\\n"
+        + verification_sql,
+        encoding="utf-8",
+    )
+
     manifest_path = args.out_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
     print("Export complete. Source transaction was read-only; no Supabase data was changed.")
