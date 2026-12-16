@@ -53,7 +53,7 @@ function Mecze(){
   },
   onError:(e:Error)=>toast.error(e.message),
  });
- const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
+ const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}autoScanAttemptedDate.current=today;scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
  const today=brusselsDateKey();
  useEffect(()=>{
   if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||autoScanAttemptedDate.current===today)return;
