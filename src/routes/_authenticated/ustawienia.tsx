@@ -25,6 +25,7 @@ function parseHealthSummary(value: string | null | undefined): Record<string, un
 }
 
 function healthCount(value: unknown): string {
+  if (value == null || value === "") return "—";
   const count = typeof value === "number" ? value : Number(value);
   return Number.isFinite(count) ? String(count) : "—";
 }
