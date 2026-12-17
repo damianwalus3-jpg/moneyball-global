@@ -15,7 +15,10 @@ function boundary(day: string): number {
   return iso ? Date.parse(iso) : Number.NaN;
 }
 function addDays(day: string, amount: number): string {
-  const [year, month, date] = day.split("-").map(Number);
+  const parts = day.split("-").map(Number);
+  const year = parts[0] ?? 1970;
+  const month = parts[1] ?? 1;
+  const date = parts[2] ?? 1;
   return new Date(Date.UTC(year, month - 1, date + amount)).toISOString().slice(0, 10);
 }
 function period(rows: FinanceRow[], minimum: number | null): Period {
@@ -76,7 +79,7 @@ export default defineHandler(async (event) => {
       const activeLegs = couponLegs.filter((leg) => String(leg.status).toLowerCase() !== "void");
       const legOdds = activeLegs.map((leg) => leg.odds ?? (leg.prediction_id ? predictionMap.get(leg.prediction_id) ?? null : null));
       const oddsComplete = legOdds.length > 0 && legOdds.every((value) => value != null && Number.isFinite(Number(value)) && Number(value) > 1);
-      const activeOdds = oddsComplete ? legOdds.reduce((product, value) => product * Number(value), 1) : null;
+      const activeOdds = oddsComplete ? legOdds.reduce<number>((product, value) => product * Number(value), 1) : null;
       const effectiveOdds = activeOdds ?? (coupon.combined_odds != null && coupon.combined_odds > 1 ? Number(coupon.combined_odds) : 1);
       const status = String(coupon.status).toLowerCase() as "won" | "lost" | "void";
       let payout: number | null = null;
@@ -103,7 +106,10 @@ export default defineHandler(async (event) => {
     }).sort((left, right) => Date.parse(right.settled_at) - Date.parse(left.settled_at));
 
     const today = brusselsDayKey(new Date());
-    const [year, month, date] = today.split("-").map(Number);
+    const todayParts = today.split("-").map(Number);
+    const year = todayParts[0] ?? 1970;
+    const month = todayParts[1] ?? 1;
+    const date = todayParts[2] ?? 1;
     const utcDay = new Date(Date.UTC(year, month - 1, date)).getUTCDay();
     const daysSinceMonday = (utcDay + 6) % 7;
     const weekStart = addDays(today, -daysSinceMonday);
