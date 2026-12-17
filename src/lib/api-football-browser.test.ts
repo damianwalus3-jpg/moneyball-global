@@ -300,7 +300,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_bookmakers_catalog_status).toBe("stale");
     expect(result.api_football_bookmakers_catalog.map(entry => entry.name)).toEqual(["Bwin", "Unibet", "Ladbrokes"]);
     expect(result.api_football_bookmakers_catalog_error?.code).toBe("RATE_LIMIT");
-    expect(result.api_football_bookmaker_queries?.every(query => query.status === "empty")).toBe(true);
+    expect(result.api_football_bookmaker_queries?.slice(0, 3).every(query => query.status === "empty")).toBe(true);
+    expect(result.api_football_bookmaker_queries?.slice(3).every(query => query.status === "not_in_catalog")).toBe(true);
   });
 
   it("does not issue odds queries when the account daily quota is exhausted", async () => {
