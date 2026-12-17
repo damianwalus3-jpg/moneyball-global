@@ -31,6 +31,20 @@ jobs:
           echo "$response" | jq '{success, schedules: .result.schedules}'
           echo "$response" | jq -e '.success == true and any(.result.schedules[]?; .cron == "*/30 * * * *")' >/dev/null
 
+      - name: Inspect deployed Worker handler exports
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Accept: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/moneyball-global/settings")"
+          echo "$response" | jq '{success, handlers: .result.handlers, main_module: .result.main_module, compatibility_date: .result.compatibility_date, bindings: [.result.bindings[]? | {type, name, class_name, namespace_id}]}'
+          echo "$response" | jq -e '.success == true' >/dev/null
+
       - name: Read exact scheduled invocation history from Cloudflare GraphQL
         shell: bash
         env:
