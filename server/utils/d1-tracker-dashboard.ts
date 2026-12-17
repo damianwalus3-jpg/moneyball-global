@@ -2,7 +2,7 @@ import { isEligibleEuropeanMatch } from "../../src/lib/domain";
 import { latestD1MatchPredictions } from "./d1-match-page";
 import type { Match } from "../../src/lib/types";
 
-export interface D1DashboardPredictionRow {
+export interface D1DashboardPredictionRow extends Record<string, unknown> {
   id: string;
   match_id: string;
   model_version: string;
@@ -129,7 +129,7 @@ export function buildDashboardSelectedPicks(
     return localDate === brusselsDay;
   });
 
-  const latestRows = latestD1MatchPredictions(eligibleRows);
+  const latestRows = latestD1MatchPredictions(eligibleRows) as D1DashboardPredictionRow[];
   return latestRows
     .map((prediction) => {
       const match = matchesById.get(prediction.match_id);
