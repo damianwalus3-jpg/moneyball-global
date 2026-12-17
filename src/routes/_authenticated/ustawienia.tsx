@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, PageHeader } from "@/components/app/ui-bits";
 import { buildBackup, downloadFile, importTableCsv, restoreBackup, stamp, toCsv, validateBackup } from "@/lib/backup";
-import { readPrefs, savePrefs } from "@/lib/config";
+import { readPrefs, savePrefs } from "@/lib/prefs";
 import { canInstall, isStandalone, promptInstall, subscribeInstall } from "@/lib/install";
 import { useAction } from "@/lib/queries";
 import { fetchD1Health, fetchD1TableRows, type D1HealthResponse } from "@/lib/d1-api";
