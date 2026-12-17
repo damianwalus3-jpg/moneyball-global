@@ -9,7 +9,7 @@ import { DataError, EmptyState, PageHeader, PageLoader, SelectionBadge, Settleme
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { resultsPagesQuery, useAction } from "@/lib/queries";
 import { brusselsDayKey, fmtTime } from "@/lib/time";
-import { getSupabase } from "@/lib/supabase";
+import { runD1ResultsSync } from "@/lib/d1-api";
 import type { Prediction } from "@/lib/types";
 
 export const Route = createFileRoute("/_authenticated/wyniki")({
@@ -41,16 +41,13 @@ function Wyniki() {
   const rows = pageQuery.data?.pages.flatMap((page) => page.rows) ?? [];
   const summary = pageQuery.data?.pages[0];
   const refresh = useAction(async () => {
-    const sb = getSupabase();
-    if (!sb) throw new Error("Brak połączenia z bazą.");
-    const { data: session, error: sessionError } = await sb.auth.getSession();
-    if (sessionError || !session.session?.access_token) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
-    const day = brusselsDayKey(new Date());
-    const response = await sb.functions.invoke("moneyball-results-sync?date=" + encodeURIComponent(day), { body: {} });
-    if (response.error) throw new Error("Aktualizacja wyników nie powiodła się: " + response.error.message);
-    if (!response.data || response.data.ok === false) throw new Error(response.data?.error ?? "Nie udało się pobrać wyników.");
-    return response.data;
-  }, { success: r => "Odświeżono wyniki · dopasowano " + (r.matches_matched ?? 0) + " · rozliczono " + (r.predictions_settled ?? 0) + " typów" });
+    const response = await runD1ResultsSync();
+    return { ...response.summary, status: response.status };
+  }, {
+    success: r => (r.status === "partial" ? "Synchronizacja częściowa" : "Synchronizacja zakończona") +
+      " · potwierdzone wyniki " + (r.verified_results_saved ?? 0) +
+      " · rozliczone typy " + (r.predictions_settled ?? 0),
+  });
 
   const totalPicks = summary?.picks_count ?? 0;
   const selectedPicks = summary?.selected_picks ?? 0;
