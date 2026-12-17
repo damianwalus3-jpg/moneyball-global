@@ -4,6 +4,7 @@ import {
   canonicalExistingD1MatchKey,
   canonicalScanImportMatchKey,
   dedupeScanImportMatches,
+  hasValidD1ScanVerdict,
   scanPredictionIdentity,
 } from "./d1-scan-import";
 import type { ParsedMatch, ParsedPrediction } from "../../src/lib/scan-import";
@@ -80,5 +81,23 @@ describe("D1 CSV scan import helpers", () => {
       new Map(),
       new Set(),
     )).toThrow(/powiązać prognozy/);
+  });
+});
+
+
+describe("strict D1 CSV selection threshold", () => {
+  it("allows selected predictions only strictly above 65 percent", () => {
+    expect(hasValidD1ScanVerdict(65, "WYBRANY")).toBe(false);
+    expect(hasValidD1ScanVerdict(65.01, "WYBRANY")).toBe(true);
+    expect(hasValidD1ScanVerdict(null, "WYBRANY")).toBe(false);
+  });
+
+  it("continues to permit rejected predictions without a probability", () => {
+    expect(hasValidD1ScanVerdict(null, "ODRZUCONY")).toBe(true);
+    expect(hasValidD1ScanVerdict(20, "ODRZUCONY")).toBe(true);
+  });
+
+  it("rejects unknown verdict labels", () => {
+    expect(hasValidD1ScanVerdict(90, "FINAL")).toBe(false);
   });
 });
