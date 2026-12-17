@@ -33,6 +33,24 @@ describe("dedicated API-Football egress relay", () => {
     expect(calls).toBe(0);
   });
 
+  it("allows only date-scoped Brussels fixture result requests", async () => {
+    let upstreamUrl = "";
+    let upstreamKey = "";
+    const handler = createHandler({
+      env,
+      fetchImpl: async (url, options) => {
+        upstreamUrl = String(url);
+        upstreamKey = options.headers["x-apisports-key"];
+        return new Response(JSON.stringify({ response: [] }), { status: 200 });
+      },
+    });
+    expect((await handler(request("/v1/fixtures?date=2026-12-17&timezone=Europe%2FBrussels"))).status).toBe(200);
+    expect(upstreamUrl).toBe("https://v3.football.api-sports.io/fixtures?date=2026-12-17&timezone=Europe%2FBrussels");
+    expect(upstreamKey).toBe(env.API_FOOTBALL_KEY);
+    expect((await handler(request("/v1/fixtures?date=2026-12-17&timezone=UTC"))).status).toBe(400);
+    expect((await handler(request("/v1/fixtures?date=2026-12-17&timezone=Europe%2FBrussels&league=39"))).status).toBe(400);
+  });
+
   it("forwards the provider key only upstream and relays safe quota headers", async () => {
     let upstreamUrl = "";
     let upstreamKey = "";
