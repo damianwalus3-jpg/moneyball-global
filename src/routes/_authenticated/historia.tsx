@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { CheckCircle2, History, RefreshCw, Search, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
-import { fetchD1History } from "@/lib/d1-api";
+import { fetchD1History, type D1HistoryCursor } from "@/lib/d1-api";
 import { fmtOdds, fmtPct } from "@/lib/format";
 
 type R = Record<string, unknown>;
@@ -14,8 +14,6 @@ type HistoryFilter = "all" | "approved" | "rejected";
 
 export const Route = createFileRoute("/_authenticated/historia")({
   head: () => ({ meta: [{ title: "Historia — MONEYBALL GLOBAL 2.0" }] }),
-  loader: async () => await fetchD1History(100),
-  pendingComponent: PageLoader,
   component: Historia,
 });
 
@@ -34,16 +32,18 @@ function dateLabel(value: unknown) {
 function Historia() {
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [search, setSearch] = useState("");
-  const q = useQuery({
+  const q = useInfiniteQuery({
     queryKey: ["d1-history"],
-    queryFn: () => fetchD1History(100),
+    queryFn: ({ pageParam }) => fetchD1History(100, pageParam),
+    initialPageParam: null as D1HistoryCursor | null,
+    getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
     staleTime: 20_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
     refetchInterval: 60_000,
   });
 
-  const rows = (q.data?.predictions ?? []) as R[];
+  const rows = (q.data?.pages.flatMap((page) => page.predictions) ?? []) as R[];
   const approved = rows.filter((row) => row["verdict"] === "WYBRANY").length;
   const rejected = rows.length - approved;
   const filtered = useMemo(() => {
@@ -82,7 +82,7 @@ function Historia() {
       />
 
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <StatCard label="Wszystkie decyzje" value={rows.length} icon={History} />
+        <StatCard label="Wczytane decyzje" value={rows.length} icon={History} />
         <StatCard label="Zatwierdzone" value={approved} tone="primary" icon={CheckCircle2} />
         <StatCard label="Odrzucone" value={rejected} tone="warning" icon={XCircle} />
       </div>
@@ -133,7 +133,18 @@ function Historia() {
           })}
         </div>
       )}
-      <p className="mt-4 text-xs text-muted-foreground">Historia jest odświeżana automatycznie. Skuteczność i rozliczenia opierają się wyłącznie na wynikach zweryfikowanych przez system.</p>
+      {q.hasNextPage && (
+        <div className="mt-4 flex justify-center">
+          <Button
+            variant="outline"
+            onClick={() => void q.fetchNextPage()}
+            disabled={q.isFetchingNextPage}
+          >
+            {q.isFetchingNextPage ? "Wczytywanie starszych decyzji…" : "Wczytaj starsze decyzje"}
+          </Button>
+        </div>
+      )}
+      <p className="mt-4 text-xs text-muted-foreground">Wyniki są pobierane stronami ze wszystkich trzech baz D1. Historia jest odświeżana automatycznie; wyszukiwarka filtruje aktualnie wczytane strony. Skuteczność i rozliczenia opierają się wyłącznie na wynikach zweryfikowanych przez system.</p>
     </div>
   );
 }
