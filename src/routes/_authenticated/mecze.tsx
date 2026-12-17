@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery } from "@/lib/queries";
 import { runD1DailyScan, type D1ScanResult } from "@/lib/d1-api";
-import { brusselsDateKey, clearBrowserApiFootballKey, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
+import { brusselsDateKey, clearBrowserApiFootballKey, hasPendingBrowserApiFootballOdds, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
 import { shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -56,6 +56,7 @@ function Mecze(){
  });
  const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}autoScanAttemptedDate.current=today;scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
  const today=brusselsDateKey();
+ const oddsContinuationPending=hasPendingBrowserApiFootballOdds(today);
  useEffect(()=>{
   if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||autoScanAttemptedDate.current===today)return;
   autoScanAttemptedDate.current=today;
@@ -75,7 +76,7 @@ function Mecze(){
  return <div>
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
    description="Codziennie pobieramy terminarz europejskich lig krajowych seniorów mężczyzn oraz kursy ze wszystkich bukmacherów udostępnionych przez API-Football. Pierwszy potwierdzony kurs zostaje zablokowany i nie jest później podmieniany."
-   actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":"Uruchom skan"}</Button>}/>
+   actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuationPending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>}/>
   <div className="surface-card mb-4 space-y-3 p-3">
    <div>
     <div className="font-semibold text-sm">Klucz API-Football · zapis lokalny</div>
@@ -138,6 +139,7 @@ function Mecze(){
       )}
      </div>
     )}
+    {result.api_football_odds_complete===false&&<div className="mt-2 text-xs text-warning">Pobieranie kursów jest częściowe. Postęp strony został zapisany na tym urządzeniu; naciśnij „Kontynuuj pobieranie kursów” po odblokowaniu limitu API, aby pobrać kolejne strony bez powtarzania poprzednich.</div>}
     {result.api_football_diagnostic && (
      <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold">{result.api_football_diagnostic.code}</div>
