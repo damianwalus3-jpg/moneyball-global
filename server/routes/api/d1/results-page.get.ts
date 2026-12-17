@@ -5,8 +5,9 @@ import {
   jsonResponse,
   validOrigin,
   type D1DatabaseBinding,
-} from "../../../../utils/d1-auth";
-import { isEligibleEuropeanMatch } from "../../../../../src/lib/domain";
+} from "../../../utils/d1-auth";
+import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
+import type { Match } from "../../../../src/lib/types";
 import { buildD1ResultsPage, type D1ResultsCursor } from "../../../../utils/d1-results-page";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -91,7 +92,7 @@ export default defineHandler(async (event) => {
       "ORDER BY kickoff_at DESC, id DESC",
     ).bind(user.id, from, to).all<Record<string, unknown>>();
     const matches = (matchesResult.results ?? []).filter((match) =>
-      isEligibleEuropeanMatch(match as never),
+      isEligibleEuropeanMatch(match as unknown as Match),
     );
     const matchIds = matches.map((match) => String(match["id"])).filter(Boolean);
 
