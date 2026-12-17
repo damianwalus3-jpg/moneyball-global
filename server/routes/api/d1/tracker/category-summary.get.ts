@@ -41,14 +41,14 @@ export default defineHandler(async (event) => {
 
     const categories = categoriesResult.results ?? [];
     const categoryKeyById = new Map(categories.map((row) => [String(row["id"]), String(row["category_key"])]));
-    const unclassifiedKey = String(categories.find((row) => row["category_key"] === "UNCLASSIFIED")?.category_key ?? "UNCLASSIFIED");
+    const unclassifiedKey = String(categories.find((row) => row["category_key"] === "UNCLASSIFIED")?.["category_key"] ?? "UNCLASSIFIED");
     const aliasToKey = new Map<string, string>();
     for (const alias of aliasesResult.results ?? []) {
       const key = categoryKeyById.get(alias.category_id);
       if (key) aliasToKey.set(alias.source_table + ":" + alias.source_value, key);
     }
     const categoryCounts = new Map<string, { prediction_count: number; coupon_count: number }>();
-    for (const category of categories) categoryCounts.set(String(category.category_key), { prediction_count: 0, coupon_count: 0 });
+    for (const category of categories) categoryCounts.set(String(category["category_key"]), { prediction_count: 0, coupon_count: 0 });
     for (const row of combineGroups(predictionGroups)) {
       const key = aliasToKey.get("predictions:" + row.source_value) ?? unclassifiedKey;
       const item = categoryCounts.get(key) ?? { prediction_count: 0, coupon_count: 0 };
