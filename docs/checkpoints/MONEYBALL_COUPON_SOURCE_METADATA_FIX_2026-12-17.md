@@ -39,23 +39,30 @@ Base commit: `7b3f2ad751b2a95f710c5543a59b63f6605baff5`
 - Test that an API-Football UEFA fixture is eligible with its provider source and rejected if that source metadata is stripped.
 - Existing domain tests already cover API-Football senior cup and international eligibility, +3% EV helper, distinct-fixture MEGA construction, and JACKPOT 2.80–3.00 selection.
 
-## Verification status at checkpoint
-The code changes are committed to the branch, but the branch CI has not yet been checked in this checkpoint. Do not claim the fix is production-ready until:
-1. PR CI passes tests, TypeScript, build and Wrangler dry-run.
-2. PR is merged to main.
-3. Cloudflare deployment succeeds and all four production D1 databases/eight migrations are verified.
-4. A fresh Android scan confirms actual automatic coupon writes and the per-type outcome report.
-5. Verify the saved coupons in D1/app: exact type, actual leg count, combined odds, fixed €5 stake and matching bankroll ledger transaction.
+## Verification — completed deployment
+- PR #167: https://github.com/damianwalus3-jpg/moneyball-global/pull/167
+- PR #167 merged squash to main.
+- Main merge commit: `26abb83e8e894ce6d6ff7ff2c9abee18409d00e4`.
+- PR CI run #50074389041: SUCCESS — tests, Supabase Edge type-check, TypeScript, build and Wrangler dry-run.
+- Main CI run #50074674682: SUCCESS.
+- Cloudflare deploy run #50074674558: SUCCESS.
+- Deploy applied migrations on all four production D1 databases and verified all four databases/eight migrations: SUCCESS.
+- Canonical production is now running commit `26abb83e8e894ce6d6ff7ff2c9abee18409d00e4`.
+- A separate Vercel commit status reports deployment rate-limited for 24 hours. This is not the canonical production target and does not invalidate the successful Cloudflare Worker deployment.
+
+## End-to-end status — still needs user scan
+The code fix is deployed, but actual automatic coupon generation after a fresh scan is NOT YET verified. The user's previous scan happened before this fix. After deployment, run one fresh Android scan and inspect the new per-type outcomes (MAIN / MEGA / JACKPOT; candidate count and unique-match count). Then verify saved coupons: exact type, number of legs, combined odds, fixed €5 stake and matching bankroll ledger transaction. Do not call the end-to-end feature complete until this is confirmed.
 
 ## User device / constraints
 - User uses Android only.
 - API-Football Pro key is stored in browser localStorage on that phone; never ask for or expose it, and do not move it to the repository or a server secret.
 - Do not use TinyFish.
 - Cloudflare Workers + D1 are canonical production; do not describe Vercel as canonical.
-- Latest production before this branch: commit `7b3f2ad751b2a95f710c5543a59b63f6605baff5`, main CI and Cloudflare deploy both SUCCESS.
+- Latest production now: commit `26abb83e8e894ce6d6ff7ff2c9abee18409d00e4`, main CI and Cloudflare deploy both SUCCESS.
 
 ## Next actions for the next chat
-1. Inspect branch diff and the latest branch HEAD.
-2. Run/inspect branch PR CI; fix any failures before merge.
-3. Merge only when CI is green; verify exact Cloudflare deploy and 4 D1 databases/8 migrations.
-4. Ask the user to run one fresh Android scan after deployment, then inspect the per-type outcomes and verify actual saved coupons. Do not make them repeat a scan before deployment.
+1. Deployment is complete; do NOT repeat PR #167 or its code changes.
+2. Ask the user to run one fresh Android daily Europe scan (after this deployment).
+3. Inspect the new outcome report in the scan toast/screen. It should show outcomes independently for MAIN, MEGA and JACKPOT, prediction count and unique fixture count, including server `match_reason` if a candidate is rejected.
+4. Verify the coupons displayed under Kupony. Confirm automated names beginning `MONEYBALL AUTO MAIN`, `MONEYBALL AUTO MEGA`, `MONEYBALL AUTO JACKPOT`; verify legs (1, 3, 1–20), combined odds, €5 stake and bankroll transaction entries.
+5. If any type remains skipped, use the per-type reason and unique fixture count to diagnose the next issue. Do not lower thresholds or create a forced coupon.
