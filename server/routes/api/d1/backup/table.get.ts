@@ -1,5 +1,4 @@
 import { defineHandler } from "nitro";
-import { COLUMNS } from "../../../../../src/lib/schema";
 import { type TableName } from "../../../../../src/lib/types";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../../utils/d1-auth";
 import { isD1BackupTable, mergeD1BackupRows } from "../../../../../utils/d1-backup";
@@ -26,14 +25,13 @@ export default defineHandler(async (event) => {
   }
   const requestedLimit = Number(params.get("limit") ?? 200);
   const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(200, Math.trunc(requestedLimit))) : 200;
-  const columns = COLUMNS[table].join(",");
 
   try {
     if (table === "predictions") {
       // The backup exports the complete prediction set. Main and both archive
       // shards may contain mirrored IDs, so merge/dedupe before advancing cursor.
       const sourceLimit = limit * 3 + 1;
-      const query = "SELECT " + columns + " FROM predictions WHERE owner_id = ?" +
+      const query = "SELECT * FROM predictions WHERE owner_id = ?" +
         (rawCursor ? " AND id > ?" : "") + " ORDER BY id ASC LIMIT ?";
       const load = (store: typeof db) => rawCursor
         ? store.prepare(query).bind(user.id, rawCursor, sourceLimit).all<Record<string, unknown>>()
@@ -52,10 +50,10 @@ export default defineHandler(async (event) => {
       });
     }
 
-    const ownerPredicate = table === "moneyball_tracker_categories"
-      ? "(owner_id IS NULL OR owner_id = ?)"
-      : "owner_id = ?";
-    const query = "SELECT " + columns + " FROM " + table + " WHERE " + ownerPredicate +
+    // Use the live D1 row shape, not the legacy Supabase COLUMNS map. D1 has
+    // additional fields (kickoff_date, match_id, settled_at, total_odds, etc.)
+    // which must survive a full backup/restore round-trip.
+    const query = "SELECT * FROM " + table + " WHERE owner_id = ?" +
       (rawCursor ? " AND id > ?" : "") + " ORDER BY id ASC LIMIT ?";
     const statement = rawCursor
       ? db.prepare(query).bind(user.id, rawCursor, limit + 1)
