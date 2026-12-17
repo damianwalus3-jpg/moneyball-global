@@ -13,8 +13,9 @@ import { formatJackpotSequence, makeTrackerCategoryKey } from "@/lib/tracker-dom
 import { archiveD1TrackerCategory, classifyD1TrackerSource, createD1JackpotEntry, createD1TrackerCategory, fetchD1TrackerSourceAudit, fetchD1TrackerUnclassifiedPage, updateD1TrackerCategory } from "@/lib/d1-api";
 import {
   couponFinanceQuery, dashboardSelectedPicksQuery, dashboardSummaryQuery, d1LatestScanRunQuery,
-  trackerCategoriesQuery, jackpotEntriesQuery, trackerCategorySummaryQuery, d1CouponsQuery, useAction
+  trackerCategoriesQuery, jackpotEntriesQuery, trackerCategorySummaryQuery, d1CouponsQuery
 } from "@/lib/queries";
+import { useAction } from "@/lib/use-action";
 
 export const Route = createFileRoute("/_authenticated/tracker")({
   head: () => ({

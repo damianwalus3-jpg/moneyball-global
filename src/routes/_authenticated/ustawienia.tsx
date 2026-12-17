@@ -8,7 +8,7 @@ import { Field, PageHeader } from "@/components/app/ui-bits";
 import { buildBackup, downloadFile, importTableCsv, restoreBackup, stamp, toCsv, validateBackup } from "@/lib/backup";
 import { readPrefs, savePrefs } from "@/lib/prefs";
 import { canInstall, isStandalone, promptInstall, subscribeInstall } from "@/lib/install";
-import { useAction } from "@/lib/queries";
+import { useAction } from "@/lib/use-action";
 import { fetchD1Health, fetchD1TableRows, type D1HealthResponse } from "@/lib/d1-api";
 import { TABLE_LABELS, TABLES_IN_ORDER, type TableName } from "@/lib/types";
 
