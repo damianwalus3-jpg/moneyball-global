@@ -158,10 +158,10 @@ describe("D1 coupon finance reconciliation", () => {
       target_legs: 3,
       coupon_type: "JACKPOT",
       legs: [
-        { status: "won", odds: 1.25 },
         { status: "won", odds: 1.2 },
-        { status: "won", odds: 2 },
-        { status: "won", odds: 1 },
+        { status: "won", odds: 1.25 },
+        { status: "won", odds: 1.25 },
+        { status: "won", odds: 1.6 },
       ],
     })).toMatchObject({ status: "won", legs: 4, odds: 3, potential_return: 15, payout: 15 });
   });
