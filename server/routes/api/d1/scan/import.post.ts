@@ -203,7 +203,7 @@ export default defineHandler(async (event) => {
         owner_id: user.id,
         scan_run_id: scanId,
         external_id: null,
-        source,
+        source: "CSV import",
         competition: match.competition,
         country: match.country,
         gender: match.gender,
@@ -258,7 +258,7 @@ export default defineHandler(async (event) => {
     ).bind(
       matches.length,
       completedAt,
-      "CSV import D1: nowe mecze " + newMatchRows.length + "; użyte mecze " + (matches.length - newMatchRows.length) + "; nowe prognozy " + newPredictions.length + ".",
+      "CSV import D1 (" + source + "): nowe mecze " + newMatchRows.length + "; użyte mecze " + (matches.length - newMatchRows.length) + "; nowe prognozy " + newPredictions.length + ".",
       user.id,
       scanId,
     ).run();
