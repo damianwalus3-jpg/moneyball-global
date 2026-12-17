@@ -10,7 +10,7 @@ import { cancelD1Coupon, createD1CouponBatch } from "@/lib/d1-api";
 import { d1CouponPageDataQuery, d1LatestScanRunQuery } from "@/lib/queries";
 import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, hasMinimumCouponExpectedValue, buildCouponBatch, buildSingleCouponBatch, buildJackpotCoupon, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
-import { getCouponDisplayTotals } from "@/lib/coupon-display";
+import { formatCouponSelection, getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
 export const Route=createFileRoute("/_authenticated/kupony")({
  head:()=>({meta:[{title:"Kupony — MONEYBALL GLOBAL 2.0"}]}),
@@ -20,11 +20,7 @@ export const Route=createFileRoute("/_authenticated/kupony")({
 });
 function statusLabel(v:string){return ({pending:"W grze",won:"Wygrany",lost:"Przegrany",void:"Zwrot",cancelled:"Anulowany"} as Record<string,string>)[v]??v;}
 function couponSelection(market:unknown,selection:unknown){
- const m=String(market??"");const s=String(selection??"—");
- if(m==="DOUBLE_CHANCE")return s+" · podwójna szansa";
- if(m==="1X2")return s+" · wynik 1X2";
- if(m==="GOALS")return s.replace("OVER_","Over ").replace("UNDER_","Under ").replace("BTTS_YES","Obie strzelą: TAK").replace("BTTS_NO","Obie strzelą: NIE");
- return s;
+ return formatCouponSelection(market,selection);
 }
 function predictionCoverage(value:unknown):Record<string,unknown>{
  return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
@@ -160,7 +156,7 @@ function Kupony(){
         return <div key={l.id} className="rounded-lg border border-border p-3">
          <div className="flex items-center justify-between gap-2"><span className="eyebrow">ZDARZENIE {index+1}</span>{locked&&<Badge variant="success">KURS ZABLOKOWANY</Badge>}</div>
          <div className="mt-1 font-semibold">{matchLabel(matchById.get(l.match_id??prediction?.match_id??""))}</div>
-         <div className="mt-1 text-sm">{couponSelection(prediction?.market,selection)}</div>
+         <div className="mt-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"><div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Wybrany typ</div><div className="mt-0.5 text-sm font-bold">{couponSelection(prediction?.market ?? (l.prediction_type === "DC" ? "DOUBLE_CHANCE" : l.prediction_type),selection)}</div></div>
          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm"><span>Kurs <strong>{fmtOdds(price)}</strong></span><span className="text-muted-foreground">{String(coverage["odds_bookmaker"]??"Kurs źródłowy zapisany w typie")}</span></div>
         </div>;
        })}
