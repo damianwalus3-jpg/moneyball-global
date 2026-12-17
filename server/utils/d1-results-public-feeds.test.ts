@@ -9,7 +9,7 @@ const match = {
   away_team: "KAA Gent",
 };
 
-const footyHtml = "<h1>Football matches on 17 December 2026</h1><p>full time Club Brugge 2–1 KAA Gent Jan Breydel Stadium</p>";
+const footyHtml = '<h1>Football matches on 17 December 2026</h1><a class="ticket ticket-ft" href="/fixture/998"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">2</span>–<span class="ticket-as">1</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>';
 
 const espnPayload = {
   events: [{
@@ -47,10 +47,16 @@ describe("independent public score feeds", () => {
   });
 
   it("rejects duplicate and non-final FootyNomad rows", () => {
-    const duplicate = "<p>full time Club Brugge 2–1 KAA Gent</p><p>full time Club Brugge 1–0 KAA Gent</p>";
+    const duplicate = [
+      '<a class="ticket ticket-ft" href="/fixture/998"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">2</span><span class="ticket-as">1</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>',
+      '<a class="ticket ticket-ft" href="/fixture/999"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">1</span><span class="ticket-as">0</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>',
+    ].join("");
     expect(parseFootyNomadResultsForMatches(duplicate, "2026-12-17", [match])).toHaveLength(0);
-    const postponed = parseFootyNomadResultsForMatches("<p>postponed Club Brugge vs KAA Gent</p>", "2026-12-17", [match]);
-    expect(postponed[0]).toMatchObject({ status_short: "PST", home_score: null, away_score: null });
+    const postponed = '<a class="ticket ticket-pst" href="/fixture/1000"><span class="ticket-home">Club Brugge</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>';
+    expect(parseFootyNomadResultsForMatches(postponed, "2026-12-17", [match])[0])
+      .toMatchObject({ status_short: "PST", home_score: null, away_score: null });
+    const live = '<a class="ticket ticket-live" href="/fixture/1001"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">1</span><span class="ticket-as">0</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>';
+    expect(parseFootyNomadResultsForMatches(live, "2026-12-17", [match])[0]?.status_short).toBe("LIVE");
   });
 
   it("parses ESPN final results", () => {
