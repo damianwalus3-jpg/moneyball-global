@@ -33,8 +33,8 @@ export function parseFootyNomadResults(html: string): PublicScoreFixture[] {
   const expression = /<a\b([^>]*\bhref=["'](?:https?:\/\/footynomad\.com)?\/fixture\/[^"']+["'][^>]*)>([\s\S]*?)<\/a>/gi;
   let match: RegExpExecArray | null;
   while ((match = expression.exec(html)) !== null) {
-    const attrs = match[1];
-    const body = match[2];
+    const attrs = match[1] ?? "";
+    const body = match[2] ?? "";
     const href = (attrs.match(/href=["']([^"']+)/i) || [])[1] || "";
     const id = (href.match(/\/fixture\/(\d+)/i) || [])[1];
     const home = cleanHtml((body.match(/<span[^>]*class=["'][^"']*ticket-home[^"']*["'][^>]*>([\s\S]*?)<\/span>/i) || [])[1] || "");
@@ -133,6 +133,7 @@ export function confirmPublicResult(
   if (footyMatches.length !== 1 || espnMatches.length !== 1) return null;
   const footy = footyMatches[0];
   const scoreFeed = espnMatches[0];
+  if (!footy || !scoreFeed) return null;
   const footyStatus = classifyApiFootballFixtureStatus(footy.status_short);
   const espnStatus = classifyApiFootballFixtureStatus(scoreFeed.status_short);
   if (footyStatus !== espnStatus) return null;
