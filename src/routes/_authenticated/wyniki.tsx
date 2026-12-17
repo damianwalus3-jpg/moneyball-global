@@ -90,6 +90,20 @@ function Wyniki() {
           <div><div className="text-xs text-muted-foreground">ESPN · mecze zwrócone</div><div className="num text-lg font-bold">{syncReport.espn_fixtures_received ?? "—"}</div></div>
           <div><div className="text-xs text-muted-foreground">Rozgrywki bez mapowania ESPN</div><div className="num text-lg font-bold">{syncReport.unmapped_competitions ?? "—"}</div></div>
         </div>
+        {syncReport.espn_leagues_requested?.length ? (
+          <div className="text-xs text-muted-foreground">Kody lig ESPN odpytane: {syncReport.espn_leagues_requested.join(", ")}</div>
+        ) : null}
+        {Object.keys(syncReport.espn_fixtures_by_league ?? {}).length > 0 && (
+          <div className="text-xs text-muted-foreground">
+            Mecze zwrócone przez ligę: {Object.entries(syncReport.espn_fixtures_by_league ?? {}).map(([league, count]) => league + " " + count).join(" · ")}
+          </div>
+        )}
+        {(syncReport.espn_failed_leagues?.length ?? 0) > 0 && (
+          <div className="text-xs text-warning">Błędy zapytań ESPN: {syncReport.espn_failed_leagues?.join(", ")}</div>
+        )}
+        {(syncReport.unmapped_competition_labels?.length ?? 0) > 0 && (
+          <div className="text-xs text-warning">Brak mapowania ESPN: {syncReport.unmapped_competition_labels?.join(" · ")}</div>
+        )}
         <div className="flex flex-wrap gap-2 text-xs">
           <span className="rounded-full border border-border px-3 py-1.5">Mecze kwalifikowane do sprawdzenia: {syncReport.due_matches ?? "—"}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Poza zakresem w tej partii: {syncReport.out_of_scope_matches ?? "—"}</span>
