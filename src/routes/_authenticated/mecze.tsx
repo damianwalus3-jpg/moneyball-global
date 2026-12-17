@@ -176,7 +176,7 @@ function Mecze(){
     <strong>Raport bieżącego skanu</strong>
     <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
      <div>Mecze europejskie: {result.matches_found}</div>
-     <div>Prognozy zapisane: {result.predictions_created}</div>
+     <div>Nowe prognozy zapisane: {result.predictions_created}</div>
      <div>Kursy bukmacherskie: {result.fresh_bookmaker_quotes??result.fresh_belgian_quotes}</div>
      <div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div>
     </div>
@@ -196,8 +196,9 @@ function Mecze(){
      </div>
     )}
     {result.history_sync&&<div className="mt-2 text-xs text-muted-foreground">Historia drużyn z API-Football: {result.history_sync.results_saved} zweryfikowanych wyników zapisanych · zapytania {result.history_sync.teams_requested}/{result.history_sync.teams_total} · {result.history_sync.cached_teams} z pamięci · pozostało {result.history_sync.teams_pending} · {result.history_sync.complete?"pełna historia drużyn":"historia częściowa — ponów skan, aby dociągnąć brakujące zespoły"} · {result.history_sync.skipped_reason??"bez błędów"}.{result.history_sync.error?" "+result.history_sync.error.message:""}</div>}
-    <div className="mt-1 text-xs text-muted-foreground">
-     Rynki z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0} · zablokowane typy użyte ponownie: {result.locked_predictions_reused??0} · powtórzone odrzucenia bez kursu pominięte: {result.duplicate_unpriced_predictions_skipped??0}
+    <div className="mt-1 rounded-lg border border-border p-2 text-xs text-muted-foreground">
+     **Wyjaśnienie zapisu prognoz:** nowe prognozy: {result.predictions_created} · wcześniejsze prognozy z niezmiennym kursem użyte ponownie: {result.locked_predictions_reused??0} · wcześniejsze odrzucenia bez kursu pominięte jako duplikaty: {result.duplicate_unpriced_predictions_skipped??0}.
+     <div className="mt-1">Rynki modelu z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0}. Ponowne użycie istniejącego typu chroni jego pierwszy potwierdzony kurs i nie tworzy drugiego rekordu.</div>
     </div>
     {result.odds_provider && result.odds_provider_status!=="no_key" && result.odds_provider_status!=="not_configured" && (
      <div className="mt-3 rounded-lg border border-border p-3">
