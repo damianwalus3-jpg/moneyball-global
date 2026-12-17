@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const migration = readFileSync(
-  new URL("../../supabase/migrations/20261217120000_accept_any_named_bookmaker_odds.sql", import.meta.url),
+  "supabase/migrations/20261217120000_accept_any_named_bookmaker_odds.sql",
   "utf8",
 );
 
