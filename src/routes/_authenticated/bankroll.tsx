@@ -5,7 +5,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDelete, DataError, EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
-import { TransactionForm } from "@/components/forms/SimpleForms";
+import { TransactionForm } from "@/components/forms/TransactionForm";
 import { downloadFile, stamp, toCsv } from "@/lib/backup";
 import { deleteD1BankrollTransaction } from "@/lib/d1-api";
 import { bankrollBalance, signedAmount, TX_LABELS } from "@/lib/domain";
