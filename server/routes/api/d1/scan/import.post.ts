@@ -15,6 +15,7 @@ import {
 import {
   buildNewD1ScanPredictions,
   canonicalScanImportMatchKey,
+  canonicalExistingD1MatchKey,
   dedupeScanImportMatches,
 } from "../../../../utils/d1-scan-import";
 
@@ -112,19 +113,6 @@ async function applyBatch(db: D1DatabaseBinding, statements: D1Statement[]): Pro
   }
 }
 
-function existingMatchKey(value: Record<string, unknown>): string | null {
-  if (typeof value["kickoff_at"] !== "string" ||
-      typeof value["home_team"] !== "string" ||
-      typeof value["away_team"] !== "string") return null;
-  return matchKey(
-    value["kickoff_at"],
-    value["home_team"],
-    value["away_team"],
-    String(value["competition"] ?? ""),
-    (value["gender"] ?? "unknown") as Gender,
-  );
-}
-
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
   if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
@@ -187,7 +175,7 @@ export default defineHandler(async (event) => {
 
     const matchIdsByKey = new Map<string, string>();
     for (const row of existingRows) {
-      const key = existingMatchKey(row);
+      const key = canonicalExistingD1MatchKey(row);
       if (key && typeof row["id"] === "string" && !matchIdsByKey.has(key)) {
         matchIdsByKey.set(key, row["id"]);
       }
