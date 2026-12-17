@@ -59,6 +59,9 @@ export function normalizeD1BackupRow(
       (input["is_system"] === true || Number(input["is_system"] ?? 0) === 1 || input["owner_id"] == null)) {
     return null;
   }
+  if (input["owner_id"] != null && String(input["owner_id"]) !== ownerId) {
+    throw new Error("Kopia zawiera rekord należący do innego konta.");
+  }
 
   const allowed = new Set(allowedColumns);
   const output: Record<string, unknown> = {};
