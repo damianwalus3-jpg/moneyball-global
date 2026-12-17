@@ -8,7 +8,7 @@ import {
 } from "../../../utils/d1-auth";
 import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
 import type { Match } from "../../../../src/lib/types";
-import { buildD1ResultsPage, type D1ResultsCursor } from "../../../../utils/d1-results-page";
+import { buildD1ResultsPage, type D1ResultsCursor } from "../../../utils/d1-results-page";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CHUNK = 80;
