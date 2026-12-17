@@ -30,11 +30,12 @@ function predictionCoverage(value:unknown):Record<string,unknown>{
  return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 }
 function Kupony(){
- const client=useQueryClient(),query=useQuery(d1CouponPageDataQuery()),scan=useQuery(d1LatestScanRunQuery());
+ const client=useQueryClient(),query=useQuery({...d1CouponPageDataQuery(),staleTime:20_000,refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:60_000}),scan=useQuery({...d1LatestScanRunQuery(),staleTime:30_000,refetchOnWindowFocus:true,refetchInterval:5*60_000});
  const matches=query.data?.matches??[],predictions=query.data?.predictions??[],coupons=query.data?.coupons??[],legs=query.data?.legs??[];
  const matchById=useMemo(()=>new Map(matches.map(m=>[m.id,m])),[matches]);
  const predictionById=useMemo(()=>new Map(predictions.map(p=>[p.id,p])),[predictions]);
  const [couponMode,setCouponMode]=useState<"MAIN"|"MEGA"|"JACKPOT">("MEGA"),[preview,setPreview]=useState<Prediction[][]>([]);
+ const [couponFilter,setCouponFilter]=useState<"all"|"pending"|"settled">("all");
  const saveRequestId=useRef<string|null>(null);
  const [name,setName]=useState("MONEYBALL"),now=Date.now();
  const activeMatchIds=new Set(legs.filter(l=>coupons.some(c=>c.id===l.coupon_id&&c.status==="pending")).map(l=>l.match_id).filter((x):x is string=>!!x));
@@ -81,8 +82,9 @@ function Kupony(){
  const netWon=settledWon.reduce((sum,c)=>sum+Math.max(0,Number(c.potential_return??0))-Math.max(0,Number(c.stake??5)),0);
  const lostAmount=settledLost.reduce((sum,c)=>sum+Math.max(0,Number(c.stake??5)),0);
  const netBalance=netWon-lostAmount;
+ const listedCoupons=[...coupons].filter(c=>couponFilter==="all"||(couponFilter==="pending"?c.status==="pending":["won","lost","void","cancelled"].includes(c.status))).sort((a,b)=>Number(b.status==="pending")-Number(a.status==="pending")||b.created_at.localeCompare(a.created_at));
  return <div>
-  <PageHeader eyebrow="Wyłącznie zatwierdzone prognozy z aktualnym kursem" title="Kupony" description="MAIN wybiera najwyższe prawdopodobieństwo, MEGA trzy najlepsze mecze, JACKPOT celuje w AKO 2,80–3,00. Każdy kupon ma stawkę 5 €."/>
+  <PageHeader eyebrow="Portfel kuponów · automatyczne rozliczenia" title="Kupony" description="Przejrzysty podgląd kuponów MAIN, MEGA i JACKPOT. Każda pozycja zachowuje zatwierdzone typy, zamrożone kursy i historię rozliczenia."/>
   {query.isError&&<section role="alert" className="surface-card mb-4 border border-destructive/40 p-4">
    <div className="font-semibold text-destructive">Nie udało się pobrać danych kuponów</div>
    <p className="mt-1 text-sm text-muted-foreground">{query.error instanceof Error?query.error.message:"Wystąpił błąd połączenia z MONEYBALL D1."}</p>
@@ -141,9 +143,10 @@ function Kupony(){
     </article>)}
    </div>}
   </section>
-  <section><h2 className="mb-2 font-bold uppercase">Zapisane kupony — aktywne najpierw</h2>
-   {query.isPending?<PageLoader/>:query.isError?<div className="surface-card p-4 text-sm text-destructive">Nie udało się odczytać kuponów z D1. {query.error.message}</div>:coupons.length===0?<EmptyState icon={Ticket} title="Brak kuponów" description="Zatwierdzone typy pojawią się w generatorze po skanie."/>:<div className="grid gap-2">
-    {[...coupons].sort((a,b)=>Number(b.status==="pending")-Number(a.status==="pending")||b.created_at.localeCompare(a.created_at)).map(c=>{
+  <section className="mb-6">
+   <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-display text-xl font-bold tracking-wide">Zapisane kupony</h2><p className="mt-1 text-xs text-muted-foreground">Aktywne pozycje i pełna historia rozliczeń.</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant={couponFilter==="all"?"default":"outline"} onClick={()=>setCouponFilter("all")}>Wszystkie · {coupons.length}</Button><Button size="sm" variant={couponFilter==="pending"?"default":"outline"} onClick={()=>setCouponFilter("pending")}>W grze · {open.length}</Button><Button size="sm" variant={couponFilter==="settled"?"default":"outline"} onClick={()=>setCouponFilter("settled")}>Rozliczone · {coupons.length-open.length}</Button></div></div>
+   {query.isPending?<PageLoader/>:query.isError?<div className="surface-card p-4 text-sm text-destructive">Nie udało się odczytać kuponów z D1. {query.error.message}</div>:coupons.length===0?<EmptyState icon={Ticket} title="Brak kuponów" description="Zatwierdzone typy pojawią się w generatorze po skanie."/>:listedCoupons.length===0?<div className="surface-card p-5 text-sm text-muted-foreground">Brak kuponów w wybranym widoku. Zmień filtr, aby zobaczyć pozostałe pozycje.</div>:<div className="grid gap-3">
+    {listedCoupons.map(c=>{
      const couponLegs=legs.filter(l=>l.coupon_id===c.id).sort((a,b)=>a.leg_number-b.leg_number);
      const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds??null})));
      return <article key={c.id} className="surface-card p-4">
