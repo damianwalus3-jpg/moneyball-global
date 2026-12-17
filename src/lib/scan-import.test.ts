@@ -54,3 +54,23 @@ describe("CSV scan import scope", () => {
     expect(selected.predictions[0]?.verdict).toBe("WYBRANY");
   });
 });
+
+
+describe("CSV scan strict selection gate", () => {
+  it("downgrades an explicitly selected pick at exactly 65 percent", () => {
+    const parsed = parseScanRows([row({ probability: "65", verdict: "WYBRANY" })]);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.predictions[0]?.verdict).toBe("ODRZUCONY");
+  });
+
+  it("downgrades an explicitly selected pick with missing probability", () => {
+    const parsed = parseScanRows([row({ probability: "", verdict: "WYBRANY" })]);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.predictions[0]?.verdict).toBe("ODRZUCONY");
+  });
+
+  it("keeps an explicit selection above 65 percent", () => {
+    const parsed = parseScanRows([row({ probability: "65.01", verdict: "WYBRANY" })]);
+    expect(parsed.predictions[0]?.verdict).toBe("WYBRANY");
+  });
+});
