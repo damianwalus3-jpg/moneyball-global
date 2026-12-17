@@ -59,5 +59,8 @@ jobs:
         run: bunx tsc --noEmit
       - name: Build
         run: bun run build
+
+      - name: Verify generated Cloudflare Cron Trigger and scheduled handler
+        run: node scripts/verify-cloudflare-cron-bundle.mjs
       - name: Validate Cloudflare Worker bindings with a Wrangler dry run
         run: npx wrangler --cwd .output/ deploy --dry-run
