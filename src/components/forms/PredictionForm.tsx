@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Field } from "@/components/app/ui-bits";
 import { MatchPicker } from "@/components/app/MatchPicker";
-import { insertRow, updateRow } from "@/lib/db";
+import { saveD1Prediction } from "@/lib/d1-api";
 import { CANDIDATE_MIN_PROBABILITY, FIXED_STAKE_EUR, impliedProbability, PICK_LABELS, PICKS } from "@/lib/domain";
 import { fmtPct, parseDecimal } from "@/lib/format";
 import { useAction } from "@/lib/queries";
@@ -71,7 +71,7 @@ export function PredictionForm({
   const save = useAction(
     async () => {
       const stake = prediction
-        ? (prediction.verdict !== "WYBRANY" && form.verdict === "WYBRANY" ? FIXED_STAKE_EUR : Number(prediction.stake ?? 4))
+        ? (prediction.verdict !== "WYBRANY" && form.verdict === "WYBRANY" ? FIXED_STAKE_EUR : Number(prediction.stake ?? FIXED_STAKE_EUR))
         : FIXED_STAKE_EUR;
       const row = {
         match_id: form.match_id,
@@ -92,8 +92,7 @@ export function PredictionForm({
         verified: prediction?.verified ?? false,
         note: form.note.trim() || null,
       };
-      if (prediction) await updateRow("predictions", prediction.id, row);
-      else await insertRow("predictions", row);
+      await saveD1Prediction({ ...row, market }, prediction?.id);
     },
     { success: prediction ? "Zapisano prognozę" : "Dodano prognozę", onDone: () => onOpenChange(false) },
   );
@@ -147,7 +146,7 @@ export function PredictionForm({
               label="Prawdopodobieństwo %"
               htmlFor="prob"
               error={errors["probability"]}
-              hint={probability != null && probability > CANDIDATE_MIN_PROBABILITY ? "Kandydat na kupon (>75%)" : "Szacunek modelu"}
+              hint={probability != null && probability > CANDIDATE_MIN_PROBABILITY ? "Kandydat na kupon (>65%)" : "Szacunek modelu"}
             >
               <Input id="prob" inputMode="decimal" value={form.probability} onChange={(event) => setForm((current) => ({ ...current, probability: event.target.value }))} />
             </Field>

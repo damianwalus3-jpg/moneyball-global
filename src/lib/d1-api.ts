@@ -1,5 +1,5 @@
 import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, DashboardSummary } from "./db";
-import type { BankrollTransaction, Coupon, JackpotEntry, Match, MatchResult, Prediction, ScanRun, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
+import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
 export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
@@ -45,6 +45,79 @@ interface D1ApiEnvelope {
   error?: string;
   message?: string;
   [key: string]: unknown;
+}
+
+export interface D1PredictionsPageCursor {
+  created_at: string;
+  id: string;
+}
+export interface D1PredictionsPage {
+  rows: Prediction[];
+  matches: Match[];
+  has_more: boolean;
+  next_cursor: D1PredictionsPageCursor | null;
+  total_count: number;
+  pending_count: number;
+  won: number;
+  settled: number;
+}
+export interface D1PredictionPageArgs {
+  market: Market;
+  modelScope: "current" | "all";
+  verdict: "all" | "WYBRANY" | "ODRZUCONY";
+  search: string;
+  cursor: D1PredictionsPageCursor | null;
+}
+export async function fetchD1PredictionsPage(args: D1PredictionPageArgs): Promise<D1PredictionsPage> {
+  const params = new URLSearchParams({
+    market: args.market,
+    model_scope: args.modelScope,
+    verdict: args.verdict,
+    search: args.search,
+    page_size: "50",
+  });
+  if (args.cursor) {
+    params.set("before_created_at", args.cursor.created_at);
+    params.set("before_id", args.cursor.id);
+  }
+  return await d1Request<D1ApiEnvelope & D1PredictionsPage>("/api/d1/predictions-page?" + params.toString());
+}
+export async function fetchD1PredictionMatches(): Promise<Match[]> {
+  const result = await d1Request<D1ApiEnvelope & { matches: Match[] }>("/api/d1/predictions/matches");
+  return result.matches ?? [];
+}
+export async function fetchD1PredictionCouponLegs(predictionIds: string[]): Promise<CouponLeg[]> {
+  const ids = [...new Set(predictionIds.filter(Boolean))];
+  if (!ids.length) return [];
+  const pages = await Promise.all(
+    Array.from({ length: Math.ceil(ids.length / 80) }, (_, index) => {
+      const chunk = ids.slice(index * 80, (index + 1) * 80);
+      return d1Request<D1ApiEnvelope & { legs: CouponLeg[] }>(
+        "/api/d1/predictions/coupon-legs?ids=" + encodeURIComponent(chunk.join(",")),
+      );
+    }),
+  );
+  const unique = new Map<string, CouponLeg>();
+  for (const page of pages) {
+    for (const leg of page.legs ?? []) unique.set(leg.id, leg);
+  }
+  return [...unique.values()];
+}
+export async function saveD1Prediction(row: Record<string, unknown>, id?: string): Promise<{ id: string; created?: boolean; updated?: boolean }> {
+  const result = await d1Request<D1ApiEnvelope & { id: string; created?: boolean; updated?: boolean }>(
+    "/api/d1/predictions/save",
+    { method: "POST", body: JSON.stringify({ ...(id ? { id } : {}), row }) },
+  );
+  return { id: result.id, ...(result.created === undefined ? {} : { created: result.created }), ...(result.updated === undefined ? {} : { updated: result.updated }) };
+}
+export async function updateD1Prediction(id: string, patch: Record<string, unknown>): Promise<void> {
+  await saveD1Prediction(patch, id);
+}
+export async function deleteD1Prediction(id: string): Promise<void> {
+  await d1Request<D1ApiEnvelope>("/api/d1/predictions/delete", {
+    method: "POST",
+    body: JSON.stringify({ id }),
+  });
 }
 
 async function d1Request<T extends D1ApiEnvelope>(
