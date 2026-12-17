@@ -18,7 +18,7 @@ Polish-language football data and prediction tracking application. The existing 
 - Daily fixtures from all eligible geographic-European domestic senior men's league tiers, sourced from API-Football directly in the signed-in browser; fixture inclusion uses API-Football `league.type=League` plus the project's geographic Europe and explicit cup/international/women's/youth/reserve exclusions, not a local-name allowlist
 - Prediction engine MONEYBALL GLOBAL 3.8 with explicit data coverage and missing-data reporting
 - 1X2 probabilities, Double Chance derived from 1X2, and a separate Poisson goals model
-- Three-leg coupon generation using only active-model or manual candidates above 75%
+- Automatic MAIN/MEGA/JACKPOT virtual coupon generation using eligible candidates with probability strictly above 65%, EV at least +3%, and fresh confirmed pre-match odds
 - Result settlement and coupon settlement
 - Fixed €5 virtual analytical stake for every selected pick and generated coupon; the app does not place real-money bets
 - The first confirmed, unsuspended pre-match quote from any named bookmaker returned by API-Football is frozen per match/market/selection; subsequent scans reuse the locked price

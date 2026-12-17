@@ -114,3 +114,37 @@ export function calculateD1PredictionSettlement(
   };
   return Object.prototype.hasOwnProperty.call(checks, pick) ? (checks[pick] ? "won" : "lost") : null;
 }
+
+
+export type SettledD1PredictionStatus = "won" | "lost" | "void";
+
+/**
+ * Resolve a prediction outcome when replaying a partially completed settlement.
+ * Existing terminal outcomes are preserved so retries can finish coupon legs
+ * without recalculating or overwriting a previously settled prediction.
+ */
+export function resolveD1PredictionSettlementStatus(
+  currentStatus: unknown,
+  market: unknown,
+  selection: unknown,
+  result: { home: number; away: number } | null,
+  voidReason: string | null,
+): SettledD1PredictionStatus | null {
+  const current = String(currentStatus ?? "").trim().toLowerCase();
+  if (current === "won" || current === "lost" || current === "void") return current;
+  if (current !== "pending") return null;
+  if (voidReason) return "void";
+  if (!result) return null;
+  return calculateD1PredictionSettlement(market, selection, result.home, result.away);
+}
+
+/** Preserve the distinct terminal state supplied by both public result feeds. */
+export function getD1MatchTerminalStatus(
+  fixtureStatus: unknown,
+): "finished" | "postponed" | "cancelled" | "abandoned" {
+  const value = String(fixtureStatus ?? "").trim().toUpperCase();
+  if (value === "PST" || value === "POSTPONED") return "postponed";
+  if (value === "ABD" || value === "ABANDONED") return "abandoned";
+  if (["CANC", "CANCELLED", "CANCELED"].includes(value)) return "cancelled";
+  return "finished";
+}
