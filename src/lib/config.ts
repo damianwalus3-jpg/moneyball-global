@@ -11,7 +11,6 @@ export interface AppConfig {
 }
 
 const STORAGE_KEY = "moneyball.connection.v1";
-const PREFS_KEY = "moneyball.prefs.v1";
 
 export type KeyCheck = { ok: true; kind: "publishable" | "anon-jwt" } | { ok: false; reason: string };
 
@@ -129,20 +128,4 @@ export function clearConfig() {
 
 export function maskKey(key: string) {
   return key.length <= 14 ? "•••" : `${key.slice(0, 14)}…${key.slice(-4)}`;
-}
-
-// UI preferences only (not business data).
-export interface Prefs {
-  currency: string;
-}
-export function readPrefs(): Prefs {
-  if (typeof window === "undefined") return { currency: "" };
-  try {
-    return { currency: "", ...JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? "{}") };
-  } catch {
-    return { currency: "" };
-  }
-}
-export function savePrefs(p: Prefs) {
-  window.localStorage.setItem(PREFS_KEY, JSON.stringify(p));
 }
