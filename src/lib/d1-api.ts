@@ -183,14 +183,24 @@ export async function fetchD1TableRows(table: TableName): Promise<Record<string,
 export async function importD1TableRows(
   table: TableName,
   rows: Record<string, unknown>[],
+  referencedPredictionIds: readonly string[] = [],
 ): Promise<number> {
   let inserted = 0;
+  const referenced = new Set(referencedPredictionIds);
   for (let offset = 0; offset < rows.length; offset += 50) {
+    const chunk = rows.slice(offset, offset + 50);
+    const chunkIds = table === "predictions"
+      ? chunk.map((row) => String(row["id"] ?? "")).filter((id) => referenced.has(id))
+      : [];
     const result = await d1Request<D1ApiEnvelope & { inserted: number; skipped: number }>(
       "/api/d1/table-data",
       {
         method: "POST",
-        body: JSON.stringify({ table, rows: rows.slice(offset, offset + 50) }),
+        body: JSON.stringify({
+          table,
+          rows: chunk,
+          ...(chunkIds.length ? { referenced_prediction_ids: chunkIds } : {}),
+        }),
       },
     );
     inserted += Number(result.inserted ?? 0);

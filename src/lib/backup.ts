@@ -130,13 +130,27 @@ export function validateBackup(data: unknown): { backup: Backup; counts: BackupP
   return { backup: candidate as Backup, counts };
 }
 
+export function backupReferencedPredictionIds(tables: Backup["tables"]): string[] {
+  return [...new Set([
+    ...(tables.coupon_legs ?? []).map((row) => String(row["prediction_id"] ?? "")),
+    ...(tables.odds_snapshots ?? []).map((row) => String(row["prediction_id"] ?? "")),
+  ].filter(Boolean))];
+}
+
 /** Restores a backup in FK order. Existing rows (same id) are skipped, never overwritten. */
 export async function restoreBackup(data: unknown): Promise<Record<string, number>> {
   const { backup: b } = validateBackup(data);
   const counts: Record<string, number> = {};
-  for (const t of TABLES_IN_ORDER) {
-    const rows = b.tables[t];
-    if (Array.isArray(rows) && rows.length) counts[t] = await importD1TableRows(t, rows);
+  const referencedPredictionIds = backupReferencedPredictionIds(b.tables);
+  for (const table of TABLES_IN_ORDER) {
+    const rows = b.tables[table];
+    if (Array.isArray(rows) && rows.length) {
+      counts[table] = await importD1TableRows(
+        table,
+        rows,
+        table === "predictions" ? referencedPredictionIds : [],
+      );
+    }
   }
   if (b.tracker_source_audit?.length) {
     counts["tracker_source_audit"] = await restoreD1TrackerSourceAudit(b.tracker_source_audit);
