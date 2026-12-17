@@ -1,8 +1,8 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding, type D1WorkerEnv } from "../../../../utils/d1-auth";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
-import { isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
-import { isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
+import { isEuropeanFootballCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
+import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
@@ -76,7 +76,7 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
     const home=String(x["home_team"]??"").trim(),away=String(x["away_team"]??"").trim();
     const kickoff=new Date(String(x["kickoff_at"]??"")),hs=Number(x["home_score"]),as=Number(x["away_score"]);
     if(!id||!country||!competition||!home||!away||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||
-      !Number.isInteger(hs)||!Number.isInteger(as)||!isGeographicEuropeCountry(country)||!isEligibleDomesticSeniorLeague(country,competition)||
+      !Number.isInteger(hs)||!Number.isInteger(as)||!isEuropeanFootballCountry(country)||!isEligibleApiFootballSeniorCompetition(country,competition,"league")||
       isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
     rows.set(id,{competition,country,home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),home_score:hs,away_score:as});
   }
