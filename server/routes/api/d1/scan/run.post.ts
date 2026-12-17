@@ -382,11 +382,10 @@ async function importOddsPapi(
     };
   }
 
-  // OddsPapi v4 documents singular 'bookmaker' for /odds-by-tournaments.
-  // The former Supabase adapter used plural 'bookmakers', which is not the
-  // documented parameter for this endpoint and can silently return no prices.
+  // OddsPapi v4 documents plural 'bookmakers' for /odds-by-tournaments.
+  // The endpoint accepts the plural 'bookmakers' filter documented for v4.
   const oddsPayload = await fetchOddsPapiPayload(
-    "/odds-by-tournaments?bookmaker=bwin.be&tournamentIds=" +
+    "/odds-by-tournaments?bookmakers=bwin.be&tournamentIds=" +
       encodeURIComponent(tournamentIds.join(",")) +
       "&language=en&verbosity=3&oddsFormat=decimal",
     apiKey,

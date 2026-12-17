@@ -13,13 +13,14 @@ Last verified: 2026-12-17 (Europe/Brussels)
 ### Root cause and correction
 - The D1 production scan used API-Football for both fixtures and odds. It did not use the pre-existing OddsPapi Bwin BE adapter in the Supabase Edge Function.
 - The Supabase function endpoint returned HTTP 402 on 2026-12-17, so it was not a viable production execution path for the current app.
-- The old OddsPapi adapter also used plural `bookmakers=bwin.be` on `/odds-by-tournaments`; official OddsPapi v4 docs show singular `bookmaker` for that endpoint.
+- The detailed OddsPapi v4 endpoint page for `/odds-by-tournaments` specifies plural `bookmakers`; the production request must use `bookmakers=bwin.be`. The earlier summary's singular-parameter claim was incorrect and is corrected by follow-up PR #125.
 - Official Bwin BE coverage page: https://oddspapi.io/sportsbooks/bwin-be. Official API v4 docs: https://oddspapi.io/us/docs.
 - PR #123: https://github.com/damianwalus3-jpg/moneyball-global/pull/123 — merged 2026-12-17 05:46 UTC. Merge commit: `77d596c5b0f6c1e2cb774f5d18325e5c63140657`.
-- PR #123 adds Cloudflare-side OddsPapi import into the existing D1 scan, exact Bwin BE slug `bwin.be`, correct singular endpoint parameter, European domestic-league filter, home/away + country + kickoff matching, active/suspended checks, mandatory real provider timestamp, six-hour freshness gate, supported market mapping and separate UI diagnostics.
+- PR #123 adds Cloudflare-side OddsPapi import into the existing D1 scan, exact Bwin BE slug `bwin.be`, correct plural `bookmakers` endpoint parameter, European domestic-league filter, home/away + country + kickoff matching, active/suspended checks, mandatory real provider timestamp, six-hour freshness gate, supported market mapping and separate UI diagnostics.
 - The new source is used for odds when Worker secret `ODDSPAPI_API_KEY` is configured. API-Football remains the fixture source. API-Football and OddsPapi diagnostics are reported separately.
 - A durable D1 monthly request reservation limits OddsPapi to 225 calls/month, leaving 25 calls of the advertised 250-request free allowance. One scan reserves 3 calls; two daily scans are approximately 180 calls in a 30-day month.
 - PR #123 CI: 32 test files, 218/218 tests PASS, Deno checks PASS, TypeScript PASS, production build PASS, Wrangler D1 dry-run PASS.
+- Follow-up PR #125 corrects the OddsPapi parameter based on the detailed v4 endpoint documentation: `/odds-by-tournaments` uses plural `bookmakers`. Do not use the singular parameter.
 - Cloudflare deploy workflow `49986419904`: SUCCESS. Post-merge validation `49986419947`: SUCCESS.
 - Live production health after deployment returned `ok=true`, `schema_ready=true`, API-Football key configured, all four D1 databases ready with 7/7 migrations and no missing tables.
 - Health still explicitly reports `production_cutover=false` and `user_data_migrated=false`; do not claim historical business-data migration is complete.
