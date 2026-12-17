@@ -14,7 +14,8 @@ import { getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
 export const Route=createFileRoute("/_authenticated/kupony")({
  head:()=>({meta:[{title:"Kupony — MONEYBALL GLOBAL 2.0"}]}),
- loader:({context})=>Promise.all([context.queryClient.ensureQueryData(d1CouponPageDataQuery()),context.queryClient.ensureQueryData(d1LatestScanRunQuery())]),
+ // Coupon data loads inside React Query so a temporary D1/API failure
+ // renders an inline retry state instead of the global route error screen.
  pendingComponent:PageLoader,component:Kupony
 });
 function statusLabel(v:string){return ({pending:"W grze",won:"Wygrany",lost:"Przegrany",void:"Zwrot",cancelled:"Anulowany"} as Record<string,string>)[v]??v;}
@@ -65,6 +66,11 @@ function Kupony(){
  const open=coupons.filter(c=>c.status==="pending"),won=coupons.filter(c=>c.status==="won").length,lost=coupons.filter(c=>c.status==="lost").length;
  return <div>
   <PageHeader eyebrow="Wyłącznie zatwierdzone prognozy z aktualnym kursem" title="Kupony" description="Każdy nowy kupon ma stawkę €5. Kurs łączny × stawka pokazuje szacowany zwrot brutto."/>
+  {query.isError&&<section role="alert" className="surface-card mb-4 border border-destructive/40 p-4">
+   <div className="font-semibold text-destructive">Nie udało się pobrać danych kuponów</div>
+   <p className="mt-1 text-sm text-muted-foreground">{query.error instanceof Error?query.error.message:"Wystąpił błąd połączenia z MONEYBALL D1."}</p>
+   <Button className="mt-3" size="sm" variant="outline" onClick={()=>void query.refetch()} disabled={query.isFetching}>{query.isFetching?"Ponawiam…":"Spróbuj ponownie"}</Button>
+  </section>}
   <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4"><StatCard label="Kupony zapisane" value={coupons.length}/><StatCard label="W grze" value={open.length}/><StatCard label="Wygrane" value={won}/><StatCard label="Przegrane" value={lost}/></div>
   <section className="surface-card mb-5 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold uppercase">Generator kuponu</h2><Badge variant="outline">STAŁA STAWKA 5 €</Badge></div>
    <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant={legsCount===1?"default":"outline"} onClick={()=>{setLegsCount(1);setPreview([]);saveRequestId.current=null;}}>Single · 1 mecz</Button><Button size="sm" variant={legsCount===3?"default":"outline"} onClick={()=>{setLegsCount(3);setPreview([]);saveRequestId.current=null;}}>MEGA · 3 mecze</Button></div>
