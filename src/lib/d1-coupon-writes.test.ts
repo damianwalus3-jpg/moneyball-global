@@ -152,6 +152,20 @@ describe("D1 coupon finance reconciliation", () => {
     })).toMatchObject({ status: "void", odds: 1, potential_return: 4, payout: 4 });
   });
 
+  it("settles a variable-leg JACKPOT coupon using its actual legs, not the legacy target_legs marker", () => {
+    expect(calculateD1CouponFinance({
+      stake: 5,
+      target_legs: 3,
+      coupon_type: "JACKPOT",
+      legs: [
+        { status: "won", odds: 1.25 },
+        { status: "won", odds: 1.2 },
+        { status: "won", odds: 2 },
+        { status: "won", odds: 1 },
+      ],
+    })).toMatchObject({ status: "won", legs: 4, odds: 3, potential_return: 15, payout: 15 });
+  });
+
   it("does not fabricate a payout when an active leg lacks a valid stored price", () => {
     expect(calculateD1CouponFinance({
       stake: 4,
