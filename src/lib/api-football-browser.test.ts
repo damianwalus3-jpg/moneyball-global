@@ -322,11 +322,13 @@ describe("browser-direct API-Football full daily scan transport", () => {
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(2, 2))
+      // One of the two remaining calls is reserved for history; the other resumes odds.
+      .mockResolvedValueOnce(response({ errors: [], response: [] }))
       .mockResolvedValueOnce(oddsForAllBookmakers(10, 2, 2));
     vi.stubGlobal("fetch", secondFetch);
 
     const second = await prepareBrowserApiFootballScanInput(date);
-    const [resumedOddsUrl] = secondFetch.mock.calls[2] as [string, RequestInit];
+    const [resumedOddsUrl] = secondFetch.mock.calls[3] as [string, RequestInit];
     expect(String(resumedOddsUrl)).toContain("page=2");
     expect(String(resumedOddsUrl)).not.toContain("bookmaker=");
     expect(second.api_football_odds_pages_fetched).toBe(2);
