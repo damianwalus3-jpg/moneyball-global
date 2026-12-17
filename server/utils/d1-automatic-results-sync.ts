@@ -7,6 +7,8 @@ import {
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { fetchApiFootball } from "./api-football";
+import { selectEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
+import { confirmPublicResult, parseEspnResults, parseFootyNomadResults } from "./d1-results-public-feeds";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 interface DueMatch {
@@ -63,6 +65,7 @@ interface CouponLegRow {
 const PREDICTION_STORES = ["DB", "PREDICTIONS_A", "PREDICTIONS_B"] as const;
 const MAX_DUE_MATCHES = 400;
 const MAX_DATE_REQUESTS_PER_RUN = 4;
+const MAX_ESPN_LEAGUES_PER_DATE = 8;
 const MAX_MATCH_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 function brusselsDay(value: string | Date): string {
@@ -119,6 +122,41 @@ async function fetchApiFootballDay(
   });
 }
 
+async function fetchPublicFeedsForDate(date: string, matches: DueMatch[]) {
+  const errors: string[] = [];
+  let footyNomad: ApiFootballResultFixture[] = [];
+  try {
+    const response = await fetch("https://footynomad.com/fixtures/" + date, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; MoneyballGlobal/2.0)", "Accept": "text/html" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error("FootyNomad HTTP " + response.status);
+    footyNomad = parseFootyNomadResults(await response.text());
+  } catch (error) {
+    errors.push("FootyNomad " + date + ": " + (error instanceof Error ? error.message : "request_failed"));
+  }
+  const leagues = selectEspnLeagues(matches.map((match) => ({
+    country: (match as DueMatch & { country?: string }).country,
+    league: (match as DueMatch & { competition?: string }).competition,
+    gender: "men",
+  }))).slice(0, MAX_ESPN_LEAGUES_PER_DATE);
+  const espn: ApiFootballResultFixture[] = [];
+  const requests = await Promise.allSettled(leagues.map(async (league) => {
+    const url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/scoreboard?dates=" + date.replace(/-/g, "");
+    const response = await fetch(url, {
+      headers: { "User-Agent": "MoneyballGlobal/2.0", "Accept": "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error("ESPN " + league + " HTTP " + response.status);
+    return parseEspnResults(await response.json(), league);
+  }));
+  for (let index = 0; index < requests.length; index += 1) {
+    const result = requests[index];
+    if (result.status === "fulfilled") espn.push(...result.value);
+    else errors.push("ESPN " + leagues[index] + ": " + (result.reason instanceof Error ? result.reason.message : "request_failed"));
+  }
+  return { footyNomad, espn, errors };
+}
 function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
   return PREDICTION_STORES.flatMap((name) => {
     const db = env[name];
