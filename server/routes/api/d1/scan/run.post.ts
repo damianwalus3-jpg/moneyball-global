@@ -309,9 +309,9 @@ async function importOdds(
     }
   }
   // D1/SQLite deployments may enforce a lower bound-variable ceiling than upstream SQLite.
-  // 10 rows × 23 columns keeps each multi-row INSERT safely below conservative limits.
-  for(let offset=0;offset<rows.length;offset+=10){
-    const chunk=rows.slice(offset,offset+10),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
+  // 4 rows × 23 columns = 92 bound parameters, below D1's documented limit of 100.
+  for(let offset=0;offset<rows.length;offset+=4){
+    const chunk=rows.slice(offset,offset+4),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
     await oddsDb.prepare(
       "INSERT INTO provider_odds ("+columns.join(",")+") VALUES "+values+
       " ON CONFLICT(id) DO UPDATE SET " +
@@ -550,9 +550,9 @@ async function importOddsPapi(
     }
   }
 
-  // Keep the multi-row statement below conservative D1 bound-variable limits.
-  for (let offset = 0; offset < rows.length; offset += 10) {
-    const chunk = rows.slice(offset, offset + 10);
+  // D1 allows at most 100 bound parameters; 4 × 23 columns = 92.
+  for (let offset = 0; offset < rows.length; offset += 4) {
+    const chunk = rows.slice(offset, offset + 4);
     const values = chunk.map(() => "(" + columns.map(() => "?").join(",") + ")").join(",");
     await oddsDb.prepare(
       "INSERT INTO provider_odds (" + columns.join(",") + ") VALUES " + values +
