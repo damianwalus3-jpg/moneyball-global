@@ -2,7 +2,7 @@ import type { CouponPageData } from "./db";
 import type { Prediction, ScanRun } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
-export type D1CouponType = "MAIN" | "MEGA" | "EXTRA";
+export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
 
 export interface D1CouponWriteOptions {
   requestId: string;
