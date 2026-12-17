@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import { fetchAll, upsertSkipExisting } from "./db";
+import { fetchD1BackupTable, restoreD1BackupRows } from "./d1-api";
 import { fetchD1TrackerSourceAuditPage, restoreD1TrackerSourceAudit } from "./d1-api";
 import { TABLES_IN_ORDER, type TableName } from "./types";
 
@@ -15,7 +15,20 @@ export interface Backup {
 
 export async function buildBackup(): Promise<Backup> {
   const tables: Backup["tables"] = {};
-  for (const t of TABLES_IN_ORDER) tables[t] = (await fetchAll(t)) as unknown as Record<string, unknown>[];
+  for (const table of TABLES_IN_ORDER) {
+    const rows: Record<string, unknown>[] = [];
+    let cursor: string | null = null;
+    while (true) {
+      const page = await fetchD1BackupTable(table, cursor, 200);
+      rows.push(...page.rows);
+      if (!page.has_more) break;
+      if (!page.next_cursor || page.next_cursor === cursor) {
+        throw new Error("Eksport D1 nie zwrócił prawidłowego kursora. Przerwano, aby uniknąć niepełnej kopii.");
+      }
+      cursor = page.next_cursor;
+    }
+    tables[table] = rows;
+  }
   const audit: Record<string, unknown>[] = [];
   for (let offset = 0; ; offset += 500) {
     const page = await fetchD1TrackerSourceAuditPage(offset, 500);
@@ -128,9 +141,24 @@ export function validateBackup(data: unknown): { backup: Backup; counts: BackupP
 export async function restoreBackup(data: unknown): Promise<Record<string, number>> {
   const { backup: b } = validateBackup(data);
   const counts: Record<string, number> = {};
-  for (const t of TABLES_IN_ORDER) {
-    const rows = b.tables[t];
-    if (Array.isArray(rows) && rows.length) counts[t] = await upsertSkipExisting(t, rows);
+  const referencedPredictionIds = new Set<string>([
+    ...(b.tables.coupon_legs ?? []).map((row) => String(row["prediction_id"] ?? "")),
+    ...(b.tables.odds_snapshots ?? []).map((row) => String(row["prediction_id"] ?? "")),
+  ].filter(Boolean));
+
+  for (const table of TABLES_IN_ORDER) {
+    const rows = b.tables[table];
+    if (!Array.isArray(rows) || !rows.length) continue;
+    let inserted = 0;
+    for (let offset = 0; offset < rows.length; offset += 50) {
+      const chunk = rows.slice(offset, offset + 50);
+      const referenced = table === "predictions"
+        ? chunk.map((row) => String(row["id"] ?? "")).filter((id) => referencedPredictionIds.has(id))
+        : [];
+      const result = await restoreD1BackupRows(table, chunk, referenced);
+      inserted += result.inserted;
+    }
+    if (inserted > 0) counts[table] = inserted;
   }
   if (b.tracker_source_audit?.length) {
     counts["tracker_source_audit"] = await restoreD1TrackerSourceAudit(b.tracker_source_audit);
@@ -138,6 +166,12 @@ export async function restoreBackup(data: unknown): Promise<Record<string, numbe
   return counts;
 }
 
-export async function importTableCsv(table: TableName, text: string) {
-  return upsertSkipExisting(table, parseCsv(text));
+export async function importTableCsv(table: TableName, text: string): Promise<number> {
+  const rows = parseCsv(text);
+  let inserted = 0;
+  for (let offset = 0; offset < rows.length; offset += 50) {
+    const result = await restoreD1BackupRows(table, rows.slice(offset, offset + 50));
+    inserted += result.inserted;
+  }
+  return inserted;
 }
