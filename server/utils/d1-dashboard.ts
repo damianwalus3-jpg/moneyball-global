@@ -110,7 +110,7 @@ export async function fetchD1PredictionsForMatches(
     data_source: row["data_source"] == null ? null : String(row["data_source"]),
     data_coverage: parseCoverage(row["data_coverage"]),
     rejection_reason: row["rejection_reason"] == null ? null : String(row["rejection_reason"]),
-    decision_status: row["decision_status"] == null ? null : String(row["decision_status"]) as Prediction["decision_status"],
+    decision_status: row["decision_status"] == null ? null : String(row["decision_status"]) as NonNullable<Prediction["decision_status"]>,
   }));
   return normalized;
 }
