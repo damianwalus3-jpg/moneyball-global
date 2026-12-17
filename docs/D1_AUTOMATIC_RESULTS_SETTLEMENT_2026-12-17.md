@@ -1,0 +1,38 @@
+# D1 automatic result settlement — 2026-12-17
+
+## Goal
+Automatically check finished matches without requiring the user to keep the Android app open. Update verified match results, predictions, coupon legs, coupon status and the official virtual bankroll ledger in Cloudflare D1.
+
+## Scheduled execution
+- Cloudflare Worker cron: every 30 minutes.
+- Worker entrypoint: `src/server.ts` exports `scheduled()` and invokes `runD1AutomaticResultSync`.
+- Last-run diagnostics are persisted in `moneyball_result_sync_runs` and exposed read-only via `/api/d1/health`.
+- New additive migration `0008_d1_automatic_results_sync.sql` creates that table.
+- Deployment workflow applies pending migrations to all four production D1 databases and verifies 8/8 migrations.
+
+## Result-source policy
+1. If the dedicated API-Football relay is configured, request one Brussels-date fixture list and require exact API-Football fixture ID, exact normalized home/away teams and kickoff within six hours.
+2. Do not send background API-Football calls directly through Cloudflare's shared egress. Prior production evidence identified shared-IP firewall/rate-limit failures, and the dedicated relay had not been activated.
+3. Without the relay, use the free FootyNomad day feed and ESPN scoreboard for only the competitions represented by due fixtures.
+4. The free fallback settles a result only when both independent sources return exactly one matching fixture, same Brussels day, same teams, kickoff within six hours, final status and identical integer score. Postponement/cancellation is voided only when both feeds agree on a void status.
+5. Missing fixtures, ambiguous team matches, incomplete scores, source disagreement, live/scheduled states or source errors leave the match and coupon leg pending. No score is guessed.
+
+## Settlement and accounting
+- Verified final scores are upserted into `match_results` with `verified=1` and an explicit source label (`API-Football` or `FootyNomad+ESPN`).
+- Match status becomes finished only after a verified final score. Confirmed postponed/cancelled/abandoned fixtures void pending predictions and coupon legs.
+- Supported prediction settlement: 1X2, Double Chance and the eight existing GOALS selections (BTTS and O/U 1.5, 2.5, 3.5). Unsupported selections remain pending rather than being guessed.
+- Predictions are updated in the main D1 database and both prediction shards.
+- Coupon legs are updated in the main operational D1 database. The coupon finance calculator evaluates actual leg count (including variable-leg JACKPOT), void legs and the stored frozen odds.
+- A coupon is financially settled only when its result state is determined. A lost leg can settle an accumulator as lost immediately; other legs may still receive their final result later.
+- Return/refund ledger writes use the existing unique coupon-return index and a single D1 batch, then rebuild the owner's running balance. The original €5 stake remains unchanged.
+- PAPER coupons are excluded from official bankroll accounting.
+
+## Tests and verification required
+- Unit tests cover final/void/live API-Football statuses, exact fixture identity, valid scores, all supported prediction markets, FootyNomad parsing, ESPN parsing, exact dual-source confirmation, conflicting scores and ambiguous fixtures.
+- CI must pass tests, typecheck, production build and Wrangler validation.
+- Production deployment must apply all four D1 migrations and pass the live `/api/d1/health` check.
+- First live cron result must be inspected through `automatic_results_sync` in the health response. A green deploy alone is not proof that any real match has been settled.
+- An authenticated Android check is still needed to inspect actual coupon payout, loss and bankroll values in the UI.
+
+## Cost boundary
+No new paid provider, relay host, VPS or billing resource is provisioned by this change. If the existing API-Football dedicated relay is not configured, the Worker uses the free dual-source fallback. The free fallback will intentionally leave fixtures pending when it cannot obtain two agreeing sources.
