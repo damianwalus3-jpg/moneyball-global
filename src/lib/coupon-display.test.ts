@@ -54,12 +54,13 @@ describe("coupon display totals", () => {
     });
   });
 
-  it("recalculates JACKPOT AKO from every variable leg and ignores a stale parent total", () => {
+  it("recalculates JACKPOT AKO and return from every variable leg, ignoring stale parent totals", () => {
     expect(getCouponDisplayTotals(coupon({
       coupon_type: "JACKPOT",
       target_legs: 3,
       combined_odds: 2.8,
       total_odds: 2.8,
+      potential_return: 14,
     }), [
       { odds: 1.5 },
       { odds: 1.6 },
