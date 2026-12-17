@@ -1,5 +1,6 @@
 import Papa from "papaparse";
-import { fetchAll, fetchTrackerSourceAuditPage, restoreTrackerSourceAudit, upsertSkipExisting } from "./db";
+import { fetchAll, upsertSkipExisting } from "./db";
+import { fetchD1TrackerSourceAuditPage, restoreD1TrackerSourceAudit } from "./d1-api";
 import { TABLES_IN_ORDER, type TableName } from "./types";
 
 export const BACKUP_FORMAT = "moneyball-global-2.0-backup";
@@ -17,7 +18,7 @@ export async function buildBackup(): Promise<Backup> {
   for (const t of TABLES_IN_ORDER) tables[t] = (await fetchAll(t)) as unknown as Record<string, unknown>[];
   const audit: Record<string, unknown>[] = [];
   for (let offset = 0; ; offset += 500) {
-    const page = await fetchTrackerSourceAuditPage(offset, 500);
+    const page = await fetchD1TrackerSourceAuditPage(offset, 500);
     audit.push(...(page as unknown as Record<string, unknown>[]));
     if (page.length < 500) break;
   }
@@ -132,7 +133,7 @@ export async function restoreBackup(data: unknown): Promise<Record<string, numbe
     if (Array.isArray(rows) && rows.length) counts[t] = await upsertSkipExisting(t, rows);
   }
   if (b.tracker_source_audit?.length) {
-    counts["tracker_source_audit"] = await restoreTrackerSourceAudit(b.tracker_source_audit);
+    counts["tracker_source_audit"] = await restoreD1TrackerSourceAudit(b.tracker_source_audit);
   }
   return counts;
 }
