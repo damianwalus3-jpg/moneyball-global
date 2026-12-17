@@ -6,8 +6,9 @@ export interface VerifiedD1MatchResult {
 }
 
 function score(value: unknown): number | null {
-  if (value == null || value === "") return null;
-  const parsed = Number(value);
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (value == null || (typeof value === "string" && value.trim() === "")) return null;
+  const parsed = Number(typeof value === "string" ? value.trim() : value);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 

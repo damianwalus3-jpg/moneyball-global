@@ -323,8 +323,8 @@ export function liveD1MatchPageQuery() {
     retry: false,
     staleTime: 60_000,
     gcTime: 600_000,
-    // Show newly confirmed final results without waiting for the old 15-minute fixture refresh.
-    refetchInterval: 5 * 60_000,
+    // Preserve the established 15-minute fixture cadence; the result join rides on this same request.
+    refetchInterval: 15 * 60_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
