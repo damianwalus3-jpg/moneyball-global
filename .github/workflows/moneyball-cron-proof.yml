@@ -65,6 +65,57 @@ jobs:
           grep -aoF "moneyball-d1-results-sync" /tmp/moneyball-worker-content >/dev/null
           grep -aoF "moneyball_result_sync_runs" /tmp/moneyball-worker-content >/dev/null
 
+      - name: Inspect deployed Worker entrypoint export
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error -D /tmp/cf-headers \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Accept: application/javascript" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/moneyball-global/content/v2" \
+            -o /tmp/cf-script-content
+          python3 - <<'PY'
+          from email.parser import BytesParser
+          from email.policy import default
+          from pathlib import Path
+          import re
+          headers = Path("/tmp/cf-headers").read_text(errors="replace")
+          match = re.search(r"(?im)^content-type:\s*(multipart/form-data;[^\\r\\n]+)", headers)
+          if not match:
+              print("Content-Type:", next((line for line in headers.splitlines() if line.lower().startswith("content-type:")), "missing"))
+              raw = Path("/tmp/cf-script-content").read_bytes()
+              text = raw.decode("utf-8", "replace")
+              print("raw bytes:", len(raw), "scheduled markers:", text.count("scheduled"))
+              print("scheduler start marker:", text.count("D1_SCHEDULER_START_RECORD_FAILED"))
+              print("scheduler log marker:", text.count("[moneyball-d1-results-sync] started"))
+              raise SystemExit(0)
+          mime = BytesParser(policy=default).parsebytes(
+              ("MIME-Version: 1.0\\r\\nContent-Type: " + match.group(1) + "\\r\\n\\r\\n").encode() +
+              Path("/tmp/cf-script-content").read_bytes()
+          )
+          parts = [part for part in mime.walk() if not part.is_multipart()]
+          print("multipart parts:", len(parts))
+          for part in parts:
+              name = part.get_filename() or part.get_param("name", header="content-disposition") or "unnamed"
+              payload = part.get_payload(decode=True) or b""
+              source = payload.decode("utf-8", "replace")
+              if any(key in source for key in ("D1_SCHEDULER_START_RECORD_FAILED", "moneyball-d1-results-sync", "runD1AutomaticResultSync")):
+                  print({
+                      "module": name,
+                      "bytes": len(payload),
+                      "start_record_marker": source.count("D1_SCHEDULER_START_RECORD_FAILED"),
+                      "started_log_marker": source.count("[moneyball-d1-results-sync] started"),
+                      "sync_function_marker": source.count("runD1AutomaticResultSync"),
+                      "default_export": source.find("export default"),
+                  })
+                  pos = source.find("D1_SCHEDULER_START_RECORD_FAILED")
+                  if pos >= 0:
+                      print("scheduler context:", source[max(0, pos-900):min(len(source),pos+500)][:1400])
+          PY
+
       - name: Read exact scheduled invocation history from Cloudflare GraphQL
         shell: bash
         env:
