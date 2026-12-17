@@ -90,7 +90,7 @@ async function d1Request<T extends D1ApiEnvelope>(
       PREDICTION_NOT_FOUND_OR_NOT_OWNED: "Nie znaleziono jednej z prognoz na Twoim koncie.",
       MATCH_NOT_FOUND_OR_NOT_OWNED: "Nie znaleziono meczu powiązanego z prognozą.",
       PREDICTION_NOT_ELIGIBLE: "Jedna z prognoz nie spełnia aktualnych zasad zapisu kuponu.",
-      EXPECTED_VALUE_TOO_LOW: "Prognoza nie osiąga minimalnej wartości oczekiwanej +3%.";
+      EXPECTED_VALUE_TOO_LOW: "Prognoza nie osiąga minimalnej wartości oczekiwanej +3%.",
       MATCH_NOT_ELIGIBLE: "Kupon może zawierać tylko kwalifikujące się mecze dzisiejsze.",
       ODDS_NOT_FRESH_OR_NOT_CONFIRMED: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
       COUPON_STATE_CHANGED: "Status kuponu zmienił się w czasie operacji. Odśwież dane.",
