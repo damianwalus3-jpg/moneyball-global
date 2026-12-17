@@ -1,11 +1,11 @@
 import { defineHandler } from "nitro";
-import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
+import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding } from "../../../utils/d1-auth";
 type Aggregate={total:number;approved:number;rejected:number;pending:number;won:number;lost:number};
 type SelectionAggregate=Aggregate & {selected:number;approved_unselected:number;rejected_unselected:number};
 const empty=():Aggregate=>({total:0,approved:0,rejected:0,pending:0,won:0,lost:0});
 function add(target:Aggregate,row:Partial<Aggregate>){for(const key of ["total","approved","rejected","pending","won","lost"] as const)target[key]+=Number(row[key]??0);}
 function combine(rows:Array<Partial<Aggregate>>):Aggregate{const result=empty();for(const row of rows)add(result,row);return result;}
-async function aggregate(db:any,ownerId:string,ids?:string[]):Promise<Aggregate>{
+async function aggregate(db:D1DatabaseBinding,ownerId:string,ids?:string[]):Promise<Aggregate>{
  const base="SELECT COUNT(*) AS total,SUM(CASE WHEN verdict='WYBRANY' THEN 1 ELSE 0 END) AS approved,SUM(CASE WHEN verdict='ODRZUCONY' THEN 1 ELSE 0 END) AS rejected,SUM(CASE WHEN settlement_status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS lost FROM predictions WHERE owner_id=?";
  if(!ids)return (await db.prepare(base).bind(ownerId).first<Aggregate>())??empty();
  const result=empty();
