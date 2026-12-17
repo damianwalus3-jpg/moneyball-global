@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Database, Download, Smartphone, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -6,20 +6,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, PageHeader } from "@/components/app/ui-bits";
 import { buildBackup, downloadFile, importTableCsv, restoreBackup, stamp, toCsv, validateBackup } from "@/lib/backup";
-import { maskKey, readConfig, readPrefs, savePrefs } from "@/lib/config";
-import { fetchAll } from "@/lib/db";
+import { readPrefs, savePrefs } from "@/lib/config";
 import { canInstall, isStandalone, promptInstall, subscribeInstall } from "@/lib/install";
 import { useAction } from "@/lib/queries";
-import { runSchemaCheck, type SchemaReport } from "@/lib/schema-check";
+import { fetchD1Health, fetchD1TableRows, type D1HealthResponse } from "@/lib/d1-api";
 import { TABLE_LABELS, TABLES_IN_ORDER, type TableName } from "@/lib/types";
 
 export const Route = createFileRoute("/_authenticated/ustawienia")({
   head: () => ({
     meta: [
       { title: "Ustawienia — MONEYBALL GLOBAL 2.0" },
-      { name: "description", content: "Połączenie z bazą, diagnostyka schematu, kopia zapasowa i import/eksport CSV/JSON." },
+      { name: "description", content: "Diagnostyka Cloudflare D1, kopie zapasowe i import/eksport CSV/JSON." },
       { property: "og:title", content: "Ustawienia — MONEYBALL GLOBAL 2.0" },
-      { property: "og:description", content: "Diagnostyka, kopia zapasowa i import/eksport." },
+      { property: "og:description", content: "Diagnostyka, kopia zapasowa i import/eksport danych." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -28,16 +27,14 @@ export const Route = createFileRoute("/_authenticated/ustawienia")({
 });
 
 function Ustawienia() {
-  const [cfg, setCfg] = useState<ReturnType<typeof readConfig>>(null);
   const [currency, setCurrency] = useState("");
-  const [report, setReport] = useState<SchemaReport | null>(null);
+  const [report, setReport] = useState<D1HealthResponse | null>(null);
   const [checking, setChecking] = useState(false);
   const [installable, setInstallable] = useState(false);
   const [standalone, setStandalone] = useState(false);
   const [csvTable, setCsvTable] = useState<TableName>("matches");
 
   useEffect(() => {
-    setCfg(readConfig());
     setCurrency(readPrefs().currency);
     setStandalone(isStandalone());
     setInstallable(canInstall());
@@ -47,26 +44,37 @@ function Ustawienia() {
   async function check() {
     setChecking(true);
     try {
-      setReport(await runSchemaCheck());
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Błąd diagnostyki");
+      const result = await fetchD1Health();
+      setReport(result);
+      if (result.schema_ready && result.auth_crypto_ready) {
+        toast.success("Diagnostyka czterech baz D1 zakończona.");
+      } else {
+        toast.error("Co najmniej jedna kontrola D1 wymaga uwagi.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Błąd diagnostyki D1.");
     } finally {
       setChecking(false);
     }
   }
 
   const restore = useAction(async (file: File) => restoreBackup(JSON.parse(await file.text())), {
-    success: (c) => `Przywrócono (pominięto istniejące): ${Object.entries(c).map(([k, v]) => `${k} ${v}`).join(", ") || "0"}`,
+    success: (counts) => "Przywrócono: " + (Object.entries(counts).map(([key, value]) => key + " " + value).join(", ") || "0"),
   });
+
   async function handleRestoreFile(file: File) {
     try {
       const parsed: unknown = JSON.parse(await file.text());
       const preview = validateBackup(parsed);
       const entries = Object.entries(preview.counts).filter(([, count]) => (count ?? 0) > 0);
       const total = entries.reduce((sum, [, count]) => sum + (count ?? 0), 0);
-      const summary = entries.map(([table, count]) => `${table === "tracker_source_audit" ? "Audyt klasyfikacji" : TABLE_LABELS[table as TableName]}: ${count}`).join("\\n");
+      const summary = entries.map(([table, count]) =>
+        (table === "tracker_source_audit" ? "Audyt klasyfikacji" : TABLE_LABELS[table as TableName]) + ": " + count,
+      ).join("\\n");
       const confirmed = window.confirm(
-        `Kopia zawiera ${total} rekordów w ${entries.length} tabelach.\\n\\n${summary}\\n\\nPrzywracanie dopisze tylko rekordy o nieistniejących identyfikatorach. Istniejące rekordy nie zostaną nadpisane. Kontynuować?`,
+        "Kopia zawiera " + total + " rekordów w " + entries.length + " tabelach.\\n\\n" +
+        summary + "\\n\\nPrzywracanie dopisze tylko rekordy o nieistniejących identyfikatorach. " +
+        "Istniejące rekordy nie zostaną nadpisane. Kontynuować?",
       );
       if (confirmed) restore.mutate(file);
     } catch (error) {
@@ -75,47 +83,80 @@ function Ustawienia() {
   }
 
   const importCsv = useAction(async (file: File) => importTableCsv(csvTable, await file.text()), {
-    success: (n) => `Zaimportowano ${n} wierszy do ${TABLE_LABELS[csvTable]}`,
+    success: (count) => "Dodano " + count + " nowych wierszy do " + TABLE_LABELS[csvTable],
   });
 
+  async function exportCsv() {
+    try {
+      const rows = await fetchD1TableRows(csvTable);
+      downloadFile(csvTable + "-" + stamp() + ".csv", toCsv(rows), "text/csv");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Nie udało się wyeksportować tabeli z D1.");
+    }
+  }
+
+  async function exportJsonBackup() {
+    try {
+      const data = await buildBackup();
+      downloadFile("moneyball-backup-" + stamp() + ".json", JSON.stringify(data, null, 2), "application/json");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Nie udało się przygotować kopii D1.");
+    }
+  }
 
   return (
     <div className="grid gap-6">
-      <PageHeader title="Ustawienia" eyebrow="Połączenie · dane · aplikacja" />
+      <PageHeader title="Ustawienia" eyebrow="Cloudflare D1 · dane · aplikacja" />
 
       <section className="surface-card grid gap-3 p-4">
         <h2 className="text-xl font-semibold uppercase">Połączenie z bazą</h2>
         <div className="text-sm text-muted-foreground">
-          <div>Adres: <span className="num">{cfg?.url ?? "—"}</span></div>
-          <div>Klucz publiczny: <span className="num">{cfg ? maskKey(cfg.anonKey) : "—"}</span> ({cfg?.source === "env" ? "zmienna środowiskowa" : cfg?.source === "default" ? "domyślny klucz publiczny MONEYBALL" : "to urządzenie"})</div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" asChild><Link to="/setup">Zmień klucz</Link></Button>
+          <div>Backend: <b className="text-foreground">Cloudflare D1</b></div>
+          <div>Region: <span className="num">{report?.region ?? "WEUR"}</span></div>
+          <div>Logowanie: <b className="text-foreground">sesja D1 · e-mail i hasło</b></div>
+          <p className="mt-2 text-xs">Klucz API-Football pozostaje lokalnie w przeglądarce i nie jest wyświetlany ani eksportowany w kopii bazy.</p>
         </div>
         <Field label="Waluta (wyświetlanie)" hint="Tylko etykieta, np. PLN lub EUR.">
-          <Input className="max-w-40" value={currency} onChange={(e) => { setCurrency(e.target.value); savePrefs({ currency: e.target.value.trim() }); }} />
+          <Input className="max-w-40" value={currency} onChange={(event) => {
+            setCurrency(event.target.value);
+            savePrefs({ currency: event.target.value.trim() });
+          }} />
         </Field>
       </section>
 
       <section className="surface-card grid gap-3 p-4">
-        <h2 className="text-xl font-semibold uppercase">Diagnostyka schematu</h2>
-        <p className="text-sm text-muted-foreground">Tylko odczyt: sprawdza 10 tabel, kanoniczne kolumny, liczbę Twoich rekordów i dostęp anonimowy. Nie generuje SQL i niczego nie zmienia w bazie.</p>
-        <Button className="w-fit" onClick={check} disabled={checking}><Database /> {checking ? "Sprawdzanie…" : "Sprawdź tabele"}</Button>
+        <div>
+          <h2 className="text-xl font-semibold uppercase">Diagnostyka Cloudflare D1</h2>
+          <p className="text-sm text-muted-foreground">Kontrola gotowości czterech baz, migracji schematu i mechanizmu sesji. Diagnostyka jest tylko do odczytu.</p>
+        </div>
+        <Button className="w-fit" onClick={check} disabled={checking}>
+          <Database /> {checking ? "Sprawdzanie…" : "Sprawdź bazy D1"}
+        </Button>
         {report && (
-          <div className="grid gap-1 text-sm">
+          <div className="grid gap-2 text-sm">
             <div className="rounded-lg border border-border p-3">
-              <div>Kolumna właściciela: <b className="num">owner_id</b></div>
-              <div>Dostęp anonimowy: <b>{report.anonymousAccess}</b></div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <b>{report.schema_ready && report.auth_crypto_ready ? "Schemat i sesje gotowe" : "Diagnostyka wymaga uwagi"}</b>
+                <span className={report.ok ? "text-success" : "text-warning"}>HTTP {report.http_status ?? "—"}</span>
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">API-Football: {report.api_football_key_configured ? "skonfigurowany" : "brak konfiguracji"} · Kryptografia sesji: {report.auth_crypto_ready ? "OK" : "błąd"}</div>
             </div>
-            {report.warnings.map((w) => <p key={w} className="text-warning">{w}</p>)}
-            {report.tables.map((t) => (
-              <div key={t.table} className="flex justify-between gap-2 border-b border-border py-1">
-                <span className="num">{t.table}</span>
-                <span className={t.status === "ok" ? "text-success" : "text-destructive"}>
-                  {t.status === "ok" ? `OK · ${t.count ?? "?"} wierszy` : t.status === "missing_table" ? "brak tabeli" : t.status === "missing_columns" ? `brak kolumn: ${t.missing.join(", ")}` : t.message}
-                </span>
+            {Object.entries(report.databases ?? {}).map(([key, database]) => (
+              <div key={key} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2">
+                <div>
+                  <div className="font-medium">{database.name || key}</div>
+                  <div className="text-xs text-muted-foreground">
+                    Migracje: {database.migrations_applied ?? 0}/{database.migrations_required ?? 9}
+                    {database.missing_tables?.length ? " · Brak tabel: " + database.missing_tables.join(", ") : ""}
+                    {database.error ? " · " + database.error : ""}
+                  </div>
+                </div>
+                <span className={database.ready ? "text-success" : "text-destructive"}>{database.ready ? "GOTOWA" : "BŁĄD"}</span>
               </div>
             ))}
+            {!report.user_data_migrated && (
+              <p className="text-warning text-xs">Migracja danych właściciela nie jest jeszcze oznaczona jako zakończona. Supabase pozostaje zachowane jako zabezpieczenie do czasu pełnej weryfikacji.</p>
+            )}
           </div>
         )}
       </section>
@@ -123,20 +164,20 @@ function Ustawienia() {
       <section className="surface-card grid gap-3 p-4">
         <h2 className="text-xl font-semibold uppercase">Kopia zapasowa i import/eksport</h2>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={async () => { try { downloadFile(`moneyball-backup-${stamp()}.json`, JSON.stringify(await buildBackup(), null, 2), "application/json"); } catch (e) { toast.error((e as Error).message); } }}>
-            <Download /> Pełna kopia JSON
+          <Button onClick={exportJsonBackup} disabled={restore.isPending}>
+            <Download /> Pełna kopia JSON z D1
           </Button>
           <FileButton label="Przywróć z JSON" accept=".json,application/json" onFile={handleRestoreFile} />
         </div>
-        <p className="text-xs text-muted-foreground">Przywracanie pomija rekordy, które już istnieją — nigdy ich nie nadpisuje.</p>
+        <p className="text-xs text-muted-foreground">Kopia pobiera dane operacyjne i prognozy ze wszystkich trzech baz D1 oraz historię audytu. Przywracanie dopisuje brakujące identyfikatory i nigdy nie nadpisuje istniejących rekordów.</p>
         <div className="flex flex-wrap items-center gap-2">
-          <select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={csvTable} onChange={(e) => setCsvTable(e.target.value as TableName)}>
-            {TABLES_IN_ORDER.map((t) => <option key={t} value={t}>{TABLE_LABELS[t]}</option>)}
+          <select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={csvTable} onChange={(event) => setCsvTable(event.target.value as TableName)}>
+            {TABLES_IN_ORDER.map((table) => <option key={table} value={table}>{TABLE_LABELS[table]}</option>)}
           </select>
-          <Button variant="outline" onClick={async () => { try { downloadFile(`${csvTable}-${stamp()}.csv`, toCsv((await fetchAll(csvTable)) as unknown as Record<string, unknown>[]), "text/csv"); } catch (e) { toast.error((e as Error).message); } }}>
-            <Download /> Eksport CSV
+          <Button variant="outline" onClick={exportCsv}>
+            <Download /> Eksport CSV z D1
           </Button>
-          <FileButton label="Import CSV" accept=".csv,text/csv" onFile={(f) => importCsv.mutate(f)} />
+          <FileButton label="Import CSV do D1" accept=".csv,text/csv" onFile={(file) => importCsv.mutate(file)} />
         </div>
       </section>
 
@@ -154,12 +195,16 @@ function Ustawienia() {
   );
 }
 
-function FileButton({ label, accept, onFile }: { label: string; accept: string; onFile: (f: File) => void }) {
+function FileButton({ label, accept, onFile }: { label: string; accept: string; onFile: (file: File) => void }) {
   return (
     <Button variant="outline" asChild>
       <label className="cursor-pointer">
         <Upload /> {label}
-        <input type="file" accept={accept} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
+        <input type="file" accept={accept} className="hidden" onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) onFile(file);
+          event.target.value = "";
+        }} />
       </label>
     </Button>
   );
