@@ -11,7 +11,6 @@ const MAX_FIXTURES = 5000;
 const LEAGUE_CATALOG_CACHE_PREFIX = "moneyball.apiFootball.leagueCatalog.v1.";
 const LEAGUE_CATALOG_TTL_MS = 12 * 60 * 60 * 1000;
 const LEAGUE_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_SEASON_CATALOGS_PER_SCAN = 4;
 const BOOKMAKER_CATALOG_CACHE_KEY = "moneyball.apiFootball.bookmakers.v1";
 const BOOKMAKER_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 const BOOKMAKER_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
@@ -202,7 +201,7 @@ function classifyProviderError(status: number | null, errors: unknown): BrowserO
 function providerError(error: unknown): BrowserOddsError {
   const diagnostic = (error as Error & { diagnostic?: BrowserOddsError })?.diagnostic;
   if (diagnostic) return diagnostic;
-  if (error instanceof Error && ["INVALID_API_RESPONSE", "EMPTY_LEAGUE_CATALOG", "INVALID_LEAGUE_CATALOG", "FIXTURE_RESPONSE_LIMIT", "TOO_MANY_FIXTURE_SEASONS"].includes(error.message)) {
+  if (error instanceof Error && ["INVALID_API_RESPONSE", "EMPTY_LEAGUE_CATALOG", "INVALID_LEAGUE_CATALOG", "FIXTURE_RESPONSE_LIMIT"].includes(error.message)) {
     return { code: "INVALID_RESPONSE", message: "API-Football zwróciło nieprawidłową odpowiedź.", http_status: null };
   }
   return {
@@ -960,26 +959,25 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
 
   const fallbackYear = Number(date.slice(0, 4));
   const seasons = [...new Set(all.map((item) => fixtureSeason(item, fallbackYear)))].sort((a, b) => a - b);
-  if (seasons.length > MAX_SEASON_CATALOGS_PER_SCAN) throw new Error("TOO_MANY_FIXTURE_SEASONS");
-
   const catalogs = new Map<string, ApiFootballLeagueMetadata>();
   const cacheHits = { value: 0 };
   const staleSeasons: number[] = [];
-  try {
-    // Sequential requests avoid bursting the user's API-Football per-minute quota.
-    for (const season of seasons) {
+  let catalogFailure: BrowserOddsError | undefined;
+  // Do not discard the entire European fixture slate because one season's
+  // league catalogue is unavailable. Keep scanning the remaining seasons;
+  // fixtures from the failed season are explicitly counted as missing_catalog.
+  // fetchLeagueCatalog already uses a bounded stale-cache fallback when possible.
+  for (const season of seasons) {
+    try {
       const loaded = await fetchLeagueCatalog(key, season);
       if (loaded.cacheHit) cacheHits.value += 1;
       if (loaded.stale) staleSeasons.push(season);
       for (const [id, metadata] of loaded.entries) catalogs.set(id, metadata);
+    } catch (error) {
+      catalogFailure ??= providerError(error);
+      // Continue with other seasons. The filter diagnostics below will expose
+      // fixtures from this season as missing_league_catalog, with league IDs.
     }
-  } catch (error) {
-    return {
-      fixtures: [],
-      total: all.length,
-      filterDiagnostics: collectFixtureFilterDiagnostics(all, new Map<string, ApiFootballLeagueMetadata>(), seasons, cacheHits.value, staleSeasons),
-      catalogError: providerError(error),
-    };
   }
 
   const eligible = all.filter((item) => fixtureFilterReason(item, catalogs) === "eligible");
@@ -999,7 +997,14 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
     };
   });
   const filterDiagnostics = collectFixtureFilterDiagnostics(all, catalogs, seasons, cacheHits.value, staleSeasons);
-  return { fixtures, total: all.length, filterDiagnostics };
+  return {
+    fixtures,
+    total: all.length,
+    filterDiagnostics,
+    // Preserve the actionable provider error when no season catalogue loaded.
+    // If at least one season succeeded, continue with its partial fixture coverage.
+    ...(catalogs.size === 0 && catalogFailure ? { catalogError: catalogFailure } : {}),
+  };
 }
 
 /**
