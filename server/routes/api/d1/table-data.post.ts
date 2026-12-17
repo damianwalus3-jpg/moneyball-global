@@ -247,6 +247,7 @@ export default defineHandler(async (event) => {
     if (!validRows.length) return jsonResponse({ ok: true, inserted: 0, skipped: rows.length });
 
     let inserted = 0;
+    let linkedPredictionsMirrored = 0;
     if (table === "predictions") {
       const predictionIds = validRows.map((row) => String(row["id"]));
       const [couponRefs, oddsRefs, idsInMain, idsInA, idsInB] = await Promise.all([
@@ -282,7 +283,7 @@ export default defineHandler(async (event) => {
       }
     } else {
       if (table === "coupon_legs" || table === "odds_snapshots") {
-        inserted += await ensureMainPredictions(
+        linkedPredictionsMirrored = await ensureMainPredictions(
           db,
           predictionsA,
           predictionsB,
@@ -290,13 +291,14 @@ export default defineHandler(async (event) => {
           validRows.map((row) => String(row["prediction_id"] ?? "")),
         );
       }
-      inserted += await insertRows(db, table, validRows, user.id);
+      inserted = await insertRows(db, table, validRows, user.id);
     }
 
     return jsonResponse({
       ok: true,
       inserted,
       skipped: rows.length - inserted,
+      ...(linkedPredictionsMirrored ? { linked_predictions_mirrored: linkedPredictionsMirrored } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
