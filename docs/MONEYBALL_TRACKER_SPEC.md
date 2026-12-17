@@ -63,7 +63,7 @@ Every record shown in financial analytics must be attributable to a source:
 - `MODEL`: virtual analytical tracking; never presented as a real-money bet.
 - `PAPER`: simulation/test, excluded from official financial totals.
 
-The existing fixed €4 analytical stake rule remains in force for new selected analytical picks/coupons unless the user changes it. Historical stake values remain immutable. Do not create fake production fixtures, picks, coupons, odds, or financial transactions to test the tracker.
+The current fixed virtual stake is €5 for new selected picks and generated coupons. Historical stake values remain immutable. Coupon acceptance requires probability strictly above 65%, EV at least +3%, and fresh confirmed pre-match odds. Do not create fake production fixtures, picks, coupons, odds, or financial transactions to test the tracker.
 
 Official finance excludes WATCH, LEAN, CONDITIONAL, REJECTED, PASS and PAPER unless a future explicitly approved reporting view says otherwise. Coupon-level finance and single-pick finance must not double-count the same stake. The bankroll ledger remains the auditable source for balance changes.
 
