@@ -11,11 +11,12 @@ import type {
   TransactionType,
 } from "./types";
 import { brusselsDayKey } from "./time";
+import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stake.ts";
+export { FIXED_STAKE_EUR };
 import { isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization.ts";
 
 export const COUPON_SIZE = 3;
-export const FIXED_STAKE_EUR = 5 as const;
 export const CANDIDATE_MIN_PROBABILITY = 75;
 export const ACTIVE_MODEL_VERSION = "MONEYBALL GLOBAL 3.8";
 
