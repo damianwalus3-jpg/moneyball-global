@@ -4,7 +4,7 @@ import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/f
 import { isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
 import { isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
-import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
@@ -26,7 +26,6 @@ type QuoteRow = Record<string,unknown> & {
   mapped_market:string; mapped_selection:string;
 };
 const STAKE=5, MODEL="MONEYBALL D1 POISSON 1.0", SIX_HOURS=API_FOOTBALL_ODDS_MAX_AGE_MS;
-const BOOKMAKERS=["bwin","unibet","ladbrokes","circus","betfirst"];
 function dayKey(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
 function clean(s:string){return s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&nbsp;/g," ").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();}
 function teamKey(v:unknown){return String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\b(fc|cf|sc|ac|afc|club)\b/g," ").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");}
@@ -164,7 +163,7 @@ async function readApiFootballAccountStatus(env:D1WorkerEnv):Promise<ApiFootball
   const current=Number(requests?.["current"]),limit=Number(requests?.["limit_day"]);
   return {plan:subscription["plan"]==null?null:String(subscription["plan"]),subscription_active:active,requests_current:Number.isFinite(current)?current:null,requests_limit_day:Number.isFinite(limit)?limit:null,requests_remaining:Number.isFinite(current)&&Number.isFinite(limit)?Math.max(0,limit-current):null,requests_per_minute_remaining:readRateLimitRemaining(response.headers)};
 }
-type OddsImportStats={imported:number;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;unmatched_samples:string[];belgian_bookmakers:number;mapped_quotes:number;odds_rows_with_bookmakers:number;odds_rows_without_bookmakers:number;stale_odds_updates:number;missing_odds_updates:number;future_odds_updates:number;observed_bookmakers:string[];supported_bookmakers:string[];available_belgian_bookmakers:Array<{id:number;name:string}>;bookmaker_catalog_names:string[];bookmaker_catalog_total:number;bookmaker_catalog_status:string;bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null};
+type OddsImportStats={imported:number;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;unmatched_samples:string[];bookmakers_with_quotes:number;mapped_quotes:number;odds_rows_with_bookmakers:number;odds_rows_without_bookmakers:number;stale_odds_updates:number;missing_odds_updates:number;future_odds_updates:number;observed_bookmakers:string[];accepted_bookmakers:string[];available_bookmakers:Array<{id:number;name:string}>;bookmaker_catalog_names:string[];bookmaker_catalog_total:number;bookmaker_catalog_status:string;bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null};
 async function importOdds(
   env:D1WorkerEnv,
   day:string,
@@ -177,14 +176,13 @@ async function importOdds(
   bookmakerCatalogError:Record<string,unknown>|null=null,
 ):Promise<OddsImportStats>{
   const catalogById=new Map<string,string>();
-  const availableBelgianBookmakers:Array<{id:number;name:string}>=[];
+  const availableBookmakers:Array<{id:number;name:string}>=[];
   const bookmakerCatalogNames=[...new Set(providedBookmakerCatalog.map(entry=>String(entry["name"]??"").trim()).filter(Boolean))].slice(0,20);
   for(const entry of providedBookmakerCatalog){
     const id=Number(entry["id"]),name=String(entry["name"]??"").trim();
     if(!Number.isSafeInteger(id)||id<=0||!name)continue;
     catalogById.set(String(id),name);
-    const normalized=name.toLowerCase().replace(/[^a-z0-9]+/g,"");
-    if(BOOKMAKERS.some(target=>normalized.includes(target)))availableBelgianBookmakers.push({id,name});
+    availableBookmakers.push({id,name});
   }
   const normalizedCatalogError=bookmakerCatalogError?{
     code:String(bookmakerCatalogError["code"]??"PROVIDER_ERROR"),
@@ -193,9 +191,9 @@ async function importOdds(
   }:null;
   if(!providedPayloads&&!env.API_FOOTBALL_KEY)return {
     imported:0,provider_fixtures:0,matched_fixtures:0,matched_by_fixture_id:0,team_names_matched:0,
-    started_or_finished_fixtures:0,time_mismatch_fixtures:0,unmatched_samples:[],belgian_bookmakers:0,mapped_quotes:0,
+    started_or_finished_fixtures:0,time_mismatch_fixtures:0,unmatched_samples:[],bookmakers_with_quotes:0,mapped_quotes:0,
     odds_rows_with_bookmakers:0,odds_rows_without_bookmakers:0,stale_odds_updates:0,missing_odds_updates:0,future_odds_updates:0,
-    observed_bookmakers:[],supported_bookmakers:[],available_belgian_bookmakers:availableBelgianBookmakers,bookmaker_catalog_names:bookmakerCatalogNames,bookmaker_catalog_total:bookmakerCatalogTotal,
+    observed_bookmakers:[],accepted_bookmakers:[],available_bookmakers:availableBookmakers,bookmaker_catalog_names:bookmakerCatalogNames,bookmaker_catalog_total:bookmakerCatalogTotal,
     bookmaker_catalog_status:bookmakerCatalogStatus,bookmaker_catalog_error:normalizedCatalogError,
   };
   const payloads:Array<Record<string,unknown>>=providedPayloads?[...providedPayloads]:[];
@@ -211,9 +209,9 @@ async function importOdds(
   const now=Date.now(),nowIso=new Date(now).toISOString();
   const columns=["id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport","market_group_id","market_id","market_name","selection_id","selection_label","selection_side","selection_line","selection_handicap","odds","suspended","phase","price_timestamp","provider_polled_at","captured_at","mapped_market","mapped_selection"];
   const rows:Array<Array<string|number|null>>=[];
-  let matchedFixtures=0,matchedByFixtureId=0,teamNamesMatched=0,startedOrFinishedFixtures=0,timeMismatchFixtures=0,belgianBookmakers=0;
+  let matchedFixtures=0,matchedByFixtureId=0,teamNamesMatched=0,startedOrFinishedFixtures=0,timeMismatchFixtures=0;
   let oddsRowsWithBookmakers=0,oddsRowsWithoutBookmakers=0,staleOddsUpdates=0,missingOddsUpdates=0,futureOddsUpdates=0;
-  const unmatchedSamples:string[]=[],observedBookmakers=new Set<string>(),supportedBookmakers=new Set<string>();
+  const unmatchedSamples:string[]=[],observedBookmakers=new Set<string>(),acceptedBookmakers=new Set<string>();
   const apiMatchesByFixtureId=new Map(matches.filter(x=>x.source==="API-Football").map(x=>[x.external_id,x]));
   for(const item of payloads){
     const fixture=item["fixture"] as Record<string,unknown>|undefined,teams=item["teams"] as Record<string,unknown>|undefined;
@@ -243,11 +241,8 @@ async function importOdds(
       const rawName=String(book["name"]??"").trim();
       const catalogName=catalogById.get(bookId)??"";
       const name=rawName||catalogName;
-      const normalized=name.toLowerCase().replace(/[^a-z0-9]+/g,"");
-      if(name&&observedBookmakers.size<20)observedBookmakers.add(name);
-      const supported=BOOKMAKERS.some(target=>normalized.includes(target));
-      if(supported&&name)supportedBookmakers.add(name);
-      return {book,name,supported};
+      if(name&&observedBookmakers.size<30)observedBookmakers.add(name);
+      return {book,name,identified:Boolean(name)};
     });
     const update=String(item["update"]??"");
     const updateFreshness=classifyApiFootballOddsUpdate(update,now);
@@ -255,8 +250,7 @@ async function importOdds(
     if(updateFreshness==="future"){futureOddsUpdates++;continue;}
     if(updateFreshness==="stale"){staleOddsUpdates++;continue;}
     for(const resolved of resolvedBooks){
-      if(!resolved.supported||!resolved.name)continue;
-      belgianBookmakers++;
+      if(!resolved.identified||!resolved.name)continue;
       const book=resolved.book,name=resolved.name;
       const bets=Array.isArray(book["bets"])?book["bets"] as Array<Record<string,unknown>>:[];
       for(const bet of bets){
@@ -265,6 +259,7 @@ async function importOdds(
           const mapped=mapMarket(bet,v),odds=Number(v["odd"]);
           if(!mapped||!Number.isFinite(odds)||odds<=1)continue;
           rows.push([crypto.randomUUID(),match.owner_id,match.id,"API-Football",fixtureId,name,"soccer",String(bet["id"]??bet["name"]??""),String(bet["id"]??bet["name"]??""),String(bet["name"]??""),String(v["value"]??""),String(v["value"]??""),null,null,null,odds,0,"prematch",update,nowIso,nowIso,mapped.market,mapped.selection]);
+          acceptedBookmakers.add(name);
         }
       }
     }
@@ -273,7 +268,7 @@ async function importOdds(
     const chunk=rows.slice(offset,offset+40),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
     await oddsDb.prepare("INSERT INTO provider_odds ("+columns.join(",")+") VALUES "+values).bind(...chunk.flat()).run();
   }
-  return {imported:rows.length,provider_fixtures:payloads.length,matched_fixtures:matchedFixtures,matched_by_fixture_id:matchedByFixtureId,team_names_matched:teamNamesMatched,started_or_finished_fixtures:startedOrFinishedFixtures,time_mismatch_fixtures:timeMismatchFixtures,unmatched_samples:unmatchedSamples,belgian_bookmakers:belgianBookmakers,mapped_quotes:rows.length,odds_rows_with_bookmakers:oddsRowsWithBookmakers,odds_rows_without_bookmakers:oddsRowsWithoutBookmakers,stale_odds_updates:staleOddsUpdates,missing_odds_updates:missingOddsUpdates,future_odds_updates:futureOddsUpdates,observed_bookmakers:[...observedBookmakers],supported_bookmakers:[...supportedBookmakers],available_belgian_bookmakers:availableBelgianBookmakers,bookmaker_catalog_names:bookmakerCatalogNames,bookmaker_catalog_total:bookmakerCatalogTotal,bookmaker_catalog_status:bookmakerCatalogStatus,bookmaker_catalog_error:normalizedCatalogError};
+  return {imported:rows.length,provider_fixtures:payloads.length,matched_fixtures:matchedFixtures,matched_by_fixture_id:matchedByFixtureId,team_names_matched:teamNamesMatched,started_or_finished_fixtures:startedOrFinishedFixtures,time_mismatch_fixtures:timeMismatchFixtures,unmatched_samples:unmatchedSamples,bookmakers_with_quotes:acceptedBookmakers.size,mapped_quotes:rows.length,odds_rows_with_bookmakers:oddsRowsWithBookmakers,odds_rows_without_bookmakers:oddsRowsWithoutBookmakers,stale_odds_updates:staleOddsUpdates,missing_odds_updates:missingOddsUpdates,future_odds_updates:futureOddsUpdates,observed_bookmakers:[...observedBookmakers],accepted_bookmakers:[...acceptedBookmakers],available_bookmakers:availableBookmakers,bookmaker_catalog_names:bookmakerCatalogNames,bookmaker_catalog_total:bookmakerCatalogTotal,bookmaker_catalog_status:bookmakerCatalogStatus,bookmaker_catalog_error:normalizedCatalogError};
 }
 
 type OddsPapiImportStats = {
@@ -524,11 +519,11 @@ async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[
       .bind(owner,...chunk,new Date(Date.now()-SIX_HOURS).toISOString()).all<QuoteRow>();
     for(const row of result.results??[]){
       const quote={...row,suspended:Number(row.suspended)===0||row.suspended===false?false:true} as QuoteRow;
-      if(!isFreshConfirmedBelgianProviderQuote(quote))continue;
+      if(!isFreshConfirmedProviderQuote(quote))continue;
       const list=output.get(row.match_id)??[];list.push(quote);output.set(row.match_id,list);
     }
   }
-  for(const list of output.values())list.sort(compareBelgianProviderQuotes);
+  for(const list of output.values())list.sort(compareProviderQuotes);
   return output;
 }
 function formLabel(form:TeamFormSummary){return form.wins+"W-"+form.draws+"D-"+form.losses+"L, gole "+form.goals_for+":"+form.goals_against+" ("+form.matches+" meczów)";}
