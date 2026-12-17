@@ -2,7 +2,7 @@ import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding, type D1WorkerEnv } from "../../../../utils/d1-auth";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
 import { isEuropeanFootballCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
-import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballSeniorCompetition } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
@@ -53,7 +53,7 @@ async function readFixtures(day:string):Promise<Fixture[]>{
     const section=footyNomadSectionAt(html,m.index);
     const country=section.countryHtml?clean(section.countryHtml).replace(/\s+\d+$/,"").trim():"";
     const competition=clean((section.summaryHtml.match(/href=["']\/league\/[^"']+["'][^>]*>([\s\S]*?)<\/a>/i)??[])[1]??"");
-    if(!country||!isGeographicEuropeCountry(country)||!isEligibleDomesticSeniorLeague(country,competition))continue;
+    if(!country||!isEuropeanFootballCountry(country)||!isEligibleApiFootballSeniorCompetition(country,competition,"league"))continue;
     if(isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
     const kickoff=new Date(time);if(!Number.isFinite(kickoff.getTime()))continue;
     const kickoffDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(kickoff);
