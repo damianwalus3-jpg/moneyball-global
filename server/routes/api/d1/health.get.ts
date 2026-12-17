@@ -40,7 +40,7 @@ async function inspectDatabase(
 
   try {
     const migrationResult = await db.prepare(
-      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?)",
+      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(...REQUIRED_MIGRATIONS).first<{ count: number }>();
 
     const tableResult = await db.prepare(
