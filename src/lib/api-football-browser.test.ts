@@ -207,6 +207,47 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(window.localStorage)).not.toContain("private@example.test");
   });
 
+  it("fetches team history when API-Football omits the per-minute rate-limit header", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: {
+          subscription: { plan: "Pro", active: true },
+          requests: { current: 10, limit_day: 7_500 },
+        },
+      }))
+      .mockResolvedValueOnce(response({ errors: [], response: [{
+        fixture: { id: 7001, date: "2026-12-10T20:00:00+01:00", status: { short: "FT" } },
+        league: { id: 39, name: "Premier League", country: "England" },
+        teams: { home: { id: 2000, name: "Arsenal" }, away: { id: 9000, name: "Tottenham" } },
+        goals: { home: 2, away: 1 },
+      }] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16");
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(result.api_football_account?.requests_per_minute_remaining).toBeNull();
+    expect(result.api_football_history).toMatchObject([
+      { external_id: "7001", team_id: "2010", home_team: "Arsenal", away_team: "Tottenham", home_score: 2, away_score: 1 },
+    ]);
+    expect(result.api_football_history_stats).toMatchObject({
+      teams_requested: 2, fixtures_received: 1, cached_teams: 0, complete: true,
+    });
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=10");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3010&last=10");
+  });
+
   it("resumes a partial odds scan at the next page instead of repeating page one", async () => {
     saveBrowserApiFootballKey(KEY);
     const date = "2026-12-16";
