@@ -91,14 +91,34 @@ function statusCode(value: unknown): string {
   return "NS";
 }
 
-export function parseHighlightlyMatches(
+export interface HighlightlyMatchDiagnostics {
+  provider_events_received: number;
+  provider_events_parsed_for_date: number;
+  provider_invalid_events: number;
+  d1_candidates_for_date: number;
+  candidate_team_pairs_found: number;
+  candidate_kickoff_matches: number;
+  candidate_no_team_match: number;
+  candidate_kickoff_mismatch: number;
+  candidate_ambiguous_matches: number;
+  matched_fixtures: number;
+}
+
+export interface HighlightlyMatchInspection {
+  matches: HighlightlyScoreMatch[];
+  diagnostics: HighlightlyMatchDiagnostics;
+}
+
+/** Parse provider events and explain where exact D1 fixture matching fails. */
+export function inspectHighlightlyMatches(
   payload: unknown,
   date: string,
   matches: D1ResultMatchIdentity[],
-): HighlightlyScoreMatch[] {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
-  const data = (payload as HighlightlyEnvelope).data;
-  if (!Array.isArray(data)) return [];
+): HighlightlyMatchInspection {
+  const rawData = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? (payload as HighlightlyEnvelope).data
+    : null;
+  const data = Array.isArray(rawData) ? rawData : [];
   const parsed: HighlightlyScoreMatch[] = [];
   for (const raw of data) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
@@ -123,26 +143,70 @@ export function parseHighlightlyMatches(
     });
   }
 
-  const exact = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch): boolean => {
-    if (normalizeResultTeam(candidate.home_team) !== normalizeResultTeam(feed.home_team)) return false;
-    if (normalizeResultTeam(candidate.away_team) !== normalizeResultTeam(feed.away_team)) return false;
-    if (brusselsDay(candidate.kickoff_at) !== date) return false;
+  const candidates = matches.filter((candidate) => brusselsDay(candidate.kickoff_at) === date);
+  const diagnostics: HighlightlyMatchDiagnostics = {
+    provider_events_received: data.length,
+    provider_events_parsed_for_date: parsed.length,
+    provider_invalid_events: data.length - parsed.length,
+    d1_candidates_for_date: candidates.length,
+    candidate_team_pairs_found: 0,
+    candidate_kickoff_matches: 0,
+    candidate_no_team_match: 0,
+    candidate_kickoff_mismatch: 0,
+    candidate_ambiguous_matches: 0,
+    matched_fixtures: 0,
+  };
+
+  const output: HighlightlyScoreMatch[] = [];
+  const sameTeams = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch) =>
+    normalizeResultTeam(candidate.home_team) === normalizeResultTeam(feed.home_team) &&
+    normalizeResultTeam(candidate.away_team) === normalizeResultTeam(feed.away_team);
+  const withinKickoffWindow = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch) => {
     const a = Date.parse(String(candidate.kickoff_at ?? ""));
     const b = Date.parse(String(feed.kickoff_at ?? ""));
     return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 6 * 60 * 60 * 1000;
   };
 
-  const output: HighlightlyScoreMatch[] = [];
-  for (const candidate of matches) {
-    if (brusselsDay(candidate.kickoff_at) !== date) continue;
-    const found = parsed.filter((fixture) => exact(candidate, fixture));
-    if (found.length !== 1) continue;
-    const dbMatches = matches.filter((other) => exact(other, found[0]!));
-    if (dbMatches.length === 1) output.push(found[0]!);
+  for (const candidate of candidates) {
+    const teamMatches = parsed.filter((fixture) => sameTeams(candidate, fixture));
+    if (teamMatches.length === 0) {
+      diagnostics.candidate_no_team_match += 1;
+      continue;
+    }
+    diagnostics.candidate_team_pairs_found += 1;
+    const kickoffMatches = teamMatches.filter((fixture) => withinKickoffWindow(candidate, fixture));
+    if (kickoffMatches.length === 0) {
+      diagnostics.candidate_kickoff_mismatch += 1;
+      continue;
+    }
+    diagnostics.candidate_kickoff_matches += 1;
+    if (kickoffMatches.length !== 1) {
+      diagnostics.candidate_ambiguous_matches += 1;
+      continue;
+    }
+    const selected = kickoffMatches[0]!;
+    const duplicateD1Matches = candidates.filter((other) =>
+      sameTeams(other, selected) && withinKickoffWindow(other, selected)
+    );
+    if (duplicateD1Matches.length !== 1) {
+      diagnostics.candidate_ambiguous_matches += 1;
+      continue;
+    }
+    output.push(selected);
   }
-  return output;
+
+  diagnostics.matched_fixtures = output.length;
+  return { matches: output, diagnostics };
 }
 
+/** Backwards-compatible strict parser used by the settlement pipeline. */
+export function parseHighlightlyMatches(
+  payload: unknown,
+  date: string,
+  matches: D1ResultMatchIdentity[],
+): HighlightlyScoreMatch[] {
+  return inspectHighlightlyMatches(payload, date, matches).matches;
+}
 function confirmIndependentPair(
   match: DueMatch,
   footy: PublicScoreFixture[],
@@ -276,6 +340,14 @@ export interface HighlightlySyncSummary {
   provider_dates_requested?: number;
   provider_pages_fetched?: number;
   provider_matches_available?: number;
+  provider_events_parsed_for_date?: number;
+  provider_invalid_events?: number;
+  d1_candidates_for_date?: number;
+  candidate_team_pairs_found?: number;
+  candidate_kickoff_matches?: number;
+  candidate_no_team_match?: number;
+  candidate_kickoff_mismatch?: number;
+  candidate_ambiguous_matches?: number;
   matched_fixtures?: number;
   verified_results_saved?: number;
   void_fixtures?: number;
@@ -375,7 +447,16 @@ export async function runD1HighlightlyResultsSync(
     summary.provider_pages_fetched = highlightlyResponse.pagesFetched;
     summary.provider_matches_available = highlightlyResponse.totalCount;
     const footy = parseFootyNomadResultsForMatches(await feedResponse.text(), date, matches);
-    const highlightly = parseHighlightlyMatches(highlightlyResponse.matches, date, matches);
+    const highlightlyInspection = inspectHighlightlyMatches(highlightlyResponse.matches, date, matches);
+    const highlightly = highlightlyInspection.matches;
+    summary.provider_events_parsed_for_date = highlightlyInspection.diagnostics.provider_events_parsed_for_date;
+    summary.provider_invalid_events = highlightlyInspection.diagnostics.provider_invalid_events;
+    summary.d1_candidates_for_date = highlightlyInspection.diagnostics.d1_candidates_for_date;
+    summary.candidate_team_pairs_found = highlightlyInspection.diagnostics.candidate_team_pairs_found;
+    summary.candidate_kickoff_matches = highlightlyInspection.diagnostics.candidate_kickoff_matches;
+    summary.candidate_no_team_match = highlightlyInspection.diagnostics.candidate_no_team_match;
+    summary.candidate_kickoff_mismatch = highlightlyInspection.diagnostics.candidate_kickoff_mismatch;
+    summary.candidate_ambiguous_matches = highlightlyInspection.diagnostics.candidate_ambiguous_matches;
     const observedAt = new Date().toISOString();
     const observationStatements = [];
     for (const match of matches) {

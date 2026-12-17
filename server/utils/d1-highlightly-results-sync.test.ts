@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchHighlightly, parseHighlightlyMatches } from "./d1-highlightly-results-sync";
+import { fetchHighlightly, inspectHighlightlyMatches, parseHighlightlyMatches } from "./d1-highlightly-results-sync";
 
 const match = {
   external_id: "123",
@@ -47,6 +47,48 @@ describe("Highlightly result parser", () => {
     expect(parseHighlightlyMatches({ data: [{ ...event, awayTeam: { name: "Anderlecht" } }] }, "2026-12-17", [match])).toHaveLength(0);
     expect(parseHighlightlyMatches({ data: [{ ...event, state: { description: "Finished", score: { current: "2-1x" } } }] }, "2026-12-17", [match])[0]?.home_score).toBeNull();
     expect(parseHighlightlyMatches({ data: [event] }, "2026-12-18", [match])).toHaveLength(0);
+  });
+
+  it("distinguishes missing team matches from kickoff mismatches and ambiguity", () => {
+    const event = {
+      id: 98770,
+      date: "2026-12-17T19:00:00.000Z",
+      homeTeam: { name: "Club Brugge" },
+      awayTeam: { name: "KAA Gent" },
+      state: { description: "Finished", score: { current: "2 - 1" } },
+    };
+
+    const missingTeams = inspectHighlightlyMatches({
+      data: [{ ...event, awayTeam: { name: "Anderlecht" } }],
+    }, "2026-12-17", [match]);
+    expect(missingTeams.diagnostics).toMatchObject({
+      provider_events_received: 1,
+      provider_events_parsed_for_date: 1,
+      d1_candidates_for_date: 1,
+      candidate_no_team_match: 1,
+      candidate_team_pairs_found: 0,
+      matched_fixtures: 0,
+    });
+
+    const kickoffMismatch = inspectHighlightlyMatches({
+      data: [{ ...event, date: "2026-12-17T08:00:00.000Z" }],
+    }, "2026-12-17", [match]);
+    expect(kickoffMismatch.diagnostics).toMatchObject({
+      candidate_team_pairs_found: 1,
+      candidate_kickoff_matches: 0,
+      candidate_kickoff_mismatch: 1,
+      matched_fixtures: 0,
+    });
+
+    const ambiguous = inspectHighlightlyMatches({
+      data: [event, { ...event, id: 98771 }],
+    }, "2026-12-17", [match]);
+    expect(ambiguous.diagnostics).toMatchObject({
+      candidate_team_pairs_found: 1,
+      candidate_kickoff_matches: 1,
+      candidate_ambiguous_matches: 1,
+      matched_fixtures: 0,
+    });
   });
 
   it("does not accept an invalid envelope", () => {

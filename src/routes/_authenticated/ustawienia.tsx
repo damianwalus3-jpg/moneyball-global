@@ -203,6 +203,18 @@ function Ustawienia() {
                       <div><div className="text-xs text-muted-foreground">Zapisane wyniki</div><div className="num font-semibold">{healthCount(report.automatic_results_sync.verified_results_saved)}</div></div>
                     </div>
                     <div className="text-xs text-muted-foreground">Ligi ESPN: {healthCount(automaticResultSummary["espn_leagues_queried"])} · Mecze ESPN: {healthCount(automaticResultSummary["espn_fixtures_received"])} · Daty źródeł: {healthCount(report.automatic_results_sync.provider_dates_requested)} · Rozliczone prognozy/kupony: {healthCount(report.automatic_results_sync.predictions_settled)}/{healthCount(report.automatic_results_sync.coupons_settled)}</div>
+                    {Array.isArray(automaticResultSummary["espn_leagues_requested"]) && (automaticResultSummary["espn_leagues_requested"] as unknown[]).length > 0 && (
+                      <div className="text-xs text-muted-foreground">Odpytane kody lig ESPN: {(automaticResultSummary["espn_leagues_requested"] as unknown[]).map(String).join(", ")}</div>
+                    )}
+                    {automaticResultSummary["espn_fixtures_by_league"] !== null && typeof automaticResultSummary["espn_fixtures_by_league"] === "object" && !Array.isArray(automaticResultSummary["espn_fixtures_by_league"]) && (
+                      <div className="text-xs text-muted-foreground">Mecze według ligi ESPN: {Object.entries(automaticResultSummary["espn_fixtures_by_league"] as Record<string, unknown>).map(([league, count]) => league + " " + healthCount(count)).join(" · ")}</div>
+                    )}
+                    {Array.isArray(automaticResultSummary["espn_failed_leagues"]) && (automaticResultSummary["espn_failed_leagues"] as unknown[]).length > 0 && (
+                      <div className="text-xs text-warning">Nieudane zapytania ESPN: {(automaticResultSummary["espn_failed_leagues"] as unknown[]).map(String).join(", ")}</div>
+                    )}
+                    {Array.isArray(automaticResultSummary["unmapped_competition_labels"]) && (automaticResultSummary["unmapped_competition_labels"] as unknown[]).length > 0 && (
+                      <div className="text-xs text-warning">Brak mapowania ESPN: {(automaticResultSummary["unmapped_competition_labels"] as unknown[]).map(String).join(" · ")}</div>
+                    )}
                     {Object.keys((automaticResultSummary["unconfirmed_reasons"] && typeof automaticResultSummary["unconfirmed_reasons"] === "object" && !Array.isArray(automaticResultSummary["unconfirmed_reasons"])) ? automaticResultSummary["unconfirmed_reasons"] as Record<string, unknown> : {}).length > 0 && (
                       <div className="text-xs text-muted-foreground">Przyczyny braku potwierdzenia: {Object.entries(automaticResultSummary["unconfirmed_reasons"] as Record<string, unknown>).map(([reason, count]) => reason + " " + healthCount(count)).join(" · ")}</div>
                     )}
@@ -220,6 +232,8 @@ function Ustawienia() {
                       <div><div className="text-xs text-muted-foreground">Zapisane wyniki</div><div className="num font-semibold">{healthCount(report.highlightly_results_sync.verified_results_saved)}</div></div>
                     </div>
                     <div className="text-xs text-muted-foreground">Strony dostawcy: {healthCount(highlightlyResultSummary["provider_pages_fetched"])} · Daty źródeł: {healthCount(report.highlightly_results_sync.provider_dates_requested)} · Rozliczone prognozy/kupony: {healthCount(highlightlyResultSummary["predictions_settled"])}/{healthCount(highlightlyResultSummary["coupons_settled"])}</div>
+                    <div className="text-xs text-muted-foreground">Wydarzenia odczytane w dacie: {healthCount(highlightlyResultSummary["provider_events_parsed_for_date"])} · Kandydaci D1: {healthCount(highlightlyResultSummary["d1_candidates_for_date"])} · Zgodne drużyny: {healthCount(highlightlyResultSummary["candidate_team_pairs_found"])} · Zgodne godziny ±6 h: {healthCount(highlightlyResultSummary["candidate_kickoff_matches"])}</div>
+                    <div className="text-xs text-muted-foreground">Brak pary drużyn: {healthCount(highlightlyResultSummary["candidate_no_team_match"])} · Niezgodna godzina: {healthCount(highlightlyResultSummary["candidate_kickoff_mismatch"])} · Niejednoznaczne: {healthCount(highlightlyResultSummary["candidate_ambiguous_matches"])} · Niepoprawne wydarzenia: {healthCount(highlightlyResultSummary["provider_invalid_events"])}</div>
                     {Array.isArray(highlightlyResultSummary["provider_errors"]) && (highlightlyResultSummary["provider_errors"] as unknown[]).length > 0 && (
                       <div className="text-xs text-warning">Błędy źródła: {(highlightlyResultSummary["provider_errors"] as unknown[]).map((error) => String(error)).join(" · ")}</div>
                     )}
