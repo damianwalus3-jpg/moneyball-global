@@ -733,8 +733,27 @@ export default defineHandler(async(event)=>{
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
     const historySyncBase=browserMode ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history) : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"NON_BROWSER_SCAN"};
     const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object" ? scanInput.api_football_history_stats as Record<string,unknown> : {};
-    const historyComplete=clientHistoryStats["complete"]===true;
-    const historySync={...historySyncBase,teams_requested:Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0),fixtures_received:Math.max(0,Number(clientHistoryStats["fixtures_received"]??historySyncBase.fixtures_received)||0),cached_teams:Math.max(0,Number(clientHistoryStats["cached_teams"]??0)||0),complete:historyComplete,skipped_reason:historySyncBase.skipped_reason??(historyComplete?null:"HISTORY_QUOTA_PARTIAL")};
+    const historyRequested=Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0);
+    const historyCached=Math.max(0,Number(clientHistoryStats["cached_teams"]??0)||0);
+    const historyPending=Math.max(0,Number(clientHistoryStats["teams_pending"]??0)||0);
+    const historyTotal=Math.max(0,Number(clientHistoryStats["teams_total"]??(historyRequested+historyCached+historyPending))||0);
+    const historyClientError=clientHistoryStats["error"]&&typeof clientHistoryStats["error"]==="object"
+      ?clientHistoryStats["error"] as Record<string,unknown>:null;
+    const historyComplete=clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError;
+    const historySync={
+      teams_total:historyTotal,
+      teams_requested:historyRequested,
+      teams_pending:historyPending,
+      fixtures_received:Math.max(0,Number(clientHistoryStats["fixtures_received"]??historySyncBase.fixtures_received)||0),
+      cached_teams:historyCached,
+      results_saved:historySyncBase.results_saved,
+      complete:historyComplete,
+      skipped_reason:historySyncBase.skipped_reason??(historyClientError?String(historyClientError["code"]??"HISTORY_PROVIDER_ERROR"):historyPending>0?"HISTORY_REQUEST_BUDGET_PARTIAL":historyComplete?null:"HISTORY_INCOMPLETE"),
+      error:historyClientError?{
+        code:String(historyClientError["code"]??"HISTORY_PROVIDER_ERROR"),
+        message:String(historyClientError["message"]??"Nie udało się pobrać historii wszystkich drużyn."),
+      }:null,
+    };
     const history=await readHistory(db,user.id);
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
@@ -953,6 +972,12 @@ export default defineHandler(async(event)=>{
         +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
+        +"; historia drużyn: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
+        +"; cache="+historySync.cached_teams
+        +"; wyniki zapisane="+historySync.results_saved
+        +"; teams_pending="+historySync.teams_pending
+        +"; history_complete="+String(historySync.complete)
+        +(historySync.skipped_reason?"; historia_powód="+historySync.skipped_reason:"")
         +(browserMode?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
         +(importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
           +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
@@ -973,6 +998,7 @@ export default defineHandler(async(event)=>{
       api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
       api_football_odds_complete:oddsPaginationComplete,
       api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,
+      history_sync:historySync,
       api_football_account_error:browserApiAccountError?{code:String(browserApiAccountError["code"]??"PROVIDER_ERROR"),message:String(browserApiAccountError["message"]??"Nie udało się odczytać statusu konta."),http_status:nullableApiNumber(browserApiAccountError["http_status"])}:null,
       api_football_bookmaker_queries:browserBookmakerQueries,
       api_football_odds_coverage:browserOddsCoverage,
