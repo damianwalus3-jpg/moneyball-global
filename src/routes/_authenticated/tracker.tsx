@@ -12,7 +12,7 @@ import { fmtMoney, fmtPct } from "@/lib/format";
 import { formatJackpotSequence, makeTrackerCategoryKey } from "@/lib/tracker-domain";
 import { archiveD1TrackerCategory, classifyD1TrackerSource, createD1JackpotEntry, createD1TrackerCategory, fetchD1TrackerSourceAudit, fetchD1TrackerUnclassifiedPage, updateD1TrackerCategory } from "@/lib/d1-api";
 import {
-  couponFinanceQuery, dashboardSelectedPicksQuery, dashboardSummaryQuery, latestScanRunQuery,
+  couponFinanceQuery, dashboardSelectedPicksQuery, dashboardSummaryQuery, d1LatestScanRunQuery,
   trackerCategoriesQuery, jackpotEntriesQuery, trackerCategorySummaryQuery, d1CouponsQuery, useAction
 } from "@/lib/queries";
 
@@ -56,7 +56,7 @@ function TrackerPage() {
   const summary = useQuery(dashboardSummaryQuery());
   const picks = useQuery(dashboardSelectedPicksQuery());
   const finance = useQuery(couponFinanceQuery());
-  const scan = useQuery(latestScanRunQuery());
+  const scan = useQuery(d1LatestScanRunQuery());
   const categories = useQuery(trackerCategoriesQuery());
   const categorySummary = useQuery(trackerCategorySummaryQuery());
   const jackpot = useQuery(jackpotEntriesQuery());
