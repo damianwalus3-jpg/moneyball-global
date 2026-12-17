@@ -15,7 +15,6 @@ const BOOKMAKER_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 const BOOKMAKER_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 const API_FOOTBALL_ACCOUNT_CACHE_KEY = "moneyball.apiFootball.accountStatus.v1";
 const API_FOOTBALL_ACCOUNT_TTL_MS = 5 * 60 * 1000;
-const TARGET_BOOKMAKERS = ["bwin", "unibet", "ladbrokes", "circus", "betfirst"];
 
 export interface BrowserOddsError {
   code: "RATE_LIMIT" | "AUTHENTICATION_ERROR" | "PLAN_ACCESS" | "PROVIDER_ERROR" | "NETWORK_ERROR" | "INVALID_RESPONSE" | "PAGINATION_LIMIT";
@@ -539,10 +538,9 @@ async function fetchApiFootballAccountStatus(
   return { value, cacheHit: false };
 }
 
-async function fetchTargetBookmakerOdds(
+async function fetchAllBookmakerOdds(
   key: string,
   date: string,
-  catalog: BookmakerCatalogEntry[],
   account: ApiFootballAccountStatus | null,
 ): Promise<{
   odds: Array<Record<string, unknown>>;
@@ -553,21 +551,30 @@ async function fetchTargetBookmakerOdds(
   error?: BrowserOddsError;
 }> {
   const odds: Array<Record<string, unknown>> = [];
-  const queries: ApiFootballBookmakerQuery[] = [];
-  const targets = TARGET_BOOKMAKERS.map((target) => {
-    const entry = catalog.find((candidate) => normalizedBookmakerName(candidate.name).includes(target));
-    return { target, entry: entry ?? null };
-  });
   let pagesFetched = 0;
-  let pagesTotal = 0;
+  let pagesTotal = 1;
   let complete = true;
   let firstError: BrowserOddsError | undefined;
-  let requestBudget = account && (account.requests_remaining != null || account.requests_per_minute_remaining != null)
+  const hasQuota = Boolean(account && (
+    account.requests_remaining != null || account.requests_per_minute_remaining != null
+  ));
+  const requestBudget = hasQuota
     ? Math.max(0, Math.min(
-        account.requests_remaining ?? Number.POSITIVE_INFINITY,
-        account.requests_per_minute_remaining ?? TARGET_BOOKMAKERS.length,
+        account!.requests_remaining ?? MAX_ODDS_PAGES,
+        account!.requests_per_minute_remaining ?? MAX_ODDS_PAGES,
+        MAX_ODDS_PAGES,
       ))
     : 0;
+
+  const skipped = (error: BrowserOddsError): ApiFootballBookmakerQuery[] => [{
+    id: null,
+    name: "Wszyscy bukmacherzy",
+    status: "skipped_quota",
+    fixtures: 0,
+    pages_fetched: 0,
+    pages_total: 0,
+    error,
+  }];
 
   if (account?.subscription_active === false) {
     const error: BrowserOddsError = {
@@ -575,112 +582,68 @@ async function fetchTargetBookmakerOdds(
       message: "Subskrypcja API-Football jest nieaktywna; zapytania o kursy zostały pominięte.",
       http_status: null,
     };
-    return {
-      odds, queries: targets.map(({ target, entry }) => ({ id: entry?.id ?? null, name: entry?.name ?? target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
-      pagesFetched, pagesTotal, complete: false, error,
-    };
+    return { odds, queries: skipped(error), pagesFetched, pagesTotal: 0, complete: false, error };
   }
-  if (!account) {
+  if (!account || !hasQuota) {
     const error: BrowserOddsError = {
       code: "PROVIDER_ERROR",
-      message: "Nie udało się potwierdzić planu i limitów API-Football. Dla ochrony klucza zapytania bukmacherskie zostały wstrzymane.",
+      message: "Nie udało się potwierdzić planu i limitów API-Football. Dla ochrony klucza zapytania o kursy zostały wstrzymane.",
       http_status: null,
     };
-    return {
-      odds, queries: targets.map(({ target, entry }) => ({ id: entry?.id ?? null, name: entry?.name ?? target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
-      pagesFetched, pagesTotal, complete: false, error,
-    };
+    return { odds, queries: skipped(error), pagesFetched, pagesTotal: 0, complete: false, error };
   }
   if (requestBudget <= 0) {
-    const quotaKnown = account?.requests_remaining != null || account?.requests_per_minute_remaining != null;
     const error: BrowserOddsError = {
-      code: quotaKnown ? "RATE_LIMIT" : "INVALID_RESPONSE",
-      message: quotaKnown
-        ? "Dzienny lub minutowy limit API-Football został wyczerpany; zapytania o kursy nie zostały ponowione."
-        : "API-Football nie zwróciło liczników limitu. Dla ochrony klucza zapytania o kursy zostały wstrzymane.",
+      code: "RATE_LIMIT",
+      message: "Dzienny lub minutowy limit API-Football został wyczerpany; zapytania o kursy nie zostały ponowione.",
       http_status: null,
     };
-    return {
-      odds, queries: targets.map(({ target, entry }) => ({ id: entry?.id ?? null, name: entry?.name ?? target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
-      pagesFetched, pagesTotal, complete: false, error,
-    };
+    return { odds, queries: skipped(error), pagesFetched, pagesTotal: 0, complete: false, error };
   }
 
-  for (let targetIndex = 0; targetIndex < targets.length; targetIndex += 1) {
-    const { target, entry } = targets[targetIndex]!;
-    if (!entry) {
-      queries.push({ id: null, name: target, status: "not_in_catalog", fixtures: 0, pages_fetched: 0, pages_total: 0 });
-      continue;
-    }
-    if (requestBudget <= 0) {
-      complete = false;
-      queries.push({ id: entry.id, name: entry.name, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0 });
-      continue;
-    }
-
-    let bookmakerFixtures = 0;
-    let bookmakerPagesFetched = 0;
-    let bookmakerPagesTotal = 1;
-    let queryError: BrowserOddsError | undefined;
-    try {
-      for (let page = 1; page <= MAX_ODDS_PAGES; page += 1) {
-        if (requestBudget <= 0) {
-          complete = false;
-          break;
-        }
-        const body = await requestProviderPayload(
-          key,
-          "/odds?date=" + encodeURIComponent(date) +
-            "&timezone=" + encodeURIComponent("Europe/Brussels") +
-            "&bookmaker=" + encodeURIComponent(String(entry.id)) + "&page=" + page,
-        );
-        requestBudget -= 1;
-        const records = (body.response as unknown[]).filter(asFixtureRecord);
-        const compact = records.map((record) => compactOddsFixture(record, entry.id))
-          .filter((record) => Array.isArray(record["bookmakers"]) && (record["bookmakers"] as unknown[]).length > 0);
-        bookmakerFixtures += compact.length;
-        odds.push(...compact);
-        bookmakerPagesFetched = page;
-        const total = Number(body.paging?.total ?? page);
-        bookmakerPagesTotal = Number.isFinite(total) ? Math.max(page, Math.floor(total)) : page;
-        if (page >= bookmakerPagesTotal) break;
+  let fixtureCount = 0;
+  let queryError: BrowserOddsError | undefined;
+  let remaining = requestBudget;
+  try {
+    for (let page = 1; page <= MAX_ODDS_PAGES; page += 1) {
+      if (remaining <= 0) {
+        complete = false;
+        break;
       }
-      if (bookmakerPagesFetched < bookmakerPagesTotal) complete = false;
-    } catch (error) {
-      queryError = providerError(error);
-      firstError ??= queryError;
-      complete = false;
+      const body = await requestProviderPayload(
+        key,
+        "/odds?date=" + encodeURIComponent(date) +
+          "&timezone=" + encodeURIComponent("Europe/Brussels") +
+          "&page=" + page,
+      );
+      remaining -= 1;
+      const records = (body.response as unknown[]).filter(asFixtureRecord);
+      const compact = records.map((record) => compactOddsFixture(record))
+        .filter((record) => Array.isArray(record["bookmakers"]) && (record["bookmakers"] as unknown[]).length > 0);
+      fixtureCount += compact.length;
+      odds.push(...compact);
+      pagesFetched = page;
+      const total = Number(body.paging?.total ?? page);
+      pagesTotal = Number.isFinite(total) ? Math.max(page, Math.floor(total)) : page;
+      if (page >= pagesTotal) break;
     }
-
-    pagesFetched += bookmakerPagesFetched;
-    pagesTotal += bookmakerPagesTotal;
-    queries.push({
-      id: entry.id,
-      name: entry.name,
-      status: queryError ? "error" : bookmakerFixtures > 0 ? "returned" : "empty",
-      fixtures: bookmakerFixtures,
-      pages_fetched: bookmakerPagesFetched,
-      pages_total: bookmakerPagesTotal,
-      ...(queryError ? { error: queryError } : {}),
-    });
-
-    if (queryError && ["RATE_LIMIT", "AUTHENTICATION_ERROR", "PLAN_ACCESS"].includes(queryError.code)) {
-      for (const remaining of targets.slice(targetIndex + 1)) {
-        queries.push({
-          id: remaining.entry?.id ?? null,
-          name: remaining.entry?.name ?? remaining.target,
-          status: "skipped_quota",
-          fixtures: 0,
-          pages_fetched: 0,
-          pages_total: 0,
-          error: queryError,
-        });
-      }
-      break;
-    }
+    if (pagesFetched < pagesTotal) complete = false;
+  } catch (error) {
+    queryError = providerError(error);
+    firstError = queryError;
+    complete = false;
   }
 
-  return { odds, queries, pagesFetched, pagesTotal, complete, ...(firstError ? { error: firstError } : {}) };
+  const query: ApiFootballBookmakerQuery = {
+    id: null,
+    name: "Wszyscy bukmacherzy",
+    status: queryError ? "error" : fixtureCount > 0 ? "returned" : "empty",
+    fixtures: fixtureCount,
+    pages_fetched: pagesFetched,
+    pages_total: pagesTotal,
+    ...(queryError ? { error: queryError } : {}),
+  };
+  return { odds, queries: [query], pagesFetched, pagesTotal, complete, ...(firstError ? { error: firstError } : {}) };
 }
 
 function collectOddsCoverage(fixtures: Array<Record<string, unknown>>): ApiFootballOddsCoverage {
@@ -909,7 +872,7 @@ export async function prepareBrowserApiFootballScanInput(
       requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null
         : Math.max(0, account.requests_per_minute_remaining - (catalogueRequestConsumed ? 1 : 0)),
     } : null;
-    const odds = await fetchTargetBookmakerOdds(key, date, bookmakerCatalog.entries, accountAfterCatalogue);
+    const odds = await fetchAllBookmakerOdds(key, date, accountAfterCatalogue);
     const oddsCoverage = collectOddsCoverage(fixtureData.fixtures);
     return {
       api_football_source: "browser",
