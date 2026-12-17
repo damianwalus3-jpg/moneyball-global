@@ -22,7 +22,7 @@ The new D1 scan calls OddsPapi directly from the existing Cloudflare Worker. It 
 2. `GET /v4/markets?language=en`
 3. `GET /v4/odds-by-tournaments?bookmaker=bwin.be&tournamentIds=...`
 
-Important: the official OddsPapi v4 documentation for `/odds-by-tournaments` uses the singular `bookmaker` parameter. The previous Supabase adapter used plural `bookmakers`; this was corrected.
+Important: the detailed OddsPapi v4 endpoint documentation for `/odds-by-tournaments` specifies the plural `bookmakers` parameter. The Cloudflare and Supabase adapters use `bookmakers=bwin.be`.
 
 ## Cloudflare secret setup required after merge
 
