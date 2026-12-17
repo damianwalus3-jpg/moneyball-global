@@ -124,7 +124,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_odds_pages_fetched).toBe(2);
     expect(result.api_football_odds_pages_total).toBe(2);
     expect(result.api_football_odds_complete).toBe(true);
-    expect(result.api_football_bookmakers_catalog).toEqual([{ id: 1, name: "Bwin" }, { id: 2, name: "Unibet" }]);
+    expect(result.api_football_bookmakers_catalog).toEqual([{ id: 1, name: "Bwin" }, { id: 2, name: "Unibet" }, { id: 3, name: "Bet365" }]);
     expect(result.api_football_bookmakers_catalog_total).toBe(3);
     expect(result.api_football_bookmakers_catalog_status).toBe("fresh");
     const [bookmakerCatalogUrl, bookmakerCatalogInit] = fetchMock.mock.calls[4] as [string, RequestInit];
