@@ -416,7 +416,7 @@ async function fetchBookmakerCatalog(
   } catch (error) {
     if (cached && age >= 0 && age < BOOKMAKER_CATALOG_STALE_MAX_MS) {
       return {
-        entries: targetEntries(cached.entries),
+        entries: cached.entries,
         total: cached.entries.length,
         status: "stale",
         error: providerError(error),
