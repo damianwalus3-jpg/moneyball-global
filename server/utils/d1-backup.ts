@@ -66,7 +66,6 @@ export function normalizeD1BackupRow(
   const allowed = new Set(allowedColumns);
   const output: Record<string, unknown> = {};
   for (const column of allowedColumns) {
-    if (!allowed.has(column)) continue;
     if (column === "owner_id") {
       output[column] = ownerId;
       continue;
