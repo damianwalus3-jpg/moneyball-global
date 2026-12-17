@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import server from "./server";
+import type { D1DatabaseBinding, D1Result, D1Statement, D1WorkerEnv } from "../server/utils/d1-auth";
+
+interface RecordedQuery {
+  sql: string;
+  values: (string | number | null)[];
+}
+
+function makeDatabase(calls: RecordedQuery[]): D1DatabaseBinding {
+  return {
+    prepare(sql: string): D1Statement {
+      const statement = {
+        bind(...values: (string | number | null)[]) {
+          const bound = {
+            async first<T>() {
+              if (sql.includes("SELECT COUNT(*) AS count FROM matches")) {
+                return { count: 0 } as T;
+              }
+              return null;
+            },
+            async all<T>() {
+              return { results: [] as T[], success: true };
+            },
+            async run(): Promise<D1Result> {
+              calls.push({ sql, values });
+              return { success: true, meta: {} } as D1Result;
+            },
+            batch: async () => [],
+          };
+          return bound as unknown as D1Statement;
+        },
+        async first<T>() {
+          return null;
+        },
+        async all<T>() {
+          return { results: [] as T[], success: true };
+        },
+        async run(): Promise<D1Result> {
+          calls.push({ sql, values: [] });
+          return { success: true, meta: {} } as D1Result;
+        },
+      };
+      return statement as unknown as D1Statement;
+    },
+    async batch() {
+      return [];
+    },
+  };
+}
+
+describe("Cloudflare scheduled D1 result sync", () => {
+  it("persists a running record before starting result synchronization and completes it", async () => {
+    const calls: RecordedQuery[] = [];
+    const env = { DB: makeDatabase(calls) } as D1WorkerEnv;
+
+    await server.scheduled(
+      { scheduledTime: Date.parse("2026-12-17T16:30:00.000Z"), cron: "*/30 * * * *" },
+      env,
+      {},
+    );
+
+    const startIndex = calls.findIndex((call) => call.sql.includes("INSERT INTO moneyball_result_sync_runs"));
+    const countIndex = calls.findIndex((call) => call.sql.includes("SELECT COUNT(*) AS count FROM matches"));
+    const updateIndex = calls.findIndex((call) => call.sql.includes("UPDATE moneyball_result_sync_runs SET completed_at"));
+    const cleanupIndex = calls.findIndex((call) => call.sql.includes("DELETE FROM moneyball_result_sync_runs"));
+
+    expect(startIndex).toBe(0);
+    expect(countIndex).toBeGreaterThan(startIndex);
+    expect(updateIndex).toBeGreaterThan(countIndex);
+    expect(cleanupIndex).toBeGreaterThan(updateIndex);
+    expect(calls[startIndex]?.values[2]).toBe("running");
+    expect(JSON.parse(String(calls[startIndex]?.values[4]))).toMatchObject({
+      phase: "started",
+      cron: "*/30 * * * *",
+    });
+    expect(calls[updateIndex]?.values[1]).toBe("success");
+    expect(Number(calls[updateIndex]?.values[2])).toBe(0);
+    expect(JSON.parse(String(calls[updateIndex]?.values[9]))).toMatchObject({
+      ok: true,
+      reason: "NO_DUE_API_FOOTBALL_MATCHES",
+      due_matches: 0,
+    });
+  });
+});
