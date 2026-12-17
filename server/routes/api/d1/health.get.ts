@@ -105,7 +105,7 @@ export default defineHandler(async (event) => {
   try {
     automaticResultsSync = await env.DB?.prepare(
       "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
-      "public_feed_dates_requested, verified_results_saved, void_fixtures, predictions_settled, coupons_settled, provider_errors, summary " +
+      "verified_results_saved, void_fixtures, predictions_settled, coupons_settled, provider_errors, summary " +
       "FROM moneyball_result_sync_runs ORDER BY scheduled_at DESC LIMIT 1",
     ).first<Record<string, unknown>>() ?? null;
   } catch {
