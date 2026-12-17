@@ -7,12 +7,13 @@ import {
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
 import { buildD1CouponPageData } from "../../../utils/d1-coupon-page";
+import { D1_QUERY_CHUNK_SIZE } from "../../../utils/d1-query-chunk";
 import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
 import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
 import type { Gender } from "../../../../src/lib/types";
 
-// Keep the chunk below SQLite/D1 bind-parameter limits.
-const QUERY_CHUNK = 100;
+// Every IN query also binds owner_id, so the ID chunk must leave one slot free.
+const QUERY_CHUNK = D1_QUERY_CHUNK_SIZE;
 
 class CouponPageQueryError extends Error {
   constructor(readonly stage: string) { super("Coupon page query failed at " + stage); }
