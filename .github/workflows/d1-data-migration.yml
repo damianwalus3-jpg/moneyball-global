@@ -11,6 +11,7 @@ on:
           - diagnose
           - core
           - verify_core
+          - verify_predictions_a
           - predictions_a
           - predictions_b
           - provider_odds
@@ -34,7 +35,7 @@ permissions:
 # branch when the GitHub connector cannot dispatch workflow_dispatch inputs.
 # The phase is derived only from an explicitly named ops/d1-migration-* branch.
 env:
-  MIGRATION_PHASE: ${{ (github.event_name == 'push' && (github.ref_name == 'ops/d1-migration-diagnose' && 'diagnose' || github.ref_name == 'ops/d1-migration-core' && 'core' || github.ref_name == 'ops/d1-migration-verify-core' && 'verify_core' || github.ref_name == 'ops/d1-migration-predictions-a' && 'predictions_a' || github.ref_name == 'ops/d1-migration-predictions-b' && 'predictions_b' || github.ref_name == 'ops/d1-migration-provider-odds' && 'provider_odds')) || (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'ops/d1-migration-diagnose' && 'diagnose' || github.event.pull_request.head.ref == 'ops/d1-migration-core' && 'core' || github.event.pull_request.head.ref == 'ops/d1-migration-verify-core' && 'verify_core' || github.event.pull_request.head.ref == 'ops/d1-migration-predictions-a' && 'predictions_a' || github.event.pull_request.head.ref == 'ops/d1-migration-predictions-b' && 'predictions_b' || github.event.pull_request.head.ref == 'ops/d1-migration-provider-odds' && 'provider_odds')) || inputs.phase }}
+  MIGRATION_PHASE: ${{ (github.event_name == 'push' && (github.ref_name == 'ops/d1-migration-diagnose' && 'diagnose' || github.ref_name == 'ops/d1-migration-core' && 'core' || github.ref_name == 'ops/d1-migration-verify-core' && 'verify_core' || github.ref_name == 'ops/d1-migration-verify-predictions-a' && 'verify_predictions_a' || github.ref_name == 'ops/d1-migration-predictions-a' && 'predictions_a' || github.ref_name == 'ops/d1-migration-predictions-b' && 'predictions_b' || github.ref_name == 'ops/d1-migration-provider-odds' && 'provider_odds')) || (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'ops/d1-migration-diagnose' && 'diagnose' || github.event.pull_request.head.ref == 'ops/d1-migration-core' && 'core' || github.event.pull_request.head.ref == 'ops/d1-migration-verify-core' && 'verify_core' || github.event.pull_request.head.ref == 'ops/d1-migration-verify-predictions-a' && 'verify_predictions_a' || github.event.pull_request.head.ref == 'ops/d1-migration-predictions-a' && 'predictions_a' || github.event.pull_request.head.ref == 'ops/d1-migration-predictions-b' && 'predictions_b' || github.event.pull_request.head.ref == 'ops/d1-migration-provider-odds' && 'provider_odds')) || inputs.phase }}
   MIGRATION_CONFIRM_IMPORT: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 'true' || inputs.confirm_import }}
 
 concurrency:
@@ -43,7 +44,7 @@ concurrency:
 
 jobs:
   migrate:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.ref == 'ops/d1-migration-diagnose' || github.event.pull_request.head.ref == 'ops/d1-migration-core' || github.event.pull_request.head.ref == 'ops/d1-migration-verify-core' || github.event.pull_request.head.ref == 'ops/d1-migration-predictions-a' || github.event.pull_request.head.ref == 'ops/d1-migration-predictions-b' || github.event.pull_request.head.ref == 'ops/d1-migration-provider-odds'
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.ref == 'ops/d1-migration-diagnose' || github.event.pull_request.head.ref == 'ops/d1-migration-core' || github.event.pull_request.head.ref == 'ops/d1-migration-verify-core' || github.event.pull_request.head.ref == 'ops/d1-migration-verify-predictions-a' || github.event.pull_request.head.ref == 'ops/d1-migration-predictions-a' || github.event.pull_request.head.ref == 'ops/d1-migration-predictions-b' || github.event.pull_request.head.ref == 'ops/d1-migration-provider-odds'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -92,7 +93,7 @@ jobs:
 
       - name: Read and require the main/core import marker before shard imports
         id: core_state
-        if: env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b' || env.MIGRATION_PHASE == 'provider_odds'
+        if: env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b' || env.MIGRATION_PHASE == 'verify_predictions_a' || env.MIGRATION_PHASE == 'provider_odds'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -143,7 +144,7 @@ jobs:
             --mode provider_odds
 
       - name: Preflight D1 Write permission before export or import
-        if: env.MIGRATION_PHASE == 'core' || env.MIGRATION_PHASE == 'verify_core' || (env.MIGRATION_PHASE == 'predictions_a' && steps.prediction_state.outputs.skip != 'true') || (env.MIGRATION_PHASE == 'predictions_b' && steps.prediction_state.outputs.skip != 'true') || (env.MIGRATION_PHASE == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
+        if: env.MIGRATION_PHASE == 'core' || env.MIGRATION_PHASE == 'verify_core' || env.MIGRATION_PHASE == 'verify_predictions_a' || (env.MIGRATION_PHASE == 'predictions_a' && steps.prediction_state.outputs.skip != 'true') || (env.MIGRATION_PHASE == 'predictions_b' && steps.prediction_state.outputs.skip != 'true') || (env.MIGRATION_PHASE == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -153,6 +154,7 @@ jobs:
           set -euo pipefail
           case "$PHASE" in
             core|verify_core) database="moneyball-global-db" ;;
+            verify_predictions_a) database="moneyball-predictions-a-db" ;;
             predictions_a) database="moneyball-predictions-a-db" ;;
             predictions_b) database="moneyball-predictions-b-db" ;;
             provider_odds) database="moneyball-provider-odds-db" ;;
@@ -195,13 +197,18 @@ jobs:
           print(f"\nTotal source rows expected: **{p['rows_written_to_sql']}**")
           PY
 
-      - name: Export one UUID-partitioned prediction archive shard
-        if: (env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b') && steps.prediction_state.outputs.skip != 'true'
+      - name: Export prediction archive shard for import or verification
+        if: ((env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || env.MIGRATION_PHASE == 'verify_predictions_a'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PHASE: ${{ env.MIGRATION_PHASE }}
         run: |
+          export_phase="$PHASE"
+          if [[ "$PHASE" == "verify_predictions_a" ]]; then
+            export_phase="predictions_a"
+          fi
           python scripts/export_supabase_to_d1.py \
-            --phase "${{ env.MIGRATION_PHASE }}" \
+            --phase "$export_phase" \
             --out-dir /tmp/moneyball-d1-import
 
       - name: Export the next resumable provider-odds UUID batch
@@ -314,7 +321,7 @@ jobs:
           done
 
       - name: Verify source counts against destination D1 counts
-        if: env.MIGRATION_PHASE == 'core' || env.MIGRATION_PHASE == 'verify_core' || ((env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || (env.MIGRATION_PHASE == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
+        if: env.MIGRATION_PHASE == 'core' || env.MIGRATION_PHASE == 'verify_core' || ((env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || env.MIGRATION_PHASE == 'verify_predictions_a' || (env.MIGRATION_PHASE == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -324,7 +331,7 @@ jobs:
           set -euo pipefail
           case "$PHASE" in
             core|verify_core) database="moneyball-global-db" ;;
-            predictions_a) database="moneyball-predictions-a-db" ;;
+            verify_predictions_a|predictions_a) database="moneyball-predictions-a-db" ;;
             predictions_b) database="moneyball-predictions-b-db" ;;
             provider_odds) database="moneyball-provider-odds-db" ;;
             *) echo "Unsupported phase $PHASE" >&2; exit 1 ;;
@@ -353,7 +360,7 @@ jobs:
             "$verification_dir"
 
       - name: Verify foreign-key integrity before marking the dataset complete
-        if: env.MIGRATION_PHASE == 'core' || env.MIGRATION_PHASE == 'verify_core' || ((env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || (env.MIGRATION_PHASE == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
+        if: env.MIGRATION_PHASE == 'core' || env.MIGRATION_PHASE == 'verify_core' || ((env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || env.MIGRATION_PHASE == 'verify_predictions_a' || (env.MIGRATION_PHASE == 'provider_odds' && steps.provider_state.outputs.skip != 'true')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -363,7 +370,7 @@ jobs:
           set -euo pipefail
           case "$PHASE" in
             core|verify_core) database="moneyball-global-db" ;;
-            predictions_a) database="moneyball-predictions-a-db" ;;
+            verify_predictions_a|predictions_a) database="moneyball-predictions-a-db" ;;
             predictions_b) database="moneyball-predictions-b-db" ;;
             provider_odds) database="moneyball-provider-odds-db" ;;
             *) echo "Unsupported phase $PHASE" >&2; exit 1 ;;
@@ -382,12 +389,15 @@ jobs:
         run: bunx wrangler d1 execute moneyball-global-db --remote --file /tmp/moneyball-d1-import/core_state.sql
 
       - name: Save verified prediction shard marker
-        if: (env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b') && steps.prediction_state.outputs.skip != 'true'
+        if: ((env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || env.MIGRATION_PHASE == 'verify_predictions_a'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PHASE: ${{ env.MIGRATION_PHASE }}
         run: |
+          if [[ "$PHASE" == "verify_predictions_a" ]]; then
+            PHASE="predictions_a"
+          fi
           if [[ "$PHASE" == "predictions_a" ]]; then
             database="moneyball-predictions-a-db"
           else
