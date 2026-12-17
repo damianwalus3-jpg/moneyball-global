@@ -602,6 +602,7 @@ def main() -> None:
         "rows_written_to_sql": 0,
         "source_changed": False,
     }
+    verify_ids: dict[str, list[str]] = {}
 
     conn = open_source()
     with conn:
@@ -617,31 +618,42 @@ def main() -> None:
             print(f"Exported {table}: {count} rows")
 
         if args.phase in ("core", "verify_core"):
+            verify_ids["app_users"] = [owner_id]
             if args.phase == "core":
                 add_table("app_users", export_owner_user(args.out_dir, owner_id, user))
             else:
-                # The read-only count phase verifies the original owner row exists
-                # in Supabase without generating or exporting any row data.
+                # Verify the original owner key without exporting or writing a row.
                 add_table("app_users", 1)
 
             for table, columns in CORE_TABLES:
                 if args.phase == "verify_core":
                     if table == "predictions":
-                        count = count_core_predictions(conn, owner_id)
+                        ids = core_prediction_ids(conn, owner_id)
+                        verify_ids[table] = ids
+                        count = len(ids)
+                    elif "id" in columns:
+                        ids = source_ids_for_table(conn, table, columns, owner_id)
+                        verify_ids[table] = ids
+                        count = len(ids)
                     else:
                         count = count_source_table(conn, table, columns, owner_id)
                 elif table == "predictions":
+                    ids = verify_ids.setdefault(table, [])
                     count = export_predictions(
-                        conn, args.out_dir, owner_id, shard=None, coupon_linked_only=True
+                        conn, args.out_dir, owner_id, shard=None,
+                        coupon_linked_only=True, verify_ids=ids,
                     )
                 else:
-                    count = export_table(conn, args.out_dir, table, columns, owner_id=owner_id)
+                    ids = verify_ids.setdefault(table, []) if "id" in columns else None
+                    count = export_table(
+                        conn, args.out_dir, table, columns,
+                        owner_id=owner_id, verify_ids=ids,
+                    )
                 add_table(table, count)
 
             if args.phase == "core" and manifest["rows_written_to_sql"] > 90_000:
                 fail("Core import exceeds the 90,000-row daily safety ceiling.")
 
-            manifest["verify_expected"] = dict(manifest["tables"])
             write_import_state(
                 args.out_dir / "core_state.sql",
                 "core",
@@ -653,13 +665,20 @@ def main() -> None:
 
         elif args.phase in ("predictions_a", "predictions_b"):
             shard = args.phase[-1]
+            verify_ids["app_users"] = [owner_id]
             add_table("app_users", export_owner_user(args.out_dir, owner_id, user))
             for table in ("scan_runs", "matches"):
                 columns = dict(CORE_TABLES)[table]
-                add_table(table, export_table(conn, args.out_dir, table, columns, owner_id=owner_id))
+                ids = verify_ids.setdefault(table, [])
+                add_table(table, export_table(
+                    conn, args.out_dir, table, columns,
+                    owner_id=owner_id, verify_ids=ids,
+                ))
 
-            add_table("predictions", export_predictions(conn, args.out_dir, owner_id, shard=shard))
-            manifest["verify_expected"] = dict(manifest["tables"])
+            prediction_ids = verify_ids.setdefault("predictions", [])
+            add_table("predictions", export_predictions(
+                conn, args.out_dir, owner_id, shard=shard, verify_ids=prediction_ids,
+            ))
             write_import_state(
                 args.out_dir / f"{args.phase}_state.sql",
                 args.phase,
@@ -674,12 +693,18 @@ def main() -> None:
                 fail("provider-imported-before must be non-negative.")
 
             if args.include_odds_dependencies:
+                verify_ids["app_users"] = [owner_id]
                 add_table("app_users", export_owner_user(args.out_dir, owner_id, user))
                 for table in ("scan_runs", "matches"):
                     columns = dict(CORE_TABLES)[table]
-                    add_table(table, export_table(conn, args.out_dir, table, columns, owner_id=owner_id))
+                    ids = verify_ids.setdefault(table, [])
+                    add_table(table, export_table(
+                        conn, args.out_dir, table, columns,
+                        owner_id=owner_id, verify_ids=ids,
+                    ))
                 manifest["odds_dependencies"] = dict(manifest["tables"])
 
+            provider_ids = verify_ids.setdefault("provider_odds", [])
             provider_count, last_id = export_table_with_cursor(
                 conn,
                 args.out_dir,
@@ -688,6 +713,7 @@ def main() -> None:
                 owner_id=owner_id,
                 batch_limit=PROVIDER_ROWS_PER_BATCH,
                 after_id=args.provider_after_id or None,
+                verify_ids=provider_ids,
             )
             with conn.cursor() as cur:
                 # open_source() configures dict_row globally, so COUNT(*) must
@@ -716,14 +742,6 @@ def main() -> None:
             manifest["provider_source_total"] = provider_total
             manifest["provider_status"] = status
 
-            manifest["verify_expected"] = {"provider_odds": imported_after}
-            if args.include_odds_dependencies:
-                manifest["verify_expected"].update({
-                    "app_users": manifest["tables"]["app_users"],
-                    "scan_runs": manifest["tables"]["scan_runs"],
-                    "matches": manifest["tables"]["matches"],
-                })
-
             write_import_state(
                 args.out_dir / "provider_odds_state.sql",
                 "provider_odds",
@@ -743,7 +761,10 @@ def main() -> None:
                 )
             print(f"Exported provider_odds: {provider_count} rows; progress {imported_after}/{provider_total}")
 
-    write_verification_sql(args.out_dir, manifest["verify_expected"])
+    manifest["verify_expected"] = write_verification_sql(
+        args.out_dir, manifest["tables"], verify_ids, owner_id=owner_id,
+    )
+    manifest["verify_ids_tables"] = sorted(verify_ids)
     (args.out_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2, default=str),
         encoding="utf-8",
