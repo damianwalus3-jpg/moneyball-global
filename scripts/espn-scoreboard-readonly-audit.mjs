@@ -1,3 +1,4 @@
+console.log("READ_ONLY_ESPN_ENDPOINT_AUDIT; no credentials; no writes");
 const date = "20261217";
 const probes = [
   ["catalog", "https://sports.core.api.espn.com/v2/sports/soccer/leagues?limit=1000"],
