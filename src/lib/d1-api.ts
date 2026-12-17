@@ -246,6 +246,7 @@ export interface D1ScanResult {
  duplicate_unpriced_predictions_skipped?:number;
  model_markets_evaluated?:number;
  model_markets_with_quotes?:number;
+ fixture_coverage?:{analyzed:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number};
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_account?:{plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null}|null;
  api_football_account_error?:{code:string;message:string;http_status:number|null}|null;
