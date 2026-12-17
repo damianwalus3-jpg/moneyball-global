@@ -475,7 +475,7 @@ function readCachedApiFootballAccountStatus(): { cachedAt: number; value: ApiFoo
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as { cachedAt?: unknown; value?: unknown };
-    if (!Number.isFinite(parsed.cachedAt) || !asFixtureRecord(parsed.value)) return null;
+    if (typeof parsed.cachedAt !== "number" || !Number.isFinite(parsed.cachedAt) || !asFixtureRecord(parsed.value)) return null;
     const value = parsed.value;
     const numberOrNull = (candidate: unknown) => candidate == null || candidate === "" ? null : Number.isFinite(Number(candidate)) ? Number(candidate) : null;
     return {
