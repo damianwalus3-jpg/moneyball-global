@@ -1,15 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Download, Pencil, Plus, Search, Wallet } from "lucide-react";
 import { useState } from "react";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDelete, DataError, EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
-import { rebuildBalances, TransactionForm } from "@/components/forms/SimpleForms";
+import { TransactionForm } from "@/components/forms/SimpleForms";
 import { downloadFile, stamp, toCsv } from "@/lib/backup";
-import { deleteRow } from "@/lib/db";
+import { deleteD1BankrollTransaction } from "@/lib/d1-api";
 import { bankrollBalance, signedAmount, TX_LABELS } from "@/lib/domain";
 import { fmtMoney } from "@/lib/format";
-import { ensureTables, useAction, useTable } from "@/lib/queries";
+import { bankrollPageQuery, useAction } from "@/lib/queries";
 import { fmtDateTime } from "@/lib/time";
 import type { BankrollTransaction, TransactionType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -25,20 +26,22 @@ export const Route = createFileRoute("/_authenticated/bankroll")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context }) => ensureTables(context.queryClient, ["bankroll_transactions", "coupons"]),
+  loader: ({ context }) => context.queryClient.ensureQueryData(bankrollPageQuery()),
   pendingComponent: PageLoader,
   errorComponent: DataError,
   component: Bankroll,
 });
 
 function Bankroll() {
-  const txs = useTable("bankroll_transactions");
-  const coupons = useTable("coupons");
+  const page = useSuspenseQuery(bankrollPageQuery()).data;
+  const txs = page.transactions;
+  const coupons = page.coupons;
+  const queryClient = useQueryClient();
   const [edit, setEdit] = useState<BankrollTransaction | null>(null);
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<"all" | "in" | "out">("all");
   const [search, setSearch] = useState("");
-  const del = useAction(async (id: string) => { await deleteRow("bankroll_transactions", id); await rebuildBalances(); }, { success: "Usunięto transakcję i przeliczono saldo" });
+  const del = useAction(async (id: string) => { await deleteD1BankrollTransaction(id); await queryClient.invalidateQueries({ queryKey: ["d1-bankroll"] }); }, { success: "Usunięto transakcję i przeliczono saldo" });
   const balance = bankrollBalance(txs);
   const sum = (type: TransactionType) => txs.filter((transaction) => transaction.transaction_type === type).reduce((s, x) => s + Math.abs(Number(x.amount)), 0);
   const sorted = [...txs].sort((a, b) => (b.occurred_at ?? "").localeCompare(a.occurred_at ?? ""));
