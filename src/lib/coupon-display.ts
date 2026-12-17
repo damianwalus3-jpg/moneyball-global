@@ -53,8 +53,11 @@ export function getCouponDisplayTotals(
       calculatedCombined != null && calculatedCombined > 1 ? calculatedCombined : null
     );
   const storedReturn = validMoney(coupon.potential_return);
+  // A JACKPOT's stored return may have been calculated from an obsolete AKO.
+  // Keep the summary internally consistent by deriving its gross return from
+  // the displayed combined odds and stake every time.
   const grossReturn = combinedOdds != null
-    ? (storedReturn != null && storedReturn > 0
+    ? (coupon.coupon_type !== "JACKPOT" && storedReturn != null && storedReturn > 0
       ? storedReturn
       : stake == null ? null : Math.round(stake * combinedOdds * 100) / 100)
     : null;
