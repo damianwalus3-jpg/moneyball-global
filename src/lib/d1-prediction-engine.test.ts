@@ -51,7 +51,7 @@ describe("D1 Poisson prediction engine", () => {
     expect(picks[0]!.expected_total_goals).toBeGreaterThan(0);
     for (const market of ["1X2", "DOUBLE_CHANCE", "GOALS"] as const) {
       expect(picks.filter((pick) => pick.market === market).reduce((sum, pick) => sum + pick.probability, 0)).toBeCloseTo(
-        market === "1X2" ? 100 : 200, 0,
+        market === "1X2" ? 100 : market === "DOUBLE_CHANCE" ? 200 : 400, 0,
       );
     }
   });
