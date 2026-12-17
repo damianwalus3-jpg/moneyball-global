@@ -8,7 +8,7 @@ import { PredictionForm } from "@/components/forms/PredictionForm";
 import { deleteD1Prediction, fetchD1PredictionCouponLegs, fetchD1PredictionMatches, fetchD1PredictionsPage, updateD1Prediction, type D1PredictionsPageCursor } from "@/lib/d1-api";
 import { FIXED_STAKE_EUR, impliedProbability, isEligibleEuropeanMatch, MARKET_LABELS, PICK_LABELS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
-import { useAction } from "@/lib/queries";
+import { useAction } from "@/lib/use-action";
 import { fmtDateTime } from "@/lib/time";
 import type { Market, Prediction } from "@/lib/types";
 
