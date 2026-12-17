@@ -221,6 +221,7 @@ export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
  fresh_belgian_quotes:number;api_football_odds_imported:number;api_football_status:string;
  odds_provider?:"OddsPapi";
+ odds_provider_key_configured?:boolean;
  odds_provider_status?:"imported"|"no_quotes"|"no_key"|"provider_error"|"not_configured";
  odds_provider_quotes_imported?:number;
  odds_provider_diagnostic?:{code:string;message:string}|null;

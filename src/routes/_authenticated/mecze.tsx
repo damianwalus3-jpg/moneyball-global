@@ -129,7 +129,7 @@ function Mecze(){
     {result.odds_provider && (
      <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold">Źródło kursów: OddsPapi · Bwin Belgium</div>
-      <div className="mt-1 text-xs text-muted-foreground">Status: {result.odds_provider_status??"nie skonfigurowano"} · zapisane świeże kursy: {result.odds_provider_quotes_imported??0}</div>
+      <div className="mt-1 text-xs text-muted-foreground">Status: {({imported:"zaimportowano",no_quotes:"brak świeżych kursów",no_key:"brak klucza API OddsPapi",provider_error:"błąd dostawcy",not_configured:"nie skonfigurowano"} as Record<string,string>)[String(result.odds_provider_status??"not_configured")]??"nieznany"} · sekret: {result.odds_provider_key_configured===true?"skonfigurowany":result.odds_provider_key_configured===false?"brak":"nieznany"} · zapisane świeże kursy: {result.odds_provider_quotes_imported??0}</div>
       {result.odds_provider_diagnostic&&<p className="mt-1 text-xs text-muted-foreground">{result.odds_provider_diagnostic.code} · {result.odds_provider_diagnostic.message}</p>}
       {result.odds_provider_import_diagnostics&&(
        <div className="mt-1 text-xs text-muted-foreground">

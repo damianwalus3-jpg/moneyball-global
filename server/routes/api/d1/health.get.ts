@@ -1,5 +1,6 @@
 import { defineHandler } from "nitro";
 import { apiFootballTransportMode, isApiFootballConfigured } from "../../../utils/api-football-transport";
+import { isOddsPapiKeyConfigured } from "../../../utils/d1-oddspapi";
 import {
   getD1Environment,
   jsonResponse,
@@ -120,6 +121,7 @@ export default defineHandler(async (event) => {
     ok: ready,
     auth_crypto_ready: authCryptoReady,
     api_football_key_configured: isApiFootballConfigured(env),
+    oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
     api_football_transport: apiFootballTransportMode(env),
     auth_crypto_error: authCryptoError,
     backend: "cloudflare-d1-free-shards",

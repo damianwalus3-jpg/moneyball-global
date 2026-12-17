@@ -49,6 +49,10 @@ OddsPapi currently advertises a free pre-match REST tier with 250 requests/month
 - Unsupported markets are ignored; no synthetic, stale or manually inferred prices are created.
 - The first confirmed quote is still frozen by the existing prediction lock. Later prices do not rewrite a locked prediction.
 
+## Configuration diagnostics added — 2026-12-17
+
+The follow-up diagnostic change exposes only the boolean `oddspapi_key_configured` from the public read-only Worker health endpoint; the secret itself is never returned. The authenticated `/mecze` scan reports `no_key` with `ODDSPAPI_KEY_NOT_CONFIGURED` and a Polish setup instruction when the Worker secret is absent. It distinguishes missing configuration from a configured provider returning no fresh quotes. This is diagnostic only and does not fabricate prices.
+
 ## Verification still required
 
 After the Cloudflare secret is installed, run exactly one scan from the authenticated MONEYBALL phone app. The report must show:

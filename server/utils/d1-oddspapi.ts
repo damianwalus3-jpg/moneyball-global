@@ -2,6 +2,10 @@ export const ODDSPAPI_BASE_URL = "https://api.oddspapi.io/v4";
 export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
 export const BELGIAN_PREMATCH_ODDS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
+export function isOddsPapiKeyConfigured(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 export function oddsPapiRequestUrl(path: string, apiKey: string): string {
   const key = apiKey.trim();
   if (!key) throw new Error("ODDSPAPI_API_KEY_NOT_CONFIGURED");
