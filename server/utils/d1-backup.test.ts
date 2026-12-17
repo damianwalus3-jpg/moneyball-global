@@ -40,8 +40,11 @@ describe("D1 backup helpers", () => {
       id: "system", owner_id: null, is_system: 1, category_key: "CORE",
     }, "owner-1", ["id", "owner_id", "is_system", "category_key"])).toBeNull();
     expect(normalizeD1BackupRow("moneyball_tracker_categories", {
-      id: "custom", owner_id: "old-owner", is_system: 0, category_key: "CUSTOM", display_name: "Custom",
+      id: "custom", owner_id: "owner-1", is_system: 0, category_key: "CUSTOM", display_name: "Custom",
     }, "owner-1", ["id", "owner_id", "is_system", "category_key", "display_name"])?.owner_id).toBe("owner-1");
+    expect(() => normalizeD1BackupRow("moneyball_tracker_categories", {
+      id: "foreign", owner_id: "old-owner", is_system: 0, category_key: "CUSTOM",
+    }, "owner-1", ["id", "owner_id", "is_system", "category_key"])).toThrow(/innego konta/);
   });
 
   it("places coupon/odds-linked predictions in main and archives the rest by UUID", () => {
