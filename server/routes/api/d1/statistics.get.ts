@@ -7,9 +7,9 @@ function add(target:Aggregate,row:Partial<Aggregate>){for(const key of ["total",
 function combine(rows:Array<Partial<Aggregate>>):Aggregate{const result=empty();for(const row of rows)add(result,row);return result;}
 async function aggregate(db:D1DatabaseBinding,ownerId:string,ids?:string[]):Promise<Aggregate>{
  const base="SELECT COUNT(*) AS total,SUM(CASE WHEN verdict='WYBRANY' THEN 1 ELSE 0 END) AS approved,SUM(CASE WHEN verdict='ODRZUCONY' THEN 1 ELSE 0 END) AS rejected,SUM(CASE WHEN settlement_status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS lost FROM predictions WHERE owner_id=?";
- if(!ids)return (await db.prepare(base).bind(ownerId).first<Aggregate>())??empty();
+ if(!ids)return ((await db.prepare(base).bind(ownerId).first()) as Aggregate|null)??empty();
  const result=empty();
- for(let offset=0;offset<ids.length;offset+=80){const chunk=ids.slice(offset,offset+80);if(!chunk.length)continue;const row=await db.prepare(base+" AND id IN ("+chunk.map(()=>"?").join(",")+")").bind(ownerId,...chunk).first<Aggregate>();add(result,row??{});}
+ for(let offset=0;offset<ids.length;offset+=80){const chunk=ids.slice(offset,offset+80);if(!chunk.length)continue;const row=await db.prepare(base+" AND id IN ("+chunk.map(()=>"?").join(",")+")").bind(ownerId,...chunk).first() as Aggregate|null;add(result,row??{});}
  return result;
 }
 export default defineHandler(async(event)=>{
