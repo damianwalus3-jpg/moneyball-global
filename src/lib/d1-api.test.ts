@@ -156,7 +156,7 @@ describe("browser-direct API-Football scan transport", () => {
           ],
         }],
         paging: { current: 1, total: 1 },
-      }), { status: 200, headers: { "content-type": "application/json" }))
+      }), { status: 200, headers: { "content-type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         ok: true, scan_id: "scan-1", date: scanDate, matches_found: 1,
         predictions_created: 3, approved: 0, rejected: 3, fresh_belgian_quotes: 0,
