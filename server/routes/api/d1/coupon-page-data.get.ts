@@ -11,6 +11,7 @@ import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
 import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
 import type { Gender } from "../../../../src/lib/types";
 
+// Keep the chunk below SQLite/D1 bind-parameter limits.
 const QUERY_CHUNK = 100;
 
 class CouponPageQueryError extends Error {
