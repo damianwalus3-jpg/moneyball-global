@@ -31,8 +31,19 @@ interface HighlightlyMatch {
 
 interface HighlightlyEnvelope {
   data?: unknown;
-  pagination?: { totalCount?: number; limit?: number };
+  pagination?: { totalCount?: number; offset?: number; limit?: number };
+  plan?: { tier?: string; message?: string };
 }
+
+interface HighlightlyFetchResult {
+  matches: unknown;
+  totalCount: number;
+  pagesFetched: number;
+}
+
+const HIGHLIGHTLY_PAGE_SIZE = 100;
+// The Worker runs this sync 48 times/day. Two pages per run cap usage at 96 requests/day.
+const HIGHLIGHTLY_MAX_PAGES_PER_RUN = 2;
 
 export interface HighlightlyScoreMatch {
   fixture_id: string;
@@ -168,26 +179,93 @@ function confirmIndependentPair(
   return null;
 }
 
-async function fetchHighlightly(date: string, apiKey: string): Promise<{ matches: unknown; totalCount: number | null }> {
-  const url = new URL("https://soccer.highlightly.net/matches");
-  url.searchParams.set("date", date);
-  url.searchParams.set("timezone", "Europe/Brussels");
-  url.searchParams.set("limit", "100");
-  const response = await fetch(url, {
-    headers: { "x-rapidapi-key": apiKey, Accept: "application/json" },
-    signal: AbortSignal.timeout(12_000),
-  });
-  if (!response.ok) throw new Error("Highlightly HTTP " + response.status);
-  const payload: unknown = await response.json();
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    throw new Error("Highlightly invalid JSON envelope");
+export async function fetchHighlightly(
+  date: string,
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HighlightlyFetchResult> {
+  const allMatches: unknown[] = [];
+  let totalCount: number | null = null;
+  let offset = 0;
+  let pagesFetched = 0;
+
+  while (totalCount === null || offset < totalCount) {
+    if (pagesFetched >= HIGHLIGHTLY_MAX_PAGES_PER_RUN) {
+      throw new Error(
+        "HIGHLIGHTLY_PAGE_BUDGET_EXCEEDED:" +
+        HIGHLIGHTLY_MAX_PAGES_PER_RUN * HIGHLIGHTLY_PAGE_SIZE +
+        "/" + String(totalCount),
+      );
+    }
+
+    const url = new URL("https://soccer.highlightly.net/matches");
+    url.searchParams.set("date", date);
+    url.searchParams.set("timezone", "Europe/Brussels");
+    url.searchParams.set("limit", String(HIGHLIGHTLY_PAGE_SIZE));
+    url.searchParams.set("offset", String(offset));
+
+    const response = await fetcher(url, {
+      headers: { "x-rapidapi-key": apiKey, Accept: "application/json" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) throw new Error("Highlightly HTTP " + response.status);
+
+    const payload: unknown = await response.json();
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new Error("Highlightly invalid JSON envelope");
+    }
+    const envelope = payload as HighlightlyEnvelope;
+    if (!Array.isArray(envelope.data) || !envelope.pagination) {
+      throw new Error("Highlightly invalid paginated envelope");
+    }
+
+    const pageTotal = Number(envelope.pagination.totalCount);
+    const pageOffset = Number(envelope.pagination.offset);
+    const pageLimit = Number(envelope.pagination.limit);
+    if (!Number.isSafeInteger(pageTotal) || pageTotal < 0 ||
+        !Number.isSafeInteger(pageOffset) || pageOffset !== offset ||
+        !Number.isSafeInteger(pageLimit) || pageLimit <= 0 ||
+        pageLimit > HIGHLIGHTLY_PAGE_SIZE) {
+      throw new Error("Highlightly invalid pagination metadata");
+    }
+    if (totalCount !== null && pageTotal !== totalCount) {
+      throw new Error("HIGHLIGHTLY_PAGINATION_TOTAL_CHANGED");
+    }
+    totalCount = pageTotal;
+
+    allMatches.push(...envelope.data);
+    pagesFetched += 1;
+
+    if (allMatches.length >= totalCount) break;
+    if (envelope.data.length === 0) {
+      throw new Error("HIGHLIGHTLY_PAGINATION_NO_PROGRESS:" + offset);
+    }
+
+    const remainingHeader = response.headers.get("x-ratelimit-requests-remaining");
+    if (remainingHeader !== null) {
+      const remaining = Number(remainingHeader);
+      if (!Number.isSafeInteger(remaining) || remaining < 0) {
+        throw new Error("HIGHLIGHTLY_INVALID_RATE_LIMIT_HEADER");
+      }
+      if (remaining < 1) {
+        throw new Error("HIGHLIGHTLY_DAILY_QUOTA_EXHAUSTED_BEFORE_OFFSET:" + (offset + pageLimit));
+      }
+    }
+
+    offset = pageOffset + pageLimit;
   }
-  const envelope = payload as HighlightlyEnvelope;
+
   return {
-    matches: payload,
-    totalCount: Number.isFinite(Number(envelope.pagination?.totalCount))
-      ? Number(envelope.pagination?.totalCount)
-      : null,
+    matches: {
+      data: allMatches,
+      pagination: {
+        totalCount: totalCount ?? 0,
+        offset: 0,
+        limit: HIGHLIGHTLY_PAGE_SIZE,
+      },
+    },
+    totalCount: totalCount ?? 0,
+    pagesFetched,
   };
 }
 
@@ -196,6 +274,8 @@ export interface HighlightlySyncSummary {
   reason?: string;
   due_matches?: number;
   provider_dates_requested?: number;
+  provider_pages_fetched?: number;
+  provider_matches_available?: number;
   matched_fixtures?: number;
   verified_results_saved?: number;
   void_fixtures?: number;
@@ -274,11 +354,12 @@ export async function runD1HighlightlyResultsSync(
   }
   const dates = [...byDate.keys()].sort().reverse();
   if (!dates.length) return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
-  // One Highlightly request per run keeps the 100/day free tier within 48 requests/day.
+  // At most two pages per 30-minute run keeps the 100/day free tier within 96 requests/day.
   const date = dates[rotationSlot % dates.length]!
   const matches = byDate.get(date) ?? [];
   const summary: HighlightlySyncSummary = {
     ok: true, due_matches: due.length, provider_dates_requested: 1,
+    provider_pages_fetched: 0, provider_matches_available: 0,
     matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
     predictions_settled: 0, coupons_settled: 0, provider_errors: [],
   };
@@ -291,9 +372,8 @@ export async function runD1HighlightlyResultsSync(
       fetchHighlightly(date, apiKey),
     ]);
     if (!feedResponse.ok) throw new Error("FootyNomad HTTP " + feedResponse.status);
-    if (highlightlyResponse.totalCount != null && highlightlyResponse.totalCount > 100) {
-      throw new Error("HIGHLIGHTLY_DATE_EXCEEDS_FREE_PAGE_LIMIT:" + highlightlyResponse.totalCount);
-    }
+    summary.provider_pages_fetched = highlightlyResponse.pagesFetched;
+    summary.provider_matches_available = highlightlyResponse.totalCount;
     const footy = parseFootyNomadResultsForMatches(await feedResponse.text(), date, matches);
     const highlightly = parseHighlightlyMatches(highlightlyResponse.matches, date, matches);
     const observedAt = new Date().toISOString();

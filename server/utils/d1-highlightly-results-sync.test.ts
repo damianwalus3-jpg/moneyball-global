@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseHighlightlyMatches } from "./d1-highlightly-results-sync";
+import { fetchHighlightly, parseHighlightlyMatches } from "./d1-highlightly-results-sync";
 
 const match = {
   external_id: "123",
@@ -51,5 +51,86 @@ describe("Highlightly result parser", () => {
 
   it("does not accept an invalid envelope", () => {
     expect(parseHighlightlyMatches({ matches: [] }, "2026-12-17", [match])).toEqual([]);
+  });
+});
+
+
+describe("Highlightly match pagination", () => {
+  function page(offset: number, totalCount: number, count: number) {
+    return {
+      data: Array.from({ length: count }, (_, index) => ({ id: offset + index + 1 })),
+      pagination: { totalCount, offset, limit: 100 },
+    };
+  }
+
+  it("fetches a 140-match date in two pages and accepts absent optional quota headers", async () => {
+    const offsets: string[] = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      offsets.push(url.searchParams.get("offset") ?? "");
+      const payload = offsets.length === 1 ? page(0, 140, 100) : page(100, 140, 40);
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const result = await fetchHighlightly("2026-12-17", "test-key", fakeFetch);
+    expect(offsets).toEqual(["0", "100"]);
+    expect(result.pagesFetched).toBe(2);
+    expect(result.totalCount).toBe(140);
+    expect((result.matches as { data: unknown[] }).data).toHaveLength(140);
+  });
+
+  it("does not request the next page when the provider quota is exhausted", async () => {
+    let calls = 0;
+    const fakeFetch: typeof fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify(page(0, 140, 100)), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "x-ratelimit-requests-remaining": "0",
+        },
+      });
+    };
+
+    await expect(fetchHighlightly("2026-12-17", "test-key", fakeFetch))
+      .rejects.toThrow("HIGHLIGHTLY_DAILY_QUOTA_EXHAUSTED_BEFORE_OFFSET:100");
+    expect(calls).toBe(1);
+  });
+
+  it("fails closed when the two-page budget cannot cover the full date", async () => {
+    const offsets: string[] = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      const offset = Number(url.searchParams.get("offset") ?? "0");
+      offsets.push(String(offset));
+      return new Response(JSON.stringify(page(offset, 250, 100)), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    await expect(fetchHighlightly("2026-12-17", "test-key", fakeFetch))
+      .rejects.toThrow("HIGHLIGHTLY_PAGE_BUDGET_EXCEEDED:200/250");
+    expect(offsets).toEqual(["0", "100"]);
+  });
+
+  it("rejects changed totals and mismatched page offsets", async () => {
+    let calls = 0;
+    const changedTotal: typeof fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify(
+        calls === 1 ? page(0, 140, 100) : page(100, 141, 41),
+      ), { status: 200 });
+    };
+    await expect(fetchHighlightly("2026-12-17", "test-key", changedTotal))
+      .rejects.toThrow("HIGHLIGHTLY_PAGINATION_TOTAL_CHANGED");
+
+    const wrongOffset: typeof fetch = async () =>
+      new Response(JSON.stringify(page(50, 140, 90)), { status: 200 });
+    await expect(fetchHighlightly("2026-12-17", "test-key", wrongOffset))
+      .rejects.toThrow("Highlightly invalid pagination metadata");
   });
 });
