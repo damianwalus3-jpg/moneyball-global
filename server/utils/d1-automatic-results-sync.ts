@@ -4,6 +4,7 @@ import {
   normalizeResultTeam,
   resolveD1PredictionSettlementStatus,
   getD1MatchTerminalStatus,
+  assertD1BatchSucceeded,
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { rotateEspnLeagues, selectEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
@@ -191,7 +192,8 @@ async function updatePredictionsForMatch(
       newlySettledIds.add(prediction.id);
     }
     for (let offset = 0; offset < statements.length; offset += 40) {
-      await store.db.batch(statements.slice(offset, offset + 40));
+      const results = await store.db.batch(statements.slice(offset, offset + 40));
+      assertD1BatchSucceeded(results, "prediction settlement for store " + store.name + " match " + match.id);
     }
   }
   return { outcomes, newlySettled: newlySettledIds.size };
@@ -350,7 +352,8 @@ async function processMatchResult(
     ).bind(status, status, leg.id, match.owner_id));
   }
   for (let offset = 0; offset < legStatements.length; offset += 40) {
-    await db.batch(legStatements.slice(offset, offset + 40));
+    const results = await db.batch(legStatements.slice(offset, offset + 40));
+    assertD1BatchSucceeded(results, "coupon-leg settlement for match " + match.id);
   }
 
   let settledCoupons = 0;
