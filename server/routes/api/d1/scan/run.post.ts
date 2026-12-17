@@ -412,7 +412,7 @@ export default defineHandler(async(event)=>{
       if(browserError){
         const code=String(browserError["code"]??"PROVIDER_ERROR");
         const safeMessages:Record<string,string>={
-          RATE_LIMIT:"API-Football zablokowało żądanie z Twojego łącza internetowego. Nie ponawiaj skanu.",
+          RATE_LIMIT:"API-Football zgłosiło limit dzienny/minutowy lub blokadę ochronną. Nie ponawiaj skanu, dopóki nie sprawdzisz licznika w panelu dostawcy.",
           AUTHENTICATION_ERROR:"API-Football odrzuciło klucz zapisany w tej przeglądarce.",
           PLAN_ACCESS:"Twoje konto API-Football nie ma dostępu do tego endpointu.",
           PROVIDER_ERROR:"API-Football zwróciło błąd podczas pobierania terminarza lub kursów.",
