@@ -30,13 +30,14 @@ function validMoney(value: unknown): number | null {
  * Missing leg prices must stay unavailable; never render them as 0.00.
  */
 export function getCouponDisplayTotals(
-  coupon: Pick<Coupon, "combined_odds" | "total_odds" | "stake" | "potential_return" | "target_legs">,
+  coupon: Pick<Coupon, "combined_odds" | "total_odds" | "stake" | "potential_return" | "target_legs" | "coupon_type">,
   legs: CouponDisplayLegPrice[],
 ): CouponDisplayTotals {
   const stake = validMoney(coupon.stake);
   const storedCombined = validOdds(coupon.combined_odds) ?? validOdds(coupon.total_odds);
   const legPrices = legs.map((leg) => validOdds(leg.odds) ?? validOdds(leg.prediction_odds));
-  const completeLegPrices = legs.length === coupon.target_legs && legPrices.every((price) => price != null);
+  const expectedLegCount = coupon.coupon_type === "JACKPOT" ? legs.length : coupon.target_legs;
+  const completeLegPrices = legs.length === expectedLegCount && legPrices.every((price) => price != null);
   const rawCalculatedCombined = completeLegPrices
     ? (legPrices as number[]).reduce((total, price) => total * price, 1)
     : null;
