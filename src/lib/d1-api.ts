@@ -59,10 +59,19 @@ export type D1SchemaTableCheck =
   | { table: TableName; status: "missing_columns"; missing: string[]; count: number | null }
   | { table: TableName; status: "error"; message: string };
 
+export interface D1SchemaDatabaseCheck {
+  name: string;
+  ready: boolean;
+  migrations_applied: number;
+  migrations_required: number;
+  missing_tables: string[];
+}
+
 export interface D1SchemaReport {
   checkedAt: string;
   ownerColumn: "owner_id";
   tables: D1SchemaTableCheck[];
+  databases?: D1SchemaDatabaseCheck[];
   warnings: string[];
   anonymousAccess: "blocked" | "no_rows" | "exposed" | "unknown";
   backend?: string;
