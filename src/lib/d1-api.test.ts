@@ -143,7 +143,7 @@ describe("browser-direct API-Football scan transport", () => {
           subscription: { plan: "Pro", active: true },
           requests: { current: 10, limit_day: 7500 },
         },
-      }), { status: 200, headers: { "content-type": "application/json", "X-RateLimit-Remaining": "7" } }))
+      }), { status: 200, headers: { "content-type": "application/json", "X-RateLimit-Remaining": "2" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         errors: [],
         response: [{
@@ -187,6 +187,7 @@ describe("browser-direct API-Football scan transport", () => {
     expect(body).toContain('"api_football_source":"browser"');
     expect(body).toContain('"api_football_fixture_source":"api-football"');
     expect(body).toContain('"api_football_odds"');
+    expect(body).toContain('"api_football_history"');
     expect(body).toContain('"type":"league"');
     expect(body).toContain('"catalog_seasons":[' + scanSeason + ']');
     expect(body).toContain('"api_football_bookmakers_catalog"');
