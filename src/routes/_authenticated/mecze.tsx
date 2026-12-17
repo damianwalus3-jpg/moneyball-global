@@ -147,6 +147,9 @@ function Mecze(){
           Katalog bukmacherów: {result.api_football_import_diagnostics.bookmaker_catalog_status} · operatorzy docelowi w katalogu: {result.api_football_import_diagnostics.available_belgian_bookmakers.map(book=>book.name+" (ID "+book.id+")").join(", ")||"brak"} · wszystkich operatorów: {result.api_football_import_diagnostics.bookmaker_catalog_total}
          </div>
          <div className="mt-1 text-xs text-muted-foreground">
+          Nazwy z katalogu API (próbka): {result.api_football_import_diagnostics.bookmaker_catalog_names.join(", ")||"brak"}
+         </div>
+         <div className="mt-1 text-xs text-muted-foreground">
           Operatorzy z odpowiedzi kursowej: {result.api_football_import_diagnostics.observed_bookmakers.join(", ")||"brak"} · rozpoznani: {result.api_football_import_diagnostics.supported_bookmakers.join(", ")||"brak"}
          </div>
          {result.api_football_import_diagnostics.bookmaker_catalog_error && (
