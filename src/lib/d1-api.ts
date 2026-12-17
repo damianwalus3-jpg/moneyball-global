@@ -220,6 +220,15 @@ export interface D1MatchPage {
 export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
  fresh_belgian_quotes:number;api_football_odds_imported:number;api_football_status:string;
+ odds_provider?:"OddsPapi";
+ odds_provider_status?:"imported"|"no_quotes"|"no_key"|"provider_error"|"not_configured";
+ odds_provider_quotes_imported?:number;
+ odds_provider_diagnostic?:{code:string;message:string}|null;
+ odds_provider_import_diagnostics?:{
+  status:"imported"|"no_quotes"|"no_key"|"provider_error";requests:number;tournaments_checked:number;
+  provider_fixtures:number;matched_fixtures:number;quotes_saved:number;stale_quotes:number;
+  missing_timestamps:number;bookmaker:"bwin.be";error?:string;
+ }|null;
  api_football_transport?:"browser"|"worker";
  api_football_fixture_source?:"API-Football"|"FootyNomad";
  api_football_fixtures_total?:number;
