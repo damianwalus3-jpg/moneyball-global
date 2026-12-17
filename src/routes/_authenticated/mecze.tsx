@@ -124,7 +124,7 @@ function Mecze(){
       </div>}
      </div>
     )}
-    {result.history_sync&&<div className="mt-2 text-xs text-muted-foreground">Historia drużyn z API-Football: {result.history_sync.results_saved} zweryfikowanych wyników zapisanych · {result.history_sync.teams_requested} drużyn pobranych · {result.history_sync.skipped_reason??"bez błędów"}.</div>}
+    {result.history_sync&&<div className="mt-2 text-xs text-muted-foreground">Historia drużyn z API-Football: {result.history_sync.results_saved} zweryfikowanych wyników zapisanych · {result.history_sync.teams_requested} zapytań o drużyny · {result.history_sync.cached_teams} z pamięci · {result.history_sync.complete?"pełna historia dla dzisiejszych drużyn":"historia częściowa"} · {result.history_sync.skipped_reason??"bez błędów"}.</div>}
     <div className="mt-1 text-xs text-muted-foreground">
      Rynki z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0} · zablokowane typy użyte ponownie: {result.locked_predictions_reused??0} · powtórzone odrzucenia bez kursu pominięte: {result.duplicate_unpriced_predictions_skipped??0}
     </div>
