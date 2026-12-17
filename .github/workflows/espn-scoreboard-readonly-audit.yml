@@ -1,0 +1,22 @@
+name: ESPN read-only scoreboard endpoint audit
+
+on:
+  push:
+    branches:
+      - diag-espn-scoreboard-20261217
+    paths:
+      - "scripts/espn-scoreboard-readonly-audit.mjs"
+      - ".github/workflows/espn-scoreboard-readonly-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Probe ESPN league catalog and scoreboards (read-only)
+        run: node scripts/espn-scoreboard-readonly-audit.mjs
