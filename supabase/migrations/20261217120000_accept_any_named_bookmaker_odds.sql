@@ -505,6 +505,7 @@ $all_bookmaker_trigger_assertions$;
 -- fixture/market/selection overwrote one another during PostgREST upsert.
 -- The old constraint guarantees there are no duplicates under the wider key.
 ALTER TABLE public.provider_odds
+  DROP CONSTRAINT IF EXISTS provider_odds_provider_provider_fixture_id_market_group_id__key,
   DROP CONSTRAINT IF EXISTS provider_odds_provider_provider_fixture_id_market_group_id_market_id_selection_id_key;
 
 ALTER TABLE public.provider_odds
@@ -514,3 +515,49 @@ ALTER TABLE public.provider_odds
 CREATE INDEX IF NOT EXISTS provider_odds_owner_fixture_market_fresh_idx
   ON public.provider_odds(owner_id,match_id,mapped_market,mapped_selection,captured_at DESC)
   WHERE suspended=false AND phase='prematch';
+
+-- Recreate the quote sync triggers so updates to bookmaker/provider and each
+-- timestamp also invoke the same all-bookmaker freshness and lock policy.
+DROP TRIGGER IF EXISTS trg_apply_provider_odds_to_matching_predictions ON public.provider_odds;
+CREATE TRIGGER trg_apply_provider_odds_to_matching_predictions
+AFTER INSERT OR UPDATE OF odds,bookmaker,provider,provider_fixture_id,provider_polled_at,
+  price_timestamp,captured_at,suspended,phase,mapped_market,mapped_selection
+ON public.provider_odds
+FOR EACH ROW EXECUTE FUNCTION public.apply_provider_odds_to_matching_predictions();
+
+DROP TRIGGER IF EXISTS trg_apply_provider_odds_to_predictions ON public.provider_odds;
+CREATE TRIGGER trg_apply_provider_odds_to_predictions
+AFTER INSERT OR UPDATE OF odds,bookmaker,provider,provider_fixture_id,provider_polled_at,
+  price_timestamp,captured_at,suspended,phase,mapped_market,mapped_selection
+ON public.provider_odds
+FOR EACH ROW EXECUTE FUNCTION public.apply_provider_odds_to_predictions();
+
+DO $verify_bookmaker_unique_key_and_triggers$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid='public.provider_odds'::regclass
+      AND conname='provider_odds_bookmaker_quote_unique'
+      AND pg_get_constraintdef(oid) LIKE '%provider, provider_fixture_id, bookmaker,%'
+  ) THEN
+    RAISE EXCEPTION 'Bookmaker-specific provider_odds unique constraint was not installed.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid='public.provider_odds'::regclass
+      AND contype='u'
+      AND pg_get_constraintdef(oid) LIKE '%provider, provider_fixture_id, market_group_id%'
+      AND pg_get_constraintdef(oid) NOT LIKE '%bookmaker%'
+  ) THEN
+    RAISE EXCEPTION 'Legacy unique constraint still blocks separate bookmakers.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger t
+    WHERE t.tgrelid='public.provider_odds'::regclass
+      AND t.tgname='trg_apply_provider_odds_to_matching_predictions'
+      AND pg_get_triggerdef(t.oid) ILIKE '%bookmaker%'
+  ) THEN
+    RAISE EXCEPTION 'Provider-odds trigger does not watch bookmaker updates.';
+  END IF;
+END;
+$verify_bookmaker_unique_key_and_triggers$;
