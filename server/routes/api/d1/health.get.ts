@@ -130,9 +130,9 @@ export default defineHandler(async (event) => {
 
   const ready = schemaReady && authCryptoReady;
   const apiFootballEnv = {
-    API_FOOTBALL_KEY: env.API_FOOTBALL_KEY,
-    API_FOOTBALL_EGRESS_URL: env.API_FOOTBALL_PROXY_URL,
-    API_FOOTBALL_EGRESS_TOKEN: env.API_FOOTBALL_PROXY_TOKEN,
+    ...(env.API_FOOTBALL_KEY ? { API_FOOTBALL_KEY: env.API_FOOTBALL_KEY } : {}),
+    ...(env.API_FOOTBALL_PROXY_URL ? { API_FOOTBALL_EGRESS_URL: env.API_FOOTBALL_PROXY_URL } : {}),
+    ...(env.API_FOOTBALL_PROXY_TOKEN ? { API_FOOTBALL_EGRESS_TOKEN: env.API_FOOTBALL_PROXY_TOKEN } : {}),
   };
   return jsonResponse({
     ok: ready,
