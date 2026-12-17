@@ -163,10 +163,10 @@ function Mecze(){
       {result.api_football_odds_coverage && (
        <>
         <div className="mt-1 text-xs text-muted-foreground">
-         Pokrycie kursów w katalogu lig: {result.api_football_odds_coverage.covered} z kursami · {result.api_football_odds_coverage.not_covered} bez kursów · {result.api_football_odds_coverage.unknown} nieznane
+         Metadane dostępności odds w katalogu lig API-Football (nie oznaczają obecności kursów dla dzisiejszych meczów): {result.api_football_odds_coverage.covered} z kursami · {result.api_football_odds_coverage.not_covered} bez kursów · {result.api_football_odds_coverage.unknown} brak danych
         </div>
         <div className="mt-1 text-xs text-muted-foreground">
-         Ligi: {result.api_football_odds_coverage.leagues.map(league=>league.country+" · "+league.name+" — "+(league.odds_available===true?"odds: tak":league.odds_available===false?"odds: nie":"odds: nieznane")).join(" · ")}
+         Deklaracja katalogu API: {result.api_football_odds_coverage.leagues.map(league=>league.country+" · "+league.name+" — "+(league.odds_available===true?"odds: tak":league.odds_available===false?"odds: nie":"odds: brak danych")).join(" · ")}
         </div>
        </>
       )}
@@ -176,6 +176,9 @@ function Mecze(){
       {result.api_football_import_diagnostics && (
        <>
         <div className="mt-1 text-xs text-muted-foreground">
+        <div className="mt-1 text-xs text-muted-foreground">
+         Rzeczywiste pokrycie kursami w tym skanie: {result.api_football_import_diagnostics.matched_fixtures}/{result.matches_found} meczów · rynki modelu z kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0}
+        </div>
          Odpowiedź kursowa API: {result.api_football_import_diagnostics.provider_fixtures} wydarzeń · Dopasowane: {result.api_football_import_diagnostics.matched_fixtures} · Po ID: {result.api_football_import_diagnostics.matched_by_fixture_id} · Rozpoczęte/zakończone: {result.api_football_import_diagnostics.started_or_finished_fixtures} · Bukmacherzy z zaakceptowanymi kursami: {result.api_football_import_diagnostics.bookmakers_with_quotes} · Kursy wczytane: {result.api_football_import_diagnostics.mapped_quotes}
          </div>
          <div className="mt-1 text-xs text-muted-foreground">
