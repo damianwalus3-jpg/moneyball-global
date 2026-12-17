@@ -1,5 +1,4 @@
 import { defineHandler } from "nitro";
-import { COLUMNS } from "../../../../src/lib/schema";
 import { TABLES_IN_ORDER, type TableName } from "../../../../src/lib/types";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../utils/d1-auth";
 import { mergeD1TablePages } from "../../../utils/d1-table-data";
@@ -21,7 +20,9 @@ export default defineHandler(async (event) => {
   if (!ALLOWED.has(tableValue)) return jsonResponse({ ok: false, error: "INVALID_TABLE" }, 400);
   const table = tableValue as TableName;
   const cursor = params.get("cursor") ?? "";
-  if (cursor.length > 128) return jsonResponse({ ok: false, error: "INVALID_CURSOR" }, 400);
+  if (cursor.length > 128 || cursor.includes("\u0000")) {
+    return jsonResponse({ ok: false, error: "INVALID_CURSOR" }, 400);
+  }
   const requestedLimit = Number(params.get("limit") ?? 250);
   if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 500) {
     return jsonResponse({ ok: false, error: "INVALID_PAGE_LIMIT" }, 400);
@@ -35,12 +36,15 @@ export default defineHandler(async (event) => {
   }
 
   try {
-    const columns = COLUMNS[table].join(",");
+    // Export the complete live D1 row shape, not the legacy Supabase column
+    // allowlist. This preserves D1-only fields such as kickoff_date, league,
+    // locked match IDs and the expanded results/odds data.
+    const sourceLimit = table === "predictions" ? requestedLimit * 3 + 1 : requestedLimit + 1;
     const pages = await Promise.all(stores.map(async (store) => {
       const result = await store!.prepare(
-        "SELECT " + columns + " FROM " + table +
+        "SELECT * FROM " + table +
         " WHERE owner_id = ? AND id > ? ORDER BY id ASC LIMIT ?",
-      ).bind(user.id, cursor, requestedLimit + 1).all<Record<string, unknown>>();
+      ).bind(user.id, cursor, sourceLimit).all<Record<string, unknown>>();
       return result.results ?? [];
     }));
     return jsonResponse({
