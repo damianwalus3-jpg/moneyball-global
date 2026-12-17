@@ -141,7 +141,8 @@ function Ustawienia() {
                 <b>{report.ok && report.schema_ready && report.auth_crypto_ready && Object.keys(report.databases ?? {}).length === 4 && Object.values(report.databases ?? {}).every((database) => database.ready) ? "Cztery bazy i sesje gotowe" : "Diagnostyka wymaga uwagi"}</b>
                 <span className={report.ok ? "text-success" : "text-warning"}>HTTP {report.http_status ?? "—"}</span>
               </div>
-              <div className="mt-1 text-xs text-muted-foreground">API-Football: {report.api_football_key_configured ? "skonfigurowany" : "brak konfiguracji"} · Kryptografia sesji: {report.auth_crypto_ready ? "OK" : "błąd"}</div>
+              <div className="mt-1 text-xs text-muted-foreground">API-Football fallback w Workerze: {report.api_football_key_configured ? "skonfigurowany" : "brak (skan z przeglądarki używa klucza lokalnego)"} · Kryptografia sesji: {report.auth_crypto_ready ? "OK" : "błąd"}</div>
+              <div className="mt-1 text-xs text-muted-foreground">Migracja danych właściciela: {report.user_data_migrated ? "zakończona" : "niezakończona"} · Production cutover: {report.production_cutover ? "zakończony" : "niezatwierdzony"}</div>
             </div>
             {Object.entries(report.databases ?? {}).map(([key, database]) => (
               <div key={key} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2">
@@ -156,8 +157,8 @@ function Ustawienia() {
                 <span className={database.ready ? "text-success" : "text-destructive"}>{database.ready ? "GOTOWA" : "BŁĄD"}</span>
               </div>
             ))}
-            {!report.user_data_migrated && (
-              <p className="text-warning text-xs">Migracja danych właściciela nie jest jeszcze oznaczona jako zakończona. Supabase pozostaje zachowane jako zabezpieczenie do czasu pełnej weryfikacji.</p>
+            {(!report.user_data_migrated || !report.production_cutover) && (
+              <p className="text-warning text-xs">D1 nie jest jeszcze finalnym źródłem produkcyjnym. Supabase pozostaje zachowane jako zabezpieczenie do czasu pełnej weryfikacji migracji danych, tras i rollbacku.</p>
             )}
           </div>
         )}

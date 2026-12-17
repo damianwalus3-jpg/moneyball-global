@@ -22,9 +22,14 @@ export function mergeD1TablePages(
       if (typeof id === "string" && id.length > 0 && !unique.has(id)) unique.set(id, row);
     }
   }
-  const sorted = [...unique.values()].sort((left, right) =>
-    String(left["id"]).localeCompare(String(right["id"])),
-  );
+  // Match SQLite's default BINARY ORDER BY id exactly. localeCompare can
+  // order digits and letters differently, which could skip rows at a cursor
+  // boundary when pages from multiple D1 shards are merged.
+  const sorted = [...unique.values()].sort((left, right) => {
+    const leftId = String(left["id"]);
+    const rightId = String(right["id"]);
+    return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
+  });
   const hasMore = sorted.length > limit;
   const rows = sorted.slice(0, limit);
   const lastId = rows[rows.length - 1]?.["id"];

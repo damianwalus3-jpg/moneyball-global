@@ -35,3 +35,16 @@ describe("D1 import bindings", () => {
     expect(() => toD1ImportValue("probability", Number.NaN)).toThrow("INVALID_NUMERIC_VALUE");
   });
 });
+
+
+describe("D1 table export binary ID order", () => {
+  it("uses the same digit-before-letter order as SQLite BINARY collation", () => {
+    const page = mergeD1TablePages([
+      [{ id: "a0000000", value: "letter" }],
+      [{ id: "90000000", value: "digit" }, { id: "b0000000", value: "next" }],
+    ], 2);
+    expect(page.rows.map((row) => row["id"])).toEqual(["90000000", "a0000000"]);
+    expect(page.next_cursor).toBe("a0000000");
+    expect(page.has_more).toBe(true);
+  });
+});
