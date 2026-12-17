@@ -394,6 +394,8 @@ export interface D1ResultSyncSummary {
   reason?: string;
   due_matches?: number;
   provider_dates_requested?: number;
+  public_feed_dates_requested?: number;
+  dual_source_confirmations?: number;
   verified_results_saved?: number;
   void_fixtures?: number;
   predictions_settled?: number;
@@ -407,14 +409,12 @@ export async function runD1AutomaticResultSync(
 ): Promise<D1ResultSyncSummary> {
   const db = env.DB;
   if (!db) return { ok: false, reason: "D1_BINDING_UNAVAILABLE" };
-  const hasDirectKey = Boolean(env.API_FOOTBALL_KEY?.trim());
   const hasProxy = Boolean(env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim());
-  if (!hasDirectKey && !hasProxy) return { ok: false, reason: "API_FOOTBALL_TRANSPORT_NOT_CONFIGURED" };
 
   const nowIso = now.toISOString();
   const fromIso = new Date(now.getTime() - MAX_MATCH_AGE_MS).toISOString();
   const dueResult = await db.prepare(
-    "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status " +
+    "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
     "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
     "AND kickoff_at <= ? AND kickoff_at >= ? " +
     "AND lower(status) NOT IN ('finished','postponed','cancelled') " +
@@ -430,12 +430,14 @@ export async function runD1AutomaticResultSync(
     list.push(match);
     byDate.set(date, list);
   }
-  const dates = [...byDate.keys()].sort().slice(0, MAX_DATE_REQUESTS_PER_RUN);
+  const dates = [...byDate.keys()].sort().reverse().slice(0, MAX_DATE_REQUESTS_PER_RUN);
   const stores = getStores(env);
   const summary: D1ResultSyncSummary = {
     ok: true,
     due_matches: due.length,
     provider_dates_requested: 0,
+    public_feed_dates_requested: 0,
+    dual_source_confirmations: 0,
     verified_results_saved: 0,
     void_fixtures: 0,
     predictions_settled: 0,
