@@ -64,17 +64,14 @@ function Kupony(){
   const requestId=(suffix:"a"|"b")=>suffix+run.id.slice(1);
   void (async()=>{
    try{
-    let offset=0;
     const main=buildSingleCouponBatch(scanCandidates,1);
     if(main.length){
      await createD1CouponBatch(main,{requestId:requestId("a"),namePrefix:"MONEYBALL MAIN",couponType:"MAIN",scanRunId:run.id,stake:5,targetLegs:1});
-     offset=1;
     }
-    const remaining=scanCandidates.slice(offset);
+    const remaining=scanCandidates.slice(main.length?1:0);
     const mega=buildCouponBatch(remaining,1);
     if(mega.length){
      await createD1CouponBatch(mega,{requestId:requestId("b"),namePrefix:"MONEYBALL MEGA",couponType:"MEGA",scanRunId:run.id,stake:5,targetLegs:3});
-     offset+=3;
     }
     await Promise.all([
      client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
