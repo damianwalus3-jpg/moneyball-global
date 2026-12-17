@@ -120,6 +120,40 @@ export async function deleteD1Prediction(id: string): Promise<void> {
   });
 }
 
+export interface D1HealthDatabase {
+  name: string;
+  ready: boolean;
+  error?: string;
+  migrations_applied?: number;
+  migrations_required?: number;
+  missing_tables?: string[];
+}
+export interface D1HealthResponse {
+  ok: boolean;
+  backend: string;
+  region: string;
+  schema_ready: boolean;
+  auth_crypto_ready: boolean;
+  api_football_key_configured: boolean;
+  highlightly_api_key_configured?: boolean;
+  oddspapi_key_configured?: boolean;
+  production_cutover: boolean;
+  user_data_migrated: boolean;
+  databases: Record<string, D1HealthDatabase>;
+  http_status?: number;
+}
+export async function fetchD1Health(): Promise<D1HealthResponse> {
+  const response = await fetch("/api/d1/health", {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Nie udało się odczytać diagnostyki Cloudflare D1.");
+  }
+  return { ...(payload as D1HealthResponse), http_status: response.status };
+}
+
 export interface D1TableDataPage {
   table: TableName;
   rows: Record<string, unknown>[];
