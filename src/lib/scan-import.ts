@@ -1,4 +1,4 @@
-import { CANDIDATE_MIN_PROBABILITY, isValidPick } from "./domain";
+import { CANDIDATE_MIN_PROBABILITY, isEligibleEuropeanMatch, isValidPick } from "./domain";
 import { brusselsInputToISO } from "./time";
 import type { Gender, Market, Selection, Verdict } from "./types";
 
@@ -124,6 +124,19 @@ export function parseScanRows(
     }
     if (!kickoff) {
       errors.push({ row: rowNumber, message: "Brak lub błędny kickoff_at (czas lokalny Europe/Brussels albo ISO)." });
+      return;
+    }
+
+    if (gender !== "men" || !isEligibleEuropeanMatch({
+      country: value(row, "country") || null,
+      competition,
+      league: competition,
+      gender,
+      home_team: home,
+      away_team: away,
+      source: "CSV import",
+    })) {
+      errors.push({ row: rowNumber, message: "Import CSV dopuszcza wyłącznie europejskie ligi krajowe seniorów mężczyzn. Uzupełnij country, competition i gender=men." });
       return;
     }
 
