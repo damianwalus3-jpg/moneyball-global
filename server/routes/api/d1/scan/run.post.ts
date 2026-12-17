@@ -858,8 +858,8 @@ export default defineHandler(async(event)=>{
       fixturesAnalyzed++;
       const home=summarizeTeamForm(history,match.home_team),away=summarizeTeamForm(history,match.away_team),coverage=modelCoverage(home,away);
       const picks=calculatePoissonPicks(home,away),available=quotes.get(match.id)??[];
-      if(picks.length)fixturesWithModelPicks++;else fixturesWithoutHistory++;
-      if(available.length)fixturesWithQuotes++;else fixturesWithoutQuotes++;
+      if(picks.length)fixturesWithModelPicks++;else{fixturesWithoutHistory++;if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});}
+      if(available.length)fixturesWithQuotes++;else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition});}
       const markets=picks.length?picks:[
         {market:"1X2",selection:"—",probability:null},
         {market:"DOUBLE_CHANCE",selection:"—",probability:null},
