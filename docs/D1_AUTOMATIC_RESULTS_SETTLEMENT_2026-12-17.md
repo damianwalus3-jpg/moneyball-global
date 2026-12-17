@@ -36,3 +36,17 @@ Automatically check finished matches without requiring the user to keep the Andr
 
 ## Cost boundary
 No new paid provider, relay host, VPS or billing resource is provisioned by this change. If the existing API-Football dedicated relay is not configured, the Worker uses the free dual-source fallback. The free fallback will intentionally leave fixtures pending when it cannot obtain two agreeing sources.
+
+## Final merge and production deployment — 2026-12-17
+- PR #150 merged; core commit: `82f0698e8b13a504301e7dc91f697f93dfe13716`.
+- PR #151 and #152 were used to correct the Wrangler D1 migration command; the final command-only fix PR #153 merged as `8155cf314c12bb8ecd65499422b52989e871b7ed`.
+- Main CI run `50054749251` completed SUCCESS.
+- Cloudflare deployment run `50054749409` completed SUCCESS; deployed Worker version `9f1e2314-365f-4a6f-8ed9-45ac60e2e67d`.
+- Production health verification returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`.
+- All four production D1 databases passed: main 8/8, predictions_a 8/8, predictions_b 8/8, odds 8/8 migrations; no missing required tables.
+- Production API-Football transport reports `direct`; the dedicated relay is not activated. Therefore the scheduled job uses the free FootyNomad+ESPN dual-source fallback. No new paid relay/VPS was created.
+- At deployment health check, `automatic_results_sync=null`, which means the first scheduled invocation had not yet written a run record. Do not claim a real coupon has been automatically settled until a later health response shows a completed run with verified results and coupon counts.
+- Production cutover and historical user-data migration remain false; this change does not migrate or rewrite old user data.
+
+## First runtime verification still pending
+After the next 30-minute cron boundary, inspect `/api/d1/health` and require `automatic_results_sync.completed_at` with status `success` or `partial`. A zero-result run proves the scheduler executed but not that a coupon was settled. For a real settlement, require `verified_results_saved > 0`, `predictions_settled > 0` and/or `coupons_settled > 0`, then inspect the authenticated coupon archive and bankroll ledger on Android.
