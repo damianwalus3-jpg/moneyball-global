@@ -47,6 +47,7 @@ function Kupony(){
  const uniqueByMatch=new Map<string,Prediction>();
  for(const p of candidates){if(!uniqueByMatch.has(p.match_id))uniqueByMatch.set(p.match_id,p);}
  const uniqueCandidates=[...uniqueByMatch.values()],coupon=preview[0]??[];
+ const rejectedToday=predictions.filter(p=>isActivePredictionVersion(p.model_version)&&p.verdict==="ODRZUCONY"&&p.settlement_status==="pending"&&isKickoffToday(matchById.get(p.match_id)?.kickoff_at,now)).sort((a,b)=>Number(b.probability??0)-Number(a.probability??0));
  const combinedOdds=coupon.reduce((total,p)=>total*Number(p.odds),1),potentialReturn=Math.round(5*combinedOdds*100)/100;
  const save=useMutation({
   mutationFn:()=>{
@@ -98,9 +99,33 @@ function Kupony(){
     <Button className="mt-3 w-full sm:w-auto" onClick={()=>save.mutate()} disabled={save.isPending}>{save.isPending?"Zapisuję…":"Zapisz kupon i zarejestruj stawkę 5 €"}</Button>
    </div>}
   </section>
-  <section><h2 className="mb-2 font-bold uppercase">Historia kuponów</h2>
+  <section className="mb-5">
+   <h2 className="mb-2 font-bold uppercase">Zatwierdzone typy — priorytet</h2>
+   <p className="mb-3 text-sm text-muted-foreground">Najpierw pokazujemy wyłącznie typy zatwierdzone do kuponu, z aktualnym i potwierdzonym kursem.</p>
+   {uniqueCandidates.length===0?<div className="surface-card p-4 text-sm text-muted-foreground">Brak zatwierdzonych typów z aktualnym kursem na dziś. Nie obniżamy kryteriów, aby sztucznie zapełnić listę.</div>:<div className="grid gap-2">
+    {uniqueCandidates.map(p=><article key={p.id} className="surface-card border border-primary/30 p-3">
+     <div className="flex flex-wrap items-center justify-between gap-2"><Badge variant="success">ZATWIERDZONY</Badge><strong>Kurs {fmtOdds(p.odds)}</strong></div>
+     <div className="mt-2 font-semibold">{matchLabel(matchById.get(p.match_id))}</div>
+     <div className="mt-1 text-sm">{couponSelection(p.market,p.selection)}</div>
+     <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm text-muted-foreground"><span>Prawdopodobieństwo: {fmtPct(p.probability)}</span><span>{String(predictionCoverage(p.data_coverage)["odds_bookmaker"]??"Potwierdzony bukmacher")}</span></div>
+    </article>)}
+   </div>}
+  </section>
+  <section className="mb-5">
+   <h2 className="mb-2 font-bold uppercase">Niezatwierdzone typy — drugoplanowe</h2>
+   <p className="mb-3 text-sm text-muted-foreground">Ta lista jest informacyjna. Żaden z tych typów nie trafia do generatora kuponów.</p>
+   {rejectedToday.length===0?<div className="surface-card p-3 text-sm text-muted-foreground">Brak odrzuconych typów na dzisiejsze mecze.</div>:<div className="grid gap-2">
+    {rejectedToday.map(p=><article key={p.id} className="surface-card p-3 opacity-80">
+     <div className="flex flex-wrap items-center justify-between gap-2"><Badge variant="outline">ODRZUCONY</Badge><span className="text-sm text-muted-foreground">{fmtPct(p.probability)}</span></div>
+     <div className="mt-2 font-semibold">{matchLabel(matchById.get(p.match_id))}</div>
+     <div className="mt-1 text-sm">{couponSelection(p.market,p.selection)}</div>
+     <div className="mt-2 text-xs text-muted-foreground">Powód: {p.rejection_reason||"Typ nie przeszedł wszystkich wymaganych kryteriów."}</div>
+    </article>)}
+   </div>}
+  </section>
+  <section><h2 className="mb-2 font-bold uppercase">Zapisane kupony — aktywne najpierw</h2>
    {query.isPending?<PageLoader/>:query.isError?<div className="surface-card p-4 text-sm text-destructive">Nie udało się odczytać kuponów z D1. {query.error.message}</div>:coupons.length===0?<EmptyState icon={Ticket} title="Brak kuponów" description="Zatwierdzone typy pojawią się w generatorze po skanie."/>:<div className="grid gap-2">
-    {[...coupons].sort((a,b)=>b.created_at.localeCompare(a.created_at)).map(c=>{
+    {[...coupons].sort((a,b)=>Number(b.status==="pending")-Number(a.status==="pending")||b.created_at.localeCompare(a.created_at)).map(c=>{
      const couponLegs=legs.filter(l=>l.coupon_id===c.id).sort((a,b)=>a.leg_number-b.leg_number);
      const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds??null})));
      return <article key={c.id} className="surface-card p-4">
