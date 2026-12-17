@@ -12,6 +12,7 @@ import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } fr
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
+import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
 import { isFreshOddsPapiTimestamp, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
 
 type Fixture = {
@@ -649,6 +650,7 @@ export default defineHandler(async(event)=>{
     let apiAccount:ApiFootballAccountStatus|null=browserApiAccount;
     let importDiagnostic:OddsImportStats|null=null;
     let oddsProviderStats:OddsPapiImportStats|null=null;
+    const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
     if(env.ODDSPAPI_API_KEY){
       try{
         oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY,day,matches,db,oddsDb);
@@ -892,14 +894,17 @@ export default defineHandler(async(event)=>{
       api_football_odds_coverage:browserOddsCoverage,
       api_football_import_diagnostics:importDiagnostic,
       odds_provider:"OddsPapi",
-      odds_provider_status:oddsProviderStats?.status??"not_configured",
+      odds_provider_key_configured:oddsPapiKeyConfigured,
+      odds_provider_status:oddsProviderStats?.status??(oddsPapiKeyConfigured?"provider_error":"no_key"),
       odds_provider_diagnostic:oddsProviderStats?.status==="provider_error"
         ?{code:"ODDSPAPI_PROVIDER_ERROR",message:String(oddsProviderStats.error??"Provider error")}
         :oddsProviderStats?.status==="imported"
           ?{code:"ODDSPAPI_BWIN_BE_QUOTES_IMPORTED",message:"Imported "+oddsProviderStats.quotes_saved+" fresh Bwin BE quotes."}
           :oddsProviderStats?.status==="no_quotes"
             ?{code:"ODDSPAPI_NO_BWIN_BE_QUOTES",message:"No fresh Bwin BE quotes were available for the matched fixtures."}
-            :null,
+            :!oddsPapiKeyConfigured
+              ?{code:"ODDSPAPI_KEY_NOT_CONFIGURED",message:"Brak sekretu ODDSPAPI_API_KEY w Cloudflare Worker. Dodaj go jako Secret w ustawieniach moneyball-global, aby pobierać kursy Bwin Belgium."}
+              :null,
       odds_provider_import_diagnostics:oddsProviderStats,
       locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
