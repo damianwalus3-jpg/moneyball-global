@@ -234,7 +234,7 @@ def main() -> None:
         print(
             "PASS: project work-log arrays/JSONB preserved; 610 rows exported in 3 small files; all INSERTs under 92 KB; "
             "SQLite replay and idempotent retry preserved exactly 610 rows; "
-            "oversized row rejected."
+            f"oversized row rejected; INSERT safety limit {exporter.MAX_INSERT_SQL_BYTES} bytes."
         )
 
 
