@@ -12,6 +12,36 @@ import { useAction } from "@/lib/use-action";
 import { fetchD1Health, fetchD1TableRows, type D1HealthResponse } from "@/lib/d1-api";
 import { TABLE_LABELS, TABLES_IN_ORDER, type TableName } from "@/lib/types";
 
+function parseHealthSummary(value: string | null | undefined): Record<string, unknown> {
+  if (typeof value !== "string" || !value) return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function healthCount(value: unknown): string {
+  if (value == null || value === "") return "—";
+  const count = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(count) ? String(count) : "—";
+}
+
+function healthRunTime(value: string | null | undefined): string {
+  if (!value) return "brak zapisu";
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp)
+    ? new Date(timestamp).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" })
+    : "nieprawidłowa data";
+}
+
+function healthRunStatus(value: string | null | undefined): string {
+  return ({ success: "OK", partial: "częściowo", blocked: "zablokowana", waiting_for_secret: "oczekuje na klucz", running: "w toku" } as Record<string, string>)[value ?? ""] ?? value ?? "brak statusu";
+}
+
 export const Route = createFileRoute("/_authenticated/ustawienia")({
   head: () => ({
     meta: [
@@ -33,6 +63,8 @@ function Ustawienia() {
   const [installable, setInstallable] = useState(false);
   const [standalone, setStandalone] = useState(false);
   const [csvTable, setCsvTable] = useState<TableName>("matches");
+  const automaticResultSummary = parseHealthSummary(report?.automatic_results_sync?.summary);
+  const highlightlyResultSummary = parseHealthSummary(report?.highlightly_results_sync?.summary);
 
   useEffect(() => {
     setCurrency(readPrefs().currency);
@@ -157,6 +189,44 @@ function Ustawienia() {
                 <span className={database.ready ? "text-success" : "text-destructive"}>{database.ready ? "GOTOWA" : "BŁĄD"}</span>
               </div>
             ))}
+            {(report.automatic_results_sync || report.highlightly_results_sync) && (
+              <section className="rounded-lg border border-border p-3">
+                <h3 className="font-semibold">Ostatnie synchronizacje wyników</h3>
+                {report.automatic_results_sync && (
+                  <div className="mt-2 grid gap-1">
+                    <div className="font-medium">FootyNomad + ESPN</div>
+                    <div className="text-xs text-muted-foreground">Ostatni przebieg: {healthRunTime(report.automatic_results_sync.completed_at ?? report.automatic_results_sync.scheduled_at)} · status: {healthRunStatus(report.automatic_results_sync.status)}</div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div><div className="text-xs text-muted-foreground">Do sprawdzenia</div><div className="num font-semibold">{healthCount(report.automatic_results_sync.due_matches)}</div></div>
+                      <div><div className="text-xs text-muted-foreground">Poza zakresem</div><div className="num font-semibold">{healthCount(automaticResultSummary["out_of_scope_matches"])}</div></div>
+                      <div><div className="text-xs text-muted-foreground">Potwierdzenia 2 źródeł</div><div className="num font-semibold">{healthCount(automaticResultSummary["dual_source_confirmations"])}</div></div>
+                      <div><div className="text-xs text-muted-foreground">Zapisane wyniki</div><div className="num font-semibold">{healthCount(report.automatic_results_sync.verified_results_saved)}</div></div>
+                    </div>
+                    <div className="text-xs text-muted-foreground">Ligi ESPN: {healthCount(automaticResultSummary["espn_leagues_queried"])} · Mecze ESPN: {healthCount(automaticResultSummary["espn_fixtures_received"])} · Daty źródeł: {healthCount(report.automatic_results_sync.provider_dates_requested)} · Rozliczone prognozy/kupony: {healthCount(report.automatic_results_sync.predictions_settled)}/{healthCount(report.automatic_results_sync.coupons_settled)}</div>
+                    {Object.keys((automaticResultSummary["unconfirmed_reasons"] && typeof automaticResultSummary["unconfirmed_reasons"] === "object" && !Array.isArray(automaticResultSummary["unconfirmed_reasons"])) ? automaticResultSummary["unconfirmed_reasons"] as Record<string, unknown> : {}).length > 0 && (
+                      <div className="text-xs text-muted-foreground">Przyczyny braku potwierdzenia: {Object.entries(automaticResultSummary["unconfirmed_reasons"] as Record<string, unknown>).map(([reason, count]) => reason + " " + healthCount(count)).join(" · ")}</div>
+                    )}
+                    <div className="text-xs text-muted-foreground">Błędy dostawców: {healthCount(Array.isArray(automaticResultSummary["provider_errors"]) ? automaticResultSummary["provider_errors"].length : 0)}</div>
+                  </div>
+                )}
+                {report.highlightly_results_sync && (
+                  <div className="mt-3 grid gap-1 border-t border-border pt-3">
+                    <div className="font-medium">FootyNomad + Highlightly</div>
+                    <div className="text-xs text-muted-foreground">Ostatni przebieg: {healthRunTime(report.highlightly_results_sync.completed_at ?? report.highlightly_results_sync.scheduled_at)} · status: {healthRunStatus(report.highlightly_results_sync.status)}</div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div><div className="text-xs text-muted-foreground">Mecze w partii</div><div className="num font-semibold">{healthCount(report.highlightly_results_sync.due_matches)}</div></div>
+                      <div><div className="text-xs text-muted-foreground">Mecze pobrane</div><div className="num font-semibold">{healthCount(highlightlyResultSummary["provider_matches_available"])}</div></div>
+                      <div><div className="text-xs text-muted-foreground">Dopasowane</div><div className="num font-semibold">{healthCount(report.highlightly_results_sync.matched_fixtures)}</div></div>
+                      <div><div className="text-xs text-muted-foreground">Zapisane wyniki</div><div className="num font-semibold">{healthCount(report.highlightly_results_sync.verified_results_saved)}</div></div>
+                    </div>
+                    <div className="text-xs text-muted-foreground">Strony dostawcy: {healthCount(highlightlyResultSummary["provider_pages_fetched"])} · Daty źródeł: {healthCount(report.highlightly_results_sync.provider_dates_requested)} · Rozliczone prognozy/kupony: {healthCount(highlightlyResultSummary["predictions_settled"])}/{healthCount(highlightlyResultSummary["coupons_settled"])}</div>
+                    {Array.isArray(highlightlyResultSummary["provider_errors"]) && (highlightlyResultSummary["provider_errors"] as unknown[]).length > 0 && (
+                      <div className="text-xs text-warning">Błędy źródła: {(highlightlyResultSummary["provider_errors"] as unknown[]).map((error) => String(error)).join(" · ")}</div>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
             {(!report.user_data_migrated || !report.production_cutover) && (
               <p className="text-warning text-xs">D1 nie jest jeszcze finalnym źródłem produkcyjnym. Supabase pozostaje zachowane jako zabezpieczenie do czasu pełnej weryfikacji migracji danych, tras i rollbacku.</p>
             )}
