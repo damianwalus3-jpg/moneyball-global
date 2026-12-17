@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/app/ui-bits";
 import { downloadFile, parseCsv } from "@/lib/backup";
-import { tableQuery, useAction } from "@/lib/queries";
+import { tableQuery } from "@/lib/legacy-queries";
+import { useAction } from "@/lib/use-action";
 import { parseScanRows, SCAN_TEMPLATE_CSV, type ParsedScan } from "@/lib/scan-import";
 import { importScan } from "@/lib/scan-import-service";
 
