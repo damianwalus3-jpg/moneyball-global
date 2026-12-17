@@ -142,7 +142,12 @@ function Ustawienia() {
                 <span className={report.ok ? "text-success" : "text-warning"}>HTTP {report.http_status ?? "—"}</span>
               </div>
               <div className="mt-1 text-xs text-muted-foreground">API-Football fallback w Workerze: {report.api_football_key_configured ? "skonfigurowany" : "brak (skan z przeglądarki używa klucza lokalnego)"} · Kryptografia sesji: {report.auth_crypto_ready ? "OK" : "błąd"}</div>
-              <div className="mt-1 text-xs text-muted-foreground">Migracja danych właściciela: {report.user_data_migrated ? "zakończona" : "niezakończona"} · Production cutover: {report.production_cutover ? "zakończony" : "niezatwierdzony"}</div>
+              <div className="mt-1 text-xs text-muted-foreground">Dane właściciela: {report.user_data_migrated ? "zweryfikowane" : "niezweryfikowane"} · Archiwum kursów: {report.provider_odds_migrated ? "zweryfikowane" : "niezweryfikowane"} · Production cutover: {report.production_cutover ? "zakończony" : "niezatwierdzony"}</div>
+              {report.migration_markers && (
+                <div className="mt-1 text-xs text-muted-foreground">
+                  Import: core {report.migration_markers["core"] ?? "—"} · prognozy A {report.migration_markers["predictions_a"] ?? "—"} · B {report.migration_markers["predictions_b"] ?? "—"} · kursy {report.migration_markers["provider_odds"] ?? "—"}
+                </div>
+              )}
             </div>
             {Object.entries(report.databases ?? {}).map(([key, database]) => (
               <div key={key} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2">
