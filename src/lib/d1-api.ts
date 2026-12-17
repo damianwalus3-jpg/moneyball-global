@@ -362,7 +362,11 @@ export interface D1ResultsSyncSummary {
   footynomad_fixture_candidates?: number;
   espn_leagues_queried?: number;
   espn_fixtures_received?: number;
+  espn_leagues_requested?: string[];
+  espn_fixtures_by_league?: Record<string, number>;
+  espn_failed_leagues?: string[];
   unmapped_competitions?: number;
+  unmapped_competition_labels?: string[];
   d1_match_candidates_checked?: number;
   ambiguous_d1_match_candidates?: number;
   unconfirmed_reasons?: Record<string, number>;
