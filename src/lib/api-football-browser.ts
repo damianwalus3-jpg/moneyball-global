@@ -1,5 +1,5 @@
-import { isEligibleApiFootballDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope";
-import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
+import { isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
@@ -400,9 +400,7 @@ function fixtureFilterReason(
   const metadata = leagueMetadataForFixture(item, catalogs);
   if (!metadata) return "missing_league_catalog";
   if (!metadata.country || !metadata.name || !metadata.type) return "invalid_league_catalog";
-  if (!isGeographicEuropeCountry(metadata.country)) return "non_europe_country";
-  if (metadata.type !== "league") return "cup";
-  if (!isEligibleApiFootballDomesticSeniorLeague(metadata.country, metadata.name, metadata.type)) return "excluded_competition";
+  if (!isEligibleApiFootballSeniorCompetition(metadata.country, metadata.name, metadata.type)) return "non_europe_country";
   if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return "excluded_team";
   if (isWomensTeam(homeName + " " + awayName + " " + metadata.name)) return "women";
   return "eligible";
@@ -724,7 +722,7 @@ async function fetchRecentTeamHistory(key:string,fixtures:Array<Record<string,un
   for(const [id] of missing.slice(0,budget)){
     try{const body=await requestProviderPayload(key,"/fixtures?team="+encodeURIComponent(String(id))+"&last=10&timezone="+encodeURIComponent("Europe/Brussels"));requested++;requestsUsed++;const accepted:Array<Record<string,unknown>>=[];
       for(const raw of body.response as unknown[]){if(!asFixtureRecord(raw))continue;const fixture:Record<string,unknown>=asFixtureRecord(raw["fixture"])?raw["fixture"] as Record<string,unknown>:{};const league:Record<string,unknown>=asFixtureRecord(raw["league"])?raw["league"] as Record<string,unknown>:{};const sides:Record<string,unknown>=asFixtureRecord(raw["teams"])?raw["teams"] as Record<string,unknown>:{};const home=asFixtureRecord(sides["home"])?String((sides["home"] as Record<string,unknown>)["name"]??"").trim():"";const away=asFixtureRecord(sides["away"])?String((sides["away"] as Record<string,unknown>)["name"]??"").trim():"";const goals:Record<string,unknown>=asFixtureRecord(raw["goals"])?raw["goals"] as Record<string,unknown>:{};const status=asFixtureRecord(fixture["status"])?String((fixture["status"] as Record<string,unknown>)["short"]??""):"";const kickoff=new Date(String(fixture["date"]??""));const country=String(league["country"]??"").trim(),competition=String(league["name"]??"").trim();const externalId=String(fixture["id"]??"").trim();const hs=Number(goals["home"]),as=Number(goals["away"]);
-        if(!externalId||!home||!away||!country||!competition||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||!["FT","AET","PEN"].includes(status)||!Number.isInteger(hs)||!Number.isInteger(as)||!isGeographicEuropeCountry(country)||!isEligibleApiFootballDomesticSeniorLeague(country,competition,"league")||isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
+        if(!externalId||!home||!away||!country||!competition||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||!["FT","AET","PEN"].includes(status)||!Number.isInteger(hs)||!Number.isInteger(as)||!isEuropeanFootballCountry(country)||!isEligibleApiFootballSeniorCompetition(country,competition,"league")||isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
         accepted.push({external_id:externalId,team_id:String(id),competition,country,home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),home_score:hs,away_score:as});}
       received+=(body.response as unknown[]).length;for(const row of accepted){const key=String(row["external_id"]);rows.set(key,row);}
       try{storage()?.setItem(TEAM_HISTORY_CACHE_PREFIX+id,JSON.stringify({cachedAt:Date.now(),rows:accepted}));}catch{/* local cache is optional */}
