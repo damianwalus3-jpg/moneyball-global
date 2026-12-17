@@ -173,21 +173,48 @@ function exactFeedMatch(match: D1ResultMatchIdentity, feed: PublicScoreFixture):
   return Number.isFinite(matchTime) && Number.isFinite(feedTime) && Math.abs(matchTime - feedTime) <= 6 * 60 * 60 * 1000;
 }
 
-/** Requires exactly one matching fixture in each independent feed and identical final score. */
-export function confirmPublicResult(
+export type ConfirmedPublicResult =
+  | { home: number; away: number; status: "finished" }
+  | { home: 0; away: 0; status: "void"; void_status: "PST" | "CANC" | "ABD" };
+
+export type PublicResultConfirmationFailure =
+  | "FOOTYNOMAD_MATCH_NOT_UNIQUE"
+  | "ESPN_MATCH_NOT_UNIQUE"
+  | "STATUS_MISMATCH"
+  | "VOID_STATUS_MISMATCH"
+  | "NOT_FINAL"
+  | "FOOTYNOMAD_SCORE_MISSING"
+  | "ESPN_SCORE_MISSING"
+  | "SCORE_MISMATCH";
+
+export interface PublicResultConfirmationCheck {
+  result: ConfirmedPublicResult | null;
+  failure: PublicResultConfirmationFailure | null;
+}
+
+/**
+ * Explains why two public sources did not confirm a result.
+ * This is diagnostic only: a result is returned only under the same strict
+ * exact-fixture, terminal-status and score-agreement rules as settlement.
+ */
+export function checkPublicResultConfirmation(
   match: D1ResultMatchIdentity,
   footyNomad: PublicScoreFixture[],
   espn: PublicScoreFixture[],
-): { home: number; away: number; status: "finished" } | { home: 0; away: 0; status: "void"; void_status: "PST" | "CANC" | "ABD" } | null {
+): PublicResultConfirmationCheck {
   const footyMatches = footyNomad.filter((feed) => exactFeedMatch(match, feed));
   const espnMatches = espn.filter((feed) => exactFeedMatch(match, feed));
-  if (footyMatches.length !== 1 || espnMatches.length !== 1) return null;
+  if (footyMatches.length !== 1) return { result: null, failure: "FOOTYNOMAD_MATCH_NOT_UNIQUE" };
+  if (espnMatches.length !== 1) return { result: null, failure: "ESPN_MATCH_NOT_UNIQUE" };
   const footy = footyMatches[0];
   const scoreFeed = espnMatches[0];
-  if (!footy || !scoreFeed) return null;
+  if (!footy) return { result: null, failure: "FOOTYNOMAD_MATCH_NOT_UNIQUE" };
+  if (!scoreFeed) return { result: null, failure: "ESPN_MATCH_NOT_UNIQUE" };
+
   const footyStatus = classifyPublicFixtureStatus(footy.status_short);
   const espnStatus = classifyPublicFixtureStatus(scoreFeed.status_short);
-  if (footyStatus !== espnStatus) return null;
+  if (footyStatus !== espnStatus) return { result: null, failure: "STATUS_MISMATCH" };
+
   if (footyStatus === "void") {
     const voidCode = (status: string): "PST" | "CANC" | "ABD" | null => {
       const value = status.trim().toUpperCase();
@@ -198,12 +225,33 @@ export function confirmPublicResult(
     };
     const footyVoid = voidCode(footy.status_short);
     const espnVoid = voidCode(scoreFeed.status_short);
-    if (!footyVoid || footyVoid !== espnVoid) return null;
-    return { home: 0, away: 0, status: "void", void_status: footyVoid };
+    if (!footyVoid || footyVoid !== espnVoid) {
+      return { result: null, failure: "VOID_STATUS_MISMATCH" };
+    }
+    return { result: { home: 0, away: 0, status: "void", void_status: footyVoid }, failure: null };
   }
-  if (footyStatus !== "finished") return null;
-  if (score(footy.home_score) === null || score(footy.away_score) === null) return null;
-  if (score(scoreFeed.home_score) === null || score(scoreFeed.away_score) === null) return null;
-  if (footy.home_score !== scoreFeed.home_score || footy.away_score !== scoreFeed.away_score) return null;
-  return { home: Number(footy.home_score), away: Number(footy.away_score), status: "finished" };
+
+  if (footyStatus !== "finished") return { result: null, failure: "NOT_FINAL" };
+  if (score(footy.home_score) === null || score(footy.away_score) === null) {
+    return { result: null, failure: "FOOTYNOMAD_SCORE_MISSING" };
+  }
+  if (score(scoreFeed.home_score) === null || score(scoreFeed.away_score) === null) {
+    return { result: null, failure: "ESPN_SCORE_MISSING" };
+  }
+  if (footy.home_score !== scoreFeed.home_score || footy.away_score !== scoreFeed.away_score) {
+    return { result: null, failure: "SCORE_MISMATCH" };
+  }
+  return {
+    result: { home: Number(footy.home_score), away: Number(footy.away_score), status: "finished" },
+    failure: null,
+  };
+}
+
+/** Backwards-compatible strict confirmation API used by result-settlement callers. */
+export function confirmPublicResult(
+  match: D1ResultMatchIdentity,
+  footyNomad: PublicScoreFixture[],
+  espn: PublicScoreFixture[],
+): ConfirmedPublicResult | null {
+  return checkPublicResultConfirmation(match, footyNomad, espn).result;
 }
