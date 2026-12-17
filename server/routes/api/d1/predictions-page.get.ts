@@ -21,7 +21,7 @@ const COLUMNS = [
   "rejection_reason", "scan_run_id", "settled_at", "decision_status", "source_class",
 ].join(",");
 
-type QueryKind = "counts" | "stats" | "rows";
+type QueryKind = "filtered" | "stats" | "rows";
 interface QueryTask {
   kind: QueryKind;
   statement: ReturnType<D1DatabaseBinding["prepare"]>;
@@ -36,40 +36,40 @@ function modelClause(scope: string): string {
 async function readPredictionStore(
   store: D1DatabaseBinding,
   ownerId: string,
-  matchIds: string[],
+  filteredMatchIds: string[],
+  statsMatchIds: string[],
   market: Market,
   modelScope: "current" | "all",
   verdict: "all" | "WYBRANY" | "ODRZUCONY",
   cursor: D1PredictionCursor | null,
   pageSize: number,
-): Promise<{ rows: Record<string, unknown>[]; total: number; pending: number; won: number; settled: number }> {
-  const aggregate = { rows: [] as Record<string, unknown>[], total: 0, pending: 0, won: 0, settled: 0 };
+): Promise<{
+  rows: Record<string, unknown>[];
+  filtered: Array<{ id: string; settlement_status: string }>;
+  stats: Array<{ id: string; verdict: string; verified: number | boolean; settlement_status: string }>;
+}> {
+  const aggregate = {
+    rows: [] as Record<string, unknown>[],
+    filtered: [] as Array<{ id: string; settlement_status: string }>,
+    stats: [] as Array<{ id: string; verdict: string; verified: number | boolean; settlement_status: string }>,
+  };
   const tasks: QueryTask[] = [];
   const model = modelClause(modelScope);
   const verdictSql = verdict === "all" ? "" : " AND verdict = ?";
   const verdictValues = verdict === "all" ? [] : [verdict];
 
-  for (let offset = 0; offset < matchIds.length; offset += CHUNK) {
-    const ids = matchIds.slice(offset, offset + CHUNK);
+  for (let offset = 0; offset < filteredMatchIds.length; offset += CHUNK) {
+    const ids = filteredMatchIds.slice(offset, offset + CHUNK);
     if (!ids.length) continue;
     const inSql = ids.map(() => "?").join(",");
-    const baseWhere = " owner_id = ? AND market = ?" + model + " AND match_id IN (" + inSql + ")";
-    const sharedValues: (string | number | null)[] = [ownerId, market, ...ids];
+    const where = " owner_id = ? AND market = ?" + model + " AND match_id IN (" + inSql + ")";
+    const values: (string | number | null)[] = [ownerId, market, ...ids];
 
     tasks.push({
-      kind: "counts",
+      kind: "filtered",
       statement: store.prepare(
-        "SELECT COUNT(*) AS total_count, SUM(CASE WHEN settlement_status = 'pending' THEN 1 ELSE 0 END) AS pending_count " +
-        "FROM predictions WHERE" + baseWhere + verdictSql,
-      ).bind(...sharedValues, ...verdictValues),
-    });
-    tasks.push({
-      kind: "stats",
-      statement: store.prepare(
-        "SELECT SUM(CASE WHEN verdict = 'WYBRANY' AND verified = 1 AND settlement_status = 'won' THEN 1 ELSE 0 END) AS won, " +
-        "SUM(CASE WHEN verdict = 'WYBRANY' AND verified = 1 AND settlement_status IN ('won','lost') THEN 1 ELSE 0 END) AS settled " +
-        "FROM predictions WHERE" + baseWhere,
-      ).bind(...sharedValues),
+        "SELECT id, settlement_status FROM predictions WHERE" + where + verdictSql,
+      ).bind(...values, ...verdictValues),
     });
 
     const cursorSql = cursor ? " AND (created_at < ? OR (created_at = ? AND id < ?))" : "";
@@ -77,9 +77,22 @@ async function readPredictionStore(
     tasks.push({
       kind: "rows",
       statement: store.prepare(
-        "SELECT " + COLUMNS + " FROM predictions WHERE" + baseWhere + verdictSql + cursorSql +
+        "SELECT " + COLUMNS + " FROM predictions WHERE" + where + verdictSql + cursorSql +
         " ORDER BY created_at DESC, id DESC LIMIT ?",
-      ).bind(...sharedValues, ...verdictValues, ...cursorValues, pageSize + 1),
+      ).bind(...values, ...verdictValues, ...cursorValues, pageSize + 1),
+    });
+  }
+
+  for (let offset = 0; offset < statsMatchIds.length; offset += CHUNK) {
+    const ids = statsMatchIds.slice(offset, offset + CHUNK);
+    if (!ids.length) continue;
+    const inSql = ids.map(() => "?").join(",");
+    const where = " owner_id = ? AND market = ?" + model + " AND match_id IN (" + inSql + ")";
+    tasks.push({
+      kind: "stats",
+      statement: store.prepare(
+        "SELECT id, verdict, verified, settlement_status FROM predictions WHERE" + where,
+      ).bind(ownerId, market, ...ids),
     });
   }
 
@@ -90,13 +103,10 @@ async function readPredictionStore(
       const result = results[index];
       const task = batch[index];
       if (!result || !task) continue;
-      const first = result.results?.[0] ?? {};
-      if (task.kind === "counts") {
-        aggregate.total += Number(first["total_count"] ?? 0);
-        aggregate.pending += Number(first["pending_count"] ?? 0);
+      if (task.kind === "filtered") {
+        aggregate.filtered.push(...(result.results ?? []) as Array<{ id: string; settlement_status: string }>);
       } else if (task.kind === "stats") {
-        aggregate.won += Number(first["won"] ?? 0);
-        aggregate.settled += Number(first["settled"] ?? 0);
+        aggregate.stats.push(...(result.results ?? []) as Array<{ id: string; verdict: string; verified: number | boolean; settlement_status: string }>);
       } else {
         aggregate.rows.push(...(result.results ?? []));
       }
@@ -156,25 +166,18 @@ export default defineHandler(async (event) => {
       : allMatches;
     const matchIds = matches.map((match) => match.id);
 
-    if (matchIds.length === 0) {
-      return jsonResponse({
-        ok: true,
-        rows: [],
-        matches: [],
-        has_more: false,
-        next_cursor: null,
-        total_count: 0,
-        pending_count: 0,
-        won: 0,
-        settled: 0,
-      });
-    }
-
+    const baseMatchIds = allMatches.map((match) => match.id);
     const [main, shardA, shardB] = await Promise.all([
-      readPredictionStore(db, user.id, matchIds, market as Market, modelScope as "current" | "all", verdict as "all" | "WYBRANY" | "ODRZUCONY", cursor, pageSize),
-      readPredictionStore(predictionsA, user.id, matchIds, market as Market, modelScope as "current" | "all", verdict as "all" | "WYBRANY" | "ODRZUCONY", cursor, pageSize),
-      readPredictionStore(predictionsB, user.id, matchIds, market as Market, modelScope as "current" | "all", verdict as "all" | "WYBRANY" | "ODRZUCONY", cursor, pageSize),
+      readPredictionStore(db, user.id, matchIds, baseMatchIds, market as Market, modelScope as "current" | "all", verdict as "all" | "WYBRANY" | "ODRZUCONY", cursor, pageSize),
+      readPredictionStore(predictionsA, user.id, matchIds, baseMatchIds, market as Market, modelScope as "current" | "all", verdict as "all" | "WYBRANY" | "ODRZUCONY", cursor, pageSize),
+      readPredictionStore(predictionsB, user.id, matchIds, baseMatchIds, market as Market, modelScope as "current" | "all", verdict as "all" | "WYBRANY" | "ODRZUCONY", cursor, pageSize),
     ]);
+    const filteredById = new Map<string, { id: string; settlement_status: string }>();
+    for (const item of [...main.filtered, ...shardA.filtered, ...shardB.filtered]) filteredById.set(item.id, item);
+    const statsById = new Map<string, { id: string; verdict: string; verified: number | boolean; settlement_status: string }>();
+    for (const item of [...main.stats, ...shardA.stats, ...shardB.stats]) statsById.set(item.id, item);
+    const filteredRows = [...filteredById.values()];
+    const statsRows = [...statsById.values()];
     const result = buildD1PredictionPage({
       predictions: [...main.rows, ...shardA.rows, ...shardB.rows],
       matches,
@@ -183,10 +186,10 @@ export default defineHandler(async (event) => {
       verdict: verdict as "all" | "WYBRANY" | "ODRZUCONY",
       cursor,
       counts: {
-        total_count: main.total + shardA.total + shardB.total,
-        pending_count: main.pending + shardA.pending + shardB.pending,
-        won: main.won + shardA.won + shardB.won,
-        settled: main.settled + shardA.settled + shardB.settled,
+        total_count: filteredRows.length,
+        pending_count: filteredRows.filter((item) => item.settlement_status === "pending").length,
+        won: statsRows.filter((item) => (item.verified === true || Number(item.verified) === 1) && item.verdict === "WYBRANY" && item.settlement_status === "won").length,
+        settled: statsRows.filter((item) => (item.verified === true || Number(item.verified) === 1) && item.verdict === "WYBRANY" && ["won", "lost"].includes(item.settlement_status)).length,
       },
       pageSize,
     });
