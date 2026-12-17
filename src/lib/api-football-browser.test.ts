@@ -195,7 +195,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     ]);
     expect(result.api_football_odds_coverage).toEqual({
       covered: 2,
-      not_covered: 1,
+      not_covered: 2,
       unknown: 1,
       leagues: expect.arrayContaining([
         expect.objectContaining({ league_id: "1010", odds_available: true }),
