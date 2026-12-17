@@ -892,9 +892,8 @@ export async function prepareBrowserApiFootballScanInput(
       accountError = providerError(error);
     }
 
-    const hasConfirmedQuota = account != null
-      && (account.requests_remaining != null || account.requests_per_minute_remaining != null);
-    const quotaAllowsCatalogueRefresh = hasConfirmedQuota
+    const quotaAllowsCatalogueRefresh = account != null
+      && (account.requests_remaining != null || account.requests_per_minute_remaining != null)
       && (account.requests_remaining == null || account.requests_remaining > 0)
       && (account.requests_per_minute_remaining == null || account.requests_per_minute_remaining > 0);
     // A reference-catalogue refresh is an API call too. Never fetch it after the
