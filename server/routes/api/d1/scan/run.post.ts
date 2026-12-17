@@ -844,7 +844,8 @@ export default defineHandler(async(event)=>{
     const predictionsWithLockedOdds=new Set<string>();
     let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0;
-    const withoutHistorySamples:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];\n    const withoutQuoteSamples:Array<{home:string;away:string;competition:string}>=[];
+    const withoutHistorySamples:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];
+    const withoutQuoteSamples:Array<{home:string;away:string;competition:string}>=[];
     const statements:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
     const now=new Date().toISOString();
     const predictionByKey=new Map<string,ExistingPredictionQuote[]>();
