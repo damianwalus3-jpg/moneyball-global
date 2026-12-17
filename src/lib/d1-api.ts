@@ -242,7 +242,7 @@ export interface D1ScanResult {
   stale_odds_updates:number;missing_odds_updates:number;future_odds_updates:number;
   observed_bookmakers:string[];supported_bookmakers:string[];
   available_belgian_bookmakers:Array<{id:number;name:string}>;
-  bookmaker_catalog_total:number;bookmaker_catalog_status:string;
+  bookmaker_catalog_names:string[];bookmaker_catalog_total:number;bookmaker_catalog_status:string;
   bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null;
  }|null;
  stake_per_coupon:number;
