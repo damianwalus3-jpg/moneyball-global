@@ -14,6 +14,7 @@ function makeDatabase(calls: RecordedQuery[]): D1DatabaseBinding {
         bind(...values: (string | number | null)[]) {
           const bound = {
             async first<T>() {
+              calls.push({ sql, values });
               if (sql.includes("SELECT COUNT(*) AS count FROM matches")) {
                 return { count: 0 } as T;
               }
