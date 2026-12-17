@@ -46,7 +46,9 @@ function Ustawienia() {
     try {
       const result = await fetchD1Health();
       setReport(result);
-      if (result.schema_ready && result.auth_crypto_ready) {
+      const databasesReady = Object.keys(result.databases ?? {}).length === 4 &&
+        Object.values(result.databases ?? {}).every((database) => database.ready);
+      if (result.ok && result.schema_ready && result.auth_crypto_ready && databasesReady) {
         toast.success("Diagnostyka czterech baz D1 zakończona.");
       } else {
         toast.error("Co najmniej jedna kontrola D1 wymaga uwagi.");
@@ -112,7 +114,7 @@ function Ustawienia() {
         <h2 className="text-xl font-semibold uppercase">Połączenie z bazą</h2>
         <div className="text-sm text-muted-foreground">
           <div>Backend: <b className="text-foreground">Cloudflare D1</b></div>
-          <div>Region: <span className="num">{report?.region ?? "WEUR"}</span></div>
+          <div>Region: <span className="num">{report?.region ?? "—"}</span></div>
           <div>Logowanie: <b className="text-foreground">sesja D1 · e-mail i hasło</b></div>
           <p className="mt-2 text-xs">Klucz API-Football pozostaje lokalnie w przeglądarce i nie jest wyświetlany ani eksportowany w kopii bazy.</p>
         </div>
@@ -136,7 +138,7 @@ function Ustawienia() {
           <div className="grid gap-2 text-sm">
             <div className="rounded-lg border border-border p-3">
               <div className="flex flex-wrap justify-between gap-2">
-                <b>{report.schema_ready && report.auth_crypto_ready ? "Schemat i sesje gotowe" : "Diagnostyka wymaga uwagi"}</b>
+                <b>{report.ok && report.schema_ready && report.auth_crypto_ready && Object.keys(report.databases ?? {}).length === 4 && Object.values(report.databases ?? {}).every((database) => database.ready) ? "Cztery bazy i sesje gotowe" : "Diagnostyka wymaga uwagi"}</b>
                 <span className={report.ok ? "text-success" : "text-warning"}>HTTP {report.http_status ?? "—"}</span>
               </div>
               <div className="mt-1 text-xs text-muted-foreground">API-Football: {report.api_football_key_configured ? "skonfigurowany" : "brak konfiguracji"} · Kryptografia sesji: {report.auth_crypto_ready ? "OK" : "błąd"}</div>
@@ -165,7 +167,7 @@ function Ustawienia() {
         <h2 className="text-xl font-semibold uppercase">Kopia zapasowa i import/eksport</h2>
         <div className="flex flex-wrap gap-2">
           <Button onClick={exportJsonBackup} disabled={restore.isPending}>
-            <Download /> Pełna kopia JSON z D1
+            <Download /> Kopia JSON danych aplikacji
           </Button>
           <FileButton label="Przywróć z JSON" accept=".json,application/json" onFile={handleRestoreFile} />
         </div>
