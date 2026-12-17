@@ -91,4 +91,31 @@ Rozpocznij od tego checkpointu. Nie powtarzaj prac nad PR #171 — jest scalony 
 - `automatic_results_sync=null` at that read, before the next cron boundary at 17:30. First scheduled runtime execution and any real coupon settlement remain unverified.
 - Full follow-up: `docs/D1_SETTLEMENT_RETRY_SAFETY_CHECKPOINT_2026-12-17.md`.
 
+## Runtime verification — 2026-12-17 17:30:35 Europe/Brussels
+
+Live read performed after the 17:30 cron boundary:
+https://moneyball-global.damianwalus3.workers.dev/api/d1/health
+
+Observed response:
+- `ok=true`, `auth_crypto_ready=true`, `schema_ready=true`.
+- `api_football_key_configured=true`; `api_football_transport="direct"` (existing API-Football integration remains configured).
+- `result_providers=["FootyNomad","ESPN"]`.
+- `result_provider_policy="dual-source-agreement-required"`.
+- D1 databases `main`, `predictions_a`, `predictions_b`, `odds`: all `ready=true`, migrations 8/8, no missing tables.
+- `automatic_results_sync=null`.
+- `mode="parallel-shards-readiness-only"`; `production_cutover=false`; `user_data_migrated=false`.
+
+Runtime verdict:
+- The cron execution is **NOT confirmed** by the production health response. Because `automatic_results_sync` is null, there is no persisted run record to inspect.
+- Consequently `status`, `due_matches`, `provider_errors`, `result_sources`, `public_feed_dates_requested`, `dual_source_confirmations`, `verified_results_saved`, `void_fixtures`, `predictions_settled`, and `coupons_settled` are **not present / not measurable** in this response. Do not interpret them as zero.
+- No concrete match, coupon, coupon-leg or bankroll transaction identifiers were exposed. No settlement or refund is claimed.
+- The response still reports `mode="parallel-shards-readiness-only"` and `production_cutover=false`. This is a material warning: the deployment's health endpoint currently describes readiness-only mode, not a confirmed active production cutover for automatic result synchronization.
+
+Next diagnosis required (no manual settlement):
+1. Inspect the deployed Worker's cron handler and the actual scheduled trigger registration for the currently deployed version after PR #172. Confirm that the scheduled event dispatches the D1 results-sync handler rather than only the shard-readiness routine.
+2. Inspect Worker invocation/cron logs around 17:30 and any persisted scheduler/run table directly. The health endpoint alone cannot distinguish “cron did not run” from “cron ran but did not persist its run metadata”.
+3. If there is no invocation, fix the trigger/deployment configuration. If there is an invocation but no persisted run, fix the handler's run-record write and error reporting. Do not touch the independent API-Football jobs, keys, transport or relay.
+4. Re-read health after the next actual cron run. Only proceed to match/coupon settlement audit when a non-null run record and concrete identifiers are available.
+
+
 **Continue from PR #172 deployment; do not repeat PR #171 or #172. The next gate is a persisted run in `automatic_results_sync` and then inspection of the specific match/prediction/coupon/bankroll records.**
