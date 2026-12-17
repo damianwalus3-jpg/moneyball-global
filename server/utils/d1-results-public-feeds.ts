@@ -65,9 +65,8 @@ export function parseFootyNomadResults(html: string): PublicScoreFixture[] {
 }
 
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\return value.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");");
+  return value.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
 }
-
 /**
  * FootyNomad's live daily pages expose visible status/team/score text but do not
  * consistently expose stable fixture links or kickoff timestamps. Match only
