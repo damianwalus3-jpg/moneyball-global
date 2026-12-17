@@ -5,7 +5,7 @@ import {
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { rotateEspnLeagues, selectEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
-import { confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
+import { classifyPublicFixtureStatus, confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 interface DueMatch {
@@ -69,14 +69,6 @@ function roundMoney(value: number): number {
 
 function isScore(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
-}
-
-function classifyPublicFixtureStatus(status: unknown): "finished" | "void" | "live" | "pending" {
-  const value = String(status ?? "").trim().toUpperCase();
-  if (["FT", "AET", "PEN", "AWD", "WO"].includes(value)) return "finished";
-  if (["PST", "CANC", "ABD"].includes(value)) return "void";
-  if (["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"].includes(value)) return "live";
-  return "pending";
 }
 
 function rotateWindow<T>(items: T[], rotationSlot: number, limit: number): T[] {
@@ -360,6 +352,7 @@ export interface D1ResultSyncSummary {
   reason?: string;
   due_matches?: number;
   provider_dates_requested?: number;
+  result_sources?: string[];
   public_feed_dates_requested?: number;
   dual_source_confirmations?: number;
   verified_results_saved?: number;
@@ -416,6 +409,7 @@ export async function runD1AutomaticResultSync(
     ok: true,
     due_matches: due.length,
     provider_dates_requested: 0,
+    result_sources: ["FootyNomad", "ESPN"],
     public_feed_dates_requested: 0,
     dual_source_confirmations: 0,
     verified_results_saved: 0,
