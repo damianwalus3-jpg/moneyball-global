@@ -12,7 +12,7 @@ export type CouponStatus = Settlement | "cancelled";
 export type MatchStatus = "scheduled" | "live" | "finished" | "postponed" | "cancelled" | "unknown";
 export type Gender = "men" | "women" | "mixed" | "unknown";
 export type ScanRunStatus = "started" | "completed" | "partial" | "failed";
-export type CouponType = "TEST" | "MAIN" | "MEGA" | "EXTRA";
+export type CouponType = "TEST" | "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
 export type TransactionType = "deposit" | "withdrawal" | "stake" | "return" | "adjustment";
 // Legacy view-model aliases; the database still uses canonical columns.
 export type PredictionType = "1X2" | "DC" | "GOALS";
@@ -110,7 +110,7 @@ export interface CouponLeg {
   owner_id: string;
   coupon_id: string;
   prediction_id: string;
-  leg_number: 1 | 2 | 3;
+  leg_number: number;
   odds: number | null;
   status: Settlement;
   created_at: string;
