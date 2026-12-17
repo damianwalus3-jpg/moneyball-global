@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   brusselsDateKey,
+  calculateTeamHistoryRequestBudget,
   clearBrowserApiFootballKey,
   hasPendingBrowserApiFootballOdds,
   prepareBrowserApiFootballScanInput,
@@ -85,6 +86,14 @@ function oddsForAllBookmakers(fixtureId: number, page = 1, total = 1) {
 }
 
 describe("browser-direct API-Football full daily scan transport", () => {
+  it("allocates Pro quota to team history while reserving capacity for odds pages", () => {
+    expect(calculateTeamHistoryRequestBudget(300, 500)).toBe(200);
+    expect(calculateTeamHistoryRequestBudget(7, 20)).toBe(4);
+    expect(calculateTeamHistoryRequestBudget(1, 20)).toBe(0);
+    expect(calculateTeamHistoryRequestBudget(7_500, 500)).toBe(200);
+    expect(calculateTeamHistoryRequestBudget(300, 12)).toBe(12);
+  });
+
   beforeEach(() => window.localStorage.clear());
   afterEach(() => {
     window.localStorage.clear();
@@ -246,6 +255,37 @@ describe("browser-direct API-Football full daily scan transport", () => {
     });
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=10");
     expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3010&last=10");
+  });
+
+  it("does not mark team history complete when an API request fails", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [leagueEntry(1010, "Premier League", "England", "League", true)],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(response({ errors: ["Too many requests"], response: [] }, 429))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16");
+
+    expect(result.api_football_history_stats).toMatchObject({
+      teams_total: 2,
+      teams_requested: 1,
+      teams_pending: 2,
+      fixtures_received: 0,
+      cached_teams: 0,
+      complete: false,
+      error: { code: "RATE_LIMIT" },
+    });
   });
 
   it("resumes a partial odds scan at the next page instead of repeating page one", async () => {
