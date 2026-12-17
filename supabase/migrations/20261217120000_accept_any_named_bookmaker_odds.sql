@@ -52,15 +52,43 @@ DECLARE
   v_source text := btrim(coalesce(p_data_coverage->>'odds_source',''));
   v_bookmaker text := btrim(coalesce(p_data_coverage->>'odds_bookmaker',''));
   v_captured timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_captured_at');
+  v_polled timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_provider_polled_at');
+  v_price timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_price_timestamp');
+  v_locked_at timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_locked_at');
+  v_immutable_lock boolean :=
+    lower(coalesce(p_data_coverage->>'odds_locked','false'))='true'
+    AND coalesce(p_data_coverage->>'odds_lock_policy','')='FIRST_CONFIRMED_PREMATCH_SNAPSHOT'
+    AND v_captured IS NOT NULL
+    AND v_locked_at IS NOT NULL
+    AND v_captured<=p_now
+    AND v_locked_at<=p_now
+    AND v_locked_at>=v_captured
+    AND (
+      lower(v_source)='manual'
+      OR (v_polled IS NOT NULL AND v_polled<=p_now AND v_price IS NOT NULL AND v_price<=p_now)
+    );
 BEGIN
-  IF p_odds IS NULL OR p_odds <= 1 OR v_source='' OR v_bookmaker='' THEN RETURN false; END IF;
+  IF p_odds IS NULL OR p_odds<=1 OR v_source='' OR v_bookmaker='' THEN RETURN false; END IF;
   IF lower(regexp_replace(v_bookmaker,'[^a-z0-9]+','','g')) IN ('unknown','na','none','null') THEN RETURN false; END IF;
-  IF v_source ~* '(tipsaudit|fair.?market|fair.?odds)' THEN RETURN false; END IF;
-  IF upper(coalesce(p_data_coverage->>'odds_status','')) <> 'CONFIRMED' THEN RETURN false; END IF;
-  IF lower(coalesce(p_data_coverage->>'odds_phase','')) <> 'prematch' THEN RETURN false; END IF;
+  IF v_source ~* '(tipsaudit|fair.?market|fair.?odds|strikerapi)' THEN RETURN false; END IF;
+  IF upper(coalesce(p_data_coverage->>'odds_status',''))<>'CONFIRMED' THEN RETURN false; END IF;
+  IF lower(coalesce(p_data_coverage->>'odds_phase',''))<>'prematch' THEN RETURN false; END IF;
   IF lower(coalesce(p_data_coverage->>'odds_suspended','false'))='true' THEN RETURN false; END IF;
-  IF v_captured IS NULL OR v_captured>p_now OR v_captured<p_now-interval '6 hours' THEN RETURN false; END IF;
-  IF lower(v_source)='manual' AND coalesce(p_data_coverage->>'odds_source_url','') !~* '^https?://[^[:space:]]+$' THEN RETURN false; END IF;
+  IF NOT v_immutable_lock THEN
+    IF v_captured IS NULL OR v_captured>p_now OR v_captured<p_now-interval '6 hours' THEN
+      RETURN false;
+    END IF;
+    IF lower(v_source)<>'manual' AND (
+      v_polled IS NULL OR v_polled>p_now OR v_polled<p_now-interval '6 hours'
+      OR v_price IS NULL OR v_price>p_now OR v_price<p_now-interval '6 hours'
+    ) THEN
+      RETURN false;
+    END IF;
+  END IF;
+  IF lower(v_source)='manual'
+     AND coalesce(p_data_coverage->>'odds_source_url','') !~* '^https?://[^[:space:]]+$' THEN
+    RETURN false;
+  END IF;
   RETURN true;
 END;
 $function$;
@@ -74,7 +102,9 @@ DECLARE
     'odds_status','CONFIRMED',
     'odds_phase','prematch',
     'odds_suspended',false,
-    'odds_captured_at',now()::text
+    'odds_captured_at',now()::text,
+    'odds_provider_polled_at',now()::text,
+    'odds_price_timestamp',now()::text
   );
   v_bet365 jsonb := jsonb_build_object(
     'odds_source','API-Football',
@@ -82,7 +112,9 @@ DECLARE
     'odds_status','CONFIRMED',
     'odds_phase','prematch',
     'odds_suspended',false,
-    'odds_captured_at',now()::text
+    'odds_captured_at',now()::text,
+    'odds_provider_polled_at',now()::text,
+    'odds_price_timestamp',now()::text
   );
   v_evidence jsonb;
 BEGIN
@@ -128,62 +160,7 @@ BEGIN
 END;
 $all_bookmaker_odds_assertions$;
 
--- Production trigger alignment: accept any named operator and freeze the first confirmed quote.
 
-CREATE OR REPLACE FUNCTION public.moneyball_prediction_has_fresh_confirmed_odds(
-  p_odds numeric,
-  p_data_coverage jsonb,
-  p_now timestamptz DEFAULT now()
-)
-RETURNS boolean
-LANGUAGE plpgsql
-STABLE
-SET search_path TO ''
-AS $function$
-DECLARE
-  v_source text := btrim(coalesce(p_data_coverage->>'odds_source',''));
-  v_bookmaker text := btrim(coalesce(p_data_coverage->>'odds_bookmaker',''));
-  v_captured timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_captured_at');
-  v_polled timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_provider_polled_at');
-  v_price timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_price_timestamp');
-  v_locked_at timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_locked_at');
-  v_immutable_lock boolean :=
-    lower(coalesce(p_data_coverage->>'odds_locked','false'))='true'
-    AND coalesce(p_data_coverage->>'odds_lock_policy','')='FIRST_CONFIRMED_PREMATCH_SNAPSHOT'
-    AND v_captured IS NOT NULL
-    AND v_locked_at IS NOT NULL
-    AND v_captured<=p_now
-    AND v_locked_at<=p_now
-    AND v_locked_at>=v_captured
-    AND (
-      lower(v_source)='manual'
-      OR (v_polled IS NOT NULL AND v_polled<=p_now AND v_price IS NOT NULL AND v_price<=p_now)
-    );
-BEGIN
-  IF p_odds IS NULL OR p_odds<=1 OR v_source='' OR v_bookmaker='' THEN RETURN false; END IF;
-  IF lower(regexp_replace(v_bookmaker,'[^a-z0-9]+','','g')) IN ('unknown','na','none','null') THEN RETURN false; END IF;
-  IF v_source ~* '(tipsaudit|fair.?market|fair.?odds|strikerapi)' THEN RETURN false; END IF;
-  IF upper(coalesce(p_data_coverage->>'odds_status',''))<>'CONFIRMED' THEN RETURN false; END IF;
-  IF lower(coalesce(p_data_coverage->>'odds_phase',''))<>'prematch' THEN RETURN false; END IF;
-  IF lower(coalesce(p_data_coverage->>'odds_suspended','false'))='true' THEN RETURN false; END IF;
-  IF NOT v_immutable_lock THEN
-    IF v_captured IS NULL OR v_captured>p_now OR v_captured<p_now-interval '6 hours' THEN
-      RETURN false;
-    END IF;
-    IF lower(v_source)<>'manual' AND (
-      v_polled IS NULL OR v_polled>p_now OR v_polled<p_now-interval '6 hours'
-      OR v_price IS NULL OR v_price>p_now OR v_price<p_now-interval '6 hours'
-    ) THEN
-      RETURN false;
-    END IF;
-  END IF;
-  IF lower(v_source)='manual'
-     AND coalesce(p_data_coverage->>'odds_source_url','') !~* '^https?://[^[:space:]]+$' THEN
-    RETURN false;
-  END IF;
-  RETURN true;
-END;
-$function$;
 
 -- Strict provider-quote predicate shared by both AFTER INSERT/UPDATE triggers.
 -- It intentionally requires all three timestamps to be present and fresh.
