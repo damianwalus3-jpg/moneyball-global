@@ -6,7 +6,7 @@ import {
 export function classifyPublicFixtureStatus(status: unknown): "finished" | "void" | "live" | "pending" {
   const value = String(status ?? "").trim().toUpperCase();
   if (["FT", "AET", "PEN", "AWD", "WO"].includes(value)) return "finished";
-  if (["PST", "CANC", "ABD"].includes(value)) return "void";
+  if (["PST", "POSTPONED", "CANC", "CANCELLED", "CANCELED", "ABD", "ABANDONED"].includes(value)) return "void";
   if (["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"].includes(value)) return "live";
   return "pending";
 }
@@ -140,7 +140,9 @@ export function parseEspnResults(payload: unknown, league: string): PublicScoreF
     const status = event["status"] as Record<string, unknown> | undefined;
     const statusType = status?.["type"] as Record<string, unknown> | undefined;
     const state = String(statusType?.["name"] ?? statusType?.["state"] ?? "").toLowerCase();
-    const isPostponed = /postponed|cancelled|canceled|suspended/.test(state);
+    const isPostponed = /postponed/.test(state);
+    const isCancelled = /cancelled|canceled/.test(state);
+    const isAbandoned = /abandoned/.test(state);
     const isFinished = statusType?.["completed"] === true || /final/.test(state);
     const id = String(event["id"] ?? "");
     const homeName = String(homeTeam?.["displayName"] ?? homeTeam?.["name"] ?? "");
@@ -151,7 +153,7 @@ export function parseEspnResults(payload: unknown, league: string): PublicScoreF
       source: "ESPN",
       external_match_id: league + ":" + id,
       fixture_id: id,
-      status_short: isPostponed ? "PST" : isFinished ? "FT" : state.includes("in") ? "LIVE" : "NS",
+      status_short: isPostponed ? "PST" : isCancelled ? "CANC" : isAbandoned ? "ABD" : isFinished ? "FT" : state.includes("in") ? "LIVE" : "NS",
       kickoff_at: kickoff,
       home_team: homeName,
       away_team: awayName,
@@ -176,7 +178,7 @@ export function confirmPublicResult(
   match: D1ResultMatchIdentity,
   footyNomad: PublicScoreFixture[],
   espn: PublicScoreFixture[],
-): { home: number; away: number; status: "finished" | "void" } | null {
+): { home: number; away: number; status: "finished" } | { home: 0; away: 0; status: "void"; void_status: "PST" | "CANC" | "ABD" } | null {
   const footyMatches = footyNomad.filter((feed) => exactFeedMatch(match, feed));
   const espnMatches = espn.filter((feed) => exactFeedMatch(match, feed));
   if (footyMatches.length !== 1 || espnMatches.length !== 1) return null;
@@ -186,7 +188,19 @@ export function confirmPublicResult(
   const footyStatus = classifyPublicFixtureStatus(footy.status_short);
   const espnStatus = classifyPublicFixtureStatus(scoreFeed.status_short);
   if (footyStatus !== espnStatus) return null;
-  if (footyStatus === "void") return { home: 0, away: 0, status: "void" };
+  if (footyStatus === "void") {
+    const voidCode = (status: string): "PST" | "CANC" | "ABD" | null => {
+      const value = status.trim().toUpperCase();
+      if (value === "PST" || value === "POSTPONED") return "PST";
+      if (["CANC", "CANCELLED", "CANCELED"].includes(value)) return "CANC";
+      if (value === "ABD" || value === "ABANDONED") return "ABD";
+      return null;
+    };
+    const footyVoid = voidCode(footy.status_short);
+    const espnVoid = voidCode(scoreFeed.status_short);
+    if (!footyVoid || footyVoid !== espnVoid) return null;
+    return { home: 0, away: 0, status: "void", void_status: footyVoid };
+  }
   if (footyStatus !== "finished") return null;
   if (score(footy.home_score) === null || score(footy.away_score) === null) return null;
   if (score(scoreFeed.home_score) === null || score(scoreFeed.away_score) === null) return null;
