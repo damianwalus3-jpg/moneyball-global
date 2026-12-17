@@ -31,7 +31,7 @@ AS $function$
         AND lower(coalesce(p_data_coverage->>'odds_phase',''))='prematch'
         AND lower(coalesce(p_data_coverage->>'odds_suspended','false')) <> 'true'
         AND nullif(btrim(coalesce(p_data_coverage->>'odds_bookmaker','')),'') IS NOT NULL
-        AND lower(regexp_replace(btrim(coalesce(p_data_coverage->>'odds_bookmaker','')),'[^a-z0-9]+','','g'))
+        AND regexp_replace(lower(btrim(coalesce(p_data_coverage->>'odds_bookmaker',''))),'[^a-z0-9]+','','g')
           NOT IN ('unknown','na','none','null')
         AND coalesce(p_data_coverage->>'odds_source','') !~* '(tipsaudit|fair.?market|fair.?odds)'
       )
