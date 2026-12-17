@@ -470,20 +470,240 @@ async function fetchBookmakerCatalog(
   }
 }
 
-function oddsContainTargetBookmaker(odds: Array<Record<string, unknown>>): boolean {
-  return odds.some((item) => {
-    const books = Array.isArray(item["bookmakers"]) ? item["bookmakers"] as unknown[] : [];
-    return books.some((value) => asFixtureRecord(value) && isTargetBookmakerName(value["name"]));
-  });
+function readCachedApiFootballAccountStatus(): { cachedAt: number; value: ApiFootballAccountStatus } | null {
+  const raw = storage()?.getItem(API_FOOTBALL_ACCOUNT_CACHE_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { cachedAt?: unknown; value?: unknown };
+    if (!Number.isFinite(parsed.cachedAt) || !asFixtureRecord(parsed.value)) return null;
+    const value = parsed.value;
+    const numberOrNull = (candidate: unknown) => Number.isFinite(Number(candidate)) ? Number(candidate) : null;
+    return {
+      cachedAt: Number(parsed.cachedAt),
+      value: {
+        plan: typeof value["plan"] === "string" ? value["plan"] : null,
+        subscription_active: typeof value["subscription_active"] === "boolean" ? value["subscription_active"] : null,
+        requests_current: numberOrNull(value["requests_current"]),
+        requests_limit_day: numberOrNull(value["requests_limit_day"]),
+        requests_remaining: numberOrNull(value["requests_remaining"]),
+        requests_per_minute_remaining: numberOrNull(value["requests_per_minute_remaining"]),
+      },
+    };
+  } catch {
+    return null;
+  }
 }
 
+/** Returns only plan/quota fields. Account name, email and other PII are never stored or sent to MONEYBALL. */
+async function fetchApiFootballAccountStatus(
+  key: string,
+): Promise<{ value: ApiFootballAccountStatus; cacheHit: boolean }> {
+  const cached = readCachedApiFootballAccountStatus();
+  if (cached && Date.now() >= cached.cachedAt && Date.now() - cached.cachedAt < API_FOOTBALL_ACCOUNT_TTL_MS) {
+    return { value: cached.value, cacheHit: true };
+  }
 
-function compactOddsFixture(item: Record<string, unknown>): Record<string, unknown> {
+  const response = await fetch(API_BASE + "/status", {
+    method: "GET",
+    mode: "cors",
+    credentials: "omit",
+    cache: "no-store",
+    headers: { "x-apisports-key": key },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!payload || !asFixtureRecord(payload)) throw new Error("INVALID_API_RESPONSE");
+  const body = payload as ProviderPayload;
+  if (!response.ok || hasProviderErrors(body.errors)) {
+    const failure = new Error("API_FOOTBALL_PROVIDER_ERROR");
+    Object.assign(failure, { diagnostic: classifyProviderError(response.status, body.errors) });
+    throw failure;
+  }
+  if (!asFixtureRecord(body.response)) throw new Error("INVALID_API_RESPONSE");
+  const subscription = asFixtureRecord(body.response["subscription"]) ? body.response["subscription"] : null;
+  const requests = asFixtureRecord(body.response["requests"]) ? body.response["requests"] : null;
+  if (!subscription) throw new Error("INVALID_API_RESPONSE");
+
+  const current = Number(requests?.["current"]);
+  const limit = Number(requests?.["limit_day"]);
+  const minuteRemaining = Number(response.headers.get("X-RateLimit-Remaining"));
+  const value: ApiFootballAccountStatus = {
+    plan: subscription["plan"] == null ? null : String(subscription["plan"]),
+    subscription_active: typeof subscription["active"] === "boolean" ? subscription["active"] : null,
+    requests_current: Number.isFinite(current) ? current : null,
+    requests_limit_day: Number.isFinite(limit) ? limit : null,
+    requests_remaining: Number.isFinite(current) && Number.isFinite(limit) ? Math.max(0, limit - current) : null,
+    requests_per_minute_remaining: Number.isFinite(minuteRemaining) ? minuteRemaining : null,
+  };
+  try {
+    storage()?.setItem(API_FOOTBALL_ACCOUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), value }));
+  } catch {
+    // Account diagnostics are optional; odds discovery can proceed without local caching.
+  }
+  return { value, cacheHit: false };
+}
+
+async function fetchTargetBookmakerOdds(
+  key: string,
+  date: string,
+  catalog: BookmakerCatalogEntry[],
+  account: ApiFootballAccountStatus | null,
+): Promise<{
+  odds: Array<Record<string, unknown>>;
+  queries: ApiFootballBookmakerQuery[];
+  pagesFetched: number;
+  pagesTotal: number;
+  complete: boolean;
+  error?: BrowserOddsError;
+}> {
+  const odds: Array<Record<string, unknown>> = [];
+  const queries: ApiFootballBookmakerQuery[] = [];
+  const targets = TARGET_BOOKMAKERS.map((target) => {
+    const entry = catalog.find((candidate) => normalizedBookmakerName(candidate.name).includes(target));
+    return { target, entry: entry ?? null };
+  });
+  let pagesFetched = 0;
+  let pagesTotal = 0;
+  let complete = true;
+  let firstError: BrowserOddsError | undefined;
+  let requestBudget = account?.requests_remaining ?? Number.POSITIVE_INFINITY;
+
+  if (account?.subscription_active === false) {
+    const error: BrowserOddsError = {
+      code: "PLAN_ACCESS",
+      message: "Subskrypcja API-Football jest nieaktywna; zapytania o kursy zostały pominięte.",
+      http_status: null,
+    };
+    return {
+      odds, queries: targets.map(({ target }) => ({ id: null, name: target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
+      pagesFetched, pagesTotal, complete: false, error,
+    };
+  }
+  if (requestBudget <= 0) {
+    const error: BrowserOddsError = {
+      code: "RATE_LIMIT",
+      message: "Dzienny limit API-Football został wyczerpany; zapytania o kursy nie zostały ponowione.",
+      http_status: null,
+    };
+    return {
+      odds, queries: targets.map(({ target }) => ({ id: null, name: target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
+      pagesFetched, pagesTotal, complete: false, error,
+    };
+  }
+
+  for (let targetIndex = 0; targetIndex < targets.length; targetIndex += 1) {
+    const { target, entry } = targets[targetIndex]!;
+    if (!entry) {
+      queries.push({ id: null, name: target, status: "not_in_catalog", fixtures: 0, pages_fetched: 0, pages_total: 0 });
+      continue;
+    }
+    if (requestBudget <= 0) {
+      complete = false;
+      queries.push({ id: entry.id, name: entry.name, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0 });
+      continue;
+    }
+
+    let bookmakerFixtures = 0;
+    let bookmakerPagesFetched = 0;
+    let bookmakerPagesTotal = 1;
+    let queryError: BrowserOddsError | undefined;
+    try {
+      for (let page = 1; page <= MAX_ODDS_PAGES; page += 1) {
+        if (requestBudget <= 0) {
+          complete = false;
+          break;
+        }
+        const body = await requestProviderPayload(
+          key,
+          "/odds?date=" + encodeURIComponent(date) +
+            "&timezone=" + encodeURIComponent("Europe/Brussels") +
+            "&bookmaker=" + encodeURIComponent(String(entry.id)) + "&page=" + page,
+        );
+        requestBudget -= 1;
+        const records = (body.response as unknown[]).filter(asFixtureRecord);
+        const compact = records.map((record) => compactOddsFixture(record, entry.id))
+          .filter((record) => Array.isArray(record["bookmakers"]) && (record["bookmakers"] as unknown[]).length > 0);
+        bookmakerFixtures += compact.length;
+        odds.push(...compact);
+        bookmakerPagesFetched = page;
+        const total = Number(body.paging?.total ?? page);
+        bookmakerPagesTotal = Number.isFinite(total) ? Math.max(page, Math.floor(total)) : page;
+        if (page >= bookmakerPagesTotal) break;
+      }
+      if (bookmakerPagesFetched < bookmakerPagesTotal) complete = false;
+    } catch (error) {
+      queryError = providerError(error);
+      firstError ??= queryError;
+      complete = false;
+    }
+
+    pagesFetched += bookmakerPagesFetched;
+    pagesTotal += bookmakerPagesTotal;
+    queries.push({
+      id: entry.id,
+      name: entry.name,
+      status: queryError ? "error" : bookmakerFixtures > 0 ? "returned" : "empty",
+      fixtures: bookmakerFixtures,
+      pages_fetched: bookmakerPagesFetched,
+      pages_total: bookmakerPagesTotal,
+      ...(queryError ? { error: queryError } : {}),
+    });
+
+    if (queryError && ["RATE_LIMIT", "AUTHENTICATION_ERROR", "PLAN_ACCESS"].includes(queryError.code)) {
+      for (const remaining of targets.slice(targetIndex + 1)) {
+        queries.push({
+          id: remaining.entry?.id ?? null,
+          name: remaining.entry?.name ?? remaining.target,
+          status: "skipped_quota",
+          fixtures: 0,
+          pages_fetched: 0,
+          pages_total: 0,
+          error: queryError,
+        });
+      }
+      break;
+    }
+  }
+
+  return { odds, queries, pagesFetched, pagesTotal, complete, ...(firstError ? { error: firstError } : {}) };
+}
+
+function collectOddsCoverage(fixtures: Array<Record<string, unknown>>): ApiFootballOddsCoverage {
+  const unique = new Map<string, ApiFootballOddsCoverage["leagues"][number]>();
+  for (const item of fixtures) {
+    const league = asFixtureRecord(item["league"]) ? item["league"] : {};
+    const id = String(league["id"] ?? "");
+    if (!id) continue;
+    const value = league["odds_coverage"];
+    const oddsAvailable = typeof value === "boolean" ? value : null;
+    const seasonValue = Number(league["season"]);
+    unique.set(id, {
+      league_id: id,
+      name: String(league["name"] ?? ""),
+      country: String(league["country"] ?? ""),
+      season: Number.isInteger(seasonValue) ? seasonValue : null,
+      odds_available: oddsAvailable,
+    });
+  }
+  const leagues = [...unique.values()];
+  return {
+    covered: leagues.filter((league) => league.odds_available === true).length,
+    not_covered: leagues.filter((league) => league.odds_available === false).length,
+    unknown: leagues.filter((league) => league.odds_available === null).length,
+    leagues,
+  };
+}
+
+function compactOddsFixture(item: Record<string, unknown>, onlyBookmakerId?: number): Record<string, unknown> {
   const fixture = item["fixture"] as Record<string, unknown> | undefined;
   const teams = item["teams"] as Record<string, unknown> | undefined;
   const home = teams?.["home"] as Record<string, unknown> | undefined;
   const away = teams?.["away"] as Record<string, unknown> | undefined;
   const bookmakers = Array.isArray(item["bookmakers"]) ? item["bookmakers"] as unknown[] : [];
+  const selectedBookmakers = bookmakers.filter((value) => {
+    if (!asFixtureRecord(value)) return false;
+    return onlyBookmakerId == null || Number(value["id"]) === onlyBookmakerId;
+  });
   return {
     fixture: {
       id: fixture?.["id"] ?? null,
@@ -494,7 +714,7 @@ function compactOddsFixture(item: Record<string, unknown>): Record<string, unkno
       away: { name: away?.["name"] ?? "" },
     },
     update: item["update"] ?? null,
-    bookmakers: bookmakers.filter(asFixtureRecord).map((book) => ({
+    bookmakers: selectedBookmakers.filter(asFixtureRecord).map((book) => ({
       id: book["id"] ?? null,
       name: book["name"] ?? "",
       bets: (Array.isArray(book["bets"]) ? book["bets"] as unknown[] : [])
