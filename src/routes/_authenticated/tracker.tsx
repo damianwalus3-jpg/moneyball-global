@@ -75,7 +75,7 @@ function TrackerPage() {
   const [legacyNote, setLegacyNote] = useState("");
   const legacyAudit = useQuery({
     queryKey: ["tracker-source-audit"],
-    queryFn: fetchD1TrackerSourceAudit,
+    queryFn: () => fetchD1TrackerSourceAudit(),
     staleTime: 30_000,
     refetchInterval: false,
   });
