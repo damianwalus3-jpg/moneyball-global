@@ -1,4 +1,4 @@
-import { readPrefs } from "./config";
+import { readPrefs } from "./prefs";
 import type { Match } from "./types";
 
 const num2 = new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
