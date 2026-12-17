@@ -447,6 +447,89 @@ export function buildCouponBatch<T extends { match_id: string; probability: numb
   return result;
 }
 
+export const JACKPOT_TARGET_ODDS = 3;
+export const JACKPOT_MIN_ODDS = 2.85;
+export const JACKPOT_MAX_ODDS = 3.15;
+
+/**
+ * Select distinct matches whose frozen odds produce an AKO near 3.00.
+ * Among combinations inside the target band, prefer the closest total price,
+ * then the highest combined model probability, then fewer legs.
+ */
+export function buildJackpotCoupon<T extends {
+  match_id: string;
+  probability: number | null;
+  odds: number | null;
+}>(candidates: T[]): T[] {
+  const bestByMatch = new Map<string, T>();
+  for (const candidate of candidates) {
+    const probability = Number(candidate.probability);
+    const odds = Number(candidate.odds);
+    if (candidate.probability == null || !Number.isFinite(probability) ||
+        probability <= CANDIDATE_MIN_PROBABILITY || probability > 100 ||
+        candidate.odds == null || !Number.isFinite(odds) || odds <= 1) continue;
+    const current = bestByMatch.get(candidate.match_id);
+    if (!current || probability > Number(current.probability)) bestByMatch.set(candidate.match_id, candidate);
+  }
+
+  const pool = [...bestByMatch.values()].sort((a, b) =>
+    Number(b.probability) - Number(a.probability)
+  );
+  type State = { legs: T[]; odds: number; probability: number };
+  let states: State[] = [{ legs: [], odds: 1, probability: 1 }];
+  const maxStates = 8000;
+
+  for (const candidate of pool) {
+    const price = Number(candidate.odds);
+    const probability = Number(candidate.probability) / 100;
+    const additions: State[] = [];
+    for (const state of states) {
+      if (state.legs.length >= 20) continue;
+      const combined = state.odds * price;
+      if (combined <= JACKPOT_MAX_ODDS) {
+        additions.push({
+          legs: [...state.legs, candidate],
+          odds: combined,
+          probability: state.probability * probability,
+        });
+      }
+    }
+    states = [...states, ...additions];
+
+    // Collapse nearly identical prices, retaining the more likely combination.
+    const byPrice = new Map<number, State>();
+    for (const state of states) {
+      if (state.legs.length === 0) continue;
+      const bucket = Math.round(Math.log(state.odds) * 5000);
+      const current = byPrice.get(bucket);
+      if (!current || state.probability > current.probability ||
+          (state.probability === current.probability && state.legs.length < current.legs.length)) {
+        byPrice.set(bucket, state);
+      }
+    }
+    states = [...byPrice.values()];
+    if (states.length > maxStates) {
+      states.sort((a, b) =>
+        Math.abs(Math.log(a.odds / JACKPOT_TARGET_ODDS)) -
+          Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
+        b.probability - a.probability ||
+        a.legs.length - b.legs.length
+      );
+      states = states.slice(0, maxStates);
+    }
+  }
+
+  const qualified = states.filter((state) =>
+    state.odds >= JACKPOT_MIN_ODDS && state.odds <= JACKPOT_MAX_ODDS
+  );
+  qualified.sort((a, b) =>
+    Math.abs(a.odds - JACKPOT_TARGET_ODDS) - Math.abs(b.odds - JACKPOT_TARGET_ODDS) ||
+    b.probability - a.probability ||
+    a.legs.length - b.legs.length
+  );
+  return qualified[0]?.legs ?? [];
+}
+
 export function buildSingleCouponBatch<T extends { match_id: string; probability: number | null }>(
   candidates: T[],
   count: number,
