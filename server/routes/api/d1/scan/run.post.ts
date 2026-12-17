@@ -683,12 +683,14 @@ export default defineHandler(async(event)=>{
   await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
     .bind(scanId,user.id,day,browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
   try{
-    const [fixtures,history,existing]=await Promise.all([
-      hasBrowserFixturePayload?Promise.resolve(browserFixtures??[]):readFixtures(day),readHistory(db,user.id),
+    const [fixtures,existing]=await Promise.all([
+      hasBrowserFixturePayload?Promise.resolve(browserFixtures??[]):readFixtures(day),
       db.prepare("SELECT id,external_id,source,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND ((kickoff_date=? OR substr(kickoff_at,1,10)=?) OR source='API-Football')")
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
+    const historySync=browserMode ? await syncApiFootballTeamHistory(db,env,user.id,scanId,scanInput.api_football_fixtures,day) : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"NON_BROWSER_SCAN"};
+    const history=await readHistory(db,user.id);
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
     await mirrorD1MatchesToOdds(oddsDb,matches);
