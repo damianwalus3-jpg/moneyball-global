@@ -7,13 +7,13 @@ import {
 } from "./d1-oddspapi";
 
 describe("OddsPapi Belgian odds adapter", () => {
-  it("uses the documented singular bookmaker parameter for odds-by-tournaments", () => {
+  it("uses the documented plural bookmakers parameter for odds-by-tournaments", () => {
     const url = new URL(oddsPapiRequestUrl(
       "/odds-by-tournaments?bookmaker=bwin.be&tournamentIds=17,8",
       "test-key",
     ));
-    expect(url.searchParams.get("bookmaker")).toBe("bwin.be");
-    expect(url.searchParams.get("bookmakers")).toBeNull();
+    expect(url.searchParams.get("bookmakers")).toBe("bwin.be");
+    expect(url.searchParams.get("bookmaker")).toBeNull();
     expect(url.searchParams.get("tournamentIds")).toBe("17,8");
     expect(url.searchParams.get("apiKey")).toBe("test-key");
   });
