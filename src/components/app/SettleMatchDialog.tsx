@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ResultForm } from "@/components/forms/SimpleForms";
 import { fetchMatchSettlementContext } from "@/lib/db";
-import { useAction } from "@/lib/queries";
+import { useAction } from "@/lib/use-action";
 import { settleMatch, type SettleMode } from "@/lib/settlement";
 import type { Match } from "@/lib/types";
 
