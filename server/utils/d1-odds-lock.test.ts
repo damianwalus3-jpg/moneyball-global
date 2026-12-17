@@ -28,13 +28,14 @@ const make = (overrides: Partial<ExistingPredictionQuote> = {}): ExistingPredict
 });
 
 describe("D1 first-confirmed-price locking", () => {
-  it("recognizes an already locked Belgian pre-match quote", () => {
+  it("recognizes an already locked pre-match quote from any bookmaker", () => {
     expect(asFrozenPredictionQuote(make())?.odds).toBe(1.85);
   });
 
-  it("rejects fair odds, unknown bookmakers, suspended and in-play prices", () => {
+  it("rejects fair odds, missing bookmaker identity, suspended and in-play prices", () => {
     expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_source: "TipsAudit" } }))).toBeNull();
-    expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_bookmaker: "Pinnacle" } }))).toBeNull();
+    expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_bookmaker: "Pinnacle" } }))?.odds).toBe(1.85);
+    expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_bookmaker: "" } }))).toBeNull();
     expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_suspended: true } }))).toBeNull();
     expect(asFrozenPredictionQuote(make({ data_coverage: { ...make().data_coverage as object, odds_phase: "live" } }))).toBeNull();
   });

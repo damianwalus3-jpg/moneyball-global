@@ -66,35 +66,18 @@ function accountResponse(
   }, 200, { "X-RateLimit-Remaining": String(perMinuteRemaining) });
 }
 
-function bookmakerCatalogue() {
-  return response({
-    errors: [],
-    response: [
-      { id: 6, name: "Bwin" },
-      { id: 10, name: "Ladbrokes" },
-      { id: 16, name: "Unibet" },
-      { id: 3, name: "Bet365" },
-    ],
-    paging: { current: 1, total: 1 },
-  });
-}
-
-function oddsForBookmaker(fixtureId: number, bookmakerId: number, bookmakerName: string) {
+function oddsForAllBookmakers(fixtureId: number) {
   return response({
     errors: [],
     response: [{
       fixture: { id: fixtureId, date: "2026-12-16T20:00:00+01:00" },
       teams: { home: { name: "Arsenal" }, away: { name: "Chelsea" } },
       update: new Date().toISOString(),
-      bookmakers: [{
-        id: bookmakerId,
-        name: bookmakerName,
-        bets: [{
-          id: 1,
-          name: "Match Winner",
-          values: [{ value: "Home", odd: "2.10" }, { value: "Draw", odd: "3.20" }, { value: "Away", odd: "3.50" }],
-        }],
-      }],
+      bookmakers: [
+        { id: 6, name: "Bwin", bets: [{ id: 1, name: "Match Winner", values: [{ value: "Home", odd: "2.10" }] }] },
+        { id: 3, name: "Bet365", bets: [{ id: 1, name: "Match Winner", values: [{ value: "Home", odd: "2.12" }] }] },
+        { id: 77, name: "Pinnacle", bets: [{ id: 1, name: "Match Winner", values: [{ value: "Home", odd: "2.14" }] }] },
+      ],
     }],
     paging: { current: 1, total: 1 },
   });
@@ -114,7 +97,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(readBrowserApiFootballKey()).toBe("");
   });
 
-  it("queries only catalogued target bookmakers by ID and reports account quota plus per-league odds coverage", async () => {
+  it("fetches all bookmakers in one paginated odds query and reports account quota plus per-league coverage", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
@@ -145,18 +128,11 @@ describe("browser-direct API-Football full daily scan transport", () => {
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
-      .mockResolvedValueOnce(bookmakerCatalogue())
-      .mockResolvedValueOnce(oddsForBookmaker(10, 6, "Bwin"))
-      .mockResolvedValueOnce(response({
-        errors: [],
-        response: [],
-        paging: { current: 1, total: 1 },
-      }))
-      .mockResolvedValueOnce(oddsForBookmaker(10, 10, "Ladbrokes"));
+      .mockResolvedValueOnce(oddsForAllBookmakers(10));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
 
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(fixturesUrl).toContain("https://v3.football.api-sports.io/fixtures?");
@@ -168,14 +144,12 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const [statusUrl] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(String(statusUrl)).toBe("https://v3.football.api-sports.io/status");
-    const [bwinUrl] = fetchMock.mock.calls[4] as [string, RequestInit];
-    const [unibetUrl] = fetchMock.mock.calls[5] as [string, RequestInit];
-    const [ladbrokesUrl] = fetchMock.mock.calls[6] as [string, RequestInit];
-    expect(String(bwinUrl)).toContain("bookmaker=6");
-    expect(String(unibetUrl)).toContain("bookmaker=16");
-    expect(String(ladbrokesUrl)).toContain("bookmaker=10");
-    expect(String(bwinUrl)).not.toContain("page=2");
-    expect(String(unibetUrl)).not.toContain("bookmaker=3");
+    const [oddsUrl] = fetchMock.mock.calls[3] as [string, RequestInit];
+    expect(String(oddsUrl)).toContain("https://v3.football.api-sports.io/odds?");
+    expect(String(oddsUrl)).toContain("date=2026-12-16");
+    expect(String(oddsUrl)).toContain("timezone=Europe%2FBrussels");
+    expect(String(oddsUrl)).toContain("page=1");
+    expect(String(oddsUrl)).not.toContain("bookmaker=");
 
     expect(result.api_football_fixture_source).toBe("api-football");
     expect(result.api_football_fixtures_total).toBe(7);
@@ -188,23 +162,16 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_filter_diagnostics!.catalog_seasons).toEqual([2026]);
     expect(result.api_football_filter_diagnostics!.samples.some(sample => sample.competition === "FA Cup" && sample.reason === "cup")).toBe(true);
 
-    expect(result.api_football_odds).toHaveLength(2);
-    expect(result.api_football_odds_pages_fetched).toBe(3);
-    expect(result.api_football_odds_pages_total).toBe(3);
+    expect(result.api_football_odds).toHaveLength(1);
+    expect(result.api_football_odds_pages_fetched).toBe(1);
+    expect(result.api_football_odds_pages_total).toBe(1);
     expect(result.api_football_odds_complete).toBe(true);
-    expect(result.api_football_odds.every(item => {
-      const books = item["bookmakers"] as Array<Record<string, unknown>>;
-      return books.every(book => [6, 10, 16].includes(Number(book["id"])));
-    })).toBe(true);
+    const returnedBooks = result.api_football_odds[0]!["bookmakers"] as Array<Record<string, unknown>>;
+    expect(returnedBooks.map(book => book["name"])).toEqual(["Bwin", "Bet365", "Pinnacle"]);
 
-    expect(result.api_football_bookmakers_catalog).toEqual([
-      { id: 6, name: "Bwin" },
-      { id: 10, name: "Ladbrokes" },
-      { id: 16, name: "Unibet" },
-      { id: 3, name: "Bet365" },
-    ]);
-    expect(result.api_football_bookmakers_catalog_total).toBe(4);
-    expect(result.api_football_bookmakers_catalog_status).toBe("fresh");
+    expect(result.api_football_bookmakers_catalog).toEqual([]);
+    expect(result.api_football_bookmakers_catalog_total).toBe(0);
+    expect(result.api_football_bookmakers_catalog_status).toBe("not_checked");
     expect(result.api_football_account).toEqual({
       plan: "Pro",
       subscription_active: true,
@@ -214,11 +181,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       requests_per_minute_remaining: 7,
     });
     expect(result.api_football_bookmaker_queries?.map(query => [query.id, query.name, query.status, query.fixtures])).toEqual([
-      [6, "Bwin", "returned", 1],
-      [16, "Unibet", "empty", 0],
-      [10, "Ladbrokes", "returned", 1],
-      [null, "circus", "not_in_catalog", 0],
-      [null, "betfirst", "not_in_catalog", 0],
+      [null, "Wszyscy bukmacherzy", "returned", 1],
     ]);
     expect(result.api_football_odds_coverage).toEqual({
       covered: 2,
@@ -234,37 +197,32 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(window.localStorage)).not.toContain("private@example.test");
   });
 
-  it("reuses the cached season and bookmaker catalogues plus short-lived account quota cache", async () => {
+  it("reuses the cached season catalogue and short-lived account quota cache without a catalogue request", async () => {
     saveBrowserApiFootballKey(KEY);
     const firstFetch = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [fixture(10, "England", "Premier League")], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(accountResponse())
-      .mockResolvedValueOnce(bookmakerCatalogue())
-      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
-      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", firstFetch);
     const first = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(first.api_football_fixtures_eligible).toBe(1);
-    expect(first.api_football_bookmakers_catalog_status).toBe("fresh");
-    expect(firstFetch).toHaveBeenCalledTimes(7);
+    expect(first.api_football_bookmakers_catalog_status).toBe("not_checked");
+    expect(firstFetch).toHaveBeenCalledTimes(4);
 
     const secondFetch = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [fixture(10, "England", "Premier League")], paging: { current: 1, total: 1 } }))
-      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
-      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", secondFetch);
     const second = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(second.api_football_fixtures_eligible).toBe(1);
     expect(second.api_football_filter_diagnostics!.catalog_cache_hits).toBe(1);
-    expect(second.api_football_bookmakers_catalog_status).toBe("cached");
+    expect(second.api_football_bookmakers_catalog_status).toBe("not_checked");
     expect(second.api_football_account?.plan).toBe("Pro");
-    expect(secondFetch).toHaveBeenCalledTimes(4);
+    expect(secondFetch).toHaveBeenCalledTimes(2);
   });
 
-  it("uses a validated stale bookmaker catalogue when the reference endpoint is rate-limited", async () => {
+  it("uses a validated stale bookmaker catalogue without spending an odds request", async () => {
     saveBrowserApiFootballKey(KEY);
     window.localStorage.setItem("moneyball.apiFootball.bookmakers.v1", JSON.stringify({
       cachedAt: Date.now() - 2 * 24 * 60 * 60 * 1000,
@@ -286,22 +244,17 @@ describe("browser-direct API-Football full daily scan transport", () => {
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
-      .mockResolvedValueOnce(response({
-        errors: { message: "Requests blocked by firewall due to abnormal traffic" },
-        response: [],
-      }, 403))
-      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
-      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(result.api_football_bookmakers_catalog_status).toBe("stale");
     expect(result.api_football_bookmakers_catalog.map(entry => entry.name)).toEqual(["Bwin", "Unibet", "Ladbrokes"]);
-    expect(result.api_football_bookmakers_catalog_error?.code).toBe("RATE_LIMIT");
-    expect(result.api_football_bookmaker_queries?.slice(0, 3).every(query => query.status === "empty")).toBe(true);
-    expect(result.api_football_bookmaker_queries?.slice(3).every(query => query.status === "not_in_catalog")).toBe(true);
+    expect(result.api_football_bookmakers_catalog_error).toBeUndefined();
+    expect(result.api_football_bookmaker_queries?.map(query => [query.name, query.status])).toEqual([
+      ["Wszyscy bukmacherzy", "empty"],
+    ]);
   });
 
   it("does not issue odds queries when the account daily quota is exhausted", async () => {
@@ -315,54 +268,52 @@ describe("browser-direct API-Football full daily scan transport", () => {
           subscription: { plan: "Free", active: true },
           requests: { current: 100, limit_day: 100 },
         },
-      }, 200, { "X-RateLimit-Remaining": "0" }))
-      .mockResolvedValueOnce(bookmakerCatalogue());
+      }, 200, { "X-RateLimit-Remaining": "0" }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(result.api_football_account?.requests_remaining).toBe(0);
-    expect(result.api_football_bookmaker_queries?.every(query => query.status === "skipped_quota")).toBe(true);
+    expect(result.api_football_bookmaker_queries?.map(query => query.status)).toEqual(["skipped_quota"]);
     expect(result.api_football_odds).toEqual([]);
     expect(result.api_football_odds_complete).toBe(false);
   });
 
-  it("debits the catalogue refresh from the quota before requesting bookmaker odds", async () => {
+  it("uses the last available daily API request for all bookmakers instead of a catalogue refresh", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [fixture(10, "England", "Premier League")], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(accountResponse(1, 5))
-      .mockResolvedValueOnce(bookmakerCatalogue());
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(result.api_football_account?.requests_remaining).toBe(1);
-    expect(result.api_football_bookmakers_catalog_status).toBe("fresh");
-    expect(result.api_football_bookmaker_queries?.every(query => query.status === "skipped_quota")).toBe(true);
+    expect(result.api_football_bookmakers_catalog_status).toBe("not_checked");
+    expect(result.api_football_bookmaker_queries?.map(query => query.status)).toEqual(["empty"]);
     expect(result.api_football_odds).toEqual([]);
+    expect(result.api_football_odds_complete).toBe(true);
   });
 
-  it("spends the remaining quota on at most one bookmaker request after the catalogue refresh", async () => {
+  it("uses the remaining API quota on one paginated all-bookmaker odds request", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [fixture(10, "England", "Premier League")], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
-      .mockResolvedValueOnce(accountResponse(2, 2))
-      .mockResolvedValueOnce(bookmakerCatalogue())
+      .mockResolvedValueOnce(accountResponse(1, 2))
       .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    const [firstOddsUrl] = fetchMock.mock.calls[4] as [string, RequestInit];
-    expect(String(firstOddsUrl)).toContain("bookmaker=6");
-    expect(result.api_football_bookmaker_queries?.map(query => query.status)).toEqual([
-      "empty", "skipped_quota", "skipped_quota", "not_in_catalog", "not_in_catalog",
-    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const [firstOddsUrl] = fetchMock.mock.calls[3] as [string, RequestInit];
+    expect(String(firstOddsUrl)).toContain("/odds?");
+    expect(String(firstOddsUrl)).not.toContain("bookmaker=");
+    expect(result.api_football_bookmaker_queries?.map(query => query.status)).toEqual(["empty"]);
     expect(result.api_football_odds).toEqual([]);
-    expect(result.api_football_odds_complete).toBe(false);
+    expect(result.api_football_odds_complete).toBe(true);
   });
 
   it("does not spend odds calls when the date has no eligible European senior fixtures", async () => {

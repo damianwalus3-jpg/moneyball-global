@@ -263,10 +263,10 @@ export function isFinishedStatus(status: string | null | undefined) {
   return ["finished","ft","aet","pen","cancelled","postponed","abandoned"].includes(String(status ?? "").toLowerCase());
 }
 
-/** A coupon price must have a source timestamp, be unsuspended, prematch and at most six hours old. */
-function isAllowedBelgianBookmaker(value: unknown): boolean {
-  const normalized = String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-  return ["bwin", "unibet", "ladbrokes", "circus", "betfirst"].some((name) => normalized.includes(name));
+/** A coupon price must identify its bookmaker; freshness and confirmation are validated separately. */
+function hasBookmakerName(value: unknown): boolean {
+  const name = String(value ?? "").trim();
+  return name.length > 0 && !/^(unknown|n\/a|none|null)$/i.test(name);
 }
 
 /** Model evidence gate shared by manual-odds promotion, coupons and dashboard candidates. */
@@ -293,7 +293,7 @@ export function hasSufficientPredictionEvidence(
     && String(coverage["odds_status"] ?? "").toUpperCase() === "CONFIRMED"
     && String(coverage["odds_phase"] ?? "").toLowerCase() === "prematch"
     && String(coverage["odds_suspended"] ?? "false").toLowerCase() !== "true"
-    && isAllowedBelgianBookmaker(coverage["odds_bookmaker"])
+    && hasBookmakerName(coverage["odds_bookmaker"])
     && !/tipsaudit|fair.?market|fair.?odds/i.test(String(coverage["odds_source"] ?? ""));
   return !!modelSource && Number.isFinite(modelCoverage) && modelCoverage >= 55
     && (historyCovered || marketConsensusCovered || bookmakerOddsCovered);
@@ -321,7 +321,7 @@ export function hasFreshConfirmedOdds(prediction: Prediction, nowMs: number): bo
   if (prediction.odds == null || !Number.isFinite(odds) || odds <= 1 || !coverage) return false;
   const source = String(coverage["odds_source"] ?? "").trim();
   const bookmaker = String(coverage["odds_bookmaker"] ?? "").trim();
-  if (!source || !isAllowedBelgianBookmaker(bookmaker) || /tipsaudit|fair.?market|fair.?odds/i.test(source)) return false;
+  if (!source || !hasBookmakerName(bookmaker) || /tipsaudit|fair.?market|fair.?odds/i.test(source)) return false;
   const capturedAt = Date.parse(String(coverage["odds_captured_at"] ?? ""));
   const lockedAt = Date.parse(String(coverage["odds_locked_at"] ?? ""));
   const immutableLock = coverage["odds_locked"] === true

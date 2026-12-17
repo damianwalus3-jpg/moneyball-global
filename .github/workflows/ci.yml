@@ -33,7 +33,7 @@ jobs:
         run: deno test --no-check supabase/functions/_shared/openmatchday-time.test.ts
       - name: Test result-sync European tier scope
         run: deno test --no-check supabase/functions/_shared/results-sync-scope.test.ts
-      - name: Test fresh Belgian bookmaker odds validation
+      - name: Test fresh all-bookmaker odds validation
         run: deno test --no-check supabase/functions/_shared/provider-odds-validation.test.ts
       - name: Test MoviOdds missing-key guard
         run: deno test --no-check supabase/functions/_shared/movi-odds-config.test.ts
