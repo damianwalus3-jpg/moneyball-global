@@ -223,7 +223,12 @@ DECLARE
   v_captured timestamptz;
   v_locked_at timestamptz;
 BEGIN
-  IF TG_OP='UPDATE' AND OLD.odds IS NOT NULL
+  IF TG_OP='UPDATE'
+     AND OLD.match_id=NEW.match_id
+     AND OLD.market=NEW.market
+     AND coalesce(OLD.selection,OLD.pick)=coalesce(NEW.selection,NEW.pick)
+     AND coalesce(OLD.owner_id,OLD.user_id)=coalesce(NEW.owner_id,NEW.user_id)
+     AND OLD.odds IS NOT NULL
      AND public.moneyball_prediction_has_fresh_confirmed_odds(OLD.odds,OLD.data_coverage,now()) THEN
     v_coverage:=coalesce(OLD.data_coverage,'{}'::jsonb);
     v_captured:=public.moneyball_safe_timestamptz(v_coverage->>'odds_captured_at');
