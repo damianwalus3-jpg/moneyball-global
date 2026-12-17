@@ -5,6 +5,7 @@ import {
   bankrollBalance,
   buildCouponBatch,
   buildSingleCouponBatch,
+  buildJackpotCoupon,
   couponPayout,
   couponStatus,
   effectiveOdds,
@@ -1133,5 +1134,37 @@ describe("separate model pick from bookmaker coupon readiness", () => {
     expect(evaluatePredictionDecision({ ...base, evidenceCovered: false, oddsReady: true }).verdict).toBe("ODRZUCONY");
     expect(evaluatePredictionDecision({ ...base, baselineOnly: true, oddsReady: true }).verdict).toBe("ODRZUCONY");
     expect(evaluatePredictionDecision({ ...base, modelCoverage: 54.9, oddsReady: true }).verdict).toBe("ODRZUCONY");
+  });
+});
+
+
+describe("JACKPOT coupon selection around AKO 3.00", () => {
+  it("finds the closest confirmed-odds combination and maximizes probability on a tie", () => {
+    const candidates = [
+      prediction("p1", "m1", 82, { odds: 1.5 }),
+      prediction("p2", "m2", 80, { odds: 2 }),
+      prediction("p3", "m3", 78, { odds: 1.4 }),
+      prediction("p4", "m4", 70, { odds: 2.15 }),
+      prediction("p5", "m5", 90, { odds: null }),
+    ];
+    const jackpot = buildJackpotCoupon(candidates);
+    expect(jackpot.map((item) => item.id)).toEqual(["p1", "p2"]);
+    expect(jackpot.reduce((total, item) => total * Number(item.odds), 1)).toBe(3);
+  });
+
+  it("uses at most one selection per match and accepts any leg count needed for the target", () => {
+    const candidates = [
+      prediction("same-best", "same-match", 88, { odds: 1.5 }),
+      prediction("same-worse", "same-match", 75, { odds: 1.4 }),
+      prediction("other", "other-match", 80, { odds: 2 }),
+    ];
+    expect(buildJackpotCoupon(candidates).map((item) => item.id)).toEqual(["same-best", "other"]);
+  });
+
+  it("returns no coupon when no valid fresh-odds combination is near 3.00", () => {
+    expect(buildJackpotCoupon([
+      prediction("p1", "m1", 90, { odds: 1.2 }),
+      prediction("p2", "m2", 85, { odds: 1.3 }),
+    ])).toEqual([]);
   });
 });
