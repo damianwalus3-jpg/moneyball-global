@@ -56,26 +56,28 @@ Użytkownik wielokrotnie i jednoznacznie wymagał, aby MONEYBALL GLOBAL:
 - Wykryto rozjazd domyślnej stawki w bazie (5 EUR) względem aktualnej reguły 4 EUR; poprawiono default i ścieżki ręcznego zatwierdzania.
 - MoviOdds bez klucza nie może wykonywać bezsensownych zapytań ani generować 500; dodano bezpieczny status skipped.
 
-## Stałe reguły, których nie zmieniać bez wyraźnej zgody
+## Aktualne reguły i stan Moneyball — 2026-12-17
 
-- Tylko MAIN: `damianwalus3-jpg/moneyball-global`, `main`, Cloudflare Worker `https://moneyball-global.damianwalus3.workers.dev/`.
-- Istniejący Supabase project `gzgeklcukrclgwbsmbsp`; brak nowego projektu/bazy.
-- Brak Lovable, Vercel, płatnych API i kluczy bez zgody.
-- Dzisiaj wg `Europe/Brussels`; europejskie krajowe ligi mężczyzn, poziom 1 i 2. Wykluczać puchary, rozgrywki międzynarodowe, kobiety, młodzież, rezerwy i niższe poziomy.
-- Nie usuwać historycznych meczów, predykcji, kuponów, nóg, wyników ani transakcji.
-- 1X2, Double Chance i GOALS to osobne rynki. Kandydat kuponowy wymaga >75% i aktualnego, potwierdzonego kursu; kupony dokładnie 3 różne mecze.
-- Nowe wybrane single i kupony: stawka wirtualna 4 EUR. Historyczne stawki zachować.
-- Nie fabrykować kursów, xG, składów, kontuzji ani wyników. Fair odds nie są kursem wypłaty.
-- Nie deklarować gotowości bez CI, Cloudflare deploy i zalogowanych testów E2E.
+- Repozytorium produkcyjne: `damianwalus3-jpg/moneyball-global`, gałąź `main`; host aplikacji: Cloudflare Worker `https://moneyball-global.damianwalus3.workers.dev/`. Nie używać Vercel jako hostingu produkcyjnego.
+- Cloudflare D1 jest rozwijanym backendem aplikacji (DB operacyjna, predictions A, predictions B, provider odds). Istniejący Supabase pozostaje zachowany jako źródło rollbacku do czasu pełnej walidacji danych, tras, logowania i Android E2E. Nie usuwać projektu, sekretów ani historii.
+- Reguły kuponów: prawdopodobieństwo ściśle (>65\%), EV co najmniej (+3\%), świeży potwierdzony kurs przedmeczowy; pierwsza potwierdzona cena pozostaje niezmienna.
+- Nowe kupony i nowe wybrane single używają wirtualnej stawki 5 EUR. Nie są wykonywane prawdziwe zakłady. Nie zmieniać historycznych stawek i zapisów bankrolla.
+- MAIN: pojedynczy typ; MEGA: dokładnie trzy różne mecze; JACKPOT: istniejący optymalizator AKO 2,80–3,00. Nie powtarzać meczu w kuponach danej partii/dnia.
+- Zakres skanowania: Europa geograficzna, seniorskie rozgrywki mężczyzn, data i godziny `Europe/Brussels`; wykluczać puchary/rozgrywki międzynarodowe, kobiety, młodzież i rezerwy zgodnie z kanonicznym filtrem.
+- Nie fabrykować kursów, xG, składów, kontuzji ani wyników. Nie używać kursów historycznych jako świeżych.
+- Nigdy nie prosić o klucz API-Football, hasło ani klucz odzyskiwania w rozmowie. Klucz API-Football jest przechowywany lokalnie w przeglądarce; nie trafia do D1 ani do POST Moneyball.
+- Użytkownik pracuje z Androida. Nie wymagać komputera ani self-hosted runnera; preferować walidację i wdrożenia w chmurze.
+- Nie uznawać migracji za zakończoną tylko na podstawie istnienia tabel D1. Health endpoint nadal raportuje `production_cutover=false` i `user_data_migrated=false`; wymagane są sprawdzone liczniki danych, brak naruszeń FK, pełny zakres tras, test logowania i E2E na Androidzie.
+- Ostatni trwały stan importu tabeli `provider_odds`: **180 000 / 219 022 (82,18%)**, pozostało 39 022 rekordy. Batch przeszedł porównanie 80 grup identyfikatorów oraz `PRAGMA foreign_key_check` bez naruszeń; następny batch musi kontynuować zapisany kursor, bez równoległego uruchamiania drugiego importu.
+- PR #207 został scalony do `main` jako `e1bf41439ed134e27acbae40bf1b9dbf3900fb05`: ekran Prognozy i ręczne CRUD prognoz korzystają z D1. Main CI i Cloudflare deploy dla tego commitu zakończyły się SUCCESS.
 
-## Bieżące priorytety — 2026-11-17
-1. Potwierdzić CI i deploy Cloudflare dla najnowszego commitu z poprawką stawki i formularzy.
-2. Wykonać bezpieczny test ręcznej promocji typu: stawka 4 EUR, potential return, wynik i statystyki; bez zapisywania fikcyjnego kuponu.
-3. Potwierdzić następny zaplanowany skan 15:00 Brussels po zmianie `moneyball-predict v243` i `moneyball-public-sources v62`; oczekiwane `public_source_error=null`.
-4. Potwierdzić `moneyball-movi-odds-sync v7` odpowiada skipped bez błędu, gdy klucz nie jest skonfigurowany.
-5. Dokończyć przegląd wszystkich ekranów pod kątem pełnych odczytów tabel i paginacji.
-6. Zbadać brak świeżych kursów i rozszerzyć darmowe pokrycie europejskich lig, bez obchodzenia ograniczeń dostawców.
-7. Dokończyć zalogowane E2E: import → predykcja → kupon 3-leg 4 EUR → wynik → ledger → statystyki.
+## Bieżące priorytety — 2026-12-17
+
+1. Dokończyć PR #208: D1 eksport/import tabel, kopie JSON/CSV, diagnostyka D1 w Ustawieniach i przekierowanie starego `/setup` do logowania D1. PR pozostaje otwarty do pełnego CI i deploy.
+2. Po PR #208 uruchomić dokładnie jedną kolejną partię `provider_odds` z zapisanego kursora i zweryfikować liczby źródła/docelowe oraz klucze obce; cel 219 022 rekordy.
+3. Dokończyć przenoszenie wszystkich aktywnych ścieżek aplikacji z Supabase: sprawdzić wyniki/settlement, formularze i ręczne importy; odróżnić aktywne komponenty od martwych legacy.
+4. Wykonać zalogowane Android E2E: logowanie hasłem D1, skan API-Football z lokalnym kluczem, import świeżych belgijskich kursów, automatyczne kupony MAIN/MEGA/JACKPOT, widok wyników i rozliczenia oraz backup/restore.
+5. Dopiero po zgodnych licznikach, wszystkich trasach, testach i potwierdzonym rollbacku rozważyć finalny cutover. Do tego czasu Supabase pozostaje nienaruszone.
 
 ## Jak utrzymywać ciągłość
 - Przed rozpoczęciem sesji: odczytaj ten indeks, końcówkę `PROJECT_STATE.md`, końcówkę `PROJECT_MEMORY_AND_REGRESSION_LOG.md`, ostatnie commity `main`, aktywne wersje Edge Functions i aktualny status Cloudflare.
