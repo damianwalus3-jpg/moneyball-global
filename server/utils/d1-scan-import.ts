@@ -1,4 +1,5 @@
 import { matchKey, type ParsedMatch, type ParsedPrediction } from "../../src/lib/scan-import";
+import type { Gender } from "../../src/lib/types";
 
 export interface NewD1ScanPrediction {
   match_id: string;
@@ -20,6 +21,26 @@ export function canonicalScanImportMatchKey(match: ParsedMatch): string {
     match.away_team,
     match.competition ?? "",
     match.gender,
+  );
+}
+
+
+export function canonicalExistingD1MatchKey(row: Record<string, unknown>): string | null {
+  const kickoff = row["kickoff_at"];
+  const home = row["home_team"];
+  const away = row["away_team"];
+  if (typeof kickoff !== "string" || !kickoff ||
+      typeof home !== "string" || !home ||
+      typeof away !== "string" || !away) return null;
+  const gender = typeof row["gender"] === "string" && row["gender"].trim()
+    ? row["gender"].trim() as Gender
+    : "men";
+  return matchKey(
+    kickoff,
+    home,
+    away,
+    typeof row["competition"] === "string" ? row["competition"] : "",
+    gender,
   );
 }
 
