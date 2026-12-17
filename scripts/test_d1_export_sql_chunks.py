@@ -173,7 +173,7 @@ def main() -> None:
         verify_db = sqlite3.connect(":memory:")
         verify_db.execute("CREATE TABLE app_users (id TEXT PRIMARY KEY)")
         verify_db.execute("CREATE TABLE matches (id TEXT PRIMARY KEY, owner_id TEXT)")
-        verify_db.execute("CREATE TABLE moneyball_tracker_source_audit (id TEXT PRIMARY KEY)")
+        verify_db.execute("CREATE TABLE moneyball_tracker_source_audit (id TEXT PRIMARY KEY, owner_id TEXT)")
         verify_db.execute("INSERT INTO app_users (id) VALUES ('owner')")
         verify_db.executemany(
             "INSERT INTO matches (id, owner_id) VALUES (?, ?)",
@@ -185,7 +185,11 @@ def main() -> None:
             "matches": 2,
             "moneyball_tracker_source_audit": 0,
         }
-        verify_ids = {"app_users": ["owner"], "matches": ["m1", "m2"]}
+        verify_ids = {
+            "app_users": ["owner"],
+            "matches": ["m1", "m2"],
+            "moneyball_tracker_source_audit": [],
+        }
         expected_checks = exporter.write_verification_sql(
             verify_dir, expected_counts, verify_ids, owner_id="owner"
         )
@@ -202,11 +206,11 @@ def main() -> None:
             name.removesuffix("__count"): value
             for name, value in zip((column[0] for column in cursor.description), count_row)
         }
-        assert actual_counts == {"moneyball_tracker_source_audit": 0}, actual_counts
+        assert actual_counts == {"__verification_dummy": 1}, actual_counts
 
         actual_checks = {}
         id_files = sorted((verify_dir / "verify_ids").glob("*.sql"))
-        assert len(id_files) == 2, id_files
+        assert len(id_files) == 3, id_files
         for sql_file in id_files:
             sql_text = sql_file.read_text(encoding="utf-8")
             assert sql_text.lstrip().upper().startswith("SELECT")
