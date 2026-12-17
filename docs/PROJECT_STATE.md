@@ -33,7 +33,12 @@ Last verified: 2026-12-17 (Europe/Brussels)
 - A new real browser scan using the user's locally stored API-Football key is still required. It must not be requested or copied into chat. The key stays in the user's phone browser storage.
 - The new scan must show the exact outcomes for Bwin ID 6, Unibet ID 16 and Ladbrokes ID 10, plus the actual plan and remaining quota. Only then can we tell whether the user's package returns quotes for these operators on today's fixtures.
 - API-Football's generic bookmaker catalogue has no verified Belgian `.be` domain indicator; do not approve a quote as Belgian-licensed solely from the brand name.
-- PR #121 (branch `fix/bookmaker-catalog-request-quota-budget-20261217`) is a small follow-up that subtracts a bookmaker-catalogue refresh request from the available API quota before sending odds queries. Its tests explicitly check zero, one and two remaining requests. Run gates and deploy only after they pass.
+- PR #121: https://github.com/damianwalus3-jpg/moneyball-global/pull/121 — MERGED on 2026-12-17 at 05:13 UTC. Merge/deployed main commit: `0e76331a84f0dc6adb3f50754777ae02261ab1a9`.
+- PR #121 Moneyball CI run `49981723789`: SUCCESS; 31 test files and 212/212 tests PASS, TypeScript PASS, production build PASS, Wrangler D1 dry-run PASS.
+- Post-merge validation workflow `49981885739`: SUCCESS. Cloudflare production deploy workflow `49981885674`: SUCCESS.
+- The production health endpoint was fetched again after PR #121 deployment and returned `ok=true`, `schema_ready=true`, `api_football_key_configured=true`; main, predictions A, predictions B and odds databases each returned ready with 7/7 migrations and no missing tables. The response still explicitly states `production_cutover=false` and `user_data_migrated=false`.
+- PR #121 now subtracts an API-Football bookmaker-catalogue refresh from the remaining daily and per-minute budget before target bookmaker odds queries. If no quota is confirmed, the catalogue is not refreshed and odds requests fail closed. Regression tests cover 0, 1 and 2 remaining calls. This logic is live in Cloudflare production.
+- Remaining user-side step: run one fresh scan from the authenticated MONEYBALL phone app (the API key is stored only in the phone browser) and inspect exact query results for Bwin ID 6, Unibet ID 16 and Ladbrokes ID 10. Never ask the user to paste the key into chat.
 - Do not change the historical 40,000-row archive, saved predictions, coupons, coupon legs or bankroll entries to address current bookmaker coverage.
 
 ## Current verified update — bookmaker discovery and odds freshness (2026-12-17)
