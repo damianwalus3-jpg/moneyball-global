@@ -11,7 +11,20 @@ import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
 import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
 import type { Gender } from "../../../../src/lib/types";
 
+// Keep the chunk below SQLite/D1 bind-parameter limits.
 const QUERY_CHUNK = 100;
+
+class CouponPageQueryError extends Error {
+  constructor(readonly stage: string) { super("Coupon page query failed at " + stage); }
+}
+async function atStage<T>(stage: string, operation: Promise<T>): Promise<T> {
+  try { return await operation; }
+  catch (error) {
+    console.error("[coupon-page-data] " + stage, error instanceof Error ? error.message : String(error));
+    throw new CouponPageQueryError(stage);
+  }
+}
+
 
 async function selectByIds(
   db: D1DatabaseBinding,
@@ -74,7 +87,7 @@ export default defineHandler(async (event) => {
   }
 
   try {
-    const user = await getSessionUser(db, request);
+    const user = await atStage("session_lookup", getSessionUser(db, request));
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
     const day = brusselsDayKey(new Date());
@@ -87,17 +100,17 @@ export default defineHandler(async (event) => {
     }
 
     const [matchesResult, couponsResult, legsResult] = await Promise.all([
-      db.prepare(
+      atStage("load_today_matches", db.prepare(
         "SELECT * FROM matches WHERE owner_id = ? AND " +
           "((kickoff_at >= ? AND kickoff_at < ?) OR (kickoff_at IS NULL AND kickoff_date = ?)) " +
           "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC",
-      ).bind(user.id, from, to, day).all<Record<string, unknown>>(),
-      db.prepare(
+      ).bind(user.id, from, to, day).all<Record<string, unknown>>()),
+      atStage("load_coupons", db.prepare(
         "SELECT * FROM coupons WHERE owner_id = ? ORDER BY created_at DESC",
-      ).bind(user.id).all<Record<string, unknown>>(),
-      db.prepare(
+      ).bind(user.id).all<Record<string, unknown>>()),
+      atStage("load_coupon_legs", db.prepare(
         "SELECT * FROM coupon_legs WHERE owner_id = ? ORDER BY created_at ASC, leg_number ASC",
-      ).bind(user.id).all<Record<string, unknown>>(),
+      ).bind(user.id).all<Record<string, unknown>>()),
     ]);
 
     const todayMatches = (matchesResult.results ?? []).filter((row) =>
@@ -118,10 +131,10 @@ export default defineHandler(async (event) => {
     const linkedPredictionIds = legs.map((leg) => String(leg["prediction_id"] ?? "")).filter(Boolean);
 
     const [linkedPredictions, mainTodayPredictions, shardATodayPredictions, shardBTodayPredictions] = await Promise.all([
-      selectByIds(db, "predictions", "id", user.id, linkedPredictionIds),
-      selectTodayPredictions(db, user.id, todayMatchIds),
-      selectTodayPredictions(predictionsA, user.id, todayMatchIds),
-      selectTodayPredictions(predictionsB, user.id, todayMatchIds),
+      atStage("load_linked_predictions_main", selectByIds(db, "predictions", "id", user.id, linkedPredictionIds)),
+      atStage("load_today_predictions_main", selectTodayPredictions(db, user.id, todayMatchIds)),
+      atStage("load_today_predictions_shard_a", selectTodayPredictions(predictionsA, user.id, todayMatchIds)),
+      atStage("load_today_predictions_shard_b", selectTodayPredictions(predictionsB, user.id, todayMatchIds)),
     ]);
 
     const allPredictionRows = new Map<string, Record<string, unknown>>();
@@ -140,8 +153,8 @@ export default defineHandler(async (event) => {
     ].filter(Boolean))];
 
     const [historicalMatches, results] = await Promise.all([
-      selectByIds(db, "matches", "id", user.id, allMatchIds),
-      selectByIds(db, "match_results", "match_id", user.id, allMatchIds),
+      atStage("load_historical_matches", selectByIds(db, "matches", "id", user.id, allMatchIds)),
+      atStage("load_match_results", selectByIds(db, "match_results", "match_id", user.id, allMatchIds)),
     ]);
 
     const data = buildD1CouponPageData({
@@ -171,7 +184,9 @@ export default defineHandler(async (event) => {
         ],
       },
     });
-  } catch {
-    return jsonResponse({ ok: false, error: "COUPON_PAGE_QUERY_FAILED" }, 503);
+  } catch (error) {
+    const stage = error instanceof CouponPageQueryError ? error.stage : "assemble_response";
+    console.error("[coupon-page-data] request failed at " + stage, error instanceof Error ? error.message : String(error));
+    return jsonResponse({ ok: false, error: "COUPON_PAGE_QUERY_FAILED", diagnostic_stage: stage }, 503);
   }
 });
