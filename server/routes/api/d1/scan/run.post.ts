@@ -12,6 +12,7 @@ import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } fr
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
+import { isFreshOddsPapiTimestamp, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -273,6 +274,226 @@ async function importOdds(
   }
   return {imported:rows.length,provider_fixtures:payloads.length,matched_fixtures:matchedFixtures,matched_by_fixture_id:matchedByFixtureId,team_names_matched:teamNamesMatched,started_or_finished_fixtures:startedOrFinishedFixtures,time_mismatch_fixtures:timeMismatchFixtures,unmatched_samples:unmatchedSamples,belgian_bookmakers:belgianBookmakers,mapped_quotes:rows.length,odds_rows_with_bookmakers:oddsRowsWithBookmakers,odds_rows_without_bookmakers:oddsRowsWithoutBookmakers,stale_odds_updates:staleOddsUpdates,missing_odds_updates:missingOddsUpdates,future_odds_updates:futureOddsUpdates,observed_bookmakers:[...observedBookmakers],supported_bookmakers:[...supportedBookmakers],available_belgian_bookmakers:availableBelgianBookmakers,bookmaker_catalog_names:bookmakerCatalogNames,bookmaker_catalog_total:bookmakerCatalogTotal,bookmaker_catalog_status:bookmakerCatalogStatus,bookmaker_catalog_error:normalizedCatalogError};
 }
+
+type OddsPapiImportStats = {
+  status: "imported" | "no_quotes" | "no_key" | "provider_error";
+  requests: number;
+  tournaments_checked: number;
+  provider_fixtures: number;
+  matched_fixtures: number;
+  quotes_saved: number;
+  stale_quotes: number;
+  missing_timestamps: number;
+  bookmaker: "bwin.be";
+  error?: string;
+};
+
+async function fetchOddsPapiPayload(path: string, apiKey: string): Promise<unknown> {
+  const response = await fetch(oddsPapiRequestUrl(path, apiKey), {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(30000),
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = payload && typeof payload === "object"
+      ? String((payload as Record<string, unknown>)["message"] ?? (payload as Record<string, unknown>)["error"] ?? "")
+      : "";
+    throw new Error("ODDSPAPI_HTTP_" + response.status + (detail ? ": " + detail.slice(0, 180) : ""));
+  }
+  if (payload == null) throw new Error("ODDSPAPI_INVALID_RESPONSE");
+  return payload;
+}
+
+function oddsPapiList(payload: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(payload)) return payload.filter((item): item is Record<string, unknown> =>
+    Boolean(item) && typeof item === "object" && !Array.isArray(item),
+  );
+  if (payload && typeof payload === "object") {
+    const value = payload as Record<string, unknown>;
+    for (const key of ["data", "response", "results"]) {
+      if (Array.isArray(value[key])) return (value[key] as unknown[]).filter((item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === "object" && !Array.isArray(item),
+      );
+    }
+  }
+  return [];
+}
+
+async function importOddsPapi(
+  apiKey: string,
+  day: string,
+  matches: MatchRow[],
+  oddsDb: D1DatabaseBinding,
+): Promise<OddsPapiImportStats> {
+  if (!apiKey.trim()) {
+    return {
+      status: "no_key", requests: 0, tournaments_checked: 0, provider_fixtures: 0,
+      matched_fixtures: 0, quotes_saved: 0, stale_quotes: 0, missing_timestamps: 0,
+      bookmaker: "bwin.be",
+    };
+  }
+
+  // Free OddsPapi tier: 250 calls/month. One scan uses exactly three calls:
+  // tournament catalogue + market catalogue + one Bwin BE odds batch.
+  const [tournamentPayload, marketPayload] = await Promise.all([
+    fetchOddsPapiPayload("/tournaments?sportId=10&language=en", apiKey),
+    fetchOddsPapiPayload("/markets?language=en", apiKey),
+  ]);
+  const tournaments = oddsPapiList(tournamentPayload);
+  const markets = oddsPapiList(marketPayload).filter((market) => Number(market["sportId"]) === 10);
+  const eligibleTournaments = tournaments.filter((tournament) => {
+    const country = String(tournament["categoryName"] ?? "");
+    const competition = String(tournament["tournamentName"] ?? "");
+    const activeFixtures = Number(tournament["futureFixtures"] ?? 0) +
+      Number(tournament["upcomingFixtures"] ?? 0) + Number(tournament["liveFixtures"] ?? 0);
+    return isGeographicEuropeCountry(country) &&
+      isEligibleDomesticSeniorLeague(country, competition) &&
+      activeFixtures > 0;
+  });
+  const tournamentIds = eligibleTournaments
+    .map((item) => Number(item["tournamentId"]))
+    .filter((id) => Number.isSafeInteger(id) && id > 0);
+  if (tournamentIds.length === 0) {
+    return {
+      status: "no_quotes", requests: 2, tournaments_checked: 0, provider_fixtures: 0,
+      matched_fixtures: 0, quotes_saved: 0, stale_quotes: 0, missing_timestamps: 0,
+      bookmaker: "bwin.be",
+    };
+  }
+
+  // OddsPapi v4 documents singular 'bookmaker' for /odds-by-tournaments.
+  // The former Supabase adapter used plural 'bookmakers', which is not the
+  // documented parameter for this endpoint and can silently return no prices.
+  const oddsPayload = await fetchOddsPapiPayload(
+    "/odds-by-tournaments?bookmaker=bwin.be&tournamentIds=" +
+      encodeURIComponent(tournamentIds.join(",")) +
+      "&language=en&verbosity=3&oddsFormat=decimal",
+    apiKey,
+  );
+  const providerFixtures = oddsPapiList(oddsPayload);
+  const marketById = new Map(markets.map((market) => [String(market["marketId"]), market]));
+  const now = Date.now();
+  const capturedAt = new Date(now).toISOString();
+  const usedFixtures = new Set<string>();
+  const matched: Array<{ match: MatchRow; fixture: Record<string, unknown> }> = [];
+
+  for (const match of matches) {
+    const home = oddsPapiTeamKey(match.home_team);
+    const away = oddsPapiTeamKey(match.away_team);
+    const kickoff = Date.parse(match.kickoff_at);
+    if (!home || !away || !Number.isFinite(kickoff)) continue;
+    let best: Record<string, unknown> | null = null;
+    let bestDelta = Number.POSITIVE_INFINITY;
+    for (const fixture of providerFixtures) {
+      const fixtureId = String(fixture["fixtureId"] ?? "");
+      if (!fixtureId || usedFixtures.has(fixtureId)) continue;
+      if (home !== oddsPapiTeamKey(fixture["participant1Name"]) ||
+          away !== oddsPapiTeamKey(fixture["participant2Name"])) continue;
+      const appCountry = String(match.country ?? "").trim().toLowerCase();
+      const providerCountry = String(fixture["categoryName"] ?? "").trim().toLowerCase();
+      if (appCountry && providerCountry && appCountry !== providerCountry) continue;
+      const start = Date.parse(String(fixture["startTime"] ?? ""));
+      const delta = Math.abs(start - kickoff);
+      if (!Number.isFinite(start) || start <= now || delta > 4 * 60 * 60 * 1000) continue;
+      const status = String(fixture["statusName"] ?? "").toLowerCase();
+      if (status && !status.includes("pre") && !status.includes("upcoming")) continue;
+      if (delta < bestDelta) {
+        best = fixture;
+        bestDelta = delta;
+      }
+    }
+    if (best) {
+      usedFixtures.add(String(best["fixtureId"]));
+      matched.push({ match, fixture: best });
+    }
+  }
+
+  const columns = [
+    "id", "owner_id", "match_id", "provider", "provider_fixture_id", "bookmaker",
+    "sport", "market_group_id", "market_id", "market_name", "selection_id",
+    "selection_label", "selection_side", "selection_line", "selection_handicap",
+    "odds", "suspended", "phase", "price_timestamp", "provider_polled_at",
+    "captured_at", "raw_quote", "mapped_market", "mapped_selection",
+  ];
+  const rows: Array<Array<string | number | null>> = [];
+  let staleQuotes = 0;
+  let missingTimestamps = 0;
+
+  for (const { match, fixture } of matched) {
+    const bookmakerOdds = fixture["bookmakerOdds"] && typeof fixture["bookmakerOdds"] === "object"
+      ? (fixture["bookmakerOdds"] as Record<string, unknown>)["bwin.be"] as Record<string, unknown> | undefined
+      : undefined;
+    if (!bookmakerOdds || bookmakerOdds["bookmakerIsActive"] !== true || bookmakerOdds["suspended"] === true) continue;
+    const fixtureMarkets = bookmakerOdds["markets"] && typeof bookmakerOdds["markets"] === "object"
+      ? bookmakerOdds["markets"] as Record<string, unknown>
+      : {};
+    for (const [marketId, marketValue] of Object.entries(fixtureMarkets)) {
+      const market = marketById.get(marketId);
+      if (!market || market["playerProp"] === true || !marketValue ||
+          typeof marketValue !== "object" || (marketValue as Record<string, unknown>)["marketActive"] === false) continue;
+      const outcomes = (marketValue as Record<string, unknown>)["outcomes"];
+      if (!outcomes || typeof outcomes !== "object") continue;
+      for (const [outcomeId, outcomeValue] of Object.entries(outcomes as Record<string, unknown>)) {
+        if (!outcomeValue || typeof outcomeValue !== "object") continue;
+        const outcomeMeta = Array.isArray(market["outcomes"])
+          ? (market["outcomes"] as Array<Record<string, unknown>>).find((item) => String(item["outcomeId"]) === outcomeId)
+          : undefined;
+        const outcomeName = String(outcomeMeta?.["outcomeName"] ??
+          (outcomeValue as Record<string, unknown>)["outcomeName"] ?? "");
+        const mapped = mapOddsPapiSelection(market, outcomeName);
+        if (!mapped) continue;
+        const players = (outcomeValue as Record<string, unknown>)["players"];
+        if (!players || typeof players !== "object") continue;
+        const player = (players as Record<string, unknown>)["0"];
+        if (!player || typeof player !== "object") continue;
+        const price = player as Record<string, unknown>;
+        if (price["active"] !== true) continue;
+        const odds = Number(price["price"]);
+        if (!Number.isFinite(odds) || odds <= 1) continue;
+        const priceTimestamp = String(price["bookmakerChangedAt"] ?? price["changedAt"] ?? "");
+        if (!priceTimestamp) {
+          missingTimestamps++;
+          continue;
+        }
+        if (!isFreshOddsPapiTimestamp(priceTimestamp, now)) {
+          staleQuotes++;
+          continue;
+        }
+        const handicap = market["handicap"] == null ? null : String(market["handicap"]);
+        const numericHandicap = handicap == null ? null : Number(handicap.replace(",", "."));
+        rows.push([
+          crypto.randomUUID(), match.owner_id, match.id, "OddsPapi", String(fixture["fixtureId"]),
+          "Bwin Belgium", "soccer", marketId, marketId, String(market["marketName"] ?? "Unknown"),
+          outcomeId, outcomeName, outcomeName, handicap,
+          numericHandicap != null && Number.isFinite(numericHandicap) ? numericHandicap : null,
+          odds, 0, "prematch", priceTimestamp, capturedAt, capturedAt,
+          JSON.stringify({ fixtureId: fixture["fixtureId"], fixturePath: bookmakerOdds["fixturePath"], market, outcome: outcomeMeta, player: price }),
+          mapped.market, mapped.selection,
+        ]);
+      }
+    }
+  }
+
+  for (let offset = 0; offset < rows.length; offset += 40) {
+    const chunk = rows.slice(offset, offset + 40);
+    const values = chunk.map(() => "(" + columns.map(() => "?").join(",") + ")").join(",");
+    await oddsDb.prepare("INSERT INTO provider_odds (" + columns.join(",") + ") VALUES " + values)
+      .bind(...chunk.flat()).run();
+  }
+
+  return {
+    status: rows.length > 0 ? "imported" : "no_quotes",
+    requests: 3,
+    tournaments_checked: eligibleTournaments.length,
+    provider_fixtures: providerFixtures.length,
+    matched_fixtures: matched.length,
+    quotes_saved: rows.length,
+    stale_quotes: staleQuotes,
+    missing_timestamps: missingTimestamps,
+    bookmaker: "bwin.be",
+  };
+}
+
 async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[]):Promise<Map<string,QuoteRow[]>>{
   const output=new Map<string,QuoteRow[]>();
   for(let offset=0;offset<matchIds.length;offset+=70){
