@@ -11,6 +11,7 @@ interface CloudflareScheduledHookPayload {
 }
 
 export default definePlugin((nitroApp) => {
+  console.log("[moneyball-d1-results-sync] Nitro cloudflare:scheduled hook registered");
   nitroApp.hooks.hook("cloudflare:scheduled", async (payload) => {
     const event = payload as unknown as CloudflareScheduledHookPayload;
     await handleD1ScheduledResults(event.controller, event.env);
