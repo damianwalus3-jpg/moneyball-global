@@ -1,4 +1,4 @@
-import type { CouponFinanceSummary, CouponPageData } from "./db";
+import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, DashboardSummary } from "./db";
 import type { BankrollTransaction, Coupon, JackpotEntry, Match, MatchResult, Prediction, ScanRun, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
@@ -223,6 +223,20 @@ export async function fetchD1LatestScanRun(): Promise<ScanRun | null> {
     "/api/d1/scan/latest",
   );
   return result.scan;
+}
+
+export interface D1TrackerDashboard {
+  day: string;
+  summary: DashboardSummary;
+  picks: DashboardSelectedPick[];
+  data_sources: {
+    operational: string;
+    predictions: string[];
+  };
+}
+
+export async function fetchD1TrackerDashboard(): Promise<D1TrackerDashboard> {
+  return await d1Request<D1ApiEnvelope & D1TrackerDashboard>("/api/d1/tracker-dashboard");
 }
 
 export async function getD1Session(): Promise<{ id: string; email: string } | null> {
