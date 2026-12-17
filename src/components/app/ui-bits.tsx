@@ -30,13 +30,13 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-6 flex flex-col gap-4 border-b border-border/70 pb-5 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        {eyebrow && <div className="eyebrow mb-1">{eyebrow}</div>}
-        <h1 className="text-3xl font-bold uppercase leading-none sm:text-4xl">{title}</h1>
-        {description && <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{description}</p>}
+        {eyebrow && <div className="eyebrow mb-2 flex items-center gap-2"><span className="inline-block size-1.5 rounded-full bg-primary" />{eyebrow}</div>}
+        <h1 className="font-display text-3xl font-bold leading-tight tracking-wide sm:text-4xl">{title}</h1>
+        {description && <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end [&_button]:min-h-10">{actions}</div>}
     </div>
   );
 }
@@ -53,7 +53,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="surface-card flex flex-col items-center px-6 py-10 text-center">
+    <div className="surface-card flex flex-col items-center border-dashed px-6 py-12 text-center">
       <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
         <Icon className="size-6" />
       </div>
@@ -80,7 +80,7 @@ export function StatCard({
   className?: string;
 }) {
   return (
-    <div className={cn(tone === "primary" ? "surface-hero" : "surface-card", "p-4", className)}>
+    <div className={cn(tone === "primary" ? "surface-hero" : "surface-card", "relative min-h-28 overflow-hidden p-4", tone === "warning" && "border-warning/25", tone === "danger" && "border-destructive/25", className)}>
       <div className="flex items-center justify-between">
         <span className="eyebrow">{label}</span>
         {Icon && (
