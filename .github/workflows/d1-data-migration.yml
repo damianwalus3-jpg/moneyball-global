@@ -337,7 +337,6 @@ jobs:
             core|verify_core) database="moneyball-global-db" ;;
             verify_predictions_a|predictions_a) database="moneyball-predictions-a-db" ;;
             verify_predictions_b|predictions_b) database="moneyball-predictions-b-db" ;;
-            predictions_b) database="moneyball-predictions-b-db" ;;
             provider_odds) database="moneyball-provider-odds-db" ;;
             *) echo "Unsupported phase $PHASE" >&2; exit 1 ;;
           esac
