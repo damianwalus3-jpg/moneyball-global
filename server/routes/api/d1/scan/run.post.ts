@@ -11,6 +11,7 @@ import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApi
 import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
+import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -22,7 +23,7 @@ type QuoteRow = Record<string,unknown> & {
   suspended:number|boolean; price_timestamp:string; provider_polled_at:string; captured_at:string;
   mapped_market:string; mapped_selection:string;
 };
-const STAKE=5, MODEL="MONEYBALL D1 POISSON 1.0", SIX_HOURS=6*60*60*1000;
+const STAKE=5, MODEL="MONEYBALL D1 POISSON 1.0", SIX_HOURS=API_FOOTBALL_ODDS_MAX_AGE_MS;
 const BOOKMAKERS=["bwin","unibet","ladbrokes","circus","betfirst"];
 function dayKey(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
 function clean(s:string){return s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&nbsp;/g," ").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();}
@@ -246,10 +247,11 @@ async function importOdds(
       if(supported&&name)supportedBookmakers.add(name);
       return {book,name,supported};
     });
-    const update=String(item["update"]??"");const updateMs=Date.parse(update);
-    if(!Number.isFinite(updateMs)){missingOddsUpdates++;continue;}
-    if(updateMs>now){futureOddsUpdates++;continue;}
-    if(now-updateMs>SIX_HOURS){staleOddsUpdates++;continue;}
+    const update=String(item["update"]??"");
+    const updateFreshness=classifyApiFootballOddsUpdate(update,now);
+    if(updateFreshness==="missing"){missingOddsUpdates++;continue;}
+    if(updateFreshness==="future"){futureOddsUpdates++;continue;}
+    if(updateFreshness==="stale"){staleOddsUpdates++;continue;}
     for(const resolved of resolvedBooks){
       if(!resolved.supported||!resolved.name)continue;
       belgianBookmakers++;
