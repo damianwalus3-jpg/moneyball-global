@@ -87,3 +87,24 @@ Official docs:
 - Merge only after required checks are green.
 - Production `main` must deploy with the production deploy command (`npx wrangler deploy`), not the Preview command. Verify Cloudflare's production deployment status and then perform one real scan.
 - If the preview runtime is needed for end-to-end testing, provision four isolated preview D1 databases and add their bindings under `previews.d1_databases`; never reuse production IDs for branch previews.
+
+
+## Production repair merged and deployed (2026-12-17 09:56 UTC)
+- PR #134 merged successfully using squash.
+- Merge commit on `main`: `6d32a9cd07fdb04399616ffda0e4b6d2256063c7`.
+- GitHub CI run `50025716101`: SUCCESS.
+- Production Cloudflare deploy run `50025716195`: SUCCESS.
+  - Geographic Europe scope helper: PASS.
+  - Supabase Edge Functions type-check: PASS.
+  - Tests: PASS.
+  - API-Football egress relay syntax: PASS.
+  - Type-check: PASS.
+  - Cloudflare Worker build: PASS.
+  - Deploy to Cloudflare Workers: PASS.
+  - Verify all four production D1 databases and seven migrations: PASS.
+- D1 diagnostics run `50025716149`: SUCCESS.
+- Production branch `main` is now at `6d32a9cd07fdb04399616ffda0e4b6d2256063c7`.
+- The Vercel status check remains failed because the free daily deployment cap was exceeded. This is a separate, unused Vercel deployment path; it does not invalidate the successful Cloudflare Worker production deployment. Do not pay/upgrade Vercel.
+- The production deployment proves the code is live and D1 infrastructure checks passed. It does NOT prove a real API-Football scan has completed or that odds rows were imported. The next proof requires one user-triggered scan with the locally stored API-Football key.
+- User action: open `/mecze`, confirm the local key remains saved, then press `Uruchom skan` once. If a cooldown message appears, wait for the displayed cooldown rather than repeatedly pressing. Send the resulting scan status/details (not the API key).
+- On successful scan, inspect `history_sync`, fixtures count, provider odds count and accepted bookmakers, prediction count, and any remaining SQL errors. Check for duplicate coupon creation and bankroll movement; no coupon should be claimed until confirmed.
