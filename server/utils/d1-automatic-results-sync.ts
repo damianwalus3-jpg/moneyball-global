@@ -122,21 +122,32 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
   }
   const leagues = rotateEspnLeagues(allMappedLeagues, rotationSlot, MAX_ESPN_LEAGUES_PER_DATE);
   const espn: PublicScoreFixture[] = [];
+  const espnFixturesByLeague: Record<string, number> = {};
+  const espnFailedLeagues: string[] = [];
   const requests = await Promise.allSettled(leagues.map((league) =>
     fetchD1EspnScoreboard(league, date)
   ));
   for (let index = 0; index < requests.length; index += 1) {
     const result = requests[index];
-    if (!result) continue;
-    if (result.status === "fulfilled") espn.push(...result.value);
-    else errors.push("ESPN " + leagues[index] + ": " + (result.reason instanceof Error ? result.reason.message : "request_failed"));
+    const league = leagues[index];
+    if (!result || !league) continue;
+    if (result.status === "fulfilled") {
+      espnFixturesByLeague[league] = result.value.length;
+      espn.push(...result.value);
+    } else {
+      espnFailedLeagues.push(league);
+      errors.push("ESPN " + league + ": " + (result.reason instanceof Error ? result.reason.message : "request_failed"));
+    }
   }
   return {
     footyNomad,
     espn,
     errors,
     espnLeaguesQueried: leagues.length,
-    unmappedCompetitions: unmappedCompetitions.length,
+    espnLeaguesRequested: leagues,
+    espnFixturesByLeague,
+    espnFailedLeagues,
+    unmappedCompetitions,
   };
 }
 export function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
@@ -390,7 +401,11 @@ export interface D1ResultSyncSummary {
   footynomad_fixture_candidates?: number;
   espn_leagues_queried?: number;
   espn_fixtures_received?: number;
+  espn_leagues_requested?: string[];
+  espn_fixtures_by_league?: Record<string, number>;
+  espn_failed_leagues?: string[];
   unmapped_competitions?: number;
+  unmapped_competition_labels?: string[];
   d1_match_candidates_checked?: number;
   ambiguous_d1_match_candidates?: number;
   unconfirmed_reasons?: Record<string, number>;
@@ -464,7 +479,11 @@ export async function runD1AutomaticResultSync(
     footynomad_fixture_candidates: 0,
     espn_leagues_queried: 0,
     espn_fixtures_received: 0,
+    espn_leagues_requested: [],
+    espn_fixtures_by_league: {},
+    espn_failed_leagues: [],
     unmapped_competitions: 0,
+    unmapped_competition_labels: [],
     d1_match_candidates_checked: 0,
     ambiguous_d1_match_candidates: 0,
     unconfirmed_reasons: {},
@@ -484,7 +503,15 @@ export async function runD1AutomaticResultSync(
     summary.footynomad_fixture_candidates = Number(summary.footynomad_fixture_candidates) + publicFeeds.footyNomad.length;
     summary.espn_leagues_queried = Number(summary.espn_leagues_queried) + publicFeeds.espnLeaguesQueried;
     summary.espn_fixtures_received = Number(summary.espn_fixtures_received) + publicFeeds.espn.length;
+    summary.espn_leagues_requested = [...new Set([...(summary.espn_leagues_requested ?? []), ...publicFeeds.espnLeaguesRequested])];
+    const fixtureCounts = summary.espn_fixtures_by_league ?? {};
+    for (const [league, count] of Object.entries(publicFeeds.espnFixturesByLeague)) {
+      fixtureCounts[league] = Number(fixtureCounts[league] ?? 0) + count;
+    }
+    summary.espn_fixtures_by_league = fixtureCounts;
+    summary.espn_failed_leagues = [...new Set([...(summary.espn_failed_leagues ?? []), ...publicFeeds.espnFailedLeagues])];
     summary.unmapped_competitions = Number(summary.unmapped_competitions) + publicFeeds.unmappedCompetitions;
+    summary.unmapped_competition_labels = [...new Set([...(summary.unmapped_competition_labels ?? []), ...publicFeeds.unmappedCompetitions])];
     for (const match of matches) {
       const normalizedHome = normalizeResultTeam(match.home_team);
       const normalizedAway = normalizeResultTeam(match.away_team);
