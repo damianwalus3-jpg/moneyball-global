@@ -224,9 +224,16 @@ export async function reconcileD1Coupon(couponId: string): Promise<D1CouponRecon
 }
 
 
+export interface D1MatchPageMatch extends Record<string,unknown> {
+ result_home_score?:number|null;
+ result_away_score?:number|null;
+ result_verified?:number|null;
+ result_source?:string|null;
+ result_finished_at?:string|null;
+}
 export interface D1MatchPage {
  date:string;
- matches:Array<Record<string,unknown>>;
+ matches:D1MatchPageMatch[];
  predictions:Array<Record<string,unknown>>;
  latest_scan:Record<string,unknown>|null;
  api_football_configured:boolean;
