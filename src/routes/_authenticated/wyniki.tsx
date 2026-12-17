@@ -104,7 +104,7 @@ function Wyniki() {
           </div>
         )}
         {(syncReport.provider_errors?.length ?? 0) > 0 && (
-          <div className="text-xs text-warning">Błędy dostawców: {syncReport.provider_errors?.length}. Szczegóły zapisano w audycie synchronizacji.</div>
+          <div className="text-xs text-warning">Uwagi źródeł i mapowania: {syncReport.provider_errors?.length}. Szczegóły zapisano w audycie synchronizacji.</div>
         )}
       </section>
     )}
