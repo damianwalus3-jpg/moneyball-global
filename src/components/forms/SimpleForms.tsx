@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/app/ui-bits";
 import { insertRow, updateRow, fetchAll } from "@/lib/db";
-import { FIXED_STAKE_EUR, canPromoteManualOdds, hasFreshConfirmedOdds, isCouponCandidate, isFreshOddsTimestamp, isValidOddsSourceUrl, signedAmount, TX_LABELS } from "@/lib/domain";
+import { saveD1BankrollTransaction } from "@/lib/d1-api";
+import { FIXED_STAKE_EUR, canPromoteManualOdds, hasFreshConfirmedOdds, isCouponCandidate, isFreshOddsTimestamp, isValidOddsSourceUrl, TX_LABELS } from "@/lib/domain";
 import { matchLabel, parseDecimal } from "@/lib/format";
 import { useAction } from "@/lib/queries";
 import { brusselsInputToISO, isoToBrusselsInput, nowBrusselsInput } from "@/lib/time";
@@ -212,23 +214,13 @@ export function OddsForm({
 }
 
 /* ---------------- Bankroll transactions ---------------- */
-export async function rebuildBalances() {
-  const transactions = await fetchAll("bankroll_transactions");
-  let balance = 0;
-  const ordered = [...transactions].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
-  for (const transaction of ordered) {
-    balance = Math.round((balance + signedAmount(transaction)) * 100) / 100;
-    if (transaction.balance_after !== balance)
-      await updateRow("bankroll_transactions", transaction.id, { balance_after: balance });
-  }
-}
-
 export function TransactionForm({ open, onOpenChange, tx, coupons = [] }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tx?: BankrollTransaction | null;
   coupons?: Coupon[];
 }) {
+  const queryClient = useQueryClient();
   const [form, setForm] = useState({ when: "", transaction_type: "deposit" as TransactionType, amount: "", note: "", coupon_id: NONE });
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -252,9 +244,13 @@ export function TransactionForm({ open, onOpenChange, tx, coupons = [] }: {
       coupon_id: form.coupon_id === NONE ? null : form.coupon_id,
       note: form.note.trim() || null,
     };
-    if (tx) await updateRow("bankroll_transactions", tx.id, row);
-    else await insertRow("bankroll_transactions", row);
-    await rebuildBalances();
+    await saveD1BankrollTransaction({
+      ...(tx ? { id: tx.id } : {}),
+      ...row,
+      occurred_at: row.occurred_at!,
+      amount: Number(row.amount),
+    });
+    await queryClient.invalidateQueries({ queryKey: ["d1-bankroll"] });
   }, { success: "Zapisano transakcję i przeliczono saldo", onDone: () => onOpenChange(false) });
   function submit() {
     const next: Record<string, string> = {};

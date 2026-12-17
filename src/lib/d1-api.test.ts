@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { brusselsDateKey } from "./api-football-browser";
 import {
   createD1CouponBatch,
+  fetchD1Bankroll,
+  saveD1BankrollTransaction,
+  deleteD1BankrollTransaction,
   fetchD1CouponPageData,
   fetchD1LatestScanRun,
   fetchD1ResultsPage,
@@ -279,5 +282,70 @@ describe("D1 results read and synchronization", () => {
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("same-origin");
     expect(JSON.parse(String(init.body))).toEqual({});
+  });
+});
+
+describe("D1 bankroll read and mutation client", () => {
+  const page = {
+    transactions: [{ id: "tx-1", transaction_type: "deposit", amount: 100, balance_after: 100 }],
+    coupons: [{ id: "coupon-1", name: "MAIN" }],
+    balance: 100,
+    currency: "EUR",
+  };
+
+  it("loads owner-scoped D1 bankroll records and coupon references", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, ...page }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchD1Bankroll()).resolves.toEqual(page);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/bankroll");
+  });
+
+  it("saves a transaction through the authenticated D1 endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, ...page }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(saveD1BankrollTransaction({
+      transaction_type: "deposit",
+      amount: 100,
+      occurred_at: "2026-12-17T10:00:00.000Z",
+      coupon_id: null,
+      note: "test",
+    })).resolves.toEqual(page);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/bankroll/transactions");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      action: "save",
+      transaction_type: "deposit",
+      amount: 100,
+      occurred_at: "2026-12-17T10:00:00.000Z",
+      coupon_id: null,
+      note: "test",
+    });
+  });
+
+  it("deletes a transaction through the authenticated D1 endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, ...page }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(deleteD1BankrollTransaction("tx-1")).resolves.toEqual(page);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/bankroll/transactions");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ action: "delete", id: "tx-1" });
   });
 });

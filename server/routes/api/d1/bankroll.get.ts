@@ -9,14 +9,23 @@ export default defineHandler(async (event) => {
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
   try {
-    const result = await db.prepare(
-      "SELECT id, transaction_type, amount, balance_after, coupon_id, occurred_at, note FROM bankroll_transactions WHERE owner_id = ? ORDER BY occurred_at DESC, rowid DESC LIMIT 200",
-    ).bind(user.id).all<Record<string, unknown>>();
-    const rows = result.results ?? [];
+    const [transactions, coupons] = await Promise.all([
+      db.prepare(
+        "SELECT id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note " +
+        "FROM bankroll_transactions WHERE owner_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 500",
+      ).bind(user.id).all<Record<string, unknown>>(),
+      db.prepare(
+        "SELECT id, owner_id, scan_run_id, name, coupon_type, status, target_legs, combined_odds, " +
+        "stake, potential_return, created_at, settled_at, notes, source_class " +
+        "FROM coupons WHERE owner_id = ? ORDER BY created_at DESC LIMIT 500",
+      ).bind(user.id).all<Record<string, unknown>>(),
+    ]);
+    const rows = transactions.results ?? [];
     const latest = rows[0];
     return jsonResponse({
       ok: true,
       transactions: rows,
+      coupons: coupons.results ?? [],
       balance: latest ? latest["balance_after"] ?? null : null,
       currency: "EUR",
     });

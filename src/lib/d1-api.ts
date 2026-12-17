@@ -1,5 +1,5 @@
 import type { CouponPageData } from "./db";
-import type { Match, MatchResult, Prediction, ScanRun } from "./types";
+import type { BankrollTransaction, Coupon, Match, MatchResult, Prediction, ScanRun, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
 export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
@@ -112,6 +112,45 @@ async function d1Request<T extends D1ApiEnvelope>(
   return payload as T;
 }
 
+
+
+export interface D1BankrollPage {
+  transactions: BankrollTransaction[];
+  coupons: Coupon[];
+  balance: number | null;
+  currency: string;
+}
+export interface D1BankrollTransactionInput {
+  id?: string;
+  transaction_type: TransactionType;
+  amount: number;
+  occurred_at: string;
+  coupon_id: string | null;
+  note: string | null;
+}
+export async function fetchD1Bankroll(): Promise<D1BankrollPage> {
+  const response = await d1Request<D1ApiEnvelope & D1BankrollPage>("/api/d1/bankroll");
+  const { ok: _ok, transaction_id: _transactionId, ...page } = response;
+  return page as D1BankrollPage;
+}
+export async function saveD1BankrollTransaction(
+  transaction: D1BankrollTransactionInput,
+): Promise<D1BankrollPage> {
+  const response = await d1Request<D1ApiEnvelope & D1BankrollPage>(
+    "/api/d1/bankroll/transactions",
+    { method: "POST", body: JSON.stringify({ action: "save", ...transaction }) },
+  );
+  const { ok: _ok, transaction_id: _transactionId, ...page } = response;
+  return page as D1BankrollPage;
+}
+export async function deleteD1BankrollTransaction(id: string): Promise<D1BankrollPage> {
+  const response = await d1Request<D1ApiEnvelope & D1BankrollPage>(
+    "/api/d1/bankroll/transactions",
+    { method: "POST", body: JSON.stringify({ action: "delete", id }) },
+  );
+  const { ok: _ok, ...page } = response;
+  return page as D1BankrollPage;
+}
 
 export interface D1ResultsPageCursor {
   kickoff_at: string;
