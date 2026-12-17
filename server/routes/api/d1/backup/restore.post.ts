@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro";
-import { COLUMNS } from "../../../../src/lib/schema";
-import { TABLES_IN_ORDER, type TableName } from "../../../../src/lib/types";
+import { COLUMNS } from "../../../../../src/lib/schema";
+import { TABLES_IN_ORDER, type TableName } from "../../../../../src/lib/types";
 import {
   getD1Environment,
   getSessionUser,
@@ -8,8 +8,8 @@ import {
   validOrigin,
   type D1DatabaseBinding,
   type D1Statement,
-} from "../../../../utils/d1-auth";
-import { makeD1BackupInsert, normalizeD1BackupRow, predictionRestorePlacement } from "../../../../utils/d1-backup";
+} from "../../../../../utils/d1-auth";
+import { makeD1BackupInsert, normalizeD1BackupRow, predictionRestorePlacement } from "../../../../../utils/d1-backup";
 
 const MAX_ROWS = 50;
 const ID_CHUNK = 80;
@@ -147,9 +147,9 @@ export default defineHandler(async (event) => {
       const referenced = new Set((referencedInput as string[] | undefined) ?? []);
       const placement = predictionRestorePlacement(normalized, referenced);
       inserted += await applyBatch(db, placement.main.map((row) => makeD1BackupInsert(db, "predictions", row)));
-      for (const [shard, rows, target] of [
-        ["a", placement.predictions_a, predictionsA],
-        ["b", placement.predictions_b, predictionsB],
+      for (const [rows, target] of [
+        [placement.predictions_a, predictionsA],
+        [placement.predictions_b, predictionsB],
       ] as const) {
         if (!rows.length) continue;
         await mirrorArchiveDependencies(db, target, user.id, rows);
