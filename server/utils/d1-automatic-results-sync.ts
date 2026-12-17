@@ -3,6 +3,7 @@ import {
   classifyApiFootballFixtureStatus,
   getVerifiedApiFootballScore,
   isExactApiFootballMatch,
+  normalizeResultTeam,
   type ApiFootballResultFixture,
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
@@ -312,7 +313,7 @@ async function processMatchResult(
 
   if (score) {
     const resultId = crypto.randomUUID();
-    const finishedAt = fixture.kickoff_at ?? now;
+    const finishedAt = now;
     const outcome = score.home > score.away ? "1" : score.home < score.away ? "2" : "X";
     const results = await db.batch([
       db.prepare(
@@ -483,6 +484,16 @@ export async function runD1AutomaticResultSync(
         if (getVerifiedApiFootballScore(fixture)) continue;
       }
       if (!publicFeeds) continue;
+      const normalizedHome = normalizeResultTeam(match.home_team);
+      const normalizedAway = normalizeResultTeam(match.away_team);
+      const matchKickoff = Date.parse(match.kickoff_at);
+      const duplicateD1Matches = matches.filter((candidate) =>
+        normalizeResultTeam(candidate.home_team) === normalizedHome &&
+        normalizeResultTeam(candidate.away_team) === normalizedAway &&
+        Number.isFinite(matchKickoff) &&
+        Math.abs(Date.parse(candidate.kickoff_at) - matchKickoff) <= 6 * 60 * 60 * 1000,
+      );
+      if (duplicateD1Matches.length !== 1) continue;
       const confirmed = confirmPublicResult(match, publicFeeds.footyNomad as never, publicFeeds.espn as never);
       if (!confirmed) continue;
       summary.dual_source_confirmations = Number(summary.dual_source_confirmations) + 1;
