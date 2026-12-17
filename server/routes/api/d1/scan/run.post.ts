@@ -613,7 +613,7 @@ export default defineHandler(async(event)=>{
   const scanInput=await request.json().catch(()=>({})) as {
     api_football_source?:unknown;api_football_date?:unknown;
     api_football_fixture_source?:unknown;api_football_fixtures?:unknown;
-    api_football_fixture_error?:unknown;api_football_history?:unknown;api_football_fixtures_total?:unknown;
+    api_football_fixture_error?:unknown;api_football_history?:unknown;api_football_history_stats?:unknown;api_football_fixtures_total?:unknown;
     api_football_fixtures_eligible?:unknown;api_football_filter_diagnostics?:unknown;
     api_football_bookmakers_catalog?:unknown;api_football_bookmakers_catalog_total?:unknown;
     api_football_bookmakers_catalog_status?:unknown;api_football_bookmakers_catalog_error?:unknown;
@@ -725,7 +725,10 @@ export default defineHandler(async(event)=>{
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
-    const historySync=browserMode ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history) : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"NON_BROWSER_SCAN"};
+    const historySyncBase=browserMode ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history) : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"NON_BROWSER_SCAN"};
+    const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object" ? scanInput.api_football_history_stats as Record<string,unknown> : {};
+    const historyComplete=clientHistoryStats["complete"]===true;
+    const historySync={...historySyncBase,teams_requested:Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0),fixtures_received:Math.max(0,Number(clientHistoryStats["fixtures_received"]??historySyncBase.fixtures_received)||0),cached_teams:Math.max(0,Number(clientHistoryStats["cached_teams"]??0)||0),complete:historyComplete,skipped_reason:historySyncBase.skipped_reason??(historyComplete?null:"HISTORY_QUOTA_PARTIAL")};
     const history=await readHistory(db,user.id);
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
