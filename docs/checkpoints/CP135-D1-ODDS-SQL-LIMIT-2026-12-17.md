@@ -63,3 +63,27 @@ The scan card showed status `failed` at 2026-12-17 10:37 Brussels. The page also
 
 ## Handoff instruction
 Continue from PR #134 and this checkpoint. First retrieve the Cloudflare build logs for the failed build and resolve the exact failure. No restart/rebuild of the app is needed at this point.
+
+## Exact Cloudflare failure identified and fixed (2026-12-17 09:44 UTC)
+User supplied the complete Cloudflare build log. The Vite/Nitro production build itself completed successfully. The failure occurred only in the Workers Builds **Preview command**:
+`npx wrangler preview` → `Your Wrangler configuration is missing a previews block`.
+
+This was not a TypeScript, Vite, Nitro, or SQL-import build failure. Cloudflare's official Preview configuration docs confirm the `previews` block is required and may be empty. An empty block is intentionally used for now because no separate Preview D1 databases have been provisioned; do not bind branch previews to production D1 databases. The preview may therefore lack runtime D1 functionality, but this safely allows preview deployment without exposing production data. Production D1 bindings remain unchanged at top level.
+
+Fix committed to `wrangler.jsonc`:
+```json
+"previews": {}
+```
+Commit: `594f20ee3b703a7cb517bfb77c667cb08f38bbc5`.
+
+Official docs:
+- Preview configuration: https://developers.cloudflare.com/workers/previews/configuration/
+- Preview flow: https://developers.cloudflare.com/workers/previews/
+- Workers Builds: https://developers.cloudflare.com/workers/ci-cd/builds/configuration/
+
+## Next verification after preview config fix
+- Wait for CI validation and Cloudflare Preview build on commit `594f20e...`.
+- If preview build succeeds, this proves PR preview deployment path is unblocked. It does NOT prove production deployment.
+- Merge only after required checks are green.
+- Production `main` must deploy with the production deploy command (`npx wrangler deploy`), not the Preview command. Verify Cloudflare's production deployment status and then perform one real scan.
+- If the preview runtime is needed for end-to-end testing, provision four isolated preview D1 databases and add their bindings under `previews.d1_databases`; never reuse production IDs for branch previews.
