@@ -155,7 +155,6 @@ jobs:
           case "$PHASE" in
             core|verify_core) database="moneyball-global-db" ;;
             verify_predictions_a) database="moneyball-predictions-a-db" ;;
-            verify_predictions_a) database="moneyball-predictions-a-db" ;;
             predictions_a) database="moneyball-predictions-a-db" ;;
             predictions_b) database="moneyball-predictions-b-db" ;;
             provider_odds) database="moneyball-provider-odds-db" ;;
@@ -332,7 +331,7 @@ jobs:
           set -euo pipefail
           case "$PHASE" in
             core|verify_core) database="moneyball-global-db" ;;
-            predictions_a) database="moneyball-predictions-a-db" ;;
+            verify_predictions_a|predictions_a) database="moneyball-predictions-a-db" ;;
             predictions_b) database="moneyball-predictions-b-db" ;;
             provider_odds) database="moneyball-provider-odds-db" ;;
             *) echo "Unsupported phase $PHASE" >&2; exit 1 ;;
@@ -371,7 +370,7 @@ jobs:
           set -euo pipefail
           case "$PHASE" in
             core|verify_core) database="moneyball-global-db" ;;
-            predictions_a) database="moneyball-predictions-a-db" ;;
+            verify_predictions_a|predictions_a) database="moneyball-predictions-a-db" ;;
             predictions_b) database="moneyball-predictions-b-db" ;;
             provider_odds) database="moneyball-provider-odds-db" ;;
             *) echo "Unsupported phase $PHASE" >&2; exit 1 ;;
