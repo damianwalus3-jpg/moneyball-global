@@ -7,6 +7,7 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/func
 import { compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
+import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
@@ -258,7 +259,13 @@ async function importOdds(
         for(const v of values){
           const mapped=mapMarket(bet,v),odds=Number(v["odd"]);
           if(!mapped||!Number.isFinite(odds)||odds<=1)continue;
-          rows.push([crypto.randomUUID(),match.owner_id,match.id,"API-Football",fixtureId,name,"soccer",String(bet["id"]??bet["name"]??""),String(bet["id"]??bet["name"]??""),String(bet["name"]??""),String(v["value"]??""),String(v["value"]??""),null,null,null,odds,0,"prematch",update,nowIso,nowIso,mapped.market,mapped.selection]);
+          const marketId=String(bet["id"]??bet["name"]??"");
+          const selectionId=String(v["value"]??"")+"|"+String(v["handicap"]??"");
+          const quoteId=await stableOddsQuoteId({
+            provider:"API-Football",fixtureId,bookmaker:name,marketGroupId:marketId,
+            marketId,mappedMarket:mapped.market,mappedSelection:mapped.selection,
+          });
+          rows.push([quoteId,match.owner_id,match.id,"API-Football",fixtureId,name,"soccer",marketId,marketId,String(bet["name"]??""),selectionId,String(v["value"]??""),null,null,null,odds,0,"prematch",update,nowIso,nowIso,mapped.market,mapped.selection]);
           acceptedBookmakers.add(name);
         }
       }
@@ -266,7 +273,15 @@ async function importOdds(
   }
   for(let offset=0;offset<rows.length;offset+=40){
     const chunk=rows.slice(offset,offset+40),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
-    await oddsDb.prepare("INSERT INTO provider_odds ("+columns.join(",")+") VALUES "+values).bind(...chunk.flat()).run();
+    await oddsDb.prepare(
+      "INSERT INTO provider_odds ("+columns.join(",")+") VALUES "+values+
+      " ON CONFLICT(id) DO UPDATE SET " +
+      "owner_id=excluded.owner_id,match_id=excluded.match_id,provider_fixture_id=excluded.provider_fixture_id,"+
+      "bookmaker=excluded.bookmaker,market_name=excluded.market_name,selection_id=excluded.selection_id,"+
+      "selection_label=excluded.selection_label,odds=excluded.odds,suspended=excluded.suspended,phase=excluded.phase,"+
+      "price_timestamp=excluded.price_timestamp,provider_polled_at=excluded.provider_polled_at,captured_at=excluded.captured_at,"+
+      "mapped_market=excluded.mapped_market,mapped_selection=excluded.mapped_selection"
+    ).bind(...chunk.flat()).run();
   }
   return {imported:rows.length,provider_fixtures:payloads.length,matched_fixtures:matchedFixtures,matched_by_fixture_id:matchedByFixtureId,team_names_matched:teamNamesMatched,started_or_finished_fixtures:startedOrFinishedFixtures,time_mismatch_fixtures:timeMismatchFixtures,unmatched_samples:unmatchedSamples,bookmakers_with_quotes:acceptedBookmakers.size,mapped_quotes:rows.length,odds_rows_with_bookmakers:oddsRowsWithBookmakers,odds_rows_without_bookmakers:oddsRowsWithoutBookmakers,stale_odds_updates:staleOddsUpdates,missing_odds_updates:missingOddsUpdates,future_odds_updates:futureOddsUpdates,observed_bookmakers:[...observedBookmakers],accepted_bookmakers:[...acceptedBookmakers],available_bookmakers:availableBookmakers,bookmaker_catalog_names:bookmakerCatalogNames,bookmaker_catalog_total:bookmakerCatalogTotal,bookmaker_catalog_status:bookmakerCatalogStatus,bookmaker_catalog_error:normalizedCatalogError};
 }
@@ -512,15 +527,25 @@ async function importOddsPapi(
 
 async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[]):Promise<Map<string,QuoteRow[]>>{
   const output=new Map<string,QuoteRow[]>();
+  const capturedSince=new Date(Date.now()-SIX_HOURS).toISOString();
   for(let offset=0;offset<matchIds.length;offset+=70){
     const chunk=matchIds.slice(offset,offset+70);if(!chunk.length)continue;
     const params=chunk.map(()=>"?").join(",");
-    const result=await oddsDb.prepare("SELECT id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp,provider_polled_at,captured_at,mapped_market,mapped_selection FROM provider_odds WHERE owner_id=? AND match_id IN ("+params+") AND captured_at>=? ORDER BY captured_at DESC LIMIT 2500")
-      .bind(owner,...chunk,new Date(Date.now()-SIX_HOURS).toISOString()).all<QuoteRow>();
-    for(const row of result.results??[]){
-      const quote={...row,suspended:Number(row.suspended)===0||row.suspended===false?false:true} as QuoteRow;
-      if(!isFreshConfirmedProviderQuote(quote))continue;
-      const list=output.get(row.match_id)??[];list.push(quote);output.set(row.match_id,list);
+    let pageOffset=0;
+    while(true){
+      const result=await oddsDb.prepare(
+        "SELECT id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp,provider_polled_at,captured_at,mapped_market,mapped_selection " +
+        "FROM provider_odds WHERE owner_id=? AND match_id IN ("+params+") AND captured_at>=? " +
+        "ORDER BY captured_at DESC,id DESC LIMIT 2000 OFFSET ?"
+      ).bind(owner,...chunk,capturedSince,pageOffset).all<QuoteRow>();
+      const rows=result.results??[];
+      for(const row of rows){
+        const quote={...row,suspended:Number(row.suspended)===0||row.suspended===false?false:true} as QuoteRow;
+        if(!isFreshConfirmedProviderQuote(quote))continue;
+        const list=output.get(row.match_id)??[];list.push(quote);output.set(row.match_id,list);
+      }
+      if(rows.length<2000)break;
+      pageOffset+=rows.length;
     }
   }
   for(const list of output.values())list.sort(compareProviderQuotes);
