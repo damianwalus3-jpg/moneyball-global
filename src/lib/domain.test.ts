@@ -1139,9 +1139,9 @@ describe("separate model pick from bookmaker coupon readiness", () => {
 
 
 describe("JACKPOT coupon selection around AKO 3.00", () => {
-  it("finds the closest confirmed-odds combination and maximizes probability on a tie", () => {
+  it("finds the closest confirmed-odds combination within 2.80–3.00 and maximizes probability on a tie", () => {
     const candidates = [
-      prediction("p1", "m1", 82, { odds: 1.5 }),
+      prediction("p1", "m1", 82, { odds: 1.45 }),
       prediction("p2", "m2", 80, { odds: 2 }),
       prediction("p3", "m3", 78, { odds: 1.4 }),
       prediction("p4", "m4", 70, { odds: 2.15 }),
@@ -1149,7 +1149,7 @@ describe("JACKPOT coupon selection around AKO 3.00", () => {
     ];
     const jackpot = buildJackpotCoupon(candidates);
     expect(jackpot.map((item) => item.id)).toEqual(["p1", "p2"]);
-    expect(jackpot.reduce((total, item) => total * Number(item.odds), 1)).toBe(3);
+    expect(jackpot.reduce((total, item) => total * Number(item.odds), 1)).toBe(2.9);
   });
 
   it("uses at most one selection per match and accepts any leg count needed for the target", () => {
@@ -1161,7 +1161,7 @@ describe("JACKPOT coupon selection around AKO 3.00", () => {
     expect(buildJackpotCoupon(candidates).map((item) => item.id)).toEqual(["same-best", "other"]);
   });
 
-  it("returns no coupon when no valid fresh-odds combination is near 3.00", () => {
+  it("returns no coupon when no valid fresh-odds combination is within 2.80–3.00", () => {
     expect(buildJackpotCoupon([
       prediction("p1", "m1", 90, { odds: 1.2 }),
       prediction("p2", "m2", 85, { odds: 1.3 }),

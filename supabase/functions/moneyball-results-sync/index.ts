@@ -324,7 +324,7 @@ async function reconcileRescheduledMatches(ownerId:string|null=null){
 }
 async function reconcileAllSettledCoupons(ownerId:string|null=null){
  const ownerFilter=ownerId?"&owner_id=eq."+encodeURIComponent(ownerId):"";
- const coupons=await db("coupons?select=id,status,settled_at,stake,target_legs&status=in.(won,lost,void)&settled_at=not.is.null"+ownerFilter+"&order=created_at.asc");
+ const coupons=await db("coupons?select=id,status,settled_at,stake,target_legs,coupon_type&status=in.(won,lost,void)&settled_at=not.is.null"+ownerFilter+"&order=created_at.asc");
  const ids=(coupons||[]).map((x:any)=>String(x.id));
  if(!ids.length)return {checked:0,reconciled:0,failed:0,errors:[] as string[]};
  const [legs,transactions]=await Promise.all([
@@ -336,7 +336,10 @@ async function reconcileAllSettledCoupons(ownerId:string|null=null){
  for(const tx of transactions||[]){const key=String(tx.coupon_id),arr=txByCoupon.get(key)||[];arr.push(tx);txByCoupon.set(key,arr);}
  const repair=(coupons||[]).filter((coupon:any)=>{
   const couponLegs=legsByCoupon.get(String(coupon.id))||[];
-  if(couponLegs.length!==Number(coupon.target_legs||3))return false;
+  const expectedLegs = String(coupon.coupon_type||"") === "JACKPOT"
+   ? couponLegs.length >= 1 && couponLegs.length <= 20
+   : couponLegs.length === Number(coupon.target_legs||3);
+  if(!expectedLegs)return false;
   const statuses=couponLegs.map((x:any)=>String(x.status||"pending"));
   const lost=statuses.includes("lost"),pending=statuses.includes("pending"),allVoid=statuses.every((x:string)=>x==="void");
   const expectedStatus=lost?"lost":pending?"pending":allVoid?"void":"won";
