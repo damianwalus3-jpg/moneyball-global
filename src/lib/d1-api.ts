@@ -130,7 +130,7 @@ export interface D1BankrollTransactionInput {
 }
 export async function fetchD1Bankroll(): Promise<D1BankrollPage> {
   const response = await d1Request<D1ApiEnvelope & D1BankrollPage>("/api/d1/bankroll");
-  const { ok: _ok, ...page } = response;
+  const { ok: _ok, transaction_id: _transactionId, ...page } = response;
   return page as D1BankrollPage;
 }
 export async function saveD1BankrollTransaction(
@@ -140,7 +140,7 @@ export async function saveD1BankrollTransaction(
     "/api/d1/bankroll/transactions",
     { method: "POST", body: JSON.stringify({ action: "save", ...transaction }) },
   );
-  const { ok: _ok, ...page } = response;
+  const { ok: _ok, transaction_id: _transactionId, ...page } = response;
   return page as D1BankrollPage;
 }
 export async function deleteD1BankrollTransaction(id: string): Promise<D1BankrollPage> {
