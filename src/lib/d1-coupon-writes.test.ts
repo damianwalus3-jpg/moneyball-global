@@ -3,6 +3,7 @@ import {
   calculateCouponOdds,
   calculateCouponPotentialReturn,
   parseMoneyballCouponCreateRequest,
+  D1_COUPON_MATCH_VALIDATION_COLUMNS,
 } from "../../server/utils/d1-coupons";
 import { calculateD1CouponFinance } from "../../server/utils/d1-coupon-finance";
 
@@ -13,6 +14,11 @@ const predictionB = "20000000-0000-4000-8000-000000000002";
 const predictionC = "30000000-0000-4000-8000-000000000003";
 
 describe("D1 transactional coupon request validation", () => {
+  it("keeps provider metadata in the authoritative match lookup projection", () => {
+    expect(D1_COUPON_MATCH_VALIDATION_COLUMNS).toContain("source");
+    expect(D1_COUPON_MATCH_VALIDATION_COLUMNS).toContain("external_id");
+  });
+
   it("accepts a single MAIN coupon with the fixed EUR 5 stake", () => {
     const parsed = parseMoneyballCouponCreateRequest({
       request_id: requestId,
