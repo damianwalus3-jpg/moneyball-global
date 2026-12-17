@@ -10,6 +10,7 @@ import {
   ShieldHalf,
   Target,
   Ticket,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -25,6 +26,7 @@ type NavTo =
   | "/double-chance"
   | "/prognozy-gole"
   | "/kupony"
+  | "/bankroll"
   | "/historia"
   | "/wyniki"
   | "/statystyki"
@@ -37,13 +39,14 @@ const NAV: { to: NavTo; label: string; short: string; icon: LucideIcon }[] = [
   { to: "/double-chance", label: "Double Chance", short: "DC", icon: ShieldHalf },
   { to: "/prognozy-gole", label: "Gole / BTTS", short: "Gole", icon: Target },
   { to: "/kupony", label: "Kupony", short: "Kupony", icon: Ticket },
+  { to: "/bankroll", label: "Bankroll", short: "Portfel", icon: Wallet },
   { to: "/tracker", label: "Tracker", short: "Tracker", icon: ListOrdered },
   { to: "/wyniki", label: "Wyniki", short: "Wyniki", icon: ListOrdered },
   { to: "/historia", label: "Historia / Rozliczenia", short: "Historia", icon: History },
   { to: "/statystyki", label: "Statystyki", short: "Statystyki", icon: BarChart3 },
   { to: "/ustawienia", label: "Ustawienia", short: "Ustawienia", icon: Settings },
 ];
-const MOBILE_MAIN: NavTo[] = ["/panel", "/mecze", "/kupony", "/tracker", "/historia"];
+const MOBILE_MAIN: NavTo[] = ["/panel", "/mecze", "/kupony", "/bankroll", "/tracker", "/historia"];
 
 export function Brand({ compact = false }: { compact?: boolean }) {
   return (
@@ -103,7 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Mobile bottom nav */}
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/95 shadow-[0_-8px_30px_-20px_rgba(0,0,0,0.8)] backdrop-blur-xl lg:hidden">
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-7">
           {NAV.filter((n) => MOBILE_MAIN.includes(n.to)).map((n) => (
             <Link
               key={n.to}
