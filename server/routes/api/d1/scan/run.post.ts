@@ -907,7 +907,7 @@ export default defineHandler(async(event)=>{
         let rejection:string|null=null;
         if(pick.probability==null)rejection="Brak minimum 3 zweryfikowanych wyników każdej drużyny — model nie wyliczył prognozy.";
         else if(Math.min(home.matches,away.matches)<4||coverage<55)rejection="Za mało zweryfikowanej historii: wymagane minimum 4 mecze każdej drużyny.";
-        else if(probability<=65)rejection="Prawdopodobieństwo modelu nie przekracza 65%.";
+        else if(probability<=75)rejection="Prawdopodobieństwo modelu nie przekracza 75%.";
         else if(!quote)rejection="Brak świeżego, potwierdzonego kursu bukmacherskiego.";
         else if(ev==null||ev<3)rejection="EV modelu jest niższe niż wymagane +3%.";
         const verdict=rejection?"ODRZUCONY":"WYBRANY";
