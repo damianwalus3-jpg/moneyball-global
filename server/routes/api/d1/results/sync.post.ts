@@ -5,7 +5,7 @@ import {
   jsonResponse,
   validOrigin,
 } from "../../../../utils/d1-auth";
-import { runD1AutomaticResultSync } from "../../../../utils/d1-automatic-results-sync";
+import { runD1AutomaticResultSync, type D1ResultSyncSummary } from "../../../../utils/d1-automatic-results-sync";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -43,7 +43,7 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "RESULT_SYNC_START_FAILED" }, 503);
     }
 
-    let summary;
+    let summary: D1ResultSyncSummary;
     try {
       summary = await runD1AutomaticResultSync(env, started);
     } catch (error) {
