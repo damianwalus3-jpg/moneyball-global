@@ -70,3 +70,17 @@ Public health: https://moneyball-global.damianwalus3.workers.dev/api/d1/health
 6. Do not claim full cutover until Android auth and dashboard, matches, predictions, coupons, results, bankroll and tracker read/write flows all pass.
 
 No API key, setup code, user password, service_role key or other secret is stored here.
+
+
+## Additional quota audit — both active Free databases exceed the storage allowance
+
+A fresh project inventory and size query confirmed two active projects in the Free organization:
+
+- moneyball-global. (project gzgeklcukrclgwbsmbsp): 797 MB database.
+- moneyball-global-free (project xwrgfaarmwnguymresjy): 608 MB database.
+- The organization is Free. Current official Supabase documentation lists 500 MB database size per Free project; both active projects exceed that allowance. The current logged gateway response specifically says exceed_egress_quota, so this is an additional potential restriction to check, not a claim that storage caused the current 402.
+- Supabase's Dec 8, 2026 troubleshooting note says restrictions remain until all organization resources are below tier limits. After egress is reset or addressed, check database storage usage too. Do not delete predictions, coupons, results, odds or bankroll history to shrink a database without a verified backup and an explicit retention decision.
+- Official references:
+  - https://supabase.com/docs/guides/platform/billing-on-supabase (Free database size quota)
+  - https://supabase.com/kb/troubleshooting/organization-remains-restricted-with-http-402-after-billing-cycle-reset-8fd0c1 (all resources must be below tier limits)
+  - https://supabase.com/kb/faqs/platform/exceed-egress-quota (HTTP 402 restriction and immediate/periodic recovery options)
