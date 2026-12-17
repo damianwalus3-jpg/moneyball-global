@@ -120,6 +120,11 @@ jobs:
                   print("scheduled marker contexts:")
                   for position in scheduled_positions[:12]:
                       print(source[max(0, position-180):min(len(source), position+420)].replace("\\n", " ")[:650])
+                  export_positions = [m.start() for m in re.finditer(r"export\\s+(?:default|\\{)", source)]
+                  print("export positions:", export_positions[-12:])
+                  for position in export_positions[-12:]:
+                      print("EXPORT CONTEXT:", source[position:position+900].replace("\\n", " ")[:1000])
+                  print("MODULE TAIL:", source[-5000:].replace("\\n", " ")[:5200])
           PY
 
       - name: Read exact scheduled invocation history from Cloudflare GraphQL
