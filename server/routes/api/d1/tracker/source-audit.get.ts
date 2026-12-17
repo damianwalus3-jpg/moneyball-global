@@ -18,7 +18,7 @@ export default defineHandler(async (event) => {
       b.prepare(query).bind(user.id, limit + offset, 0).all<Record<string, unknown>>(),
     ]);
     const merged = [...(main.results ?? []), ...(shardA.results ?? []), ...(shardB.results ?? [])]
-      .sort((x, y) => String(y.changed_at).localeCompare(String(x.changed_at)) || String(y.id).localeCompare(String(x.id)))
+      .sort((x, y) => String(y["changed_at"]).localeCompare(String(x["changed_at"])) || String(y["id"]).localeCompare(String(x["id"])))
       .slice(offset, offset + limit);
     return jsonResponse({ ok: true, rows: merged, next_offset: offset + merged.length, has_more: merged.length === limit });
   } catch {
