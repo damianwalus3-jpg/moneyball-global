@@ -20,6 +20,21 @@ export const COUPON_SIZE = 3;
 export const CANDIDATE_MIN_PROBABILITY = 65;
 export const ACTIVE_MODEL_VERSION = "MONEYBALL GLOBAL 3.8";
 
+export const MIN_COUPON_EXPECTED_VALUE = 0.03;
+
+export function hasMinimumCouponExpectedValue(
+  prediction: Pick<Prediction, "probability" | "odds">,
+  minimum = MIN_COUPON_EXPECTED_VALUE,
+): boolean {
+  const probability = Number(prediction.probability);
+  const odds = Number(prediction.odds);
+  if (prediction.probability == null || prediction.odds == null ||
+      !Number.isFinite(probability) || !Number.isFinite(odds) ||
+      probability <= 0 || probability > 100 || odds <= 1 ||
+      !Number.isFinite(minimum) || minimum < 0) return false;
+  return (probability / 100) * odds - 1 + Number.EPSILON >= minimum;
+}
+
 export function isActivePredictionVersion(version: string | null | undefined): boolean {
   return version === ACTIVE_MODEL_VERSION || (version ?? "").startsWith("MANUAL") || (version ?? "").startsWith("MONEYBALL D1 POISSON");
 }

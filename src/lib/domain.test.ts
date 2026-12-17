@@ -16,6 +16,7 @@ import {
   isCouponCandidate,
   isEligibleCouponPrediction,
   hasFreshConfirmedOdds,
+  hasMinimumCouponExpectedValue,
   hasSufficientPredictionEvidence,
   isValidOddsSourceUrl,
   isFreshOddsTimestamp,
@@ -79,6 +80,20 @@ const match = (id: string, kickoff_at = "2026-11-11T20:00:00.000Z") =>
     created_at: "2026-11-10T10:00:00.000Z",
     updated_at: "2026-11-10T10:00:00.000Z",
   }) as Match;
+
+describe("minimum expected value for coupon candidates", () => {
+  it("accepts only quotes with at least +3% expected value", () => {
+    expect(hasMinimumCouponExpectedValue({ probability: 70, odds: 1.5 })).toBe(true);
+    expect(hasMinimumCouponExpectedValue({ probability: 68, odds: 1.5 })).toBe(false);
+    expect(hasMinimumCouponExpectedValue({ probability: 70, odds: null })).toBe(false);
+    expect(hasMinimumCouponExpectedValue({ probability: null, odds: 1.8 })).toBe(false);
+  });
+
+  it("rejects invalid probabilities and odds", () => {
+    expect(hasMinimumCouponExpectedValue({ probability: 101, odds: 1.5 })).toBe(false);
+    expect(hasMinimumCouponExpectedValue({ probability: 70, odds: 1 })).toBe(false);
+  });
+});
 
 describe("European domestic league all-tier scope",()=>{it("admits expanded API-Football senior European fixtures without broadening other sources",()=>{expect(isEligibleEuropeanMatch({...match("api-cup"),source:"API-Football",competition:"FA Cup"})).toBe(true);expect(isEligibleEuropeanMatch({...match("api-uefa"),source:"API-Football",country:"World",competition:"UEFA Nations League"})).toBe(true);expect(isEligibleEuropeanMatch({...match("api-israel"),source:"API-Football",country:"Israel",competition:"Ligat Winner"})).toBe(true);expect(isEligibleEuropeanMatch({...match("other-cup"),source:"test",competition:"FA Cup"})).toBe(false);});it("includes lower senior league tiers",()=>{for(const [country,competition] of [["France","National 2 - Group C"],["Czech Republic","3. liga - CFL B"],["England","National League - North"],["Scotland","Football League - Lowland League"],["Lithuania","TOPLYGA"],["San Marino","Campionato Sammarinese"],["Finland","Kakkonen"]])expect(isEuropeanDomesticLeague(country,competition)).toBe(true);});it("excludes cups, internationals, youth and non-European countries",()=>{for(const [country,competition] of [["England","EFL Trophy"],["Serbia","Kupa Srbije"],["Poland","Puchar Polski"],["Portugal","Taça de Portugal"],["World","UEFA Nations League"],["Portugal","Liga Revelacao U23"],["Israel","Premier League"]])expect(isEuropeanDomesticLeague(country,competition)).toBe(false);});});
 describe("European domestic league scope", () => {
