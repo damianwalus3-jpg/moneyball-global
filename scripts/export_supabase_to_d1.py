@@ -565,8 +565,15 @@ def write_verification_sql(
                 (verify_dir / f"{table}.{chunk_number:04d}.sql").write_text(sql, encoding="utf-8")
                 expected_checks[key] = len(chunk)
         else:
+            predicates = []
+            if table in owner_scoped_tables:
+                if not owner_id:
+                    fail("Owner ID is required for owner-scoped count verification.")
+                predicates.append("owner_id = " + sql_literal(owner_id))
+            where = " WHERE " + " AND ".join(predicates) if predicates else ""
             count_columns.append(
-                "(SELECT COUNT(*) FROM " + quote_ident(table) + ") AS " + quote_ident(table + "__count")
+                "(SELECT COUNT(*) FROM " + quote_ident(table) + where + ") AS "
+                + quote_ident(table + "__count")
             )
             expected_checks[table] = int(count)
 
