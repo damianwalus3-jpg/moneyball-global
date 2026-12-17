@@ -521,9 +521,22 @@ ALTER TABLE public.provider_odds
   DROP CONSTRAINT IF EXISTS provider_odds_provider_provider_fixture_id_market_group_id__key,
   DROP CONSTRAINT IF EXISTS provider_odds_provider_provider_fixture_id_market_group_id_market_id_selection_id_key;
 
-ALTER TABLE public.provider_odds
-  ADD CONSTRAINT provider_odds_bookmaker_quote_unique
-  UNIQUE (provider,provider_fixture_id,bookmaker,market_group_id,market_id,selection_id);
+DO $add_bookmaker_specific_unique_key$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid='public.provider_odds'::regclass
+      AND conname='provider_odds_bookmaker_quote_unique'
+      AND contype='u'
+      AND pg_get_constraintdef(oid) LIKE '%provider, provider_fixture_id, bookmaker,%'
+  ) THEN
+    ALTER TABLE public.provider_odds
+      ADD CONSTRAINT provider_odds_bookmaker_quote_unique
+      UNIQUE (provider,provider_fixture_id,bookmaker,market_group_id,market_id,selection_id);
+  END IF;
+END;
+$add_bookmaker_specific_unique_key$;
 
 -- Do not add a larger covering index while the Free-plan database is
 -- already over its storage allowance. The existing match_market index can
