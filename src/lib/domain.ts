@@ -447,12 +447,12 @@ export function buildCouponBatch<T extends { match_id: string; probability: numb
   return result;
 }
 
-export const JACKPOT_TARGET_ODDS = 3;
-export const JACKPOT_MIN_ODDS = 2.85;
-export const JACKPOT_MAX_ODDS = 3.15;
+export const JACKPOT_TARGET_ODDS = 2.9;
+export const JACKPOT_MIN_ODDS = 2.8;
+export const JACKPOT_MAX_ODDS = 3.0;
 
 /**
- * Select distinct matches whose frozen odds produce an AKO near 3.00.
+ * Select distinct matches whose frozen odds produce an AKO in the requested 2.80–3.00 band.
  * Among combinations inside the target band, prefer the closest total price,
  * then the highest combined model probability, then fewer legs.
  */
