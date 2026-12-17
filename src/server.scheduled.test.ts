@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import server from "./server";
+import { handleD1ScheduledResults } from "../server/utils/d1-scheduled-results-handler";
 import type { D1DatabaseBinding, D1Result, D1Statement, D1WorkerEnv } from "../server/utils/d1-auth";
 
 interface RecordedQuery {
@@ -55,10 +55,9 @@ describe("Cloudflare scheduled D1 result sync", () => {
     const calls: RecordedQuery[] = [];
     const env = { DB: makeDatabase(calls) } as D1WorkerEnv;
 
-    await server.scheduled(
+    await handleD1ScheduledResults(
       { scheduledTime: Date.parse("2026-12-17T16:30:00.000Z"), cron: "*/30 * * * *" },
       env,
-      {},
     );
 
     const startIndex = calls.findIndex((call) => call.sql.includes("INSERT INTO moneyball_result_sync_runs"));
