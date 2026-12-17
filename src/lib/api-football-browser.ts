@@ -592,18 +592,21 @@ async function fetchTargetBookmakerOdds(
       http_status: null,
     };
     return {
-      odds, queries: targets.map(({ target }) => ({ id: null, name: target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
+      odds, queries: targets.map(({ target, entry }) => ({ id: entry?.id ?? null, name: entry?.name ?? target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
       pagesFetched, pagesTotal, complete: false, error,
     };
   }
   if (requestBudget <= 0) {
+    const quotaKnown = account?.requests_remaining != null || account?.requests_per_minute_remaining != null;
     const error: BrowserOddsError = {
-      code: "RATE_LIMIT",
-      message: "Dzienny limit API-Football został wyczerpany; zapytania o kursy nie zostały ponowione.",
+      code: quotaKnown ? "RATE_LIMIT" : "INVALID_RESPONSE",
+      message: quotaKnown
+        ? "Dzienny lub minutowy limit API-Football został wyczerpany; zapytania o kursy nie zostały ponowione."
+        : "API-Football nie zwróciło liczników limitu. Dla ochrony klucza zapytania o kursy zostały wstrzymane.",
       http_status: null,
     };
     return {
-      odds, queries: targets.map(({ target }) => ({ id: null, name: target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
+      odds, queries: targets.map(({ target, entry }) => ({ id: entry?.id ?? null, name: entry?.name ?? target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
       pagesFetched, pagesTotal, complete: false, error,
     };
   }
