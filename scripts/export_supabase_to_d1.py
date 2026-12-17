@@ -84,7 +84,7 @@ CORE_TABLES: list[tuple[str, tuple[str, ...]]] = [
 PROVIDER_ROWS_PER_BATCH = 20_000
 ROWS_PER_SQL_INSERT = 80
 D1_MAX_SQL_BYTES = 100_000
-SQL_SAFETY_MARGIN_BYTES = 8_000
+SQL_SAFETY_MARGIN_BYTES = 7_000
 MAX_INSERT_SQL_BYTES = D1_MAX_SQL_BYTES - SQL_SAFETY_MARGIN_BYTES
 # Wrangler sends a SQL file to the D1 API as a request. Keep every generated
 # file small so a large history export never becomes one huge HTTP payload.
