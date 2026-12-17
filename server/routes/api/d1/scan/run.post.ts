@@ -716,7 +716,10 @@ export default defineHandler(async(event)=>{
     nowMs,
     lastStartedAt:latest?.started_at??null,
   });
-  if(Number.isFinite(last)&&nowMs-last<10*60*1000&&!canResume)
+  // Only an actually running scan blocks a new request. Completed/failed scans
+  // must not lock the user out for ten minutes; provider quota checks and the
+  // partial-odds resume guard still protect every API-Football request.
+  if(latest?.status==="started"&&Number.isFinite(last)&&nowMs-last<10*60*1000&&!canResume)
     return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
   const scanId=crypto.randomUUID(),started=new Date().toISOString();
   await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
