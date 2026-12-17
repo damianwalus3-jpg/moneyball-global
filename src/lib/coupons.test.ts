@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getCouponSourceClass, shouldRecordCouponStake, validateNewCouponType } from "./coupons";
+import { FIXED_STAKE_EUR } from "./domain";
+import { getCouponSourceClass, isFixedCouponStake, shouldRecordCouponStake, validateNewCouponType } from "./coupons";
 
 describe("coupon finance source classification", () => {
   it("classifies TEST coupons as PAPER and model coupon sections as MODEL", () => {
@@ -32,5 +33,15 @@ describe("new coupon type and leg-count guard", () => {
     expect(() => validateNewCouponType("TEST", 1)).toThrow(/TEST coupons are disabled/);
     expect(() => validateNewCouponType("TEST", 3)).toThrow(/TEST coupons are disabled/);
     expect(getCouponSourceClass("TEST")).toBe("PAPER");
+  });
+});
+
+
+describe("fixed EUR stake for new coupons", () => {
+  it("uses exactly five euros and rejects the previous four-euro default", () => {
+    expect(FIXED_STAKE_EUR).toBe(5);
+    expect(isFixedCouponStake(5)).toBe(true);
+    expect(isFixedCouponStake(4)).toBe(false);
+    expect(isFixedCouponStake(null)).toBe(false);
   });
 });
