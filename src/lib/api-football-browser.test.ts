@@ -224,7 +224,6 @@ describe("browser-direct API-Football full daily scan transport", () => {
     });
 
     // A resumed attempt must refresh the account quota, not reuse an old per-minute counter.
-    window.localStorage.removeItem("moneyball.apiFootball.accountStatus.v1");
     const secondFetch = vi.fn()
       .mockResolvedValueOnce(response({
         errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
@@ -427,6 +426,15 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
   it("fails safely when the user has not saved a key", async () => {
     await expect(prepareBrowserApiFootballScanInput("2026-12-16")).rejects.toThrow("Zapisz swój klucz");
+  });
+
+  it("clears the odds-page cursor when the API key changes", () => {
+    saveBrowserApiFootballKey(KEY);
+    window.localStorage.setItem("moneyball.apiFootball.oddsCursor.v1", JSON.stringify({
+      date: "2026-12-16", nextPage: 2, pagesTotal: 3, pagesFetched: 1,
+    }));
+    saveBrowserApiFootballKey(KEY + "different");
+    expect(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1")).toBeNull();
   });
 
   it("formats the current date using the Brussels timezone", () => {
