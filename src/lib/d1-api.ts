@@ -1,4 +1,4 @@
-import type { CouponPageData } from "./db";
+import type { CouponFinanceSummary, CouponPageData } from "./db";
 import type { BankrollTransaction, Coupon, JackpotEntry, Match, MatchResult, Prediction, ScanRun, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
@@ -507,4 +507,9 @@ export async function restoreD1TrackerSourceAudit(rows: Record<string, unknown>[
 export async function fetchD1Coupons(): Promise<Coupon[]> {
   const result = await d1Request<D1ApiEnvelope & { coupons: Coupon[] }>("/api/d1/coupons");
   return result.coupons ?? [];
+}
+
+export async function fetchD1CouponFinanceSummary(): Promise<CouponFinanceSummary> {
+  const result = await d1Request<D1ApiEnvelope & { summary: CouponFinanceSummary }>("/api/d1/coupon-finance");
+  return result.summary;
 }
