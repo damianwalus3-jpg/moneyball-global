@@ -53,7 +53,7 @@ function normalizePrediction(value: Record<string, unknown>): Prediction {
     settlement_status: String(value["settlement_status"] ?? "pending") as Prediction["settlement_status"],
     verified: value["verified"] === true || Number(value["verified"]) === 1,
     note: value["note"] == null ? null : String(value["note"]),
-    stake: value["stake"] == null ? undefined : Number(value["stake"]),
+    ...(value["stake"] == null ? {} : { stake: Number(value["stake"]) }),
     potential_return: value["potential_return"] == null ? null : Number(value["potential_return"]),
     profit_loss: value["profit_loss"] == null ? null : Number(value["profit_loss"]),
     data_source: value["data_source"] == null ? null : String(value["data_source"]),
