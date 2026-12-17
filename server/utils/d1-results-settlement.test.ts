@@ -3,6 +3,7 @@ import {
   calculateD1PredictionSettlement,
   classifyApiFootballFixtureStatus,
   getVerifiedApiFootballScore,
+  getRotatingBatchOffset,
   isExactApiFootballMatch,
   shouldFetchPublicResultFallback,
 } from "./d1-results-settlement";
@@ -35,6 +36,19 @@ describe("API-Football fixture identity", () => {
     expect(isExactApiFootballMatch(match, {...fixture,fixture_id:"124"})).toBe(false);
     expect(isExactApiFootballMatch(match, {...fixture,away_team:"Anderlecht"})).toBe(false);
     expect(isExactApiFootballMatch(match, {...fixture,kickoff_at:"2026-12-18T05:30:00.000Z"})).toBe(false);
+  });
+});
+
+describe("rotating due-match batch offset", () => {
+  it("cycles through every full batch before returning to the first", () => {
+    expect(getRotatingBatchOffset(1000, 0, 400)).toBe(0);
+    expect(getRotatingBatchOffset(1000, 1, 400)).toBe(400);
+    expect(getRotatingBatchOffset(1000, 2, 400)).toBe(800);
+    expect(getRotatingBatchOffset(1000, 3, 400)).toBe(0);
+  });
+  it("keeps small queues at offset zero and safely handles invalid sizes", () => {
+    expect(getRotatingBatchOffset(300, 10, 400)).toBe(0);
+    expect(getRotatingBatchOffset(1000, 0, 0)).toBe(0);
   });
 });
 
