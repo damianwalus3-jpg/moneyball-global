@@ -548,9 +548,9 @@ ALTER TABLE public.provider_odds
   ADD CONSTRAINT provider_odds_bookmaker_quote_unique
   UNIQUE (provider,provider_fixture_id,bookmaker,market_group_id,market_id,selection_id);
 
-CREATE INDEX IF NOT EXISTS provider_odds_owner_fixture_market_fresh_idx
-  ON public.provider_odds(owner_id,match_id,mapped_market,mapped_selection,captured_at DESC)
-  WHERE suspended=false AND phase='prematch';
+-- Do not add a larger covering index while the Free-plan database is
+-- already over its storage allowance. The existing match_market index can
+-- still narrow the trigger lookup by match_id; revisit after quota recovery.
 
 -- Recreate the quote sync triggers so updates to bookmaker/provider and each
 -- timestamp also invoke the same all-bookmaker freshness and lock policy.
