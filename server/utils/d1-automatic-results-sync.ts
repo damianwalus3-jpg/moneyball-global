@@ -458,8 +458,11 @@ export async function runD1AutomaticResultSync(
         summary.provider_errors!.push("API-Football " + date + ": " + (error instanceof Error ? error.message : "provider_error"));
       }
     }
+    const needsPublicFallback = !apiFootballAvailable || matches.some((match) =>
+      !fixtures.some((item) => item.fixture_id === String(match.external_id) && isExactApiFootballMatch(match, item)),
+    );
     let publicFeeds: Awaited<ReturnType<typeof fetchPublicFeedsForDate>> | null = null;
-    if (!apiFootballAvailable) {
+    if (needsPublicFallback) {
       publicFeeds = await fetchPublicFeedsForDate(date, matches);
       summary.public_feed_dates_requested = Number(summary.public_feed_dates_requested) + 1;
       summary.provider_errors!.push(...publicFeeds.errors);
@@ -476,6 +479,8 @@ export async function runD1AutomaticResultSync(
           summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
           continue;
         }
+        if (state !== "finished") continue;
+        if (getVerifiedApiFootballScore(fixture)) continue;
       }
       if (!publicFeeds) continue;
       const confirmed = confirmPublicResult(match, publicFeeds.footyNomad as never, publicFeeds.espn as never);
