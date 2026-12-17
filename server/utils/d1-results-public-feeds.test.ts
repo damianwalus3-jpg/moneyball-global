@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches } from "./d1-results-public-feeds";
+import { classifyPublicFixtureStatus, confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches } from "./d1-results-public-feeds";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
 
 const match = {
@@ -22,6 +22,22 @@ const espnPayload = {
     ] }],
   }],
 };
+
+describe("public result provider statuses", () => {
+  it.each(["FT", "AET", "PEN", "AWD", "WO"])("classifies %s as finished", (status) => {
+    expect(classifyPublicFixtureStatus(status)).toBe("finished");
+  });
+  it.each(["PST", "CANC", "ABD"])("classifies %s as void", (status) => {
+    expect(classifyPublicFixtureStatus(status)).toBe("void");
+  });
+  it.each(["1H", "HT", "2H", "LIVE", "SUSP"])("does not settle %s", (status) => {
+    expect(classifyPublicFixtureStatus(status)).toBe("live");
+  });
+  it("does not settle unknown or scheduled statuses", () => {
+    expect(classifyPublicFixtureStatus("NS")).toBe("pending");
+    expect(classifyPublicFixtureStatus("unknown")).toBe("pending");
+  });
+});
 
 describe("independent public score feeds", () => {
   it("parses the actual FootyNomad daily result text", () => {
