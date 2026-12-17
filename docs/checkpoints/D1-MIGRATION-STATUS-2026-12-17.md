@@ -78,3 +78,17 @@ Date: 2026-12-17 (Europe/Brussels)
 4. Finish remaining Supabase-backed reads and writes in `src/lib/db.ts` and connected pages/modules.
 5. Activate D1 owner password privately, verify owner isolation and all auth lifecycle paths.
 6. Run Android/mobile end-to-end tests, keep rollback available, and only then retire Supabase.
+
+
+## Confirmed core verification — 2026-12-17 20:52 UTC
+- Updated workflow run [50153998296](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50153998296) completed SUCCESS in `verify_core` phase.
+- D1 source-ID/owner-scoped verification passed all 80 verification groups: `D1 import verification passed. All 80 source table counts match the destination.`
+- `PRAGMA foreign_key_check` returned zero violations.
+- Durable core marker write completed successfully: `core_state.sql` executed with one row written.
+- The phase was verification-only: core INSERT steps were skipped. No business records were re-imported in this run.
+- Core is now VERIFIED. Next safe migration phase: `predictions_a`; then B, then provider odds, each serialized and verified independently.
+- Older push run [50153986233](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50153986233) is a stale branch-workflow run that failed; it is superseded by the successful updated PR workflow above.
+
+## App migration progress update
+- Bankroll D1 CRUD is being prepared on branch `work/d1-bankroll-cutover-20261217`; it is not merged or production-deployed yet.
+- The migration must preserve chronological running balances, owner isolation, coupon references and €5 virtual stake behavior. Production dummy transactions must not be inserted for smoke tests.
