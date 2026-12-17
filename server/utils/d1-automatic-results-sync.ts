@@ -473,18 +473,22 @@ export async function runD1AutomaticResultSync(
       const fixture = fixtures.find((item) => item.fixture_id === String(match.external_id));
       if (fixture && isExactApiFootballMatch(match, fixture)) {
         const state = classifyApiFootballFixtureStatus(fixture.status_short);
-        if (state === "finished" || state === "void") {
+        if (state === "void") {
           const processed = await processMatchResult(db, stores, match, fixture, nowIso, "API-Football");
-          if (processed.status === "finished") summary.verified_results_saved = Number(summary.verified_results_saved) + 1;
-          if (processed.status === "void") summary.void_fixtures = Number(summary.void_fixtures) + 1;
+          summary.void_fixtures = Number(summary.void_fixtures) + (processed.status === "void" ? 1 : 0);
+          summary.predictions_settled = Number(summary.predictions_settled) + processed.predictions;
+          summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
+          continue;
+        }
+        if (state === "finished" && getVerifiedApiFootballScore(fixture)) {
+          const processed = await processMatchResult(db, stores, match, fixture, nowIso, "API-Football");
+          summary.verified_results_saved = Number(summary.verified_results_saved) + (processed.status === "finished" ? 1 : 0);
           summary.predictions_settled = Number(summary.predictions_settled) + processed.predictions;
           summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
           continue;
         }
         if (state !== "finished") continue;
-        if (getVerifiedApiFootballScore(fixture)) continue;
-      }
-      if (!publicFeeds) continue;
+      }      if (!publicFeeds) continue;
       const normalizedHome = normalizeResultTeam(match.home_team);
       const normalizedAway = normalizeResultTeam(match.away_team);
       const matchKickoff = Date.parse(match.kickoff_at);
