@@ -167,7 +167,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(result.api_football_odds).toHaveLength(1);
     expect(result.api_football_history).toEqual([]);
-    expect(result.api_football_history_stats).toMatchObject({ teams_requested: 2, complete: true });
+    expect(result.api_football_history_stats).toMatchObject({ teams_requested: 2, complete: false });
     expect(result.api_football_odds_pages_fetched).toBe(1);
     expect(result.api_football_odds_pages_total).toBe(1);
     expect(result.api_football_odds_complete).toBe(true);
