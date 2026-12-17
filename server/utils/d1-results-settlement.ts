@@ -61,6 +61,28 @@ export function getVerifiedApiFootballScore(fixture: ApiFootballResultFixture): 
   return { home: Number(fixture.home_score), away: Number(fixture.away_score) };
 }
 
+/** Public feeds may confirm a final score while API-Football still reports NS/LIVE or omits a valid score. */ 
+/** Rotate bounded D1 result-sync batches so a large backlog cannot starve later rows. */
+export function getRotatingBatchOffset(totalRows: number, rotationSlot: number, batchSize: number): number {
+  if (!Number.isFinite(totalRows) || totalRows <= 0 || !Number.isFinite(batchSize) || batchSize < 1) return 0;
+  const total = Math.trunc(totalRows);
+  const size = Math.trunc(batchSize);
+  if (total <= size) return 0;
+  const batchCount = Math.ceil(total / size);
+  const slot = Number.isFinite(rotationSlot) ? Math.max(0, Math.trunc(rotationSlot)) : 0;
+  return (slot % batchCount) * size;
+}
+
+export function shouldFetchPublicResultFallback(
+  match: D1ResultMatchIdentity,
+  fixture: ApiFootballResultFixture | null | undefined,
+): boolean {
+  if (!fixture || !isExactApiFootballMatch(match, fixture)) return true;
+  const state = classifyApiFootballFixtureStatus(fixture.status_short);
+  if (state === "void") return false;
+  return state !== "finished" || getVerifiedApiFootballScore(fixture) === null;
+}
+
 export function calculateD1PredictionSettlement(
   market: unknown,
   selection: unknown,
