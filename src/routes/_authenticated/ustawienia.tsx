@@ -169,7 +169,7 @@ function Ustawienia() {
           </Button>
           <FileButton label="Przywróć z JSON" accept=".json,application/json" onFile={handleRestoreFile} />
         </div>
-        <p className="text-xs text-muted-foreground">Kopia pobiera dane operacyjne i prognozy ze wszystkich trzech baz D1 oraz historię audytu. Przywracanie dopisuje brakujące identyfikatory i nigdy nie nadpisuje istniejących rekordów.</p>
+        <p className="text-xs text-muted-foreground">Kopia obejmuje tabele aplikacji (prognozy z bazy głównej i dwóch shardów predykcji) oraz audyt Trackera. Nie obejmuje technicznego cache surowych kursów provider_odds. Przywracanie dopisuje brakujące identyfikatory i nigdy nie nadpisuje istniejących rekordów.</p>
         <div className="flex flex-wrap items-center gap-2">
           <select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={csvTable} onChange={(event) => setCsvTable(event.target.value as TableName)}>
             {TABLES_IN_ORDER.map((table) => <option key={table} value={table}>{TABLE_LABELS[table]}</option>)}
