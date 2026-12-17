@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches } from "./d1-results-public-feeds";
+import { classifyPublicFixtureStatus, confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches } from "./d1-results-public-feeds";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
 
 const match = {
@@ -9,7 +9,7 @@ const match = {
   away_team: "KAA Gent",
 };
 
-const footyHtml = "<h1>Football matches on 17 December 2026</h1><p>full time Club Brugge 2–1 KAA Gent Jan Breydel Stadium</p>";
+const footyHtml = '<h1>Football matches on 17 December 2026</h1><a class="ticket ticket-ft" href="/fixture/998"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">2</span>–<span class="ticket-as">1</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>';
 
 const espnPayload = {
   events: [{
@@ -23,6 +23,22 @@ const espnPayload = {
   }],
 };
 
+describe("public result provider statuses", () => {
+  it.each(["FT", "AET", "PEN", "AWD", "WO"])("classifies %s as finished", (status) => {
+    expect(classifyPublicFixtureStatus(status)).toBe("finished");
+  });
+  it.each(["PST", "CANC", "ABD"])("classifies %s as void", (status) => {
+    expect(classifyPublicFixtureStatus(status)).toBe("void");
+  });
+  it.each(["1H", "HT", "2H", "LIVE", "SUSP"])("does not settle %s", (status) => {
+    expect(classifyPublicFixtureStatus(status)).toBe("live");
+  });
+  it("does not settle unknown or scheduled statuses", () => {
+    expect(classifyPublicFixtureStatus("NS")).toBe("pending");
+    expect(classifyPublicFixtureStatus("unknown")).toBe("pending");
+  });
+});
+
 describe("independent public score feeds", () => {
   it("parses the actual FootyNomad daily result text", () => {
     const results = parseFootyNomadResultsForMatches(footyHtml, "2026-12-17", [match]);
@@ -31,10 +47,28 @@ describe("independent public score feeds", () => {
   });
 
   it("rejects duplicate and non-final FootyNomad rows", () => {
-    const duplicate = "<p>full time Club Brugge 2–1 KAA Gent</p><p>full time Club Brugge 1–0 KAA Gent</p>";
+    const duplicate = [
+      '<a class="ticket ticket-ft" href="/fixture/998"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">2</span><span class="ticket-as">1</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>',
+      '<a class="ticket ticket-ft" href="/fixture/999"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">1</span><span class="ticket-as">0</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>',
+    ].join("");
     expect(parseFootyNomadResultsForMatches(duplicate, "2026-12-17", [match])).toHaveLength(0);
-    const postponed = parseFootyNomadResultsForMatches("<p>postponed Club Brugge vs KAA Gent</p>", "2026-12-17", [match]);
-    expect(postponed[0]).toMatchObject({ status_short: "PST", home_score: null, away_score: null });
+    const postponed = '<a class="ticket ticket-pst" href="/fixture/1000"><span class="ticket-home">Club Brugge</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>';
+    expect(parseFootyNomadResultsForMatches(postponed, "2026-12-17", [match])[0])
+      .toMatchObject({ status_short: "PST", home_score: null, away_score: null });
+    const live = '<a class="ticket ticket-live" href="/fixture/1001"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">1</span><span class="ticket-as">0</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>';
+    expect(parseFootyNomadResultsForMatches(live, "2026-12-17", [match])[0]?.status_short).toBe("LIVE");
+
+    const postponedFeed = parseFootyNomadResultsForMatches(postponed, "2026-12-17", [match]);
+    const postponedEspn = parseEspnResults({
+      events: [{ ...espnPayload.events[0], status: { type: { name: "STATUS_POSTPONED", completed: false } } }],
+    }, "bel.1");
+    expect(confirmPublicResult(match, postponedFeed, postponedEspn))
+      .toEqual({ home: 0, away: 0, status: "void", void_status: "PST" });
+
+    const cancelledEspn = parseEspnResults({
+      events: [{ ...espnPayload.events[0], status: { type: { name: "STATUS_CANCELED", completed: false } } }],
+    }, "bel.1");
+    expect(confirmPublicResult(match, postponedFeed, cancelledEspn)).toBeNull();
   });
 
   it("parses ESPN final results", () => {

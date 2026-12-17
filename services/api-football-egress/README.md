@@ -6,7 +6,7 @@ The relay is deliberately separated from the main Moneyball application. The rec
 
 The production scan on 2026-12-16 showed API-Football Pro active and 7,497 daily requests remaining, but the provider returned `RATE_LIMIT`. API-SPORTS explains that shared serverless egress IPs can trigger network-level protection independently of an API key's daily quota. It specifically lists Cloudflare Workers among platforms whose outbound IPs may be shared. See the official article: https://www.api-football.com/news/post/avoid-rate-limit-and-suspension-issues-with-shared-ips
 
-The relay keeps the rest of Moneyball on Cloudflare. API-Football `/status`, date-scoped `/fixtures` (match results), and `/odds` requests pass through the VM.
+The relay keeps the rest of Moneyball on Cloudflare. Existing API-Football application tasks continue to use `/status`, date-scoped `/fixtures`, and `/odds` through this relay when configured. The dedicated D1 result-settlement task is separate: it uses FootyNomad and ESPN for final-result confirmation and does not call API-Football. This does not disable or retire the API-Football relay or any other API-Football workflow.
 
 ## Free architecture
 
