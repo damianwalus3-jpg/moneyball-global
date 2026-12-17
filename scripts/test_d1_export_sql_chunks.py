@@ -165,39 +165,67 @@ def main() -> None:
         assert leftover == 0, "D1 Write preflight must leave no persistent probe table"
         probe_db.close()
 
-        # Destination verification uses exactly one SELECT row with scalar
-        # subqueries, not UNION ALL (the D1 compound-query guardrail).
+        # Destination may contain legitimate records absent from the source
+        # snapshot. Verify exact source IDs and their owner instead of requiring
+        # the entire target table's COUNT(*) to equal the source count.
         verify_dir = root / "verification"
         verify_dir.mkdir()
         verify_db = sqlite3.connect(":memory:")
         verify_db.execute("CREATE TABLE app_users (id TEXT PRIMARY KEY)")
-        verify_db.execute("CREATE TABLE matches (id TEXT PRIMARY KEY)")
+        verify_db.execute("CREATE TABLE matches (id TEXT PRIMARY KEY, owner_id TEXT)")
         verify_db.execute("CREATE TABLE moneyball_tracker_source_audit (id TEXT PRIMARY KEY)")
-        verify_db.executemany("INSERT INTO app_users (id) VALUES (?)", [("owner",)])
-        verify_db.executemany("INSERT INTO matches (id) VALUES (?)", [("m1",), ("m2",)])
+        verify_db.execute("INSERT INTO app_users (id) VALUES ('owner')")
+        verify_db.executemany(
+            "INSERT INTO matches (id, owner_id) VALUES (?, ?)",
+            [("m1", "owner"), ("m2", "owner"), ("preexisting-extra", "owner"),
+             ("other-owner-match", "other-owner")],
+        )
         expected_counts = {
             "app_users": 1,
             "matches": 2,
             "moneyball_tracker_source_audit": 0,
         }
-        exporter.write_verification_sql(verify_dir, expected_counts)
+        verify_ids = {"app_users": ["owner"], "matches": ["m1", "m2"]}
+        expected_checks = exporter.write_verification_sql(
+            verify_dir, expected_counts, verify_ids, owner_id="owner"
+        )
         verify_sql = (verify_dir / "verify.sql").read_text(encoding="utf-8")
         assert verify_sql.lstrip().upper().startswith("SELECT"), (
-            "Wrangler --command verification SQL must start with SELECT, not a comment"
+            "Wrangler verification SQL must start with SELECT"
         )
-        assert not any(line.lstrip().startswith("--") for line in verify_sql.splitlines()), (
-            "Verification SQL must not include full-line comments parsed as Wrangler CLI flags"
-        )
-        sql_without_comments = verify_sql
-        assert sql_without_comments.count(";") == 1, "Verification must contain exactly one SQL statement"
-        assert "UNION" not in sql_without_comments.upper(), "Verification must not use a compound SELECT"
+        assert not any(line.lstrip().startswith("--") for line in verify_sql.splitlines())
+        assert verify_sql.count(";") == 1
+        assert "UNION" not in verify_sql.upper()
         cursor = verify_db.execute(verify_sql)
         count_row = cursor.fetchone()
         actual_counts = {
             name.removesuffix("__count"): value
             for name, value in zip((column[0] for column in cursor.description), count_row)
         }
-        assert actual_counts == expected_counts, actual_counts
+        assert actual_counts == {"moneyball_tracker_source_audit": 0}, actual_counts
+
+        actual_checks = {}
+        id_files = sorted((verify_dir / "verify_ids").glob("*.sql"))
+        assert len(id_files) == 2, id_files
+        for sql_file in id_files:
+            sql_text = sql_file.read_text(encoding="utf-8")
+            assert sql_text.lstrip().upper().startswith("SELECT")
+            assert sql_text.count(";") == 1
+            query = verify_db.execute(sql_text)
+            row = query.fetchone()
+            alias = query.description[0][0].removesuffix("__count")
+            actual_checks[alias] = row[0]
+        assert actual_checks == expected_checks, actual_checks
+
+        # A pre-existing record for the same owner does not create a false
+        # failure, while a source ID assigned to another owner does.
+        verify_db.execute(
+            "UPDATE matches SET owner_id='other-owner' WHERE id='m2'"
+        )
+        failed = verify_db.execute(
+            (verify_dir / "verify_ids" / "matches.0001.sql").read_text(encoding="utf-8")
+        ).fetchone()[0]
+        assert failed == 1, "Owner mismatch must be detected for source IDs"
 
         print(
             "PASS: project work-log arrays/JSONB preserved; 610 rows exported in 3 small files; all INSERTs under 92 KB; "
