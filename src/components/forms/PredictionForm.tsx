@@ -71,7 +71,7 @@ export function PredictionForm({
   const save = useAction(
     async () => {
       const stake = prediction
-        ? (prediction.verdict !== "WYBRANY" && form.verdict === "WYBRANY" ? FIXED_STAKE_EUR : Number(prediction.stake ?? 4))
+        ? (prediction.verdict !== "WYBRANY" && form.verdict === "WYBRANY" ? FIXED_STAKE_EUR : Number(prediction.stake ?? FIXED_STAKE_EUR))
         : FIXED_STAKE_EUR;
       const row = {
         match_id: form.match_id,
