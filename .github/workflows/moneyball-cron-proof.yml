@@ -125,6 +125,15 @@ jobs:
                   for position in export_positions[-12:]:
                       print("EXPORT CONTEXT:", source[position:position+900].replace("\\n", " ")[:1000])
                   print("MODULE TAIL:", source[-5000:].replace("\\n", " ")[:5200])
+                  scheduled_fn = source.find("async scheduled(controller")
+                  print("SCHEDULED FN OFFSET:", scheduled_fn)
+                  if scheduled_fn >= 0:
+                      print("SCHEDULED FN PARENT CONTEXT:", source[max(0, scheduled_fn-5000):scheduled_fn+9000].replace("\\n", " ")[:14500])
+                  export_positions = [m.start() for m in re.finditer(r"export\\s+", source)]
+                  print("ALL EXPORT OFFSETS:", export_positions[-25:])
+                  for position in export_positions[-25:]:
+                      print("EXPORT:", source[position:position+1400].replace("\\n", " ")[:1500])
+                  print("FINAL 10000:", source[-10000:].replace("\\n", " ")[:10500])
           PY
 
       - name: Read exact scheduled invocation history from Cloudflare GraphQL
