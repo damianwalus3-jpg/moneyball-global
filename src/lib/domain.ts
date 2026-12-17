@@ -13,7 +13,7 @@ import type {
 import { brusselsDayKey } from "./time";
 import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stake.ts";
 export { FIXED_STAKE_EUR };
-import { isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
+import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization.ts";
 
 export const COUPON_SIZE = 3;
@@ -202,7 +202,7 @@ export function isEuropeanTopTwoLeague(country: string | null | undefined, compe
 }
 
 export function isEuropeanDomesticLeague(country:string|null|undefined,competition:string|null|undefined):boolean {
-  return isEligibleDomesticSeniorLeague(country,competition);
+  return isEligibleApiFootballSeniorCompetition(country,competition,"league") || isEligibleApiFootballSeniorCompetition(country,competition,"cup");
 }
 /** Deduplicate the same fixture imported under different provider IDs. Prefer FootyNomad, then the most recently updated row. */
 export function dedupeEuropeanMatches(matches: Match[]): Match[] {
