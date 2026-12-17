@@ -336,6 +336,9 @@ export interface D1ResultsSyncSummary {
   ok: boolean;
   reason?: string;
   due_matches?: number;
+  out_of_scope_matches?: number;
+  provider_dates_requested?: number;
+  public_feed_dates_requested?: number;
   dual_source_confirmations?: number;
   footynomad_fixture_candidates?: number;
   espn_leagues_queried?: number;
