@@ -157,7 +157,6 @@ function Mecze(){
            Błąd katalogu bukmacherów: {result.api_football_import_diagnostics.bookmaker_catalog_error.message}
           </div>
          )}
-        </div>
         {result.api_football_import_diagnostics.unmatched_samples.length > 0 && (
          <div className="mt-1 text-xs text-muted-foreground">
           Przykładowe nazwy z API: {result.api_football_import_diagnostics.unmatched_samples.join(" · ")}
