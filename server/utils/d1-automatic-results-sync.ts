@@ -20,6 +20,8 @@ interface DueMatch {
   away_team: string;
   kickoff_at: string;
   status: string;
+  country?: string;
+  competition?: string;
 }
 
 interface ApiFixturePayload {
@@ -300,6 +302,7 @@ async function processMatchResult(
   match: DueMatch,
   fixture: ApiFootballResultFixture,
   now: string,
+  resultSource = "API-Football",
 ): Promise<{ predictions: number; coupons: number; status: string }> {
   const state = classifyApiFootballFixtureStatus(fixture.status_short);
   const score = getVerifiedApiFootballScore(fixture);
@@ -317,7 +320,7 @@ async function processMatchResult(
         "VALUES (?, ?, ?, ?, ?, ?, 1, 'API-Football', ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT(owner_id, match_id) DO UPDATE SET home_score = excluded.home_score, " +
         "away_score = excluded.away_score, outcome_1x2 = excluded.outcome_1x2, verified = 1, " +
-        "source = 'API-Football', finished_at = excluded.finished_at, verified_at = excluded.verified_at, " +
+        "source = excluded.source, finished_at = excluded.finished_at, verified_at = excluded.verified_at, " +
         "home_goals = excluded.home_goals, away_goals = excluded.away_goals, settled_at = excluded.settled_at, notes = excluded.notes",
       ).bind(
         resultId,
