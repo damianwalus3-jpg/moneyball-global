@@ -1,7 +1,15 @@
+import { predictionShardForUuid, type PredictionShard } from "./d1-shards";
+
 export interface D1TablePageResult {
   rows: Record<string, unknown>[];
   has_more: boolean;
   next_cursor: string | null;
+}
+
+export interface D1PredictionRestorePlacement {
+  main: Record<string, unknown>[];
+  predictions_a: Record<string, unknown>[];
+  predictions_b: Record<string, unknown>[];
 }
 
 const BOOLEAN_COLUMNS = new Set([
@@ -9,12 +17,20 @@ const BOOLEAN_COLUMNS = new Set([
   "is_system",
   "is_active",
   "include_in_official_finance",
+  "disabled",
+  "suspended",
 ]);
 
+function compareBinary(left: string, right: string): number {
+  return left === right ? 0 : left < right ? -1 : 1;
+}
+
+/** SQLite BINARY order must match the keyset cursor used in SQL. */
 export function mergeD1TablePages(
   pages: Record<string, unknown>[][],
   limit: number,
 ): D1TablePageResult {
+  const size = Math.max(1, Math.min(500, Math.trunc(limit) || 250));
   const unique = new Map<string, Record<string, unknown>>();
   for (const page of pages) {
     for (const row of page) {
@@ -23,10 +39,10 @@ export function mergeD1TablePages(
     }
   }
   const sorted = [...unique.values()].sort((left, right) =>
-    String(left["id"]).localeCompare(String(right["id"])),
+    compareBinary(String(left["id"]), String(right["id"])),
   );
-  const hasMore = sorted.length > limit;
-  const rows = sorted.slice(0, limit);
+  const hasMore = sorted.length > size;
+  const rows = sorted.slice(0, size);
   const lastId = rows[rows.length - 1]?.["id"];
   return {
     rows,
@@ -52,4 +68,27 @@ export function toD1ImportValue(column: string, value: unknown): string | number
     return serialized;
   }
   throw new Error("UNSUPPORTED_IMPORT_VALUE");
+}
+
+/** Keep all references in the operational DB; archive the rest deterministically. */
+export function partitionD1PredictionRows(
+  rows: Record<string, unknown>[],
+  referencedIds: ReadonlySet<string>,
+): D1PredictionRestorePlacement {
+  const placement: D1PredictionRestorePlacement = {
+    main: [],
+    predictions_a: [],
+    predictions_b: [],
+  };
+  for (const row of rows) {
+    const id = String(row["id"] ?? "");
+    if (!id) throw new Error("IMPORT_ROW_ID_REQUIRED");
+    if (referencedIds.has(id)) {
+      placement.main.push(row);
+      continue;
+    }
+    const shard: PredictionShard = predictionShardForUuid(id);
+    placement[shard].push(row);
+  }
+  return placement;
 }
