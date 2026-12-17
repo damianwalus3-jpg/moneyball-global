@@ -114,6 +114,12 @@ jobs:
                   pos = source.find("D1_SCHEDULER_START_RECORD_FAILED")
                   if pos >= 0:
                       print("scheduler context:", source[max(0, pos-900):min(len(source),pos+500)][:1400])
+                  default_pos = source.find("export default")
+                  print("worker default export context:", source[default_pos:default_pos+4000])
+                  scheduled_positions = [m.start() for m in re.finditer(r"scheduled", source)]
+                  print("scheduled marker contexts:")
+                  for position in scheduled_positions[:12]:
+                      print(source[max(0, position-180):min(len(source), position+420)].replace("\\n", " ")[:650])
           PY
 
       - name: Read exact scheduled invocation history from Cloudflare GraphQL
