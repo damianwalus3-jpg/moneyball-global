@@ -304,6 +304,7 @@ export default defineHandler(async(event)=>{
     api_football_fixtures_eligible?:unknown;api_football_filter_diagnostics?:unknown;
     api_football_bookmakers_catalog?:unknown;api_football_bookmakers_catalog_total?:unknown;
     api_football_bookmakers_catalog_status?:unknown;api_football_bookmakers_catalog_error?:unknown;
+    api_football_bookmaker_queries?:unknown;api_football_account?:unknown;api_football_account_error?:unknown;api_football_odds_coverage?:unknown;
     api_football_odds?:unknown;api_football_error?:unknown;
     api_football_odds_pages_fetched?:unknown;api_football_odds_pages_total?:unknown;
     api_football_odds_complete?:unknown;
@@ -334,6 +335,55 @@ export default defineHandler(async(event)=>{
   const browserBookmakerCatalogStatus=browserMode?String(scanInput.api_football_bookmakers_catalog_status??"not_checked"):"not_checked";
   const browserBookmakerCatalogError=browserMode&&scanInput.api_football_bookmakers_catalog_error&&typeof scanInput.api_football_bookmakers_catalog_error==="object"
     ?scanInput.api_football_bookmakers_catalog_error as Record<string,unknown>:null;
+  const nullableApiNumber=(value:unknown):number|null=>value==null||value===""?null:Number.isFinite(Number(value))?Number(value):null;
+  const browserApiAccount=browserMode&&scanInput.api_football_account&&typeof scanInput.api_football_account==="object"
+    ?(()=>{
+      const value=scanInput.api_football_account as Record<string,unknown>;
+      return {
+        plan:value["plan"]==null?null:String(value["plan"]),
+        subscription_active:typeof value["subscription_active"]==="boolean"?value["subscription_active"]:null,
+        requests_current:nullableApiNumber(value["requests_current"]),
+        requests_limit_day:nullableApiNumber(value["requests_limit_day"]),
+        requests_remaining:nullableApiNumber(value["requests_remaining"]),
+        requests_per_minute_remaining:nullableApiNumber(value["requests_per_minute_remaining"]),
+      };
+    })():null;
+  const browserApiAccountError=browserMode&&scanInput.api_football_account_error&&typeof scanInput.api_football_account_error==="object"
+    ?scanInput.api_football_account_error as Record<string,unknown>:null;
+  const allowedBookmakerQueryStatuses=["returned","empty","error","not_in_catalog","skipped_quota"];
+  const browserBookmakerQueries=browserMode&&Array.isArray(scanInput.api_football_bookmaker_queries)
+    ?scanInput.api_football_bookmaker_queries.filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,5).map((item)=>{
+      const status=String(item["status"]??"");
+      const error=item["error"]&&typeof item["error"]==="object"?item["error"] as Record<string,unknown>:null;
+      return {
+        id:nullableApiNumber(item["id"]),
+        name:String(item["name"]??"unknown").slice(0,80),
+        status:allowedBookmakerQueryStatuses.includes(status)?status:"error",
+        fixtures:Math.max(0,Number(item["fixtures"]??0)||0),
+        pages_fetched:Math.max(0,Number(item["pages_fetched"]??0)||0),
+        pages_total:Math.max(0,Number(item["pages_total"]??0)||0),
+        ...(error?{error:{code:String(error["code"]??"PROVIDER_ERROR"),message:String(error["message"]??"Provider query failed."),http_status:nullableApiNumber(error["http_status"])}}:{}),
+      };
+    })
+    :[];
+  const browserOddsCoverage=browserMode&&scanInput.api_football_odds_coverage&&typeof scanInput.api_football_odds_coverage==="object"
+    ?(()=>{
+      const value=scanInput.api_football_odds_coverage as Record<string,unknown>;
+      const leagues=Array.isArray(value["leagues"])?value["leagues"].filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,200).map((item)=>({
+        league_id:String(item["league_id"]??""),
+        name:String(item["name"]??""),
+        country:String(item["country"]??""),
+        season:nullableApiNumber(item["season"]),
+        odds_available:typeof item["odds_available"]==="boolean"?item["odds_available"]:null,
+      })): [];
+      return {
+        covered:Math.max(0,Number(value["covered"]??0)||0),
+        not_covered:Math.max(0,Number(value["not_covered"]??0)||0),
+        unknown:Math.max(0,Number(value["unknown"]??0)||0),
+        leagues,
+      };
+    })()
+    :null;
   const oddsPagesFetched=Number(scanInput.api_football_odds_pages_fetched??0);
   const oddsPagesTotal=Number(scanInput.api_football_odds_pages_total??0);
   const oddsPaginationComplete=scanInput.api_football_odds_complete!==false;
@@ -355,7 +405,7 @@ export default defineHandler(async(event)=>{
     await mirrorD1MatchesToOdds(oddsDb,matches);
     let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
     let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
-    let apiAccount:ApiFootballAccountStatus|null=null;
+    let apiAccount:ApiFootballAccountStatus|null=browserApiAccount;
     let importDiagnostic:OddsImportStats|null=null;
     if(browserMode){
       const browserError=browserFixtureError??(browserOddsError&&String(browserOddsError["code"])!=="PAGINATION_LIMIT"?browserOddsError:null);
@@ -388,6 +438,13 @@ export default defineHandler(async(event)=>{
         apiStatus=!oddsPaginationComplete?"checked_partial":imported>0?"checked":"checked_no_quotes";
         if(!oddsPaginationComplete)apiDiagnostic={code:"PAGINATION_INCOMPLETE",message:"Pobrano "+oddsPagesFetched+" z "+oddsPagesTotal+" stron kursów. Terminarz obejmuje "+matches.length+" europejskich meczów; pokrycie kursów jest częściowe.",http_status:200};
         else if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"Terminarz API-Football objął "+matches.length+" europejskich meczów. Kursy dopasowano po niezmiennym ID wydarzenia; zaimportowano "+imported+" kursów.",http_status:200};
+        else if(importDiagnostic.provider_fixtures===0&&browserBookmakerQueries.some(query=>query.status==="skipped_quota"))apiDiagnostic={code:"BOOKMAKER_QUERIES_SKIPPED_QUOTA",message:"Zapytania o kursy bukmacherów pominięto z powodu limitu lub braku potwierdzenia planu API-Football. Sprawdź pakiet i pozostały limit; nie ponawiaj skanu.",http_status:200};
+        else if(importDiagnostic.provider_fixtures===0&&browserBookmakerQueries.length>0&&browserBookmakerQueries.every(query=>query.status==="not_in_catalog"))apiDiagnostic={code:"NO_TARGET_BOOKMAKERS_IN_API_CATALOG",message:"Katalog API-Football nie zawiera żadnego z wymaganych operatorów. Dostępni: "+(importDiagnostic.bookmaker_catalog_names.join(", ")||"brak")+".",http_status:200};
+        else if(importDiagnostic.provider_fixtures===0&&browserBookmakerQueries.some(query=>query.status==="returned"||query.status==="empty")){
+          const details=browserBookmakerQueries.map(query=>query.name+" (ID "+(query.id??"brak")+", "+query.status+", wydarzeń: "+query.fixtures+")").join("; ");
+          const coverage=browserOddsCoverage?" Pokrycie lig: "+browserOddsCoverage.covered+" z kursami, "+browserOddsCoverage.not_covered+" bez kursów, "+browserOddsCoverage.unknown+" nieznane.":"";
+          apiDiagnostic={code:"TARGET_BOOKMAKERS_NO_FIXTURE_QUOTES",message:"Sprawdzono kursy osobnymi zapytaniami po ID bukmachera: "+details+"."+coverage+" API-Football może nie oferować cen tych operatorów dla dzisiejszych wydarzeń.",http_status:200};
+        }
         else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Terminarz "+matches.length+" meczów został pobrany, ale API-Football nie udostępniło kursów przedmeczowych na tę datę.",http_status:200};
         else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Nie dopasowano ID meczu; nazwy drużyn pasowały w "+importDiagnostic.team_names_matched+" pozycjach, ale różniła się godzina rozpoczęcia.",http_status:200};
         else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"Kursy API-Football nie wskazywały żadnego ID z dziennego terminarza. Przykładowe pozycje API: "+importDiagnostic.unmatched_samples.join("; ")+".",http_status:200};
@@ -562,7 +619,11 @@ export default defineHandler(async(event)=>{
       api_football_filter_diagnostics:hasBrowserFixturePayload&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
       api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
       api_football_odds_complete:oddsPaginationComplete,
-      api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,api_football_import_diagnostics:importDiagnostic,
+      api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,
+      api_football_account_error:browserApiAccountError?{code:String(browserApiAccountError["code"]??"PROVIDER_ERROR"),message:String(browserApiAccountError["message"]??"Nie udało się odczytać statusu konta."),http_status:nullableApiNumber(browserApiAccountError["http_status"])}:null,
+      api_football_bookmaker_queries:browserBookmakerQueries,
+      api_football_odds_coverage:browserOddsCoverage,
+      api_football_import_diagnostics:importDiagnostic,
       locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       stake_per_coupon:STAKE,history_source:"D1 verified match_results",
