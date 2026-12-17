@@ -50,7 +50,7 @@ jobs:
             bunx wrangler d1 migrations apply "$database" --local --force
           done
 
-      - name: Apply migrations 0001-0007 to all four remote D1 databases
+      - name: Apply pending migrations 0001-0009 to all four remote D1 databases
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -66,7 +66,7 @@ jobs:
             bunx wrangler d1 migrations apply "$database" --remote --force
           done
 
-      - name: Verify all seven migrations and database bindings
+      - name: Verify all nine migrations and database bindings
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -80,7 +80,7 @@ jobs:
             moneyball-provider-odds-db; do
             echo "Checking schema in $database"
             bunx wrangler d1 execute "$database" --remote --json \
-              --command "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN ('0001_initial.sql','0002_moneyball_tracker_scan_state.sql','0003_d1_auth_rate_limits.sql','0004_preserve_nullable_historical_odds.sql','0005_durable_data_import_state.sql','0006_preserve_project_work_log.sql','0007_transactional_coupon_writes.sql')" \
+              --command "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN ('0001_initial.sql','0002_moneyball_tracker_scan_state.sql','0003_d1_auth_rate_limits.sql','0004_preserve_nullable_historical_odds.sql','0005_durable_data_import_state.sql','0006_preserve_project_work_log.sql','0007_transactional_coupon_writes.sql','0008_d1_automatic_results_sync.sql','0009_highlightly_independent_results.sql')" \
               > "/tmp/${database}-migrations.json"
             python - "/tmp/${database}-migrations.json" "$database" <<'PY'
           import json, sys
@@ -91,13 +91,13 @@ jobs:
               if isinstance(item, dict):
                   rows.extend(item.get("results") or [])
           count = int(rows[0]["count"]) if rows else 0
-          if count != 7:
-              raise SystemExit(f"FAIL {name}: only {count}/7 migrations applied")
-          print(f"PASS {name}: all 7 migrations applied")
+          if count != 9:
+              raise SystemExit(f"FAIL {name}: only {count}/9 migrations applied")
+          print(f"PASS {name}: all 9 migrations applied")
           PY
           done
 
-      - name: Confirm the production Worker sees all four D1 databases with seven migrations
+      - name: Confirm the production Worker sees all four D1 databases with nine migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -117,9 +117,9 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 7 or db.get("migrations_required") != 7:
-                  raise SystemExit(f"FAIL {key}: expected migration count 7/7, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 9 or db.get("migrations_required") != 9:
+                  raise SystemExit(f"FAIL {key}: expected migration count 9/9, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 7/7 migrations, no missing tables")
+              print(f"PASS {key}: ready, 9/9 migrations, no missing tables")
           PY
