@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACKUP_FORMAT, parseCsv, toCsv, validateBackup } from "./backup";
+import { BACKUP_FORMAT, backupReferencedPredictionIds, parseCsv, toCsv, validateBackup } from "./backup";
 
 function backup(tables: Record<string, unknown>) {
   return { format: BACKUP_FORMAT, version: 1, exported_at: "2026-11-17T12:00:00.000Z", tables };
@@ -79,5 +79,25 @@ describe("CSV portability through D1", () => {
       source: "API, official",
     });
     expect(parsed[0]?.["note"]).toBe('quote "safe", newline');
+  });
+});
+
+
+describe("backup prediction shard references", () => {
+  it("collects and de-duplicates references from coupon legs and odds snapshots", () => {
+    expect(backupReferencedPredictionIds({
+      coupon_legs: [
+        { id: "leg-1", prediction_id: "prediction-a" },
+        { id: "leg-2", prediction_id: "prediction-b" },
+      ],
+      odds_snapshots: [
+        { id: "odds-1", prediction_id: "prediction-a" },
+        { id: "odds-2", prediction_id: null },
+      ],
+    })).toEqual(["prediction-a", "prediction-b"]);
+  });
+
+  it("returns an empty reference list when no operational rows reference predictions", () => {
+    expect(backupReferencedPredictionIds({ matches: [{ id: "match-1" }] })).toEqual([]);
   });
 });
