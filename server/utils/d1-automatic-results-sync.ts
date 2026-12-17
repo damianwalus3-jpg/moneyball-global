@@ -95,11 +95,29 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
   } catch (error) {
     errors.push("FootyNomad " + date + ": " + (error instanceof Error ? error.message : "request_failed"));
   }
-  const leagues = rotateEspnLeagues(selectEspnLeagues(matches.map((match) => ({
-    country: (match as DueMatch & { country?: string }).country,
-    league: (match as DueMatch & { competition?: string }).competition,
+  const leagueNeeds = matches.map((match) => ({
+    country: match.country,
+    league: match.competition,
     gender: "men",
-  }))), rotationSlot, MAX_ESPN_LEAGUES_PER_DATE);
+  }));
+  const allMappedLeagues = selectEspnLeagues(leagueNeeds);
+  const unmappedCompetitions = [...new Set(matches.flatMap((match) =>
+    selectEspnLeagues([{
+      country: match.country,
+      league: match.competition,
+      gender: "men",
+    }]).length > 0
+      ? []
+      : [(match.country || "Unknown country") + " / " + (match.competition || "Unknown competition")]
+  ))];
+  if (unmappedCompetitions.length > 0) {
+    errors.push(
+      "ESPN competition mapping unavailable for " + date + ": " +
+      unmappedCompetitions.slice(0, 20).join("; ") +
+      (unmappedCompetitions.length > 20 ? "; +" + (unmappedCompetitions.length - 20) + " more" : ""),
+    );
+  }
+  const leagues = rotateEspnLeagues(allMappedLeagues, rotationSlot, MAX_ESPN_LEAGUES_PER_DATE);
   const espn: PublicScoreFixture[] = [];
   const requests = await Promise.allSettled(leagues.map(async (league) => {
     const url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/scoreboard?dates=" + date.replace(/-/g, "");
