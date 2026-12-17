@@ -1,5 +1,5 @@
 import type { CouponPageData } from "./db";
-import type { Prediction, ScanRun } from "./types";
+import type { Match, MatchResult, Prediction, ScanRun } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
 export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
@@ -110,6 +110,62 @@ async function d1Request<T extends D1ApiEnvelope>(
   }
 
   return payload as T;
+}
+
+
+export interface D1ResultsPageCursor {
+  kickoff_at: string;
+  id: string;
+}
+export interface D1ResultsPageRow {
+  match: Match;
+  result: MatchResult | null;
+  picks: Prediction[];
+}
+export interface D1ResultsPageResult {
+  rows: D1ResultsPageRow[];
+  has_more: boolean;
+  next_cursor: D1ResultsPageCursor | null;
+  matches_count: number;
+  picks_count: number;
+  selected_picks: number;
+  verified: number;
+  needs_result: number;
+}
+export interface D1ResultsSyncSummary {
+  ok: boolean;
+  reason?: string;
+  due_matches?: number;
+  dual_source_confirmations?: number;
+  verified_results_saved?: number;
+  predictions_settled?: number;
+  coupons_settled?: number;
+  provider_errors?: string[];
+}
+export async function fetchD1ResultsPage(args: {
+  filter: "all" | "final" | "rejected" | "jackpot";
+  search: string;
+  cursor: D1ResultsPageCursor | null;
+}): Promise<D1ResultsPageResult> {
+  const params = new URLSearchParams({ filter: args.filter, search: args.search });
+  if (args.cursor) {
+    params.set("before_kickoff", args.cursor.kickoff_at);
+    params.set("before_id", args.cursor.id);
+  }
+  return await d1Request<D1ApiEnvelope & D1ResultsPageResult>(
+    "/api/d1/results-page?" + params.toString(),
+  );
+}
+export async function runD1ResultsSync(): Promise<{
+  run_id: string;
+  status: "success" | "partial" | "blocked";
+  summary: D1ResultsSyncSummary;
+}> {
+  return await d1Request<D1ApiEnvelope & {
+    run_id: string;
+    status: "success" | "partial" | "blocked";
+    summary: D1ResultsSyncSummary;
+  }>("/api/d1/results/sync", { method: "POST", body: JSON.stringify({}) });
 }
 
 export async function fetchD1CouponPageData(): Promise<CouponPageData> {
