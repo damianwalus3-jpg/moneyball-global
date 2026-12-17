@@ -38,7 +38,10 @@ if (!mainSource.includes("scheduled")) {
   throw new Error("Generated Worker main entry does not expose a scheduled handler");
 }
 for (const marker of [
+  "cloudflare:scheduled",
+  "Nitro cloudflare:scheduled hook registered",
   "moneyball-d1-results-sync",
+  "D1_SCHEDULER_START_RECORD_FAILED",
   "moneyball_result_sync_runs",
   "FootyNomad",
   "ESPN",
