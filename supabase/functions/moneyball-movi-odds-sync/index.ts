@@ -146,7 +146,7 @@ async function syncApiFootballOdds(day:string,matches:any[]){
   }
  }
  for(let i=0;i<rows.length;i+=250){
-  await db("provider_odds?on_conflict=provider,provider_fixture_id,market_group_id,market_id,selection_id","POST",rows.slice(i,i+250),"resolution=merge-duplicates,return=minimal");
+  await db("provider_odds?on_conflict=provider,provider_fixture_id,bookmaker,market_group_id,market_id,selection_id","POST",rows.slice(i,i+250),"resolution=merge-duplicates,return=minimal");
  }
  return {ok:true,provider:"API-Football",date:day,fixture_requests:1,fixtures_found:fixtures.length,app_matches:matches.length,matched_fixtures:matched.length,odds_requests:oddsChecked,odds_errors:oddsErrors,bookmaker_policy:"any named bookmaker",bookmakers_seen:[...bookmakersSeen].sort(),accepted_bookmakers:[...acceptedBookmakers].sort(),quotes_saved:rows.length,unmatched_matches:matches.filter(m=>!matched.some(x=>x.match.id===m.id)).map(m=>({home:m.home_team,away:m.away_team,kickoff:m.kickoff_at})),note:rows.length?"Imported real pre-match prices from all named bookmakers returned by API-Football.":"API-Football returned no usable named-bookmaker quotes; no synthetic odds were created."};
 }
@@ -242,7 +242,7 @@ async function syncOddsPapi(day:string,matches:any[]){
   }
  }
  for(let i=0;i<rows.length;i+=250){
-  await db("provider_odds?on_conflict=provider,provider_fixture_id,market_group_id,market_id,selection_id","POST",rows.slice(i,i+250),"resolution=merge-duplicates,return=minimal");
+  await db("provider_odds?on_conflict=provider,provider_fixture_id,bookmaker,market_group_id,market_id,selection_id","POST",rows.slice(i,i+250),"resolution=merge-duplicates,return=minimal");
  }
  return {ok:true,provider:"OddsPapi",date:day,bookmaker:"Bwin Belgium",tournaments_checked:eligibleTournaments.length,fixtures_found:fixtures.length,app_matches:matches.length,matched_fixtures:matched.length,quotes_saved:rows.length,bookmakers_seen:[...bookmakersSeen],unmatched_matches:matches.filter(m=>!matched.some(x=>x.match.id===m.id)).map(m=>({home:m.home_team,away:m.away_team,kickoff:m.kickoff_at})),request_count:3,monthly_free_tier_budget_note:"Three API requests per sync; scheduled twice daily to stay within the 250-request free allowance."};
 }
@@ -321,7 +321,7 @@ Deno.serve(async(req)=>{
      return {owner_id:match.owner_id||match.user_id,match_id:match.id,provider:"MoviOdds",provider_fixture_id:String(fixture.id),bookmaker:"bet365",sport:"soccer",market_group_id:String(q.group_id||""),market_id:String(q.market_id||""),market_name:String(q.group_name||"Unknown"),selection_id:String(q.sel_id||""),selection_label:q.label??null,selection_side:q.side??null,selection_line:q.line??null,selection_handicap:q.handicap??null,odds:Number(q.odds_dec),suspended:!!q.suspended,phase:String(q.phase|| (fixture.in_play?"inplay":"prematch")),price_timestamp:q.ts||null,provider_polled_at:item.snap.polled_at||item.snap.server_time||null,captured_at:new Date().toISOString(),raw_quote:q,mapped_market:mapped?.market??null,mapped_selection:mapped?.selection??null};
     }).filter(r=>r.owner_id&&r.selection_id&&r.market_group_id);
     for(let j=0;j<rows.length;j+=250){
-     await db("provider_odds?on_conflict=provider,provider_fixture_id,market_group_id,market_id,selection_id","POST",rows.slice(j,j+250),"resolution=merge-duplicates,return=minimal");
+     await db("provider_odds?on_conflict=provider,provider_fixture_id,bookmaker,market_group_id,market_id,selection_id","POST",rows.slice(j,j+250),"resolution=merge-duplicates,return=minimal");
     }
     processed.push({match_id:match.id,provider_fixture_id:String(fixture.id),quotes:rows.length,home:fixture.home,away:fixture.away});
    }
