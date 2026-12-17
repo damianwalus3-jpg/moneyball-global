@@ -1,7 +1,7 @@
 import { COLUMNS } from "../../src/lib/schema";
 import { TABLES_IN_ORDER, type TableName } from "../../src/lib/types";
 import { predictionShardForUuid } from "./d1-shards";
-import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
+import type { D1DatabaseBinding } from "./d1-auth";
 
 export interface D1BackupPage {
   rows: Record<string, unknown>[];
@@ -69,23 +69,6 @@ function sqliteValue(value: unknown): string | number | null {
   if (typeof value === "string" || typeof value === "number") return value;
   if (typeof value === "boolean") return value ? 1 : 0;
   return JSON.stringify(value);
-}
-
-export function buildD1BackupInsert(
-  table: TableName,
-  row: Record<string, unknown>,
-): D1Statement {
-  const columns = COLUMNS[table];
-  const placeholders = columns.map(() => "?").join(",");
-  const values = columns.map((column) => sqliteValue(row[column]));
-  // Column names come only from the fixed schema allowlist above.
-  return {
-    bind: (..._values: (string | number | null)[]) => { throw new Error("Unbound insert statement."); },
-    all: async () => ({ results: [], success: false }),
-    first: async () => null,
-    run: async () => ({ success: false }),
-    prepare: undefined as never,
-  } as unknown as D1Statement;
 }
 
 export function makeD1BackupInsert(
