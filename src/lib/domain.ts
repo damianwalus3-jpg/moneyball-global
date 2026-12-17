@@ -404,7 +404,7 @@ export function canPromoteManualOdds(
     && hasFreshConfirmedOdds(promoted, nowMs);
 }
 
-/** Persistence-boundary rule: only selected predictions above 75% with verified model evidence may enter a coupon. */
+/** Persistence-boundary rule: only selected predictions above 65% with verified model evidence may enter a coupon. */
 export function isEligibleCouponPrediction(
   prediction: Pick<Prediction, "verdict" | "settlement_status" | "probability" | "model_version" | "data_source" | "rationale" | "data_coverage" | "confidence">,
 ): boolean {
@@ -559,7 +559,7 @@ export function validateCoupon(
   if (new Set(legs.map((leg) => leg.match_id)).size !== legs.length)
     errors.push("Każde zdarzenie musi dotyczyć innego meczu.");
   if (legs.some((leg) => leg.probability == null || Number(leg.probability) <= CANDIDATE_MIN_PROBABILITY))
-    errors.push("Wszystkie zdarzenia muszą mieć prawdopodobieństwo powyżej 75%.");
+    errors.push("Wszystkie zdarzenia muszą mieć prawdopodobieństwo powyżej 65%.");
   if (legs.some((leg) => usedMatchIds.has(leg.match_id)))
     errors.push("Mecz jest już użyty w innym kuponie tej partii.");
   if (requireOdds && legs.some((leg) => leg.odds == null || !Number.isFinite(Number(leg.odds)) || Number(leg.odds) <= 1))
