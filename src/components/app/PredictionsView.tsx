@@ -5,10 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDelete, EmptyState, PageHeader, SelectionBadge, SettlementBadge, StatCard } from "@/components/app/ui-bits";
 import { PredictionForm } from "@/components/forms/PredictionForm";
-import { deleteRow, fetchPredictionsPage, updateRow, type PredictionPageCursor } from "@/lib/db";
+import { deleteD1Prediction, fetchD1PredictionCouponLegs, fetchD1PredictionMatches, fetchD1PredictionsPage, updateD1Prediction, type D1PredictionsPageCursor } from "@/lib/d1-api";
 import { FIXED_STAKE_EUR, impliedProbability, isEligibleEuropeanMatch, MARKET_LABELS, PICK_LABELS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
-import { predictionCouponLegsQuery, predictionMatchesQuery, tableQuery, useAction } from "@/lib/queries";
+import { useAction } from "@/lib/queries";
 import { fmtDateTime } from "@/lib/time";
 import type { Market, Prediction } from "@/lib/types";
 
@@ -75,14 +75,14 @@ export function PredictionsView({ market }: { market: Market }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const pageQuery = useInfiniteQuery({
     queryKey: ["prediction-pages", market, modelScope, verdictFilter, query],
-    queryFn: ({ pageParam }) => fetchPredictionsPage({
+    queryFn: ({ pageParam }) => fetchD1PredictionsPage({
       market,
       modelScope,
       verdict: verdictFilter,
       search: query,
       cursor: pageParam,
     }),
-    initialPageParam: null as PredictionPageCursor | null,
+    initialPageParam: null as D1PredictionsPageCursor | null,
     getNextPageParam: (lastPage) => lastPage.has_more ? lastPage.next_cursor ?? undefined : undefined,
     staleTime: 45_000,
     gcTime: 600_000,
@@ -94,11 +94,21 @@ export function PredictionsView({ market }: { market: Market }) {
   );
   const visibleMatchIds = useMemo(() => [...new Set(rawList.map((prediction) => prediction.match_id))], [rawList]);
   const visiblePredictionIds = useMemo(() => [...new Set(rawList.map((prediction) => prediction.id))], [rawList]);
-  const couponLegsQuery = useQuery(predictionCouponLegsQuery(visiblePredictionIds));
+  const couponLegsQuery = useQuery({
+    queryKey: ["d1-prediction-coupon-legs", visiblePredictionIds],
+    queryFn: () => fetchD1PredictionCouponLegs(visiblePredictionIds),
+    enabled: visiblePredictionIds.length > 0,
+    staleTime: 60_000,
+    gcTime: 600_000,
+    refetchInterval: false,
+  });
   const couponLegs = couponLegsQuery.data ?? [];
   const couponLegsReady = visiblePredictionIds.length === 0 || (!couponLegsQuery.isPending && !couponLegsQuery.isError);
-  const pageMatchesQuery = useQuery(predictionMatchesQuery(visibleMatchIds));
-  const byId = useMemo(() => new Map((pageMatchesQuery.data ?? []).map((match) => [match.id, match])), [pageMatchesQuery.data]);
+  const pageMatches = useMemo(
+    () => pageQuery.data?.pages.flatMap((page) => page.matches) ?? [],
+    [pageQuery.data],
+  );
+  const byId = useMemo(() => new Map(pageMatches.map((match) => [match.id, match])), [pageMatches]);
   const list = useMemo(
     () => rawList.filter((prediction) => {
       const match = byId.get(prediction.match_id);
@@ -106,10 +116,15 @@ export function PredictionsView({ market }: { market: Market }) {
     }),
     [rawList, byId],
   );
-  const formMatchesQuery = useQuery({ ...tableQuery("matches"), enabled: open });
+  const formMatchesQuery = useQuery({
+    queryKey: ["d1-prediction-form-matches"],
+    queryFn: fetchD1PredictionMatches,
+    enabled: open,
+    staleTime: 120_000,
+    gcTime: 600_000,
+    refetchInterval: false,
+  });
   const formMatches = (formMatchesQuery.data ?? []).filter(isEligibleEuropeanMatch);
-  const matchRowsPending = visibleMatchIds.length > 0 && pageMatchesQuery.isPending;
-  const matchRowsError = visibleMatchIds.length > 0 && pageMatchesQuery.isError;
   const stats = pageQuery.data?.pages[0];
   const rate = stats && stats.settled > 0
     ? { rate: (stats.won / stats.settled) * 100, won: stats.won, settled: stats.settled }
@@ -117,9 +132,10 @@ export function PredictionsView({ market }: { market: Market }) {
   const toggle = useAction((prediction: Prediction) => {
     const promoting = prediction.verdict === "ODRZUCONY";
     const odds = prediction.odds == null ? null : Number(prediction.odds);
-    return updateRow("predictions", prediction.id, {
+    const alreadyUsed = couponLegs.some((leg) => leg.prediction_id === prediction.id);
+    return updateD1Prediction(prediction.id, {
       verdict: promoting ? "WYBRANY" : "ODRZUCONY",
-      ...(promoting ? {
+      ...(!alreadyUsed && promoting ? {
         stake: FIXED_STAKE_EUR,
         potential_return: odds != null && Number.isFinite(odds) && odds > 1
           ? Math.round(FIXED_STAKE_EUR * odds * 100) / 100
@@ -131,7 +147,7 @@ export function PredictionsView({ market }: { market: Market }) {
     if (!couponLegsReady) throw new Error("Nie udało się sprawdzić powiązań z kuponami. Odśwież stronę i spróbuj ponownie.");
     if (couponLegs.some((leg) => leg.prediction_id === id))
       throw new Error("Nie można usunąć prognozy użytej w kuponie. Zachowaj historię i zmień werdykt na ODRZUCONY.");
-    await deleteRow("predictions", id);
+    await deleteD1Prediction(id);
   }, { success: "Usunięto prognozę" });
 
   return (
@@ -166,17 +182,12 @@ export function PredictionsView({ market }: { market: Market }) {
         ))}
         <Input placeholder="Szukaj…" value={query} onChange={(event) => setQuery(event.target.value)} className="h-8 max-w-xs" />
       </div>
-      {pageQuery.isPending || matchRowsPending ? (
+      {pageQuery.isPending ? (
         <div className="surface-card p-6 text-center text-sm text-muted-foreground">Ładowanie prognoz…</div>
       ) : pageQuery.isError ? (
         <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
           <span className="text-destructive">Nie udało się pobrać prognoz: {pageQuery.error.message}</span>
           <Button size="sm" variant="outline" onClick={() => pageQuery.refetch()}>Spróbuj ponownie</Button>
-        </div>
-      ) : matchRowsError ? (
-        <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-          <span className="text-destructive">Nie udało się sprawdzić krajów meczów. Odśwież stronę.</span>
-          <Button size="sm" variant="outline" onClick={() => pageMatchesQuery.refetch()}>Spróbuj ponownie</Button>
         </div>
       ) : list.length === 0 ? (
         <EmptyState icon={Target} title="Brak prognoz" description="Dodaj prognozę lub zmień filtry." />
