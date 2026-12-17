@@ -8,9 +8,14 @@ export interface D1HistoryPage {
   next_cursor: D1HistoryCursor | null;
 }
 
+function compareDescending(left: string, right: string): number {
+  // Match SQLite's default BINARY text collation used by ORDER BY ... DESC.
+  return left === right ? 0 : left > right ? -1 : 1;
+}
+
 function compareNewest(left: Record<string, unknown>, right: Record<string, unknown>): number {
-  const byDate = String(right["created_at"] ?? "").localeCompare(String(left["created_at"] ?? ""));
-  return byDate || String(right["id"] ?? "").localeCompare(String(left["id"] ?? ""));
+  const byDate = compareDescending(String(left["created_at"] ?? ""), String(right["created_at"] ?? ""));
+  return byDate || compareDescending(String(left["id"] ?? ""), String(right["id"] ?? ""));
 }
 
 /**
