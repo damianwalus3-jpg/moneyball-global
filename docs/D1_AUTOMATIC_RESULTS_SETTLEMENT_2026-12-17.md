@@ -16,7 +16,7 @@ Automatically check finished matches without requiring the user to keep the Andr
 3. Without the relay, or when API-Football has no exact fixture / a non-terminal status / no valid final score, use the free FootyNomad day feed and ESPN scoreboard for competitions represented by due fixtures.
 4. The free fallback settles a result only when both independent sources return exactly one matching fixture, the same Brussels day, the same home/away teams, kickoff within six hours, final status and identical non-negative integer score. Postponement/cancellation is voided only when both feeds agree on a void status.
 5. API-Football returning NS/LIVE for an exact match no longer suppresses public-feed confirmation. Its non-terminal state is treated as an unresolved result, not proof that the match is still pending.
-6. Result dates (maximum four per run) and ESPN leagues (maximum eight per date) rotate on each 30-minute cron slot so older dates and leagues beyond the first eight cannot be starved indefinitely.
+6. Due-match rows (maximum 400 per run), result dates (maximum four per run) and ESPN leagues (maximum eight per date) rotate on each 30-minute cron slot so larger backlogs, older dates and leagues beyond the first eight cannot be starved indefinitely.
 7. Missing fixtures, ambiguous team matches, incomplete scores, source disagreement, still-live/scheduled states or source errors leave the match and coupon leg pending. No score is guessed.
 
 ## Settlement and accounting
