@@ -28,5 +28,6 @@
       "database_id": "01606389-06ef-4481-904e-dd8b99acd7f5",
       "migrations_dir": "cloudflare/migrations"
     }
-  ]
+  ],
+  "previews": {}
 }
