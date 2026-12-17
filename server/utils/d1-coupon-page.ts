@@ -85,7 +85,14 @@ export function normalizeD1CouponLeg(
   value: Record<string, unknown>,
   prediction?: Prediction,
 ): CouponLeg {
-  const market = prediction?.market;
+  const market = prediction?.market ?? (
+    value["prediction_type"] === "DC" ? "DOUBLE_CHANCE" :
+    value["prediction_type"] === "GOALS" ? "GOALS" :
+    value["prediction_type"] === "1X2" ? "1X2" : null
+  );
+  const storedPick = typeof value["pick"] === "string" && value["pick"].trim()
+    ? value["pick"]
+    : null;
   return {
     ...value,
     odds: value["odds"] == null
@@ -94,9 +101,9 @@ export function normalizeD1CouponLeg(
     match_id: typeof value["match_id"] === "string"
       ? value["match_id"]
       : prediction?.match_id ?? null,
-    prediction_type: market === "DOUBLE_CHANCE" ? "DC" : market === "GOALS" ? "GOALS" : "1X2",
-    pick: prediction?.selection ?? "—",
-    probability: prediction?.probability ?? null,
+    prediction_type: market === "DOUBLE_CHANCE" ? "DC" : market === "GOALS" ? "GOALS" : market === "1X2" ? "1X2" : value["prediction_type"],
+    pick: prediction?.selection ?? storedPick ?? "—",
+    probability: prediction?.probability ?? (value["probability"] == null ? null : Number(value["probability"])),
     result_status: String(value["result_status"] ?? value["status"] ?? "pending"),
   } as unknown as CouponLeg;
 }
