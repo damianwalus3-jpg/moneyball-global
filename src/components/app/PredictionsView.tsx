@@ -94,7 +94,7 @@ export function PredictionsView({ market }: { market: Market }) {
   );
   const visiblePredictionIds = useMemo(() => [...new Set(rawList.map((prediction) => prediction.id))], [rawList]);
   const couponLegsQuery = useQuery({
-    queryKey: ["d1-prediction-coupon-legs", visiblePredictionIds],
+    queryKey: ["prediction-coupon-legs", visiblePredictionIds],
     queryFn: () => fetchD1PredictionCouponLegs(visiblePredictionIds),
     enabled: visiblePredictionIds.length > 0,
     staleTime: 60_000,
