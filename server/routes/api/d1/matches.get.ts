@@ -9,10 +9,10 @@ export default defineHandler(async(event)=>{
  const day=new URL(request.url).searchParams.get("date")??dayKey();
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return jsonResponse({ok:false,error:"INVALID_DATE"},400);
  try{
-  const mr=await db.prepare("SELECT id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND (kickoff_date=? OR substr(kickoff_at,1,10)=?) ORDER BY COALESCE(kickoff_at,kickoff_date),id LIMIT 200").bind(user.id,day,day).all<Record<string,unknown>>();
+  const mr=await db.prepare("SELECT id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND (kickoff_date=? OR substr(kickoff_at,1,10)=?) ORDER BY COALESCE(kickoff_at,kickoff_date),id LIMIT 5000").bind(user.id,day,day).all<Record<string,unknown>>();
   const matches=mr.results??[],ids=matches.map(x=>String(x["id"])),rows:Record<string,unknown>[]=[];
   for(let i=0;i<ids.length;i+=80){const chunk=ids.slice(i,i+80);if(!chunk.length)continue;const q=chunk.map(()=>"?").join(",");const r=await db.prepare("SELECT id,match_id,model_version,market,selection,probability,confidence,verdict,rationale,created_at,odds,settlement_status,data_source,data_coverage,rejection_reason,decision_status FROM predictions WHERE owner_id=? AND match_id IN ("+q+") ORDER BY created_at DESC,id DESC").bind(user.id,...chunk).all<Record<string,unknown>>();rows.push(...(r.results??[]));}
-  const seen=new Set<string>(),predictions=rows.flatMap(row=>{const key=String(row["match_id"])+"|"+String(row["market"]);if(seen.has(key))return[];seen.add(key);return[{...row,data_coverage:coverage(row["data_coverage"])}];});
+  const seen=new Set<string>(),predictions=rows.flatMap(row=>{const key=String(row["match_id"])+"|"+String(row["market"])+"|"+String(row["selection"]??"—");if(seen.has(key))return[];seen.add(key);return[{...row,data_coverage:coverage(row["data_coverage"])}];});
   const scan=await db.prepare("SELECT id,status,started_at,completed_at,matches_found,notes FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day).first<Record<string,unknown>>();
   return jsonResponse({ok:true,date:day,matches,predictions,latest_scan:scan??null,api_football_configured:Boolean(env.API_FOOTBALL_KEY)});
  }catch{return jsonResponse({ok:false,error:"MATCHES_QUERY_FAILED"},503);}
