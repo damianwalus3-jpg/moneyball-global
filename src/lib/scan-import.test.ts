@@ -3,11 +3,11 @@ import { parseScanRows } from "./scan-import";
 
 const row = (overrides: Record<string, unknown> = {}) => ({
   kickoff_at: "2026-12-17T19:00:00.000Z",
-  competition: "First Division A",
-  country: "Belgium",
+  competition: "Premier League",
+  country: "England",
   gender: "men",
-  home_team: "Club Brugge",
-  away_team: "KAA Gent",
+  home_team: "Arsenal",
+  away_team: "Chelsea",
   market: "1X2",
   selection: "1",
   probability: "70",
