@@ -322,6 +322,15 @@ export default defineHandler(async(event)=>{
       ?scanInput.api_football_odds.filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,1000)
       :[])
     :undefined;
+  const browserBookmakerCatalog=browserMode
+    ?(Array.isArray(scanInput.api_football_bookmakers_catalog)
+      ?scanInput.api_football_bookmakers_catalog.filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,500)
+      :[])
+    :[];
+  const browserBookmakerCatalogTotal=Math.max(0,Number(scanInput.api_football_bookmakers_catalog_total??0)||0);
+  const browserBookmakerCatalogStatus=browserMode?String(scanInput.api_football_bookmakers_catalog_status??"not_checked"):"not_checked";
+  const browserBookmakerCatalogError=browserMode&&scanInput.api_football_bookmakers_catalog_error&&typeof scanInput.api_football_bookmakers_catalog_error==="object"
+    ?scanInput.api_football_bookmakers_catalog_error as Record<string,unknown>:null;
   const oddsPagesFetched=Number(scanInput.api_football_odds_pages_fetched??0);
   const oddsPagesTotal=Number(scanInput.api_football_odds_pages_total??0);
   const oddsPaginationComplete=scanInput.api_football_odds_complete!==false;
@@ -371,7 +380,7 @@ export default defineHandler(async(event)=>{
         apiStatus="checked_no_quotes";
         apiDiagnostic={code:"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze europejskich krajowych lig seniorów mężczyzn nie znaleziono spotkań na ten dzień.",http_status:200};
       }else{
-        importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[]);
+        importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[],browserBookmakerCatalog,browserBookmakerCatalogTotal,browserBookmakerCatalogStatus,browserBookmakerCatalogError);
         imported=importDiagnostic.imported;
         apiStatus=!oddsPaginationComplete?"checked_partial":imported>0?"checked":"checked_no_quotes";
         if(!oddsPaginationComplete)apiDiagnostic={code:"PAGINATION_INCOMPLETE",message:"Pobrano "+oddsPagesFetched+" z "+oddsPagesTotal+" stron kursów. Terminarz obejmuje "+matches.length+" europejskich meczów; pokrycie kursów jest częściowe.",http_status:200};
@@ -379,8 +388,13 @@ export default defineHandler(async(event)=>{
         else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Terminarz "+matches.length+" meczów został pobrany, ale API-Football nie udostępniło kursów przedmeczowych na tę datę.",http_status:200};
         else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Nie dopasowano ID meczu; nazwy drużyn pasowały w "+importDiagnostic.team_names_matched+" pozycjach, ale różniła się godzina rozpoczęcia.",http_status:200};
         else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"Kursy API-Football nie wskazywały żadnego ID z dziennego terminarza. Przykładowe pozycje API: "+importDiagnostic.unmatched_samples.join("; ")+".",http_status:200};
-        else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"NO_BELGIAN_BOOKMAKER",message:"Mecze dopasowano po ID, ale API nie zwróciło Bwin, Unibet, Ladbrokes, Circus lub betFIRST.",http_status:200};
-        else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Bukmacherzy zostali rozpoznani, ale ich rynki nie pasują do typów MONEYBALL.",http_status:200};
+        else if(importDiagnostic.stale_odds_updates>0&&importDiagnostic.supported_bookmakers.length>0&&importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"STALE_BOOKMAKER_ODDS",message:"API zwróciło "+importDiagnostic.supported_bookmakers.join(", ")+", ale wszystkie dopasowane aktualizacje kursów przekroczyły limit świeżości 6 godzin ("+importDiagnostic.stale_odds_updates+" pozycji). Nie zatwierdzono nieaktualnych kursów.",http_status:200};
+        else if(importDiagnostic.missing_odds_updates>0&&importDiagnostic.odds_rows_with_bookmakers===0)apiDiagnostic={code:"ODDS_UPDATE_TIMESTAMP_MISSING",message:"API dopasowało mecze, ale nie podało wiarygodnego czasu aktualizacji kursów; bez niego nie można potwierdzić świeżości.",http_status:200};
+        else if(importDiagnostic.odds_rows_with_bookmakers===0)apiDiagnostic={code:"NO_BOOKMAKER_DATA_FOR_FIXTURES",message:"API dopasowało "+importDiagnostic.matched_fixtures+" pozycji kursowych, ale nie zwróciło żadnej grupy bukmacherskiej dla tych meczów.",http_status:200};
+        else if(importDiagnostic.bookmaker_catalog_status==="unavailable"&&importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"BOOKMAKER_CATALOG_UNAVAILABLE",message:"Nie udało się odczytać katalogu bukmacherów API-Football. W odpowiedzi meczowej widziano: "+(importDiagnostic.observed_bookmakers.join(", ")||"brak nazw")+".",http_status:200};
+        else if(importDiagnostic.belgian_bookmakers===0&&importDiagnostic.available_belgian_bookmakers.length===0&&importDiagnostic.bookmaker_catalog_status!=="not_checked")apiDiagnostic={code:"NO_TARGET_BOOKMAKERS_IN_API_CATALOG",message:"Katalog API-Football nie zawiera Bwin, Unibet, Ladbrokes, Circus ani betFIRST. Dostępne w katalogu: "+importDiagnostic.bookmaker_catalog_total+".",http_status:200};
+        else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"TARGET_BOOKMAKERS_NOT_OFFERED",message:"Dopasowano mecze, ale nie znaleziono kursów z Bwin, Unibet, Ladbrokes, Circus lub betFIRST. W katalogu: "+(importDiagnostic.available_belgian_bookmakers.map(x=>x.name).join(", ")||"brak")+" · w odpowiedzi meczowej: "+(importDiagnostic.observed_bookmakers.join(", ")||"brak grup bukmacherskich")+".",http_status:200};
+        else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Bukmacherzy zostali rozpoznani ("+importDiagnostic.supported_bookmakers.join(", ")+"), ale ich rynki nie pasują do typów MONEYBALL. Rynki nie są mapowane automatycznie.",http_status:200};
       }
     }else if(env.API_FOOTBALL_KEY){
       try{
