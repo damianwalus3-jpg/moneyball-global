@@ -74,12 +74,12 @@ function Mecze(){
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
-   description="Codziennie pobieramy terminarz europejskich lig krajowych seniorów mężczyzn, a kursy Bwin Belgium pozyskujemy oddzielnym źródłem OddsPapi. Pierwszy potwierdzony kurs zostaje zablokowany i nie jest później podmieniany."
+   description="Codziennie pobieramy terminarz europejskich lig krajowych seniorów mężczyzn oraz kursy ze wszystkich bukmacherów udostępnionych przez API-Football. Pierwszy potwierdzony kurs zostaje zablokowany i nie jest później podmieniany."
    actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":"Uruchom skan"}</Button>}/>
   <div className="surface-card mb-4 space-y-3 p-3">
    <div>
     <div className="font-semibold text-sm">Klucz API-Football · zapis lokalny</div>
-    <p className="mt-1 text-xs text-muted-foreground">Klucz służy do pobrania terminarza API-Football i odczytu statusu pakietu. Jest zapisany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL. Kursy Bwin Belgium są pobierane osobno przez zabezpieczony Cloudflare Worker z OddsPapi.</p>
+    <p className="mt-1 text-xs text-muted-foreground">Klucz służy do pobrania terminarza i kursów wszystkich dostępnych bukmacherów z API-Football oraz odczytu statusu pakietu. Jest zapisany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL.</p>
    </div>
    <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
    <div className="flex flex-wrap items-center gap-2">
@@ -105,7 +105,7 @@ function Mecze(){
     <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
      <div>Mecze europejskie: {result.matches_found}</div>
      <div>Prognozy zapisane: {result.predictions_created}</div>
-     <div>Kursy bukmacherskie: {result.fresh_belgian_quotes}</div>
+     <div>Kursy bukmacherskie: {result.fresh_bookmaker_quotes??result.fresh_belgian_quotes}</div>
      <div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div>
     </div>
     <div className="mt-2 text-xs text-muted-foreground">
@@ -126,9 +126,9 @@ function Mecze(){
     <div className="mt-1 text-xs text-muted-foreground">
      Rynki z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0} · zablokowane typy użyte ponownie: {result.locked_predictions_reused??0} · powtórzone odrzucenia bez kursu pominięte: {result.duplicate_unpriced_predictions_skipped??0}
     </div>
-    {result.odds_provider && (
+    {result.odds_provider && result.odds_provider_status!=="no_key" && result.odds_provider_status!=="not_configured" && (
      <div className="mt-3 rounded-lg border border-border p-3">
-      <div className="font-semibold">Źródło kursów: OddsPapi · Bwin Belgium</div>
+      <div className="font-semibold">Zapasowe źródło kursów: OddsPapi · Bwin Belgium</div>
       <div className="mt-1 text-xs text-muted-foreground">Status: {({imported:"zaimportowano",no_quotes:"brak świeżych kursów",no_key:"brak klucza API OddsPapi",provider_error:"błąd dostawcy",not_configured:"nie skonfigurowano"} as Record<string,string>)[String(result.odds_provider_status??"not_configured")]??"nieznany"} · sekret: {result.odds_provider_key_configured===true?"skonfigurowany":result.odds_provider_key_configured===false?"brak":"nieznany"} · zapisane świeże kursy: {result.odds_provider_quotes_imported??0}</div>
       {result.odds_provider_diagnostic&&<p className="mt-1 text-xs text-muted-foreground">{result.odds_provider_diagnostic.code} · {result.odds_provider_diagnostic.message}</p>}
       {result.odds_provider_import_diagnostics&&(
@@ -154,7 +154,7 @@ function Mecze(){
       )}
       {result.api_football_bookmaker_queries && (
        <div className="mt-1 text-xs text-muted-foreground">
-        Zapytania po konkretnych ID: {result.api_football_bookmaker_queries.map(query=>query.name+" (ID "+(query.id??"brak")+") — "+({returned:"zwrócono",empty:"0 wydarzeń",error:"błąd",not_in_catalog:"brak w katalogu",skipped_quota:"pominięto z powodu limitu"} as Record<string,string>)[query.status]+", "+query.fixtures+" wydarzeń, strony "+query.pages_fetched+"/"+query.pages_total).join(" · ")}
+        Pobieranie kursów: {result.api_football_bookmaker_queries.map(query=>query.name+" (ID "+(query.id??"brak")+") — "+({returned:"zwrócono",empty:"0 wydarzeń",error:"błąd",not_in_catalog:"brak w katalogu",skipped_quota:"pominięto z powodu limitu"} as Record<string,string>)[query.status]+", "+query.fixtures+" wydarzeń, strony "+query.pages_fetched+"/"+query.pages_total).join(" · ")}
        </div>
       )}
       {result.api_football_odds_coverage && (
@@ -168,24 +168,24 @@ function Mecze(){
        </>
       )}
       <div className="mt-1 text-xs text-warning">
-       Uwaga: katalog API-Football podaje markę i ID bukmachera, ale nie potwierdza jurysdykcji domeny .be. Sama nazwa Bwin/Unibet/Ladbrokes nie dowodzi, że cena pochodzi z belgijskiej oferty.
+       Moneyball akceptuje kursy od dowolnego bukmachera zwróconego przez API-Football. Nazwa bukmachera i czas aktualizacji są zapisywane przy każdym kursie.
       </div>
       {result.api_football_import_diagnostics && (
        <>
         <div className="mt-1 text-xs text-muted-foreground">
-         Odpowiedź kursowa API: {result.api_football_import_diagnostics.provider_fixtures} wydarzeń · Dopasowane: {result.api_football_import_diagnostics.matched_fixtures} · Po ID: {result.api_football_import_diagnostics.matched_by_fixture_id} · Rozpoczęte/zakończone: {result.api_football_import_diagnostics.started_or_finished_fixtures} · Bukmacherzy obsługiwani i świezi: {result.api_football_import_diagnostics.belgian_bookmakers} · Kursy wczytane: {result.api_football_import_diagnostics.mapped_quotes}
+         Odpowiedź kursowa API: {result.api_football_import_diagnostics.provider_fixtures} wydarzeń · Dopasowane: {result.api_football_import_diagnostics.matched_fixtures} · Po ID: {result.api_football_import_diagnostics.matched_by_fixture_id} · Rozpoczęte/zakończone: {result.api_football_import_diagnostics.started_or_finished_fixtures} · Bukmacherzy z zaakceptowanymi kursami: {result.api_football_import_diagnostics.bookmakers_with_quotes} · Kursy wczytane: {result.api_football_import_diagnostics.mapped_quotes}
          </div>
          <div className="mt-1 text-xs text-muted-foreground">
           Wiersze z grupami bukmacherskimi: {result.api_football_import_diagnostics.odds_rows_with_bookmakers} · bez grup: {result.api_football_import_diagnostics.odds_rows_without_bookmakers} · aktualizacje starsze niż 6 h: {result.api_football_import_diagnostics.stale_odds_updates} · brak czasu aktualizacji: {result.api_football_import_diagnostics.missing_odds_updates} · czas z przyszłości: {result.api_football_import_diagnostics.future_odds_updates}
          </div>
          <div className="mt-1 text-xs text-muted-foreground">
-          Katalog bukmacherów: {result.api_football_import_diagnostics.bookmaker_catalog_status} · operatorzy docelowi w katalogu: {result.api_football_import_diagnostics.available_belgian_bookmakers.map(book=>book.name+" (ID "+book.id+")").join(", ")||"brak"} · wszystkich operatorów: {result.api_football_import_diagnostics.bookmaker_catalog_total}
+          Katalog bukmacherów: {result.api_football_import_diagnostics.bookmaker_catalog_status} · bukmacherzy w katalogu: {result.api_football_import_diagnostics.available_bookmakers.map(book=>book.name+" (ID "+book.id+")").join(", ")||"brak"} · wszystkich operatorów: {result.api_football_import_diagnostics.bookmaker_catalog_total}
          </div>
          <div className="mt-1 text-xs text-muted-foreground">
           Nazwy z katalogu API (próbka): {result.api_football_import_diagnostics.bookmaker_catalog_names.join(", ")||"brak"}
          </div>
          <div className="mt-1 text-xs text-muted-foreground">
-          Operatorzy z odpowiedzi kursowej: {result.api_football_import_diagnostics.observed_bookmakers.join(", ")||"brak"} · rozpoznani: {result.api_football_import_diagnostics.supported_bookmakers.join(", ")||"brak"}
+          Bukmacherzy z odpowiedzi: {result.api_football_import_diagnostics.observed_bookmakers.join(", ")||"brak"} · z zaimportowanymi rynkami: {result.api_football_import_diagnostics.accepted_bookmakers.join(", ")||"brak"}
          </div>
          {result.api_football_import_diagnostics.bookmaker_catalog_error && (
           <div className="mt-1 text-xs text-warning">
