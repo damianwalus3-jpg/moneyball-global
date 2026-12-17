@@ -98,7 +98,13 @@ async function d1Request<T extends D1ApiEnvelope>(
     };
     const matchId = typeof payload["match_id"] === "string" ? payload["match_id"] : "";
     const predictionId = typeof payload["prediction_id"] === "string" ? payload["prediction_id"] : "";
-    const diagnostic = [error, matchId ? "match_id=" + matchId : "", predictionId ? "prediction_id=" + predictionId : ""].filter(Boolean).join(" ");
+    const matchReason = typeof payload["match_reason"] === "string" ? payload["match_reason"] : "";
+    const diagnostic = [
+      error,
+      matchId ? "match_id=" + matchId : "",
+      predictionId ? "prediction_id=" + predictionId : "",
+      matchReason ? "match_reason=" + matchReason : "",
+    ].filter(Boolean).join(" ");
     throw new Error((message || known[error] || "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ").") + (diagnostic ? " [" + diagnostic + "]" : ""));
   }
 
