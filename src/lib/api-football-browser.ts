@@ -962,6 +962,7 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
   const catalogs = new Map<string, ApiFootballLeagueMetadata>();
   const cacheHits = { value: 0 };
   const staleSeasons: number[] = [];
+  let catalogFailure: BrowserOddsError | undefined;
   // Do not discard the entire European fixture slate because one season's
   // league catalogue is unavailable. Keep scanning the remaining seasons;
   // fixtures from the failed season are explicitly counted as missing_catalog.
@@ -972,7 +973,8 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
       if (loaded.cacheHit) cacheHits.value += 1;
       if (loaded.stale) staleSeasons.push(season);
       for (const [id, metadata] of loaded.entries) catalogs.set(id, metadata);
-    } catch {
+    } catch (error) {
+      catalogFailure ??= providerError(error);
       // Continue with other seasons. The filter diagnostics below will expose
       // fixtures from this season as missing_league_catalog, with league IDs.
     }
@@ -995,7 +997,14 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
     };
   });
   const filterDiagnostics = collectFixtureFilterDiagnostics(all, catalogs, seasons, cacheHits.value, staleSeasons);
-  return { fixtures, total: all.length, filterDiagnostics };
+  return {
+    fixtures,
+    total: all.length,
+    filterDiagnostics,
+    // Preserve the actionable provider error when no season catalogue loaded.
+    // If at least one season succeeded, continue with its partial fixture coverage.
+    ...(catalogs.size === 0 && catalogFailure ? { catalogError: catalogFailure } : {}),
+  };
 }
 
 /**
