@@ -92,7 +92,7 @@ export function parseFootyNomadResultsForMatches(
     const away = escapeRegExp(match.away_team.trim());
     const expression = new RegExp(
       "(full" + whitespace + "*time|finished|final|ft|postponed|cancelled|canceled|abandoned|suspended)" + whitespace + "+" +
-      home + whitespace + "+(?:((" + digit + "+)" + whitespace + "*[–—-]" + whitespace + "*(" + digit + "+))|vs[.]?)" + whitespace + "+" + away,
+      home + whitespace + "+(?:(" + digit + "+)" + whitespace + "*[–—-]" + whitespace + "*(" + digit + "+)|vs[.]?)" + whitespace + "+" + away,
       "gi",
     );
     const found = [...text.matchAll(expression)];
