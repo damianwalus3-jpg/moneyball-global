@@ -90,3 +90,37 @@ The baseline deploy health output showed a scheduled automatic results run with 
 - The API-Football key remains in browser-local storage on the user's device. Do not request it in chat or move it into repository code.
 - The owner setup/recovery code remains a Cloudflare Production secret. Do not print it, request it in chat or commit it.
 - Do not use TinyFish or require a desktop/self-hosted runner.
+
+
+## Production release verification update — 2026-12-17 22:53 Europe/Brussels
+
+### PR #219 merged and deployed
+- PR: https://github.com/damianwalus3-jpg/moneyball-global/pull/219
+- Squash merge commit on `main`: `95b4b104c99451ac9efe132ddc755723d7f5010f`.
+- PR-head CI: `50176866236`, SUCCESS; test suite, TypeScript, production build, Cron handler validation and Wrangler dry-run all passed.
+- Main CI: `50177192220`, SUCCESS; 49 test files, **375 tests passed**, TypeScript, production build, generated Cron/scheduled handler and Wrangler dry-run passed.
+- Production Cloudflare deployment: `50177192228`, SUCCESS.
+- Deployed Worker version: `12f553ff-9f5c-4fa6-8a81-1817e3aa7038`.
+- Four remote D1 migration commands succeeded with `No migrations to apply`; no schema changes were added by this PR.
+- Post-deploy health endpoint returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, API-Football key configured and transport `direct`.
+- Production databases `main`, `predictions_a`, `predictions_b`, `odds` each reported `ready=true`, 9/9 migrations and `missing_tables=[]`.
+- Health still correctly reports `production_cutover=false` and `user_data_migrated=false`; Supabase remains intact as rollback/source.
+
+### New production result-sync diagnostics
+- The deployed D1 scheduled result-sync code now records source candidate counts, ESPN mapping/league/fixture coverage, checked/ambiguous D1 candidates, and per-reason two-source non-confirmation counts.
+- The Results page displays these diagnostics after the user manually requests a sync.
+- Settlement rules are unchanged: one exact fixture in both FootyNomad and ESPN, matching terminal status, and matching scores (or matching void status).
+- The post-deploy health snapshot still showed the previous scheduled run at 22:30, with 4 due matches, 30 excluded from the intentionally narrower domestic-league settlement scope, 0 dual-source confirmations and 0 settlements. This pre-deploy row does **not** contain the new reason counters and is not evidence that the two feeds are broken. The next scheduled/manual run is needed to observe those new counters.
+
+### Non-blocking external status
+- Vercel continued to report its free-plan daily deployment limit. Vercel is not the production target; the canonical Cloudflare Worker deployed successfully.
+
+### Remaining release gates (not complete)
+1. Signed-in Android D1 owner activation/password-only login smoke test, if not already done by the user.
+2. One controlled authenticated API-Football scan using the key already saved in the browser; verify fixture scope, odds pagination, returned bookmaker names, freshness and the immutable first price.
+3. Verify automatic MAIN/MEGA/JACKPOT coupons are persisted, each shows its selected market, €5 virtual stake, locked price and correct totals; do not make real bets.
+4. Observe the new dual-source result diagnostics and verify a genuinely confirmed result settles predictions/coupons once, without duplicates.
+5. Export and restore a D1 JSON/CSV backup on Android; verify owner isolation and rollback behavior.
+6. Only after every route and E2E gate is proven may data migration flags be changed or Supabase decommissioned.
+
+Do not report the product as 100% complete while signed-in Android E2E and full source/rollback cutover remain unverified.
