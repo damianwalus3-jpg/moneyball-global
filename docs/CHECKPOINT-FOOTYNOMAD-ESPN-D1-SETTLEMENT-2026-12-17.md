@@ -77,3 +77,18 @@ Po tej granicy ponownie odczytać health endpoint i sprawdzić `automatic_result
 ## Kontynuacja w nowym czacie
 
 Rozpocznij od tego checkpointu. Nie powtarzaj prac nad PR #171 — jest scalony i wdrożony. Najpierw wykonaj runtime verification po cronie 17:30 Europe/Brussels dnia 17.12.2026, a potem napraw rzeczywistą przyczynę, jeśli wynik jest blocked/partial albo źródła się nie zgadzają. Zachowaj podział odpowiedzialności: API-Football — swoje dotychczasowe zadania; FootyNomad i ESPN — niezależne źródła wyniku w D1 schedulerze.
+
+
+## Follow-up repair after PR #171 — 2026-12-17
+
+- Static audit found that the first implementation could mark a match terminal before all downstream prediction-shard, coupon-leg and coupon-finance writes completed. A partial failure could then be skipped by later cron runs.
+- Fixed in PR #172: https://github.com/damianwalus3-jpg/moneyball-global/pull/172 (MERGED).
+- Main merge commit: `33b0d3d0a5b8c524935087bafd968fd6da1269e9`.
+- Added retry recovery for already-settled predictions and coupon legs; the match becomes terminal only after downstream reconciliation succeeds. Preserved distinct `abandoned` state and made unmapped ESPN competitions visible in diagnostics.
+- PR CI run `50100138542` SUCCESS; post-merge CI run `50100437124` SUCCESS; Cloudflare deploy `50100437082` SUCCESS.
+- Deployed Worker version: `d34137ef-f780-4b82-85a2-291d8683e9fc`.
+- Production health read at 17:25:45 Europe/Brussels confirmed all four D1 databases ready (8/8 migrations) and result providers FootyNomad + ESPN with dual-source agreement required.
+- `automatic_results_sync=null` at that read, before the next cron boundary at 17:30. First scheduled runtime execution and any real coupon settlement remain unverified.
+- Full follow-up: `docs/D1_SETTLEMENT_RETRY_SAFETY_CHECKPOINT_2026-12-17.md`.
+
+**Continue from PR #172 deployment; do not repeat PR #171 or #172. The next gate is a persisted run in `automatic_results_sync` and then inspection of the specific match/prediction/coupon/bankroll records.**
