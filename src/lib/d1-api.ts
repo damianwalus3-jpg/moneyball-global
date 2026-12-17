@@ -96,7 +96,10 @@ async function d1Request<T extends D1ApiEnvelope>(
       ONLY_PENDING_COUPONS_CAN_BE_CANCELLED: "Można anulować wyłącznie kupony pozostające w grze.",
       CANCELLED_COUPON_CANNOT_BE_RECONCILED: "Anulowanego kuponu nie można ponownie rozliczyć.",
     };
-    throw new Error(message || known[error] || "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ").");
+    const matchId = typeof payload["match_id"] === "string" ? payload["match_id"] : "";
+    const predictionId = typeof payload["prediction_id"] === "string" ? payload["prediction_id"] : "";
+    const diagnostic = [error, matchId ? "match_id=" + matchId : "", predictionId ? "prediction_id=" + predictionId : ""].filter(Boolean).join(" ");
+    throw new Error((message || known[error] || "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ").") + (diagnostic ? " [" + diagnostic + "]" : ""));
   }
 
   return payload as T;
