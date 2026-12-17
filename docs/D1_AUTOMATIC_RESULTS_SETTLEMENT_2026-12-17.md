@@ -12,15 +12,16 @@ Automatically check finished matches without requiring the user to keep the Andr
 
 ## Result-source policy
 
-1. **Only two result providers are allowed: FootyNomad and ESPN.** The scheduled result synchronizer does not call API-Football and does not use its key, proxy URL or relay.
-2. For each Brussels date, fetch the FootyNomad daily results page and ESPN scoreboards for the competitions represented by due fixtures.
-3. Accept a result only when each source returns exactly one matching fixture, on the same Brussels day, with the same normalized home/away teams, kickoff within six hours, matching final/void state and identical non-negative integer score. Postponement/cancellation is accepted only when both feeds agree.
-4. Missing fixtures, ambiguous matches, incomplete scores, source disagreement, still-live/scheduled states or provider errors leave the match and coupon leg pending. No score is guessed.
-5. Due-match rows (maximum 400 per run), result dates (maximum four per run) and ESPN leagues (maximum eight per date) rotate on each 30-minute cron slot so larger backlogs, older dates and leagues beyond the first eight cannot be starved indefinitely.
-6. Match identifiers already stored in D1 are used only to join results to predictions and coupons; they are not used to query API-Football.
+1. **This is a dedicated result-settlement task, separate from the existing API-Football tasks.** API-Football remains enabled for its existing fixture, odds and other application workflows; its transport, key, relay and operational jobs are not removed or repurposed by this change.
+2. The D1 result-settlement task itself does not call API-Football and does not use its key, proxy URL or relay. Its two result feeds are FootyNomad and ESPN.
+3. For each Brussels date, fetch the FootyNomad daily results page and ESPN scoreboards for the competitions represented by due fixtures.
+4. Accept a result only when each source returns exactly one matching fixture, on the same Brussels day, with the same normalized home/away teams, kickoff within six hours, matching final/void state and identical non-negative integer score. Postponement/cancellation is accepted only when both feeds agree.
+5. Missing fixtures, ambiguous matches, incomplete scores, source disagreement, still-live/scheduled states or provider errors leave the match and coupon leg pending. No score is guessed.
+6. The result task reads only due match rows whose existing fixture records have `source = 'API-Football'`; this field is a local fixture/catalog origin filter, not an API-Football request. API-Football transport is not used to fetch results in this task.
+7. Due-match rows (maximum 400 per run), result dates (maximum four per run) and ESPN leagues (maximum eight per date) rotate on each 30-minute cron slot so larger backlogs, older dates and leagues beyond the first eight cannot be starved indefinitely.
 
 ## Settlement and accounting
-- Verified final scores are upserted into `match_results` with `verified=1` and an explicit source label (`FootyNomad+ESPN`).
+- Verified final scores are upserted into `match_results` with `verified=1` and an explicit source label (`FootyNomad+ESPN`). API-Football's independent application workflows are not changed.
 - Match status becomes finished only after a verified final score. Confirmed postponed/cancelled/abandoned fixtures void pending predictions and coupon legs.
 - Supported prediction settlement: 1X2, Double Chance and the eight existing GOALS selections (BTTS and O/U 1.5, 2.5, 3.5). Unsupported selections remain pending rather than being guessed.
 - Predictions are updated in the main D1 database and both prediction shards.
@@ -46,7 +47,7 @@ No new paid provider, relay host, VPS or billing resource is provisioned by this
 - Cloudflare deployment run `50054749409` completed SUCCESS; deployed Worker version `9f1e2314-365f-4a6f-8ed9-45ac60e2e67d`.
 - Production health verification returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`.
 - All four production D1 databases passed: main 8/8, predictions_a 8/8, predictions_b 8/8, odds 8/8 migrations; no missing required tables.
-- The result scheduler uses only FootyNomad and ESPN; API-Football transport and relay are not part of result synchronization.
+- The dedicated result scheduler uses only FootyNomad and ESPN. API-Football transport, key, relay documentation and existing API/odds tasks remain available and separately managed.
 - At deployment health check, `automatic_results_sync=null`, which means the first scheduled invocation had not yet written a run record. Do not claim a real coupon has been automatically settled until a later health response shows a completed run with verified results and coupon counts.
 - Production cutover and historical user-data migration remain false; this change does not migrate or rewrite old user data.
 
