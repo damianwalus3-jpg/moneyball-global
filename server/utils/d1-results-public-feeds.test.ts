@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmPublicResult, parseEspnResults, parseFootyNomadResults } from "./d1-results-public-feeds";
+import { confirmPublicResult, parseEspnResults, parseFootyNomadResults, parseFootyNomadResultsForMatches } from "./d1-results-public-feeds";
 
 const match = {
   external_id: "123",
@@ -36,6 +36,23 @@ describe("independent public score feeds", () => {
     const results = parseFootyNomadResults(footyHtml);
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({ status_short: "FT", home_score: 2, away_score: 1 });
+  });
+
+  it("parses FootyNomad daily result text without relying on fixture links or hidden CSS classes", () => {
+    const html = "<h1>Football matches on 17 December 2026</h1><p>full time Club Brugge 2–1 KAA Gent Jan Breydel Stadium</p>";
+    const results = parseFootyNomadResultsForMatches(html, "2026-12-17", [match]);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      source: "FootyNomad", status_short: "FT", home_team: "Club Brugge", away_team: "KAA Gent",
+      home_score: 2, away_score: 1, kickoff_at: match.kickoff_at,
+    });
+  });
+
+  it("does not accept duplicate or unconfirmed FootyNomad text matches", () => {
+    const duplicate = "<p>full time Club Brugge 2–1 KAA Gent</p><p>full time Club Brugge 1–0 KAA Gent</p>";
+    expect(parseFootyNomadResultsForMatches(duplicate, "2026-12-17", [match])).toHaveLength(0);
+    const postponed = parseFootyNomadResultsForMatches("<p>postponed Club Brugge vs KAA Gent</p>", "2026-12-17", [match]);
+    expect(postponed[0]).toMatchObject({ status_short: "PST", home_score: null, away_score: null });
   });
 
   it("parses ESPN final results", () => {
