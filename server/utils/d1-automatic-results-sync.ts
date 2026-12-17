@@ -10,7 +10,7 @@ import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import { fetchD1EspnScoreboard, selectD1SupportedEspnLeagues } from "./d1-results-espn";
-import { classifyPublicFixtureStatus, confirmPublicResult, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
+import { checkPublicResultConfirmation, classifyPublicFixtureStatus, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 interface DueMatch {
@@ -131,7 +131,13 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
     if (result.status === "fulfilled") espn.push(...result.value);
     else errors.push("ESPN " + leagues[index] + ": " + (result.reason instanceof Error ? result.reason.message : "request_failed"));
   }
-  return { footyNomad, espn, errors };
+  return {
+    footyNomad,
+    espn,
+    errors,
+    espnLeaguesQueried: leagues.length,
+    unmappedCompetitions: unmappedCompetitions.length,
+  };
 }
 export function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
   return PREDICTION_STORES.flatMap((name) => {
@@ -381,6 +387,13 @@ export interface D1ResultSyncSummary {
   result_sources?: string[];
   public_feed_dates_requested?: number;
   dual_source_confirmations?: number;
+  footynomad_fixture_candidates?: number;
+  espn_leagues_queried?: number;
+  espn_fixtures_received?: number;
+  unmapped_competitions?: number;
+  d1_match_candidates_checked?: number;
+  ambiguous_d1_match_candidates?: number;
+  unconfirmed_reasons?: Record<string, number>;
   verified_results_saved?: number;
   void_fixtures?: number;
   predictions_settled?: number;
@@ -448,6 +461,13 @@ export async function runD1AutomaticResultSync(
     result_sources: ["FootyNomad", "ESPN"],
     public_feed_dates_requested: 0,
     dual_source_confirmations: 0,
+    footynomad_fixture_candidates: 0,
+    espn_leagues_queried: 0,
+    espn_fixtures_received: 0,
+    unmapped_competitions: 0,
+    d1_match_candidates_checked: 0,
+    ambiguous_d1_match_candidates: 0,
+    unconfirmed_reasons: {},
     verified_results_saved: 0,
     void_fixtures: 0,
     predictions_settled: 0,
@@ -461,6 +481,10 @@ export async function runD1AutomaticResultSync(
     summary.public_feed_dates_requested = Number(summary.public_feed_dates_requested) + 1;
     summary.provider_dates_requested = Number(summary.provider_dates_requested) + 1;
     summary.provider_errors!.push(...publicFeeds.errors);
+    summary.footynomad_fixture_candidates = Number(summary.footynomad_fixture_candidates) + publicFeeds.footyNomad.length;
+    summary.espn_leagues_queried = Number(summary.espn_leagues_queried) + publicFeeds.espnLeaguesQueried;
+    summary.espn_fixtures_received = Number(summary.espn_fixtures_received) + publicFeeds.espn.length;
+    summary.unmapped_competitions = Number(summary.unmapped_competitions) + publicFeeds.unmappedCompetitions;
     for (const match of matches) {
       const normalizedHome = normalizeResultTeam(match.home_team);
       const normalizedAway = normalizeResultTeam(match.away_team);
@@ -471,9 +495,20 @@ export async function runD1AutomaticResultSync(
         Number.isFinite(matchKickoff) &&
         Math.abs(Date.parse(candidate.kickoff_at) - matchKickoff) <= 6 * 60 * 60 * 1000,
       );
-      if (duplicateD1Matches.length !== 1) continue;
-      const confirmed = confirmPublicResult(match, publicFeeds.footyNomad, publicFeeds.espn);
-      if (!confirmed) continue;
+      if (duplicateD1Matches.length !== 1) {
+        summary.ambiguous_d1_match_candidates = Number(summary.ambiguous_d1_match_candidates) + 1;
+        continue;
+      }
+      summary.d1_match_candidates_checked = Number(summary.d1_match_candidates_checked) + 1;
+      const check = checkPublicResultConfirmation(match, publicFeeds.footyNomad, publicFeeds.espn);
+      if (!check.result) {
+        const reason = check.failure ?? "UNKNOWN_CONFIRMATION_FAILURE";
+        const counts = summary.unconfirmed_reasons ?? {};
+        counts[reason] = Number(counts[reason] ?? 0) + 1;
+        summary.unconfirmed_reasons = counts;
+        continue;
+      }
+      const confirmed = check.result;
       summary.dual_source_confirmations = Number(summary.dual_source_confirmations) + 1;
       const synthetic: PublicScoreFixture = {
         source: "FootyNomad",
