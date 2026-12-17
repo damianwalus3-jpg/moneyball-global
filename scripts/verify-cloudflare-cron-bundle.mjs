@@ -39,6 +39,7 @@ if (!mainSource.includes("scheduled")) {
 }
 for (const marker of [
   "cloudflare:scheduled",
+  "Nitro cloudflare:scheduled hook registered",
   "moneyball-d1-results-sync",
   "D1_SCHEDULER_START_RECORD_FAILED",
   "moneyball_result_sync_runs",
