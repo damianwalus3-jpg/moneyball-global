@@ -155,6 +155,7 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[]) {
   }));
   for (let index = 0; index < requests.length; index += 1) {
     const result = requests[index];
+    if (!result) continue;
     if (result.status === "fulfilled") espn.push(...result.value);
     else errors.push("ESPN " + leagues[index] + ": " + (result.reason instanceof Error ? result.reason.message : "request_failed"));
   }
