@@ -16,6 +16,15 @@ function constantTimeEqual(left, right) {
 
 function allowedTarget(url) {
   if (url.pathname === "/v1/status") return url.search === "" ? "/status" : null;
+  if (url.pathname === "/v1/fixtures") {
+    const allowed = new Set(["date", "timezone"]);
+    for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
+    const date = url.searchParams.get("date") || "";
+    const timezone = url.searchParams.get("timezone") || "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    if (timezone !== "Europe/Brussels") return null;
+    return "/fixtures" + url.search;
+  }
   if (url.pathname !== "/v1/odds") return null;
   const allowed = new Set(["date", "timezone", "page"]);
   for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
