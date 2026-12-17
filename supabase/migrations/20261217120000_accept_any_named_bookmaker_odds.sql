@@ -156,7 +156,11 @@ DECLARE
     AND v_locked_at IS NOT NULL
     AND v_captured<=p_now
     AND v_locked_at<=p_now
-    AND v_locked_at>=v_captured;
+    AND v_locked_at>=v_captured
+    AND (
+      lower(v_source)='manual'
+      OR (v_polled IS NOT NULL AND v_polled<=p_now AND v_price IS NOT NULL AND v_price<=p_now)
+    );
 BEGIN
   IF p_odds IS NULL OR p_odds<=1 OR v_source='' OR v_bookmaker='' THEN RETURN false; END IF;
   IF lower(regexp_replace(v_bookmaker,'[^a-z0-9]+','','g')) IN ('unknown','na','none','null') THEN RETURN false; END IF;
