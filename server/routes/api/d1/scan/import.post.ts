@@ -170,7 +170,11 @@ export default defineHandler(async (event) => {
       const result = await db.prepare(
         "SELECT id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date FROM matches WHERE owner_id = ? AND ((kickoff_at >= ? AND kickoff_at < ?) OR kickoff_date = ?) LIMIT " + QUERY_MATCH_LIMIT,
       ).bind(user.id, start, end, day).all<Record<string, unknown>>();
-      existingRows.push(...(result.results ?? []));
+      const dayRows = result.results ?? [];
+      if (dayRows.length >= QUERY_MATCH_LIMIT) {
+        throw new Error("Dzienny zakres zawiera co najmniej 5 000 meczów. Import został przerwany, aby nie ryzykować duplikatów.");
+      }
+      existingRows.push(...dayRows);
     }
 
     const matchIdsByKey = new Map<string, string>();
