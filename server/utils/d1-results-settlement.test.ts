@@ -6,6 +6,8 @@ import {
   getRotatingBatchOffset,
   isExactApiFootballMatch,
   shouldFetchPublicResultFallback,
+  resolveD1PredictionSettlementStatus,
+  getD1MatchTerminalStatus,
 } from "./d1-results-settlement";
 
 describe("API-Football result status", () => {
@@ -88,5 +90,37 @@ describe("D1 prediction settlement", () => {
   it("leaves unsupported markets and picks unsettled", () => {
     expect(calculateD1PredictionSettlement("GOALS","ASIAN_HANDICAP",2,1)).toBeNull();
     expect(calculateD1PredictionSettlement("1X2","HOME",2,1)).toBeNull();
+  });
+});
+
+
+describe("retry-safe D1 prediction settlement", () => {
+  const result = { home: 2, away: 1 };
+
+  it("reuses previously settled outcomes so a retry can finish pending coupon legs", () => {
+    expect(resolveD1PredictionSettlementStatus("won", "1X2", "1", result, null)).toBe("won");
+    expect(resolveD1PredictionSettlementStatus("lost", "1X2", "1", result, null)).toBe("lost");
+    expect(resolveD1PredictionSettlementStatus("void", "1X2", "1", result, null)).toBe("void");
+  });
+
+  it("does not overwrite a terminal prediction outcome when a later replay is attempted", () => {
+    expect(resolveD1PredictionSettlementStatus("lost", "1X2", "1", result, null)).toBe("lost");
+  });
+
+  it("calculates outcomes only for pending predictions", () => {
+    expect(resolveD1PredictionSettlementStatus("pending", "1X2", "1", result, null)).toBe("won");
+    expect(resolveD1PredictionSettlementStatus("pending", "1X2", "2", result, null)).toBe("lost");
+    expect(resolveD1PredictionSettlementStatus("pending", "1X2", "1", null, "Confirmed cancellation")).toBe("void");
+    expect(resolveD1PredictionSettlementStatus("pending", "1X2", "1", null, null)).toBeNull();
+    expect(resolveD1PredictionSettlementStatus("unknown", "1X2", "1", result, null)).toBeNull();
+  });
+});
+
+describe("D1 terminal match status mapping", () => {
+  it("preserves postponed, cancelled and abandoned reasons independently", () => {
+    expect(getD1MatchTerminalStatus("PST")).toBe("postponed");
+    expect(getD1MatchTerminalStatus("CANC")).toBe("cancelled");
+    expect(getD1MatchTerminalStatus("ABD")).toBe("abandoned");
+    expect(getD1MatchTerminalStatus("FT")).toBe("finished");
   });
 });
