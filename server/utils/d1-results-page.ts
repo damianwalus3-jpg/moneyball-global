@@ -37,7 +37,7 @@ function compareNewest(
   left: { kickoff_at: string; id: string },
   right: { kickoff_at: string; id: string },
 ): number {
-  return right.kickoff_at.localeCompare(left.kickoff_at) || right.id.localeCompare(left.id);
+  return Date.parse(right.kickoff_at) - Date.parse(left.kickoff_at) || right.id.localeCompare(left.id);
 }
 
 /**
@@ -100,13 +100,14 @@ export function buildD1ResultsPage(args: {
     args.results.filter((result) => result["verified"] === 1 || result["verified"] === true)
       .map((result) => String(result["match_id"])),
   );
-  const matchesById = new Map(args.matches.map((match) => [String(match["id"]), match]));
   const scopedMatchIds = new Set(scoped.map(({ match }) => String(match["id"])));
   const pageMatches = scoped.filter(({ match }) => {
     if (!args.cursor) return true;
     const kickoff = String(match["kickoff_at"] ?? "");
     const id = String(match["id"] ?? "");
-    return kickoff < args.cursor.kickoff_at || (kickoff === args.cursor.kickoff_at && id < args.cursor.id);
+    const kickoffTime = Date.parse(kickoff);
+    const cursorTime = Date.parse(args.cursor.kickoff_at);
+    return kickoffTime < cursorTime || (kickoffTime === cursorTime && id < args.cursor.id);
   });
   const selected = pageMatches.slice(0, pageSize);
   const hasMore = pageMatches.length > pageSize;
