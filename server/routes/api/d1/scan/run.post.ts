@@ -748,7 +748,7 @@ export default defineHandler(async(event)=>{
       cached_teams:historyCached,
       results_saved:historySyncBase.results_saved,
       complete:historyComplete,
-      skipped_reason:historySyncBase.skipped_reason??(historyClientError?String(historyClientError["code"]??"HISTORY_PROVIDER_ERROR"):historyPending>0?"HISTORY_REQUEST_BUDGET_PARTIAL":historyComplete?null:"HISTORY_INCOMPLETE"),
+      skipped_reason:historyClientError?String(historyClientError["code"]??"HISTORY_PROVIDER_ERROR"):historyPending>0?"HISTORY_REQUEST_BUDGET_PARTIAL":historySyncBase.skipped_reason??(historyComplete?null:"HISTORY_INCOMPLETE"),
       error:historyClientError?{
         code:String(historyClientError["code"]??"HISTORY_PROVIDER_ERROR"),
         message:String(historyClientError["message"]??"Nie udało się pobrać historii wszystkich drużyn."),
