@@ -41,6 +41,11 @@ export function asFrozenPredictionQuote(row: ExistingPredictionQuote, nowMs = Da
   const bookmaker = String(coverage["odds_bookmaker"] ?? "").trim();
   const capturedAt = String(coverage["odds_captured_at"] ?? "").trim();
   const capturedMs = Date.parse(capturedAt);
+  const polledAt = String(coverage["odds_provider_polled_at"] ?? "").trim();
+  const priceAt = String(coverage["odds_price_timestamp"] ?? "").trim();
+  const polledMs = Date.parse(polledAt);
+  const priceMs = Date.parse(priceAt);
+  const manualSource = source.toLowerCase() === "manual";
   const phase = String(coverage["odds_phase"] ?? "").toLowerCase();
   const status = String(coverage["odds_status"] ?? "").toUpperCase();
   const suspended = coverage["odds_suspended"] === true ||
@@ -51,7 +56,11 @@ export function asFrozenPredictionQuote(row: ExistingPredictionQuote, nowMs = Da
 
   if (!source || /tipsaudit|fair.?market|fair.?odds|strikerapi/i.test(source) ||
       !identifiedBookmaker || !validManualUrl || !Number.isFinite(capturedMs) || capturedMs > nowMs || phase !== "prematch" ||
-      status !== "CONFIRMED" || suspended) {
+      status !== "CONFIRMED" || suspended ||
+      (!manualSource && (
+        !Number.isFinite(polledMs) || polledMs > nowMs ||
+        !Number.isFinite(priceMs) || priceMs > nowMs
+      ))) {
     return null;
   }
 

@@ -4,7 +4,7 @@ import { isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligi
 import { isExcludedSeniorTeam, isMenGender, isWomensTeam } from "../_shared/team-normalization.ts";
 import { isRealXgObservation } from "../_shared/xg-validation.ts";
 import { evaluatePredictionDecision } from "../_shared/prediction-decision.ts";
-import { compareBelgianProviderQuotes, isFreshConfirmedBelgianProviderQuote, isFreshConfirmedManualBelgianQuote } from "../_shared/provider-odds-validation.ts";
+import { compareProviderQuotes, isFreshConfirmedProviderQuote, isFreshConfirmedManualQuote } from "../_shared/provider-odds-validation.ts";
 import { selectPublicSourceApiKey } from "../_shared/public-source-auth.ts";
 const S="https://gzgeklcukrclgwbsmbsp.supabase.co",K=Deno.env.get("SUPABASE_ANON_KEY")||"",SERVICE_KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"",V="MONEYBALL GLOBAL 3.8";
 let CRON_FALLBACK_TOKEN="";
@@ -684,10 +684,10 @@ const history=historyTimed||[];
  const marketMap=new Map((marketRows||[]).map((x:any)=>[x.match_id,x.provider_data]));
  const providerOddsMap=new Map<string,any>();
  for(const quote of (providerOddsRows||[])){
-  if(!isFreshConfirmedBelgianProviderQuote(quote,oddsNowMs))continue;
+  if(!isFreshConfirmedProviderQuote(quote,oddsNowMs))continue;
   const key=String(quote.match_id)+"|"+String(quote.mapped_market).toUpperCase()+"|"+String(quote.mapped_selection).toUpperCase();
   const previous=providerOddsMap.get(key);
-  if(!previous||compareBelgianProviderQuotes(quote,previous)<0)providerOddsMap.set(key,quote);
+  if(!previous||compareProviderQuotes(quote,previous)<0)providerOddsMap.set(key,quote);
  }
 
  if(!matches.length){const scanState=await finishScheduledScan(all.length);return out({ok:true,date,total:0,matches:0,offset:analysisOffset,batch_size:batchSize,has_more:moreAvailable,predictions:0,created:0,updated:0,preserved:0,covered:0,missing:0,selected:0,scheduled:scheduledMode,scheduled_import:scheduledImport,scan_state:scanState,message:moreAvailable?"Brak kwalifikujących się meczów w tej partii; skan przechodzi dalej.":"Brak kolejnych kwalifikujących się meczów."});}
@@ -911,7 +911,7 @@ const history=historyTimed||[];
  }
  const matchIds=matches.map((m:any)=>String(m.id)).filter(Boolean);
  const old=matchIds.length?await db("predictions?select=id,owner_id,match_id,market,selection,settlement_status,verified,note,odds,stake,potential_return,verdict,decision_status,selection_status,rejection_reason,data_coverage,data_source,rationale&owner_id=eq."+encodeURIComponent(ownerId)+"&model_version=eq."+encodeURIComponent(V)+"&match_id=in.("+matchIds.join(",")+")",token):[];
- // Preserve a still-fresh manual Belgian quote when refreshing the same pending model prediction.
+ // Preserve a still-fresh manual quote from any named bookmaker when refreshing the same pending model prediction.
  // The manual quote is re-evaluated against the current model gates; it cannot keep a pick selected
  // after a baseline-only model, weak coverage, low probability, or a started/out-of-scope fixture.
  const manualNowMs=Date.now();
@@ -920,7 +920,7 @@ const history=historyTimed||[];
   if(r.odds!=null&&r.data_coverage?.market_odds===true)continue;
   const previous:any=oldByPredictionKey.get(String(r.match_id)+"|"+String(r.market)+"|"+String(r.selection));
   if(!previous||previous.settlement_status!=="pending"||previous.verified===true)continue;
-  if(!isFreshConfirmedManualBelgianQuote(previous.odds,previous.data_coverage,manualNowMs))continue;
+  if(!isFreshConfirmedManualQuote(previous.odds,previous.data_coverage,manualNowMs))continue;
   const manualCoverage=previous.data_coverage||{};
   const manualOdds=Number(previous.odds);
   const match=matches.find((item:any)=>String(item.id)===String(r.match_id));

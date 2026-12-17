@@ -323,13 +323,28 @@ export function hasFreshConfirmedOdds(prediction: Prediction, nowMs: number): bo
   const bookmaker = String(coverage["odds_bookmaker"] ?? "").trim();
   if (!source || !hasBookmakerName(bookmaker) || /tipsaudit|fair.?market|fair.?odds/i.test(source)) return false;
   const capturedAt = Date.parse(String(coverage["odds_captured_at"] ?? ""));
+  const polledAt = Date.parse(String(coverage["odds_provider_polled_at"] ?? ""));
+  const priceAt = Date.parse(String(coverage["odds_price_timestamp"] ?? ""));
   const lockedAt = Date.parse(String(coverage["odds_locked_at"] ?? ""));
+  const manualSource = source.toLowerCase() === "manual";
+  const providerTimestampsPresent = manualSource || (
+    Number.isFinite(polledAt) && polledAt <= nowMs &&
+    Number.isFinite(priceAt) && priceAt <= nowMs
+  );
   const immutableLock = coverage["odds_locked"] === true
     && String(coverage["odds_lock_policy"] ?? "") === "FIRST_CONFIRMED_PREMATCH_SNAPSHOT"
     && Number.isFinite(capturedAt) && capturedAt <= nowMs
     && Number.isFinite(lockedAt) && lockedAt <= nowMs
-    && lockedAt >= capturedAt;
+    && lockedAt >= capturedAt
+    && providerTimestampsPresent;
   if (!immutableLock && !isFreshOddsTimestamp(coverage["odds_captured_at"], nowMs)) return false;
+  if (!manualSource && (
+    !providerTimestampsPresent ||
+    (!immutableLock && (
+      !isFreshOddsTimestamp(coverage["odds_provider_polled_at"], nowMs) ||
+      !isFreshOddsTimestamp(coverage["odds_price_timestamp"], nowMs)
+    ))
+  )) return false;
   if (coverage["odds_suspended"] === true || String(coverage["odds_suspended"] ?? "").toLowerCase() === "true") return false;
   if (String(coverage["odds_phase"] ?? "").toLowerCase() !== "prematch") return false;
   if (String(coverage["odds_status"] ?? "").toUpperCase() !== "CONFIRMED") return false;

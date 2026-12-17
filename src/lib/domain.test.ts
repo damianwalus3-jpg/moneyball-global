@@ -477,6 +477,8 @@ describe("fresh bookmaker quote validation", () => {
     odds_source: "MoviOdds",
     odds_bookmaker: "Bwin Belgium",
     odds_captured_at: "2026-11-16T11:30:00.000Z",
+    odds_provider_polled_at: "2026-11-16T11:30:00.000Z",
+    odds_price_timestamp: "2026-11-16T11:15:00.000Z",
     odds_phase: "prematch",
     odds_suspended: false,
     odds_status: "CONFIRMED",
@@ -494,13 +496,26 @@ describe("fresh bookmaker quote validation", () => {
     expect(hasFreshConfirmedOdds(prediction("p", "m1", 90, { data_coverage: { ...fresh, odds_phase: "inplay" } }), now)).toBe(false);
     expect(hasFreshConfirmedOdds(prediction("p", "m1", 90, { data_coverage: { ...fresh, odds_captured_at: "2026-11-16T12:05:00.000Z" } }), now)).toBe(false);
   });
-  it("allows a manual price only when its source timestamp is recent", () => {
+  it("rejects provider prices with missing or future poll/price timestamps", () => {
+    expect(hasFreshConfirmedOdds(prediction("p", "m1", 2.1, {
+      data_coverage: { ...fresh, odds_provider_polled_at: undefined },
+    }), now)).toBe(false);
+    expect(hasFreshConfirmedOdds(prediction("p", "m1", 2.1, {
+      data_coverage: { ...fresh, odds_price_timestamp: undefined },
+    }), now)).toBe(false);
+    expect(hasFreshConfirmedOdds(prediction("p", "m1", 2.1, {
+      data_coverage: { ...fresh, odds_price_timestamp: "2026-11-16T12:05:00.000Z" },
+    }), now)).toBe(false);
+  });
+    it("allows a manual price only when its source timestamp is recent", () => {
     expect(hasFreshConfirmedOdds(prediction("p", "m1", 2.1, { data_coverage: { ...fresh, odds_source: "manual", odds_source_url: "https://www.bwin.be/" } }), now)).toBe(true);
   });
   it("keeps the first confirmed prematch quote valid as an immutable snapshot after six hours", () => {
     const locked = {
       ...fresh,
       odds_captured_at: "2026-11-15T08:00:00.000Z",
+      odds_provider_polled_at: "2026-11-15T08:00:00.000Z",
+      odds_price_timestamp: "2026-11-15T08:00:00.000Z",
       odds_locked: true,
       odds_lock_policy: "FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
       odds_locked_at: "2026-11-15T08:00:02.000Z",
@@ -514,7 +529,7 @@ describe("fresh bookmaker quote validation", () => {
       data_coverage: { ...stale, odds_locked: true, odds_lock_policy: "OTHER", odds_locked_at: "2026-11-15T08:00:02.000Z" },
     }), now)).toBe(false);
     expect(hasFreshConfirmedOdds(prediction("p", "m1", 90, {
-      data_coverage: { ...stale, odds_locked: true, odds_lock_policy: "FIRST_CONFIRMED_PREMATCH_SNAPSHOT", odds_locked_at: "2026-11-16T13:00:00.000Z" },
+      data_coverage: { ...stale, odds_provider_polled_at:"2026-11-15T08:00:00.000Z", odds_price_timestamp:"2026-11-15T08:00:00.000Z", odds_locked: true, odds_lock_policy: "FIRST_CONFIRMED_PREMATCH_SNAPSHOT", odds_locked_at: "2026-11-16T13:00:00.000Z" },
     }), now)).toBe(false);
   });
 });

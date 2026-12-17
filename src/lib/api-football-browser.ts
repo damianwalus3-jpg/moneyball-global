@@ -14,7 +14,8 @@ const BOOKMAKER_CATALOG_CACHE_KEY = "moneyball.apiFootball.bookmakers.v1";
 const BOOKMAKER_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 const BOOKMAKER_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 const API_FOOTBALL_ACCOUNT_CACHE_KEY = "moneyball.apiFootball.accountStatus.v1";
-const API_FOOTBALL_ACCOUNT_TTL_MS = 5 * 60 * 1000;
+const API_FOOTBALL_ACCOUNT_TTL_MS = 45 * 1000;
+const API_FOOTBALL_ODDS_CURSOR_KEY = "moneyball.apiFootball.oddsCursor.v1";
 
 export interface BrowserOddsError {
   code: "RATE_LIMIT" | "AUTHENTICATION_ERROR" | "PLAN_ACCESS" | "PROVIDER_ERROR" | "NETWORK_ERROR" | "INVALID_RESPONSE" | "PAGINATION_LIMIT";
@@ -46,6 +47,46 @@ export interface ApiFootballOddsCoverage {
   not_covered: number;
   unknown: number;
   leagues: Array<{ league_id: string; name: string; country: string; season: number | null; odds_available: boolean | null }>;
+}
+
+interface ApiFootballOddsCursor {
+  date: string;
+  nextPage: number;
+  pagesTotal: number;
+  pagesFetched: number;
+}
+
+function readApiFootballOddsCursor(): ApiFootballOddsCursor | null {
+  const raw = storage()?.getItem(API_FOOTBALL_ODDS_CURSOR_KEY);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as ApiFootballOddsCursor;
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value.date)
+      || !Number.isSafeInteger(value.nextPage) || value.nextPage < 2
+      || !Number.isSafeInteger(value.pagesTotal) || value.pagesTotal < value.nextPage
+      || !Number.isSafeInteger(value.pagesFetched) || value.pagesFetched < 1
+      || value.nextPage !== value.pagesFetched + 1) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+/** True when this browser has more odds pages to import for the selected Brussels date. */
+export function hasPendingBrowserApiFootballOdds(date = brusselsDateKey()): boolean {
+  const cursor = readApiFootballOddsCursor();
+  return cursor?.date === date && cursor.nextPage <= cursor.pagesTotal;
+}
+
+function writeApiFootballOddsCursor(value: ApiFootballOddsCursor | null): void {
+  try {
+    const target = storage();
+    if (!target) return;
+    if (value) target.setItem(API_FOOTBALL_ODDS_CURSOR_KEY, JSON.stringify(value));
+    else target.removeItem(API_FOOTBALL_ODDS_CURSOR_KEY);
+  } catch {
+    // A blocked/full localStorage cannot stop odds scanning; that scan may need to restart at page 1.
+  }
 }
 
 export interface BrowserOddsInput {
@@ -94,6 +135,10 @@ export function saveBrowserApiFootballKey(value: string): void {
   }
   const target = storage();
   if (!target) throw new Error("Pamięć tej przeglądarki jest niedostępna.");
+  const previousKey = target.getItem(STORAGE_KEY)?.trim() ?? "";
+  if (previousKey && previousKey !== key) {
+    target.removeItem(API_FOOTBALL_ODDS_CURSOR_KEY);
+  }
   target.setItem(STORAGE_KEY, key);
 }
 
@@ -491,9 +536,10 @@ function readCachedApiFootballAccountStatus(): { cachedAt: number; value: ApiFoo
 /** Returns only plan/quota fields. Account name, email and other PII are never stored or sent to MONEYBALL. */
 async function fetchApiFootballAccountStatus(
   key: string,
+  forceRefresh = false,
 ): Promise<{ value: ApiFootballAccountStatus; cacheHit: boolean }> {
   const cached = readCachedApiFootballAccountStatus();
-  if (cached && Date.now() >= cached.cachedAt && Date.now() - cached.cachedAt < API_FOOTBALL_ACCOUNT_TTL_MS) {
+  if (!forceRefresh && cached && Date.now() >= cached.cachedAt && Date.now() - cached.cachedAt < API_FOOTBALL_ACCOUNT_TTL_MS) {
     return { value: cached.value, cacheHit: true };
   }
 
@@ -551,9 +597,11 @@ async function fetchAllBookmakerOdds(
   error?: BrowserOddsError;
 }> {
   const odds: Array<Record<string, unknown>> = [];
-  let pagesFetched = 0;
-  let pagesTotal = 1;
-  let complete = true;
+  const savedCursor = readApiFootballOddsCursor();
+  const startPage = savedCursor?.date === date ? savedCursor.nextPage : 1;
+  let pagesFetched = savedCursor?.date === date ? savedCursor.pagesFetched : 0;
+  let pagesTotal = savedCursor?.date === date ? savedCursor.pagesTotal : 1;
+  let complete = false;
   let firstError: BrowserOddsError | undefined;
   const hasQuota = Boolean(account && (
     account.requests_remaining != null || account.requests_per_minute_remaining != null
@@ -604,12 +652,10 @@ async function fetchAllBookmakerOdds(
   let fixtureCount = 0;
   let queryError: BrowserOddsError | undefined;
   let remaining = requestBudget;
+  const lastPageThisScan = startPage + requestBudget - 1;
   try {
-    for (let page = 1; page <= MAX_ODDS_PAGES; page += 1) {
-      if (remaining <= 0) {
-        complete = false;
-        break;
-      }
+    for (let page = startPage; page <= lastPageThisScan; page += 1) {
+      if (remaining <= 0) break;
       const body = await requestProviderPayload(
         key,
         "/odds?date=" + encodeURIComponent(date) +
@@ -622,12 +668,21 @@ async function fetchAllBookmakerOdds(
         .filter((record) => Array.isArray(record["bookmakers"]) && (record["bookmakers"] as unknown[]).length > 0);
       fixtureCount += compact.length;
       odds.push(...compact);
-      pagesFetched = page;
+      pagesFetched += 1;
       const total = Number(body.paging?.total ?? page);
       pagesTotal = Number.isFinite(total) ? Math.max(page, Math.floor(total)) : page;
-      if (page >= pagesTotal) break;
+      if (page >= pagesTotal) {
+        complete = true;
+        writeApiFootballOddsCursor(null);
+        break;
+      }
+      writeApiFootballOddsCursor({
+        date,
+        nextPage: page + 1,
+        pagesTotal,
+        pagesFetched,
+      });
     }
-    if (pagesFetched < pagesTotal) complete = false;
   } catch (error) {
     queryError = providerError(error);
     firstError = queryError;
@@ -850,7 +905,8 @@ export async function prepareBrowserApiFootballScanInput(
     let account: ApiFootballAccountStatus | null = null;
     let accountError: BrowserOddsError | undefined;
     try {
-      account = (await fetchApiFootballAccountStatus(key)).value;
+      const resumeOddsPages = readApiFootballOddsCursor()?.date === date;
+      account = (await fetchApiFootballAccountStatus(key, resumeOddsPages)).value;
     } catch (error) {
       accountError = providerError(error);
     }

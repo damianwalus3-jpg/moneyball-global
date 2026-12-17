@@ -21,6 +21,8 @@ const make = (overrides: Partial<ExistingPredictionQuote> = {}): ExistingPredict
     odds_phase: "prematch",
     odds_suspended: false,
     odds_captured_at: "2026-12-16T08:00:00.000Z",
+    odds_provider_polled_at: "2026-12-16T08:00:00.000Z",
+    odds_price_timestamp: "2026-12-16T07:55:00.000Z",
     odds_locked: true,
     odds_locked_at: "2026-12-16T08:00:01.000Z",
   },
@@ -54,6 +56,16 @@ describe("D1 first-confirmed-price locking", () => {
     });
     expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1")?.id).toBe("first");
     expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1")?.odds).toBe(1.85);
+  });
+
+  it("rejects locked provider snapshots missing original provider timestamps", () => {
+    const coverage = make().data_coverage as Record<string, unknown>;
+    expect(asFrozenPredictionQuote(make({
+      data_coverage: { ...coverage, odds_price_timestamp: undefined },
+    }))).toBeNull();
+    expect(asFrozenPredictionQuote(make({
+      data_coverage: { ...coverage, odds_provider_polled_at: "2026-12-17T09:00:00.000Z" },
+    }), Date.parse("2026-12-16T08:00:01.000Z"))).toBeNull();
   });
 
   it("does not confuse other selections or matches with the frozen price", () => {

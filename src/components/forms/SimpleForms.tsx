@@ -160,7 +160,7 @@ export function OddsForm({
     };
     const quotedPrediction = { ...prediction, odds: parsedOdds, data_coverage: manualCoverage };
     if (!hasFreshConfirmedOdds(quotedPrediction, nowMs)) {
-      throw new Error("Kurs musi pochodzić z Bwin, Unibet, Ladbrokes, Circus lub betFIRST i spełniać warunki aktualności.");
+      throw new Error("Kurs musi pochodzić od nazwanego bukmachera i spełniać warunki aktualności.");
     }
     const match = matchById.get(prediction.match_id);
     const canPromote = canPromoteManualOdds(prediction, match, nowMs, row);
@@ -172,7 +172,7 @@ export function OddsForm({
       odds: parsedOdds,
       data_coverage: manualCoverage,
       ...(canPromote ? { verdict: "WYBRANY", selection_status: "WYBRANY", decision_status: "FINAL", rejection_reason: null } : {}),
-      ...(canUsePrice ? { stake: 4, potential_return: Math.round(4 * parsedOdds * 100) / 100 } : {}),
+      ...(canUsePrice ? { stake: 5, potential_return: Math.round(5 * parsedOdds * 100) / 100 } : {}),
     });
   }, { success: "Zapisano kurs i przypisano go do wybranego typu", onDone: () => onOpenChange(false) });
   function submit() {

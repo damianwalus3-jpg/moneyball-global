@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   brusselsDateKey,
   clearBrowserApiFootballKey,
+  hasPendingBrowserApiFootballOdds,
   prepareBrowserApiFootballScanInput,
   readBrowserApiFootballKey,
   saveBrowserApiFootballKey,
@@ -66,7 +67,7 @@ function accountResponse(
   }, 200, { "X-RateLimit-Remaining": String(perMinuteRemaining) });
 }
 
-function oddsForAllBookmakers(fixtureId: number) {
+function oddsForAllBookmakers(fixtureId: number, page = 1, total = 1) {
   return response({
     errors: [],
     response: [{
@@ -79,7 +80,7 @@ function oddsForAllBookmakers(fixtureId: number) {
         { id: 77, name: "Pinnacle", bets: [{ id: 1, name: "Match Winner", values: [{ value: "Home", odd: "2.14" }] }] },
       ],
     }],
-    paging: { current: 1, total: 1 },
+    paging: { current: page, total },
   });
 }
 
@@ -195,6 +196,52 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
     expect(JSON.stringify(result)).not.toContain("private@example.test");
     expect(JSON.stringify(window.localStorage)).not.toContain("private@example.test");
+  });
+
+  it("resumes a partial odds scan at the next page instead of repeating page one", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-16";
+    const firstFetch = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(1, 1))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 1, 2));
+    vi.stubGlobal("fetch", firstFetch);
+
+    const first = await prepareBrowserApiFootballScanInput(date);
+    expect(first.api_football_odds_pages_fetched).toBe(1);
+    expect(first.api_football_odds_pages_total).toBe(2);
+    expect(first.api_football_odds_complete).toBe(false);
+    expect(hasPendingBrowserApiFootballOdds(date)).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1") ?? "{}")).toMatchObject({
+      date, nextPage: 2, pagesTotal: 2, pagesFetched: 1,
+    });
+
+    // A resumed attempt must refresh the account quota, not reuse an old per-minute counter.
+    const secondFetch = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(2, 2))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 2, 2));
+    vi.stubGlobal("fetch", secondFetch);
+
+    const second = await prepareBrowserApiFootballScanInput(date);
+    const [resumedOddsUrl] = secondFetch.mock.calls[2] as [string, RequestInit];
+    expect(String(resumedOddsUrl)).toContain("page=2");
+    expect(String(resumedOddsUrl)).not.toContain("bookmaker=");
+    expect(second.api_football_odds_pages_fetched).toBe(2);
+    expect(second.api_football_odds_pages_total).toBe(2);
+    expect(second.api_football_odds_complete).toBe(true);
+    expect(hasPendingBrowserApiFootballOdds(date)).toBe(false);
+    expect(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1")).toBeNull();
   });
 
   it("reuses the cached season catalogue and short-lived account quota cache without a catalogue request", async () => {
@@ -379,6 +426,15 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
   it("fails safely when the user has not saved a key", async () => {
     await expect(prepareBrowserApiFootballScanInput("2026-12-16")).rejects.toThrow("Zapisz swój klucz");
+  });
+
+  it("clears the odds-page cursor when the API key changes", () => {
+    saveBrowserApiFootballKey(KEY);
+    window.localStorage.setItem("moneyball.apiFootball.oddsCursor.v1", JSON.stringify({
+      date: "2026-12-16", nextPage: 2, pagesTotal: 3, pagesFetched: 1,
+    }));
+    saveBrowserApiFootballKey(KEY + "different");
+    expect(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1")).toBeNull();
   });
 
   it("formats the current date using the Brussels timezone", () => {
