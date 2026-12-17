@@ -19,7 +19,7 @@ export interface D1ResultMatchIdentity {
 
 export function classifyApiFootballFixtureStatus(status: unknown): ApiFootballFixtureStatus {
   const value = String(status ?? "").trim().toUpperCase();
-  if (["FT", "AET", "PEN"].includes(value)) return "finished";
+  if (["FT", "AET", "PEN", "AWD", "WO"].includes(value)) return "finished";
   if (["PST", "CANC", "ABD"].includes(value)) return "void";
   if (["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"].includes(value)) return "live";
   return "pending";
