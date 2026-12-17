@@ -402,7 +402,7 @@ def source_ids_for_table(conn, table: str, columns: tuple[str, ...], owner_id: s
         params.append(owner_id)
     with conn.cursor() as cur:
         cur.execute(f"SELECT id FROM public.{quote_ident(table)}{where} ORDER BY id", params)
-        return [str(row[0]) for row in cur.fetchall()]
+        return [str(row["id"] if isinstance(row, dict) else row[0]) for row in cur.fetchall()]
 
 
 def core_prediction_ids(conn, owner_id: str) -> list[str]:
