@@ -13,6 +13,7 @@ import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures"
 import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isFreshOddsPapiTimestamp, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
+import { isFreshOddsPapiTimestamp, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -628,7 +629,28 @@ export default defineHandler(async(event)=>{
     let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
     let apiAccount:ApiFootballAccountStatus|null=browserApiAccount;
     let importDiagnostic:OddsImportStats|null=null;
-    if(browserMode){
+    let oddsProviderStats:OddsPapiImportStats|null=null;
+    if(env.ODDSPAPI_API_KEY){
+      try{
+        oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY,day,matches,oddsDb);
+        imported=oddsProviderStats.quotes_saved;
+      }catch(error){
+        oddsProviderStats={
+          status:"provider_error",requests:3,tournaments_checked:0,provider_fixtures:0,
+          matched_fixtures:0,quotes_saved:0,stale_quotes:0,missing_timestamps:0,
+          bookmaker:"bwin.be",error:String(error instanceof Error?error.message:"ODDSPAPI_PROVIDER_ERROR").slice(0,240),
+        };
+      }
+    }
+    if(browserMode && oddsProviderStats){
+      apiStatus=oddsProviderStats.status==="provider_error"?"provider_error":
+        oddsProviderStats.status==="imported"?"checked":"checked_no_quotes";
+      apiDiagnostic=oddsProviderStats.status==="provider_error"
+        ?{code:"ODDSPAPI_PROVIDER_ERROR",message:"Nie udało się pobrać kursów Bwin Belgium z OddsPapi: "+String(oddsProviderStats.error??"błąd dostawcy"),http_status:null}
+        :oddsProviderStats.status==="imported"
+          ?{code:"ODDSPAPI_BWIN_BE_QUOTES_IMPORTED",message:"OddsPapi dopasowało "+oddsProviderStats.matched_fixtures+" meczów i zapisało "+oddsProviderStats.quotes_saved+" świeżych kursów Bwin Belgium.",http_status:200}
+          :{code:"ODDSPAPI_NO_BWIN_BE_QUOTES",message:"OddsPapi sprawdziło "+oddsProviderStats.provider_fixtures+" wydarzeń i "+oddsProviderStats.tournaments_checked+" lig europejskich; nie zwróciło świeżych kursów Bwin Belgium dla dopasowanych meczów.",http_status:200};
+    }else if(browserMode){
       const browserError=browserFixtureError??(browserOddsError&&String(browserOddsError["code"])!=="PAGINATION_LIMIT"?browserOddsError:null);
       if(browserError){
         const code=String(browserError["code"]??"PROVIDER_ERROR");
@@ -677,6 +699,14 @@ export default defineHandler(async(event)=>{
         else if(importDiagnostic.belgian_bookmakers===0)apiDiagnostic={code:"TARGET_BOOKMAKERS_NOT_OFFERED",message:"Dopasowano mecze, ale nie znaleziono kursów z Bwin, Unibet, Ladbrokes, Circus lub betFIRST. W katalogu: "+(importDiagnostic.available_belgian_bookmakers.map(x=>x.name).join(", ")||"brak")+" · w odpowiedzi meczowej: "+(importDiagnostic.observed_bookmakers.join(", ")||"brak grup bukmacherskich")+".",http_status:200};
         else apiDiagnostic={code:"NO_SUPPORTED_MARKET",message:"Bukmacherzy zostali rozpoznani ("+importDiagnostic.supported_bookmakers.join(", ")+"), ale ich rynki nie pasują do typów MONEYBALL. Rynki nie są mapowane automatycznie.",http_status:200};
       }
+    }else if(!browserMode && oddsProviderStats){
+      apiStatus=oddsProviderStats.status==="provider_error"?"provider_error":
+        oddsProviderStats.status==="imported"?"checked":"checked_no_quotes";
+      apiDiagnostic=oddsProviderStats.status==="provider_error"
+        ?{code:"ODDSPAPI_PROVIDER_ERROR",message:"Nie udało się pobrać kursów Bwin Belgium z OddsPapi: "+String(oddsProviderStats.error??"błąd dostawcy"),http_status:null}
+        :oddsProviderStats.status==="imported"
+          ?{code:"ODDSPAPI_BWIN_BE_QUOTES_IMPORTED",message:"OddsPapi dopasowało "+oddsProviderStats.matched_fixtures+" meczów i zapisało "+oddsProviderStats.quotes_saved+" świeżych kursów Bwin Belgium.",http_status:200}
+          :{code:"ODDSPAPI_NO_BWIN_BE_QUOTES",message:"OddsPapi nie zwróciło świeżych kursów Bwin Belgium dla dopasowanych meczów.",http_status:200};
     }else if(env.API_FOOTBALL_KEY){
       try{
         apiAccount=await readApiFootballAccountStatus(env);
@@ -819,7 +849,15 @@ export default defineHandler(async(event)=>{
         (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
           +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
           +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
-        "; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
+        +(oddsProviderStats?"; kursy OddsPapi/Bwin BE: "+oddsProviderStats.status
+          +"; wydarzenia dostawcy: "+oddsProviderStats.provider_fixtures
+          +"; dopasowane mecze: "+oddsProviderStats.matched_fixtures
+          +"; świeże kursy zapisane: "+oddsProviderStats.quotes_saved
+          +"; nieaktualne kursy: "+oddsProviderStats.stale_quotes
+          +"; brak znaczników czasu: "+oddsProviderStats.missing_timestamps
+          +"; zapytania dostawcy: "+oddsProviderStats.requests
+          +(oddsProviderStats.error?"; błąd: "+oddsProviderStats.error:""):"")
+        +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
         +(importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
@@ -845,6 +883,9 @@ export default defineHandler(async(event)=>{
       api_football_bookmaker_queries:browserBookmakerQueries,
       api_football_odds_coverage:browserOddsCoverage,
       api_football_import_diagnostics:importDiagnostic,
+      odds_provider:"OddsPapi",
+      odds_provider_status:oddsProviderStats?.status??"not_configured",
+      odds_provider_import_diagnostics:oddsProviderStats,
       locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       stake_per_coupon:STAKE,history_source:"D1 verified match_results",
