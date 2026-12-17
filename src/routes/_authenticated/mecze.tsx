@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fmtOdds, fmtPct } from "@/lib/format";
+import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery } from "@/lib/queries";
 import { runD1DailyScan, fetchD1CouponPageData, createD1CouponBatch, type D1ScanResult } from "@/lib/d1-api";
 import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, buildSingleCouponBatch, buildCouponBatch, buildJackpotCoupon, hasMinimumCouponExpectedValue, dailyCouponRequestId } from "@/lib/domain";
@@ -24,6 +25,18 @@ type R=Record<string,unknown>;
 function val(v:unknown,fallback="—"){return v==null||v===""?fallback:String(v);}
 function num(v:unknown):number|null{const n=Number(v);return v==null||v===""||!Number.isFinite(n)?null:n;}
 function when(v:unknown){if(!v)return"Godzina nieznana";const d=new Date(String(v));return Number.isNaN(d.getTime())?String(v):d.toLocaleString("pl-BE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});}
+function matchStatus(v:unknown){
+ const key=String(v??"").toLowerCase();
+ const labels:Record<string,string>={
+  ns:"Zaplanowany",not_started:"Zaplanowany",scheduled:"Zaplanowany",
+  live:"NA ŻYWO",inplay:"NA ŻYWO",in_progress:"NA ŻYWO",
+  "1h":"1. połowa","2h":"2. połowa",ht:"Przerwa",et:"Dogrywka",p:"Rzuty karne",
+  ft:"Zakończony",finished:"Zakończony",aet:"Po dogrywce",pen:"Po rzutach karnych",
+  postponed:"Przełożony",cancelled:"Odwołany",abandoned:"Przerwany",
+  suspended:"Wstrzymany",interrupted:"Przerwany",awarded:"Walkower",tbd:"Termin do ustalenia"
+ };
+ return labels[key]??val(v,"Status nieznany");
+}
 function pick(market:string,value:string){
  if(market==="1X2")return ({"1":"1 · gospodarze","X":"X · remis","2":"2 · goście"} as Record<string,string>)[value]??value;
  if(market==="DOUBLE_CHANCE")return ({"1X":"1X · gospodarze lub remis","X2":"X2 · remis lub goście","12":"12 · bez remisu"} as Record<string,string>)[value]??value;
@@ -341,8 +354,10 @@ function Mecze(){
   {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description="Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów." action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
    {matches.map(match=>{
     const rows=byMatch.get(String(match["id"]))??[];
+    const verifiedResult=getVerifiedD1MatchResult(match);
     return <article key={String(match["id"])} className="surface-card p-4">
-     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="text-xs text-muted-foreground">{when(match["kickoff_at"])} · {val(match["status"])}</div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
+     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="text-xs text-muted-foreground">{when(match["kickoff_at"])} · {matchStatus(match["status"])}</div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
+     {verifiedResult&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-muted/40 p-3"><Badge variant="success">WYNIK POTWIERDZONY</Badge><strong className="num text-2xl tabular-nums">{verifiedResult.homeScore}:{verifiedResult.awayScore}</strong><span className="text-xs text-muted-foreground">{verifiedResult.source?"Źródło: "+verifiedResult.source:"Źródło: potwierdzone"}{verifiedResult.finishedAt?" · "+when(verifiedResult.finishedAt):""}</span></div>}
      {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;

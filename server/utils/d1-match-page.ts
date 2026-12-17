@@ -1,3 +1,30 @@
+
+/**
+ * Return today's owner-scoped fixtures with their independently verified final
+ * result. match_results has UNIQUE(owner_id, match_id), so this join cannot
+ * multiply fixture cards. Unverified provider candidates are intentionally
+ * excluded from the app response.
+ */
+export const D1_MATCHES_SELECT = `
+  SELECT
+    m.id, m.external_id, m.source, m.competition, m.country, m.gender,
+    m.home_team, m.away_team, m.kickoff_at, m.kickoff_date, m.status,
+    r.home_score AS result_home_score,
+    r.away_score AS result_away_score,
+    r.verified AS result_verified,
+    r.source AS result_source,
+    r.finished_at AS result_finished_at
+  FROM matches m
+  LEFT JOIN match_results r
+    ON r.owner_id = m.owner_id
+   AND r.match_id = m.id
+   AND r.verified = 1
+  WHERE m.owner_id = ?
+    AND (m.kickoff_date = ? OR substr(m.kickoff_at, 1, 10) = ?)
+  ORDER BY COALESCE(m.kickoff_at, m.kickoff_date), m.id
+  LIMIT 5000
+`;
+
 export type D1MatchPredictionRow = Record<string, unknown>;
 
 /**

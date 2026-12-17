@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { latestD1MatchPredictions } from "./d1-match-page";
+import { D1_MATCHES_SELECT, latestD1MatchPredictions } from "./d1-match-page";
 
 describe("D1 match-page shard prediction merge", () => {
   it("keeps the newest match/market/selection row regardless of database order", () => {
@@ -25,5 +25,17 @@ describe("D1 match-page shard prediction merge", () => {
     ];
 
     expect(latestD1MatchPredictions(rows).map((row) => row["id"])).toEqual(["z"]);
+  });
+});
+
+
+describe("D1 match results query", () => {
+  it("joins only verified final scores and keeps the fixture owner scope", () => {
+    expect(D1_MATCHES_SELECT).toMatch(/LEFT JOIN match_results/i);
+    expect(D1_MATCHES_SELECT).toMatch(/r\.verified\s*=\s*1/i);
+    expect(D1_MATCHES_SELECT).toMatch(/r\.owner_id\s*=\s*m\.owner_id/i);
+    expect(D1_MATCHES_SELECT).toMatch(/WHERE m\.owner_id\s*=\s*\?/i);
+    expect(D1_MATCHES_SELECT).toContain("r.home_score AS result_home_score");
+    expect(D1_MATCHES_SELECT).toContain("r.away_score AS result_away_score");
   });
 });
