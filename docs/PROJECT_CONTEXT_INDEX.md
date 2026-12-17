@@ -352,3 +352,18 @@ See `docs/API_FOOTBALL_IMPORT_FIX_CHECKPOINT_2026-12-16.md` before further API-F
 - The unrelated Vercel free-deployment-cap failure is not a production failure; the product deploys on Cloudflare. Do not use Vercel as a production target.
 - Remaining operational proof: the user still needs one fresh manual scan from Android `/mecze` after reloading the newly deployed app. The report should show raw API fixtures, accepted Europe fixtures, excluded fixtures, odds page coverage, exact fixture-ID matches, Belgian bookmaker coverage and fresh quotes. Do not ask for the API key in chat. The saved browser-local key remains on the device. If a scan cooldown is active, wait for the cooldown rather than repeatedly consuming API quota.
 - Production commit: `0e775a9e9ffb56bde06ca702d8e954139cd3a2f9`; Worker version: `e9f97cac-1a8c-41ae-8764-d806c74c8215`.
+
+## Current verified status — 2026-12-17 22:28 Europe/Brussels
+
+This section supersedes older progress statements and checkpoint numbers earlier in this file.
+
+- Current main at checkpoint: `e4cff0c5565b1ade2783c9dde0a6686f419f3bf3`; current CI `50172902117` and Cloudflare deploy `50172902090` are running for this head. Do not treat deployment as finished until both reach SUCCESS.
+- PR #207 merged and deployed: `e1bf41439ed134e27acbae40bf1b9dbf3900fb05`. Predictions live view and manual prediction CRUD now use D1.
+- PR #209 merged and deployed: `60f9f5e28beff38ee66c5fbd812e540bc6eee93a`. Settings, D1 health, JSON backup/restore and CSV import/export now use D1; legacy `/setup` redirects to D1 login.
+- PR #210 merged as `507aced1c4f03a8f375d81aa68973f25c250ab1d`. It matches D1 export pagination to SQLite binary ID order and clarifies health/cutover status. CI is green on the PR head; post-merge deployment is superseded by current `e4cff0c` run.
+- Provider-odds archive migration: **219,022 / 219,022 (100%)**, run `50171981672` SUCCESS. Final batch imported exactly 19,022 remaining records; all 77 ID groups matched source, `PRAGMA foreign_key_check` returned zero violations, status marker `provider_status=complete`, final cursor `fffff8c7-9dd7-415f-8479-abea1b93e7bd`. Do not rerun this import.
+- Four production D1 databases were last independently verified on deploy `50172098874`: all ready, 9/9 migrations, no missing tables. The current `e4cff0c` deploy must finish before calling that commit the latest deployed version.
+- Critical boundary remains: D1 health explicitly returns `production_cutover=false` and `user_data_migrated=false`. Provider odds archive is complete, but this does not prove complete owner-scoped operational data cutover or final app acceptance. Supabase remains intact as rollback.
+- Current betting rules: probability strictly above 65%, EV at least +3%, fresh confirmed pre-match odds, and virtual €5 stake for new selected singles and generated coupons. MAIN one leg, MEGA three distinct matches, JACKPOT existing 2.80–3.00 optimizer. Never change historical stake/ledger entries.
+- Remaining: wait for current CI/deploy, audit the last active-vs-dead Supabase imports, split browser UI preferences from old Supabase config module, perform signed-in Android E2E for D1 auth, browser API-Football scan, fresh Belgian bookmaker quotes, auto coupons, results/settlement, backup/restore, owner isolation, and rollback. Do not disable/delete Supabase until all these gates are verified.
+- Exact detailed checkpoint: `docs/checkpoints/CP-D1-CUTOVER-2026-12-17-2227.md`.
