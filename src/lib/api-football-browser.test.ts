@@ -36,7 +36,7 @@ function leagueEntry(
   name: string,
   country: string,
   type: "League" | "Cup" = "League",
-  oddsCoverage?: boolean,
+  oddsCoverage?: boolean | null,
 ) {
   return {
     league: { id, name, type },
