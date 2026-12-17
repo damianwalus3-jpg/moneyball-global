@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildD1CouponPageData, normalizeD1Prediction } from "../../server/utils/d1-coupon-page";
+import { buildD1CouponPageData, normalizeD1CouponLeg, normalizeD1Prediction } from "../../server/utils/d1-coupon-page";
 
 const match = {
   id: "match-1",
