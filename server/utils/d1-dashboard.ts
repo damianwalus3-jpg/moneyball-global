@@ -103,6 +103,7 @@ export async function fetchD1PredictionsForMatches(
     rationale: row["rationale"] == null ? null : String(row["rationale"]),
     created_at: String(row["created_at"] ?? ""),
     group_name: String(row["group_name"] ?? ""),
+    note: row["note"] == null ? null : String(row["note"]),
     odds: numberOrNull(row["odds"]),
     settlement_status: String(row["settlement_status"] ?? "pending") as Prediction["settlement_status"],
     verified: Number(row["verified"] ?? 0) === 1 || row["verified"] === true,
@@ -159,6 +160,6 @@ export function normalizeD1SelectedPick(
     away_score: result?.away_score ?? null,
     rationale: prediction.rationale,
     confidence: prediction.confidence,
-    data_coverage: prediction.data_coverage,
+    data_coverage: prediction.data_coverage ?? null,
   };
 }
