@@ -74,12 +74,12 @@ function Mecze(){
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
-   description="Codziennie pobieramy pełny terminarz europejskich lig krajowych seniorów mężczyzn, analizujemy wszystkie przyszłe mecze i zapisujemy pierwszy potwierdzony kurs bez jego późniejszej podmiany."
+   description="Codziennie pobieramy terminarz europejskich lig krajowych seniorów mężczyzn, a kursy Bwin Belgium pozyskujemy oddzielnym źródłem OddsPapi. Pierwszy potwierdzony kurs zostaje zablokowany i nie jest później podmieniany."
    actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":"Uruchom skan"}</Button>}/>
   <div className="surface-card mb-4 space-y-3 p-3">
    <div>
     <div className="font-semibold text-sm">Klucz API-Football · zapis lokalny</div>
-    <p className="mt-1 text-xs text-muted-foreground">Kursy będą pobierane bezpośrednio z Twojego telefonu. Klucz jest zapisany lokalnie w tej przeglądarce; nie trafia do serwera MONEYBALL ani do jego bazy. Używaj tej opcji wyłącznie na swoim prywatnym telefonie i usuń klucz przed oddaniem urządzenia.</p>
+    <p className="mt-1 text-xs text-muted-foreground">Klucz służy do pobrania terminarza API-Football i odczytu statusu pakietu. Jest zapisany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL. Kursy Bwin Belgium są pobierane osobno przez zabezpieczony Cloudflare Worker z OddsPapi.</p>
    </div>
    <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
    <div className="flex flex-wrap items-center gap-2">
@@ -98,7 +98,7 @@ function Mecze(){
    <div><div className="font-semibold">Ostatni skan · {val(latest?.["status"],"brak")}</div><div className="text-muted-foreground">{when(latest?.["started_at"])} · {val(latest?.["notes"],"Jeszcze nie wykonano")}</div></div>
    <Button variant="outline" size="sm" onClick={()=>void query.refetch()} disabled={query.isFetching}><RefreshCw className={query.isFetching?"animate-spin":""}/> Odśwież</Button>
   </div>
-  {!apiKeySaved&&<div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/40 p-3 text-sm"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning"/><div><strong>Zapisz klucz API-Football na tym urządzeniu.</strong><p className="text-muted-foreground">Bezpośrednie pobieranie kursów z Twojej przeglądarki nie wymaga Termuxa ani dodatkowego serwera.</p></div></div>}
+  {!apiKeySaved&&<div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/40 p-3 text-sm"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning"/><div><strong>Zapisz klucz API-Football na tym urządzeniu.</strong><p className="text-muted-foreground">Klucz jest potrzebny do pobrania terminarza. Bez niego skan nie pobierze terminarza API-Football.</p></div></div>}
   {result && (
    <div className="surface-card mb-4 p-3 text-sm">
     <strong>Raport bieżącego skanu</strong>
@@ -126,6 +126,18 @@ function Mecze(){
     <div className="mt-1 text-xs text-muted-foreground">
      Rynki z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0} · zablokowane typy użyte ponownie: {result.locked_predictions_reused??0} · powtórzone odrzucenia bez kursu pominięte: {result.duplicate_unpriced_predictions_skipped??0}
     </div>
+    {result.odds_provider && (
+     <div className="mt-3 rounded-lg border border-border p-3">
+      <div className="font-semibold">Źródło kursów: OddsPapi · Bwin Belgium</div>
+      <div className="mt-1 text-xs text-muted-foreground">Status: {result.odds_provider_status??"nie skonfigurowano"} · zapisane świeże kursy: {result.odds_provider_quotes_imported??0}</div>
+      {result.odds_provider_diagnostic&&<p className="mt-1 text-xs text-muted-foreground">{result.odds_provider_diagnostic.code} · {result.odds_provider_diagnostic.message}</p>}
+      {result.odds_provider_import_diagnostics&&(
+       <div className="mt-1 text-xs text-muted-foreground">
+        Ligi europejskie: {result.odds_provider_import_diagnostics.tournaments_checked} · wydarzenia dostawcy: {result.odds_provider_import_diagnostics.provider_fixtures} · dopasowane mecze: {result.odds_provider_import_diagnostics.matched_fixtures} · świeże kursy: {result.odds_provider_import_diagnostics.quotes_saved} · stare: {result.odds_provider_import_diagnostics.stale_quotes} · bez czasu: {result.odds_provider_import_diagnostics.missing_timestamps} · zapytania: {result.odds_provider_import_diagnostics.requests}
+       </div>
+      )}
+     </div>
+    )}
     {result.api_football_diagnostic && (
      <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold">{result.api_football_diagnostic.code}</div>

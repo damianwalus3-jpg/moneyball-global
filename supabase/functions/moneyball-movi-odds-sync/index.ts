@@ -190,7 +190,7 @@ async function syncOddsPapi(day:string,matches:any[]){
  const eligibleTournaments=tournaments.filter((t:any)=>isGeographicEuropeCountry(String(t.categoryName||""))&&isEligibleDomesticSeniorLeague(String(t.categoryName||""),String(t.tournamentName||""))&&Number(t.futureFixtures||0)+Number(t.upcomingFixtures||0)+Number(t.liveFixtures||0)>0);
  const tournamentIds=eligibleTournaments.map((t:any)=>Number(t.tournamentId)).filter((id:number)=>Number.isFinite(id)&&id>0);
  if(!tournamentIds.length)return {ok:true,provider:"OddsPapi",date:day,tournaments_checked:0,fixtures_found:0,app_matches:matches.length,matched_fixtures:0,quotes_saved:0,note:"No active European domestic senior tournaments returned by OddsPapi."};
- const oddsPayload=await oddsPapi("/odds-by-tournaments?tournamentIds="+encodeURIComponent(tournamentIds.join(","))+"&bookmakers=bwin.be&language=en&verbosity=3&oddsFormat=decimal");
+ const oddsPayload=await oddsPapi("/odds-by-tournaments?tournamentIds="+encodeURIComponent(tournamentIds.join(","))+"&bookmaker=bwin.be&language=en&verbosity=3&oddsFormat=decimal");
  const fixtures=Array.isArray(oddsPayload)?oddsPayload:Array.isArray(oddsPayload?.data)?oddsPayload.data:Array.isArray(oddsPayload?.response)?oddsPayload.response:[];
  const aliases:Record<string,string>={"bayern munchen":"bayern munich","cologne":"koln","fc cologne":"koln","estac troyes":"troyes","le havre ac":"le havre","athletic bilbao":"athletic"};
  const teamKey=(value:any)=>{const key=norm(value).replace(/\b(fc|cf|sc|ac|afc|club)\b/g," ").replace(/\s+/g," ").trim().replace(/^\d+\s*/,"");return aliases[key]||key;};
