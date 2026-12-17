@@ -129,12 +129,17 @@ export default defineHandler(async (event) => {
   }
 
   const ready = schemaReady && authCryptoReady;
+  const apiFootballEnv = {
+    API_FOOTBALL_KEY: env.API_FOOTBALL_KEY,
+    API_FOOTBALL_EGRESS_URL: env.API_FOOTBALL_PROXY_URL,
+    API_FOOTBALL_EGRESS_TOKEN: env.API_FOOTBALL_PROXY_TOKEN,
+  };
   return jsonResponse({
     ok: ready,
     auth_crypto_ready: authCryptoReady,
-    api_football_key_configured: isApiFootballConfigured(env),
+    api_football_key_configured: isApiFootballConfigured(apiFootballEnv),
     oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
-    api_football_transport: apiFootballTransportMode(env),
+    api_football_transport: apiFootballTransportMode(apiFootballEnv),
     auth_crypto_error: authCryptoError,
     backend: "cloudflare-d1-free-shards",
     region: "WEUR",
