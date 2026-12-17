@@ -524,8 +524,8 @@ async function fetchApiFootballAccountStatus(
   const requests = asFixtureRecord(body.response["requests"]) ? body.response["requests"] : null;
   if (!subscription) throw new Error("INVALID_API_RESPONSE");
 
-  const current = Number(requests?.["current"]);
-  const limit = Number(requests?.["limit_day"]);
+  const current = requests?.["current"] == null ? Number.NaN : Number(requests["current"]);
+  const limit = requests?.["limit_day"] == null ? Number.NaN : Number(requests["limit_day"]);
   const minuteRemainingRaw = response.headers.get("X-RateLimit-Remaining");
   const minuteRemaining = minuteRemainingRaw == null ? Number.NaN : Number(minuteRemainingRaw);
   const value: ApiFootballAccountStatus = {
@@ -581,7 +581,7 @@ async function fetchTargetBookmakerOdds(
       http_status: null,
     };
     return {
-      odds, queries: targets.map(({ target }) => ({ id: null, name: target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
+      odds, queries: targets.map(({ target, entry }) => ({ id: entry?.id ?? null, name: entry?.name ?? target, status: "skipped_quota", fixtures: 0, pages_fetched: 0, pages_total: 0, error })),
       pagesFetched, pagesTotal, complete: false, error,
     };
   }
@@ -894,7 +894,7 @@ export async function prepareBrowserApiFootballScanInput(
       accountError = providerError(error);
     }
 
-    const bookmakerCatalog = await fetchBookmakerCatalog(key, true);
+    const bookmakerCatalog = await fetchBookmakerCatalog(key, !accountError);
     const odds = await fetchTargetBookmakerOdds(key, date, bookmakerCatalog.entries, account);
     const oddsCoverage = collectOddsCoverage(fixtureData.fixtures);
     return {
