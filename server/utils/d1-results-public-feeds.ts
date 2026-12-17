@@ -65,9 +65,11 @@ export function parseFootyNomadResults(html: string): PublicScoreFixture[] {
 }
 
 function escapeRegExp(value: string): string {
-  const special = ".*+?^${}()|[]\\";
-  return [...value].map((character) => special.includes(character) ? "\\" + character : character).join("");
+  const special = ".*+?^${}()|[]";
+  const slash = String.fromCharCode(92);
+  return [...value].map((character) => special.includes(character) || character === slash ? slash + character : character).join("");
 }
+
 /**
  * FootyNomad's live daily pages expose visible status/team/score text but do not
  * consistently expose stable fixture links or kickoff timestamps. Match only
@@ -81,13 +83,16 @@ export function parseFootyNomadResultsForMatches(
 ): PublicScoreFixture[] {
   const text = cleanHtml(html);
   const output: PublicScoreFixture[] = [];
+  const slash = String.fromCharCode(92);
+  const whitespace = slash + "s";
+  const digit = slash + "d";
   for (const match of matches) {
     if (brusselsDay(match.kickoff_at) !== date) continue;
     const home = escapeRegExp(match.home_team.trim());
     const away = escapeRegExp(match.away_team.trim());
     const expression = new RegExp(
-      "(full\\s*time|finished|final|ft|postponed|cancelled|canceled|abandoned|suspended)\\s+" +
-      home + "\\s+(?:(\\d+)\\s*[–—-]\\s*(\\d+)|vs\\.?)\\s+" + away,
+      "(full" + whitespace + "*time|finished|final|ft|postponed|cancelled|canceled|abandoned|suspended)" + whitespace + "+" +
+      home + whitespace + "+(?:(" + digit + "+)" + whitespace + "*[–—-]" + whitespace + "*(" + digit + "+)|vs" + slash + "\.?)" + whitespace + "+" + away,
       "gi",
     );
     const found = [...text.matchAll(expression)];
@@ -114,7 +119,6 @@ export function parseFootyNomadResultsForMatches(
   }
   return output;
 }
-
 export function parseEspnResults(payload: unknown, league: string): PublicScoreFixture[] {");\n}\n\n/**\n * FootyNomad's live daily pages expose visible status/team/score text but do not\n * consistently expose stable fixture links or kickoff timestamps. Match only\n * exact D1 team names on the requested Brussels date; the independent ESPN feed\n * still has to confirm kickoff and the final score before anything is settled.\n */\nexport function parseFootyNomadResultsForMatches(\n  html: string,\n  date: string,\n  matches: D1ResultMatchIdentity[],\n): PublicScoreFixture[] {\n  const text = cleanHtml(html);\n  const output: PublicScoreFixture[] = [];\n  for (const match of matches) {\n    if (brusselsDay(match.kickoff_at) !== date) continue;\n    const home = escapeRegExp(match.home_team.trim());\n    const away = escapeRegExp(match.away_team.trim());\n    const expression = new RegExp(\n      "(full\\s*time|finished|final|ft|postponed|cancelled|canceled|abandoned|suspended)\\s+" +\n      home + "\\s+(?:(\\d+)\\s*[–—-]\\s*(\\d+)|vs\\.?)\\s+" + away,\n      "gi",\n    );\n    const found = [...text.matchAll(expression)];\n    if (found.length !== 1) continue;\n    const row = found[0];\n    if (!row) continue;\n    const state = String(row[1] ?? "").toLowerCase();\n    const isVoid = /postponed|cancelled|canceled|abandoned|suspended/.test(state);\n    const homeScore = score(row[2]);\n    const awayScore = score(row[3]);\n    const isFinished = /full\\s*time|finished|final|^ft$/.test(state);\n    if (!isVoid && (!isFinished || homeScore === null || awayScore === null)) continue;\n    output.push({\n      source: "FootyNomad",\n      external_match_id: "footynomad:" + match.external_id,\n      fixture_id: "footynomad:" + match.external_id,\n      status_short: isVoid ? "PST" : "FT",\n      kickoff_at: match.kickoff_at,\n      home_team: match.home_team,\n      away_team: match.away_team,\n      home_score: isFinished ? homeScore : null,\n      away_score: isFinished ? awayScore : null,\n    });\n  }\n  return output;\n}\nexport function parseEspnResults(payload: unknown, league: string): PublicScoreFixture[] {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
   const events = (payload as Record<string, unknown>)["events"];
