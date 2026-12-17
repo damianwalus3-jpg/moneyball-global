@@ -73,10 +73,11 @@ function Mecze(){
  for(const p of predictions){const id=String(p["match_id"]??"");const rows=byMatch.get(id)??[];rows.push(p);byMatch.set(id,rows);}
  const approved=predictions.filter(x=>x["verdict"]==="WYBRANY").length,rejected=predictions.length-approved;
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
+ const historyContinuationPending=/teams_pending=[1-9][0-9]*/.test(String(latest?.["notes"]??""));
  return <div>
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
-   description="Codziennie pobieramy terminarz europejskich lig krajowych seniorów mężczyzn oraz kursy ze wszystkich bukmacherów udostępnionych przez API-Football. Pierwszy potwierdzony kurs zostaje zablokowany i nie jest później podmieniany."
-   actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuationPending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>}/>
+   description="Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."
+   actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuationPending&&historyContinuationPending?"Kontynuuj historię i kursy":oddsContinuationPending?"Kontynuuj pobieranie kursów":historyContinuationPending?"Dokończ historię drużyn":"Uruchom skan"}</Button>}/>
   <div className="surface-card mb-4 space-y-3 p-3">
    <div>
     <div className="font-semibold text-sm">Klucz API-Football · zapis lokalny</div>
@@ -124,7 +125,7 @@ function Mecze(){
       </div>}
      </div>
     )}
-    {result.history_sync&&<div className="mt-2 text-xs text-muted-foreground">Historia drużyn z API-Football: {result.history_sync.results_saved} zweryfikowanych wyników zapisanych · {result.history_sync.teams_requested} zapytań o drużyny · {result.history_sync.cached_teams} z pamięci · {result.history_sync.complete?"pełna historia dla dzisiejszych drużyn":"historia częściowa"} · {result.history_sync.skipped_reason??"bez błędów"}.</div>}
+    {result.history_sync&&<div className="mt-2 text-xs text-muted-foreground">Historia drużyn z API-Football: {result.history_sync.results_saved} zweryfikowanych wyników zapisanych · zapytania {result.history_sync.teams_requested}/{result.history_sync.teams_total} · {result.history_sync.cached_teams} z pamięci · pozostało {result.history_sync.teams_pending} · {result.history_sync.complete?"pełna historia drużyn":"historia częściowa — ponów skan, aby dociągnąć brakujące zespoły"} · {result.history_sync.skipped_reason??"bez błędów"}.{result.history_sync.error?" "+result.history_sync.error.message:""}</div>}
     <div className="mt-1 text-xs text-muted-foreground">
      Rynki z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0} · zablokowane typy użyte ponownie: {result.locked_predictions_reused??0} · powtórzone odrzucenia bez kursu pominięte: {result.duplicate_unpriced_predictions_skipped??0}
     </div>
