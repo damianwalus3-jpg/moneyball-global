@@ -1,13 +1,13 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Database, Download, Smartphone, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, PageHeader } from "@/components/app/ui-bits";
-import { buildBackup, downloadFile, importTableCsv, restoreBackup, stamp, toCsv, validateBackup } from "@/lib/backup";
-import { maskKey, readConfig, readPrefs, savePrefs } from "@/lib/config";
-import { fetchAll } from "@/lib/db";
+import { buildBackup, downloadFile, fetchBackupTableRows, importTableCsv, restoreBackup, stamp, toCsv, validateBackup } from "@/lib/backup";
+import { readPrefs, savePrefs } from "@/lib/config";
+import { getD1Session } from "@/lib/d1-api";
 import { canInstall, isStandalone, promptInstall, subscribeInstall } from "@/lib/install";
 import { useAction } from "@/lib/queries";
 import { runSchemaCheck, type SchemaReport } from "@/lib/schema-check";
@@ -28,7 +28,9 @@ export const Route = createFileRoute("/_authenticated/ustawienia")({
 });
 
 function Ustawienia() {
-  const [cfg, setCfg] = useState<ReturnType<typeof readConfig>>(null);
+  const [d1Account, setD1Account] = useState<{ id: string; email: string } | null>(null);
+  const [d1SessionError, setD1SessionError] = useState<string | null>(null);
+  const [d1SessionLoading, setD1SessionLoading] = useState(true);
   const [currency, setCurrency] = useState("");
   const [report, setReport] = useState<SchemaReport | null>(null);
   const [checking, setChecking] = useState(false);
@@ -37,11 +39,25 @@ function Ustawienia() {
   const [csvTable, setCsvTable] = useState<TableName>("matches");
 
   useEffect(() => {
-    setCfg(readConfig());
+    let active = true;
     setCurrency(readPrefs().currency);
     setStandalone(isStandalone());
     setInstallable(canInstall());
-    return subscribeInstall(() => setInstallable(canInstall()));
+    const unsubscribe = subscribeInstall(() => setInstallable(canInstall()));
+    void getD1Session()
+      .then((user) => {
+        if (!active) return;
+        setD1Account(user);
+        setD1SessionError(user ? null : "Brak aktywnej sesji D1. Zaloguj się ponownie.");
+      })
+      .catch((error) => {
+        if (!active) return;
+        setD1SessionError(error instanceof Error ? error.message : "Nie udało się sprawdzić sesji D1.");
+      })
+      .finally(() => {
+        if (active) setD1SessionLoading(false);
+      });
+    return () => { active = false; unsubscribe(); };
   }, []);
 
   async function check() {
@@ -85,12 +101,19 @@ function Ustawienia() {
 
       <section className="surface-card grid gap-3 p-4">
         <h2 className="text-xl font-semibold uppercase">Połączenie z bazą</h2>
-        <div className="text-sm text-muted-foreground">
-          <div>Adres: <span className="num">{cfg?.url ?? "—"}</span></div>
-          <div>Klucz publiczny: <span className="num">{cfg ? maskKey(cfg.anonKey) : "—"}</span> ({cfg?.source === "env" ? "zmienna środowiskowa" : cfg?.source === "default" ? "domyślny klucz publiczny MONEYBALL" : "to urządzenie"})</div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" asChild><Link to="/setup">Zmień klucz</Link></Button>
+        <div className="rounded-lg border border-border p-3 text-sm">
+          <div className="font-semibold">Cloudflare D1 · główna baza + dwa shardy prognoz + magazyn kursów</div>
+          {d1SessionLoading ? (
+            <p className="mt-1 text-muted-foreground">Sprawdzanie sesji…</p>
+          ) : d1Account ? (
+            <>
+              <p className="mt-1">Konto: <strong className="num">{d1Account.email}</strong></p>
+              <p className="mt-1 text-xs text-muted-foreground">Identyfikator właściciela: {d1Account.id}</p>
+              <p className="mt-2 text-xs text-muted-foreground">Operacje kopii zapasowej, diagnostyki i importu korzystają z zalogowanej sesji D1. Klucze API i dane dostępowe nie są wyświetlane.</p>
+            </>
+          ) : (
+            <p className="mt-1 text-destructive">{d1SessionError ?? "Sesja D1 nie jest aktywna."}</p>
+          )}
         </div>
         <Field label="Waluta (wyświetlanie)" hint="Tylko etykieta, np. PLN lub EUR.">
           <Input className="max-w-40" value={currency} onChange={(e) => { setCurrency(e.target.value); savePrefs({ currency: e.target.value.trim() }); }} />
@@ -133,7 +156,7 @@ function Ustawienia() {
           <select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={csvTable} onChange={(e) => setCsvTable(e.target.value as TableName)}>
             {TABLES_IN_ORDER.map((t) => <option key={t} value={t}>{TABLE_LABELS[t]}</option>)}
           </select>
-          <Button variant="outline" onClick={async () => { try { downloadFile(`${csvTable}-${stamp()}.csv`, toCsv((await fetchAll(csvTable)) as unknown as Record<string, unknown>[]), "text/csv"); } catch (e) { toast.error((e as Error).message); } }}>
+          <Button variant="outline" onClick={async () => { try { downloadFile(`${csvTable}-${stamp()}.csv`, toCsv(await fetchBackupTableRows(csvTable)), "text/csv"); } catch (e) { toast.error((e as Error).message); } }}>
             <Download /> Eksport CSV
           </Button>
           <FileButton label="Import CSV" accept=".csv,text/csv" onFile={(f) => importCsv.mutate(f)} />
