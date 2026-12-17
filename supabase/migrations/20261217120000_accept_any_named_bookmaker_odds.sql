@@ -127,3 +127,369 @@ BEGIN
   END IF;
 END;
 $all_bookmaker_odds_assertions$;
+
+-- Production trigger alignment: accept any named operator and freeze the first confirmed quote.
+
+-- Production trigger alignment: accept any named operator and freeze the first confirmed quote.
+
+CREATE OR REPLACE FUNCTION public.moneyball_prediction_has_fresh_confirmed_odds(
+  p_odds numeric,
+  p_data_coverage jsonb,
+  p_now timestamptz DEFAULT now()
+)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SET search_path TO ''
+AS $function$
+DECLARE
+  v_source text := btrim(coalesce(p_data_coverage->>'odds_source',''));
+  v_bookmaker text := btrim(coalesce(p_data_coverage->>'odds_bookmaker',''));
+  v_captured timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_captured_at');
+  v_locked_at timestamptz := public.moneyball_safe_timestamptz(p_data_coverage->>'odds_locked_at');
+  v_immutable_lock boolean :=
+    lower(coalesce(p_data_coverage->>'odds_locked','false'))='true'
+    AND coalesce(p_data_coverage->>'odds_lock_policy','')='FIRST_CONFIRMED_PREMATCH_SNAPSHOT'
+    AND v_captured IS NOT NULL
+    AND v_locked_at IS NOT NULL
+    AND v_captured<=p_now
+    AND v_locked_at<=p_now
+    AND v_locked_at>=v_captured;
+BEGIN
+  IF p_odds IS NULL OR p_odds<=1 OR v_source='' OR v_bookmaker='' THEN RETURN false; END IF;
+  IF lower(regexp_replace(v_bookmaker,'[^a-z0-9]+','','g')) IN ('unknown','na','none','null') THEN RETURN false; END IF;
+  IF v_source ~* '(tipsaudit|fair.?market|fair.?odds|strikerapi)' THEN RETURN false; END IF;
+  IF upper(coalesce(p_data_coverage->>'odds_status',''))<>'CONFIRMED' THEN RETURN false; END IF;
+  IF lower(coalesce(p_data_coverage->>'odds_phase',''))<>'prematch' THEN RETURN false; END IF;
+  IF lower(coalesce(p_data_coverage->>'odds_suspended','false'))='true' THEN RETURN false; END IF;
+  IF NOT v_immutable_lock AND (
+    v_captured IS NULL OR v_captured>p_now OR v_captured<p_now-interval '6 hours'
+  ) THEN RETURN false; END IF;
+  IF lower(v_source)='manual'
+     AND coalesce(p_data_coverage->>'odds_source_url','') !~* '^https?://[^[:space:]]+$' THEN
+    RETURN false;
+  END IF;
+  RETURN true;
+END;
+$function$;
+
+-- Strict provider-quote predicate shared by both AFTER INSERT/UPDATE triggers.
+-- It intentionally requires all three timestamps to be present and fresh.
+CREATE OR REPLACE FUNCTION public.moneyball_provider_quote_is_fresh(
+  p_odds numeric,
+  p_bookmaker text,
+  p_provider text,
+  p_phase text,
+  p_suspended boolean,
+  p_mapped_market text,
+  p_mapped_selection text,
+  p_captured_at timestamptz,
+  p_provider_polled_at timestamptz,
+  p_price_timestamp timestamptz,
+  p_now timestamptz DEFAULT now()
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path TO ''
+AS $function$
+  SELECT p_odds IS NOT NULL AND p_odds>1
+    AND nullif(btrim(coalesce(p_bookmaker,'')),'') IS NOT NULL
+    AND lower(regexp_replace(btrim(coalesce(p_bookmaker,'')),'[^a-z0-9]+','','g'))
+      NOT IN ('unknown','na','none','null')
+    AND nullif(btrim(coalesce(p_provider,'')),'') IS NOT NULL
+    AND lower(coalesce(p_provider,'')) !~ '(tipsaudit|fair.?market|fair.?odds|strikerapi)'
+    AND lower(coalesce(p_phase,''))='prematch'
+    AND p_suspended IS FALSE
+    AND upper(coalesce(p_mapped_market,'')) IN ('1X2','DOUBLE_CHANCE','GOALS')
+    AND nullif(btrim(coalesce(p_mapped_selection,'')),'') IS NOT NULL
+    AND p_captured_at IS NOT NULL AND p_captured_at<=p_now AND p_captured_at>=p_now-interval '6 hours'
+    AND p_provider_polled_at IS NOT NULL AND p_provider_polled_at<=p_now AND p_provider_polled_at>=p_now-interval '6 hours'
+    AND p_price_timestamp IS NOT NULL AND p_price_timestamp<=p_now AND p_price_timestamp>=p_now-interval '6 hours';
+$function$;
+
+-- Prediction insert/update: preserve a prior immutable snapshot; otherwise use
+-- an already supplied valid quote or the earliest fresh quote available for this
+-- exact owner/match/market/selection. No Bwin-specific priority remains.
+CREATE OR REPLACE FUNCTION public.apply_latest_provider_odds_to_prediction()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_quote public.provider_odds%rowtype;
+  v_coverage jsonb;
+  v_captured timestamptz;
+  v_locked_at timestamptz;
+BEGIN
+  IF TG_OP='UPDATE' AND OLD.odds IS NOT NULL
+     AND public.moneyball_prediction_has_fresh_confirmed_odds(OLD.odds,OLD.data_coverage,now()) THEN
+    v_coverage:=coalesce(OLD.data_coverage,'{}'::jsonb);
+    v_captured:=public.moneyball_safe_timestamptz(v_coverage->>'odds_captured_at');
+    v_locked_at:=coalesce(
+      public.moneyball_safe_timestamptz(v_coverage->>'odds_locked_at'),
+      now()
+    );
+    NEW.odds:=OLD.odds;
+    NEW.data_source:=coalesce(OLD.data_source,NEW.data_source);
+    NEW.data_coverage:=coalesce(NEW.data_coverage,'{}'::jsonb)
+      || jsonb_strip_nulls(jsonb_build_object(
+        'market_odds',true,
+        'odds_status','CONFIRMED',
+        'odds_source',v_coverage->>'odds_source',
+        'odds_bookmaker',v_coverage->>'odds_bookmaker',
+        'odds_captured_at',v_captured,
+        'odds_provider_polled_at',v_coverage->>'odds_provider_polled_at',
+        'odds_price_timestamp',v_coverage->>'odds_price_timestamp',
+        'odds_phase','prematch',
+        'odds_suspended',false,
+        'odds_source_url',v_coverage->>'odds_source_url',
+        'odds_locked',true,
+        'odds_lock_policy','FIRST_CONFIRMED_PREMATCH_SNAPSHOT',
+        'odds_locked_at',v_locked_at,
+        'odds_quote_id',v_coverage->>'odds_quote_id'
+      ));
+    RETURN NEW;
+  END IF;
+
+  -- A valid fresh quote supplied by the caller is itself the first observed
+  -- snapshot and must be locked before any later trigger can replace it.
+  IF NEW.odds IS NOT NULL
+     AND public.moneyball_prediction_has_fresh_confirmed_odds(NEW.odds,NEW.data_coverage,now()) THEN
+    v_coverage:=coalesce(NEW.data_coverage,'{}'::jsonb);
+    v_captured:=public.moneyball_safe_timestamptz(v_coverage->>'odds_captured_at');
+    v_locked_at:=coalesce(
+      public.moneyball_safe_timestamptz(v_coverage->>'odds_locked_at'),
+      now()
+    );
+    NEW.data_coverage:=v_coverage || jsonb_build_object(
+      'market_odds',true,
+      'odds_status','CONFIRMED',
+      'odds_locked',true,
+      'odds_lock_policy','FIRST_CONFIRMED_PREMATCH_SNAPSHOT',
+      'odds_locked_at',v_locked_at
+    );
+    RETURN NEW;
+  END IF;
+
+  -- Manual prices without a valid source URL never qualify as payout odds,
+  -- and must not be silently replaced by an automated provider.
+  IF lower(coalesce(NEW.data_coverage->>'odds_source',''))='manual' THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT po.* INTO v_quote
+  FROM public.provider_odds po
+  WHERE po.owner_id=coalesce(NEW.owner_id,NEW.user_id)
+    AND po.match_id=NEW.match_id
+    AND po.mapped_market=NEW.market
+    AND po.mapped_selection=coalesce(NEW.selection,NEW.pick)
+    AND public.moneyball_provider_quote_is_fresh(
+      po.odds,po.bookmaker,po.provider,po.phase,po.suspended,
+      po.mapped_market,po.mapped_selection,po.captured_at,
+      po.provider_polled_at,po.price_timestamp,now()
+    )
+  ORDER BY po.captured_at ASC,po.id ASC
+  LIMIT 1;
+
+  IF FOUND THEN
+    NEW.odds:=v_quote.odds;
+    NEW.data_source:=coalesce(v_quote.provider,'provider')||'/'||v_quote.bookmaker;
+    NEW.data_coverage:=coalesce(NEW.data_coverage,'{}'::jsonb)||jsonb_build_object(
+      'market_odds',true,
+      'odds_status','CONFIRMED',
+      'odds_source',v_quote.provider,
+      'odds_bookmaker',v_quote.bookmaker,
+      'odds_captured_at',v_quote.captured_at,
+      'odds_provider_polled_at',v_quote.provider_polled_at,
+      'odds_price_timestamp',v_quote.price_timestamp,
+      'odds_phase','prematch',
+      'odds_suspended',false,
+      'odds_locked',true,
+      'odds_lock_policy','FIRST_CONFIRMED_PREMATCH_SNAPSHOT',
+      'odds_locked_at',now(),
+      'odds_quote_id',v_quote.id::text
+    );
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+-- Quote ingestion: the first valid price locks each matching prediction.
+-- Existing fresh quotes are promoted to a lock without changing their price.
+CREATE OR REPLACE FUNCTION public.apply_provider_odds_to_matching_predictions()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NOT public.moneyball_provider_quote_is_fresh(
+    NEW.odds,NEW.bookmaker,NEW.provider,NEW.phase,NEW.suspended,
+    NEW.mapped_market,NEW.mapped_selection,NEW.captured_at,
+    NEW.provider_polled_at,NEW.price_timestamp,now()
+  ) THEN
+    RETURN NEW;
+  END IF;
+
+  UPDATE public.predictions p
+  SET data_coverage=coalesce(p.data_coverage,'{}'::jsonb)||jsonb_build_object(
+    'odds_status','CONFIRMED',
+    'odds_locked',true,
+    'odds_lock_policy','FIRST_CONFIRMED_PREMATCH_SNAPSHOT',
+    'odds_locked_at',now()
+  )
+  WHERE p.match_id=NEW.match_id
+    AND coalesce(p.owner_id,p.user_id)=NEW.owner_id
+    AND p.market=NEW.mapped_market
+    AND coalesce(p.selection,p.pick)=NEW.mapped_selection
+    AND p.odds>1
+    AND lower(coalesce(p.data_coverage->>'odds_source',''))<>'manual'
+    AND lower(coalesce(p.data_coverage->>'odds_locked','false'))<>'true'
+    AND public.moneyball_prediction_has_fresh_confirmed_odds(p.odds,p.data_coverage,now());
+
+  UPDATE public.predictions p
+  SET odds=NEW.odds,
+      data_source=coalesce(NEW.provider,'provider')||'/'||NEW.bookmaker,
+      data_coverage=coalesce(p.data_coverage,'{}'::jsonb)||jsonb_build_object(
+        'market_odds',true,
+        'odds_status','CONFIRMED',
+        'odds_source',NEW.provider,
+        'odds_bookmaker',NEW.bookmaker,
+        'odds_captured_at',NEW.captured_at,
+        'odds_provider_polled_at',NEW.provider_polled_at,
+        'odds_price_timestamp',NEW.price_timestamp,
+        'odds_phase','prematch',
+        'odds_suspended',false,
+        'odds_locked',true,
+        'odds_lock_policy','FIRST_CONFIRMED_PREMATCH_SNAPSHOT',
+        'odds_locked_at',now(),
+        'odds_quote_id',NEW.id::text
+      )
+  WHERE p.match_id=NEW.match_id
+    AND coalesce(p.owner_id,p.user_id)=NEW.owner_id
+    AND p.market=NEW.mapped_market
+    AND coalesce(p.selection,p.pick)=NEW.mapped_selection
+    AND lower(coalesce(p.data_coverage->>'odds_source',''))<>'manual'
+    AND lower(coalesce(p.data_coverage->>'odds_locked','false'))<>'true'
+    AND NOT public.moneyball_prediction_has_fresh_confirmed_odds(p.odds,p.data_coverage,now());
+
+  RETURN NEW;
+END;
+$function$;
+
+-- Legacy duplicate trigger uses the same immutable all-bookmaker policy. The
+-- second trigger becomes idempotent because the first one marks odds_locked.
+CREATE OR REPLACE FUNCTION public.apply_provider_odds_to_predictions()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NOT public.moneyball_provider_quote_is_fresh(
+    NEW.odds,NEW.bookmaker,NEW.provider,NEW.phase,NEW.suspended,
+    NEW.mapped_market,NEW.mapped_selection,NEW.captured_at,
+    NEW.provider_polled_at,NEW.price_timestamp,now()
+  ) THEN
+    RETURN NEW;
+  END IF;
+
+  UPDATE public.predictions p
+  SET data_coverage=coalesce(p.data_coverage,'{}'::jsonb)||jsonb_build_object(
+    'odds_status','CONFIRMED',
+    'odds_locked',true,
+    'odds_lock_policy','FIRST_CONFIRMED_PREMATCH_SNAPSHOT',
+    'odds_locked_at',now()
+  )
+  WHERE p.match_id=NEW.match_id
+    AND coalesce(p.owner_id,p.user_id)=NEW.owner_id
+    AND p.market=NEW.mapped_market
+    AND coalesce(p.selection,p.pick)=NEW.mapped_selection
+    AND p.odds>1
+    AND lower(coalesce(p.data_coverage->>'odds_source',''))<>'manual'
+    AND lower(coalesce(p.data_coverage->>'odds_locked','false'))<>'true'
+    AND public.moneyball_prediction_has_fresh_confirmed_odds(p.odds,p.data_coverage,now());
+
+  UPDATE public.predictions p
+  SET odds=NEW.odds,
+      data_source=coalesce(NEW.provider,'provider')||'/'||NEW.bookmaker,
+      data_coverage=coalesce(p.data_coverage,'{}'::jsonb)||jsonb_build_object(
+        'market_odds',true,
+        'odds_status','CONFIRMED',
+        'odds_source',NEW.provider,
+        'odds_bookmaker',NEW.bookmaker,
+        'odds_captured_at',NEW.captured_at,
+        'odds_provider_polled_at',NEW.provider_polled_at,
+        'odds_price_timestamp',NEW.price_timestamp,
+        'odds_phase','prematch',
+        'odds_suspended',false,
+        'odds_locked',true,
+        'odds_lock_policy','FIRST_CONFIRMED_PREMATCH_SNAPSHOT',
+        'odds_locked_at',now(),
+        'odds_quote_id',NEW.id::text
+      )
+  WHERE p.match_id=NEW.match_id
+    AND coalesce(p.owner_id,p.user_id)=NEW.owner_id
+    AND p.market=NEW.mapped_market
+    AND coalesce(p.selection,p.pick)=NEW.mapped_selection
+    AND lower(coalesce(p.data_coverage->>'odds_source',''))<>'manual'
+    AND lower(coalesce(p.data_coverage->>'odds_locked','false'))<>'true'
+    AND NOT public.moneyball_prediction_has_fresh_confirmed_odds(p.odds,p.data_coverage,now());
+
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.moneyball_provider_quote_is_fresh(
+  numeric,text,text,text,boolean,text,text,timestamptz,timestamptz,timestamptz,timestamptz
+) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.moneyball_provider_quote_is_fresh(
+  numeric,text,text,text,boolean,text,text,timestamptz,timestamptz,timestamptz,timestamptz
+) TO service_role;
+
+REVOKE ALL ON FUNCTION public.apply_latest_provider_odds_to_prediction() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.apply_provider_odds_to_matching_predictions() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.apply_provider_odds_to_predictions() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.apply_latest_provider_odds_to_prediction() TO service_role;
+GRANT EXECUTE ON FUNCTION public.apply_provider_odds_to_matching_predictions() TO service_role;
+GRANT EXECUTE ON FUNCTION public.apply_provider_odds_to_predictions() TO service_role;
+
+DO $all_bookmaker_trigger_assertions$
+DECLARE
+  v_now timestamptz:=now();
+BEGIN
+  IF NOT public.moneyball_provider_quote_is_fresh(
+    2.10,'Pinnacle','API-Football','prematch',false,'1X2','1',
+    v_now,v_now,v_now,v_now
+  ) THEN RAISE EXCEPTION 'Fresh Pinnacle quote must pass provider validation.'; END IF;
+  IF NOT public.moneyball_provider_quote_is_fresh(
+    1.95,'Bet365','API-Football','prematch',false,'1X2','1',
+    v_now,v_now,v_now,v_now
+  ) THEN RAISE EXCEPTION 'Fresh Bet365 quote must pass provider validation.'; END IF;
+  IF public.moneyball_provider_quote_is_fresh(
+    2.10,'unknown','API-Football','prematch',false,'1X2','1',
+    v_now,v_now,v_now,v_now
+  ) THEN RAISE EXCEPTION 'Unknown bookmaker must be rejected.'; END IF;
+  IF public.moneyball_provider_quote_is_fresh(
+    2.10,'Pinnacle','API-Football','inplay',false,'1X2','1',
+    v_now,v_now,v_now,v_now
+  ) THEN RAISE EXCEPTION 'In-play price must be rejected.'; END IF;
+  IF public.moneyball_provider_quote_is_fresh(
+    2.10,'Pinnacle','API-Football','prematch',true,'1X2','1',
+    v_now,v_now,v_now,v_now
+  ) THEN RAISE EXCEPTION 'Suspended price must be rejected.'; END IF;
+  IF public.moneyball_prediction_has_fresh_confirmed_odds(
+    2.10,
+    jsonb_build_object(
+      'odds_source','API-Football','odds_bookmaker','Pinnacle',
+      'odds_status','CONFIRMED','odds_phase','prematch','odds_suspended',false,
+      'odds_captured_at',(v_now-interval '7 hours')::text,
+      'odds_locked',true,'odds_lock_policy','FIRST_CONFIRMED_PREMATCH_SNAPSHOT',
+      'odds_locked_at',(v_now-interval '6 hours')::text
+    ),
+    v_now
+  ) THEN RAISE EXCEPTION 'A locked first quote must remain usable as an immutable snapshot.'; END IF;
+END;
+$all_bookmaker_trigger_assertions$;
