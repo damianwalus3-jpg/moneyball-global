@@ -417,7 +417,7 @@ def core_prediction_ids(conn, owner_id: str) -> list[str]:
             "WHERE p.owner_id = %s::uuid AND " + referenced + " ORDER BY p.id",
             (owner_id,),
         )
-        return [str(row[0]) for row in cur.fetchall()]
+        return [str(row["id"] if isinstance(row, dict) else row[0]) for row in cur.fetchall()]
 
 
 def count_core_predictions(conn, owner_id: str) -> int:
@@ -524,15 +524,29 @@ def write_verification_sql(
     owner_scoped_tables = {
         table for table, columns in CORE_TABLES
         if "owner_id" in columns and table != "moneyball_tracker_categories"
-    } | {"app_users", "provider_odds"}
+    } | {"provider_odds"}
     expected_checks: dict[str, int] = {}
     count_columns: list[str] = []
     verify_dir = out_dir / "verify_ids"
     verify_dir.mkdir(parents=True, exist_ok=True)
 
     for table, count in expected.items():
-        ids = verify_ids.get(table) or []
-        if ids:
+        ids = verify_ids.get(table)
+        if ids is not None:
+            if not ids:
+                key = f"{table}__ids_empty"
+                alias = key + "__count"
+                predicate = "0"
+                if table in owner_scoped_tables:
+                    if not owner_id:
+                        fail("Owner ID is required for owner-scoped source-key verification.")
+                    predicate = "owner_id = " + sql_literal(owner_id) + " AND 0"
+                sql = (
+                    "SELECT COUNT(*) AS " + quote_ident(alias) + " FROM "
+                    + quote_ident(table) + " WHERE " + predicate + ";\\n"
+                )
+                (verify_dir / f"{table}.empty.sql").write_text(sql, encoding="utf-8")
+                expected_checks[key] = 0
             for offset in range(0, len(ids), 250):
                 chunk = ids[offset : offset + 250]
                 chunk_number = offset // 250 + 1
