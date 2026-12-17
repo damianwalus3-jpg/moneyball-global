@@ -181,13 +181,25 @@ export function calculatePoissonPicks(home: TeamFormSummary, away: TeamFormSumma
     expected_total_goals: Math.round((homeRate + awayRate) * 100) / 100,
     model_method: "POISSON_VERIFIED_RESULTS" as const,
   };
-  const bestOutcome = outcomes[0]!;
-  const bestDoubleChance = doubleChance[0]!;
-  const bestGoals = goals[0]!;
   return [
-    { market: "1X2" as const, selection: bestOutcome.selection, probability: roundProbability(bestOutcome.probability), ...common },
-    { market: "DOUBLE_CHANCE" as const, selection: bestDoubleChance.selection, probability: roundProbability(bestDoubleChance.probability), ...common },
-    { market: "GOALS" as const, selection: bestGoals.selection, probability: roundProbability(bestGoals.probability), ...common },
+    ...outcomes.map((pick) => ({
+      market: "1X2" as const,
+      selection: pick.selection,
+      probability: roundProbability(pick.probability),
+      ...common,
+    })),
+    ...doubleChance.map((pick) => ({
+      market: "DOUBLE_CHANCE" as const,
+      selection: pick.selection,
+      probability: roundProbability(pick.probability),
+      ...common,
+    })),
+    ...goals.map((pick) => ({
+      market: "GOALS" as const,
+      selection: pick.selection,
+      probability: roundProbability(pick.probability),
+      ...common,
+    })),
   ];
 }
 
