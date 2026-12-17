@@ -13,6 +13,11 @@ export interface MoneyballCouponCreateRequest {
   };
 }
 
+export const D1_COUPON_MATCH_VALIDATION_COLUMNS = [
+  "id", "owner_id", "home_team", "away_team", "kickoff_at", "status",
+  "competition", "country", "gender", "league", "kickoff_date", "source", "external_id",
+] as const;
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCouponCreateRequest {
