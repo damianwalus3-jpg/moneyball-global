@@ -94,7 +94,7 @@ export default defineHandler(async (event) => {
         }
         const results = await group.db.batch(statements);
         if (results.some((result) => !result.success)) {
-          return jsonResponse({ ok: false, error: "TRACKER_CLASSIFICATION_PARTIAL_RETRY_SAFE", changed, already_classified, completed_store: group.key }, 503);
+          return jsonResponse({ ok: false, error: "TRACKER_CLASSIFICATION_PARTIAL_RETRY_SAFE", changed, already_classified: alreadyClassified, completed_store: group.key }, 503);
         }
         changed += part.length;
       }
