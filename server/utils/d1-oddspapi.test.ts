@@ -9,7 +9,7 @@ import {
 describe("OddsPapi Belgian odds adapter", () => {
   it("uses the documented plural bookmakers parameter for odds-by-tournaments", () => {
     const url = new URL(oddsPapiRequestUrl(
-      "/odds-by-tournaments?bookmaker=bwin.be&tournamentIds=17,8",
+      "/odds-by-tournaments?bookmakers=bwin.be&tournamentIds=17,8",
       "test-key",
     ));
     expect(url.searchParams.get("bookmakers")).toBe("bwin.be");
