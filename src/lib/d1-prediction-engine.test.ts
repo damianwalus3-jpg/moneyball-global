@@ -37,7 +37,7 @@ describe("D1 Poisson prediction engine", () => {
     expect(form.avg_goals_for).not.toBeNull();
   });
 
-  it("evaluates every supported selection so a high-value non-top pick is not discarded", () => {
+  it("evaluates all 14 supported selections and preserves probability totals", () => {
     const home = summarizeTeamForm(rows, "Arsenal");
     const away = summarizeTeamForm(rows, "Chelsea");
     const picks = calculatePoissonPicks(home, away);
