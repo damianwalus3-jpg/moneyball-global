@@ -147,10 +147,19 @@ def main() -> None:
         raise SystemExit("usage: check_d1_import.py manifest.json wrangler-verification.json")
 
     manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    raw = Path(sys.argv[2]).read_text(encoding="utf-8")
+    verification_path = Path(sys.argv[2])
     try:
-        payload = parse_json_document(raw)
-        verify_counts(manifest, payload)
+        if verification_path.is_dir():
+            payloads = [
+                parse_json_document(path.read_text(encoding="utf-8"))
+                for path in sorted(verification_path.glob("*.json"))
+            ]
+            if not payloads:
+                raise ValueError("D1 verification directory contains no JSON result files.")
+            verify_counts(manifest, payloads)
+        else:
+            payload = parse_json_document(verification_path.read_text(encoding="utf-8"))
+            verify_counts(manifest, payload)
     except (ValueError, json.JSONDecodeError) as exc:
         raise SystemExit(f"D1 import verification could not parse Wrangler output: {exc}") from exc
 
