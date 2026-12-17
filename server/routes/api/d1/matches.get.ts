@@ -11,7 +11,7 @@ export default defineHandler(async(event)=>{
  try{
   const mr=await db.prepare("SELECT id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND (kickoff_date=? OR substr(kickoff_at,1,10)=?) ORDER BY COALESCE(kickoff_at,kickoff_date),id LIMIT 5000").bind(user.id,day,day).all<Record<string,unknown>>();
   const matches=mr.results??[],ids=matches.map(x=>String(x["id"])),rows:Record<string,unknown>[]=[];
-  const stores=[db,env.PREDICTIONS_A,env.PREDICTIONS_B].filter(Boolean);
+  const stores=[db,env.PREDICTIONS_A,env.PREDICTIONS_B].filter((store):store is typeof db=>Boolean(store));
   for(const store of stores){for(let i=0;i<ids.length;i+=80){const chunk=ids.slice(i,i+80);if(!chunk.length)continue;const q=chunk.map(()=>"?").join(",");const r=await store.prepare("SELECT id,match_id,model_version,market,selection,probability,confidence,verdict,rationale,created_at,odds,settlement_status,data_source,data_coverage,rejection_reason,decision_status FROM predictions WHERE owner_id=? AND match_id IN ("+q+") ORDER BY created_at DESC,id DESC").bind(user.id,...chunk).all<Record<string,unknown>>();rows.push(...(r.results??[]));}}
   const seen=new Set<string>(),predictions=rows.flatMap(row=>{const key=String(row["match_id"])+"|"+String(row["market"])+"|"+String(row["selection"]??"—");if(seen.has(key))return[];seen.add(key);return[{...row,data_coverage:coverage(row["data_coverage"])}];});
   const scan=await db.prepare("SELECT id,status,started_at,completed_at,matches_found,notes FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day).first<Record<string,unknown>>();
