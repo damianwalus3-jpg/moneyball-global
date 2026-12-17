@@ -1,6 +1,10 @@
-import { dedupeEuropeanMatches, hasFreshConfirmedOdds, isEligibleCouponPrediction, isEligibleEuropeanMatch, isKickoffToday, isFinishedStatus, stakeBalances, totalOdds, validateBatch } from "./domain";
+import { dedupeEuropeanMatches, hasFreshConfirmedOdds, isEligibleCouponPrediction, isEligibleEuropeanMatch, isKickoffToday, isFinishedStatus, stakeBalances, totalOdds, validateBatch, FIXED_STAKE_EUR } from "./domain";
 import { cancelCouponForOwner, deleteRow, fetchAll, fetchMatchesByIds, insertRow, insertRows, updateRow } from "./db";
 import type { CouponType, Prediction, SourceClass } from "./types";
+
+export function isFixedCouponStake(value: unknown): value is typeof FIXED_STAKE_EUR {
+  return value === FIXED_STAKE_EUR;
+}
 
 export function getCouponSourceClass(couponType: CouponType): SourceClass {
   return couponType === "TEST" ? "PAPER" : "MODEL";
@@ -37,7 +41,7 @@ export async function saveCouponBatch(coupons: Prediction[][], options: SaveBatc
   const sourceClass = getCouponSourceClass(couponType);
   const recordStake = shouldRecordCouponStake(couponType, options.recordStake ?? true);
   if (!recordStake) throw new Error("Każdy nowy kupon MAIN/AKO musi zapisać dokładnie jedną stawkę w bankrollu.");
-  if (options.stake !== 4) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 4,00 € na kupon.");
+  if (!isFixedCouponStake(options.stake)) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 € na kupon.");
 
   const flatPredictions = coupons.flat();
   if (flatPredictions.some((prediction) => !isEligibleCouponPrediction(prediction))) {
@@ -64,7 +68,7 @@ export async function saveCouponBatch(coupons: Prediction[][], options: SaveBatc
   if (errors.length) throw new Error(errors.join(" "));
   if (coupons.some((coupon) => coupon.some((prediction) => !hasFreshConfirmedOdds(prediction, nowMs))))
     throw new Error("Kupon MAIN/MEGA/EXTRA wymaga rzeczywistego kursu wypłaty z potwierdzonego źródła, bukmachera, statusu prematch i czasu maksymalnie 6 godzin.");
-  const stake = 4;
+  const stake = FIXED_STAKE_EUR;
   const createdCoupons: string[] = [];
   const createdLegs: string[] = [];
   const createdTransactions: string[] = [];
