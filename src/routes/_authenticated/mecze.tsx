@@ -138,7 +138,22 @@ function Mecze(){
       {result.api_football_import_diagnostics && (
        <>
         <div className="mt-1 text-xs text-muted-foreground">
-         Odpowiedź kursowa API: {result.api_football_import_diagnostics.provider_fixtures} wydarzeń · Dopasowane do terminarza: {result.api_football_import_diagnostics.matched_fixtures} · Po stałym ID: {result.api_football_import_diagnostics.matched_by_fixture_id} · Nazwy drużyn: {result.api_football_import_diagnostics.team_names_matched} · Różnica godzin: {result.api_football_import_diagnostics.time_mismatch_fixtures} · Rozpoczęte/zakończone bez kursu prematch: {result.api_football_import_diagnostics.started_or_finished_fixtures} · Bukmacherzy belgijscy: {result.api_football_import_diagnostics.belgian_bookmakers} · Kursy wczytane: {result.api_football_import_diagnostics.mapped_quotes}
+         Odpowiedź kursowa API: {result.api_football_import_diagnostics.provider_fixtures} wydarzeń · Dopasowane: {result.api_football_import_diagnostics.matched_fixtures} · Po ID: {result.api_football_import_diagnostics.matched_by_fixture_id} · Rozpoczęte/zakończone: {result.api_football_import_diagnostics.started_or_finished_fixtures} · Bukmacherzy obsługiwani i świezi: {result.api_football_import_diagnostics.belgian_bookmakers} · Kursy wczytane: {result.api_football_import_diagnostics.mapped_quotes}
+         </div>
+         <div className="mt-1 text-xs text-muted-foreground">
+          Wiersze z grupami bukmacherskimi: {result.api_football_import_diagnostics.odds_rows_with_bookmakers} · bez grup: {result.api_football_import_diagnostics.odds_rows_without_bookmakers} · aktualizacje starsze niż 6 h: {result.api_football_import_diagnostics.stale_odds_updates} · brak czasu aktualizacji: {result.api_football_import_diagnostics.missing_odds_updates} · czas z przyszłości: {result.api_football_import_diagnostics.future_odds_updates}
+         </div>
+         <div className="mt-1 text-xs text-muted-foreground">
+          Katalog bukmacherów: {result.api_football_import_diagnostics.bookmaker_catalog_status} · operatorzy docelowi w katalogu: {result.api_football_import_diagnostics.available_belgian_bookmakers.map(book=>book.name+" (ID "+book.id+")").join(", ")||"brak"} · wszystkich operatorów: {result.api_football_import_diagnostics.bookmaker_catalog_total}
+         </div>
+         <div className="mt-1 text-xs text-muted-foreground">
+          Operatorzy z odpowiedzi kursowej: {result.api_football_import_diagnostics.observed_bookmakers.join(", ")||"brak"} · rozpoznani: {result.api_football_import_diagnostics.supported_bookmakers.join(", ")||"brak"}
+         </div>
+         {result.api_football_import_diagnostics.bookmaker_catalog_error && (
+          <div className="mt-1 text-xs text-warning">
+           Błąd katalogu bukmacherów: {result.api_football_import_diagnostics.bookmaker_catalog_error.message}
+          </div>
+         )}
         </div>
         {result.api_football_import_diagnostics.unmatched_samples.length > 0 && (
          <div className="mt-1 text-xs text-muted-foreground">
