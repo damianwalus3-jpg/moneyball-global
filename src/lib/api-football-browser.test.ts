@@ -145,11 +145,13 @@ describe("browser-direct API-Football full daily scan transport", () => {
         goals: { home: 2, away: 1 },
       }] }))
       .mockResolvedValueOnce(response({ errors: [], response: [] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [] }))
       .mockResolvedValueOnce(oddsForAllBookmakers(10));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
 
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(fixturesUrl).toContain("https://v3.football.api-sports.io/fixtures?");
@@ -161,7 +163,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const [statusUrl] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(String(statusUrl)).toBe("https://v3.football.api-sports.io/status");
-    const [oddsUrl] = fetchMock.mock.calls[5] as [string, RequestInit];
+    const [oddsUrl] = fetchMock.mock.calls[7] as [string, RequestInit];
     expect(String(oddsUrl)).toContain("https://v3.football.api-sports.io/odds?");
     expect(String(oddsUrl)).toContain("date=2026-12-16");
     expect(String(oddsUrl)).toContain("timezone=Europe%2FBrussels");
@@ -181,7 +183,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(result.api_football_odds).toHaveLength(1);
     expect(result.api_football_history).toMatchObject([{ external_id: "5001", team_id: "2010", home_team: "Arsenal", away_team: "Tottenham", home_score: 2, away_score: 1 }]);
-    expect(result.api_football_history_stats).toMatchObject({ teams_requested: 2, fixtures_received: 1, cached_teams: 0, complete: false });
+    expect(result.api_football_history_stats).toMatchObject({ teams_total: 10, teams_requested: 4, teams_pending: 6, fixtures_received: 1, cached_teams: 0, complete: false });
     expect(result.api_football_odds_pages_fetched).toBe(1);
     expect(result.api_football_odds_pages_total).toBe(1);
     expect(result.api_football_odds_complete).toBe(true);
