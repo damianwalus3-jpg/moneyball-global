@@ -95,11 +95,16 @@ export function saveBrowserApiFootballKey(value: string): void {
   }
   const target = storage();
   if (!target) throw new Error("Pamięć tej przeglądarki jest niedostępna.");
+  if (target.getItem(STORAGE_KEY)?.trim() !== key) {
+    target.removeItem(API_FOOTBALL_ACCOUNT_CACHE_KEY);
+  }
   target.setItem(STORAGE_KEY, key);
 }
 
 export function clearBrowserApiFootballKey(): void {
-  storage()?.removeItem(STORAGE_KEY);
+  const target = storage();
+  target?.removeItem(STORAGE_KEY);
+  target?.removeItem(API_FOOTBALL_ACCOUNT_CACHE_KEY);
 }
 
 export function brusselsDateKey(now = new Date()): string {
