@@ -389,14 +389,12 @@ async function fetchBookmakerCatalog(
 ): Promise<BookmakerCatalogLoad> {
   const cached = readBookmakerCatalogCache();
   const age = cached ? Date.now() - cached.cachedAt : Number.POSITIVE_INFINITY;
-  const targetEntries = (entries: BookmakerCatalogEntry[]) => entries.filter((entry) => isTargetBookmakerName(entry.name));
-
   if (cached && age >= 0 && age < BOOKMAKER_CATALOG_TTL_MS) {
-    return { entries: targetEntries(cached.entries), total: cached.entries.length, status: "cached" };
+    return { entries: cached.entries, total: cached.entries.length, status: "cached" };
   }
   if (!refreshWhenMissing) {
     if (cached && age >= 0 && age < BOOKMAKER_CATALOG_STALE_MAX_MS) {
-      return { entries: targetEntries(cached.entries), total: cached.entries.length, status: "stale" };
+      return { entries: cached.entries, total: cached.entries.length, status: "stale" };
     }
     return { entries: [], total: 0, status: "not_checked" };
   }
@@ -414,7 +412,7 @@ async function fetchBookmakerCatalog(
     } catch {
       // The scan can proceed without a persistent reference catalogue.
     }
-    return { entries: targetEntries(entries), total: entries.length, status: "fresh" };
+    return { entries, total: entries.length, status: "fresh" };
   } catch (error) {
     if (cached && age >= 0 && age < BOOKMAKER_CATALOG_STALE_MAX_MS) {
       return {
