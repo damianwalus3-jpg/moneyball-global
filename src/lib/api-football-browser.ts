@@ -406,11 +406,6 @@ function normalizedBookmakerName(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-function isTargetBookmakerName(value: unknown): boolean {
-  const name = normalizedBookmakerName(value);
-  return TARGET_BOOKMAKERS.some((target) => name.includes(target));
-}
-
 function readBookmakerCatalogCache(): CachedBookmakerCatalog | null {
   const raw = storage()?.getItem(BOOKMAKER_CATALOG_CACHE_KEY);
   if (!raw) return null;
