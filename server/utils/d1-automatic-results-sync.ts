@@ -7,8 +7,10 @@ import {
   assertD1BatchSucceeded,
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
-import { rotateEspnLeagues, selectEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
-import { classifyPublicFixtureStatus, confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
+import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
+import { partitionD1ResultMatches } from "./d1-result-match-scope";
+import { fetchD1EspnScoreboard, selectD1SupportedEspnLeagues } from "./d1-results-espn";
+import { classifyPublicFixtureStatus, confirmPublicResult, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 interface DueMatch {
@@ -101,9 +103,9 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
     league: match.competition,
     gender: "men",
   }));
-  const allMappedLeagues = selectEspnLeagues(leagueNeeds);
+  const allMappedLeagues = selectD1SupportedEspnLeagues(leagueNeeds);
   const unmappedCompetitions = [...new Set(matches.flatMap((match) =>
-    selectEspnLeagues([{
+    selectD1SupportedEspnLeagues([{
       country: match.country,
       league: match.competition,
       gender: "men",
@@ -120,15 +122,9 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
   }
   const leagues = rotateEspnLeagues(allMappedLeagues, rotationSlot, MAX_ESPN_LEAGUES_PER_DATE);
   const espn: PublicScoreFixture[] = [];
-  const requests = await Promise.allSettled(leagues.map(async (league) => {
-    const url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/scoreboard?dates=" + date.replace(/-/g, "");
-    const response = await fetch(url, {
-      headers: { "User-Agent": "MoneyballGlobal/2.0", "Accept": "application/json" },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new Error("ESPN " + league + " HTTP " + response.status);
-    return parseEspnResults(await response.json(), league);
-  }));
+  const requests = await Promise.allSettled(leagues.map((league) =>
+    fetchD1EspnScoreboard(league, date)
+  ));
   for (let index = 0; index < requests.length; index += 1) {
     const result = requests[index];
     if (!result) continue;
@@ -381,6 +377,7 @@ export interface D1ResultSyncSummary {
   reason?: string;
   due_matches?: number;
   provider_dates_requested?: number;
+  out_of_scope_matches?: number;
   result_sources?: string[];
   public_feed_dates_requested?: number;
   dual_source_confirmations?: number;
@@ -418,8 +415,17 @@ export async function runD1AutomaticResultSync(
     "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned') " +
     "ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
   ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>();
-  const due = dueResult.results ?? [];
-  if (!due.length) return { ok: true, reason: "NO_DUE_API_FOOTBALL_MATCHES_IN_ROTATED_BATCH", due_matches: 0 };
+  const candidates = dueResult.results ?? [];
+  const scoped = partitionD1ResultMatches(candidates);
+  const due = scoped.eligible;
+  if (!due.length) {
+    return {
+      ok: true,
+      reason: candidates.length ? "NO_DUE_EUROPEAN_DOMESTIC_MATCHES_IN_ROTATED_BATCH" : "NO_DUE_API_FOOTBALL_MATCHES_IN_ROTATED_BATCH",
+      due_matches: 0,
+      out_of_scope_matches: scoped.excluded.length,
+    };
+  }
 
   const byDate = new Map<string, DueMatch[]>();
   for (const match of due) {
@@ -437,6 +443,7 @@ export async function runD1AutomaticResultSync(
   const summary: D1ResultSyncSummary = {
     ok: true,
     due_matches: due.length,
+    out_of_scope_matches: scoped.excluded.length,
     provider_dates_requested: 0,
     result_sources: ["FootyNomad", "ESPN"],
     public_feed_dates_requested: 0,
@@ -452,6 +459,7 @@ export async function runD1AutomaticResultSync(
     const matches = byDate.get(date) ?? [];
     const publicFeeds = await fetchPublicFeedsForDate(date, matches, rotationSlot);
     summary.public_feed_dates_requested = Number(summary.public_feed_dates_requested) + 1;
+    summary.provider_dates_requested = Number(summary.provider_dates_requested) + 1;
     summary.provider_errors!.push(...publicFeeds.errors);
     for (const match of matches) {
       const normalizedHome = normalizeResultTeam(match.home_team);
