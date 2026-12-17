@@ -21,7 +21,7 @@ Polish-language football data and prediction tracking application. The existing 
 - Three-leg coupon generation using only active-model or manual candidates above 75%
 - Result settlement and coupon settlement
 - Fixed €5 virtual analytical stake for every selected pick and generated coupon; the app does not place real-money bets
-- The first confirmed, unsuspended pre-match quote from an approved Belgian bookmaker is frozen per match/market/selection; subsequent scans reuse the locked price
+- The first confirmed, unsuspended pre-match quote from any named bookmaker returned by API-Football is frozen per match/market/selection; subsequent scans reuse the locked price
 - Tracking of bookmaker odds, gross potential return and settled net profit/loss when the required data is available
 - CSV/JSON import, export and backup
 
@@ -70,12 +70,12 @@ The production target is the existing Cloudflare Worker `moneyball-global`, conf
 
 - The daily scan requests all eligible domestic senior men's league fixtures in the project's geographic Europe scope for the Europe/Brussels calendar day. It is not limited to the first two tiers and excludes cups, international competitions, women's, youth and reserve teams.
 - The API-Football Pro key is stored in browser-local storage on the user's device and sent directly from that browser to API-Football. It is never included in the POST payload to Moneyball or stored in D1. Never paste the key into chat or commit it.
-- The browser fetches the complete fixture list first, then all pages of pre-match odds (subject to the provider's 100-page client cap). Partial coverage is explicitly reported. Official API-Football documentation: https://www.api-football.com/documentation-v3
+- The browser fetches the complete fixture list first, then queries `/odds` without a `bookmaker` filter so API-Football can return all available bookmakers; pages are read up to the provider's 100-page client cap and partial coverage is explicitly reported. The `/odds` endpoint returns 10 results per page, retains seven days of odds history and updates approximately every three hours; actual availability varies by league, season, fixture and bookmaker. Official documentation: https://www.api-football.com/documentation-v3
 - Odds are joined to fixtures by stable API-Football fixture ID first. Safe team-name and kickoff matching is only a fallback.
-- The first confirmed, unsuspended pre-match quote from Bwin, Unibet, Ladbrokes, Circus or betFIRST is frozen for each match/market/selection. Later scans do not replace the prediction's locked price.
+- Any bookmaker returned by API-Football is eligible; there is no Bwin/Unibet/Ladbrokes/Circus/betFIRST allow-list. A usable quote must contain a named bookmaker, mapped market and selection, decimal odds above 1.00, a fresh provider timestamp, pre-match phase and no suspension. The first confirmed quote is frozen for each match/market/selection; later scans do not replace the locked price.
 - New predictions are created only for future fixtures in scheduled status. A stored odds lock does not bypass existing model evidence/history, probability or EV +3% approval gates. Every virtual selection/coupon uses a fixed €5 stake; the app does not place real-money bets.
 - Automatic daily scan is triggered once per Brussels day when the signed-in user opens /mecze with a key saved. It does not execute in the background while all app sessions are closed.
-- A real authenticated scan with nonzero fixture matches and confirmed Belgian bookmaker quotes is still required before claiming that live bookmaker import works end to end.
+- A real authenticated production scan with matched fixtures and fresh quotes from any named API-Football bookmaker is still required before claiming that live bookmaker import works end to end.
 
 ## Coupon presentation
 
