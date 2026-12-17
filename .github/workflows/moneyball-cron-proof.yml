@@ -147,6 +147,20 @@ jobs:
                           cursor += len(needle)
                       print("NEEDLE", needle, "count", len(offsets), "last", offsets[-8:])
                   print("SOURCE LAST 18000:", source[-18000:].replace("\\n", " ")[:18500])
+                  for needle in ["export {", "export { ", "scheduled:", "scheduled =", "default:", "fetch:", "async scheduled("]:
+                      offsets = []
+                      cursor = 0
+                      while True:
+                          cursor = source.find(needle, cursor)
+                          if cursor < 0: break
+                          offsets.append(cursor)
+                          cursor += len(needle)
+                      print("EXPORT SEARCH", needle, "count", len(offsets), "last", offsets[-12:])
+                      for position in offsets[-5:]:
+                          print("EXPORT SEARCH CONTEXT:", source[max(0,position-500):position+1500].replace("\\n", " ")[:2200])
+                  for position in [2962615, 2964131, 2971697]:
+                      if position < len(source):
+                          print("TAIL EXPORT CONTEXT", position, source[max(0,position-800):position+1800].replace("\\n", " ")[:2700])
           PY
 
       - name: Read exact scheduled invocation history from Cloudflare GraphQL
