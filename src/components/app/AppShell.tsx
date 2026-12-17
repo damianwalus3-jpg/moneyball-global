@@ -79,8 +79,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               preload="intent"
               preloadDelay={0}
               className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent",
-                isActive(n.to) && "bg-sidebar-accent font-semibold text-primary",
+                "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-sidebar-foreground/85 transition-all duration-200 hover:translate-x-0.5 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                isActive(n.to) && "bg-sidebar-accent font-semibold text-primary shadow-sm before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-primary",
               )}
             >
               <n.icon className="size-4" />
@@ -94,15 +94,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/85 px-4 py-3 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border/80 bg-background/90 px-4 py-3 shadow-sm backdrop-blur-xl lg:hidden">
         <Brand compact />
-        <span className="eyebrow">Europe/Brussels</span>
+        <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-2.5 py-1.5 text-[10px] font-semibold tracking-wide text-muted-foreground"><span className="size-1.5 rounded-full bg-primary" /> EUROPA · CET</span>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-5 sm:px-6 lg:pb-10 lg:pt-8">{children}</main>
+      <main className="mx-auto w-full max-w-[1440px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">{children}</main>
 
       {/* Mobile bottom nav */}
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur lg:hidden">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/95 shadow-[0_-8px_30px_-20px_rgba(0,0,0,0.8)] backdrop-blur-xl lg:hidden">
         <div className="grid grid-cols-6">
           {NAV.filter((n) => MOBILE_MAIN.includes(n.to)).map((n) => (
             <Link
