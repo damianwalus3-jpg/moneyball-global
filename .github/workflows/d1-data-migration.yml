@@ -31,8 +31,8 @@ permissions:
 # branch when the GitHub connector cannot dispatch workflow_dispatch inputs.
 # The phase is derived only from an explicitly named ops/d1-migration-* branch.
 env:
-  MIGRATION_PHASE: ${{ github.event_name == 'push' && (github.ref_name == 'ops/d1-migration-diagnose' && 'diagnose' || github.ref_name == 'ops/d1-migration-core' && 'core' || github.ref_name == 'ops/d1-migration-verify-core' && 'verify_core' || github.ref_name == 'ops/d1-migration-predictions-a' && 'predictions_a' || github.ref_name == 'ops/d1-migration-predictions-b' && 'predictions_b' || github.ref_name == 'ops/d1-migration-provider-odds' && 'provider_odds') || env.MIGRATION_PHASE }}
-  MIGRATION_CONFIRM_IMPORT: ${{ github.event_name == 'push' && 'true' || env.MIGRATION_CONFIRM_IMPORT }}
+  MIGRATION_PHASE: ${{ github.event_name == 'push' && (github.ref_name == 'ops/d1-migration-diagnose' && 'diagnose' || github.ref_name == 'ops/d1-migration-core' && 'core' || github.ref_name == 'ops/d1-migration-verify-core' && 'verify_core' || github.ref_name == 'ops/d1-migration-predictions-a' && 'predictions_a' || github.ref_name == 'ops/d1-migration-predictions-b' && 'predictions_b' || github.ref_name == 'ops/d1-migration-provider-odds' && 'provider_odds') || inputs.phase }}
+  MIGRATION_CONFIRM_IMPORT: ${{ github.event_name == 'push' && 'true' || inputs.confirm_import }}
 
 concurrency:
   group: moneyball-d1-free-shard-import
