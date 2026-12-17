@@ -92,6 +92,33 @@ async function fetchApiFootballDay(
     proxyUrl: env.API_FOOTBALL_PROXY_URL,
     proxyToken: env.API_FOOTBALL_PROXY_TOKEN,
   }, "/fixtures?" + query, 15_000);
+  if (!response.ok) {
+    throw new Error("API-Football fixtures date " + date + " HTTP " + response.status);
+  }
+  const payload = await response.json() as {
+    errors?: unknown;
+    response?: ApiFixturePayload[];
+  };
+  if (payload.errors && (Array.isArray(payload.errors) ? payload.errors.length : Object.keys(payload.errors as object).length)) {
+    throw new Error("API-Football returned provider errors for " + date);
+  }
+  return (payload.response ?? []).flatMap((row) => {
+    const fixture = row.fixture;
+    const home = row.teams?.home?.name;
+    const away = row.teams?.away?.name;
+    if (fixture?.id == null || !home || !away) return [];
+    return [{
+      fixture_id: String(fixture.id),
+      status_short: String(fixture.status?.short ?? ""),
+      kickoff_at: fixture.date ?? null,
+      home_team: home,
+      away_team: away,
+      home_score: row.goals?.home ?? null,
+      away_score: row.goals?.away ?? null,
+    }];
+  });
+}
+
 function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
   return PREDICTION_STORES.flatMap((name) => {
     const db = env[name];
