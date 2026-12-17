@@ -6,6 +6,7 @@ import { isRealXgObservation } from "../_shared/xg-validation.ts";
 import { evaluatePredictionDecision } from "../_shared/prediction-decision.ts";
 import { compareProviderQuotes, isFreshConfirmedProviderQuote, isFreshConfirmedManualQuote } from "../_shared/provider-odds-validation.ts";
 import { selectPublicSourceApiKey } from "../_shared/public-source-auth.ts";
+import { FIXED_STAKE_EUR, potentialReturnFromOdds } from "../_shared/moneyball-stake.ts";
 const S="https://gzgeklcukrclgwbsmbsp.supabase.co",K=Deno.env.get("SUPABASE_ANON_KEY")||"",SERVICE_KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"",V="MONEYBALL GLOBAL 3.8";
 let CRON_FALLBACK_TOKEN="";
 const C={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, x-supabase-api-version, x-requested-with, prefer, cache-control, pragma","Access-Control-Allow-Methods":"POST, GET, OPTIONS","Access-Control-Max-Age":"86400","Vary":"Origin"};
@@ -936,8 +937,8 @@ const history=historyTimed||[];
   r.selection_status=r.verdict;
   r.decision_status=eligible?"FINAL":"REJECTED";
   r.rejection_reason=eligible?null:!futureEligible?"Mecz nie jest już przyszły lub nie ma aktywnego statusu.":modelSource==="BASELINE_ONLY"?"Dostępny jest wyłącznie model bazowy bez potwierdzonej formy.":probability<=75?"Prawdopodobieństwo nie przekracza wymaganego progu (>75%).":modelCoverage<55?"Pokrycie danych modelu poniżej 55%.":"Nie spełniono pozostałych warunków zatwierdzenia.";
-  r.stake=eligible?4.00:null;
-  r.potential_return=eligible?Math.round(4*manualOdds*100)/100:null;
+  r.stake=eligible?FIXED_STAKE_EUR:null;
+  r.potential_return=eligible?potentialReturnFromOdds(manualOdds):null;
   r.note=JSON.stringify({source:r.data_source,odds_source:"manual",coverage:r.data_coverage});
  }
  const evidenceCoveredMatchIds=new Set<string>();
