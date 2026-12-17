@@ -151,7 +151,7 @@ async function updatePredictionsForMatch(
   now: string,
 ): Promise<{ outcomes: Map<string, "won" | "lost" | "void">; newlySettled: number }> {
   const outcomes = new Map<string, "won" | "lost" | "void">();
-  let newlySettled = 0;
+  const newlySettledIds = new Set<string>();
   for (const store of stores) {
     const rows = await store.db.prepare(
       "SELECT id, owner_id, match_id, market, selection, odds, stake, settlement_status FROM predictions " +
@@ -188,13 +188,13 @@ async function updatePredictionsForMatch(
         prediction.id,
         match.owner_id,
       ));
-      newlySettled += 1;
+      newlySettledIds.add(prediction.id);
     }
     for (let offset = 0; offset < statements.length; offset += 40) {
       await store.db.batch(statements.slice(offset, offset + 40));
     }
   }
-  return { outcomes, newlySettled };
+  return { outcomes, newlySettled: newlySettledIds.size };
 }
 
 async function reconcileD1Coupon(
