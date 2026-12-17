@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  couponPageDataQuery,
   latestScanRunQuery,
   d1CouponPageDataQuery,
   d1LatestScanRunQuery,
 } from "./queries";
+import { couponPageDataQuery } from "./legacy-queries";
 
 describe("parallel D1 coupon query cache", () => {
   it("uses isolated keys and avoids mixing D1 responses with Supabase cache entries", () => {
