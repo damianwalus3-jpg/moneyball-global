@@ -4,7 +4,7 @@ import {
   type PublicScoreFixture,
 } from "./d1-results-public-feeds";
 import { getStores, processMatchResult } from "./d1-automatic-results-sync";
-import { assertD1BatchSucceeded, normalizeResultTeam, type D1ResultMatchIdentity } from "./d1-results-settlement";
+import { assertD1BatchSucceeded, getRotatingBatchOffset, normalizeResultTeam, type D1ResultMatchIdentity } from "./d1-results-settlement";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
@@ -228,6 +228,9 @@ async function writeRun(
   if (!result.success) throw new Error("HIGHLIGHTLY_RUN_COMPLETION_WRITE_FAILED");
   await db.prepare("DELETE FROM moneyball_highlightly_sync_runs WHERE scheduled_at < ?")
     .bind(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()).run();
+  const observationsCleanup = await db.prepare("DELETE FROM moneyball_highlightly_observations WHERE observed_at < ?")
+    .bind(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString()).run();
+  if (!observationsCleanup.success) throw new Error("HIGHLIGHTLY_OBSERVATION_CLEANUP_FAILED");
 }
 
 export async function runD1HighlightlyResultsSync(
@@ -241,13 +244,22 @@ export async function runD1HighlightlyResultsSync(
 
   const nowIso = now.toISOString();
   const fromIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
+  const dueCount = await db.prepare(
+    "SELECT COUNT(*) AS count FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
+    "AND kickoff_at <= ? AND kickoff_at >= ? " +
+    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned')",
+  ).bind(nowIso, fromIso).first<{ count: number }>();
+  const totalDue = Number(dueCount?.count ?? 0);
+  if (totalDue <= 0) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
+  const dueOffset = getRotatingBatchOffset(totalDue, rotationSlot, 400);
   const rows = await db.prepare(
     "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
     "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
     "AND kickoff_at <= ? AND kickoff_at >= ? " +
     "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned') " +
-    "ORDER BY kickoff_at DESC, id ASC LIMIT 400",
-  ).bind(nowIso, fromIso).all<DueMatch>();
+    "ORDER BY kickoff_at DESC, id ASC LIMIT 400 OFFSET ?",
+  ).bind(nowIso, fromIso, dueOffset).all<DueMatch>();
   const scoped = partitionD1ResultMatches(rows.results ?? []);
   const due = scoped.eligible;
   if (!due.length) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
@@ -263,8 +275,7 @@ export async function runD1HighlightlyResultsSync(
   const dates = [...byDate.keys()].sort().reverse();
   if (!dates.length) return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
   // One Highlightly request per run keeps the 100/day free tier within 48 requests/day.
-  const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
-  const date = dates[rotationSlot % dates.length]!;
+  const date = dates[rotationSlot % dates.length]!
   const matches = byDate.get(date) ?? [];
   const summary: HighlightlySyncSummary = {
     ok: true, due_matches: due.length, provider_dates_requested: 1,
