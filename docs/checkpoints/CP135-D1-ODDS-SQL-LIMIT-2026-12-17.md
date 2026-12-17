@@ -108,3 +108,22 @@ Official docs:
 - The production deployment proves the code is live and D1 infrastructure checks passed. It does NOT prove a real API-Football scan has completed or that odds rows were imported. The next proof requires one user-triggered scan with the locally stored API-Football key.
 - User action: open `/mecze`, confirm the local key remains saved, then press `Uruchom skan` once. If a cooldown message appears, wait for the displayed cooldown rather than repeatedly pressing. Send the resulting scan status/details (not the API key).
 - On successful scan, inspect `history_sync`, fixtures count, provider odds count and accepted bookmakers, prediction count, and any remaining SQL errors. Check for duplicate coupon creation and bankroll movement; no coupon should be claimed until confirmed.
+
+
+## CP136 — API-Football history quota fix deployed (2026-12-17)
+- Root cause confirmed from source: `src/lib/api-football-browser.ts` computed history request budget with `account.requests_per_minute_remaining ?? 0`. When API-Football Pro omitted the per-minute response header, the unknown value was treated as zero, so history sync was silently skipped.
+- PR #135: https://github.com/damianwalus3-jpg/moneyball-global/pull/135
+- Fix: preserve unknown minute quota as unknown; when daily quota is known, use the daily quota with a conservative fallback ceiling of 80 requests and existing one-third history budget. Fail closed only when both quota values are unknown.
+- Regression test added for a Pro account response with no per-minute quota header.
+- PR validation run `50026459896`: SUCCESS.
+- PR #135 merged; production main commit: `4317ef9d3bedb38dacda1faaa720ef4845e5c97b`.
+- Production deployment run `50026731201`: SUCCESS at 2026-12-17T10:02:11Z.
+- Cloudflare Workers Builds check: SUCCESS.
+- Post-merge validation run `50026731264`: SUCCESS.
+- Production deployment steps: Deploy to Cloudflare Workers SUCCESS; Verify all four production D1 databases and seven migrations SUCCESS.
+- Main branch verified at `4317ef9d3bedb38dacda1faaa720ef4845e5c97b`.
+- Important: deployment and regression tests confirm code and infrastructure deployment, NOT a new real scan. The latest user-provided real scan before this fix showed 4 European fixtures, 219 imported odds, 3 event-ID matches, 0 saved predictions, 12 rejected, and 0 odds-covered league catalog entries.
+- Next required verification: user opens `https://moneyball-global.damianwalus3.workers.dev/mecze` on the same phone/browser where API-Football key is stored and runs one scan. Do not ask for or expose the API key. Capture the new scan's history_sync (teams_requested, fixtures_received, results_saved, complete), fixtures, odds mapping, prediction count, rejection reasons, and coupon creation status.
+- If history now saves but predictions remain zero, inspect league eligibility/catalog coverage and fixture-to-odds market mapping separately; do not assume the quota fix resolves those independent blockers.
+- No coupon has been confirmed created; do not claim otherwise.
+- Supabase remains untouched. Production D1 databases remain intact.
