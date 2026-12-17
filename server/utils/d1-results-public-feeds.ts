@@ -54,44 +54,65 @@ function escapeRegExp(value: string): string {
   return [...value].map((character) => special.includes(character) || character === slash ? slash + character : character).join("");
 }
 
-/** Match the live FootyNomad daily page against exact D1 fixtures. */
+/** Match FootyNomad's actual fixture-card HTML against exact D1 fixtures. */
 export function parseFootyNomadResultsForMatches(
   html: string,
   date: string,
   matches: D1ResultMatchIdentity[],
 ): PublicScoreFixture[] {
-  const text = cleanHtml(html);
-  const output: PublicScoreFixture[] = [];
-  const slash = String.fromCharCode(92);
-  const whitespace = slash + "s";
-  const digit = slash + "d";
-  for (const match of matches) {
-    if (brusselsDay(match.kickoff_at) !== date) continue;
-    const home = escapeRegExp(match.home_team.trim());
-    const away = escapeRegExp(match.away_team.trim());
-    const pattern = "(full" + whitespace + "*time|finished|final|ft|postponed|cancelled|canceled|abandoned|suspended)" + whitespace + "+" +
-      home + whitespace + "+(?:(" + digit + "+)" + whitespace + "*[–—-]" + whitespace + "*(" + digit + "+)|vs[.]?)" + whitespace + "+" + away;
-    const found = [...text.matchAll(new RegExp(pattern, "gi"))];
-    if (found.length !== 1) continue;
-    const row = found[0];
-    if (!row) continue;
-    const state = String(row[1] ?? "").toLowerCase();
-    const isVoid = /postponed|cancelled|canceled|abandoned|suspended/.test(state);
-    const homeScore = score(row[2]);
-    const awayScore = score(row[3]);
-    const isFinished = state.includes("full time") || state === "finished" || state === "final" || state === "ft";
-    if (!isVoid && (!isFinished || homeScore === null || awayScore === null)) continue;
-    output.push({
+  const fixturePattern = /<a\\b([^>]*\\bhref=["'](?:https?:\\/\\/footynomad\\.com)?\\/fixture\\/[^"']+["'][^>]*)>([\\s\\S]*?)<\\/a>/gi;
+  const fixtures: PublicScoreFixture[] = [];
+  let matchResult: RegExpExecArray | null;
+
+  while ((matchResult = fixturePattern.exec(html)) !== null) {
+    const attributes = matchResult[1] ?? "";
+    const body = matchResult[2] ?? "";
+    const href = (attributes.match(/href=["']([^"']+)/i) ?? [])[1] ?? "";
+    const id = (href.match(/\\/fixture\\/(\\d+)/i) ?? [])[1];
+    if (!id) continue;
+
+    const home = cleanHtml((body.match(/<span[^>]*class=["'][^"']*ticket-home[^"']*["'][^>]*>([\\s\\S]*?)<\\/span>/i) ?? [])[1] ?? "");
+    const away = cleanHtml((body.match(/<span[^>]*class=["'][^"']*ticket-away[^"']*["'][^>]*>([\\s\\S]*?)<\\/span>/i) ?? [])[1] ?? "");
+    const kickoffRaw = (body.match(/<time[^>]*datetime=["']([^"']+)/i) ?? [])[1] ?? null;
+    const kickoff = kickoffRaw && Number.isFinite(Date.parse(kickoffRaw)) ? new Date(kickoffRaw).toISOString() : null;
+    const className = (attributes.match(/class=["']([^"']+)/i) ?? [])[1] ?? "";
+    const homeScoreRaw = (body.match(/class=["'][^"']*ticket-hs[^"']*["'][^>]*>(\\d+)</i) ?? [])[1];
+    const awayScoreRaw = (body.match(/class=["'][^"']*ticket-as[^"']*["'][^>]*>(\\d+)</i) ?? [])[1];
+    const status = className.includes("ticket-ft") ? "FT"
+      : className.includes("ticket-live") ? "LIVE"
+      : className.includes("ticket-pst") ? "PST"
+      : className.includes("ticket-canc") ? "CANC"
+      : className.includes("ticket-abd") ? "ABD"
+      : "NS";
+
+    if (!home || !away || !kickoff || brusselsDay(kickoff) !== date) continue;
+    const homeScore = score(homeScoreRaw);
+    const awayScore = score(awayScoreRaw);
+    fixtures.push({
       source: "FootyNomad",
-      external_match_id: "footynomad:" + match.external_id,
-      fixture_id: "footynomad:" + match.external_id,
-      status_short: isVoid ? "PST" : "FT",
-      kickoff_at: match.kickoff_at,
-      home_team: match.home_team,
-      away_team: match.away_team,
-      home_score: isFinished ? homeScore : null,
-      away_score: isFinished ? awayScore : null,
+      external_match_id: id,
+      fixture_id: id,
+      status_short: status,
+      kickoff_at: kickoff,
+      home_team: home,
+      away_team: away,
+      home_score: homeScore,
+      away_score: awayScore,
     });
+  }
+
+  const output: PublicScoreFixture[] = [];
+  for (const fixture of fixtures) {
+    const candidates = matches.filter((candidate) => {
+      if (normalizeResultTeam(candidate.home_team) !== normalizeResultTeam(fixture.home_team)) return false;
+      if (normalizeResultTeam(candidate.away_team) !== normalizeResultTeam(fixture.away_team)) return false;
+      if (brusselsDay(candidate.kickoff_at) !== date) return false;
+      const matchTime = Date.parse(String(candidate.kickoff_at ?? ""));
+      const feedTime = Date.parse(String(fixture.kickoff_at ?? ""));
+      return Number.isFinite(matchTime) && Number.isFinite(feedTime) &&
+        Math.abs(matchTime - feedTime) <= 6 * 60 * 60 * 1000;
+    });
+    if (candidates.length === 1) output.push(fixture);
   }
   return output;
 }
