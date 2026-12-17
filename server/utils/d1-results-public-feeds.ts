@@ -101,18 +101,22 @@ export function parseFootyNomadResultsForMatches(
     });
   }
 
+  const matchesFixture = (candidate: D1ResultMatchIdentity, fixture: PublicScoreFixture): boolean => {
+    if (normalizeResultTeam(candidate.home_team) !== normalizeResultTeam(fixture.home_team)) return false;
+    if (normalizeResultTeam(candidate.away_team) !== normalizeResultTeam(fixture.away_team)) return false;
+    if (brusselsDay(candidate.kickoff_at) !== date) return false;
+    const matchTime = Date.parse(String(candidate.kickoff_at ?? ""));
+    const feedTime = Date.parse(String(fixture.kickoff_at ?? ""));
+    return Number.isFinite(matchTime) && Number.isFinite(feedTime) &&
+      Math.abs(matchTime - feedTime) <= 6 * 60 * 60 * 1000;
+  };
   const output: PublicScoreFixture[] = [];
-  for (const fixture of fixtures) {
-    const candidates = matches.filter((candidate) => {
-      if (normalizeResultTeam(candidate.home_team) !== normalizeResultTeam(fixture.home_team)) return false;
-      if (normalizeResultTeam(candidate.away_team) !== normalizeResultTeam(fixture.away_team)) return false;
-      if (brusselsDay(candidate.kickoff_at) !== date) return false;
-      const matchTime = Date.parse(String(candidate.kickoff_at ?? ""));
-      const feedTime = Date.parse(String(fixture.kickoff_at ?? ""));
-      return Number.isFinite(matchTime) && Number.isFinite(feedTime) &&
-        Math.abs(matchTime - feedTime) <= 6 * 60 * 60 * 1000;
-    });
-    if (candidates.length === 1) output.push(fixture);
+  for (const candidate of matches) {
+    if (brusselsDay(candidate.kickoff_at) !== date) continue;
+    const fixturesForMatch = fixtures.filter((fixture) => matchesFixture(candidate, fixture));
+    if (fixturesForMatch.length !== 1) continue;
+    const dbMatchesForFixture = matches.filter((other) => matchesFixture(other, fixturesForMatch[0]!));
+    if (dbMatchesForFixture.length === 1) output.push(fixturesForMatch[0]!);
   }
   return output;
 }
