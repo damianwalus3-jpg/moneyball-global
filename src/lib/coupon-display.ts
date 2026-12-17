@@ -11,6 +11,22 @@ export interface CouponDisplayTotals {
   netProfit: number | null;
 }
 
+/** Format the persisted coupon leg market and pick for a compact, unambiguous card label. */
+export function formatCouponSelection(market: unknown, selection: unknown): string {
+  const marketKey = String(market ?? "").trim().toUpperCase();
+  const pick = String(selection ?? "—").trim() || "—";
+  if (marketKey === "DOUBLE_CHANCE" || marketKey === "DC") return pick + " · podwójna szansa";
+  if (marketKey === "1X2") return pick + " · wynik 1X2";
+  if (marketKey === "GOALS") {
+    return pick
+      .replace("OVER_", "Over ")
+      .replace("UNDER_", "Under ")
+      .replace("BTTS_YES", "Obie strzelą: TAK")
+      .replace("BTTS_NO", "Obie strzelą: NIE");
+  }
+  return pick;
+}
+
 function validOdds(value: unknown): number | null {
   const numeric = Number(value);
   return value == null || value === "" || !Number.isFinite(numeric) || numeric <= 1
