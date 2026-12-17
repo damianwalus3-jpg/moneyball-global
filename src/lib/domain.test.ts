@@ -17,6 +17,7 @@ import {
   isEligibleCouponPrediction,
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
+  dailyCouponRequestId,
   hasSufficientPredictionEvidence,
   isValidOddsSourceUrl,
   isFreshOddsTimestamp,
@@ -80,6 +81,22 @@ const match = (id: string, kickoff_at = "2026-11-11T20:00:00.000Z") =>
     created_at: "2026-11-10T10:00:00.000Z",
     updated_at: "2026-11-10T10:00:00.000Z",
   }) as Match;
+
+describe("deterministic daily coupon request IDs", () => {
+  it("creates stable, valid UUIDs per Brussels date and coupon type", () => {
+    const main = dailyCouponRequestId("2026-12-17", "MAIN");
+    const mega = dailyCouponRequestId("2026-12-17", "MEGA");
+    const jackpot = dailyCouponRequestId("2026-12-17", "JACKPOT");
+    expect(main).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    expect(new Set([main, mega, jackpot]).size).toBe(3);
+    expect(main).toBe(dailyCouponRequestId("2026-12-17", "MAIN"));
+    expect(main).not.toBe(dailyCouponRequestId("2026-12-18", "MAIN"));
+  });
+
+  it("rejects malformed date keys", () => {
+    expect(() => dailyCouponRequestId("not-a-date", "MAIN")).toThrow();
+  });
+});
 
 describe("minimum expected value for coupon candidates", () => {
   it("accepts only quotes with at least +3% expected value", () => {
