@@ -1,4 +1,4 @@
-import type { CouponFinanceSummary, CouponPageData } from "./db";
+import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, DashboardSummary } from "./db";
 import type { BankrollTransaction, Coupon, JackpotEntry, Match, MatchResult, Prediction, ScanRun, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
@@ -512,4 +512,20 @@ export async function fetchD1Coupons(): Promise<Coupon[]> {
 export async function fetchD1CouponFinanceSummary(): Promise<CouponFinanceSummary> {
   const result = await d1Request<D1ApiEnvelope & { summary: CouponFinanceSummary }>("/api/d1/coupon-finance");
   return result.summary;
+}
+
+export async function fetchD1DashboardSummary(): Promise<DashboardSummary> {
+  const result = await d1Request<D1ApiEnvelope & DashboardSummary>("/api/d1/dashboard-summary");
+  return {
+    matches_today: Number(result.matches_today ?? 0),
+    bankroll: result.bankroll == null ? null : Number(result.bankroll),
+    coupons_in_play: Number(result.coupons_in_play ?? 0),
+    candidates: Number(result.candidates ?? 0),
+    to_settle: Number(result.to_settle ?? 0),
+    hit_rates: result.hit_rates ?? {},
+  };
+}
+export async function fetchD1DashboardSelectedPicks(): Promise<DashboardSelectedPick[]> {
+  const result = await d1Request<D1ApiEnvelope & { picks: DashboardSelectedPick[] }>("/api/d1/dashboard-selected-picks");
+  return result.picks ?? [];
 }
