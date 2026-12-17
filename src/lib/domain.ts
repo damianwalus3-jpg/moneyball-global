@@ -202,7 +202,7 @@ export function isEuropeanTopTwoLeague(country: string | null | undefined, compe
 }
 
 export function isEuropeanDomesticLeague(country:string|null|undefined,competition:string|null|undefined):boolean {
-  return isEligibleApiFootballSeniorCompetition(country,competition,"league") || isEligibleApiFootballSeniorCompetition(country,competition,"cup");
+  return isEligibleDomesticSeniorLeague(country,competition);
 }
 /** Deduplicate the same fixture imported under different provider IDs. Prefer FootyNomad, then the most recently updated row. */
 export function dedupeEuropeanMatches(matches: Match[]): Match[] {
@@ -258,6 +258,11 @@ export function isEligibleEuropeanMatch(match: Pick<Match, "country" | "competit
   if (isWomensTeamName(match.home_team) || isWomensTeamName(match.away_team)) return false;
   if (isExcludedSeniorTeamName(match.home_team) || isExcludedSeniorTeamName(match.away_team)) return false;
   if (String(match.source ?? "").trim().toLowerCase() === "openmatchday") return isOpenMatchdayLeagueMatch(match);
+  if (String(match.source ?? "").trim().toLowerCase() === "api-football") {
+    const competition = String(match.competition ?? match.league ?? "");
+    const type = /\\b(?:cup|copa|pokal|coppa|coupe|taça|puchar|kupa)\\b/i.test(competition) ? "cup" : "league";
+    return isEligibleApiFootballSeniorCompetition(match.country, competition, type);
+  }
   return isEuropeanDomesticLeague(match.country, match.competition ?? match.league);
 }
 
