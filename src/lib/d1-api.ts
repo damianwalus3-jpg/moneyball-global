@@ -286,6 +286,7 @@ export interface D1ScanResult {
 export interface D1HistoryResult { predictions:Array<Record<string,unknown>>; next_cursor:string|null }
 export interface D1Statistics {
  predictions:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};
+ selection_groups:{selected:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};approved_unselected:{total:number;won:number;lost:number;pending:number;win_rate:number|null};rejected_unselected:{total:number}};
  coupons:{total:number;pending:number;won:number;lost:number;void:number};
  finance:{total_staked:number;total_returned:number;net_profit:number;bankroll:number|null;currency:string};
  markets:Array<{market:string;total:number;approved:number;rejected:number}>;
