@@ -1,5 +1,7 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
+import { dedupeEuropeanMatches, isEligibleEuropeanMatch } from "../../../../src/lib/domain";
+import type { Match } from "../../../../src/lib/types";
 
 function brusselsDay(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -27,8 +29,8 @@ export default defineHandler(async (event) => {
     const day = brusselsDay();
     const [matches, mainPredictions, shardAPredictions, shardBPredictions, coupons, bankroll] = await Promise.all([
       db.prepare(
-        "SELECT COUNT(*) AS count FROM matches WHERE owner_id = ? AND (kickoff_date = ? OR substr(kickoff_at, 1, 10) = ?)",
-      ).bind(user.id, day, day).first<{ count: number }>(),
+        "SELECT id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status,league,created_at,updated_at FROM matches WHERE owner_id = ? AND (kickoff_date = ? OR substr(kickoff_at, 1, 10) = ?)",
+      ).bind(user.id, day, day).all<Match>(),
       db.prepare(
         "SELECT COUNT(*) AS count FROM predictions p JOIN matches m ON m.id = p.match_id AND m.owner_id = p.owner_id WHERE p.owner_id = ? AND (m.kickoff_date = ? OR substr(m.kickoff_at, 1, 10) = ?)",
       ).bind(user.id, day, day).first<{ count: number }>(),
@@ -49,7 +51,7 @@ export default defineHandler(async (event) => {
     return jsonResponse({
       ok: true,
       day,
-      matches_today: Number(matches?.count ?? 0),
+      matches_today: dedupeEuropeanMatches((matches.results ?? []).filter(isEligibleEuropeanMatch)).length,
       predictions_today:
         Number(mainPredictions?.count ?? 0) +
         Number(shardAPredictions?.count ?? 0) +
