@@ -42,3 +42,12 @@ Date: 2026-12-17 (Europe/Brussels)
 2. Once a runner creates the core job, verify exporter manifest, D1 write preflight, every imported table count, foreign-key check and durable core marker.
 3. Run and verify predictions A, predictions B and provider odds in separate phases/batches.
 4. Only then complete frontend/auth cutover and keep the original Supabase database untouched as rollback until end-to-end verification.
+
+
+## Update after PR #192
+- PR #192 merged to main: c8602de6a10c92f4ca9d5270cddfd5d9e80f6c83.
+- CI for the source-ID verification fix: run [50149928022](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50149928022) — SUCCESS.
+- Verification now checks exact exported IDs in bounded groups of 250 and validates owner IDs; keyless owner-scoped tables are counted only for the original owner. Existing extra D1 records are retained.
+- Regression tests cover extra pre-existing D1 records, owner mismatch, empty key sets, missing verification chunks, and aggregated results.
+- Core retry triggered by operations PR #193. Run [50150194996](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50150194996) is currently IN_PROGRESS. D1 Write preflight succeeded; export of operational/core records is running. No completion marker or final verification is confirmed yet.
+- Do not start prediction or odds shards until core completes with exact ID verification and PRAGMA foreign_key_check.
