@@ -57,6 +57,18 @@ describe("independent public score feeds", () => {
       .toMatchObject({ status_short: "PST", home_score: null, away_score: null });
     const live = '<a class="ticket ticket-live" href="/fixture/1001"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">1</span><span class="ticket-as">0</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>';
     expect(parseFootyNomadResultsForMatches(live, "2026-12-17", [match])[0]?.status_short).toBe("LIVE");
+
+    const postponedFeed = parseFootyNomadResultsForMatches(postponed, "2026-12-17", [match]);
+    const postponedEspn = parseEspnResults({
+      events: [{ ...espnPayload.events[0], status: { type: { name: "STATUS_POSTPONED", completed: false } } }],
+    }, "bel.1");
+    expect(confirmPublicResult(match, postponedFeed, postponedEspn))
+      .toEqual({ home: 0, away: 0, status: "void", void_status: "PST" });
+
+    const cancelledEspn = parseEspnResults({
+      events: [{ ...espnPayload.events[0], status: { type: { name: "STATUS_CANCELED", completed: false } } }],
+    }, "bel.1");
+    expect(confirmPublicResult(match, postponedFeed, cancelledEspn)).toBeNull();
   });
 
   it("parses ESPN final results", () => {
