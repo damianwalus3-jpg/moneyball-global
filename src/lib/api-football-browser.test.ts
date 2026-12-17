@@ -61,7 +61,7 @@ function accountResponse(
     response: {
       account: { firstname: "Private", email: "private@example.test" },
       subscription: { plan: "Pro", active: true },
-      requests: { current: 10, limit_day: 7_500 },
+      requests: { current: 7_500 - remaining, limit_day: 7_500 },
     },
   }, 200, { "X-RateLimit-Remaining": String(perMinuteRemaining) });
 }
