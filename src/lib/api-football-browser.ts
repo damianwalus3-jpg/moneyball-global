@@ -567,10 +567,10 @@ async function fetchTargetBookmakerOdds(
   let pagesTotal = 0;
   let complete = true;
   let firstError: BrowserOddsError | undefined;
-  let requestBudget = account
+  let requestBudget = account && (account.requests_remaining != null || account.requests_per_minute_remaining != null)
     ? Math.max(0, Math.min(
         account.requests_remaining ?? Number.POSITIVE_INFINITY,
-        account.requests_per_minute_remaining ?? Number.POSITIVE_INFINITY,
+        account.requests_per_minute_remaining ?? TARGET_BOOKMAKERS.length,
       ))
     : 0;
 
