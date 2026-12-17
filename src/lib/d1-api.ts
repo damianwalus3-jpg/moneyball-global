@@ -89,10 +89,19 @@ export async function fetchD1PredictionMatches(): Promise<Match[]> {
 export async function fetchD1PredictionCouponLegs(predictionIds: string[]): Promise<CouponLeg[]> {
   const ids = [...new Set(predictionIds.filter(Boolean))];
   if (!ids.length) return [];
-  const result = await d1Request<D1ApiEnvelope & { legs: CouponLeg[] }>(
-    "/api/d1/predictions/coupon-legs?ids=" + encodeURIComponent(ids.join(",")),
+  const pages = await Promise.all(
+    Array.from({ length: Math.ceil(ids.length / 80) }, (_, index) => {
+      const chunk = ids.slice(index * 80, (index + 1) * 80);
+      return d1Request<D1ApiEnvelope & { legs: CouponLeg[] }>(
+        "/api/d1/predictions/coupon-legs?ids=" + encodeURIComponent(chunk.join(",")),
+      );
+    }),
   );
-  return result.legs ?? [];
+  const unique = new Map<string, CouponLeg>();
+  for (const page of pages) {
+    for (const leg of page.legs ?? []) unique.set(leg.id, leg);
+  }
+  return [...unique.values()];
 }
 export async function saveD1Prediction(row: Record<string, unknown>, id?: string): Promise<{ id: string; created?: boolean; updated?: boolean }> {
   const result = await d1Request<D1ApiEnvelope & { id: string; created?: boolean; updated?: boolean }>(
