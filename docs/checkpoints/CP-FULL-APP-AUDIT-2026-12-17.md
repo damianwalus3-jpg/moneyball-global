@@ -124,3 +124,58 @@ The baseline deploy health output showed a scheduled automatic results run with 
 6. Only after every route and E2E gate is proven may data migration flags be changed or Supabase decommissioned.
 
 Do not report the product as 100% complete while signed-in Android E2E and full source/rollback cutover remain unverified.
+
+
+## Production update — PR #220–#222 deployed (2026-12-17 23:09 Europe/Brussels)
+
+### PR #220 — scope coverage on Results
+- Merge commit: `0070e5eea9671a19f032631bf8cfc8a401945dd8`.
+- Main CI `50178006070`: SUCCESS; 49 files / 375 tests, TypeScript, build, Cron and Wrangler dry-run passed.
+- Cloudflare deploy `50178006078`: SUCCESS; four D1 databases ready (9/9 migrations each).
+- Adds the due/in-scope and out-of-scope counts and provider-date coverage to the Results-page manual sync report.
+
+### PR #221 — latest provider sync health in Settings
+- Merge commit: `41b7eb35febc0d1f11c0591b108e54176417a0a9`.
+- PR CI `50178563306`: SUCCESS; app tests, TypeScript and build passed.
+- Main CI `50178801633`: SUCCESS; Cloudflare deploy `50178801895`: SUCCESS.
+- Settings now renders the latest read-only FootyNomad+ESPN and FootyNomad+Highlightly sync summaries, including run time/status, source coverage, matched fixtures and settlements.
+- Missing values render as unavailable (—), not as zero.
+
+### PR #222 — detailed provider/fixture matching diagnostics
+- PR: https://github.com/damianwalus3-jpg/moneyball-global/pull/222
+- Merge commit: `1815d8d8774087e4a81525c1b7ce9e69d661ae62`.
+- PR head after TS correction: `74e779022316f6e90cc2a171541202e43d756596`.
+- PR CI `50179793080`: SUCCESS; 49 test files / **376 tests passed**, TypeScript, production build, Cron and Wrangler dry-run passed. Cloudflare preview check succeeded.
+- Main CI `50180040077`: SUCCESS; 49 test files / **376 tests passed**, TypeScript, build, Cron and Wrangler dry-run passed.
+- Production deploy `50180039955`: SUCCESS; Worker version `4098c12b-256d-4645-a579-7d5419dddeec`.
+- No D1 migrations were pending; all four remote migration commands reported `No migrations to apply`.
+- Post-deploy health returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, API-Football key configured and Highlightly key configured. Provider policy remains `dual-source-agreement-required`.
+- Production D1 `main`, `predictions_a`, `predictions_b`, `odds` each reported ready, 9/9 migrations and no missing tables.
+- Production cutover flags remain **`production_cutover=false` and `user_data_migrated=false`**; keep Supabase intact as rollback/source.
+
+### Diagnostics now implemented (next run will populate latest new fields)
+- ESPN sync now persists the league slugs requested, fixture counts per slug, failed ESPN slugs, and human-readable competition mapping omissions.
+- Highlightly sync now persists: events parsed for the Brussels date, malformed/out-of-date provider events, D1 candidates, exact team-pair matches, kickoff-window matches, team-name misses, kickoff mismatches, and ambiguous fixtures.
+- The Results page displays ESPN per-league coverage and mapping failures. Settings shows the detailed Highlightly match diagnostics as part of the latest provider run.
+- Matching and settlement policy are **unchanged**. Each result still needs exact independent-source fixture identification and matching terminal status/score (or matching void status). No single-source settlement is permitted.
+- Regression tests cover missing team pairs, kickoff mismatch and ambiguity.
+
+### Last production sync evidence — IMPORTANT: rows predate PR #222 runtime
+The health snapshot taken immediately after the PR #222 deployment contained these previous run rows:
+- FootyNomad+ESPN run at 23:00: 4 eligible/due matches; 30 excluded by the current narrower settlement scope; FootyNomad returned 4 candidates; 4 ESPN leagues queried; ESPN returned 1 fixture; 0 confirmations; all 4 rejections were `ESPN_MATCH_NOT_UNIQUE`; no provider HTTP errors and no unmapped competitions.
+- FootyNomad+Highlightly run at 22:45: 4 due matches; provider returned 140 events across 2 pages; 0 matched D1 fixtures; no provider HTTP errors.
+- These run summaries were generated before the PR #222 deployment and therefore do not yet contain the newly added per-league and Highlightly rejection counters. Do not infer the new diagnostics are zero. The next post-deploy scheduled Highlightly run and/or authenticated manual Results refresh must produce fresh summary JSON before changing provider matching code.
+- No result, prediction, coupon or bankroll was settled by this health run.
+
+### Remaining gates — application is not yet 100% complete
+1. On Android, sign in with the existing D1 owner account and confirm the session is retained on reopen.
+2. In Settings, press **Sprawdź bazy D1** and inspect the new “Ostatnie synchronizacje wyników” panel after a post-deploy run.
+3. In Results, manually press **Odśwież** once to create fresh FootyNomad+ESPN diagnostics; inspect requested ESPN slugs, events by league, and unconfirmed reasons. Do not keep refreshing just to consume API quota.
+4. Run one controlled API-Football scan from the phone's browser using its already-saved local key; verify eligible fixtures, odds pagination, accepted bookmaker names, freshness and immutable first quote.
+5. Verify the app automatically persists virtual MAIN/MEGA/JACKPOT coupons, €5 stakes, correct potential returns and the visible selected market for every saved coupon leg. Do not make real bets.
+6. Verify a real match result only settles after two-source agreement, then confirm each prediction/coupon settles once without duplicates.
+7. On Android, export/restore JSON and CSV and verify only missing IDs are added; verify owner isolation and rollback behavior.
+8. Keep Supabase and both D1 cutover flags unchanged until all checks, user-data migration and rollback proof are complete.
+
+## Current completion boundary
+CI and Worker deployment are green, but this is **not 100% product acceptance**. The authenticated Android end-to-end checks and final Supabase source/rollback cutover are still open. Do not claim completion until those gates pass.
