@@ -98,6 +98,7 @@ describe("deterministic daily coupon request IDs", () => {
   });
 });
 
+describe("coupon validation threshold copy",()=>{it("reports the configured 65 percent minimum",()=>{expect(validateCoupon([{match_id:"threshold-copy",probability:65}])).toContain("Wszystkie zdarzenia muszą mieć prawdopodobieństwo powyżej 65%.");});});
 describe("minimum expected value for coupon candidates", () => {
   it("accepts only quotes with at least +3% expected value", () => {
     expect(hasMinimumCouponExpectedValue({ probability: 70, odds: 1.5 })).toBe(true);
