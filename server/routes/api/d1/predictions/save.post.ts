@@ -10,7 +10,6 @@ import {
 import { isEligibleEuropeanMatch } from "../../../../../src/lib/domain";
 import type { Market, Prediction, Verdict } from "../../../../../src/lib/types";
 
-const STORES = ["DB", "PREDICTIONS_A", "PREDICTIONS_B"] as const;
 const EDITABLE_COLUMNS = [
   "match_id", "model_version", "selection", "probability", "confidence",
   "verdict", "rationale", "group_name", "odds", "stake", "potential_return", "note",
@@ -85,8 +84,8 @@ export default defineHandler(async (event) => {
       const found = await Promise.all(stores.map((store) => store.prepare(
         "SELECT id FROM predictions WHERE owner_id = ? AND id = ? LIMIT 1",
       ).bind(user.id, id).first<{ id: string }>()));
-      const storeIndex = found.findIndex(Boolean);
-      if (storeIndex < 0) return jsonResponse({ ok: false, error: "PREDICTION_NOT_FOUND_OR_NOT_OWNED" }, 404);
+      const foundIndices = found.map((value, index) => value ? index : -1).filter((index) => index >= 0);
+      if (foundIndices.length === 0) return jsonResponse({ ok: false, error: "PREDICTION_NOT_FOUND_OR_NOT_OWNED" }, 404);
 
       const linked = await db.prepare(
         "SELECT 1 AS used FROM coupon_legs WHERE owner_id = ? AND prediction_id = ? LIMIT 1",
@@ -105,7 +104,9 @@ export default defineHandler(async (event) => {
       const columns = Object.keys(patch);
       const sql = "UPDATE predictions SET " + columns.map((column) => column + " = ?").join(",") +
         " WHERE owner_id = ? AND id = ?";
-      await stores[storeIndex]!.prepare(sql).bind(...columns.map((column) => patch[column] ?? null), user.id, id).run();
+      await Promise.all(foundIndices.map((index) =>
+        stores[index]!.prepare(sql).bind(...columns.map((column) => patch[column] ?? null), user.id, id).run(),
+      ));
       return jsonResponse({ ok: true, id, updated: true });
     }
 
