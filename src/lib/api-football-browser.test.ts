@@ -85,18 +85,23 @@ describe("browser-direct API-Football full daily scan transport", () => {
       }))
       .mockResolvedValueOnce(response({
         errors: [],
-        response: [{ fixture: { id: 10 }, teams: {}, bookmakers: [{ name: "Bwin" }] }],
+        response: [{ fixture: { id: 10 }, teams: {}, bookmakers: [{ id: 3, name: "Bet365" }] }],
         paging: { current: 1, total: 2 },
       }))
       .mockResolvedValueOnce(response({
         errors: [],
-        response: [{ fixture: { id: 11 }, teams: {}, bookmakers: [{ name: "Unibet" }] }],
+        response: [{ fixture: { id: 11 }, teams: {}, bookmakers: [{ id: 3, name: "Bet365" }] }],
         paging: { current: 2, total: 2 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [{ id: 1, name: "Bwin" }, { id: 2, name: "Unibet" }, { id: 3, name: "Bet365" }],
+        paging: { current: 1, total: 1 },
       }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(fixturesUrl).toContain("https://v3.football.api-sports.io/fixtures?");
     expect(fixturesUrl).toContain("date=2026-12-16");
@@ -119,6 +124,12 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_odds_pages_fetched).toBe(2);
     expect(result.api_football_odds_pages_total).toBe(2);
     expect(result.api_football_odds_complete).toBe(true);
+    expect(result.api_football_bookmakers_catalog).toEqual([{ id: 1, name: "Bwin" }, { id: 2, name: "Unibet" }]);
+    expect(result.api_football_bookmakers_catalog_total).toBe(3);
+    expect(result.api_football_bookmakers_catalog_status).toBe("fresh");
+    const [bookmakerCatalogUrl, bookmakerCatalogInit] = fetchMock.mock.calls[4] as [string, RequestInit];
+    expect(String(bookmakerCatalogUrl)).toContain("v3.football.api-sports.io/odds/bookmakers");
+    expect(new Headers(bookmakerCatalogInit.headers).get("x-apisports-key")).toBe(KEY);
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
@@ -127,11 +138,13 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const firstFetch = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [fixture(10, "England", "Premier League")], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1010, "Premier League", "England")], paging: { current: 1, total: 1 } }))
-      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [{ id: 1, name: "Bwin" }], paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", firstFetch);
     const first = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(first.api_football_fixtures_eligible).toBe(1);
-    expect(firstFetch).toHaveBeenCalledTimes(3);
+    expect(first.api_football_bookmakers_catalog_status).toBe("fresh");
+    expect(firstFetch).toHaveBeenCalledTimes(4);
 
     const secondFetch = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [fixture(10, "England", "Premier League")], paging: { current: 1, total: 1 } }))
@@ -140,6 +153,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const second = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(second.api_football_fixtures_eligible).toBe(1);
     expect(second.api_football_filter_diagnostics!.catalog_cache_hits).toBe(1);
+    expect(second.api_football_bookmakers_catalog_status).toBe("cached");
     expect(secondFetch).toHaveBeenCalledTimes(2);
   });
 
