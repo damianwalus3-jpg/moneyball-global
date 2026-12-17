@@ -340,6 +340,14 @@ export interface HighlightlySyncSummary {
   provider_dates_requested?: number;
   provider_pages_fetched?: number;
   provider_matches_available?: number;
+  provider_events_parsed_for_date?: number;
+  provider_invalid_events?: number;
+  d1_candidates_for_date?: number;
+  candidate_team_pairs_found?: number;
+  candidate_kickoff_matches?: number;
+  candidate_no_team_match?: number;
+  candidate_kickoff_mismatch?: number;
+  candidate_ambiguous_matches?: number;
   matched_fixtures?: number;
   verified_results_saved?: number;
   void_fixtures?: number;
@@ -439,7 +447,16 @@ export async function runD1HighlightlyResultsSync(
     summary.provider_pages_fetched = highlightlyResponse.pagesFetched;
     summary.provider_matches_available = highlightlyResponse.totalCount;
     const footy = parseFootyNomadResultsForMatches(await feedResponse.text(), date, matches);
-    const highlightly = parseHighlightlyMatches(highlightlyResponse.matches, date, matches);
+    const highlightlyInspection = inspectHighlightlyMatches(highlightlyResponse.matches, date, matches);
+    const highlightly = highlightlyInspection.matches;
+    summary.provider_events_parsed_for_date = highlightlyInspection.diagnostics.provider_events_parsed_for_date;
+    summary.provider_invalid_events = highlightlyInspection.diagnostics.provider_invalid_events;
+    summary.d1_candidates_for_date = highlightlyInspection.diagnostics.d1_candidates_for_date;
+    summary.candidate_team_pairs_found = highlightlyInspection.diagnostics.candidate_team_pairs_found;
+    summary.candidate_kickoff_matches = highlightlyInspection.diagnostics.candidate_kickoff_matches;
+    summary.candidate_no_team_match = highlightlyInspection.diagnostics.candidate_no_team_match;
+    summary.candidate_kickoff_mismatch = highlightlyInspection.diagnostics.candidate_kickoff_mismatch;
+    summary.candidate_ambiguous_matches = highlightlyInspection.diagnostics.candidate_ambiguous_matches;
     const observedAt = new Date().toISOString();
     const observationStatements = [];
     for (const match of matches) {
