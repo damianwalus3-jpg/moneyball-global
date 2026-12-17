@@ -335,7 +335,7 @@ async function processMatchResult(
 
   const legRows = await db.prepare(
     "SELECT id, coupon_id, prediction_id, status FROM coupon_legs WHERE owner_id = ? AND match_id = ?",
-  ).bind(match.owner_id, match.id).all<{ id: string; coupon_id: string; prediction_id: string }>();
+  ).bind(match.owner_id, match.id).all<{ id: string; coupon_id: string; prediction_id: string; status: string }>();
   const affectedCoupons = new Set<string>();
   const legStatements = [];
   for (const leg of legRows.results ?? []) {
