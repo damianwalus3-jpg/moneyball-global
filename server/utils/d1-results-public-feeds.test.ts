@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches } from "./d1-results-public-feeds";
+import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
 
 const match = {
   external_id: "123",
@@ -63,4 +64,22 @@ describe("independent public score feeds", () => {
     expect(confirmPublicResult({ ...match, away_team: "Anderlecht" }, footy, espn)).toBeNull();
     expect(confirmPublicResult({ ...match, kickoff_at: "2026-12-18T05:30:00Z" }, footy, espn)).toBeNull();
   });
+
+ 
+describe("ESPN league rotation", () => {
+  it("reaches every selected competition over successive cron slots", () => {
+    const leagues = Array.from({ length: 19 }, (_, index) => "league." + index);
+    const first = rotateEspnLeagues(leagues, 0, 8);
+    const second = rotateEspnLeagues(leagues, 1, 8);
+    const third = rotateEspnLeagues(leagues, 2, 8);
+    expect(first).toHaveLength(8);
+    expect(second).toHaveLength(8);
+    expect(third).toHaveLength(8);
+    expect(new Set([...first, ...second, ...third]).size).toBe(19);
+  });
+  it("returns no duplicates and handles small or invalid batches", () => {
+    expect(rotateEspnLeagues(["a", "a", "b"], 0, 8)).toEqual(["a", "b"]);
+    expect(rotateEspnLeagues(["a", "b"], 0, 0)).toEqual([]);
+  });
+});
 });
