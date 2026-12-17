@@ -1,0 +1,59 @@
+name: Moneyball Cloudflare Cron Proof
+
+on:
+  push:
+    branches:
+      - diag/cloudflare-cron-proof-20261217
+    paths:
+      - .github/workflows/moneyball-cron-proof.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cron-proof:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the deployed Cron Trigger through Cloudflare REST API
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Accept: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/moneyball-global/schedules")"
+          echo "$response" | jq '{success, schedules: .result.schedules}'
+          echo "$response" | jq -e '.success == true and any(.result.schedules[]?; .cron == "*/30 * * * *")' >/dev/null
+
+      - name: Read exact scheduled invocation history from Cloudflare GraphQL
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          start="$(date -u -d '90 minutes ago' '+%Y-%m-%dT%H:%M:%SZ')"
+          end="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          payload="$(jq -n \
+            --arg accountTag "$CLOUDFLARE_ACCOUNT_ID" \
+            --arg start "$start" \
+            --arg end "$end" \
+            --arg scriptName "moneyball-global" \
+            '{
+              query: "query CronProof($accountTag: String!, $start: Time!, $end: Time!, $scriptName: String!) { viewer { accounts(filter: {accountTag: $accountTag}) { workersInvocationsScheduled(limit: 100, filter: {scriptName: $scriptName, datetime_geq: $start, datetime_leq: $end}) { cpuTimeUs cron datetime environmentName scheduledDatetime scriptName status } } } }",
+              variables: {accountTag: $accountTag, start: $start, end: $end, scriptName: $scriptName}
+            }')"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Accept: application/json" \
+            -H "Content-Type: application/json" \
+            --data "$payload" \
+            "https://api.cloudflare.com/client/v4/graphql")"
+          echo "$response" | jq '{errors, events: .data.viewer.accounts[0].workersInvocationsScheduled}'
+          echo "$response" | jq -e '.errors == null and (.data.viewer.accounts[0].workersInvocationsScheduled | type == "array")' >/dev/null
