@@ -75,3 +75,25 @@ The code fix is deployed, but actual automatic coupon generation after a fresh s
 - Main CI run #50075652842: currently in progress at last checkpoint; geographic/source tests completed; full test suite running.
 - Cloudflare deploy run #50075652866: currently in progress at last checkpoint; migrations on all four production D1 databases completed successfully; remaining tests, build, deploy and D1 verification pending.
 - Do not claim PR #168's deployment complete until both workflows finish successfully.
+
+
+## Final deployment verification — PR #168 (2026-12-17, Europe/Brussels)
+- The earlier attempt of Cloudflare deploy run #50075652866 was cancelled during TypeScript; rerun attempt 2 completed successfully.
+- Workflow run #50075652866, attempt 2: SUCCESS.
+- Deploy job #154383985040: SUCCESS.
+- All steps verified SUCCESS: additive migrations on all four production D1 databases; geographic Europe helper; Supabase Edge Functions type-check; tests; API-Football egress relay syntax; TypeScript; Cloudflare Worker build; Cloudflare deployment; final verification of all four production D1 databases and eight migrations.
+- Deployed commit: `cfc4aaaea88b8f07b924a0286356110ba14bef3e`.
+- Main CI run #50075652842: SUCCESS (previously confirmed).
+- Canonical Cloudflare production is now confirmed deployed at the PR #168 commit. The old 75% validation message is corrected to 65%; the actual rule remains strictly above 65%.
+
+## Current handoff state — 2026-12-17
+- Latest main code commit: `cfc4aaaea88b8f07b924a0286356110ba14bef3e` (PR #168).
+- Latest checkpoint-only commit before this update: `0db5a81c30eeecce368509ff228ed2e3930e6d21`.
+- Cloudflare deploy: run #50075652866, attempt 2, job #154383985040 — SUCCESS; four production D1 databases and eight migrations verified.
+- The automatic coupon generator is NOT yet end-to-end verified after PR #167/#168. No claim is made that MAIN/MEGA/JACKPOT were saved in production.
+- Immediate next step: user runs a fresh Europe daily scan from the Android app (API-Football Pro key remains in that phone browser's localStorage). Then inspect per-type generator report and Kupony page; verify saved auto coupon names, legs, combined odds, €5 stake, and matching bankroll entries.
+- Never ask the user to paste or reveal the API key. Do not move it to repository/server secrets. Do not use TinyFish.
+- Do not repeat already merged PRs #157–#168 or reimplement their fixes. Continue from current main and inspect current source before making changes.
+- Preserve all coupon rules: probability strictly >65%; EV >=+3%; fresh confirmed pre-match odds from any available bookmaker; MAIN 1 leg; MEGA exactly 3 distinct matches; JACKPOT 1–20 legs with combined odds 2.80–3.00; €5 virtual stake; Europe only; kickoff today in Brussels and still future; no live/finished matches; no duplicate fixtures across same-day automatic batch or active coupons. Never lower thresholds or force weak coupons.
+- Production stack: Cloudflare Workers + four D1 databases. Vercel is not canonical. User works Android-only. Virtual/paper coupons only; never place real bets.
+- When reporting progress, distinguish merged code, successful deployment, and verified end-to-end production behavior. Do not mark the generator complete until a real post-deployment scan and persisted coupons/ledger are verified.
