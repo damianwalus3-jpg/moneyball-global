@@ -8,7 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Field } from "@/components/app/ui-bits";
 import { MatchPicker } from "@/components/app/MatchPicker";
 import { insertRow, updateRow } from "@/lib/db";
-import { CANDIDATE_MIN_PROBABILITY, impliedProbability, PICK_LABELS, PICKS } from "@/lib/domain";
+import { CANDIDATE_MIN_PROBABILITY, FIXED_STAKE_EUR, impliedProbability, PICK_LABELS, PICKS } from "@/lib/domain";
 import { fmtPct, parseDecimal } from "@/lib/format";
 import { useAction } from "@/lib/queries";
 import type { Market, Match, Prediction, Verdict } from "@/lib/types";
@@ -71,8 +71,8 @@ export function PredictionForm({
   const save = useAction(
     async () => {
       const stake = prediction
-        ? (prediction.verdict !== "WYBRANY" && form.verdict === "WYBRANY" ? 4 : Number(prediction.stake ?? 4))
-        : 4;
+        ? (prediction.verdict !== "WYBRANY" && form.verdict === "WYBRANY" ? FIXED_STAKE_EUR : Number(prediction.stake ?? 4))
+        : FIXED_STAKE_EUR;
       const row = {
         match_id: form.match_id,
         model_version: form.model_version.trim() || "MANUAL",

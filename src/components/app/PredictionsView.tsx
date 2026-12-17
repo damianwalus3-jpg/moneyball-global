@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { ConfirmDelete, EmptyState, PageHeader, SelectionBadge, SettlementBadge, StatCard } from "@/components/app/ui-bits";
 import { PredictionForm } from "@/components/forms/PredictionForm";
 import { deleteRow, fetchPredictionsPage, updateRow, type PredictionPageCursor } from "@/lib/db";
-import { impliedProbability, isEligibleEuropeanMatch, MARKET_LABELS, PICK_LABELS } from "@/lib/domain";
+import { FIXED_STAKE_EUR, impliedProbability, isEligibleEuropeanMatch, MARKET_LABELS, PICK_LABELS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { predictionCouponLegsQuery, predictionMatchesQuery, tableQuery, useAction } from "@/lib/queries";
 import { fmtDateTime } from "@/lib/time";
@@ -120,9 +120,9 @@ export function PredictionsView({ market }: { market: Market }) {
     return updateRow("predictions", prediction.id, {
       verdict: promoting ? "WYBRANY" : "ODRZUCONY",
       ...(promoting ? {
-        stake: 4,
+        stake: FIXED_STAKE_EUR,
         potential_return: odds != null && Number.isFinite(odds) && odds > 1
-          ? Math.round(4 * odds * 100) / 100
+          ? Math.round(FIXED_STAKE_EUR * odds * 100) / 100
           : null,
       } : {}),
     });

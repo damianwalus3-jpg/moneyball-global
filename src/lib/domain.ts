@@ -11,6 +11,8 @@ import type {
   TransactionType,
 } from "./types";
 import { brusselsDayKey } from "./time";
+import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stake.ts";
+export { FIXED_STAKE_EUR };
 import { isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization.ts";
 
