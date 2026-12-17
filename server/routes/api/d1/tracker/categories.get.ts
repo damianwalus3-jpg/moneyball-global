@@ -13,9 +13,9 @@ export default defineHandler(async (event) => {
     ).bind(user.id).all<Record<string, unknown>>();
     return jsonResponse({ ok: true, categories: (result.results ?? []).map((row) => ({
       ...row,
-      is_system: Number(row.is_system) === 1,
-      is_active: Number(row.is_active) === 1,
-      include_in_official_finance: Number(row.include_in_official_finance) === 1,
+      is_system: Number(row["is_system"]) === 1,
+      is_active: Number(row["is_active"]) === 1,
+      include_in_official_finance: Number(row["include_in_official_finance"]) === 1,
     })) });
   } catch {
     return jsonResponse({ ok: false, error: "TRACKER_CATEGORIES_QUERY_FAILED" }, 503);
