@@ -26,7 +26,7 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Apply additive D1 migrations to all four production databases
         run: |
-          bunx wrangler d1 migrations apply moneyball-global-db --remote --yes
+          bunx wrangler d1 migrations apply moneyball-global-db --remote --force
           bunx wrangler d1 migrations apply moneyball-predictions-a-db --remote --yes
           bunx wrangler d1 migrations apply moneyball-predictions-b-db --remote --yes
           bunx wrangler d1 migrations apply moneyball-provider-odds-db --remote --yes
