@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildD1CouponPageData, normalizeD1Prediction } from "../../server/utils/d1-coupon-page";
+import { buildD1CouponPageData, normalizeD1CouponLeg, normalizeD1Prediction } from "../../server/utils/d1-coupon-page";
 
 const match = {
   id: "match-1",
@@ -125,6 +125,43 @@ describe("D1 coupon-page assembly", () => {
     expect(row.prediction_type).toBe("1X2");
     expect(row.pick).toBe("1");
     expect(row.selection_status).toBe("WYBRANY");
+  });
+
+  it("preserves the stored market, selection and probability when a prediction row has no enrichment", () => {
+    const goals = normalizeD1CouponLeg({
+      id: "leg-goals",
+      owner_id: "owner-1",
+      coupon_id: "coupon-1",
+      prediction_id: "prediction-archived",
+      leg_number: 1,
+      odds: 1.48,
+      status: "pending",
+      created_at: "2026-12-16T08:30:00.000Z",
+      match_id: "match-1",
+      prediction_type: "GOALS",
+      pick: "OVER_2.5",
+      probability: 77,
+    });
+    const doubleChance = normalizeD1CouponLeg({
+      id: "leg-dc",
+      owner_id: "owner-1",
+      coupon_id: "coupon-2",
+      prediction_id: "prediction-dc",
+      leg_number: 1,
+      odds: 1.42,
+      status: "pending",
+      created_at: "2026-12-16T08:30:00.000Z",
+      match_id: "match-1",
+      prediction_type: "DC",
+      pick: "X2",
+      probability: 74,
+    });
+    expect(goals.prediction_type).toBe("GOALS");
+    expect(goals.pick).toBe("OVER_2.5");
+    expect(goals.probability).toBe(77);
+    expect(doubleChance.prediction_type).toBe("DC");
+    expect(doubleChance.pick).toBe("X2");
+    expect(doubleChance.probability).toBe(74);
   });
 
   it("does not include a coupon if a linked prediction is missing from the imported owner data", () => {
