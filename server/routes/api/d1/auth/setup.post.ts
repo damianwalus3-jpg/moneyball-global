@@ -65,7 +65,26 @@ export default defineHandler(async (event) => {
     stage = "OWNER_COUNT";
     const users = await db.prepare("SELECT COUNT(*) AS count FROM app_users").first<{ count: number }>();
     if (Number(users?.count ?? 0) === 0) {
-      return jsonResponse({ ok: false, error: "OWNER_DATA_IMPORT_REQUIRED" }, 409);
+      // A deliberately empty fresh D1 database may bootstrap exactly one new owner.
+      // The one-time Worker secret is mandatory; the atomic INSERT prevents two
+      // concurrent requests from claiming the first-owner slot.
+      stage = "FIRST_OWNER_CREATE";
+      const ownerId = crypto.randomUUID();
+      const credentials = await hashPassword(password);
+      const created = await db.prepare(
+        "INSERT INTO app_users (id, email, password_hash, password_salt) " +
+        "SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM app_users)",
+      ).bind(ownerId, email, credentials.password_hash, credentials.password_salt).run();
+      if (created.success === false || Number(created.meta?.changes ?? 0) !== 1) {
+        return jsonResponse({ ok: false, error: "OWNER_ALREADY_ACTIVATED" }, 409);
+      }
+      stage = "FIRST_OWNER_SESSION_CREATE";
+      const session = await createSession(db, ownerId);
+      return jsonResponse(
+        { ok: true, user: { id: ownerId, email }, expiresAt: session.expiresAt },
+        201,
+        { "Set-Cookie": session.cookie },
+      );
     }
     if (!existing) {
       return jsonResponse({ ok: false, error: "OWNER_ACCOUNT_NOT_FOUND" }, 409);
