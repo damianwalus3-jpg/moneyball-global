@@ -41,6 +41,7 @@ describe("all-bookmaker Supabase odds migration", () => {
     expect(migration).toContain("'odds_price_timestamp',(v_now-interval '7 hours')::text");
     expect(migration).toContain("'odds_provider_polled_at',now()::text");
     expect(migration).toContain("'odds_price_timestamp',now()::text");
+    expect(migration).toContain(") IS NOT TRUE THEN RAISE EXCEPTION 'A locked first quote must remain usable");
   });
 
   it("validates manual source URLs and does not add a storage-heavy index", () => {
