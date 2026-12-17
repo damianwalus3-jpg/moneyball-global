@@ -4,7 +4,9 @@ import {
   createD1CouponBatch,
   fetchD1CouponPageData,
   fetchD1LatestScanRun,
+  fetchD1ResultsPage,
   getD1Session,
+  runD1ResultsSync,
   runD1DailyScan,
 } from "./d1-api";
 import type { Prediction } from "./types";
@@ -202,5 +204,80 @@ describe("browser-direct API-Football scan transport", () => {
     expect(body).toContain('"api_football_odds_coverage"');
     expect(body).not.toContain("private@example.test");
     expect(body).not.toContain(key);
+  });
+});
+
+
+describe("D1 results read and synchronization", () => {
+  it("requests a D1 results page with stable keyset cursor parameters", async () => {
+    const page = {
+      rows: [{ match: { id: "match-1" }, result: null, picks: [{ id: "pick-1" }] }],
+      has_more: true,
+      next_cursor: { kickoff_at: "2026-12-17T10:00:00.000Z", id: "match-1" },
+      matches_count: 2,
+      picks_count: 3,
+      selected_picks: 1,
+      verified: 0,
+      needs_result: 1,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, ...page }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1ResultsPage({
+      filter: "final",
+      search: "Arsenal",
+      cursor: { kickoff_at: "2026-12-17T11:00:00.000Z", id: "22222222-2222-4222-8222-222222222222" },
+    })).resolves.toEqual(page);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const parsed = new URL(String(url), "https://moneyball.test");
+    expect(parsed.pathname).toBe("/api/d1/results-page");
+    expect(parsed.searchParams.get("filter")).toBe("final");
+    expect(parsed.searchParams.get("search")).toBe("Arsenal");
+    expect(parsed.searchParams.get("before_kickoff")).toBe("2026-12-17T11:00:00.000Z");
+    expect(parsed.searchParams.get("before_id")).toBe("22222222-2222-4222-8222-222222222222");
+    expect(init.credentials).toBe("same-origin");
+    expect(init.cache).toBe("no-store");
+  });
+
+  it("triggers the authenticated D1 result sync without calling a Supabase function", async () => {
+    const payload = {
+      ok: true,
+      run_id: "run-1",
+      status: "partial",
+      summary: {
+        ok: true,
+        due_matches: 4,
+        dual_source_confirmations: 2,
+        verified_results_saved: 2,
+        predictions_settled: 3,
+        coupons_settled: 1,
+        provider_errors: ["ESPN HTTP 403"],
+      },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1ResultsSync()).resolves.toEqual({
+      run_id: "run-1",
+      status: "partial",
+      summary: payload.summary,
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/results/sync");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("same-origin");
+    expect(JSON.parse(String(init.body))).toEqual({});
   });
 });
