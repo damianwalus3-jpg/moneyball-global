@@ -15,6 +15,8 @@ export function useAction<TArgs, TResult = unknown>(
         queryClient.invalidateQueries({ queryKey: ["d1-bankroll"] }),
         queryClient.invalidateQueries({ queryKey: ["d1-coupon-page-data"] }),
         queryClient.invalidateQueries({ queryKey: ["d1-latest-scan-run"] }),
+        queryClient.invalidateQueries({ queryKey: ["d1-dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["d1-dashboard-coupons"] }),
         queryClient.invalidateQueries({ queryKey: ["live-d1-match-page"] }),
         queryClient.invalidateQueries({ queryKey: ["live-d1-statistics"] }),
         queryClient.resetQueries({ queryKey: ["results-pages"] }),
@@ -46,6 +48,8 @@ export function useAction<TArgs, TResult = unknown>(
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["d1-bankroll"] }),
         queryClient.invalidateQueries({ queryKey: ["d1-coupon-page-data"] }),
+        queryClient.invalidateQueries({ queryKey: ["d1-dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["d1-dashboard-coupons"] }),
         queryClient.invalidateQueries({ queryKey: ["live-d1-match-page"] }),
         queryClient.invalidateQueries({ queryKey: ["live-d1-statistics"] }),
         queryClient.resetQueries({ queryKey: ["results-pages"] }),

@@ -1,4 +1,4 @@
-import { CANDIDATE_MIN_PROBABILITY, isValidPick } from "./domain";
+import { CANDIDATE_MIN_PROBABILITY, isEligibleEuropeanMatch, isValidPick } from "./domain";
 import { brusselsInputToISO } from "./time";
 import type { Gender, Market, Selection, Verdict } from "./types";
 
@@ -127,6 +127,19 @@ export function parseScanRows(
       return;
     }
 
+    if (gender !== "men" || !isEligibleEuropeanMatch({
+      country: value(row, "country") || null,
+      competition,
+      league: competition,
+      gender,
+      home_team: home,
+      away_team: away,
+      source: "CSV import",
+    })) {
+      errors.push({ row: rowNumber, message: "Import CSV dopuszcza wyłącznie europejskie ligi krajowe seniorów mężczyzn. Uzupełnij country, competition i gender=men." });
+      return;
+    }
+
     const key = matchKey(kickoff, home, away, competition ?? "", gender);
     if (!matches.has(key)) {
       matches.set(key, {
@@ -162,12 +175,14 @@ export function parseScanRows(
     }
 
     const rawVerdict = value(row, "verdict").toUpperCase();
-    const verdict: Verdict =
-      rawVerdict === "WYBRANY" || rawVerdict === "ODRZUCONY"
-        ? rawVerdict
-        : probability != null && probability > threshold
-          ? "WYBRANY"
-          : "ODRZUCONY";
+    // An explicit CSV verdict may not bypass the strict probability gate.
+    // "WYBRANY" is valid only when the stored probability is strictly above
+    // the configured threshold; missing/low values are always rejected.
+    const verdict: Verdict = rawVerdict === "ODRZUCONY"
+      ? "ODRZUCONY"
+      : probability != null && probability > threshold
+        ? "WYBRANY"
+        : "ODRZUCONY";
 
     predictions.push({
       matchKey: key,
