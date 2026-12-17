@@ -138,17 +138,20 @@ describe("browser-direct API-Football scan transport", () => {
       }), { status: 200, headers: { "content-type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         errors: [],
-        response: [{
-          fixture: { id: 7788, date: kickoff },
-          teams: { home: { name: "Arsenal" }, away: { name: "Chelsea" } },
-          update,
-          bookmakers: [],
-        }],
+        response: {
+          account: { firstname: "Private", email: "private@example.test" },
+          subscription: { plan: "Pro", active: true },
+          requests: { current: 10, limit_day: 7500 },
+        },
+      }), { status: 200, headers: { "content-type": "application/json", "X-RateLimit-Remaining": "7" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        errors: [],
+        response: [{ id: 1, name: "Bwin" }],
         paging: { current: 1, total: 1 },
       }), { status: 200, headers: { "content-type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         errors: [],
-        response: [{ id: 1, name: "Bwin" }],
+        response: [],
         paging: { current: 1, total: 1 },
       }), { status: 200, headers: { "content-type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
@@ -161,20 +164,24 @@ describe("browser-direct API-Football scan transport", () => {
 
     const result = await runD1DailyScan();
     expect(result.scan_id).toBe("scan-1");
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures");
     expect(new Headers(fixturesInit.headers).get("x-apisports-key")).toBe(key);
     const [catalogUrl, catalogInit] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(String(catalogUrl)).toContain("v3.football.api-sports.io/leagues?season=" + scanSeason);
     expect(new Headers(catalogInit.headers).get("x-apisports-key")).toBe(key);
-    const [oddsUrl, oddsInit] = fetchMock.mock.calls[2] as [string, RequestInit];
-    expect(String(oddsUrl)).toContain("v3.football.api-sports.io/odds");
-    expect(new Headers(oddsInit.headers).get("x-apisports-key")).toBe(key);
+    const [accountUrl, accountInit] = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(String(accountUrl)).toBe("https://v3.football.api-sports.io/status");
+    expect(new Headers(accountInit.headers).get("x-apisports-key")).toBe(key);
     const [bookmakerCatalogUrl, bookmakerCatalogInit] = fetchMock.mock.calls[3] as [string, RequestInit];
     expect(String(bookmakerCatalogUrl)).toContain("v3.football.api-sports.io/odds/bookmakers");
     expect(new Headers(bookmakerCatalogInit.headers).get("x-apisports-key")).toBe(key);
-    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[4] as [string, RequestInit];
+    const [oddsUrl, oddsInit] = fetchMock.mock.calls[4] as [string, RequestInit];
+    expect(String(oddsUrl)).toContain("v3.football.api-sports.io/odds");
+    expect(String(oddsUrl)).toContain("bookmaker=1");
+    expect(new Headers(oddsInit.headers).get("x-apisports-key")).toBe(key);
+    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[5] as [string, RequestInit];
     expect(moneyballUrl).toBe("/api/d1/scan/run");
     const body = String(moneyballInit.body);
     expect(body).toContain('"api_football_source":"browser"');
@@ -184,6 +191,10 @@ describe("browser-direct API-Football scan transport", () => {
     expect(body).toContain('"catalog_seasons":[' + scanSeason + ']');
     expect(body).toContain('"api_football_bookmakers_catalog"');
     expect(body).toContain('"name":"Bwin"');
+    expect(body).toContain('"api_football_bookmaker_queries"');
+    expect(body).toContain('"api_football_account"');
+    expect(body).toContain('"api_football_odds_coverage"');
+    expect(body).not.toContain("private@example.test");
     expect(body).not.toContain(key);
   });
 });
