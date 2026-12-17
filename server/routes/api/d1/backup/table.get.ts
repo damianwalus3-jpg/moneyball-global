@@ -1,8 +1,8 @@
 import { defineHandler } from "nitro";
-import { COLUMNS } from "../../../../src/lib/schema";
-import { type TableName } from "../../../../src/lib/types";
-import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../utils/d1-auth";
-import { isD1BackupTable, mergeD1BackupRows } from "../../../../utils/d1-backup";
+import { COLUMNS } from "../../../../../src/lib/schema";
+import { type TableName } from "../../../../../src/lib/types";
+import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../../utils/d1-auth";
+import { isD1BackupTable, mergeD1BackupRows } from "../../../../../utils/d1-backup";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
