@@ -99,7 +99,7 @@ export default defineHandler(async (event) => {
         changed += part.length;
       }
     }
-    return jsonResponse({ ok: true, changed, already_classified });
+    return jsonResponse({ ok: true, changed, already_classified: alreadyClassified });
   } catch {
     return jsonResponse({ ok: false, error: "TRACKER_CLASSIFICATION_FAILED_RETRY_SAFE" }, 503);
   }
