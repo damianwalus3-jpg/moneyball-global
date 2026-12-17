@@ -15,6 +15,12 @@ jobs:
   cron-proof:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout diagnostic workflow
+        uses: actions/checkout@v4
+      - name: Install Bun and project dependencies for module AST parsing
+        uses: oven-sh/setup-bun@v2
+      - name: Install project dependencies
+        run: bun install --frozen-lockfile
       - name: Verify the deployed Cron Trigger through Cloudflare REST API
         shell: bash
         env:
@@ -103,6 +109,7 @@ jobs:
               payload = part.get_payload(decode=True) or b""
               source = payload.decode("utf-8", "replace")
               if any(key in source for key in ("D1_SCHEDULER_START_RECORD_FAILED", "moneyball-d1-results-sync", "runD1AutomaticResultSync")):
+                  Path("/tmp/moneyball-worker-main.mjs").write_bytes(payload)
                   print({
                       "module": name,
                       "bytes": len(payload),
@@ -163,6 +170,64 @@ jobs:
                           print("TAIL EXPORT CONTEXT", position, source[max(0,position-800):position+1800].replace("\\n", " ")[:2700])
           PY
 
+      - name: Parse actual deployed Worker exports and scheduled handler reachability
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s /tmp/moneyball-worker-main.mjs
+          node --input-type=module <<'JS'
+          import ts from "typescript";
+          import { readFileSync } from "node:fs";
+
+          const fileName = "/tmp/moneyball-worker-main.mjs";
+          const source = readFileSync(fileName, "utf8");
+          const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+          console.log("Module bytes:", Buffer.byteLength(source));
+          console.log("AST top-level statements:", sf.statements.length);
+          console.log("Parse diagnostics:", sf.parseDiagnostics.length);
+          for (const diagnostic of sf.parseDiagnostics.slice(0, 10)) {
+            const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\\n");
+            console.log("PARSE:", message, "at", diagnostic.start);
+          }
+
+          const exported = [];
+          for (const statement of sf.statements) {
+            if (ts.isExportAssignment(statement)) {
+              exported.push({ kind: "default-assignment", expression: statement.expression.getText(sf).slice(0, 2400) });
+            } else if (ts.isExportDeclaration(statement)) {
+              const elements = statement.exportClause && ts.isNamedExports(statement.exportClause)
+                ? statement.exportClause.elements.map((element) => ({
+                    exported: element.name.text,
+                    local: element.propertyName?.text ?? element.name.text,
+                  }))
+                : [];
+              exported.push({ kind: "export-declaration", elements, module: statement.moduleSpecifier?.getText(sf) ?? null });
+            } else {
+              const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) ?? [] : [];
+              if (modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
+                exported.push({ kind: ts.SyntaxKind[statement.kind], text: statement.getText(sf).slice(0, 1600) });
+              }
+            }
+          }
+          console.log("TOP-LEVEL EXPORTS:", JSON.stringify(exported));
+
+          const hits = [];
+          function visit(node, path) {
+            const name = node.name && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))
+              ? node.name.text : null;
+            const nextPath = name ? path + "." + name : path;
+            if (name === "scheduled" && (ts.isMethodDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node))) {
+              hits.push({
+                path: nextPath,
+                kind: ts.SyntaxKind[node.kind],
+                snippet: node.getText(sf).slice(0, 1800),
+              });
+            }
+            ts.forEachChild(node, (child) => visit(child, nextPath));
+          }
+          visit(sf, "module");
+          console.log("SCHEDULED AST NODES:", JSON.stringify(hits));
+          JS
       - name: Read exact scheduled invocation history from Cloudflare GraphQL
         shell: bash
         env:
