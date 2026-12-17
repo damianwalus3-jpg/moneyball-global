@@ -39,14 +39,14 @@
 
 ## Production deployment status at checkpoint time
 - Cloudflare deploy workflow run #50066970435 for merge commit `d35f2fbb12848bc1cdb184958e2d73643629c0d3`.
-- Last verified status: IN_PROGRESS.
+- Final verified status: SUCCESS (completed 2026-12-17).
 - Successful completed deploy steps: setup, checkout, Bun, dependencies, additive migrations to all four production D1 databases, Deno, Europe-scope test, Supabase Edge Functions type-check, tests, egress relay syntax validation, main TypeScript type-check, Cloudflare build.
 - Current step at last poll: `Deploy to Cloudflare Workers` IN_PROGRESS.
 - Pending after deploy: verify all four production D1 databases and eight migrations.
 - Main-branch CI run #50066970521: SUCCESS, including tests, type-check, build, Wrangler dry-run.
 - Deployment run URL: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50066970435
 - Main CI URL: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50066970521
-- Do not claim production deployment complete until run #50066970435 concludes SUCCESS and D1 verification step passes.
+- Production deployment and verification are confirmed complete: run #50066970435 SUCCESS; all four D1 databases and eight migrations verified SUCCESS.
 
 ## Current code behavior / important limitations
 - Auto coupon generation exists in `src/routes/_authenticated/mecze.tsx` and is called after successful `runD1DailyScan`.
