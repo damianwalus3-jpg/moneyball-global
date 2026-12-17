@@ -446,29 +446,57 @@ export async function runD1AutomaticResultSync(
   };
 
   for (const date of dates) {
-    let fixtures: ApiFootballResultFixture[];
-    try {
-      fixtures = await fetchApiFootballDay(env, date);
-      summary.provider_dates_requested = Number(summary.provider_dates_requested) + 1;
-    } catch (error) {
-      summary.ok = false;
-      summary.provider_errors!.push(date + ": " + (error instanceof Error ? error.message : "provider_error"));
-      continue;
-    }
     const matches = byDate.get(date) ?? [];
+    let fixtures: ApiFootballResultFixture[] = [];
+    let apiFootballAvailable = false;
+    if (hasProxy) {
+      try {
+        fixtures = await fetchApiFootballDay(env, date);
+        apiFootballAvailable = true;
+        summary.provider_dates_requested = Number(summary.provider_dates_requested) + 1;
+      } catch (error) {
+        summary.provider_errors!.push("API-Football " + date + ": " + (error instanceof Error ? error.message : "provider_error"));
+      }
+    }
+    let publicFeeds: Awaited<ReturnType<typeof fetchPublicFeedsForDate>> | null = null;
+    if (!apiFootballAvailable) {
+      publicFeeds = await fetchPublicFeedsForDate(date, matches);
+      summary.public_feed_dates_requested = Number(summary.public_feed_dates_requested) + 1;
+      summary.provider_errors!.push(...publicFeeds.errors);
+    }
     for (const match of matches) {
       const fixture = fixtures.find((item) => item.fixture_id === String(match.external_id));
-      if (!fixture || !isExactApiFootballMatch(match, fixture)) continue;
-      const state = classifyApiFootballFixtureStatus(fixture.status_short);
-      if (state !== "finished" && state !== "void") continue;
-      const processed = await processMatchResult(db, stores, match, fixture, nowIso);
+      if (fixture && isExactApiFootballMatch(match, fixture)) {
+        const state = classifyApiFootballFixtureStatus(fixture.status_short);
+        if (state === "finished" || state === "void") {
+          const processed = await processMatchResult(db, stores, match, fixture, nowIso, "API-Football");
+          if (processed.status === "finished") summary.verified_results_saved = Number(summary.verified_results_saved) + 1;
+          if (processed.status === "void") summary.void_fixtures = Number(summary.void_fixtures) + 1;
+          summary.predictions_settled = Number(summary.predictions_settled) + processed.predictions;
+          summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
+          continue;
+        }
+      }
+      if (!publicFeeds) continue;
+      const confirmed = confirmPublicResult(match, publicFeeds.footyNomad as never, publicFeeds.espn as never);
+      if (!confirmed) continue;
+      summary.dual_source_confirmations = Number(summary.dual_source_confirmations) + 1;
+      const synthetic: ApiFootballResultFixture = {
+        fixture_id: String(match.external_id),
+        status_short: confirmed.status === "void" ? "PST" : "FT",
+        kickoff_at: match.kickoff_at,
+        home_team: match.home_team,
+        away_team: match.away_team,
+        home_score: confirmed.status === "finished" ? confirmed.home : null,
+        away_score: confirmed.status === "finished" ? confirmed.away : null,
+      };
+      const processed = await processMatchResult(db, stores, match, synthetic, nowIso, "FootyNomad+ESPN");
       if (processed.status === "finished") summary.verified_results_saved = Number(summary.verified_results_saved) + 1;
       if (processed.status === "void") summary.void_fixtures = Number(summary.void_fixtures) + 1;
       summary.predictions_settled = Number(summary.predictions_settled) + processed.predictions;
       summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
     }
   }
-
   console.log("[moneyball-d1-results-sync]", JSON.stringify(summary));
   return summary;
 }
