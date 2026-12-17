@@ -68,15 +68,19 @@ export default defineHandler(async (event) => {
     }
 
     const groupsWithRows = new Map<string, { group: StoreGroup; ids: string[] }>();
+    let alreadyClassified = 0;
     for (const id of ids) {
       const item = found.get(id)!;
+      if (item.sourceClass !== null) {
+        alreadyClassified += 1;
+        continue;
+      }
       const existing = groupsWithRows.get(item.group.key) ?? { group: item.group, ids: [] };
-      if (item.sourceClass === null) existing.ids.push(id);
+      existing.ids.push(id);
       groupsWithRows.set(item.group.key, existing);
     }
-    let changed = 0, alreadyClassified = 0;
+    let changed = 0;
     for (const { group, ids: groupIds } of groupsWithRows.values()) {
-      if (!groupIds.length) { alreadyClassified += group.ids.length; continue; }
       for (let offset = 0; offset < groupIds.length; offset += 40) {
         const part = groupIds.slice(offset, offset + 40);
         const statements = [];
