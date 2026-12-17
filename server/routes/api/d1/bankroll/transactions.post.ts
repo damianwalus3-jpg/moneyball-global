@@ -5,7 +5,7 @@ import {
   jsonResponse,
   parseJson,
   validOrigin,
-} from "../../../utils/d1-auth";
+} from "../../../../utils/d1-auth";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TRANSACTION_TYPES = new Set(["deposit", "withdrawal", "stake", "return", "adjustment"]);
@@ -47,8 +47,10 @@ export default defineHandler(async (event) => {
     if (!UUID.test(id)) return jsonResponse({ ok: false, error: "INVALID_TRANSACTION_ID" }, 400);
   }
 
+  let transactionId: string | null = null;
   try {
     if (action === "delete") {
+      transactionId = id;
       const existing = await db.prepare(
         "SELECT id FROM bankroll_transactions WHERE id = ? AND owner_id = ? LIMIT 1",
       ).bind(id, user.id).first<{ id: string }>();
@@ -89,7 +91,7 @@ export default defineHandler(async (event) => {
         if (!coupon) return jsonResponse({ ok: false, error: "COUPON_NOT_FOUND" }, 404);
       }
 
-      const transactionId = id || crypto.randomUUID();
+      transactionId = id || crypto.randomUUID();
       const legacyType = transactionType === "return" ? "payout" : transactionType;
       const write = id
         ? db.prepare(
@@ -127,7 +129,7 @@ export default defineHandler(async (event) => {
     const rows = transactions.results ?? [];
     return jsonResponse({
       ok: true,
-      transaction_id: id || (rows.find((row) => row["occurred_at"] === body["occurred_at"])?.["id"] as string | undefined) || null,
+      transaction_id: transactionId,
       transactions: rows,
       coupons: coupons.results ?? [],
       balance: rows[0]?.["balance_after"] ?? null,
