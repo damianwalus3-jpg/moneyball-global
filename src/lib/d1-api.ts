@@ -99,7 +99,7 @@ export async function saveD1Prediction(row: Record<string, unknown>, id?: string
     "/api/d1/predictions/save",
     { method: "POST", body: JSON.stringify({ ...(id ? { id } : {}), row }) },
   );
-  return { id: result.id, created: result.created, updated: result.updated };
+  return { id: result.id, ...(result.created === undefined ? {} : { created: result.created }), ...(result.updated === undefined ? {} : { updated: result.updated }) };
 }
 export async function updateD1Prediction(id: string, patch: Record<string, unknown>): Promise<void> {
   await saveD1Prediction(patch, id);
