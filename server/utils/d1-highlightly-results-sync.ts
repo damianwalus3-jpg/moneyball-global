@@ -179,7 +179,11 @@ function confirmIndependentPair(
   return null;
 }
 
-export async function fetchHighlightly(date: string, apiKey: string): Promise<HighlightlyFetchResult> {
+export async function fetchHighlightly(
+  date: string,
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HighlightlyFetchResult> {
   const allMatches: unknown[] = [];
   let totalCount: number | null = null;
   let offset = 0;
@@ -200,7 +204,7 @@ export async function fetchHighlightly(date: string, apiKey: string): Promise<Hi
     url.searchParams.set("limit", String(HIGHLIGHTLY_PAGE_SIZE));
     url.searchParams.set("offset", String(offset));
 
-    const response = await fetch(url, {
+    const response = await fetcher(url, {
       headers: { "x-rapidapi-key": apiKey, Accept: "application/json" },
       signal: AbortSignal.timeout(12_000),
     });
@@ -237,9 +241,15 @@ export async function fetchHighlightly(date: string, apiKey: string): Promise<Hi
       throw new Error("HIGHLIGHTLY_PAGINATION_NO_PROGRESS:" + offset);
     }
 
-    const remaining = Number(response.headers.get("x-ratelimit-requests-remaining"));
-    if (Number.isFinite(remaining) && remaining < 1) {
-      throw new Error("HIGHLIGHTLY_DAILY_QUOTA_EXHAUSTED_BEFORE_OFFSET:" + (offset + pageLimit));
+    const remainingHeader = response.headers.get("x-ratelimit-requests-remaining");
+    if (remainingHeader !== null) {
+      const remaining = Number(remainingHeader);
+      if (!Number.isSafeInteger(remaining) || remaining < 0) {
+        throw new Error("HIGHLIGHTLY_INVALID_RATE_LIMIT_HEADER");
+      }
+      if (remaining < 1) {
+        throw new Error("HIGHLIGHTLY_DAILY_QUOTA_EXHAUSTED_BEFORE_OFFSET:" + (offset + pageLimit));
+      }
     }
 
     offset = pageOffset + pageLimit;
