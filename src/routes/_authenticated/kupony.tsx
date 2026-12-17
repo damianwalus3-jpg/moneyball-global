@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { cancelD1Coupon, createD1CouponBatch } from "@/lib/d1-api";
 import { d1CouponPageDataQuery, d1LatestScanRunQuery } from "@/lib/queries";
-import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, buildCouponBatch, buildJackpotCoupon, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
+import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, buildCouponBatch, buildSingleCouponBatch, buildJackpotCoupon, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
@@ -53,7 +53,7 @@ function Kupony(){
   mutationFn:()=>{
    const requestId=saveRequestId.current;
    if(!requestId)throw new Error("Wygeneruj podgląd kuponu ponownie przed zapisem.");
-   return createD1CouponBatch(preview,{requestId,namePrefix:name.trim()||"MONEYBALL",couponType:couponMode,scanRunId:scan.data?.id??null,stake:5,targetLegs:couponMode==="MAIN"?1:3,notes:couponMode==="JACKPOT"?"AKO target 3.00; actual legs "+(preview[0]?.length??0):null});
+   return createD1CouponBatch(preview,{requestId,namePrefix:name.trim()||"MONEYBALL",couponType:couponMode,scanRunId:scan.data?.id??null,stake:5,targetLegs:couponMode==="MAIN"?1:3,notes:couponMode==="JACKPOT"?"AKO target 2.90; actual legs "+(preview[0]?.length??0):null});
   },
   onSuccess:async(r)=>{toast.success("Zapisano "+r.created+" kupon(ów) po 5 €.");saveRequestId.current=null;setPreview([]);await client.invalidateQueries({queryKey:["d1-coupon-page-data"]});await client.invalidateQueries({queryKey:["d1-dashboard"]});await client.invalidateQueries({queryKey:["live-d1-statistics"]});},
   onError:(e:Error)=>toast.error(e.message)
@@ -65,23 +65,30 @@ function Kupony(){
  });
  function generate(){
   const next = couponMode === "MAIN"
-    ? (uniqueCandidates[0] ? [[uniqueCandidates[0]]] : [])
+    ? buildSingleCouponBatch(uniqueCandidates,1)
     : couponMode === "MEGA"
       ? buildCouponBatch(uniqueCandidates,1)
       : (()=>{const jackpot=buildJackpotCoupon(uniqueCandidates);return jackpot.length? [jackpot] : [];})();
   saveRequestId.current=next.length?crypto.randomUUID():null;
   setPreview(next);
-  if(couponMode==="JACKPOT"&&!next.length)toast.info("Nie znaleziono zestawu świeżych kursów dającego AKO 2,85–3,15. Nie obniżono kryteriów.");
+  if(couponMode==="JACKPOT"&&!next.length)toast.info("Nie znaleziono zestawu świeżych kursów dającego AKO 2,80–3,00. Nie obniżono kryteriów.");
 }
  const open=coupons.filter(c=>c.status==="pending"),won=coupons.filter(c=>c.status==="won").length,lost=coupons.filter(c=>c.status==="lost").length;
+ const settledWon=coupons.filter(c=>c.status==="won");
+ const settledLost=coupons.filter(c=>c.status==="lost");
+ const grossPaid=settledWon.reduce((sum,c)=>sum+Math.max(0,Number(c.potential_return??0)),0);
+ const netWon=settledWon.reduce((sum,c)=>sum+Math.max(0,Number(c.potential_return??0))-Math.max(0,Number(c.stake??5)),0);
+ const lostAmount=settledLost.reduce((sum,c)=>sum+Math.max(0,Number(c.stake??5)),0);
+ const netBalance=netWon-lostAmount;
  return <div>
-  <PageHeader eyebrow="Wyłącznie zatwierdzone prognozy z aktualnym kursem" title="Kupony" description="Każdy nowy kupon ma stawkę €5. Kurs łączny × stawka pokazuje szacowany zwrot brutto."/>
+  <PageHeader eyebrow="Wyłącznie zatwierdzone prognozy z aktualnym kursem" title="Kupony" description="MAIN wybiera najwyższe prawdopodobieństwo, MEGA trzy najlepsze mecze, JACKPOT celuje w AKO 2,80–3,00. Każdy kupon ma stawkę 5 €."/>
   {query.isError&&<section role="alert" className="surface-card mb-4 border border-destructive/40 p-4">
    <div className="font-semibold text-destructive">Nie udało się pobrać danych kuponów</div>
    <p className="mt-1 text-sm text-muted-foreground">{query.error instanceof Error?query.error.message:"Wystąpił błąd połączenia z MONEYBALL D1."}</p>
    <Button className="mt-3" size="sm" variant="outline" onClick={()=>void query.refetch()} disabled={query.isFetching}>{query.isFetching?"Ponawiam…":"Spróbuj ponownie"}</Button>
   </section>}
-  <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4"><StatCard label="Kupony zapisane" value={coupons.length}/><StatCard label="W grze" value={open.length}/><StatCard label="Wygrane" value={won}/><StatCard label="Przegrane" value={lost}/></div>
+  <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4"><StatCard label="Kupony zapisane" value={coupons.length}/><StatCard label="W grze" value={open.length}/><StatCard label="Wygrane" value={won}/><StatCard label="Przegrane" value={lost}/></div>
+  <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3"><StatCard label="Wypłaty brutto" value={fmtMoney(grossPaid)}/><StatCard label="Straty ze stawek" value={fmtMoney(lostAmount)}/><StatCard label="Bilans netto" value={fmtMoney(netBalance)}/></div>
   <section className="surface-card mb-5 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold uppercase">Generator kuponu</h2><Badge variant="outline">STAŁA STAWKA 5 €</Badge></div>
    <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant={couponMode==="MAIN"?"default":"outline"} onClick={()=>{setCouponMode("MAIN");setPreview([]);saveRequestId.current=null;}}>MAIN · 1 mecz</Button><Button size="sm" variant={couponMode==="MEGA"?"default":"outline"} onClick={()=>{setCouponMode("MEGA");setPreview([]);saveRequestId.current=null;}}>MEGA · 3 mecze</Button><Button size="sm" variant={couponMode==="JACKPOT"?"default":"outline"} onClick={()=>{setCouponMode("JACKPOT");setPreview([]);saveRequestId.current=null;}}>JACKPOT · AKO 3.00</Button></div>
    <label className="mt-3 block text-xs text-muted-foreground">Nazwa kuponu</label><input value={name} onChange={e=>setName(e.target.value)} className="mt-1 h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm"/>
@@ -160,6 +167,9 @@ function Kupony(){
        <div><div className="eyebrow">Zwrot brutto</div><div className="num text-lg font-bold">{fmtMoney(totals.grossReturn)}</div></div>
       </div>
       {totals.netProfit!=null&&<div className="mt-1 text-xs text-muted-foreground">Zysk netto po odjęciu stawki: <strong className="text-foreground">{fmtMoney(totals.netProfit)}</strong>.</div>}
+      {c.status==="won"&&<div className="mt-2 rounded-md border border-border p-2 text-sm"><div>Wypłata brutto: <strong>{fmtMoney(c.potential_return)}</strong></div><div>Zysk netto: <strong>{fmtMoney(Number(c.potential_return??0)-Number(c.stake??5))}</strong></div></div>}
+      {c.status==="lost"&&<div className="mt-2 rounded-md border border-border p-2 text-sm">Strata kuponu: <strong>{fmtMoney(-Number(c.stake??5))}</strong></div>}
+      {c.status==="void"&&<div className="mt-2 rounded-md border border-border p-2 text-sm">Zwrot stawki: <strong>{fmtMoney(c.stake??5)}</strong> · wynik netto 0,00 €</div>}
       {totals.combinedOdds==null&&<div className="mt-2 text-xs text-warning">Brak pełnego zestawu zapisanych kursów — nie wyświetlam sztucznego kursu 0,00.</div>}
       {c.status==="pending"&&<Button className="mt-3" size="sm" variant="outline" onClick={()=>cancel.mutate(c.id)} disabled={cancel.isPending}><Trash2/> Anuluj i zwróć stawkę</Button>}
      </article>;
