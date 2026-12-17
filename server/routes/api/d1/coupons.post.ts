@@ -16,6 +16,7 @@ import {
 import {
   dedupeEuropeanMatches,
   hasFreshConfirmedOdds,
+  hasMinimumCouponExpectedValue,
   isEligibleCouponPrediction,
   isEligibleEuropeanMatch,
   isFinishedStatus,
@@ -201,6 +202,9 @@ export default defineHandler(async (event) => {
       const match = matchById.get(prediction.match_id);
       if (!isEligibleCouponPrediction(prediction as never)) {
         return jsonResponse({ ok: false, error: "PREDICTION_NOT_ELIGIBLE", prediction_id: predictionId }, 409);
+      }
+      if (!hasMinimumCouponExpectedValue(prediction as never)) {
+        return jsonResponse({ ok: false, error: "EXPECTED_VALUE_TOO_LOW", prediction_id: predictionId }, 409);
       }
       const kickoffMs = match?.kickoff_at ? Date.parse(match.kickoff_at) : NaN;
       const matchStatus = String(match?.status ?? "").toLowerCase();
