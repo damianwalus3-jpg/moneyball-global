@@ -199,6 +199,7 @@ function Mecze(){
     <div className="mt-1 rounded-lg border border-border p-2 text-xs text-muted-foreground">
      **Wyjaśnienie zapisu prognoz:** nowe prognozy: {result.predictions_created} · wcześniejsze prognozy z niezmiennym kursem użyte ponownie: {result.locked_predictions_reused??0} · wcześniejsze odrzucenia bez kursu pominięte jako duplikaty: {result.duplicate_unpriced_predictions_skipped??0}.
      <div className="mt-1">Rynki modelu z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0}. Ponowne użycie istniejącego typu chroni jego pierwszy potwierdzony kurs i nie tworzy drugiego rekordu.</div>
+     {result.fixture_coverage&&<div className="mt-2 grid grid-cols-2 gap-1"><div>Mecze przeanalizowane: {result.fixture_coverage.analyzed}</div><div>Mecze z prognozą modelu: {result.fixture_coverage.with_model_picks}</div><div>Bez historii: {result.fixture_coverage.without_verified_history}</div><div>Ze świeżym kursem: {result.fixture_coverage.with_fresh_quotes}</div><div>Bez świeżego kursu: {result.fixture_coverage.without_fresh_quotes}</div></div>}
     </div>
     {result.odds_provider && result.odds_provider_status!=="no_key" && result.odds_provider_status!=="not_configured" && (
      <div className="mt-3 rounded-lg border border-border p-3">
