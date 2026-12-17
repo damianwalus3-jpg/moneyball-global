@@ -855,24 +855,11 @@ export async function prepareBrowserApiFootballScanInput(
       accountError = providerError(error);
     }
 
-    const quotaAllowsCatalogueRefresh = account != null
-      && (account.requests_remaining != null || account.requests_per_minute_remaining != null)
-      && (account.requests_remaining == null || account.requests_remaining > 0)
-      && (account.requests_per_minute_remaining == null || account.requests_per_minute_remaining > 0);
-    // A reference-catalogue refresh is an API call too. Never fetch it after the
-    // account reports exhausted quota; use a validated cache or fail closed.
-    const bookmakerCatalog = await fetchBookmakerCatalog(key, !accountError && quotaAllowsCatalogueRefresh);
-    const catalogueRequestConsumed = bookmakerCatalog.status === "fresh"
-      || bookmakerCatalog.status === "unavailable"
-      || (bookmakerCatalog.status === "stale" && Boolean(bookmakerCatalog.error));
-    const accountAfterCatalogue = account ? {
-      ...account,
-      requests_remaining: account.requests_remaining == null ? null
-        : Math.max(0, account.requests_remaining - (catalogueRequestConsumed ? 1 : 0)),
-      requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null
-        : Math.max(0, account.requests_per_minute_remaining - (catalogueRequestConsumed ? 1 : 0)),
-    } : null;
-    const odds = await fetchAllBookmakerOdds(key, date, accountAfterCatalogue);
+    // The odds response already contains each bookmaker's display name and ID.
+    // Reuse a cached catalogue only as a name fallback; do not spend a scarce
+    // provider request refreshing a catalogue that is not needed to fetch odds.
+    const bookmakerCatalog = await fetchBookmakerCatalog(key, false);
+    const odds = await fetchAllBookmakerOdds(key, date, account);
     const oddsCoverage = collectOddsCoverage(fixtureData.fixtures);
     return {
       api_football_source: "browser",
