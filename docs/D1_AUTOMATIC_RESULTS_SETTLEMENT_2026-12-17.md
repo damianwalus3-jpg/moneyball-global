@@ -11,16 +11,16 @@ Automatically check finished matches without requiring the user to keep the Andr
 - Deployment workflow applies pending migrations to all four production D1 databases and verifies 8/8 migrations.
 
 ## Result-source policy
-1. If the dedicated API-Football relay is configured, request one Brussels-date fixture list and require exact API-Football fixture ID, exact normalized home/away teams and kickoff within six hours.
-2. Do not send background API-Football calls directly through Cloudflare's shared egress. Prior production evidence identified shared-IP firewall/rate-limit failures, and the dedicated relay had not been activated.
-3. Without the relay, or when API-Football has no exact fixture / a non-terminal status / no valid final score, use the free FootyNomad day feed and ESPN scoreboard for competitions represented by due fixtures.
-4. The free fallback settles a result only when both independent sources return exactly one matching fixture, the same Brussels day, the same home/away teams, kickoff within six hours, final status and identical non-negative integer score. Postponement/cancellation is voided only when both feeds agree on a void status.
-5. API-Football returning NS/LIVE for an exact match no longer suppresses public-feed confirmation. Its non-terminal state is treated as an unresolved result, not proof that the match is still pending.
-6. Due-match rows (maximum 400 per run), result dates (maximum four per run) and ESPN leagues (maximum eight per date) rotate on each 30-minute cron slot so larger backlogs, older dates and leagues beyond the first eight cannot be starved indefinitely.
-7. Missing fixtures, ambiguous team matches, incomplete scores, source disagreement, still-live/scheduled states or source errors leave the match and coupon leg pending. No score is guessed.
+
+1. **Only two result providers are allowed: FootyNomad and ESPN.** The scheduled result synchronizer does not call API-Football and does not use its key, proxy URL or relay.
+2. For each Brussels date, fetch the FootyNomad daily results page and ESPN scoreboards for the competitions represented by due fixtures.
+3. Accept a result only when each source returns exactly one matching fixture, on the same Brussels day, with the same normalized home/away teams, kickoff within six hours, matching final/void state and identical non-negative integer score. Postponement/cancellation is accepted only when both feeds agree.
+4. Missing fixtures, ambiguous matches, incomplete scores, source disagreement, still-live/scheduled states or provider errors leave the match and coupon leg pending. No score is guessed.
+5. Due-match rows (maximum 400 per run), result dates (maximum four per run) and ESPN leagues (maximum eight per date) rotate on each 30-minute cron slot so larger backlogs, older dates and leagues beyond the first eight cannot be starved indefinitely.
+6. Match identifiers already stored in D1 are used only to join results to predictions and coupons; they are not used to query API-Football.
 
 ## Settlement and accounting
-- Verified final scores are upserted into `match_results` with `verified=1` and an explicit source label (`API-Football` or `FootyNomad+ESPN`).
+- Verified final scores are upserted into `match_results` with `verified=1` and an explicit source label (`FootyNomad+ESPN`).
 - Match status becomes finished only after a verified final score. Confirmed postponed/cancelled/abandoned fixtures void pending predictions and coupon legs.
 - Supported prediction settlement: 1X2, Double Chance and the eight existing GOALS selections (BTTS and O/U 1.5, 2.5, 3.5). Unsupported selections remain pending rather than being guessed.
 - Predictions are updated in the main D1 database and both prediction shards.
@@ -30,7 +30,7 @@ Automatically check finished matches without requiring the user to keep the Andr
 - PAPER coupons are excluded from official bankroll accounting.
 
 ## Tests and verification required
-- Unit tests cover final/void/live API-Football statuses, exact fixture identity, valid scores, all supported prediction markets, FootyNomad parsing, ESPN parsing, exact dual-source confirmation, conflicting scores and ambiguous fixtures.
+- Unit tests cover final/void/live public provider statuses, exact fixture identity, valid scores, all supported prediction markets, FootyNomad parsing, ESPN parsing, exact dual-source confirmation, conflicting scores and ambiguous fixtures.
 - CI must pass tests, typecheck, production build and Wrangler validation.
 - Production deployment must apply all four D1 migrations and pass the live `/api/d1/health` check.
 - First live cron result must be inspected through `automatic_results_sync` in the health response. A green deploy alone is not proof that any real match has been settled.
@@ -46,7 +46,7 @@ No new paid provider, relay host, VPS or billing resource is provisioned by this
 - Cloudflare deployment run `50054749409` completed SUCCESS; deployed Worker version `9f1e2314-365f-4a6f-8ed9-45ac60e2e67d`.
 - Production health verification returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`.
 - All four production D1 databases passed: main 8/8, predictions_a 8/8, predictions_b 8/8, odds 8/8 migrations; no missing required tables.
-- Production API-Football transport reports `direct`; the dedicated relay is not activated. Therefore the scheduled job uses the free FootyNomad+ESPN dual-source fallback. No new paid relay/VPS was created.
+- The result scheduler uses only FootyNomad and ESPN; API-Football transport and relay are not part of result synchronization.
 - At deployment health check, `automatic_results_sync=null`, which means the first scheduled invocation had not yet written a run record. Do not claim a real coupon has been automatically settled until a later health response shows a completed run with verified results and coupon counts.
 - Production cutover and historical user-data migration remain false; this change does not migrate or rewrite old user data.
 
