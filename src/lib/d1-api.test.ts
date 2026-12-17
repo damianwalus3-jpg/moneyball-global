@@ -9,6 +9,7 @@ import {
   fetchD1LatestScanRun,
   fetchD1ResultsPage,
   importD1TableRows,
+  importD1Scan,
   getD1Session,
   runD1ResultsSync,
   runD1DailyScan,
@@ -391,5 +392,81 @@ describe("D1 table backup import client", () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     expect(body["referenced_prediction_ids"]).toBeUndefined();
+  });
+});
+
+
+describe("D1 manual CSV scan import", () => {
+  const parsed = {
+    matches: [{
+      key: "2026-12-17T19:00|arsenal|chelsea|premier league|men",
+      kickoff_at: "2026-12-17T19:00:00.000Z",
+      competition: "Premier League",
+      country: "England",
+      gender: "men" as const,
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+    }],
+    predictions: [{
+      matchKey: "2026-12-17T19:00|arsenal|chelsea|premier league|men",
+      market: "1X2" as const,
+      selection: "1" as const,
+      probability: 70,
+      odds: 1.8,
+      confidence: "HIGH",
+      verdict: "WYBRANY" as const,
+      rationale: "Forma i przewaga własnego boiska",
+      model_version: "MANUAL_IMPORT",
+      group_name: "TEST",
+    }],
+    errors: [],
+  };
+
+  it("sends the canonical scan payload to authenticated D1 and maps the server result", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({
+        ok: true,
+        scan_id: "scan-1",
+        new_matches: 1,
+        reused_matches: 0,
+        new_predictions: 1,
+        source: "Cloudflare D1",
+      }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(importD1Scan(parsed, "  CSV import  ")).resolves.toEqual({
+      newMatches: 1,
+      reusedMatches: 0,
+      predictions: 1,
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/scan/import");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("same-origin");
+    expect(init.cache).toBe("no-store");
+    expect(JSON.parse(String(init.body))).toEqual({
+      source: "CSV import",
+      matches: parsed.matches,
+      predictions: parsed.predictions,
+    });
+  });
+
+  it("refuses to submit parser errors before making a network request", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(importD1Scan({ ...parsed, errors: [{ row: 2, message: "bad row" }] }, "CSV import"))
+      .rejects.toThrow("Popraw błędy");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("requires a non-empty source label before making a network request", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(importD1Scan(parsed, "   ")).rejects.toThrow("Podaj źródło skanu");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
