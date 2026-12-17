@@ -66,40 +66,6 @@ function accountResponse(
   }, 200, { "X-RateLimit-Remaining": String(perMinuteRemaining) });
 }
 
-function bookmakerCatalogue() {
-  return response({
-    errors: [],
-    response: [
-      { id: 6, name: "Bwin" },
-      { id: 10, name: "Ladbrokes" },
-      { id: 16, name: "Unibet" },
-      { id: 3, name: "Bet365" },
-    ],
-    paging: { current: 1, total: 1 },
-  });
-}
-
-function oddsForBookmaker(fixtureId: number, bookmakerId: number, bookmakerName: string) {
-  return response({
-    errors: [],
-    response: [{
-      fixture: { id: fixtureId, date: "2026-12-16T20:00:00+01:00" },
-      teams: { home: { name: "Arsenal" }, away: { name: "Chelsea" } },
-      update: new Date().toISOString(),
-      bookmakers: [{
-        id: bookmakerId,
-        name: bookmakerName,
-        bets: [{
-          id: 1,
-          name: "Match Winner",
-          values: [{ value: "Home", odd: "2.10" }, { value: "Draw", odd: "3.20" }, { value: "Away", odd: "3.50" }],
-        }],
-      }],
-    }],
-    paging: { current: 1, total: 1 },
-  });
-}
-
 function oddsForAllBookmakers(fixtureId: number) {
   return response({
     errors: [],
@@ -302,16 +268,15 @@ describe("browser-direct API-Football full daily scan transport", () => {
           subscription: { plan: "Free", active: true },
           requests: { current: 100, limit_day: 100 },
         },
-      }, 200, { "X-RateLimit-Remaining": "0" }))
-      .mockResolvedValueOnce(bookmakerCatalogue());
+      }, 200, { "X-RateLimit-Remaining": "0" }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(result.api_football_account?.requests_remaining).toBe(0);
-    expect(result.api_football_bookmaker_queries?.map(query => query.status)).toEqual(["empty"]);
+    expect(result.api_football_bookmaker_queries?.map(query => query.status)).toEqual(["skipped_quota"]);
     expect(result.api_football_odds).toEqual([]);
-    expect(result.api_football_odds_complete).toBe(true);
+    expect(result.api_football_odds_complete).toBe(false);
   });
 
   it("uses the last available daily API request for all bookmakers instead of a catalogue refresh", async () => {
@@ -327,8 +292,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(result.api_football_account?.requests_remaining).toBe(1);
     expect(result.api_football_bookmakers_catalog_status).toBe("not_checked");
-    expect(result.api_football_bookmaker_queries?.every(query => query.status === "skipped_quota")).toBe(true);
+    expect(result.api_football_bookmaker_queries?.map(query => query.status)).toEqual(["empty"]);
     expect(result.api_football_odds).toEqual([]);
+    expect(result.api_football_odds_complete).toBe(true);
   });
 
   it("uses the remaining API quota on one paginated all-bookmaker odds request", async () => {
