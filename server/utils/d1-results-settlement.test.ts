@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import {
+  calculateD1PredictionSettlement,
+  classifyApiFootballFixtureStatus,
+  getVerifiedApiFootballScore,
+  isExactApiFootballMatch,
+} from "./d1-results-settlement";
+
+describe("API-Football result status", () => {
+  it.each(["FT", "AET", "PEN"])("%s is a final result", (status) => {
+    expect(classifyApiFootballFixtureStatus(status)).toBe("finished");
+  });
+  it.each(["PST", "CANC", "ABD"])("%s voids an unplayed fixture", (status) => {
+    expect(classifyApiFootballFixtureStatus(status)).toBe("void");
+  });
+  it.each(["1H", "HT", "2H", "ET", "LIVE", "SUSP"])("%s is never settled", (status) => {
+    expect(classifyApiFootballFixtureStatus(status)).toBe("live");
+  });
+  it("does not accept missing or negative scores as a verified result", () => {
+    expect(getVerifiedApiFootballScore({fixture_id:"1",status_short:"FT",kickoff_at:null,home_team:"A",away_team:"B",home_score:null,away_score:1})).toBeNull();
+    expect(getVerifiedApiFootballScore({fixture_id:"1",status_short:"FT",kickoff_at:null,home_team:"A",away_team:"B",home_score:-1,away_score:1})).toBeNull();
+  });
+  it("accepts only a final status with integer scores", () => {
+    expect(getVerifiedApiFootballScore({fixture_id:"1",status_short:"FT",kickoff_at:null,home_team:"A",away_team:"B",home_score:2,away_score:1})).toEqual({home:2,away:1});
+    expect(getVerifiedApiFootballScore({fixture_id:"1",status_short:"1H",kickoff_at:null,home_team:"A",away_team:"B",home_score:2,away_score:1})).toBeNull();
+  });
+});
+
+describe("API-Football fixture identity", () => {
+  const match = { external_id:"123", kickoff_at:"2026-12-17T19:00:00.000Z", home_team:"Club Brugge", away_team:"KAA Gent" };
+  const fixture = { fixture_id:"123", status_short:"FT", kickoff_at:"2026-12-17T19:00:00.000Z", home_team:"Club Brugge", away_team:"KAA Gent", home_score:2, away_score:1 };
+  it("requires the exact provider fixture ID, teams and near-identical kickoff", () => {
+    expect(isExactApiFootballMatch(match, fixture)).toBe(true);
+    expect(isExactApiFootballMatch(match, {...fixture,fixture_id:"124"})).toBe(false);
+    expect(isExactApiFootballMatch(match, {...fixture,away_team:"Anderlecht"})).toBe(false);
+    expect(isExactApiFootballMatch(match, {...fixture,kickoff_at:"2026-12-18T05:30:00.000Z"})).toBe(false);
+  });
+});
+
+describe("D1 prediction settlement", () => {
+  it("settles 1X2 and double chance outcomes", () => {
+    expect(calculateD1PredictionSettlement("1X2","1",2,0)).toBe("won");
+    expect(calculateD1PredictionSettlement("1X2","X",2,0)).toBe("lost");
+    expect(calculateD1PredictionSettlement("DOUBLE_CHANCE","1X",0,0)).toBe("won");
+    expect(calculateD1PredictionSettlement("DC","12",1,1)).toBe("lost");
+  });
+  it("settles all supported goal markets", () => {
+    expect(calculateD1PredictionSettlement("GOALS","BTTS_YES",1,1)).toBe("won");
+    expect(calculateD1PredictionSettlement("GOALS","BTTS_NO",0,2)).toBe("won");
+    expect(calculateD1PredictionSettlement("GOALS","OVER_2.5",2,1)).toBe("won");
+    expect(calculateD1PredictionSettlement("GOALS","UNDER_3.5",2,1)).toBe("won");
+    expect(calculateD1PredictionSettlement("GOALS","OVER_3.5",2,1)).toBe("lost");
+  });
+  it("leaves unsupported markets and picks unsettled", () => {
+    expect(calculateD1PredictionSettlement("GOALS","ASIAN_HANDICAP",2,1)).toBeNull();
+    expect(calculateD1PredictionSettlement("1X2","HOME",2,1)).toBeNull();
+  });
+});
