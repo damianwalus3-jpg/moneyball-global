@@ -12,7 +12,7 @@ import { insertRow, updateRow, fetchAll } from "@/lib/db";
 import { saveD1BankrollTransaction } from "@/lib/d1-api";
 import { FIXED_STAKE_EUR, canPromoteManualOdds, hasFreshConfirmedOdds, isCouponCandidate, isFreshOddsTimestamp, isValidOddsSourceUrl, TX_LABELS } from "@/lib/domain";
 import { matchLabel, parseDecimal } from "@/lib/format";
-import { useAction } from "@/lib/queries";
+import { useAction } from "@/lib/use-action";
 import { brusselsInputToISO, isoToBrusselsInput, nowBrusselsInput } from "@/lib/time";
 import type { BankrollTransaction, Coupon, Match, MatchResult, OddsSnapshot, Prediction, ScanRun, TransactionType } from "@/lib/types";
 
