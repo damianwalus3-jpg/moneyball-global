@@ -60,7 +60,7 @@ export function parseFootyNomadResultsForMatches(
   date: string,
   matches: D1ResultMatchIdentity[],
 ): PublicScoreFixture[] {
-  const fixturePattern = /<a\\b([^>]*\\bhref=["'](?:https?:\\/\\/footynomad\\.com)?\\/fixture\\/[^"']+["'][^>]*)>([\\s\\S]*?)<\\/a>/gi;
+  const fixturePattern = /<a\b([^>]*\bhref=["'](?:https?:\/\/footynomad\.com)?\/fixture\/[^"']+["'][^>]*)>([\s\S]*?)<\/a>/gi;
   const fixtures: PublicScoreFixture[] = [];
   let matchResult: RegExpExecArray | null;
 
@@ -68,16 +68,16 @@ export function parseFootyNomadResultsForMatches(
     const attributes = matchResult[1] ?? "";
     const body = matchResult[2] ?? "";
     const href = (attributes.match(/href=["']([^"']+)/i) ?? [])[1] ?? "";
-    const id = (href.match(/\\/fixture\\/(\\d+)/i) ?? [])[1];
+    const id = (href.match(/\/fixture\/(\d+)/i) ?? [])[1];
     if (!id) continue;
 
-    const home = cleanHtml((body.match(/<span[^>]*class=["'][^"']*ticket-home[^"']*["'][^>]*>([\\s\\S]*?)<\\/span>/i) ?? [])[1] ?? "");
-    const away = cleanHtml((body.match(/<span[^>]*class=["'][^"']*ticket-away[^"']*["'][^>]*>([\\s\\S]*?)<\\/span>/i) ?? [])[1] ?? "");
+    const home = cleanHtml((body.match(/<span[^>]*class=["'][^"']*ticket-home[^"']*["'][^>]*>([\s\S]*?)<\/span>/i) ?? [])[1] ?? "");
+    const away = cleanHtml((body.match(/<span[^>]*class=["'][^"']*ticket-away[^"']*["'][^>]*>([\s\S]*?)<\/span>/i) ?? [])[1] ?? "");
     const kickoffRaw = (body.match(/<time[^>]*datetime=["']([^"']+)/i) ?? [])[1] ?? null;
     const kickoff = kickoffRaw && Number.isFinite(Date.parse(kickoffRaw)) ? new Date(kickoffRaw).toISOString() : null;
     const className = (attributes.match(/class=["']([^"']+)/i) ?? [])[1] ?? "";
-    const homeScoreRaw = (body.match(/class=["'][^"']*ticket-hs[^"']*["'][^>]*>(\\d+)</i) ?? [])[1];
-    const awayScoreRaw = (body.match(/class=["'][^"']*ticket-as[^"']*["'][^>]*>(\\d+)</i) ?? [])[1];
+    const homeScoreRaw = (body.match(/class=["'][^"']*ticket-hs[^"']*["'][^>]*>(\d+)</i) ?? [])[1];
+    const awayScoreRaw = (body.match(/class=["'][^"']*ticket-as[^"']*["'][^>]*>(\d+)</i) ?? [])[1];
     const status = className.includes("ticket-ft") ? "FT"
       : className.includes("ticket-live") ? "LIVE"
       : className.includes("ticket-pst") ? "PST"
