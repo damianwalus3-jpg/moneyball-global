@@ -712,7 +712,14 @@ async function fetchRecentTeamHistory(key:string,fixtures:Array<Record<string,un
   const missing:Array<[number,string]>=[];
   for(const [id] of teams){const raw=storage()?.getItem(TEAM_HISTORY_CACHE_PREFIX+id);let value:Record<string,unknown>|null=null;try{const parsed=raw?JSON.parse(raw):null;if(parsed&&typeof parsed.cachedAt==="number"&&Date.now()-parsed.cachedAt>=0&&Date.now()-parsed.cachedAt<TEAM_HISTORY_CACHE_TTL_MS&&Array.isArray(parsed["rows"]))value=parsed;}catch{/* ignore invalid cache */}
     if(value){cached++;for(const row of value["rows"] as Record<string,unknown>[]){const key=String(row["external_id"]??"");if(key)rows.set(key,row);}}else missing.push([id,teams.get(id)!]);}
-  const available=Math.min(account.requests_remaining??0,account.requests_per_minute_remaining??0);
+  // API-Football may omit X-RateLimit-Remaining. An unknown per-minute quota is not zero:
+  // use the verified daily quota and keep the conservative 80-request history cap.
+  // If both quotas are unknown, fail closed and do not spend requests.
+  const dailyAvailable=account.requests_remaining;
+  const minuteAvailable=account.requests_per_minute_remaining;
+  const available=dailyAvailable==null&&minuteAvailable==null
+    ?0
+    :Math.min(dailyAvailable??80,minuteAvailable??80);
   const budget=Math.min(80,Math.max(0,Math.floor(available/3)),missing.length);
   for(const [id] of missing.slice(0,budget)){
     try{const body=await requestProviderPayload(key,"/fixtures?team="+encodeURIComponent(String(id))+"&last=10&timezone="+encodeURIComponent("Europe/Brussels"));requested++;requestsUsed++;const accepted:Array<Record<string,unknown>>=[];
