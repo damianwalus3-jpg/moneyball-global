@@ -1,5 +1,4 @@
 import { defineHandler } from "nitro";
-import { COLUMNS } from "../../../../../src/lib/schema";
 import { TABLES_IN_ORDER, type TableName } from "../../../../../src/lib/types";
 import {
   getD1Environment,
@@ -13,6 +12,12 @@ import { makeD1BackupInsert, normalizeD1BackupRow, predictionRestorePlacement } 
 
 const MAX_ROWS = 50;
 const ID_CHUNK = 80;
+const USER_COLUMNS = ["id", "email", "password_hash", "password_salt", "created_at", "updated_at", "disabled"] as const;
+
+async function tableColumns(db: D1DatabaseBinding, table: string): Promise<string[]> {
+  const result = await db.prepare("PRAGMA table_info(" + table + ")").all<{ name: string }>();
+  return (result.results ?? []).map((row) => row.name);
+}
 
 async function selectByIds(
   db: D1DatabaseBinding,
@@ -27,8 +32,7 @@ async function selectByIds(
     if (!chunk.length) continue;
     const placeholders = chunk.map(() => "?").join(",");
     const result = await db.prepare(
-      "SELECT " + COLUMNS[table].join(",") + " FROM " + table +
-      " WHERE owner_id = ? AND id IN (" + placeholders + ")",
+      "SELECT * FROM " + table + " WHERE owner_id = ? AND id IN (" + placeholders + ")",
     ).bind(ownerId, ...chunk).all<Record<string, unknown>>();
     rows.push(...(result.results ?? []));
   }
@@ -44,29 +48,67 @@ async function applyBatch(db: D1DatabaseBinding, statements: D1Statement[]): Pro
   return changes;
 }
 
+async function insertRows(
+  db: D1DatabaseBinding,
+  table: TableName,
+  rows: Record<string, unknown>[],
+  ownerId: string,
+): Promise<number> {
+  if (!rows.length) return 0;
+  const columns = await tableColumns(db, table);
+  if (!columns.includes("id")) throw new Error("Brak kolumny id w tabeli D1: " + table);
+  const normalized = rows.map((row) => normalizeD1BackupRow(table, row, ownerId, columns)).filter(
+    (row): row is Record<string, unknown> => row !== null,
+  );
+  if (!normalized.length) return 0;
+  return applyBatch(db, normalized.map((row) => makeD1BackupInsert(db, table, row, columns)));
+}
+
 async function mirrorArchiveDependencies(
   main: D1DatabaseBinding,
   target: D1DatabaseBinding,
   ownerId: string,
   predictions: Record<string, unknown>[],
 ): Promise<void> {
-  const matchIds = [...new Set(predictions.map((row) => String(row["match_id"] ?? "")).filter(Boolean))];
-  const matches = await selectByIds(main, "matches", ownerId, matchIds);
-  const matchMap = new Map(matches.map((row) => [String(row["id"]), row]));
-  const missingMatches = matchIds.filter((id) => !matchMap.has(id));
-  if (missingMatches.length) throw new Error("Nie można przywrócić prognoz: brakuje meczów nadrzędnych w D1.");
+  const userRow = await main.prepare(
+    "SELECT id,email,password_hash,password_salt,created_at,updated_at,disabled FROM app_users WHERE id = ? LIMIT 1",
+  ).bind(ownerId).first<Record<string, unknown>>();
+  if (!userRow) throw new Error("Brak konta D1 wymaganego do przywrócenia archiwum prognoz.");
 
-  const scanIds = [...new Set(matches.map((row) => String(row["scan_run_id"] ?? "")).filter(Boolean))];
-  const scans = await selectByIds(main, "scan_runs", ownerId, scanIds);
-  const scanMap = new Map(scans.map((row) => [String(row["id"]), row]));
-  if (scanIds.some((id) => !scanMap.has(id))) {
-    throw new Error("Nie można przywrócić prognoz: brakuje powiązanych skanów nadrzędnych w D1.");
+  const userStatement = target.prepare(
+    "INSERT OR IGNORE INTO app_users (" + USER_COLUMNS.join(",") + ") VALUES (?,?,?,?,?,?,?)",
+  ).bind(
+    String(userRow["id"]),
+    String(userRow["email"]),
+    String(userRow["password_hash"] ?? ""),
+    String(userRow["password_salt"] ?? ""),
+    String(userRow["created_at"] ?? new Date(0).toISOString()),
+    String(userRow["updated_at"] ?? userRow["created_at"] ?? new Date(0).toISOString()),
+    Number(userRow["disabled"] ?? 0),
+  );
+  await applyBatch(target, [userStatement]);
+
+  const matchIds = [...new Set(predictions.map((row) => String(row["match_id"] ?? "")).filter(Boolean))];
+  const mainMatches = await selectByIds(main, "matches", ownerId, matchIds);
+  const targetMatches = await selectByIds(target, "matches", ownerId, matchIds);
+  const matchMap = new Map([...targetMatches, ...mainMatches].map((row) => [String(row["id"]), row]));
+  if (matchIds.some((id) => !matchMap.has(id))) {
+    throw new Error("Nie można przywrócić prognoz: brakuje meczu nadrzędnego w bazie głównej i shardzie.");
   }
 
-  await applyBatch(target, [
-    ...scans.map((row) => makeD1BackupInsert(target, "scan_runs", normalizeD1BackupRow("scan_runs", row, ownerId)!)),
-    ...matches.map((row) => makeD1BackupInsert(target, "matches", normalizeD1BackupRow("matches", row, ownerId)!)),
+  const scanIds = [...new Set([...matchMap.values()].map((row) => String(row["scan_run_id"] ?? "")).filter(Boolean))];
+  const [mainScans, targetScans] = await Promise.all([
+    selectByIds(main, "scan_runs", ownerId, scanIds),
+    selectByIds(target, "scan_runs", ownerId, scanIds),
   ]);
+  const scanMap = new Map([...targetScans, ...mainScans].map((row) => [String(row["id"]), row]));
+  if (scanIds.some((id) => !scanMap.has(id))) {
+    throw new Error("Nie można przywrócić prognoz: brakuje skanu nadrzędnego w bazie głównej i shardzie.");
+  }
+
+  // Mirror the owner and FK dependencies using the live target D1 schema.
+  await insertRows(target, "scan_runs", mainScans, ownerId);
+  await insertRows(target, "matches", mainMatches, ownerId);
 }
 
 async function ensureMainPredictions(
@@ -91,10 +133,9 @@ async function ensureMainPredictions(
   for (const row of [...fromA, ...fromB]) found.set(String(row["id"]), row);
   const absent = missing.filter((id) => !found.has(id));
   if (absent.length) {
-    throw new Error("Nie można przywrócić powiązań kuponu/kursu: brakuje prognozy w D1.");
+    throw new Error("Nie można przywrócić powiązań kuponu/kursu: brakuje prognozy w obu shardach D1.");
   }
-  const normalized = [...found.values()].map((row) => normalizeD1BackupRow("predictions", row, ownerId)!);
-  await applyBatch(main, normalized.map((row) => makeD1BackupInsert(main, "predictions", row)));
+  await insertRows(main, "predictions", [...found.values()], ownerId);
 }
 
 export default defineHandler(async (event) => {
@@ -133,9 +174,23 @@ export default defineHandler(async (event) => {
   }
 
   try {
-    const normalized = (rawRows as Record<string, unknown>[])
-      .map((row) => normalizeD1BackupRow(table, row, user.id))
-      .filter((row): row is Record<string, unknown> => row !== null);
+    const columns = await tableColumns(db, table);
+    if (!columns.includes("id") || !columns.includes("owner_id")) {
+      return jsonResponse({ ok: false, error: "BACKUP_TARGET_SCHEMA_UNAVAILABLE" }, 503);
+    }
+    let normalized: Record<string, unknown>[];
+    try {
+      normalized = (rawRows as Record<string, unknown>[])
+        .map((row) => normalizeD1BackupRow(table, row, user.id, columns))
+        .filter((row): row is Record<string, unknown> => row !== null);
+    } catch (error) {
+      return jsonResponse({
+        ok: false,
+        error: "INVALID_BACKUP_OWNER_OR_ROW",
+        message: error instanceof Error ? error.message : "Nieprawidłowy rekord kopii.",
+      }, 400);
+    }
+
     const ids = normalized.map((row) => String(row["id"]));
     if (new Set(ids).size !== ids.length) {
       return jsonResponse({ ok: false, error: "DUPLICATE_IDS_IN_BACKUP_CHUNK" }, 400);
@@ -146,14 +201,14 @@ export default defineHandler(async (event) => {
     if (table === "predictions") {
       const referenced = new Set((referencedInput as string[] | undefined) ?? []);
       const placement = predictionRestorePlacement(normalized, referenced);
-      inserted += await applyBatch(db, placement.main.map((row) => makeD1BackupInsert(db, "predictions", row)));
+      inserted += await insertRows(db, "predictions", placement.main, user.id);
       for (const [rows, target] of [
         [placement.predictions_a, predictionsA],
         [placement.predictions_b, predictionsB],
       ] as const) {
         if (!rows.length) continue;
         await mirrorArchiveDependencies(db, target, user.id, rows);
-        inserted += await applyBatch(target, rows.map((row) => makeD1BackupInsert(target, "predictions", row)));
+        inserted += await insertRows(target, "predictions", rows, user.id);
       }
     } else {
       if (table === "coupon_legs" || table === "odds_snapshots") {
@@ -162,7 +217,7 @@ export default defineHandler(async (event) => {
           normalized.map((row) => String(row["prediction_id"] ?? "")),
         );
       }
-      inserted = await applyBatch(db, normalized.map((row) => makeD1BackupInsert(db, table, row)));
+      inserted = await insertRows(db, table, normalized, user.id);
     }
 
     return jsonResponse({
@@ -175,7 +230,8 @@ export default defineHandler(async (event) => {
     console.error("[d1-backup-restore] import failed", error instanceof Error ? error.message : String(error));
     return jsonResponse({
       ok: false,
-      error: error instanceof Error ? error.message : "BACKUP_RESTORE_FAILED",
+      error: "BACKUP_RESTORE_FAILED",
+      message: error instanceof Error ? error.message : "Przywracanie kopii nie powiodło się.",
     }, 503);
   }
 });
