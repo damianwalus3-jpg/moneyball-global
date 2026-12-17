@@ -508,7 +508,7 @@ BEGIN
       'odds_locked_at',(v_now-interval '6 hours')::text
     ),
     v_now
-  ) THEN RAISE EXCEPTION 'A locked first quote must remain usable as an immutable snapshot.'; END IF;
+  ) IS NOT TRUE THEN RAISE EXCEPTION 'A locked first quote must remain usable as an immutable snapshot.'; END IF;
 END;
 $all_bookmaker_trigger_assertions$;
 
