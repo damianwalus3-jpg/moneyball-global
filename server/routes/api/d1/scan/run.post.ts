@@ -492,9 +492,15 @@ async function importOddsPapi(
         }
         const handicap = market["handicap"] == null ? null : String(market["handicap"]);
         const numericHandicap = handicap == null ? null : Number(handicap.replace(",", "."));
+        const oddsPapiFixtureId=String(fixture["fixtureId"]);
+        const oddsPapiBookmaker="Bwin Belgium";
+        const oddsPapiQuoteId=await stableOddsQuoteId({
+          provider:"OddsPapi",fixtureId:oddsPapiFixtureId,bookmaker:oddsPapiBookmaker,
+          marketGroupId:marketId,marketId,mappedMarket:mapped.market,mappedSelection:mapped.selection,
+        });
         rows.push([
-          crypto.randomUUID(), match.owner_id, match.id, "OddsPapi", String(fixture["fixtureId"]),
-          "Bwin Belgium", "soccer", marketId, marketId, String(market["marketName"] ?? "Unknown"),
+          oddsPapiQuoteId, match.owner_id, match.id, "OddsPapi", oddsPapiFixtureId,
+          oddsPapiBookmaker, "soccer", marketId, marketId, String(market["marketName"] ?? "Unknown"),
           outcomeId, outcomeName, outcomeName, handicap,
           numericHandicap != null && Number.isFinite(numericHandicap) ? numericHandicap : null,
           odds, 0, "prematch", priceTimestamp, capturedAt, capturedAt,
@@ -508,8 +514,16 @@ async function importOddsPapi(
   for (let offset = 0; offset < rows.length; offset += 40) {
     const chunk = rows.slice(offset, offset + 40);
     const values = chunk.map(() => "(" + columns.map(() => "?").join(",") + ")").join(",");
-    await oddsDb.prepare("INSERT INTO provider_odds (" + columns.join(",") + ") VALUES " + values)
-      .bind(...chunk.flat()).run();
+    await oddsDb.prepare(
+      "INSERT INTO provider_odds (" + columns.join(",") + ") VALUES " + values +
+      " ON CONFLICT(id) DO UPDATE SET " +
+      "owner_id=excluded.owner_id,match_id=excluded.match_id,provider_fixture_id=excluded.provider_fixture_id," +
+      "bookmaker=excluded.bookmaker,market_name=excluded.market_name,selection_id=excluded.selection_id," +
+      "selection_label=excluded.selection_label,selection_side=excluded.selection_side,selection_line=excluded.selection_line," +
+      "selection_handicap=excluded.selection_handicap,odds=excluded.odds,suspended=excluded.suspended,phase=excluded.phase," +
+      "price_timestamp=excluded.price_timestamp,provider_polled_at=excluded.provider_polled_at,captured_at=excluded.captured_at," +
+      "raw_quote=excluded.raw_quote,mapped_market=excluded.mapped_market,mapped_selection=excluded.mapped_selection"
+    ).bind(...chunk.flat()).run();
   }
 
   return {
