@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,14 +8,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/app/ui-bits";
 import { insertRow, updateRow, fetchAll } from "@/lib/db";
-import { saveD1BankrollTransaction } from "@/lib/d1-api";
-import { FIXED_STAKE_EUR, canPromoteManualOdds, hasFreshConfirmedOdds, isCouponCandidate, isFreshOddsTimestamp, isValidOddsSourceUrl, TX_LABELS } from "@/lib/domain";
+import { FIXED_STAKE_EUR, canPromoteManualOdds, hasFreshConfirmedOdds, isCouponCandidate, isFreshOddsTimestamp, isValidOddsSourceUrl } from "@/lib/domain";
 import { matchLabel, parseDecimal } from "@/lib/format";
 import { useAction } from "@/lib/use-action";
 import { brusselsInputToISO, isoToBrusselsInput, nowBrusselsInput } from "@/lib/time";
 import type { BankrollTransaction, Coupon, Match, MatchResult, OddsSnapshot, Prediction, ScanRun, TransactionType } from "@/lib/types";
-
-const NONE = "__none__";
 
 function FormDialog({
   open,
@@ -209,78 +205,6 @@ export function OddsForm({
         <Field label="Czas (Bruksela)" error={errors["captured"]}><Input type="datetime-local" value={form.captured} onChange={(event) => setForm({ ...form, captured: event.target.value })} /></Field>
         <Field label="URL źródła (wymagany do zatwierdzenia)" error={errors["source_url"]}><Input value={form.source_url} onChange={(event) => setForm({ ...form, source_url: event.target.value })} placeholder="https://…" /></Field>
       </div>
-    </FormDialog>
-  );
-}
-
-/* ---------------- Bankroll transactions ---------------- */
-export function TransactionForm({ open, onOpenChange, tx, coupons = [] }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  tx?: BankrollTransaction | null;
-  coupons?: Coupon[];
-}) {
-  const queryClient = useQueryClient();
-  const [form, setForm] = useState({ when: "", transaction_type: "deposit" as TransactionType, amount: "", note: "", coupon_id: NONE });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (!open) return;
-    setErrors({});
-    setForm({
-      when: isoToBrusselsInput(tx?.occurred_at) || nowBrusselsInput(),
-      transaction_type: tx?.transaction_type ?? "deposit",
-      amount: tx ? String(tx.amount) : "",
-      note: tx?.note ?? "",
-      coupon_id: tx?.coupon_id ?? NONE,
-    });
-  }, [open, tx]);
-  const amount = parseDecimal(form.amount);
-  const save = useAction(async () => {
-    const row = {
-      occurred_at: brusselsInputToISO(form.when),
-      transaction_type: form.transaction_type,
-      amount: form.transaction_type === "adjustment" ? amount : Math.abs(amount ?? 0),
-      balance_after: null,
-      coupon_id: form.coupon_id === NONE ? null : form.coupon_id,
-      note: form.note.trim() || null,
-    };
-    await saveD1BankrollTransaction({
-      ...(tx ? { id: tx.id } : {}),
-      ...row,
-      occurred_at: row.occurred_at!,
-      amount: Number(row.amount),
-    });
-    await queryClient.invalidateQueries({ queryKey: ["d1-bankroll"] });
-  }, { success: "Zapisano transakcję i przeliczono saldo", onDone: () => onOpenChange(false) });
-  function submit() {
-    const next: Record<string, string> = {};
-    if (!brusselsInputToISO(form.when)) next["when"] = "Podaj datę.";
-    if (amount == null || amount === 0) next["amount"] = "Podaj kwotę różną od zera.";
-    else if (form.transaction_type !== "adjustment" && amount < 0) next["amount"] = "Kwota dodatnia — kierunek wynika z typu.";
-    setErrors(next);
-    if (!Object.keys(next).length) save.mutate(undefined);
-  }
-  return (
-    <FormDialog open={open} onOpenChange={onOpenChange} title={tx ? "Edytuj transakcję" : "Nowa transakcja"} pending={save.isPending} onSubmit={submit}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Typ">
-          <Select value={form.transaction_type} onValueChange={(value) => setForm({ ...form, transaction_type: value as TransactionType })}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>{Object.entries(TX_LABELS).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent>
-          </Select>
-        </Field>
-        <Field label="Kwota" error={errors["amount"]} hint={form.transaction_type === "adjustment" ? "Może być ujemna" : "Wpisz kwotę dodatnią"}>
-          <Input inputMode="decimal" className="num" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} />
-        </Field>
-        <Field label="Data (Bruksela)" error={errors["when"]}><Input type="datetime-local" value={form.when} onChange={(event) => setForm({ ...form, when: event.target.value })} /></Field>
-        <Field label="Powiązany kupon">
-          <Select value={form.coupon_id} onValueChange={(value) => setForm({ ...form, coupon_id: value })}>
-            <SelectTrigger><SelectValue placeholder="Bez kuponu" /></SelectTrigger>
-            <SelectContent><SelectItem value={NONE}>Bez kuponu</SelectItem>{coupons.map((coupon) => <SelectItem key={coupon.id} value={coupon.id}>{coupon.name}</SelectItem>)}</SelectContent>
-          </Select>
-        </Field>
-      </div>
-      <Field label="Notatka"><Input value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} /></Field>
     </FormDialog>
   );
 }
