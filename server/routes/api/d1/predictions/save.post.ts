@@ -8,7 +8,7 @@ import {
   type D1DatabaseBinding,
 } from "../../../../utils/d1-auth";
 import { isEligibleEuropeanMatch } from "../../../../../src/lib/domain";
-import type { Market, Prediction, Verdict } from "../../../../../src/lib/types";
+import type { Market, Verdict } from "../../../../../src/lib/types";
 
 const EDITABLE_COLUMNS = [
   "match_id", "model_version", "selection", "probability", "confidence",
@@ -43,25 +43,6 @@ async function ownerMatch(db: D1DatabaseBinding, ownerId: string, matchId: strin
     "SELECT id,owner_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id = ? AND id = ? LIMIT 1",
   ).bind(ownerId, matchId).first<Record<string, unknown>>();
   return match && isEligibleEuropeanMatch(match as never) ? match : null;
-}
-function invalidFields(input: {
-  market: string;
-  selection: string;
-  verdict: string;
-  groupName: string;
-  probability: number | null;
-  odds: number | null;
-  stake: number | null;
-  potentialReturn: number | null;
-}): boolean {
-  return !["1X2", "DOUBLE_CHANCE", "GOALS"].includes(input.market) ||
-    !SELECTIONS[input.market as Market]?.includes(input.selection) ||
-    !["WYBRANY", "ODRZUCONY"].includes(input.verdict) ||
-    !GROUPS.has(input.groupName) ||
-    !Number.isFinite(input.probability) ||
-    (input.odds != null && !Number.isFinite(input.odds)) ||
-    !Number.isFinite(input.stake) ||
-    (input.potentialReturn != null && !Number.isFinite(input.potentialReturn));
 }
 
 export default defineHandler(async (event) => {
@@ -124,10 +105,11 @@ export default defineHandler(async (event) => {
     if ("note" in row) note = nullableText(row["note"], 2000);
     if ("model_version" in row) modelVersion = nullableText(row["model_version"], 120) ?? "MANUAL";
 
-    if (!matchId || !SELECTIONS[market]?.includes(selection) ||
+    if (!matchId ||
+        ((!id || "selection" in row) && !SELECTIONS[market]?.includes(selection)) ||
         (id && "market" in row && String(row["market"]) !== market) ||
         !["WYBRANY", "ODRZUCONY"].includes(verdict) ||
-        !GROUPS.has(groupName) ||
+        ((!id || "group_name" in row) && !GROUPS.has(groupName)) ||
         ("probability" in row && !Number.isFinite(probability)) ||
         ("odds" in row && odds != null && !Number.isFinite(odds)) ||
         ("stake" in row && !Number.isFinite(stake)) ||
