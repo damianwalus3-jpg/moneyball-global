@@ -332,7 +332,7 @@ jobs:
           verification_dir=/tmp/moneyball-d1-import/verification
           mkdir -p "$verification_dir"
           bunx wrangler d1 execute "$database" --remote --json \
-            --file /tmp/moneyball-d1-import/verify.sql \
+            --command "$(cat /tmp/moneyball-d1-import/verify.sql)" \
             > "$verification_dir/000-counts.json"
 
           shopt -s nullglob
@@ -344,7 +344,7 @@ jobs:
             verify_name="$(basename "$verify_file" .sql)"
             echo "Verifying source IDs: $verify_name"
             bunx wrangler d1 execute "$database" --remote --json \
-              --file "$verify_file" \
+              --command "$(cat "$verify_file")" \
               > "$verification_dir/$verify_name.json"
           done
 

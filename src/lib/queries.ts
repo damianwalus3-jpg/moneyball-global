@@ -1,8 +1,8 @@
 import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient, useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { fetchAll, fetchDashboardSelectedPicks, fetchDashboardSummary, fetchCouponFinanceSummary, fetchLatestScanRun, fetchCouponPageData, fetchMatchPageData, fetchMatchesByIds, fetchCouponLegsByPredictionIds, fetchResultsPage, fetchHistoryPage, fetchStatisticsPageData, fetchTrackerCategories, fetchJackpotEntries, fetchTrackerCategorySummary } from "./db";
+import { fetchAll, fetchDashboardSelectedPicks, fetchDashboardSummary, fetchCouponFinanceSummary, fetchLatestScanRun, fetchCouponPageData, fetchMatchPageData, fetchMatchesByIds, fetchCouponLegsByPredictionIds, fetchHistoryPage, fetchStatisticsPageData, fetchTrackerCategories, fetchJackpotEntries, fetchTrackerCategorySummary } from "./db";
 import type { HistoryPageCursor, ResultsPageCursor } from "./db";
-import { fetchD1CouponPageData, fetchD1LatestScanRun, fetchD1MatchPage, fetchD1Statistics } from "./d1-api";
+import { fetchD1CouponPageData, fetchD1LatestScanRun, fetchD1MatchPage, fetchD1Statistics, fetchD1ResultsPage } from "./d1-api";
 import type { TableName, TableRows } from "./types";
 
 /** Dashboard summaries refresh every two minutes; never poll while the tab is hidden. */
@@ -136,7 +136,7 @@ export function resultsPagesQuery(filters: {
 }) {
   return infiniteQueryOptions({
     queryKey: ["results-pages", filters.filter, filters.search] as const,
-    queryFn: ({ pageParam }) => fetchResultsPage({
+    queryFn: ({ pageParam }) => fetchD1ResultsPage({
       filter: filters.filter,
       search: filters.search,
       cursor: pageParam,

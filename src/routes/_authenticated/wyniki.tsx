@@ -9,7 +9,7 @@ import { DataError, EmptyState, PageHeader, PageLoader, SelectionBadge, Settleme
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { resultsPagesQuery, useAction } from "@/lib/queries";
 import { brusselsDayKey, fmtTime } from "@/lib/time";
-import { getSupabase } from "@/lib/supabase";
+import { runD1ResultsSync } from "@/lib/d1-api";
 import type { Prediction } from "@/lib/types";
 
 export const Route = createFileRoute("/_authenticated/wyniki")({
@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_authenticated/wyniki")({
 type Filter = "all" | "final" | "rejected" | "jackpot";
 function profitFor(p: Prediction): number | null {
   if (p.profit_loss != null && Number.isFinite(Number(p.profit_loss))) return Number(p.profit_loss);
-  const stake = Number(p.stake ?? 4);
+  const stake = Number(p.stake ?? 5);
   if (p.settlement_status === "lost") return -stake;
   if (p.settlement_status === "void") return 0;
   if (p.settlement_status === "won" && p.odds != null && Number(p.odds) > 1) return stake * (Number(p.odds) - 1);
@@ -41,16 +41,13 @@ function Wyniki() {
   const rows = pageQuery.data?.pages.flatMap((page) => page.rows) ?? [];
   const summary = pageQuery.data?.pages[0];
   const refresh = useAction(async () => {
-    const sb = getSupabase();
-    if (!sb) throw new Error("Brak połączenia z bazą.");
-    const { data: session, error: sessionError } = await sb.auth.getSession();
-    if (sessionError || !session.session?.access_token) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
-    const day = brusselsDayKey(new Date());
-    const response = await sb.functions.invoke("moneyball-results-sync?date=" + encodeURIComponent(day), { body: {} });
-    if (response.error) throw new Error("Aktualizacja wyników nie powiodła się: " + response.error.message);
-    if (!response.data || response.data.ok === false) throw new Error(response.data?.error ?? "Nie udało się pobrać wyników.");
-    return response.data;
-  }, { success: r => "Odświeżono wyniki · dopasowano " + (r.matches_matched ?? 0) + " · rozliczono " + (r.predictions_settled ?? 0) + " typów" });
+    const response = await runD1ResultsSync();
+    return { ...response.summary, status: response.status };
+  }, {
+    success: r => (r.status === "partial" ? "Synchronizacja częściowa" : "Synchronizacja zakończona") +
+      " · potwierdzone wyniki " + (r.verified_results_saved ?? 0) +
+      " · rozliczone typy " + (r.predictions_settled ?? 0),
+  });
 
   const totalPicks = summary?.picks_count ?? 0;
   const selectedPicks = summary?.selected_picks ?? 0;
@@ -92,7 +89,7 @@ function Wyniki() {
           </div>
           <div className="mt-3 grid gap-2 border-t border-border pt-3">{picks.map(p=><div key={p.id} className="rounded-lg bg-secondary/25 p-2.5">
             <div className="flex flex-wrap items-center gap-2"><TypeBadge type={p.market}/><span className="font-semibold">{p.selection}</span><span className="text-xs text-muted-foreground">{fmtPct(p.probability)}</span><SelectionBadge status={p.verdict}/><span className="flex-1"/>{p.verdict==="WYBRANY" ? <SettlementBadge status={p.settlement_status}/> : <span className="text-xs text-muted-foreground">Nieobstawiony</span>}</div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"><span>{p.group_name}</span>{p.verdict==="WYBRANY" && <><span>Kurs {fmtOdds(p.odds)}</span><span>Stawka {fmtMoney(p.stake ?? 4)}</span><span>Możliwy zwrot {fmtMoney(p.potential_return ?? (p.odds ? Number(p.stake ?? 4)*Number(p.odds) : null))}</span>{p.verified && <strong className={profitFor(p)==null ? "" : profitFor(p)!>=0 ? "text-success" : "text-destructive"}>Netto {fmtMoney(profitFor(p))}</strong>}</>}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"><span>{p.group_name}</span>{p.verdict==="WYBRANY" && <><span>Kurs {fmtOdds(p.odds)}</span><span>Stawka {fmtMoney(p.stake ?? 5)}</span><span>Możliwy zwrot {fmtMoney(p.potential_return ?? (p.odds ? Number(p.stake ?? 5)*Number(p.odds) : null))}</span>{p.verified && <strong className={profitFor(p)==null ? "" : profitFor(p)!>=0 ? "text-success" : "text-destructive"}>Netto {fmtMoney(profitFor(p))}</strong>}</>}</div>
             {p.rationale && <p className="mt-1 text-xs text-muted-foreground">{p.rationale}</p>}
           </div>)}</div>
         </article>)}</div>
