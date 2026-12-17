@@ -46,6 +46,10 @@ export function toD1ImportValue(column: string, value: unknown): string | number
     if (typeof value === "number" && !Number.isFinite(value)) throw new Error("INVALID_NUMERIC_VALUE");
     return value;
   }
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") {
+    const serialized = JSON.stringify(value);
+    if (serialized === undefined) throw new Error("UNSUPPORTED_IMPORT_VALUE");
+    return serialized;
+  }
   throw new Error("UNSUPPORTED_IMPORT_VALUE");
 }
