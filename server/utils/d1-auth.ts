@@ -31,6 +31,7 @@ export interface D1WorkerEnv {
   API_FOOTBALL_KEY?: string;
   API_FOOTBALL_PROXY_URL?: string;
   API_FOOTBALL_PROXY_TOKEN?: string;
+  ODDSPAPI_API_KEY?: string;
 }
 
 interface CloudflareRuntimeRequest extends Request {
