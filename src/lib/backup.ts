@@ -13,6 +13,21 @@ export interface Backup {
   tracker_source_audit?: Record<string, unknown>[];
 }
 
+export async function fetchBackupTableRows(table: TableName): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  let cursor: string | null = null;
+  while (true) {
+    const page = await fetchD1BackupTable(table, cursor, 200);
+    rows.push(...page.rows);
+    if (!page.has_more) break;
+    if (!page.next_cursor || page.next_cursor === cursor) {
+      throw new Error("Eksport D1 nie zwrócił prawidłowego kursora. Przerwano, aby uniknąć niepełnego eksportu.");
+    }
+    cursor = page.next_cursor;
+  }
+  return rows;
+}
+
 export async function buildBackup(): Promise<Backup> {
   const tables: Backup["tables"] = {};
   for (const table of TABLES_IN_ORDER) {
