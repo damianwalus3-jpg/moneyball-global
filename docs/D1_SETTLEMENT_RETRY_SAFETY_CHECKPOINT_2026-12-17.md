@@ -40,14 +40,30 @@ Branch: `fix/d1-results-settlement-retry-20261217`
 - Coupon payout and bankroll writes continue to use the existing D1 batch and unique coupon-return protection; PAPER remains outside official accounting.
 - No production records, historic coupons, predictions or bankroll balances were modified during this code work.
 
-## Validation state at checkpoint creation
+## Final validation and production deployment — 2026-12-17
 
-- The branch compares as 7 commits ahead of `main`, 0 behind.
-- The three settlement source/test files and README were fetched back from GitHub and checked for the intended changes.
-- New helper tests cover terminal outcome replay, pending-only calculation and distinct postponed/cancelled/abandoned mapping.
-- Local tests have not been executed in this session. A pull request and GitHub CI are still required.
-- This branch has NOT been merged or deployed at checkpoint creation.
-- The production cron's first real run remains unverified. The current tool session could not retrieve a fresh Worker health response; do not infer a cron result from this code review or from green CI/deploy.
+- PR #172: https://github.com/damianwalus3-jpg/moneyball-global/pull/172 — MERGED.
+- Merge commit on `main`: `33b0d3d0a5b8c524935087bafd968fd6da1269e9`.
+- PR CI run `50100138542`: SUCCESS; tests, TypeScript, build and Wrangler dry-run all passed.
+- Post-merge main CI run `50100437124`: SUCCESS.
+- Cloudflare deploy run `50100437082`: SUCCESS for the exact merge SHA above.
+- Deployed Worker version: `d34137ef-f780-4b82-85a2-291d8683e9fc`.
+- Deploy workflow confirmed all four production D1 databases ready, 8/8 migrations, no missing tables. The migration step reported no pending migrations.
+- Deploy workflow's production health read at 17.12.2026 17:25:45 Europe/Brussels returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, API-Football key configured with transport `direct`, result providers `FootyNomad` + `ESPN`, policy `dual-source-agreement-required`, all four DBs ready 8/8, no missing tables.
+- That same health response still had `automatic_results_sync=null`. It was read before the next 30-minute schedule boundary at 17:30 Europe/Brussels. The first run is therefore still NOT confirmed.
+- The Vercel status context continues to report its build-rate-limit failure; Vercel is not the canonical production host and does not override the successful Cloudflare Worker deployment or GitHub CI.
+- No production match, prediction, coupon or bankroll rows were altered manually during this repair. The scheduled job must settle only independently confirmed public results.
+
+## Runtime verification still required
+
+After the first scheduled invocation following this Worker deployment, read `/api/d1/health` and inspect `automatic_results_sync`:
+1. Require non-null `scheduled_at` and `completed_at`; inspect `status` and `summary.reason` / `provider_errors`.
+2. Inspect `result_sources`, `due_matches`, `public_feed_dates_requested`, `dual_source_confirmations`, `verified_results_saved`, `void_fixtures`, `predictions_settled`, `coupons_settled`.
+3. If `due_matches=0`, record only that cron executed; this does not verify a real source confirmation.
+4. If a real result is saved, inspect the exact match, verified `match_results` row, prediction statuses, `coupon_legs`, coupon status, and exactly one return transaction (or the correct loss/refund) in bankroll.
+5. The authenticated Android coupon/history/bankroll check remains required for end-to-end UI confirmation.
+
+Do not claim automatic coupon settlement until a real finished or confirmed void match is traced through the persisted result, predictions, coupon legs, coupon finance and bankroll.
 
 ## Next steps
 
