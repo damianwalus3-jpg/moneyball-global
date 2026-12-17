@@ -308,8 +308,10 @@ async function importOdds(
       }
     }
   }
-  for(let offset=0;offset<rows.length;offset+=40){
-    const chunk=rows.slice(offset,offset+40),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
+  // D1/SQLite deployments may enforce a lower bound-variable ceiling than upstream SQLite.
+  // 10 rows × 23 columns keeps each multi-row INSERT safely below conservative limits.
+  for(let offset=0;offset<rows.length;offset+=10){
+    const chunk=rows.slice(offset,offset+10),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
     await oddsDb.prepare(
       "INSERT INTO provider_odds ("+columns.join(",")+") VALUES "+values+
       " ON CONFLICT(id) DO UPDATE SET " +
@@ -548,8 +550,9 @@ async function importOddsPapi(
     }
   }
 
-  for (let offset = 0; offset < rows.length; offset += 40) {
-    const chunk = rows.slice(offset, offset + 40);
+  // Keep the multi-row statement below conservative D1 bound-variable limits.
+  for (let offset = 0; offset < rows.length; offset += 10) {
+    const chunk = rows.slice(offset, offset + 10);
     const values = chunk.map(() => "(" + columns.map(() => "?").join(",") + ")").join(",");
     await oddsDb.prepare(
       "INSERT INTO provider_odds (" + columns.join(",") + ") VALUES " + values +
