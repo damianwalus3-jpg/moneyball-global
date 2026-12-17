@@ -61,7 +61,7 @@ function readApiFootballOddsCursor(): ApiFootballOddsCursor | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as ApiFootballOddsCursor;
-    if (!value || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value.date)
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value.date)
       || !Number.isSafeInteger(value.nextPage) || value.nextPage < 2
       || !Number.isSafeInteger(value.pagesTotal) || value.pagesTotal < value.nextPage
       || !Number.isSafeInteger(value.pagesFetched) || value.pagesFetched < 1
