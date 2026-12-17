@@ -24,7 +24,7 @@ export type AutomaticCouponType = "MAIN" | "MEGA" | "JACKPOT";
 
 export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCouponType): string {
   const compactDate = dateKey.replace(/-/g, "");
-  if (!/^\\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
+  if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
   const suffix = couponType === "MAIN" ? "0001" : couponType === "MEGA" ? "0002" : "0003";
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
