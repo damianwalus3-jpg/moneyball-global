@@ -10,7 +10,7 @@ import { MatchPicker } from "@/components/app/MatchPicker";
 import { saveD1Prediction } from "@/lib/d1-api";
 import { CANDIDATE_MIN_PROBABILITY, FIXED_STAKE_EUR, impliedProbability, PICK_LABELS, PICKS } from "@/lib/domain";
 import { fmtPct, parseDecimal } from "@/lib/format";
-import { useAction } from "@/lib/queries";
+import { useAction } from "@/lib/use-action";
 import type { Market, Match, Prediction, Verdict } from "@/lib/types";
 
 const NONE = "__none__";
