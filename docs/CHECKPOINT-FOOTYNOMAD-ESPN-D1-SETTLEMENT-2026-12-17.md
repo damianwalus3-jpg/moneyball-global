@@ -119,3 +119,15 @@ Next diagnosis required (no manual settlement):
 
 
 **Continue from PR #172 deployment; do not repeat PR #171 or #172. The next gate is a persisted run in `automatic_results_sync` and then inspection of the specific match/prediction/coupon/bankroll records.**
+
+
+## PR #175 runtime follow-up — 2026-12-17 18:30 Europe/Brussels
+
+- PR #175 merged: `9d7a642a2d4f022682ce1aad5592de51422234c6` (17:24:47 UTC). Expected Worker version supplied for verification: `327bb654-fcc3-43fc-a9f1-fee127693eee`; not independently confirmed against Cloudflare invocation metadata.
+- Direct cache-busted production health read at 18:30:32 Europe/Brussels returned `ok=true`, all four D1 databases ready (8/8 migrations), API-Football configured/direct, and result providers FootyNomad + ESPN with dual-source agreement required.
+- `automatic_results_sync=null`: no persisted scheduler run details, counts, provider errors or settlement IDs were returned. Do not interpret missing counters as zero.
+- Cloudflare GraphQL `workersInvocationsScheduled` and Workers Logs were not accessible in this execution (no Cloudflare credentials/connector). Consequently the actual Cron fire, status, timestamps, environment and Worker version, and presence/absence of the requested log markers/errors remain unverified.
+- No concrete verified match or downstream records were available; no settlement, coupon result or bankroll transaction is claimed. No manual production writes were performed.
+- API-Football tasks/key/transport and all coupon rules remain unchanged (>65%, EV >= +3%, €5 virtual stake).
+
+Next: query Cloudflare scheduled invocation analytics and Workers Logs read-only; reconcile any invocation with the durable D1 run row. Trace a real settlement only when concrete match/prediction/coupon/ledger identifiers exist.
