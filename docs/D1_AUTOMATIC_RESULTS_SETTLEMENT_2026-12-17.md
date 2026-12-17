@@ -13,9 +13,11 @@ Automatically check finished matches without requiring the user to keep the Andr
 ## Result-source policy
 1. If the dedicated API-Football relay is configured, request one Brussels-date fixture list and require exact API-Football fixture ID, exact normalized home/away teams and kickoff within six hours.
 2. Do not send background API-Football calls directly through Cloudflare's shared egress. Prior production evidence identified shared-IP firewall/rate-limit failures, and the dedicated relay had not been activated.
-3. Without the relay, use the free FootyNomad day feed and ESPN scoreboard for only the competitions represented by due fixtures.
-4. The free fallback settles a result only when both independent sources return exactly one matching fixture, same Brussels day, same teams, kickoff within six hours, final status and identical integer score. Postponement/cancellation is voided only when both feeds agree on a void status.
-5. Missing fixtures, ambiguous team matches, incomplete scores, source disagreement, live/scheduled states or source errors leave the match and coupon leg pending. No score is guessed.
+3. Without the relay, or when API-Football has no exact fixture / a non-terminal status / no valid final score, use the free FootyNomad day feed and ESPN scoreboard for competitions represented by due fixtures.
+4. The free fallback settles a result only when both independent sources return exactly one matching fixture, the same Brussels day, the same home/away teams, kickoff within six hours, final status and identical non-negative integer score. Postponement/cancellation is voided only when both feeds agree on a void status.
+5. API-Football returning NS/LIVE for an exact match no longer suppresses public-feed confirmation. Its non-terminal state is treated as an unresolved result, not proof that the match is still pending.
+6. Result dates (maximum four per run) and ESPN leagues (maximum eight per date) rotate on each 30-minute cron slot so older dates and leagues beyond the first eight cannot be starved indefinitely.
+7. Missing fixtures, ambiguous team matches, incomplete scores, source disagreement, still-live/scheduled states or source errors leave the match and coupon leg pending. No score is guessed.
 
 ## Settlement and accounting
 - Verified final scores are upserted into `match_results` with `verified=1` and an explicit source label (`API-Football` or `FootyNomad+ESPN`).
