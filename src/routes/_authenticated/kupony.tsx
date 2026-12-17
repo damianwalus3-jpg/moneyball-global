@@ -164,7 +164,7 @@ function Kupony(){
       </div>
       <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 sm:grid-cols-3">
        <div><div className="eyebrow">Stawka</div><div className="num text-lg font-bold">{fmtMoney(totals.stake)}</div></div>
-       <div><div className="eyebrow">Kurs łączny</div><div className="num text-lg font-bold">{fmtOdds(totals.combinedOdds)}</div></div>
+       <div><div className="eyebrow">{c.coupon_type==="JACKPOT"?"AKO · kurs łączny":"Kurs łączny"}</div><div className="num text-lg font-bold">{fmtOdds(totals.combinedOdds)}</div></div>
        <div><div className="eyebrow">Zwrot brutto</div><div className="num text-lg font-bold">{fmtMoney(totals.grossReturn)}</div></div>
       </div>
       {totals.netProfit!=null&&<div className="mt-1 text-xs text-muted-foreground">Zysk netto po odjęciu stawki: <strong className="text-foreground">{fmtMoney(totals.netProfit)}</strong>.</div>}
