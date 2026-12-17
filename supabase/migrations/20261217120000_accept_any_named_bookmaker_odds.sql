@@ -130,8 +130,6 @@ $all_bookmaker_odds_assertions$;
 
 -- Production trigger alignment: accept any named operator and freeze the first confirmed quote.
 
--- Production trigger alignment: accept any named operator and freeze the first confirmed quote.
-
 CREATE OR REPLACE FUNCTION public.moneyball_prediction_has_fresh_confirmed_odds(
   p_odds numeric,
   p_data_coverage jsonb,
