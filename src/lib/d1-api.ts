@@ -79,7 +79,7 @@ async function d1Request<T extends D1ApiEnvelope>(
   if (!response.ok || payload.ok !== true) {
     const error = String(payload.error ?? "");
     const message = typeof payload.message === "string" ? payload.message : "";
-    const diagnosticStage = typeof payload.diagnostic_stage === "string" ? payload.diagnostic_stage : "";
+    const diagnosticStage = typeof payload["diagnostic_stage"] === "string" ? payload["diagnostic_stage"] : "";
     if (error === "COUPON_PAGE_QUERY_FAILED" && diagnosticStage) {
       throw new Error("Nie udało się odczytać danych zakładki Kupony. Etap diagnostyczny: " + diagnosticStage + ".");
     }
