@@ -2,6 +2,40 @@
 
 Last verified: 2026-12-17 (Europe/Brussels)
 
+## Current verified update — target-bookmaker ID queries deployed (2026-12-17)
+
+### Screenshot root cause confirmed
+- The production scan shown by the user had 4 European matches, 12 predictions, 0 saved predictions with valid prices, 0 fresh bookmaker quotes and diagnostic `TARGET_BOOKMAKERS_NOT_OFFERED`.
+- API-Football returned 119 fixtures; 4 survived the European domestic senior-men filter. Its odds endpoint returned 84 event rows over 9/9 pages. Three odds events matched eligible app matches by fixture ID.
+- Those three actual event quote groups contained William Hill, Bet365, Marathonbet, BetVictor, Pinnacle and 1xBet. They did not contain Bwin, Ladbrokes, Unibet, Circus or betFIRST.
+- The API-Football reference catalogue did contain Bwin (ID 6), Ladbrokes (ID 10) and Unibet (ID 16). Thus the immediate blocker was event-level bookmaker coverage, not missing fixture IDs or an absent reference catalogue.
+- The 40,000/219,022 imported rows belong to an old, separate historical D1 `provider_odds` archive. The live mobile scan obtains fixtures and prices directly from API-Football in the browser; it does not use this old archive for the current day's odds. The historical import was paused because the remaining rows are stale and is not the fix for live quote availability. Do not resume that backfill to solve this issue.
+
+### PR #120 — merged, CI passed, Cloudflare production deploy passed
+- PR: https://github.com/damianwalus3-jpg/moneyball-global/pull/120
+- Merge commit: `8ca7e3d4e4435dabcdc297a8444fd934cf83b91c`.
+- Feature head commit: `3f76b19697ca9e0564ce3cb80b6c68151e8cf49a`.
+- Moneyball validate workflow `49981046471`: SUCCESS. Deno checks, 210/210 tests, TypeScript, production build and Wrangler D1 binding dry-run all passed.
+- Cloudflare deploy workflow `49981046372`: SUCCESS. Worker `moneyball-global` deployed; upload succeeded and bindings resolved for `moneyball-global-db`, `moneyball-predictions-a-db`, `moneyball-predictions-b-db`, and `moneyball-provider-odds-db`.
+- The production endpoint `https://moneyball-global.damianwalus3.workers.dev/api/d1/health` was fetched after deployment and returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, and `api_football_key_configured=true`. Each of the four D1 databases was ready with 7/7 migrations and no missing tables.
+- The same health response explicitly reports `production_cutover=false` and `user_data_migrated=false`. Do not describe the old Supabase business-data migration/cutover as complete.
+- Vercel deployment checks still fail from the provider's daily free-build limit. Vercel is not the production target; Cloudflare production deployment above succeeded.
+
+### What PR #120 changed
+- The browser scan reads API-Football `/status` and safely forwards only plan, active-subscription state and daily/minute quota counters. Account email/name are not persisted or sent to MONEYBALL.
+- It resolves bookmaker IDs from `/odds/bookmakers` and queries only the target operators by explicit ID using `/odds?date=...&bookmaker={id}`; unrelated brands are no longer fetched just to be discarded.
+- Per-bookmaker query state, fixture/page counts, and season-specific `seasons[].coverage.odds` are returned to the Matches screen.
+- The UI clearly warns that a generic brand/ID such as Bwin is not proof that the returned quote came from a Belgian `.be` jurisdiction.
+- The existing 6-hour prematch freshness gate, market mapping, approval thresholds and no-fabricated-quotes policy remain unchanged.
+- The project already contains an OddsPapi `bwin.be` adapter in the Supabase Edge Function. The live function returned HTTP 402 (`exceed_egress_quota`) when accessed on 2026-12-17; this integration is not currently a production fallback. Do not invent a working key or claim it is active.
+
+### Remaining live validation
+- A new real browser scan using the user's locally stored API-Football key is still required. It must not be requested or copied into chat. The key stays in the user's phone browser storage.
+- The new scan must show the exact outcomes for Bwin ID 6, Unibet ID 16 and Ladbrokes ID 10, plus the actual plan and remaining quota. Only then can we tell whether the user's package returns quotes for these operators on today's fixtures.
+- API-Football's generic bookmaker catalogue has no verified Belgian `.be` domain indicator; do not approve a quote as Belgian-licensed solely from the brand name.
+- PR #121 (branch `fix/bookmaker-catalog-request-quota-budget-20261217`) is a small follow-up that subtracts a bookmaker-catalogue refresh request from the available API quota before sending odds queries. Its tests explicitly check zero, one and two remaining requests. Run gates and deploy only after they pass.
+- Do not change the historical 40,000-row archive, saved predictions, coupons, coupon legs or bankroll entries to address current bookmaker coverage.
+
 ## Current verified update — bookmaker discovery and odds freshness (2026-12-17)
 
 ### Screenshot and root cause
