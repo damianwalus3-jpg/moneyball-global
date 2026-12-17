@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   isFreshOddsPapiTimestamp,
+  isOddsPapiKeyConfigured,
   mapOddsPapiSelection,
   oddsPapiRequestUrl,
   oddsPapiTeamKey,
 } from "./d1-oddspapi";
 
 describe("OddsPapi Belgian odds adapter", () => {
+  it("reports key presence without exposing the key", () => {
+    expect(isOddsPapiKeyConfigured("test-secret")).toBe(true);
+    expect(isOddsPapiKeyConfigured("  test-secret  ")).toBe(true);
+    expect(isOddsPapiKeyConfigured("")).toBe(false);
+    expect(isOddsPapiKeyConfigured("   ")).toBe(false);
+    expect(isOddsPapiKeyConfigured(undefined)).toBe(false);
+  });
+
   it("uses the documented plural bookmakers parameter for odds-by-tournaments", () => {
     const url = new URL(oddsPapiRequestUrl(
       "/odds-by-tournaments?bookmakers=bwin.be&tournamentIds=17,8",
