@@ -13,12 +13,40 @@ const MAX_SEASON_CATALOGS_PER_SCAN = 4;
 const BOOKMAKER_CATALOG_CACHE_KEY = "moneyball.apiFootball.bookmakers.v1";
 const BOOKMAKER_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 const BOOKMAKER_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+const API_FOOTBALL_ACCOUNT_CACHE_KEY = "moneyball.apiFootball.accountStatus.v1";
+const API_FOOTBALL_ACCOUNT_TTL_MS = 15 * 60 * 1000;
 const TARGET_BOOKMAKERS = ["bwin", "unibet", "ladbrokes", "circus", "betfirst"];
 
 export interface BrowserOddsError {
   code: "RATE_LIMIT" | "AUTHENTICATION_ERROR" | "PLAN_ACCESS" | "PROVIDER_ERROR" | "NETWORK_ERROR" | "INVALID_RESPONSE" | "PAGINATION_LIMIT";
   message: string;
   http_status: number | null;
+}
+
+export interface ApiFootballAccountStatus {
+  plan: string | null;
+  subscription_active: boolean | null;
+  requests_current: number | null;
+  requests_limit_day: number | null;
+  requests_remaining: number | null;
+  requests_per_minute_remaining: number | null;
+}
+
+export interface ApiFootballBookmakerQuery {
+  id: number | null;
+  name: string;
+  status: "returned" | "empty" | "error" | "not_in_catalog" | "skipped_quota";
+  fixtures: number;
+  pages_fetched: number;
+  pages_total: number;
+  error?: BrowserOddsError;
+}
+
+export interface ApiFootballOddsCoverage {
+  covered: number;
+  not_covered: number;
+  unknown: number;
+  leagues: Array<{ league_id: string; name: string; country: string; season: number | null; odds_available: boolean | null }>;
 }
 
 export interface BrowserOddsInput {
@@ -34,6 +62,10 @@ export interface BrowserOddsInput {
   api_football_bookmakers_catalog_total: number;
   api_football_bookmakers_catalog_status: "fresh" | "cached" | "stale" | "unavailable" | "not_checked";
   api_football_bookmakers_catalog_error?: BrowserOddsError;
+  api_football_bookmaker_queries?: ApiFootballBookmakerQuery[];
+  api_football_account?: ApiFootballAccountStatus | null;
+  api_football_account_error?: BrowserOddsError;
+  api_football_odds_coverage?: ApiFootballOddsCoverage;
   api_football_error?: BrowserOddsError;
   api_football_fixture_error?: BrowserOddsError;
   api_football_odds_pages_fetched: number;
@@ -169,6 +201,7 @@ interface ApiFootballLeagueMetadata {
   name: string;
   country: string;
   type: string;
+  odds_coverage: boolean | null;
 }
 
 interface CachedLeagueCatalog {
@@ -218,6 +251,7 @@ function readLeagueCatalogCache(season: number): CachedLeagueCatalog | null {
         name: metadata.name,
         country: metadata.country,
         type: metadata.type,
+        odds_coverage: typeof metadata.odds_coverage === "boolean" ? metadata.odds_coverage : null,
       };
     }
     if (Object.keys(entries).length === 0) return null;
@@ -227,7 +261,7 @@ function readLeagueCatalogCache(season: number): CachedLeagueCatalog | null {
   }
 }
 
-function toLeagueMetadata(value: unknown): ApiFootballLeagueMetadata | null {
+function toLeagueMetadata(value: unknown, season: number): ApiFootballLeagueMetadata | null {
   if (!asFixtureRecord(value)) return null;
   const league = value["league"] as Record<string, unknown> | undefined;
   const country = value["country"] as Record<string, unknown> | undefined;
@@ -236,7 +270,17 @@ function toLeagueMetadata(value: unknown): ApiFootballLeagueMetadata | null {
   const countryName = String(country?.["name"] ?? "").trim();
   const type = String(league?.["type"] ?? "").trim().toLowerCase();
   if (!id || !name || !countryName || (type !== "league" && type !== "cup")) return null;
-  return { id, name, country: countryName, type };
+  const seasons = Array.isArray(value["seasons"]) ? value["seasons"] as unknown[] : [];
+  const selectedSeason = seasons.find((entry) =>
+    asFixtureRecord(entry) && Number(entry["year"]) === season,
+  );
+  const seasonalCoverage = asFixtureRecord(selectedSeason) && asFixtureRecord(selectedSeason["coverage"])
+    ? selectedSeason["coverage"]
+    : null;
+  const generalCoverage = asFixtureRecord(value["coverage"]) ? value["coverage"] : null;
+  const oddsCoverageValue = seasonalCoverage?.["odds"] ?? generalCoverage?.["odds"];
+  const odds_coverage = typeof oddsCoverageValue === "boolean" ? oddsCoverageValue : null;
+  return { id, name, country: countryName, type, odds_coverage };
 }
 
 async function fetchLeagueCatalog(key: string, season: number): Promise<LeagueCatalogLoad> {
@@ -254,7 +298,7 @@ async function fetchLeagueCatalog(key: string, season: number): Promise<LeagueCa
     if (records.length === 0) throw new Error("EMPTY_LEAGUE_CATALOG");
     const entries = new Map<string, ApiFootballLeagueMetadata>();
     for (const record of records) {
-      const metadata = toLeagueMetadata(record);
+      const metadata = toLeagueMetadata(record, season);
       if (metadata) entries.set(metadata.id, metadata);
     }
     if (entries.size === 0) throw new Error("INVALID_LEAGUE_CATALOG");
@@ -524,6 +568,7 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
         name: metadata.name,
         country: metadata.country,
         type: metadata.type,
+        odds_coverage: metadata.odds_coverage,
       },
     };
   });
