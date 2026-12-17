@@ -317,7 +317,7 @@ async function processMatchResult(
     const results = await db.batch([
       db.prepare(
         "INSERT INTO match_results (id, owner_id, match_id, home_score, away_score, outcome_1x2, verified, source, finished_at, verified_at, created_at, home_goals, away_goals, settled_at, notes) " +
-        "VALUES (?, ?, ?, ?, ?, ?, 1, 'API-Football', ?, ?, ?, ?, ?, ?, ?) " +
+        "VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT(owner_id, match_id) DO UPDATE SET home_score = excluded.home_score, " +
         "away_score = excluded.away_score, outcome_1x2 = excluded.outcome_1x2, verified = 1, " +
         "source = excluded.source, finished_at = excluded.finished_at, verified_at = excluded.verified_at, " +
@@ -329,13 +329,14 @@ async function processMatchResult(
         score.home,
         score.away,
         outcome,
+        resultSource,
         finishedAt,
         now,
         now,
         score.home,
         score.away,
         now,
-        "Potwierdzony wynik API-Football fixture " + fixture.fixture_id,
+        "Potwierdzony wynik " + resultSource + " fixture " + fixture.fixture_id,
       ),
       db.prepare(
         "UPDATE matches SET status = 'finished', updated_at = ? WHERE id = ? AND owner_id = ? AND status NOT IN ('postponed','cancelled')",
