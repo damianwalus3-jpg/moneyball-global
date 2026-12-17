@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACKUP_FORMAT, validateBackup } from "./backup";
+import { BACKUP_FORMAT, parseCsv, toCsv, validateBackup } from "./backup";
 
 function backup(tables: Record<string, unknown>) {
   return { format: BACKUP_FORMAT, version: 1, exported_at: "2026-11-17T12:00:00.000Z", tables };
@@ -60,5 +60,24 @@ describe("backup restore preflight", () => {
   it("rejects malformed top-level payloads", () => {
     expect(() => validateBackup(null)).toThrow(/Nieprawidłowy format/);
     expect(() => validateBackup([])).toThrow(/Nieprawidłowy format/);
+  });
+});
+
+
+describe("CSV portability through D1", () => {
+  it("round-trips JSON-valued cells without breaking comma and quote handling", () => {
+    const rows = [{
+      id: "prediction-1",
+      data_coverage: { verified_history: true, source: "API, official" },
+      note: 'quote "safe", newline',
+    }];
+    const csv = toCsv(rows);
+    const parsed = parseCsv(csv);
+    expect(parsed[0]?.["id"]).toBe("prediction-1");
+    expect(JSON.parse(String(parsed[0]?.["data_coverage"]))).toEqual({
+      verified_history: true,
+      source: "API, official",
+    });
+    expect(parsed[0]?.["note"]).toBe('quote "safe", newline');
   });
 });

@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import { fetchAll, upsertSkipExisting } from "./db";
+import { fetchD1TableRows, importD1TableRows } from "./d1-api";
 import { fetchD1TrackerSourceAuditPage, restoreD1TrackerSourceAudit } from "./d1-api";
 import { TABLES_IN_ORDER, type TableName } from "./types";
 
@@ -15,7 +15,7 @@ export interface Backup {
 
 export async function buildBackup(): Promise<Backup> {
   const tables: Backup["tables"] = {};
-  for (const t of TABLES_IN_ORDER) tables[t] = (await fetchAll(t)) as unknown as Record<string, unknown>[];
+  for (const t of TABLES_IN_ORDER) tables[t] = await fetchD1TableRows(t);
   const audit: Record<string, unknown>[] = [];
   for (let offset = 0; ; offset += 500) {
     const page = await fetchD1TrackerSourceAuditPage(offset, 500);
@@ -26,7 +26,13 @@ export async function buildBackup(): Promise<Backup> {
 }
 
 export function toCsv(rows: Record<string, unknown>[]): string {
-  return Papa.unparse(rows, { quotes: false });
+  const normalized = rows.map((row) => Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [
+      key,
+      value !== null && typeof value === "object" ? JSON.stringify(value) : value,
+    ]),
+  ));
+  return Papa.unparse(normalized);
 }
 
 export function parseCsv(text: string): Record<string, unknown>[] {
@@ -130,7 +136,7 @@ export async function restoreBackup(data: unknown): Promise<Record<string, numbe
   const counts: Record<string, number> = {};
   for (const t of TABLES_IN_ORDER) {
     const rows = b.tables[t];
-    if (Array.isArray(rows) && rows.length) counts[t] = await upsertSkipExisting(t, rows);
+    if (Array.isArray(rows) && rows.length) counts[t] = await importD1TableRows(t, rows);
   }
   if (b.tracker_source_audit?.length) {
     counts["tracker_source_audit"] = await restoreD1TrackerSourceAudit(b.tracker_source_audit);
@@ -139,5 +145,15 @@ export async function restoreBackup(data: unknown): Promise<Record<string, numbe
 }
 
 export async function importTableCsv(table: TableName, text: string) {
-  return upsertSkipExisting(table, parseCsv(text));
+  const rows = parseCsv(text);
+  const ids = new Set<string>();
+  for (const [index, row] of rows.entries()) {
+    const id = row["id"];
+    if (typeof id !== "string" || !id.trim()) {
+      throw new Error("Rekord CSV nr " + (index + 1) + " nie zawiera wymaganego id.");
+    }
+    if (ids.has(id)) throw new Error("Powtórzone id " + id + " w pliku CSV.");
+    ids.add(id);
+  }
+  return importD1TableRows(table, rows);
 }

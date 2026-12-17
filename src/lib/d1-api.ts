@@ -1,5 +1,5 @@
 import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, DashboardSummary } from "./db";
-import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
+import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
 export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
@@ -118,6 +118,84 @@ export async function deleteD1Prediction(id: string): Promise<void> {
     method: "POST",
     body: JSON.stringify({ id }),
   });
+}
+
+export interface D1HealthDatabase {
+  name: string;
+  ready: boolean;
+  error?: string;
+  migrations_applied?: number;
+  migrations_required?: number;
+  missing_tables?: string[];
+}
+export interface D1HealthResponse {
+  ok: boolean;
+  backend: string;
+  region: string;
+  schema_ready: boolean;
+  auth_crypto_ready: boolean;
+  api_football_key_configured: boolean;
+  highlightly_api_key_configured?: boolean;
+  oddspapi_key_configured?: boolean;
+  production_cutover: boolean;
+  user_data_migrated: boolean;
+  databases: Record<string, D1HealthDatabase>;
+  http_status?: number;
+}
+export async function fetchD1Health(): Promise<D1HealthResponse> {
+  const response = await fetch("/api/d1/health", {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Nie udało się odczytać diagnostyki Cloudflare D1.");
+  }
+  return { ...(payload as D1HealthResponse), http_status: response.status };
+}
+
+export interface D1TableDataPage {
+  table: TableName;
+  rows: Record<string, unknown>[];
+  has_more: boolean;
+  next_cursor: string | null;
+}
+
+export async function fetchD1TableRows(table: TableName): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  let cursor: string | null = null;
+  for (let pageNumber = 0; pageNumber < 10_000; pageNumber += 1) {
+    const params = new URLSearchParams({ table, limit: "250" });
+    if (cursor) params.set("cursor", cursor);
+    const page = await d1Request<D1ApiEnvelope & D1TableDataPage>(
+      "/api/d1/table-data?" + params.toString(),
+    );
+    rows.push(...(page.rows ?? []));
+    if (!page.has_more) return rows;
+    if (!page.next_cursor || page.next_cursor === cursor) {
+      throw new Error("Eksport D1 nie zwrócił poprawnego kursora kontynuacji.");
+    }
+    cursor = page.next_cursor;
+  }
+  throw new Error("Eksport D1 przekroczył bezpieczny limit stron.");
+}
+
+export async function importD1TableRows(
+  table: TableName,
+  rows: Record<string, unknown>[],
+): Promise<number> {
+  let inserted = 0;
+  for (let offset = 0; offset < rows.length; offset += 50) {
+    const result = await d1Request<D1ApiEnvelope & { inserted: number; skipped: number }>(
+      "/api/d1/table-data",
+      {
+        method: "POST",
+        body: JSON.stringify({ table, rows: rows.slice(offset, offset + 50) }),
+      },
+    );
+    inserted += Number(result.inserted ?? 0);
+  }
+  return inserted;
 }
 
 async function d1Request<T extends D1ApiEnvelope>(

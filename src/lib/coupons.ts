@@ -45,7 +45,7 @@ export async function saveCouponBatch(coupons: Prediction[][], options: SaveBatc
 
   const flatPredictions = coupons.flat();
   if (flatPredictions.some((prediction) => !isEligibleCouponPrediction(prediction))) {
-    throw new Error("Kupon może zawierać wyłącznie typy WYBRANY powyżej 75% z udokumentowanym źródłem, pokryciem modelu i wymaganą historią.");
+    throw new Error("Kupon może zawierać wyłącznie typy WYBRANY powyżej 65% z udokumentowanym źródłem, pokryciem modelu i wymaganą historią.");
   }
   const matchIds = flatPredictions.map((prediction) => prediction.match_id);
   if (new Set(matchIds).size !== matchIds.length) throw new Error("Ten sam mecz nie może wystąpić więcej niż raz w zapisywanym zestawie kuponów.");

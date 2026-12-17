@@ -106,7 +106,7 @@ export function ScanImportDialog({ open, onOpenChange }: { open: boolean; onOpen
                 <div><div className="eyebrow">WYBRANY</div><b className="num">{selected}</b></div>
                 <div><div className="eyebrow">ODRZUCONY</div><b className="num">{rejected}</b></div>
               </div>
-              <p className="mt-2 text-xs text-muted-foreground">Prognozy Double Chance: {doubleChance}. Wartości poniżej 75% są importowane jako ODRZUCONY, jeśli werdykt nie został podany.</p>
+              <p className="mt-2 text-xs text-muted-foreground">Prognozy Double Chance: {doubleChance}. Wartości 65% lub niższe są importowane jako ODRZUCONY, jeśli werdykt nie został podany.</p>
               {parsed.errors.length > 0 && (
                 <div className="mt-3 grid gap-1 text-xs text-destructive">
                   {parsed.errors.slice(0, 12).map((error) => <p key={error.row}>Wiersz {error.row}: {error.message}</p>)}
