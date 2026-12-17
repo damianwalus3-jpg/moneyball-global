@@ -92,7 +92,6 @@ export function PredictionsView({ market }: { market: Market }) {
     () => pageQuery.data?.pages.flatMap((page) => page.rows) ?? [],
     [pageQuery.data],
   );
-  const visibleMatchIds = useMemo(() => [...new Set(rawList.map((prediction) => prediction.match_id))], [rawList]);
   const visiblePredictionIds = useMemo(() => [...new Set(rawList.map((prediction) => prediction.id))], [rawList]);
   const couponLegsQuery = useQuery({
     queryKey: ["d1-prediction-coupon-legs", visiblePredictionIds],
