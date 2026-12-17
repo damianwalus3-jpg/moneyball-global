@@ -32,6 +32,27 @@ describe("D1 transactional coupon request validation", () => {
     expect(parsed.coupons[0]).toHaveLength(3);
   });
 
+  it("accepts a JACKPOT coupon with a variable number of legs and AKO near 3.00", () => {
+    const parsed = parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA, predictionB, predictionC, "40000000-0000-4000-8000-000000000004"]],
+      options: { namePrefix: "JACKPOT", couponType: "JACKPOT", targetLegs: 3, stake: 5, notes: "AKO 3.00" },
+    });
+    expect(parsed.coupons[0]).toHaveLength(4);
+    expect(parsed.options.couponType).toBe("JACKPOT");
+  });
+
+  it("rejects JACKPOT coupons with more than 20 legs", () => {
+    const ids = Array.from({ length: 21 }, (_, index) =>
+      (index + 1).toString(16).padStart(8, "0") + "-0000-4000-8000-000000000001"
+    );
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [ids],
+      options: { namePrefix: "JACKPOT", couponType: "JACKPOT", targetLegs: 3, stake: 5 },
+    })).toThrow("od 1 do 20");
+  });
+
   it("rejects TEST coupons and mismatched coupon types", () => {
     expect(() => parseMoneyballCouponCreateRequest({
       request_id: requestId,
