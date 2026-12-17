@@ -166,8 +166,9 @@ export function buildD1CouponPageData(input: {
 
     const probabilities = couponLegs.map((leg) => predictionsById.get(leg.prediction_id)?.probability ?? null);
     const prices = couponLegs.map((leg) => leg.odds ?? predictionsById.get(leg.prediction_id)?.odds ?? null);
-    const validProbability = probabilities.length === coupon.target_legs && probabilities.every((value) => value != null);
-    const validOdds = prices.length === coupon.target_legs && prices.every((value) => value != null && Number(value) > 1);
+    const expectedLegCount = coupon.coupon_type === "JACKPOT" ? couponLegs.length : coupon.target_legs;
+    const validProbability = probabilities.length === expectedLegCount && probabilities.every((value) => value != null);
+    const validOdds = prices.length === expectedLegCount && prices.every((value) => value != null && Number(value) > 1);
     const combinedProbability = validProbability
       ? Math.round(probabilities.reduce<number>((total, value) => total * (Number(value) / 100), 1) * 10_000) / 100
       : null;
