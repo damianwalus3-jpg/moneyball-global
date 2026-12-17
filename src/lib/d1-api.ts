@@ -479,7 +479,7 @@ export async function classifyD1TrackerSource(args: { entityType: "prediction" |
     method: "POST",
     body: JSON.stringify({ entity_type: args.entityType, entity_ids: args.ids, source_class: args.sourceClass, note: args.note?.trim() || null }),
   });
-  return Number(result.changed ?? 0) + Number(result.already_classified ?? 0);
+  return Number(result.changed ?? 0);
 }
 export async function fetchD1TrackerSourceAudit(limit = 25): Promise<D1TrackerSourceAuditRow[]> {
   const params = new URLSearchParams({ offset: "0", limit: String(Math.max(1, Math.min(500, limit))) });
