@@ -57,6 +57,6 @@ describe("D1 backup helpers", () => {
   });
 
   it("rejects rows without a stable ID before any write", () => {
-    expect(() => normalizeD1BackupRow("matches", { home_team: "A" }, "owner-1")).toThrow(/id/);
+    expect(() => normalizeD1BackupRow("matches", { home_team: "A" }, "owner-1", ["id", "owner_id"])).toThrow(/id/);
   });
 });
