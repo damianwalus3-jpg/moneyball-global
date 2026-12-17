@@ -87,3 +87,49 @@ Do not repeat PR #171 or #172. Continue this Cron wiring/observability branch an
 - No real match or coupon settlement is claimed yet. Require a non-null scheduler run and, for E2E, inspect one concrete match, predictions, coupon legs, coupon status and exactly one correct bankroll transaction.
 
 **Next gate:** read `automatic_results_sync` after the 18:00 cron boundary. If still null, inspect Cloudflare Cron Past Events/logs; if running, allow the scheduled execution to finish; if completed, inspect source counts and provider errors before any settlement claim.
+
+
+## Production verification — 2026-12-17 18:02 Europe/Brussels
+
+### Exact production health read
+
+Read-only GET: `https://moneyball-global.damianwalus3.workers.dev/api/d1/health`
+
+Observed at **2026-12-17 18:02:03 Europe/Brussels** (GitHub deploy job's final health verification at 17:01:59 UTC and an independent fresh endpoint read immediately after deploy completion):
+
+- `ok=true`
+- `api_football_key_configured=true`
+- `api_football_transport="direct"` — unchanged.
+- `result_providers=["FootyNomad","ESPN"]`
+- `result_provider_policy="dual-source-agreement-required"`
+- All four D1 databases ready: main, predictions_a, predictions_b, odds; each 8/8 migrations and no missing tables.
+- `automatic_results_sync=null`.
+- `mode="parallel-shards-readiness-only"` (static architecture label, not evidence of Cron execution).
+- `production_cutover=false`, `user_data_migrated=false`.
+
+Because `automatic_results_sync` is null, the health endpoint supplied no `scheduled_at`, `completed_at`, `status`, `summary.reason`, `due_matches`, `result_sources`, `public_feed_dates_requested`, `dual_source_confirmations`, `verified_results_saved`, `void_fixtures`, `predictions_settled`, `coupons_settled`, or `provider_errors` for a production run. These values are **not inferred**.
+
+### Important distinction: CI test output is not production Cron evidence
+
+The latest deployment job log contains a line with `[moneyball-d1-results-sync] run`, `NO_DUE_API_FOOTBALL_MATCHES`, and `due_matches:0`. Inspection of the surrounding log lines proves that this output belongs to the unit test `src/server.scheduled.test.ts > Cloudflare scheduled D1 result sync > persists a running record before starting result synchronization and completes it`. It is **test simulation**, not a Cloudflare production scheduled invocation. It must not be reported as a successful production Cron run and must not be used to claim there were zero due production matches.
+
+### Latest merge and deployment
+
+- PR #174, settlement batch fail-closed guard: merged.
+- Merge commit: `1cf16978d2093a7ee0a012d5f405448fd7b067bb`.
+- CI run `50107954809`: SUCCESS.
+- Post-merge CI run `50108210004`: completed successfully as part of the production pipeline.
+- Latest deploy run `50108210029`: SUCCESS.
+- Latest Worker Version ID read directly from that deploy job log: `1d1d73ee-587d-40f0-bbc4-47a235371a2c`.
+- This supersedes both the supplied documentary version `824eafa9-faaa-4f6d-8e54-c51e28191d63` and the earlier checkpoint value `f65a7bbc-88d8-42a1-840d-8ac23a004b65`.
+- Generated bundle validation passed: `PASS generated Cron Trigger: */30 * * * *`.
+- Deployment health verification passed all four D1 readiness checks, 8/8 migrations each, no missing tables.
+- No manual synchronizer invocation was made. No production match results, predictions, coupon legs, coupons, or bankroll transactions were modified by this verification.
+
+### Conclusion and unresolved production proof
+
+**Production automatic result sync remains UNCONFIRMED.** The fresh health endpoint still returns `automatic_results_sync=null` after the latest deployment. The GitHub CI scheduled-handler test proves the handler's lifecycle logic in a test harness only; it does not prove that Cloudflare delivered the 18:00 scheduled event in production.
+
+The latest deployment workflow log does not expose Cloudflare Cron Past Events or production scheduled invocation logs. Those must be checked in Cloudflare Workers > moneyball-global > Settings > Trigger Events > View events, or in Workers Logs filtered to the `scheduled` event. Cloudflare documents Cron Events and Workers Logs as the authoritative execution-history surfaces: https://developers.cloudflare.com/workers/configuration/cron-triggers/ and https://developers.cloudflare.com/workers/observability/logs/workers-logs/.
+
+No production settlement is claimed. E2E proof still requires one concrete `match_id` and `coupon_id`, verified result/prediction/leg/coupon state, and exactly one correct bankroll payout/refund transaction (or the correct loss path).
