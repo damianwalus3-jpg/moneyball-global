@@ -373,24 +373,24 @@ export async function runD1AutomaticResultSync(
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
   const fromIso = new Date(now.getTime() - MAX_MATCH_AGE_MS).toISOString();
   const dueCountResult = await db.prepare(
-    "SELECT COUNT(*) AS count FROM matches WHERE external_id GLOB '[0-9]*' " +
+    "SELECT COUNT(*) AS count FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
     "AND kickoff_at <= ? AND kickoff_at >= ? " +
     "AND lower(status) NOT IN ('finished','postponed','cancelled')",
   ).bind(nowIso, fromIso).first<{ count: number }>();
   const totalDueMatches = Number(dueCountResult?.count ?? 0);
   if (totalDueMatches <= 0) {
-    return { ok: true, reason: "NO_DUE_MATCHES", due_matches: 0 };
+    return { ok: true, reason: "NO_DUE_API_FOOTBALL_MATCHES", due_matches: 0 };
   }
   const dueOffset = getRotatingBatchOffset(totalDueMatches, rotationSlot, MAX_DUE_MATCHES);
   const dueResult = await db.prepare(
     "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
-    "FROM matches WHERE external_id GLOB '[0-9]*' " +
+    "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
     "AND kickoff_at <= ? AND kickoff_at >= ? " +
     "AND lower(status) NOT IN ('finished','postponed','cancelled') " +
     "ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
   ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>();
   const due = dueResult.results ?? [];
-  if (!due.length) return { ok: true, reason: "NO_DUE_MATCHES_IN_ROTATED_BATCH", due_matches: 0 };
+  if (!due.length) return { ok: true, reason: "NO_DUE_API_FOOTBALL_MATCHES_IN_ROTATED_BATCH", due_matches: 0 };
 
   const byDate = new Map<string, DueMatch[]>();
   for (const match of due) {
