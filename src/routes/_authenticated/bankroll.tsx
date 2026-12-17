@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Download, Pencil, Plus, Wallet } from "lucide-react";
+import { Download, Pencil, Plus, Search, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ConfirmDelete, DataError, EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { rebuildBalances, TransactionForm } from "@/components/forms/SimpleForms";
 import { downloadFile, stamp, toCsv } from "@/lib/backup";
@@ -35,10 +36,24 @@ function Bankroll() {
   const coupons = useTable("coupons");
   const [edit, setEdit] = useState<BankrollTransaction | null>(null);
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<"all" | "in" | "out">("all");
+  const [search, setSearch] = useState("");
   const del = useAction(async (id: string) => { await deleteRow("bankroll_transactions", id); await rebuildBalances(); }, { success: "Usunięto transakcję i przeliczono saldo" });
   const balance = bankrollBalance(txs);
   const sum = (type: TransactionType) => txs.filter((transaction) => transaction.transaction_type === type).reduce((s, x) => s + Math.abs(Number(x.amount)), 0);
   const sorted = [...txs].sort((a, b) => (b.occurred_at ?? "").localeCompare(a.occurred_at ?? ""));
+  const visibleSorted = sorted.filter((transaction) => {
+    const signed = signedAmount(transaction);
+    if (filter === "in" && signed < 0) return false;
+    if (filter === "out" && signed >= 0) return false;
+    const coupon = transaction.coupon_id ? coupons.find((item) => item.id === transaction.coupon_id) : null;
+    const term = search.trim().toLocaleLowerCase("pl");
+    return !term || [
+      TX_LABELS[transaction.transaction_type],
+      transaction.note,
+      coupon?.name,
+    ].some((value) => String(value ?? "").toLocaleLowerCase("pl").includes(term));
+  });
   const couponName = (id: string | null) => (id ? coupons.find((c) => c.id === id)?.name ?? "kupon" : null);
 
   return (
@@ -75,6 +90,20 @@ function Bankroll() {
         <StatCard label="Wygrane" value={txs.length ? fmtMoney(sum("return")) : "—"} />
       </div>
 
+      {sorted.length > 0 && (
+        <section className="surface-card mb-4 p-3 sm:p-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Szukaj transakcji lub kuponu…" className="pl-9" />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" variant={filter === "all" ? "default" : "outline"} onClick={() => setFilter("all")}>Wszystkie · {sorted.length}</Button>
+            <Button size="sm" variant={filter === "in" ? "default" : "outline"} onClick={() => setFilter("in")}>Wpływy</Button>
+            <Button size="sm" variant={filter === "out" ? "default" : "outline"} onClick={() => setFilter("out")}>Wydatki</Button>
+          </div>
+        </section>
+      )}
+
       {sorted.length === 0 ? (
         <EmptyState
           icon={Wallet}
@@ -86,15 +115,17 @@ function Bankroll() {
             </Button>
           }
         />
+      ) : visibleSorted.length === 0 ? (
+        <div className="surface-card p-5 text-sm text-muted-foreground">Nie znaleziono transakcji pasujących do wyszukiwania lub filtra.</div>
       ) : (
-        <div className="grid gap-2">
-          {sorted.map((t) => {
+        <div className="grid gap-3">
+          {visibleSorted.map((t) => {
             const v = signedAmount(t);
             const cn_ = couponName(t.coupon_id);
             return (
-              <div key={t.id} className="surface-card flex items-center gap-3 p-3">
+              <div key={t.id} className="surface-card flex items-center gap-3 p-3 sm:p-4">
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium">{TX_LABELS[t.transaction_type] ?? t.transaction_type}</div>
+                  <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{TX_LABELS[t.transaction_type] ?? t.transaction_type}</span><span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{t.transaction_type === "return" ? "Automatyczna wypłata" : t.transaction_type === "stake" ? "Stawka" : "Rejestr"}</span></div>
                   <div className="truncate text-xs text-muted-foreground">
                     {fmtDateTime(t.occurred_at)}
                     {cn_ ? ` · ${cn_}` : ""}

@@ -112,8 +112,8 @@ export const Route = createFileRoute("/_authenticated/panel")({
 
 function Panel() {
   const [expandedType, setExpandedType] = useState<string | null>(null);
-  const dashboard = useQuery({ queryKey: ["d1-dashboard"], queryFn: loadDashboard, refetchOnWindowFocus: true });
-  const couponQuery = useQuery({ queryKey: ["d1-dashboard-coupons"], queryFn: loadCoupons, refetchOnWindowFocus: true });
+  const dashboard = useQuery({ queryKey: ["d1-dashboard"], queryFn: loadDashboard, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
+  const couponQuery = useQuery({ queryKey: ["d1-dashboard-coupons"], queryFn: loadCoupons, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
   const data = dashboard.data;
   const coupons = couponQuery.data?.coupons ?? [];
   const allStats = groupStats(coupons);
@@ -128,7 +128,31 @@ function Panel() {
         description="Wyniki, historia i rentowność kuponów MONEYBALL w jednym miejscu."
         actions={<Button variant="outline" onClick={() => { void dashboard.refetch(); void couponQuery.refetch(); }} disabled={dashboard.isFetching || couponQuery.isFetching}><RefreshCw className={dashboard.isFetching || couponQuery.isFetching ? "animate-spin" : ""} /> Odśwież</Button>}
       />
-      {dashboard.isLoading && <div className="surface-card p-5 text-sm text-muted-foreground">Ładowanie panelu z bezpiecznej bazy D1…</div>}
+      <section className="surface-hero mb-5 overflow-hidden p-4 sm:p-6">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
+                <span className="size-1.5 rounded-full bg-primary" /> Centrum operacyjne
+              </span>
+              <span className="text-xs text-muted-foreground">Europa · czas belgijski</span>
+            </div>
+            <h2 className="mt-3 font-display text-3xl font-bold tracking-wide sm:text-4xl">Twoje MONEYBALL</h2>
+            <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground">
+              Mecze, prognozy, kupony i rozliczenia w jednym przejrzystym miejscu. Dane panelu odświeżają się automatycznie.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild><Link to="/mecze"><CalendarDays /> Przejdź do meczów</Link></Button>
+            <Button variant="outline" asChild><Link to="/kupony"><Ticket /> Moje kupony</Link></Button>
+          </div>
+        </div>
+        {data?.day && <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
+          <span>Dzień operacyjny: <strong className="text-foreground">{data.day}</strong></span>
+          <span className="inline-flex items-center gap-1.5"><RefreshCw className="size-3" /> Automatyczne odświeżanie co 60 sekund</span>
+        </div>}
+      </section>
+      {dashboard.isLoading && <div className="surface-card p-5 text-sm text-muted-foreground">Ładowanie panelu z Cloudflare D1…</div>}
       {dashboard.isError && <div role="alert" className="surface-card mb-4 flex gap-3 border-destructive/40 p-4 text-sm">
         <AlertTriangle className="size-5 shrink-0 text-destructive" />
         <div className="min-w-0 flex-1"><strong>Nie udało się otworzyć danych panelu.</strong><p className="mt-1 text-muted-foreground">{dashboard.error instanceof Error ? dashboard.error.message : "Błąd połączenia z D1."}</p><Button className="mt-3" size="sm" onClick={() => void dashboard.refetch()}>Spróbuj ponownie</Button></div>

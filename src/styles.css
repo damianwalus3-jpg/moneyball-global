@@ -183,3 +183,50 @@
   font-weight: 600;
   color: var(--color-muted-foreground);
 }
+
+
+/* Product polish: consistent motion, keyboard focus and tactile surfaces. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 32%, transparent);
+    color: var(--foreground);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .surface-card {
+    transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .surface-card:hover {
+      border-color: color-mix(in oklab, var(--primary) 24%, var(--border));
+      box-shadow: 0 12px 34px -24px oklch(0 0 0 / 0.9);
+    }
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  main {
+    min-width: 0;
+  }
+}
