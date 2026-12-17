@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyPublicFixtureStatus, confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches } from "./d1-results-public-feeds";
+import { checkPublicResultConfirmation, classifyPublicFixtureStatus, confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches } from "./d1-results-public-feeds";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
 
 const match = {
@@ -89,6 +89,31 @@ describe("independent public score feeds", () => {
       ] }],
     }] }, "bel.1");
     expect(confirmPublicResult(match, footy, conflict)).toBeNull();
+  });
+
+  it("reports why FootyNomad and ESPN did not confirm a result", () => {
+    const footy = parseFootyNomadResultsForMatches(footyHtml, "2026-12-17", [match]);
+    const espn = parseEspnResults(espnPayload, "bel.1");
+
+    expect(checkPublicResultConfirmation(match, [], espn).failure).toBe("FOOTYNOMAD_MATCH_NOT_UNIQUE");
+    expect(checkPublicResultConfirmation(match, footy, []).failure).toBe("ESPN_MATCH_NOT_UNIQUE");
+
+    const inProgressEspn = parseEspnResults({
+      events: [{ ...espnPayload.events[0], status: { type: { name: "STATUS_IN_PROGRESS", completed: false } } }],
+    }, "bel.1");
+    expect(checkPublicResultConfirmation(match, footy, inProgressEspn).failure).toBe("STATUS_MISMATCH");
+
+    const missingFootyScore = footy.map((row) => ({ ...row, home_score: null }));
+    expect(checkPublicResultConfirmation(match, missingFootyScore, espn).failure).toBe("FOOTYNOMAD_SCORE_MISSING");
+
+    const conflictingEspn = parseEspnResults({ events: [{
+      ...espnPayload.events[0],
+      competitions: [{ competitors: [
+        { homeAway: "home", team: { displayName: "Club Brugge" }, score: "3" },
+        { homeAway: "away", team: { displayName: "KAA Gent" }, score: "1" },
+      ] }],
+    }] }, "bel.1");
+    expect(checkPublicResultConfirmation(match, footy, conflictingEspn).failure).toBe("SCORE_MISMATCH");
   });
 
   it("rejects ambiguous fixtures and mismatched kickoff/team identity", () => {

@@ -2,24 +2,33 @@
 
 ## Independent application
 
-MONEYBALL GLOBAL is its own standalone web application, not a Lovable project or a Vercel deployment. Its production frontend runs on the existing Cloudflare Worker. The existing Supabase project is the app's backend for authentication and data; users interact through the app's single URL and do not need to open Supabase for normal use. Keep the existing repository, Worker and database. Do not create a second app/database or introduce paid APIs/provider keys without explicit approval.
+MONEYBALL GLOBAL is a standalone web application. Production is hosted on the existing Cloudflare Worker; it is not a Lovable project and Vercel is not the production deployment target.
 
-Polish-language football data and prediction tracking application. The existing Supabase project remains the source of truth for authentication and data; the application frontend is hosted on the existing Cloudflare Worker.
+The active production application uses **Cloudflare D1** for its current authenticated data and application routes. It has four production databases:
+- `main`: owner accounts, sessions, fixtures, coupon ledger and operational data
+- `predictions_a` and `predictions_b`: sharded prediction history
+- `odds`: provider odds snapshots and technical quote cache
+
+The active UI uses the D1 API and D1 query layer. Keep new active routes on this path; do not bring legacy Supabase query helpers into active screens.
+
+**Migration boundary:** Supabase is deliberately retained as the legacy source and rollback path. Production diagnostics still report `production_cutover=false` and `user_data_migrated=false`. This is not a completed Supabase decommission. Never disable, reset, drop or overwrite the existing Supabase project until owner data migration, every active route, authenticated Android end-to-end tests, owner isolation and rollback are all verified and the production flags are explicitly changed.
 
 ## Stack
 
 - React 19, TanStack Start and Vite
-- Nitro production output for Cloudflare Workers
-- Supabase Auth and Postgres with owner-scoped RLS
+- Nitro production output on Cloudflare Workers
+- Cloudflare D1: operational database, prediction shards A/B and provider odds database
+- D1 password authentication with owner-scoped sessions
+- Supabase Postgres and legacy query helpers retained only for source/rollback compatibility during the staged migration
 - Bun for dependency management and tests
 
 ## Main workflows
 
-- Daily fixtures from all eligible geographic-European domestic senior men's league tiers, sourced from API-Football directly in the signed-in browser; fixture inclusion uses API-Football `league.type=League` plus the project's geographic Europe and explicit cup/international/women's/youth/reserve exclusions, not a local-name allowlist
+- Daily fixtures from eligible geographic-European senior men's API-Football competitions, including supported domestic leagues and cups and eligible UEFA competitions. The browser uses API-Football League/Cup metadata and explicit women's, youth, reserve and development exclusions; it does not depend on a local league-name allowlist
 - Prediction engine MONEYBALL GLOBAL 3.8 with explicit data coverage and missing-data reporting
 - 1X2 probabilities, Double Chance derived from 1X2, and a separate Poisson goals model
 - Automatic MAIN/MEGA/JACKPOT virtual coupon generation using eligible candidates with probability strictly above 65%, EV at least +3%, and fresh confirmed pre-match odds
-- Result settlement and coupon settlement
+- Result and coupon settlement. Automatic result settlement requires an exact fixture match and agreement between independent FootyNomad and ESPN results; differing status, missing scores or conflicting scores are not settled
 - Fixed €5 virtual analytical stake for every selected pick and generated coupon; the app does not place real-money bets
 - The first confirmed, unsuspended pre-match quote from any named bookmaker returned by API-Football is frozen per match/market/selection; subsequent scans reuse the locked price
 - Tracking of bookmaker odds, gross potential return and settled net profit/loss when the required data is available
@@ -44,11 +53,13 @@ Historical xG is used only when both teams have at least three eligible xG match
 
 Double Chance is currently calculated from the 1X2 probabilities, not trained as an independent model. Goals markets use a separate Poisson model.
 
-## Supabase
+## Authentication and Supabase rollback state
 
-Existing project: `gzgeklcukrclgwbsmbsp`
+The active application uses D1 password authentication and D1 sessions. The owner account has a one-time activation flow at `/login`; it uses a Cloudflare-managed setup/recovery secret to establish a password. Ordinary sign-in then uses the account email and password. Never put the setup secret, password or recovery material in source code, GitHub or chat.
 
-The browser app uses only the public/publishable key. Never place a Supabase service-role or secret key in browser code, Vite variables, or committed files. Owner isolation is enforced by RLS.
+The existing Supabase project (`gzgeklcukrclgwbsmbsp`) remains available as legacy source/rollback during the staged migration. Some compatibility modules and historical server-side functions still reference Supabase; they are not the active data path for the migrated application routes. Keep the Supabase project and its data intact until the production diagnostics show both `production_cutover=true` and `user_data_migrated=true`, and the Android end-to-end and rollback checks pass.
+
+Never put a Supabase service-role/secret key in browser code, Vite variables or committed files. Do not remove legacy compatibility modules merely because they are not imported by the active routes; first verify the complete import/call graph and rollback requirements.
 
 ## Local development
 
@@ -68,14 +79,21 @@ The production target is the existing Cloudflare Worker `moneyball-global`, conf
 
 ## Daily European scan and immutable bookmaker odds
 
-- The daily scan requests all eligible domestic senior men's league fixtures in the project's geographic Europe scope for the Europe/Brussels calendar day. It is not limited to the first two tiers and excludes cups, international competitions, women's, youth and reserve teams.
+- The daily scan requests eligible senior men's fixtures in the project's geographic Europe scope for the Europe/Brussels calendar day, including supported domestic leagues and cups and eligible UEFA competitions. It excludes women's, youth, reserve and development fixtures.
 - The API-Football Pro key is stored in browser-local storage on the user's device and sent directly from that browser to API-Football. It is never included in the POST payload to Moneyball or stored in D1. Never paste the key into chat or commit it.
 - The browser fetches the complete fixture list first, then queries `/odds` without a `bookmaker` filter so API-Football can return all available bookmakers; pages are read up to the provider's 100-page client cap and partial coverage is explicitly reported. The `/odds` endpoint returns 10 results per page, retains seven days of odds history and updates approximately every three hours; actual availability varies by league, season, fixture and bookmaker. Official documentation: https://www.api-football.com/documentation-v3
 - Odds are joined to fixtures by stable API-Football fixture ID first. Safe team-name and kickoff matching is only a fallback.
 - Any bookmaker returned by API-Football is eligible; there is no Bwin/Unibet/Ladbrokes/Circus/betFIRST allow-list. A usable quote must contain a named bookmaker, mapped market and selection, decimal odds above 1.00, a fresh provider timestamp, pre-match phase and no suspension. The first confirmed quote is frozen for each match/market/selection; later scans do not replace the locked price.
 - New predictions are created only for future fixtures in scheduled status. A stored odds lock does not bypass existing model evidence/history, probability or EV +3% approval gates. Every virtual selection/coupon uses a fixed €5 stake; the app does not place real-money bets.
-- Automatic daily scan is triggered once per Brussels day when the signed-in user opens /mecze with a key saved. It does not execute in the background while all app sessions are closed.
+- Automatic daily scan is triggered once per Brussels day when the signed-in user opens /mecze with the API-Football browser key saved. It does not execute in the background while all app sessions are closed. Results reconciliation runs on the Worker schedule; D1 result settlement still requires the configured independent-source agreement.
 - A real authenticated production scan with matched fixtures and fresh quotes from any named API-Football bookmaker is still required before claiming that live bookmaker import works end to end.
+
+## Backups and migration safety
+
+- D1 JSON backup includes operational application tables, predictions from the main database and both prediction shards, and Tracker classification audit history.
+- The separate ODDS database's raw `provider_odds` technical cache is intentionally excluded from the user JSON backup. Do not describe that export as a full four-database backup.
+- Restore is owner-scoped and idempotent: it adds missing IDs and does not overwrite existing records. A restore writes data only after the user explicitly imports a backup.
+- Provider-odds archive migration has been verified at 219,022/219,022 rows. This does not mean all owner data is migrated or that Supabase is decommissioned.
 
 ## Coupon presentation
 

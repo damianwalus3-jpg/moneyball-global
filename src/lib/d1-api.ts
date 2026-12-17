@@ -337,6 +337,13 @@ export interface D1ResultsSyncSummary {
   reason?: string;
   due_matches?: number;
   dual_source_confirmations?: number;
+  footynomad_fixture_candidates?: number;
+  espn_leagues_queried?: number;
+  espn_fixtures_received?: number;
+  unmapped_competitions?: number;
+  d1_match_candidates_checked?: number;
+  ambiguous_d1_match_candidates?: number;
+  unconfirmed_reasons?: Record<string, number>;
   verified_results_saved?: number;
   predictions_settled?: number;
   coupons_settled?: number;

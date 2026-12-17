@@ -10,7 +10,7 @@ import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { resultsPagesQuery } from "@/lib/queries";
 import { useAction } from "@/lib/use-action";
 import { brusselsDayKey, fmtTime } from "@/lib/time";
-import { runD1ResultsSync } from "@/lib/d1-api";
+import { runD1ResultsSync, type D1ResultsSyncSummary } from "@/lib/d1-api";
 import type { Prediction } from "@/lib/types";
 
 export const Route = createFileRoute("/_authenticated/wyniki")({
@@ -30,8 +30,23 @@ function profitFor(p: Prediction): number | null {
   if (p.settlement_status === "won" && p.odds != null && Number(p.odds) > 1) return stake * (Number(p.odds) - 1);
   return null;
 }
+function resultConfirmationReasonLabel(reason: string): string {
+  const labels: Record<string, string> = {
+    FOOTYNOMAD_MATCH_NOT_UNIQUE: "brak jednoznacznego meczu w FootyNomad",
+    ESPN_MATCH_NOT_UNIQUE: "brak jednoznacznego meczu w ESPN",
+    STATUS_MISMATCH: "różny status meczu w obu źródłach",
+    VOID_STATUS_MISMATCH: "różny status przełożenia/anulowania",
+    NOT_FINAL: "co najmniej jedno źródło nie potwierdziło końcowego statusu",
+    FOOTYNOMAD_SCORE_MISSING: "brak wyniku w FootyNomad",
+    ESPN_SCORE_MISSING: "brak wyniku w ESPN",
+    SCORE_MISMATCH: "sprzeczne wyniki w źródłach",
+  };
+  return labels[reason] ?? reason;
+}
+
 function Wyniki() {
   const [filter, setFilter] = useState<Filter>("all");
+  const [syncReport, setSyncReport] = useState<D1ResultsSyncSummary | null>(null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
@@ -43,6 +58,7 @@ function Wyniki() {
   const summary = pageQuery.data?.pages[0];
   const refresh = useAction(async () => {
     const response = await runD1ResultsSync();
+    setSyncReport(response.summary);
     return { ...response.summary, status: response.status };
   }, {
     success: r => (r.status === "partial" ? "Synchronizacja częściowa" : "Synchronizacja zakończona") +
@@ -62,6 +78,36 @@ function Wyniki() {
   }
   return <div>
     <PageHeader eyebrow="Tracker · godziny Belgii (CET/CEST)" title="Wyniki · chronologicznie" description="Wyniki meczów oraz rozliczenia typów FINAL, ODRZUCONY i JACKPOT." actions={<Button variant="outline" onClick={()=>refresh.mutate({})} disabled={refresh.isPending}><RefreshCw className={refresh.isPending ? "animate-spin" : ""}/>{refresh.isPending ? "Aktualizuję…" : "Odśwież"}</Button>} />
+    {syncReport && (
+      <section className="surface-card mb-4 grid gap-3 p-4" aria-live="polite">
+        <div>
+          <h2 className="font-semibold">Diagnostyka ostatniej synchronizacji</h2>
+          <p className="text-xs text-muted-foreground">Wynik jest zapisywany wyłącznie po jednoznacznym dopasowaniu meczu oraz zgodnym statusie i rezultacie w FootyNomad i ESPN.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div><div className="text-xs text-muted-foreground">FootyNomad · dopasowania</div><div className="num text-lg font-bold">{syncReport.footynomad_fixture_candidates ?? "—"}</div></div>
+          <div><div className="text-xs text-muted-foreground">ESPN · ligi sprawdzone</div><div className="num text-lg font-bold">{syncReport.espn_leagues_queried ?? "—"}</div></div>
+          <div><div className="text-xs text-muted-foreground">ESPN · mecze zwrócone</div><div className="num text-lg font-bold">{syncReport.espn_fixtures_received ?? "—"}</div></div>
+          <div><div className="text-xs text-muted-foreground">Rozgrywki bez mapowania ESPN</div><div className="num text-lg font-bold">{syncReport.unmapped_competitions ?? "—"}</div></div>
+        </div>
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span className="rounded-full border border-border px-3 py-1.5">Kandydaci sprawdzeni: {syncReport.d1_match_candidates_checked ?? "—"}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">Niejednoznaczne mecze D1: {syncReport.ambiguous_d1_match_candidates ?? "—"}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">Potwierdzenia: {syncReport.dual_source_confirmations ?? 0}</span>
+        </div>
+        {Object.keys(syncReport.unconfirmed_reasons ?? {}).length > 0 && (
+          <div className="grid gap-1 text-sm">
+            <div className="text-xs font-semibold uppercase text-muted-foreground">Dlaczego wynik nie został potwierdzony</div>
+            {Object.entries(syncReport.unconfirmed_reasons ?? {}).map(([reason, count]) => (
+              <div key={reason} className="flex justify-between gap-3"><span>{resultConfirmationReasonLabel(reason)}</span><strong className="num">{count}</strong></div>
+            ))}
+          </div>
+        )}
+        {(syncReport.provider_errors?.length ?? 0) > 0 && (
+          <div className="text-xs text-warning">Uwagi źródeł i mapowania: {syncReport.provider_errors?.length}. Szczegóły zapisano w audycie synchronizacji.</div>
+        )}
+      </section>
+    )}
     <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
       <div className="surface-card p-3"><div className="text-xs text-muted-foreground">Mecze z typami</div><div className="num text-xl font-bold">{summary?.matches_count ?? 0}</div></div>
       <div className="surface-card p-3"><div className="text-xs text-muted-foreground">Liczba typów</div><div className="num text-xl font-bold">{totalPicks}</div><div className="text-xs text-muted-foreground">{selectedPicks} wybranych</div></div>
