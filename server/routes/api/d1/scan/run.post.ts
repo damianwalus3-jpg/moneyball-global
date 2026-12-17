@@ -8,6 +8,7 @@ import { compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../.
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
+import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
@@ -663,9 +664,21 @@ export default defineHandler(async(event)=>{
   const oddsPagesFetched=Number(scanInput.api_football_odds_pages_fetched??0);
   const oddsPagesTotal=Number(scanInput.api_football_odds_pages_total??0);
   const oddsPaginationComplete=scanInput.api_football_odds_complete!==false;
-  const latest=await db.prepare("SELECT id,started_at FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day).first<{id:string;started_at:string}>();
+  const latest=await db.prepare("SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day).first<{id:string;started_at:string;status:string;notes:string|null}>();
   const last=Date.parse(String(latest?.started_at??""));
-  if(Number.isFinite(last)&&Date.now()-last<10*60*1000)return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
+  const nowMs=Date.now();
+  const canResume=canResumePartialOddsScan({
+    browserMode,
+    currentOddsComplete:scanInput.api_football_odds_complete===true?true:scanInput.api_football_odds_complete===false?false:undefined,
+    currentPagesFetched:Number.isInteger(oddsPagesFetched)?oddsPagesFetched:0,
+    currentPagesTotal:Number.isInteger(oddsPagesTotal)?oddsPagesTotal:0,
+    latestStatus:latest?.status??null,
+    latestNotes:latest?.notes??null,
+    nowMs,
+    lastStartedAt:latest?.started_at??null,
+  });
+  if(Number.isFinite(last)&&nowMs-last<10*60*1000&&!canResume)
+    return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
   const scanId=crypto.randomUUID(),started=new Date().toISOString();
   await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
     .bind(scanId,user.id,day,browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
@@ -893,6 +906,7 @@ export default defineHandler(async(event)=>{
         +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
+        +(browserMode?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
         +(importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
           +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
           +"; dopasowane po ID: "+importDiagnostic.matched_by_fixture_id
