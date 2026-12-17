@@ -79,7 +79,7 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
         ? "Kupon Jackpot " + (index + 1) + " musi zawierać od 1 do 20 zdarzeń."
         : "Kupon " + (index + 1) + " musi zawierać dokładnie " + targetLegs + " zdarzenie/zdarzenia.");
     }
-    const ids = raw.map((id) => {
+    const ids = raw.map((id: unknown) => {
       if (typeof id !== "string" || !UUID_PATTERN.test(id)) {
         throw new Error(`Kupon ${index + 1} zawiera nieprawidłowy identyfikator prognozy.`);
       }
