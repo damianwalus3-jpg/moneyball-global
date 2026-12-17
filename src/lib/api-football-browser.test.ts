@@ -505,6 +505,13 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_fixtures_total).toBe(1);
     expect(result.api_football_fixtures_eligible).toBe(0);
     expect(result.api_football_filter_diagnostics!.reasons["missing_league_catalog"]).toBe(1);
+    expect(result.api_football_filter_diagnostics!.samples).toEqual(
+      expect.arrayContaining([expect.objectContaining({
+        league_id: "1010",
+        season: 2026,
+        reason: "missing_league_catalog",
+      })]),
+    );
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
