@@ -98,7 +98,7 @@ export function parseFootyNomadResultsForMatches(
     const isVoid = /postponed|cancelled|canceled|abandoned|suspended/.test(state);
     const homeScore = score(row[2]);
     const awayScore = score(row[3]);
-    const isFinished = /full\\s*time|finished|final|^ft$/.test(state);
+    const isFinished = state.includes("full time") || state === "finished" || state === "final" || state === "ft";
     if (!isVoid && (!isFinished || homeScore === null || awayScore === null)) continue;
     output.push({
       source: "FootyNomad",
