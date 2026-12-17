@@ -442,7 +442,7 @@ export async function runD1AutomaticResultSync(
         source: "FootyNomad",
         external_match_id: "footynomad:" + match.external_id,
         fixture_id: "footynomad:" + match.external_id,
-        status_short: confirmed.status === "void" ? "PST" : "FT",
+        status_short: confirmed.status === "void" ? confirmed.void_status : "FT",
         kickoff_at: match.kickoff_at,
         home_team: match.home_team,
         away_team: match.away_team,
