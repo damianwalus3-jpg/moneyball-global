@@ -8,6 +8,7 @@ import {
   shouldFetchPublicResultFallback,
   resolveD1PredictionSettlementStatus,
   getD1MatchTerminalStatus,
+  assertD1BatchSucceeded,
 } from "./d1-results-settlement";
 
 describe("API-Football result status", () => {
@@ -122,5 +123,23 @@ describe("D1 terminal match status mapping", () => {
     expect(getD1MatchTerminalStatus("CANC")).toBe("cancelled");
     expect(getD1MatchTerminalStatus("ABD")).toBe("abandoned");
     expect(getD1MatchTerminalStatus("FT")).toBe("finished");
+  });
+});
+
+
+describe("D1 settlement batch success guard", () => {
+  it("accepts a fully successful D1 batch", () => {
+    expect(() => assertD1BatchSucceeded([{ success: true }, { success: true }], "prediction update")).not.toThrow();
+  });
+
+  it("throws when any prediction or coupon-leg statement fails", () => {
+    expect(() => assertD1BatchSucceeded(
+      [{ success: true }, { success: false }, { success: true }],
+      "coupon leg update",
+    )).toThrow("coupon leg update: D1 batch statement failed at index 1");
+  });
+
+  it("accepts an empty batch without inventing a failure", () => {
+    expect(() => assertD1BatchSucceeded([], "empty update")).not.toThrow();
   });
 });
