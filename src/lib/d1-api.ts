@@ -266,6 +266,7 @@ export interface D1ScanResult {
   bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null;
  }|null;
  stake_per_coupon:number;
+ history_sync?:{teams_requested:number;fixtures_received:number;results_saved:number;skipped_reason:string|null};
 }
 export interface D1HistoryResult { predictions:Array<Record<string,unknown>>; next_cursor:string|null }
 export interface D1Statistics {
