@@ -133,3 +133,21 @@ The latest deployment job log contains a line with `[moneyball-d1-results-sync] 
 The latest deployment workflow log does not expose Cloudflare Cron Past Events or production scheduled invocation logs. Those must be checked in Cloudflare Workers > moneyball-global > Settings > Trigger Events > View events, or in Workers Logs filtered to the `scheduled` event. Cloudflare documents Cron Events and Workers Logs as the authoritative execution-history surfaces: https://developers.cloudflare.com/workers/configuration/cron-triggers/ and https://developers.cloudflare.com/workers/observability/logs/workers-logs/.
 
 No production settlement is claimed. E2E proof still requires one concrete `match_id` and `coupon_id`, verified result/prediction/leg/coupon state, and exactly one correct bankroll payout/refund transaction (or the correct loss path).
+
+
+## PR #175 production check — 2026-12-17 18:30 Europe/Brussels
+
+- PR #175 merged at 17:24:47 UTC; merge commit: `9d7a642a2d4f022682ce1aad5592de51422234c6`. The PR description identifies the production Worker version expected after deploy as `327bb654-fcc3-43fc-a9f1-fee127693eee` (this version ID was supplied as the verification target, not independently confirmed in this run).
+- Direct cache-busted GET at 18:30:32 Europe/Brussels: `/api/d1/health?cache_bust=20261217183032` returned HTTP-readable JSON with `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; all four D1 databases ready, each 8/8 migrations and no missing tables.
+- API-Football remains configured with `api_football_transport="direct"`. Result providers remain FootyNomad + ESPN with `dual-source-agreement-required`.
+- Crucial observation: `automatic_results_sync=null`. Thus this health response contains no run ID or `scheduled_at`, `completed_at`, `status`, summary, due-match/provider counters, confirmations, saved results, settlements, or provider errors. These fields are unavailable, not zero.
+- The 18:30 local boundary corresponds to 17:30 UTC. This endpoint read alone does not prove whether Cloudflare invoked the scheduled handler.
+- Cloudflare GraphQL `workersInvocationsScheduled` and Workers Logs could not be queried in this execution because no Cloudflare account credentials/GraphQL connector were available. Therefore invocation status, exact `datetime` / `scheduledDatetime`, environment, cron, and Worker version are **not independently verified** here. No claim is made that version `327bb654-fcc3-43fc-a9f1-fee127693eee` handled an invocation.
+- No production log evidence was obtained for the Nitro hook registration/start markers or the two named startup errors. Do not infer either their presence or absence.
+- No production run row or concrete match IDs were available; no match_results, predictions, coupon legs/status, or bankroll transactions were inspected. No real settlement/E2E claim.
+- No manual production data changes were made.
+- Invariants preserved: API-Football tasks/key/transport unchanged; FootyNomad + ESPN dual-source requirement unchanged; probability strictly >65%, EV >= +3%, fixed €5 virtual stake and existing coupon rules unchanged.
+
+### Required next diagnostic
+
+Obtain read-only Cloudflare GraphQL Analytics credentials and query `workersInvocationsScheduled` for `moneyball-global`, `*/30 * * * *`, production, last 90 minutes; then query Workers Logs for the exact version and scheduled event. If a scheduled invocation exists but health remains null, inspect its logs for Nitro hook registration/start and D1 start-record errors. Do not manually trigger settlement. Only trace settlement if persisted verified result records expose concrete IDs.
