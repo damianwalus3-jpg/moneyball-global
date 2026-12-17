@@ -148,3 +148,18 @@ export function getD1MatchTerminalStatus(
   if (["CANC", "CANCELLED", "CANCELED"].includes(value)) return "cancelled";
   return "finished";
 }
+
+
+/**
+ * Do not allow a match to become terminal when any prediction/coupon-leg
+ * update in its D1 batch returned an unsuccessful result.
+ */
+export function assertD1BatchSucceeded(
+  results: ReadonlyArray<{ success: boolean }>,
+  operation: string,
+): void {
+  const failedIndex = results.findIndex((result) => result.success !== true);
+  if (failedIndex >= 0) {
+    throw new Error(operation + ": D1 batch statement failed at index " + failedIndex);
+  }
+}
