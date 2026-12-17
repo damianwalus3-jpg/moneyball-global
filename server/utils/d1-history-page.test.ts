@@ -21,7 +21,7 @@ describe("D1 history pagination merge", () => {
       [row("third", "2026-12-17T06:00:00.000Z")],
     ], 3);
     expect(page.predictions.map((item) => item["id"])).toEqual(["newer", "same", "older"]);
-    expect(page.next_cursor).toBeNull();
+    expect(page.next_cursor).toEqual({ created_at: "2026-12-17T07:00:00.000Z", id: "older" });
   });
 
   it("returns no cursor when the merged result fits in one page", () => {
