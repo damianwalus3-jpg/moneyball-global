@@ -4,6 +4,7 @@ import {
   classifyApiFootballFixtureStatus,
   getVerifiedApiFootballScore,
   isExactApiFootballMatch,
+  shouldFetchPublicResultFallback,
 } from "./d1-results-settlement";
 
 describe("API-Football result status", () => {
@@ -34,6 +35,25 @@ describe("API-Football fixture identity", () => {
     expect(isExactApiFootballMatch(match, {...fixture,fixture_id:"124"})).toBe(false);
     expect(isExactApiFootballMatch(match, {...fixture,away_team:"Anderlecht"})).toBe(false);
     expect(isExactApiFootballMatch(match, {...fixture,kickoff_at:"2026-12-18T05:30:00.000Z"})).toBe(false);
+  });
+});
+
+describe("public result fallback decision", () => {
+  const match = { external_id:"123", kickoff_at:"2026-12-17T19:00:00.000Z", home_team:"Club Brugge", away_team:"KAA Gent" };
+  const fixture = { fixture_id:"123", status_short:"NS", kickoff_at:"2026-12-17T19:00:00.000Z", home_team:"Club Brugge", away_team:"KAA Gent", home_score:null, away_score:null };
+
+  it.each(["NS", "TBD", "1H", "LIVE", "SUSP"])("tries independent feeds when API-Football is %s", (status) => {
+    expect(shouldFetchPublicResultFallback(match, {...fixture, status_short:status})).toBe(true);
+  });
+  it("tries independent feeds when API-Football marks FT but omits a valid score", () => {
+    expect(shouldFetchPublicResultFallback(match, {...fixture, status_short:"FT", home_score:2, away_score:null})).toBe(true);
+  });
+  it("does not need fallback when API-Football provides a verified final score or void status", () => {
+    expect(shouldFetchPublicResultFallback(match, {...fixture, status_short:"FT", home_score:2, away_score:1})).toBe(false);
+    expect(shouldFetchPublicResultFallback(match, {...fixture, status_short:"PST"})).toBe(false);
+  });
+  it("requires public fallback when the fixture identity is not exact", () => {
+    expect(shouldFetchPublicResultFallback(match, {...fixture, away_team:"Anderlecht"})).toBe(true);
   });
 });
 
