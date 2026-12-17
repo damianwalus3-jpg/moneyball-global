@@ -2,7 +2,7 @@ import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient, useSus
 import { toast } from "sonner";
 import { fetchAll, fetchDashboardSelectedPicks, fetchDashboardSummary, fetchLatestScanRun, fetchCouponPageData, fetchMatchPageData, fetchMatchesByIds, fetchCouponLegsByPredictionIds, fetchHistoryPage, fetchStatisticsPageData } from "./db";
 import type { HistoryPageCursor, ResultsPageCursor } from "./db";
-import { fetchD1CouponPageData, fetchD1LatestScanRun, fetchD1MatchPage, fetchD1Statistics, fetchD1ResultsPage, fetchD1Bankroll, fetchD1CouponFinanceSummary, fetchD1TrackerCategories, fetchD1TrackerCategorySummary, fetchD1JackpotEntries, fetchD1Coupons } from "./d1-api";
+import { fetchD1CouponPageData, fetchD1LatestScanRun, fetchD1MatchPage, fetchD1Statistics, fetchD1ResultsPage, fetchD1Bankroll, fetchD1CouponFinanceSummary, fetchD1TrackerCategories, fetchD1TrackerCategorySummary, fetchD1JackpotEntries, fetchD1Coupons, fetchD1TrackerDashboard } from "./d1-api";
 import type { TableName, TableRows } from "./types";
 
 /** Dashboard summaries refresh every two minutes; never poll while the tab is hidden. */
@@ -267,21 +267,27 @@ export function couponFinanceQuery() {
   });
 }
 
-export function dashboardSummaryQuery() {
+/** Shared owner-scoped D1 payload for Tracker's operational cards and selected picks. */
+export function trackerDashboardQuery() {
   return queryOptions({
-    queryKey: ["dashboard-summary"] as const,
-    queryFn: fetchDashboardSummary,
+    queryKey: ["d1-tracker-dashboard"] as const,
+    queryFn: fetchD1TrackerDashboard,
     retry: false,
     ...LIVE_REFRESH,
   });
 }
 
+export function dashboardSummaryQuery() {
+  return queryOptions({
+    ...trackerDashboardQuery(),
+    select: (data) => data.summary,
+  });
+}
+
 export function dashboardSelectedPicksQuery() {
   return queryOptions({
-    queryKey: ["dashboard-selected-picks"] as const,
-    queryFn: fetchDashboardSelectedPicks,
-    retry: false,
-    ...LIVE_REFRESH,
+    ...trackerDashboardQuery(),
+    select: (data) => data.picks,
   });
 }
 
