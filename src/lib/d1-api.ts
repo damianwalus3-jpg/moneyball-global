@@ -234,6 +234,16 @@ export interface D1ScanResult {
  model_markets_with_quotes?:number;
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_account?:{plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null}|null;
+ api_football_account_error?:{code:string;message:string;http_status:number|null}|null;
+ api_football_bookmaker_queries?:Array<{
+  id:number|null;name:string;status:"returned"|"empty"|"error"|"not_in_catalog"|"skipped_quota";
+  fixtures:number;pages_fetched:number;pages_total:number;
+  error?:{code:string;message:string;http_status:number|null};
+ }>;
+ api_football_odds_coverage?:{
+  covered:number;not_covered:number;unknown:number;
+  leagues:Array<{league_id:string;name:string;country:string;season:number|null;odds_available:boolean|null}>;
+ };
  api_football_import_diagnostics?:{
   imported:number;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;
   team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;

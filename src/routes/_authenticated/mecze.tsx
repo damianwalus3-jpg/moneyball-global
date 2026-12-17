@@ -132,9 +132,32 @@ function Mecze(){
       <p className="mt-1 text-muted-foreground">{result.api_football_diagnostic.message}</p>
       {result.api_football_account && (
        <div className="mt-2 text-xs text-muted-foreground">
-        Pakiet: {result.api_football_account.plan??"nieznany"} · Subskrypcja aktywna: {result.api_football_account.subscription_active==null?"brak danych":result.api_football_account.subscription_active?"tak":"nie"} · Zapytania dzienne pozostałe: {result.api_football_account.requests_remaining??"n/d"} · Limit/min pozostałe: {result.api_football_account.requests_per_minute_remaining??"n/d"}
+        Pakiet: {result.api_football_account.plan??"nieznany"} · Subskrypcja aktywna: {result.api_football_account.subscription_active==null?"brak danych":result.api_football_account.subscription_active?"tak":"nie"} · Dziennie: {result.api_football_account.requests_current??"n/d"}/{result.api_football_account.requests_limit_day??"n/d"} · Pozostało: {result.api_football_account.requests_remaining??"n/d"} · Limit/min pozostało: {result.api_football_account.requests_per_minute_remaining??"n/d"}
        </div>
       )}
+      {result.api_football_account_error && (
+       <div className="mt-1 text-xs text-warning">
+        Status planu API-Football: {result.api_football_account_error.code} · {result.api_football_account_error.message}
+       </div>
+      )}
+      {result.api_football_bookmaker_queries && (
+       <div className="mt-1 text-xs text-muted-foreground">
+        Zapytania po konkretnych ID: {result.api_football_bookmaker_queries.map(query=>query.name+" (ID "+(query.id??"brak")+") — "+({returned:"zwrócono",empty:"0 wydarzeń",error:"błąd",not_in_catalog:"brak w katalogu",skipped_quota:"pominięto z powodu limitu"} as Record<string,string>)[query.status]+", "+query.fixtures+" wydarzeń, strony "+query.pages_fetched+"/"+query.pages_total).join(" · ")}
+       </div>
+      )}
+      {result.api_football_odds_coverage && (
+       <>
+        <div className="mt-1 text-xs text-muted-foreground">
+         Pokrycie kursów w katalogu lig: {result.api_football_odds_coverage.covered} z kursami · {result.api_football_odds_coverage.not_covered} bez kursów · {result.api_football_odds_coverage.unknown} nieznane
+        </div>
+        <div className="mt-1 text-xs text-muted-foreground">
+         Ligi: {result.api_football_odds_coverage.leagues.map(league=>league.country+" · "+league.name+" — "+(league.odds_available===true?"odds: tak":league.odds_available===false?"odds: nie":"odds: nieznane")).join(" · ")}
+        </div>
+       </>
+      )}
+      <div className="mt-1 text-xs text-warning">
+       Uwaga: katalog API-Football podaje markę i ID bukmachera, ale nie potwierdza jurysdykcji domeny .be. Sama nazwa Bwin/Unibet/Ladbrokes nie dowodzi, że cena pochodzi z belgijskiej oferty.
+      </div>
       {result.api_football_import_diagnostics && (
        <>
         <div className="mt-1 text-xs text-muted-foreground">
