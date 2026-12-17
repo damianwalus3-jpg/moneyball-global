@@ -2,6 +2,36 @@
 
 Last verified: 2026-12-17 (Europe/Brussels)
 
+## Current verified update — Bwin BE OddsPapi cutover (2026-12-17)
+
+### Screenshot diagnosis
+- User's production Android scan: API-Football Pro active, 24/7500 daily requests used, 7,476 remaining.
+- API-Football catalogue includes Bwin ID 6, Unibet ID 16 and Ladbrokes ID 10.
+- All three event-level odds queries returned 0 events, one page each; scan had 4 European fixtures and 0 fresh Belgian bookmaker quotes.
+- This is event-level bookmaker coverage, not API-Football quota exhaustion and not the partial 40k/219k historical archive import.
+
+### Root cause and correction
+- The D1 production scan used API-Football for both fixtures and odds. It did not use the pre-existing OddsPapi Bwin BE adapter in the Supabase Edge Function.
+- The Supabase function endpoint returned HTTP 402 on 2026-12-17, so it was not a viable production execution path for the current app.
+- The old OddsPapi adapter also used plural `bookmakers=bwin.be` on `/odds-by-tournaments`; official OddsPapi v4 docs show singular `bookmaker` for that endpoint.
+- Official Bwin BE coverage page: https://oddspapi.io/sportsbooks/bwin-be. Official API v4 docs: https://oddspapi.io/us/docs.
+- PR #123: https://github.com/damianwalus3-jpg/moneyball-global/pull/123 — merged 2026-12-17 05:46 UTC. Merge commit: `77d596c5b0f6c1e2cb774f5d18325e5c63140657`.
+- PR #123 adds Cloudflare-side OddsPapi import into the existing D1 scan, exact Bwin BE slug `bwin.be`, correct singular endpoint parameter, European domestic-league filter, home/away + country + kickoff matching, active/suspended checks, mandatory real provider timestamp, six-hour freshness gate, supported market mapping and separate UI diagnostics.
+- The new source is used for odds when Worker secret `ODDSPAPI_API_KEY` is configured. API-Football remains the fixture source. API-Football and OddsPapi diagnostics are reported separately.
+- A durable D1 monthly request reservation limits OddsPapi to 225 calls/month, leaving 25 calls of the advertised 250-request free allowance. One scan reserves 3 calls; two daily scans are approximately 180 calls in a 30-day month.
+- PR #123 CI: 32 test files, 218/218 tests PASS, Deno checks PASS, TypeScript PASS, production build PASS, Wrangler D1 dry-run PASS.
+- Cloudflare deploy workflow `49986419904`: SUCCESS. Post-merge validation `49986419947`: SUCCESS.
+- Live production health after deployment returned `ok=true`, `schema_ready=true`, API-Football key configured, all four D1 databases ready with 7/7 migrations and no missing tables.
+- Health still explicitly reports `production_cutover=false` and `user_data_migrated=false`; do not claim historical business-data migration is complete.
+
+### Required user-side secret setup before the first live OddsPapi scan
+- Cloudflare Worker secret `ODDSPAPI_API_KEY` must be configured for Worker `moneyball-global`. Do not commit the key and do not paste it into ChatGPT.
+- Cloudflare Dashboard → Workers & Pages → `moneyball-global` → Settings → Variables and Secrets → Add → Secret.
+- Secret name: `ODDSPAPI_API_KEY`; value: the user's OddsPapi account API key. Save/deploy if prompted.
+- The app's Matches screen now reports OddsPapi/Bwin BE separately, including provider fixtures, matched fixtures, fresh quotes, stale quotes, missing timestamps and request count.
+- After adding the secret, run one scan from the authenticated phone app. Do not mark the source validated until the scan reports fresh Bwin BE quotes and actual quote rows in D1.
+- No second app or database is needed; the existing UI, Poisson engine, coupon flow and D1 shards remain in place. A full rewrite would not fix provider coverage.
+
 ## Current verified update — target-bookmaker ID queries deployed (2026-12-17)
 
 ### Screenshot root cause confirmed
