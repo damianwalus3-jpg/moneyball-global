@@ -147,7 +147,8 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
     espnLeaguesRequested: leagues,
     espnFixturesByLeague,
     espnFailedLeagues,
-    unmappedCompetitions,
+    unmappedCompetitions: unmappedCompetitions.length,
+    unmappedCompetitionLabels: unmappedCompetitions,
   };
 }
 export function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
@@ -511,7 +512,7 @@ export async function runD1AutomaticResultSync(
     summary.espn_fixtures_by_league = fixtureCounts;
     summary.espn_failed_leagues = [...new Set([...(summary.espn_failed_leagues ?? []), ...publicFeeds.espnFailedLeagues])];
     summary.unmapped_competitions = Number(summary.unmapped_competitions) + publicFeeds.unmappedCompetitions;
-    summary.unmapped_competition_labels = [...new Set([...(summary.unmapped_competition_labels ?? []), ...publicFeeds.unmappedCompetitions])];
+    summary.unmapped_competition_labels = [...new Set([...(summary.unmapped_competition_labels ?? []), ...publicFeeds.unmappedCompetitionLabels])];
     for (const match of matches) {
       const normalizedHome = normalizeResultTeam(match.home_team);
       const normalizedAway = normalizeResultTeam(match.away_team);
