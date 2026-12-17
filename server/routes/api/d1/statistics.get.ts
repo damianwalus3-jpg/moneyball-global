@@ -35,13 +35,13 @@ export default defineHandler(async(event)=>{
   const approvedUnselected=Math.max(0,all.approved-selected.approved),rejectedUnselected=Math.max(0,all.rejected-selected.rejected);
   const tracked:SelectionAggregate={...all,selected:selected.total,approved_unselected:approvedUnselected,rejected_unselected:rejectedUnselected};
   const marketMap=new Map<string,{market:string;total:number;approved:number;rejected:number}>();
-  for(const rows of [m0.results??[],m1.results??[],m2.results??[]])for(const row of rows){const key=String(row.market??"UNKNOWN"),v=marketMap.get(key)??{market:key,total:0,approved:0,rejected:0};v.total+=Number(row.total??0);v.approved+=Number(row.approved??0);v.rejected+=Number(row.rejected??0);marketMap.set(key,v);}
-  const staked=Number(ledger?.total_staked??0),returned=Number(ledger?.total_returned??0),settled=all.won+all.lost;
+  for(const rows of [m0.results??[],m1.results??[],m2.results??[]])for(const row of rows){const key=String(row["market"]??"UNKNOWN"),v=marketMap.get(key)??{market:key,total:0,approved:0,rejected:0};v.total+=Number(row["total"]??0);v.approved+=Number(row["approved"]??0);v.rejected+=Number(row["rejected"]??0);marketMap.set(key,v);}
+  const staked=Number(ledger?.["total_staked"]??0),returned=Number(ledger?.["total_returned"]??0),settled=all.won+all.lost;
   return jsonResponse({ok:true,predictions:{...all,win_rate:settled?Math.round(all.won/settled*1000)/10:null},selection_tracking:tracked,
    selection_groups:{selected:{...selected,win_rate:selected.won+selected.lost?Math.round(selected.won/(selected.won+selected.lost)*1000)/10:null},
     approved_unselected:{total:approvedUnselected,won:Math.max(0,all.won-selected.won),lost:Math.max(0,all.lost-selected.lost),pending:Math.max(0,all.pending-selected.pending),win_rate:(all.won+all.lost-selected.won-selected.lost)>0?Math.round((all.won-selected.won)/(all.won+all.lost-selected.won-selected.lost)*1000)/10:null},
     rejected_unselected:{total:rejectedUnselected}},
-   coupons:{total:Number(coupons?.total??0),pending:Number(coupons?.pending??0),won:Number(coupons?.won??0),lost:Number(coupons?.lost??0),void:Number(coupons?.void??0)},
+   coupons:{total:Number(coupons?.["total"]??0),pending:Number(coupons?.["pending"]??0),won:Number(coupons?.["won"]??0),lost:Number(coupons?.["lost"]??0),void:Number(coupons?.["void"]??0)},
    finance:{total_staked:Math.round(staked*100)/100,total_returned:Math.round(returned*100)/100,net_profit:Math.round((returned-staked)*100)/100,bankroll:balance?.balance_after??null,currency:"EUR"},
    markets:[...marketMap.values()],fresh_quotes:Number(quotes?.count??0)});
  }catch(error){console.error("[d1-statistics] query failed",error instanceof Error?error.message:String(error));return jsonResponse({ok:false,error:"STATISTICS_QUERY_FAILED"},503);}
