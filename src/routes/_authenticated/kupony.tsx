@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { cancelD1Coupon, createD1CouponBatch } from "@/lib/d1-api";
 import { d1CouponPageDataQuery, d1LatestScanRunQuery } from "@/lib/queries";
-import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, buildCouponBatch, buildSingleCouponBatch, buildJackpotCoupon, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
+import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, hasMinimumCouponExpectedValue, buildCouponBatch, buildSingleCouponBatch, buildJackpotCoupon, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
@@ -42,6 +42,7 @@ function Kupony(){
   .filter(p=>isCouponCandidate(p,matchById.get(p.match_id),now))
   .filter(p=>isKickoffToday(matchById.get(p.match_id)?.kickoff_at,now))
   .filter(p=>hasFreshConfirmedOdds(p,now))
+  .filter(p=>hasMinimumCouponExpectedValue(p))
   .filter(p=>!activeMatchIds.has(p.match_id))
   .sort((a,b)=>Number(b.probability)-Number(a.probability));
  const uniqueByMatch=new Map<string,Prediction>();
