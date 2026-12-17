@@ -6,6 +6,7 @@ import {
   type ApiFootballResultFixture,
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
+import { fetchApiFootball } from "./api-football";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 interface DueMatch {
@@ -82,47 +83,15 @@ function isScore(value: unknown): value is number {
 }
 
 async function fetchApiFootballDay(
-  apiKey: string,
+  env: D1WorkerEnv,
   date: string,
 ): Promise<ApiFootballResultFixture[]> {
-  const url = new URL("https://v3.football.api-sports.io/fixtures");
-  url.searchParams.set("date", date);
-  url.searchParams.set("timezone", "Europe/Brussels");
-  const response = await fetch(url.toString(), {
-    method: "GET",
-    headers: {
-      "x-apisports-key": apiKey,
-      "Accept": "application/json",
-    },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) {
-    throw new Error("API-Football fixtures date " + date + " HTTP " + response.status);
-  }
-  const payload = await response.json() as {
-    errors?: unknown;
-    response?: ApiFixturePayload[];
-  };
-  if (payload.errors && (Array.isArray(payload.errors) ? payload.errors.length : Object.keys(payload.errors as object).length)) {
-    throw new Error("API-Football returned provider errors for " + date);
-  }
-  return (payload.response ?? []).flatMap((row) => {
-    const fixture = row.fixture;
-    const home = row.teams?.home?.name;
-    const away = row.teams?.away?.name;
-    if (fixture?.id == null || !home || !away) return [];
-    return [{
-      fixture_id: String(fixture.id),
-      status_short: String(fixture.status?.short ?? ""),
-      kickoff_at: fixture.date ?? null,
-      home_team: home,
-      away_team: away,
-      home_score: row.goals?.home ?? null,
-      away_score: row.goals?.away ?? null,
-    }];
-  });
-}
-
+  const query = new URLSearchParams({ date, timezone: "Europe/Brussels" }).toString();
+  const response = await fetchApiFootball({
+    apiKey: env.API_FOOTBALL_KEY ?? "",
+    proxyUrl: env.API_FOOTBALL_PROXY_URL,
+    proxyToken: env.API_FOOTBALL_PROXY_TOKEN,
+  }, "/fixtures?" + query, 15_000);
 function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
   return PREDICTION_STORES.flatMap((name) => {
     const db = env[name];
@@ -369,8 +338,9 @@ export async function runD1AutomaticResultSync(
 ): Promise<D1ResultSyncSummary> {
   const db = env.DB;
   if (!db) return { ok: false, reason: "D1_BINDING_UNAVAILABLE" };
-  const apiKey = env.API_FOOTBALL_KEY?.trim();
-  if (!apiKey) return { ok: false, reason: "API_FOOTBALL_KEY_NOT_CONFIGURED" };
+  const hasDirectKey = Boolean(env.API_FOOTBALL_KEY?.trim());
+  const hasProxy = Boolean(env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim());
+  if (!hasDirectKey && !hasProxy) return { ok: false, reason: "API_FOOTBALL_TRANSPORT_NOT_CONFIGURED" };
 
   const nowIso = now.toISOString();
   const fromIso = new Date(now.getTime() - MAX_MATCH_AGE_MS).toISOString();
@@ -407,7 +377,7 @@ export async function runD1AutomaticResultSync(
   for (const date of dates) {
     let fixtures: ApiFootballResultFixture[];
     try {
-      fixtures = await fetchApiFootballDay(apiKey, date);
+      fixtures = await fetchApiFootballDay(env, date);
       summary.provider_dates_requested = Number(summary.provider_dates_requested) + 1;
     } catch (error) {
       summary.ok = false;
