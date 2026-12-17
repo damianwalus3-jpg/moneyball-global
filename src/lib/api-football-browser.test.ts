@@ -303,7 +303,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(result.api_football_bookmakers_catalog_status).toBe("stale");
     expect(result.api_football_bookmakers_catalog.map(entry => entry.name)).toEqual(["Bwin", "Unibet", "Ladbrokes"]);
     expect(result.api_football_bookmakers_catalog_error).toBeUndefined();
