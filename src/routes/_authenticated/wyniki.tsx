@@ -91,6 +91,10 @@ function Wyniki() {
           <div><div className="text-xs text-muted-foreground">Rozgrywki bez mapowania ESPN</div><div className="num text-lg font-bold">{syncReport.unmapped_competitions ?? "—"}</div></div>
         </div>
         <div className="flex flex-wrap gap-2 text-xs">
+          <span className="rounded-full border border-border px-3 py-1.5">Mecze kwalifikowane do sprawdzenia: {syncReport.due_matches ?? "—"}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">Poza zakresem w tej partii: {syncReport.out_of_scope_matches ?? "—"}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">Daty źródeł: {syncReport.provider_dates_requested ?? "—"}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">Pobrane daty FootyNomad/ESPN: {syncReport.public_feed_dates_requested ?? "—"}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Kandydaci sprawdzeni: {syncReport.d1_match_candidates_checked ?? "—"}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Niejednoznaczne mecze D1: {syncReport.ambiguous_d1_match_candidates ?? "—"}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Potwierdzenia: {syncReport.dual_source_confirmations ?? 0}</span>
