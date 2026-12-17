@@ -15,6 +15,7 @@ import { isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization.ts";
 
 export const COUPON_SIZE = 3;
+export const FIXED_STAKE_EUR = 5 as const;
 export const CANDIDATE_MIN_PROBABILITY = 75;
 export const ACTIVE_MODEL_VERSION = "MONEYBALL GLOBAL 3.8";
 
