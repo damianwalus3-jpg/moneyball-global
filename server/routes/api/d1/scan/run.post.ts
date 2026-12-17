@@ -319,10 +319,30 @@ function oddsPapiList(payload: unknown): Array<Record<string, unknown>> {
   return [];
 }
 
+async function reserveOddsPapiMonthlyBudget(
+  db: D1DatabaseBinding,
+  now = new Date(),
+): Promise<number> {
+  const dataset = "oddspapi_bwin_be_monthly_" + now.toISOString().slice(0, 7);
+  const updatedAt = now.toISOString();
+  // Reserve three calls atomically and leave 25 calls of the provider's
+  // advertised 250/month free allowance for retries/diagnostics.
+  const reservation = await db.prepare(
+    "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
+    "VALUES (?,NULL,3,225,'active',?) " +
+    "ON CONFLICT(dataset) DO UPDATE SET imported_rows=moneyball_import_state.imported_rows+3," +
+    "status='active',updated_at=excluded.updated_at " +
+    "WHERE moneyball_import_state.imported_rows+3<=225 RETURNING imported_rows",
+  ).bind(dataset, updatedAt).first<{ imported_rows: number }>();
+  if (!reservation) throw new Error("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED");
+  return Number(reservation.imported_rows);
+}
+
 async function importOddsPapi(
   apiKey: string,
   day: string,
   matches: MatchRow[],
+  mainDb: D1DatabaseBinding,
   oddsDb: D1DatabaseBinding,
 ): Promise<OddsPapiImportStats> {
   if (!apiKey.trim()) {
@@ -333,8 +353,9 @@ async function importOddsPapi(
     };
   }
 
-  // Free OddsPapi tier: 250 calls/month. One scan uses exactly three calls:
-  // tournament catalogue + market catalogue + one Bwin BE odds batch.
+  // Free OddsPapi tier: 250 calls/month. Reserve three calls before any
+  // outbound request; the monthly hard cap is 225 to retain a safety buffer.
+  await reserveOddsPapiMonthlyBudget(mainDb);
   const [tournamentPayload, marketPayload] = await Promise.all([
     fetchOddsPapiPayload("/tournaments?sportId=10&language=en", apiKey),
     fetchOddsPapiPayload("/markets?language=en", apiKey),
@@ -631,7 +652,7 @@ export default defineHandler(async(event)=>{
     let oddsProviderStats:OddsPapiImportStats|null=null;
     if(env.ODDSPAPI_API_KEY){
       try{
-        oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY,day,matches,oddsDb);
+        oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY,day,matches,db,oddsDb);
         imported=oddsProviderStats.quotes_saved;
       }catch(error){
         oddsProviderStats={
