@@ -65,7 +65,7 @@ async function readFixtures(day:string):Promise<Fixture[]>{
   return [...new Map(fixtures.map(x=>[x.external_id,x])).values()];
 }
 type ApiFootballHistoryStats={teams_requested:number;fixtures_received:number;results_saved:number;skipped_reason:string|null};
-async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:string,raw:unknown,day:string):Promise<ApiFootballHistoryStats>{
+async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:string,raw:unknown):Promise<ApiFootballHistoryStats>{
   const stats:ApiFootballHistoryStats={teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:null};
   if(!Array.isArray(raw)){stats.skipped_reason="HISTORY_PAYLOAD_MISSING";return stats;}
   const rows=new Map<string,{competition:string;country:string;home_team:string;away_team:string;kickoff_at:string;home_score:number;away_score:number}>();
@@ -725,7 +725,7 @@ export default defineHandler(async(event)=>{
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
-    const historySync=browserMode ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history,day) : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"NON_BROWSER_SCAN"};
+    const historySync=browserMode ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history) : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"NON_BROWSER_SCAN"};
     const history=await readHistory(db,user.id);
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
