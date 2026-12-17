@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildD1CouponPageData, normalizeD1Prediction } from "../../server/utils/d1-coupon-page";
+import { buildD1CouponPageData, normalizeD1CouponLeg, normalizeD1Prediction } from "../../server/utils/d1-coupon-page";
 
 const match = {
   id: "match-1",
@@ -127,39 +127,24 @@ describe("D1 coupon-page assembly", () => {
     expect(row.selection_status).toBe("WYBRANY");
   });
 
-  it("preserves the stored market and selection when the linked prediction is unavailable", () => {
-    const page = buildD1CouponPageData({
-      todayMatches: [match],
-      historicalMatches: [match],
-      linkedPredictions: [prediction],
-      todayPredictions: [],
-      coupons: [{
-        id: "coupon-1",
-        owner_id: "owner-1",
-        name: "MONEYBALL #1",
-        coupon_type: "MAIN",
-        status: "pending",
-        target_legs: 1,
-        created_at: "2026-12-16T08:30:00.000Z",
-      }],
-      legs: [{
-        id: "leg-1",
-        owner_id: "owner-1",
-        coupon_id: "coupon-1",
-        prediction_id: "prediction-1",
-        leg_number: 1,
-        odds: 2.5,
-        status: "pending",
-        created_at: "2026-12-16T08:30:00.000Z",
-        match_id: "match-1",
-        prediction_type: "GOALS",
-        pick: "OVER_2.5",
-        probability: 77,
-      }],
-      results: [],
+  it("preserves the stored market and selection when prediction enrichment is absent", () => {
+    const leg = normalizeD1CouponLeg({
+      id: "leg-1",
+      owner_id: "owner-1",
+      coupon_id: "coupon-1",
+      prediction_id: "prediction-archived",
+      leg_number: 1,
+      odds: 1.48,
+      status: "pending",
+      created_at: "2026-12-16T08:30:00.000Z",
+      match_id: "match-1",
+      prediction_type: "GOALS",
+      pick: "OVER_2.5",
+      probability: 77,
     });
-    expect(page.legs[0]?.prediction_type).toBe("1X2");
-    expect(page.legs[0]?.pick).toBe("1");
+    expect(leg.prediction_type).toBe("GOALS");
+    expect(leg.pick).toBe("OVER_2.5");
+    expect(leg.probability).toBe(77);
   });
 
   it("does not include a coupon if a linked prediction is missing from the imported owner data", () => {
