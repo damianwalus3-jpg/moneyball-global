@@ -132,7 +132,7 @@ function Mecze(){
       <p className="mt-1 text-muted-foreground">{result.api_football_diagnostic.message}</p>
       {result.api_football_account && (
        <div className="mt-2 text-xs text-muted-foreground">
-        Pakiet: {result.api_football_account.plan??"nieznany"} · Subskrypcja aktywna: {result.api_football_account.subscription_active==null?"brak danych":result.api_football_account.subscription_active?"tak":"nie"} · Zapytania dzienne pozostałe: {result.api_football_account.requests_remaining??"n/d"} · Limit/min pozostałe: {result.api_football_account.requests_per_minute_remaining??"n/d"}
+        Pakiet: {result.api_football_account.plan??"nieznany"} · Subskrypcja aktywna: {result.api_football_account.subscription_active==null?"brak danych":result.api_football_account.subscription_active?"tak":"nie"} · Dziennie: {result.api_football_account.requests_current??"n/d"}/{result.api_football_account.requests_limit_day??"n/d"} · Pozostało: {result.api_football_account.requests_remaining??"n/d"} · Limit/min pozostało: {result.api_football_account.requests_per_minute_remaining??"n/d"}
        </div>
       )}
       {result.api_football_account_error && (
