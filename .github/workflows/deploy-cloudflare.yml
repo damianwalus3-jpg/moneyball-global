@@ -27,8 +27,8 @@ jobs:
       - name: Apply additive D1 migrations to all four production databases
         run: |
           bunx wrangler d1 migrations apply moneyball-global-db --remote --yes
-          bunx wrangler d1 migrations apply moneyball-predictions-a-db --remote
-          bunx wrangler d1 migrations apply moneyball-predictions-b-db --remote
+          bunx wrangler d1 migrations apply moneyball-predictions-a-db --remote --yes
+          bunx wrangler d1 migrations apply moneyball-predictions-b-db --remote --yes
           bunx wrangler d1 migrations apply moneyball-provider-odds-db --remote --yes
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
