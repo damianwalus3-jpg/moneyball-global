@@ -1,5 +1,5 @@
 import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, DashboardSummary } from "./db";
-import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
+import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
 export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
@@ -45,6 +45,76 @@ interface D1ApiEnvelope {
   error?: string;
   message?: string;
   [key: string]: unknown;
+}
+
+export interface D1BackupTablePage {
+  rows: Record<string, unknown>[];
+  has_more: boolean;
+  next_cursor: string | null;
+}
+
+export type D1SchemaTableCheck =
+  | { table: TableName; status: "ok"; count: number | null }
+  | { table: TableName; status: "missing_table"; message: string }
+  | { table: TableName; status: "missing_columns"; missing: string[]; count: number | null }
+  | { table: TableName; status: "error"; message: string };
+
+export interface D1SchemaReport {
+  checkedAt: string;
+  ownerColumn: "owner_id";
+  tables: D1SchemaTableCheck[];
+  warnings: string[];
+  anonymousAccess: "blocked" | "no_rows" | "exposed" | "unknown";
+  backend?: string;
+}
+
+export async function fetchD1BackupTable(
+  table: TableName,
+  cursor: string | null = null,
+  limit = 200,
+): Promise<D1BackupTablePage> {
+  const params = new URLSearchParams({
+    table,
+    limit: String(Math.max(1, Math.min(200, Math.trunc(limit) || 200))),
+  });
+  if (cursor) params.set("after_id", cursor);
+  const result = await d1Request<D1ApiEnvelope & D1BackupTablePage>(
+    "/api/d1/backup/table?" + params.toString(),
+  );
+  return {
+    rows: result.rows ?? [],
+    has_more: result.has_more === true,
+    next_cursor: typeof result.next_cursor === "string" ? result.next_cursor : null,
+  };
+}
+
+export async function restoreD1BackupRows(
+  table: TableName,
+  rows: Record<string, unknown>[],
+  referencedPredictionIds: string[] = [],
+): Promise<{ inserted: number; skipped: number }> {
+  if (!rows.length) return { inserted: 0, skipped: 0 };
+  if (rows.length > 50) throw new Error("Import D1 przyjmuje maksymalnie 50 rekordów w jednej partii.");
+  const result = await d1Request<D1ApiEnvelope & { inserted: number; skipped: number }>(
+    "/api/d1/backup/restore",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        table,
+        rows,
+        ...(referencedPredictionIds.length ? { referenced_prediction_ids: referencedPredictionIds } : {}),
+      }),
+    },
+  );
+  return {
+    inserted: Number(result.inserted ?? 0),
+    skipped: Number(result.skipped ?? rows.length),
+  };
+}
+
+export async function fetchD1SchemaReport(): Promise<D1SchemaReport> {
+  const result = await d1Request<D1ApiEnvelope & { report: D1SchemaReport }>("/api/d1/backup/schema");
+  return result.report;
 }
 
 export interface D1PredictionsPageCursor {
