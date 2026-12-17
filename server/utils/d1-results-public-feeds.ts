@@ -10,6 +10,14 @@ export interface PublicScoreFixture extends ApiFootballResultFixture {
   external_match_id: string;
 }
 
+export function classifyPublicFixtureStatus(status: unknown): "finished" | "void" | "live" | "pending" {
+  const value = String(status ?? "").trim().toUpperCase();
+  if (["FT", "AET", "PEN", "AWD", "WO"].includes(value)) return "finished";
+  if (["PST", "CANC", "ABD"].includes(value)) return "void";
+  if (["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"].includes(value)) return "live";
+  return "pending";
+}
+
 function cleanHtml(value: string): string {
   return value
     .replace(/<[^>]*>/g, " ")
@@ -145,8 +153,8 @@ export function confirmPublicResult(
   const footy = footyMatches[0];
   const scoreFeed = espnMatches[0];
   if (!footy || !scoreFeed) return null;
-  const footyStatus = classifyApiFootballFixtureStatus(footy.status_short);
-  const espnStatus = classifyApiFootballFixtureStatus(scoreFeed.status_short);
+  const footyStatus = classifyPublicFixtureStatus(footy.status_short);
+  const espnStatus = classifyPublicFixtureStatus(scoreFeed.status_short);
   if (footyStatus !== espnStatus) return null;
   if (footyStatus === "void") return { home: 0, away: 0, status: "void" };
   if (footyStatus !== "finished") return null;
