@@ -2,6 +2,38 @@
 
 Last verified: 2026-12-17 (Europe/Brussels)
 
+## Current verified update — PR #143: full history diagnostics and shard prediction ordering (2026-12-17)
+
+### Merged and deployed
+- PR #143: https://github.com/damianwalus3-jpg/moneyball-global/pull/143 — MERGED.
+- Main commit: `7233eba7f3b9ef3181738acb559e882ee20a51f9`.
+- PR-head CI run `50042215842`: SUCCESS; 36 test files, 243/243 tests passed, Deno shared-scope checks passed, TypeScript passed, production build passed, Wrangler D1 binding dry-run passed.
+- Main CI run `50042475450`: SUCCESS.
+- Cloudflare deployment run `50042475403`: SUCCESS. Worker version ID: `cadf6a2f-44a4-4d40-9385-b19f2fe6aabf`.
+- Post-deploy health: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, `api_football_key_configured=true`. Main, predictions A, predictions B and odds databases are each ready with 7/7 migrations and no missing tables.
+- Health still explicitly reports `production_cutover=false` and `user_data_migrated=false`. Do not describe the historic Supabase business-data migration/cutover as complete.
+- Unrelated Vercel free-build-rate-limit status is not a production failure; Cloudflare is the production target.
+
+### Root causes fixed in PR #143
+- Browser history acquisition had a hard 80-team request ceiling and a conservative allocation that left many teams without history even when API-Football Pro quota was available.
+- History collection could report `complete=true` after a provider request failed.
+- The D1 scan response did not return the `history_sync` object expected by the app UI and TypeScript contract, so users could not see missing-team history counts and reasons.
+- Match-page prediction rows from main/A/B were deduplicated before a global sort. An older main-database row could hide a newer prediction stored in a shard.
+
+### Delivered behavior
+- History request allocation now supports up to 200 team lookups per scan, paced at 220 ms, while reserving quota for odds pagination. Successful team lookups are cached locally for 12 hours; the next scan requests only missing teams.
+- A failed history request is counted as an attempt, remains pending, reports its provider error, and cannot be labelled complete.
+- The scan response and durable scan notes now include total/requested/pending teams, cache count, received history fixtures, verified results saved, completion state and reason/error.
+- The Matches screen displays these counts and offers continuation when history or odds pages remain.
+- Match-page predictions from all three D1 databases are globally ordered newest-first before duplicate selections are removed.
+- No probability threshold, EV threshold, history evidence threshold, odds freshness rule, bookmaker-source requirement or coupon eligibility rule was weakened. No fake odds or probabilities were added.
+
+### Remaining required operational verification
+- A fresh user-initiated scan from the authenticated Android browser at `/mecze` is still required to prove live daily fixture counts, per-team history coverage, current odds returned by any supported bookmaker, saved prediction count, rejection reasons and coupon eligibility.
+- The API-Football key remains in the user's phone browser localStorage. Never request it in chat or move it into repository code.
+- A successful code deployment does not mean every fixture has enough historical results or a usable bookmaker quote. The app must show every eligible fixture and explain any missing evidence; it must not fabricate a prediction or force a coupon.
+- If the report shows `teams_pending>0`, use the continuation action on `/mecze` to fetch the remaining uncached teams. If a team returns no qualifying finished results, its pick stays unavailable until sufficient verified history exists.
+
 ## Current verified update — Bwin BE OddsPapi cutover (2026-12-17)
 
 ### Screenshot diagnosis
