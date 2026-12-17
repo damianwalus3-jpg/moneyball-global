@@ -65,7 +65,8 @@ export function parseFootyNomadResults(html: string): PublicScoreFixture[] {
 }
 
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+  const special = ".*+?^${}()|[]\\";
+  return [...value].map((character) => special.includes(character) ? "\\" + character : character).join("");
 }
 /**
  * FootyNomad's live daily pages expose visible status/team/score text but do not
