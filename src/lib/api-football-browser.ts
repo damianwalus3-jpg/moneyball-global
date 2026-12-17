@@ -711,7 +711,7 @@ async function fetchRecentTeamHistory(key:string,fixtures:Array<Record<string,un
   const rows=new Map<string,Record<string,unknown>>();let requested=0,received=0,cached=0,requestsUsed=0,error:BrowserOddsError|undefined;
   const missing:Array<[number,string]>=[];
   for(const [id] of teams){const raw=storage()?.getItem(TEAM_HISTORY_CACHE_PREFIX+id);let value:Record<string,unknown>|null=null;try{const parsed=raw?JSON.parse(raw):null;if(parsed&&typeof parsed.cachedAt==="number"&&Date.now()-parsed.cachedAt>=0&&Date.now()-parsed.cachedAt<TEAM_HISTORY_CACHE_TTL_MS&&Array.isArray(parsed["rows"]))value=parsed;}catch{/* ignore invalid cache */}
-    if(value){cached++;for(const row of value.rows as Record<string,unknown>[]){const key=String(row["external_id"]??"");if(key)rows.set(key,row);}}else missing.push([id,teams.get(id)!]);}
+    if(value){cached++;for(const row of value["rows"] as Record<string,unknown>[]){const key=String(row["external_id"]??"");if(key)rows.set(key,row);}}else missing.push([id,teams.get(id)!]);}
   const available=Math.min(account.requests_remaining??0,account.requests_per_minute_remaining??0);
   const budget=Math.min(80,Math.max(0,Math.floor(available/3)),missing.length);
   for(const [id] of missing.slice(0,budget)){
