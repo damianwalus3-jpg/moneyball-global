@@ -329,14 +329,28 @@ jobs:
             provider_odds) database="moneyball-provider-odds-db" ;;
             *) echo "Unsupported phase $PHASE" >&2; exit 1 ;;
           esac
-          # Strip any full-line SQL comments before passing the query as a CLI argument.
-          verification_sql="$(sed '/^[[:space:]]*--/d' /tmp/moneyball-d1-import/verify.sql)"
+          verification_dir=/tmp/moneyball-d1-import/verification
+          mkdir -p "$verification_dir"
           bunx wrangler d1 execute "$database" --remote --json \
-            --command "$verification_sql" \
-            > /tmp/moneyball-d1-import/verification.json
+            --file /tmp/moneyball-d1-import/verify.sql \
+            > "$verification_dir/000-counts.json"
+
+          shopt -s nullglob
+          verify_files=(/tmp/moneyball-d1-import/verify_ids/*.sql)
+          if (( ${#verify_files[@]} == 0 )); then
+            echo "No source identifier checks were generated."
+          fi
+          for verify_file in "${verify_files[@]}"; do
+            verify_name="$(basename "$verify_file" .sql)"
+            echo "Verifying source IDs: $verify_name"
+            bunx wrangler d1 execute "$database" --remote --json \
+              --file "$verify_file" \
+              > "$verification_dir/$verify_name.json"
+          done
+
           python scripts/check_d1_import.py \
             /tmp/moneyball-d1-import/manifest.json \
-            /tmp/moneyball-d1-import/verification.json
+            "$verification_dir"
 
       - name: Verify foreign-key integrity before marking the dataset complete
         if: env.MIGRATION_PHASE == 'core' || env.MIGRATION_PHASE == 'verify_core' || ((env.MIGRATION_PHASE == 'predictions_a' || env.MIGRATION_PHASE == 'predictions_b') && steps.prediction_state.outputs.skip != 'true') || (env.MIGRATION_PHASE == 'provider_odds' && steps.provider_state.outputs.skip != 'true')

@@ -110,9 +110,37 @@ def main() -> None:
     else:
         raise AssertionError("Conflicting table counts were not rejected")
 
+    # Multiple bounded SQL files use one alias per 250-ID source-key
+    # chunk. The checker must aggregate those JSON responses without requiring
+    # the whole destination table count to match the source export.
+    key_manifest = {
+        "verify_expected": {
+            "matches__ids_0001": 250,
+            "matches__ids_0002": 14,
+            "app_users__ids_0001": 1,
+            "moneyball_tracker_source_audit__ids_empty": 0,
+        }
+    }
+    key_payloads = [
+        [{"results": [{"matches__ids_0001__count": 250}], "success": True}],
+        [{"results": [{"matches__ids_0002__count": 14}], "success": True}],
+        [{"results": [{"app_users__ids_0001__count": 1}], "success": True}],
+        [{"results": [{"moneyball_tracker_source_audit__ids_empty__count": 0}], "success": True}],
+    ]
+    assert extract_actual_counts(key_payloads) == key_manifest["verify_expected"]
+    verify_counts(key_manifest, key_payloads)
+
+    try:
+        verify_counts(key_manifest, key_payloads[:-1])
+    except ValueError as exc:
+        assert "did not contain count rows" in str(exc)
+    else:
+        raise AssertionError("Missing source-key verification chunk was not rejected")
+
     print(
         "PASS: flat and nested Wrangler D1 envelopes parsed; zero-row tables "
-        "preserved; prefixed JSON handled; missing and conflicting counts rejected."
+        "preserved; prefixed JSON handled; source-key chunks aggregated; "
+        "missing and conflicting counts rejected."
     )
 
 
