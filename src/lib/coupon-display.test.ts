@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getCouponDisplayTotals } from "./coupon-display";
+import { formatCouponSelection, getCouponDisplayTotals } from "./coupon-display";
 import type { Coupon } from "./types";
 
 const coupon = (overrides: Partial<Coupon> = {}) => ({
@@ -63,5 +63,19 @@ describe("coupon display totals", () => {
       grossReturn: null,
       netProfit: null,
     });
+  });
+});
+
+
+describe("coupon selected type labels", () => {
+  it("shows a clear Double Chance label for both canonical and legacy market values", () => {
+    expect(formatCouponSelection("DOUBLE_CHANCE", "X2")).toBe("X2 · podwójna szansa");
+    expect(formatCouponSelection("DC", "1X")).toBe("1X · podwójna szansa");
+  });
+
+  it("formats 1X2 and goal-market selections without losing the saved pick", () => {
+    expect(formatCouponSelection("1X2", "1")).toBe("1 · wynik 1X2");
+    expect(formatCouponSelection("GOALS", "OVER_2.5")).toBe("Over 2.5");
+    expect(formatCouponSelection("GOALS", "BTTS_YES")).toBe("Obie strzelą: TAK");
   });
 });
