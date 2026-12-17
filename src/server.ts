@@ -61,7 +61,4 @@ export default {
       });
     }
   },
-  async scheduled(controller: { scheduledTime: number; cron: string }, rawEnv: unknown, _ctx: unknown) {
-    const env = rawEnv as D1WorkerEnv;
-    const db = env.DB;
-    c};
+};
