@@ -66,3 +66,12 @@ The code fix is deployed, but actual automatic coupon generation after a fresh s
 3. Inspect the new outcome report in the scan toast/screen. It should show outcomes independently for MAIN, MEGA and JACKPOT, prediction count and unique fixture count, including server `match_reason` if a candidate is rejected.
 4. Verify the coupons displayed under Kupony. Confirm automated names beginning `MONEYBALL AUTO MAIN`, `MONEYBALL AUTO MEGA`, `MONEYBALL AUTO JACKPOT`; verify legs (1, 3, 1–20), combined odds, €5 stake and bankroll transaction entries.
 5. If any type remains skipped, use the per-type reason and unique fixture count to diagnose the next issue. Do not lower thresholds or create a forced coupon.
+
+## Follow-up correction — PR #168
+- PR #168: https://github.com/damianwalus3-jpg/moneyball-global/pull/168
+- Fix: stale validation copy said probability above 75%, while actual configured rule is strictly above 65%. Corrected copy to 65% and added regression test. No threshold logic changed.
+- PR validation run #50075459831: SUCCESS.
+- PR #168 merged to main as commit `cfc4aaaea88b8f07b924a0286356110ba14bef3e`.
+- Main CI run #50075652842: currently in progress at last checkpoint; geographic/source tests completed; full test suite running.
+- Cloudflare deploy run #50075652866: currently in progress at last checkpoint; migrations on all four production D1 databases completed successfully; remaining tests, build, deploy and D1 verification pending.
+- Do not claim PR #168's deployment complete until both workflows finish successfully.
