@@ -1,5 +1,5 @@
 import type { CouponPageData } from "./db";
-import type { BankrollTransaction, Coupon, Match, MatchResult, Prediction, ScanRun, TransactionType } from "./types";
+import type { BankrollTransaction, Coupon, JackpotEntry, Match, MatchResult, Prediction, ScanRun, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
 export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
@@ -405,3 +405,106 @@ export async function runD1DailyScan():Promise<D1ScanResult>{
 }
 export async function fetchD1History(limit=100):Promise<D1HistoryResult>{return await d1Request<D1ApiEnvelope&D1HistoryResult>("/api/d1/history?limit="+encodeURIComponent(String(Math.max(1,Math.min(100,limit)))));}
 export async function fetchD1Statistics():Promise<D1Statistics>{return await d1Request<D1ApiEnvelope&D1Statistics>("/api/d1/statistics");}
+
+
+export interface D1TrackerUnclassifiedRecord {
+  entity_type: "prediction" | "coupon";
+  entity_id: string;
+  label: string;
+  detail: string;
+  created_at: string;
+}
+export interface D1TrackerSourceAuditRow {
+  id: string;
+  entity_type: "prediction" | "coupon";
+  entity_id: string;
+  previous_source_class: string | null;
+  new_source_class: "USER" | "MODEL" | "PAPER";
+  note: string | null;
+  changed_by: string;
+  changed_at: string;
+}
+export async function fetchD1TrackerCategories(): Promise<TrackerCategory[]> {
+  const result = await d1Request<D1ApiEnvelope & { categories: TrackerCategory[] }>("/api/d1/tracker/categories");
+  return result.categories ?? [];
+}
+export async function fetchD1TrackerCategorySummary(): Promise<TrackerCategorySummary> {
+  const result = await d1Request<D1ApiEnvelope & TrackerCategorySummary>("/api/d1/tracker/category-summary");
+  return {
+    categories: result.categories ?? [],
+    decisions: result.decisions ?? [],
+    prediction_sources: result.prediction_sources ?? [],
+    coupon_sources: result.coupon_sources ?? [],
+    prediction_settlements: result.prediction_settlements ?? [],
+    coupon_settlements: result.coupon_settlements ?? [],
+  };
+}
+export async function fetchD1JackpotEntries(): Promise<JackpotEntry[]> {
+  const result = await d1Request<D1ApiEnvelope & { entries: JackpotEntry[] }>("/api/d1/tracker/jackpot");
+  return result.entries ?? [];
+}
+export async function createD1JackpotEntry(args: { couponId: string; title: string }): Promise<{ id: string }> {
+  const result = await d1Request<D1ApiEnvelope & { id: string }>("/api/d1/tracker/jackpot", {
+    method: "POST",
+    body: JSON.stringify({ coupon_id: args.couponId, title: args.title.trim() }),
+  });
+  return { id: result.id };
+}
+export async function createD1TrackerCategory(args: { name: string; key: string; group: "CORE" | "SPORT"; sortOrder: number }): Promise<{ id: string }> {
+  const result = await d1Request<D1ApiEnvelope & { id: string }>("/api/d1/tracker/categories", {
+    method: "POST",
+    body: JSON.stringify({ action: "create", category_key: args.key, display_name: args.name.trim(), category_group: args.group, sort_order: args.sortOrder }),
+  });
+  return { id: result.id };
+}
+export async function updateD1TrackerCategory(args: { id: string; name: string; description: string }): Promise<void> {
+  await d1Request<D1ApiEnvelope>("/api/d1/tracker/categories", {
+    method: "POST",
+    body: JSON.stringify({ action: "update", id: args.id, display_name: args.name.trim(), description: args.description.trim() || null }),
+  });
+}
+export async function archiveD1TrackerCategory(args: { id: string; isActive: boolean }): Promise<void> {
+  await d1Request<D1ApiEnvelope>("/api/d1/tracker/categories", {
+    method: "POST",
+    body: JSON.stringify({ action: "archive", id: args.id, is_active: args.isActive }),
+  });
+}
+export async function fetchD1TrackerUnclassifiedPage(entityType: "prediction" | "coupon", offset = 0, limit = 51): Promise<D1TrackerUnclassifiedRecord[]> {
+  const params = new URLSearchParams({ entity_type: entityType, offset: String(Math.max(0, offset)), limit: String(Math.max(1, Math.min(100, limit))) });
+  const result = await d1Request<D1ApiEnvelope & { rows: D1TrackerUnclassifiedRecord[] }>("/api/d1/tracker/unclassified?" + params.toString());
+  return result.rows ?? [];
+}
+export async function classifyD1TrackerSource(args: { entityType: "prediction" | "coupon"; ids: string[]; sourceClass: "USER" | "MODEL" | "PAPER"; note?: string }): Promise<number> {
+  const result = await d1Request<D1ApiEnvelope & { changed: number; already_classified: number }>("/api/d1/tracker/classify", {
+    method: "POST",
+    body: JSON.stringify({ entity_type: args.entityType, entity_ids: args.ids, source_class: args.sourceClass, note: args.note?.trim() || null }),
+  });
+  return Number(result.changed ?? 0) + Number(result.already_classified ?? 0);
+}
+export async function fetchD1TrackerSourceAudit(limit = 25): Promise<D1TrackerSourceAuditRow[]> {
+  const params = new URLSearchParams({ offset: "0", limit: String(Math.max(1, Math.min(500, limit))) });
+  const result = await d1Request<D1ApiEnvelope & { rows: D1TrackerSourceAuditRow[] }>("/api/d1/tracker/source-audit?" + params.toString());
+  return result.rows ?? [];
+}
+export async function fetchD1TrackerSourceAuditPage(offset = 0, limit = 500): Promise<D1TrackerSourceAuditRow[]> {
+  const params = new URLSearchParams({ offset: String(Math.max(0, offset)), limit: String(Math.max(1, Math.min(500, limit))) });
+  const result = await d1Request<D1ApiEnvelope & { rows: D1TrackerSourceAuditRow[] }>("/api/d1/tracker/source-audit?" + params.toString());
+  return result.rows ?? [];
+}
+export async function restoreD1TrackerSourceAudit(rows: Record<string, unknown>[]): Promise<number> {
+  if (!rows.length) return 0;
+  let restored = 0;
+  for (let offset = 0; offset < rows.length; offset += 500) {
+    const chunk = rows.slice(offset, offset + 500);
+    const result = await d1Request<D1ApiEnvelope & { restored: number }>("/api/d1/tracker/source-audit-restore", {
+      method: "POST",
+      body: JSON.stringify({ rows: chunk }),
+    });
+    restored += Number(result.restored ?? 0);
+  }
+  return restored;
+}
+export async function fetchD1Coupons(): Promise<Coupon[]> {
+  const result = await d1Request<D1ApiEnvelope & { coupons: Coupon[] }>("/api/d1/coupons");
+  return result.coupons ?? [];
+}
