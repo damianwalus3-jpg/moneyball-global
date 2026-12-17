@@ -51,3 +51,30 @@ Date: 2026-12-17 (Europe/Brussels)
 - Regression tests cover extra pre-existing D1 records, owner mismatch, empty key sets, missing verification chunks, and aggregated results.
 - Core retry triggered by operations PR #193. Run [50150194996](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50150194996) is currently IN_PROGRESS. D1 Write preflight succeeded; export of operational/core records is running. No completion marker or final verification is confirmed yet.
 - Do not start prediction or odds shards until core completes with exact ID verification and PRAGMA foreign_key_check.
+
+
+## Update 2026-12-17 — PR #195 and core verification retry
+
+### Application cutover progress
+- PR #195 merged to main: `af9015a1288a8deb1d6928da201464ea5dfee949`.
+- CI run [50153726536](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50153726536) — SUCCESS. The run passed all 342 tests, TypeScript type-check, build, Cron handler validation and Cloudflare Worker binding dry run.
+- Production deployment run [50153925916](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50153925916) — SUCCESS. The Worker deployed and all four production D1 databases/eight migration checks passed.
+- The results page now reads from D1 (operational DB + prediction shards A/B), with owner-scoped result search/pagination and summary counters. Manual result sync now calls the existing D1 dual-source FootyNomad + ESPN pipeline and stores the sync run in D1. The password recovery page routes into the existing D1 login/recovery flow.
+- No probability threshold, EV minimum, virtual stake, Europe-only scope, provider responsibilities or refresh cadence was changed.
+- Supabase is NOT deactivated. The central `src/lib/db.ts` still has multiple Supabase queries and mutations; overall UI/data-layer cutover is incomplete.
+
+### Core verification issue and retry
+- The first `verify_core` attempt [50151663536](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50151663536) passed read-only export and ran source-key queries, but failed because Wrangler `d1 execute --file` did not expose SELECT result rows to the verification parser. This does not prove source IDs are missing.
+- PR #195 corrected the workflow to run validation SELECTs with Wrangler `--command` while keeping all import writes unchanged.
+- Retry trigger commit on `ops/d1-migration-verify-core`: `c3b2d6d898cdd6a331c27cffb9ac483d5d9c415e`.
+- Push run [50153986233](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50153986233) is the branch-local workflow execution; it was created from the older branch workflow copy and must not be used to certify command-mode validation.
+- PR run [50153998296](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50153998296) is queued behind the migration concurrency group. Confirm it runs the updated `main` workflow with `--command` before relying on its outcome.
+- No verified core completion marker, no successful `PRAGMA foreign_key_check`, and no permission to start prediction/odds shards until the updated PR workflow succeeds.
+
+### Still incomplete
+1. Verify core owner-scoped source IDs and empty foreign-key check; then save the core marker.
+2. Import and verify prediction history shard A, then B (source prediction archive: 51,862 rows; core retains only rows required by coupon/odds dependencies).
+3. Import provider odds to `moneyball-provider-odds-db` in resumable UUID batches (source 219,022 rows).
+4. Finish remaining Supabase-backed reads and writes in `src/lib/db.ts` and connected pages/modules.
+5. Activate D1 owner password privately, verify owner isolation and all auth lifecycle paths.
+6. Run Android/mobile end-to-end tests, keep rollback available, and only then retire Supabase.
