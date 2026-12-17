@@ -8,6 +8,7 @@ import {
   fetchD1CouponPageData,
   fetchD1LatestScanRun,
   fetchD1ResultsPage,
+  importD1TableRows,
   getD1Session,
   runD1ResultsSync,
   runD1DailyScan,
@@ -347,5 +348,48 @@ describe("D1 bankroll read and mutation client", () => {
     expect(url).toBe("/api/d1/bankroll/transactions");
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({ action: "delete", id: "tx-1" });
+  });
+});
+
+
+describe("D1 table backup import client", () => {
+  it("sends coupon-linked prediction IDs with only the matching prediction batch", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ ok: true, inserted: 50, skipped: 0 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const rows = Array.from({ length: 60 }, (_, index) => ({
+      id: "prediction-" + String(index + 1).padStart(3, "0"),
+      match_id: "match-1",
+    }));
+    const linkedIds = [rows[0]!.id, rows[50]!.id];
+    await expect(importD1TableRows("predictions", rows, linkedIds)).resolves.toBe(100);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(bodies[0]?.["table"]).toBe("predictions");
+    expect((bodies[0]?.["rows"] as Record<string, unknown>[])).toHaveLength(50);
+    expect(bodies[0]?.["referenced_prediction_ids"]).toEqual([rows[0]!.id]);
+    expect((bodies[1]?.["rows"] as Record<string, unknown>[])).toHaveLength(10);
+    expect(bodies[1]?.["referenced_prediction_ids"]).toEqual([rows[50]!.id]);
+  });
+
+  it("does not send prediction references for unrelated table imports", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, inserted: 1, skipped: 0 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await importD1TableRows("matches", [{ id: "match-1" }], ["prediction-1"]);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body["referenced_prediction_ids"]).toBeUndefined();
   });
 });
