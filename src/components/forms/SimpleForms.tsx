@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/app/ui-bits";
 import { insertRow, updateRow, fetchAll } from "@/lib/db";
-import { canPromoteManualOdds, hasFreshConfirmedOdds, isCouponCandidate, isFreshOddsTimestamp, isValidOddsSourceUrl, signedAmount, TX_LABELS } from "@/lib/domain";
+import { FIXED_STAKE_EUR, canPromoteManualOdds, hasFreshConfirmedOdds, isCouponCandidate, isFreshOddsTimestamp, isValidOddsSourceUrl, signedAmount, TX_LABELS } from "@/lib/domain";
 import { matchLabel, parseDecimal } from "@/lib/format";
 import { useAction } from "@/lib/queries";
 import { brusselsInputToISO, isoToBrusselsInput, nowBrusselsInput } from "@/lib/time";
@@ -172,7 +172,7 @@ export function OddsForm({
       odds: parsedOdds,
       data_coverage: manualCoverage,
       ...(canPromote ? { verdict: "WYBRANY", selection_status: "WYBRANY", decision_status: "FINAL", rejection_reason: null } : {}),
-      ...(canUsePrice ? { stake: 5, potential_return: Math.round(5 * parsedOdds * 100) / 100 } : {}),
+      ...(canUsePrice ? { stake: FIXED_STAKE_EUR, potential_return: Math.round(FIXED_STAKE_EUR * parsedOdds * 100) / 100 } : {}),
     });
   }, { success: "Zapisano kurs i przypisano go do wybranego typu", onDone: () => onOpenChange(false) });
   function submit() {
