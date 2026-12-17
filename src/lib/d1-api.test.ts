@@ -114,8 +114,6 @@ describe("browser-direct API-Football scan transport", () => {
   it("fetches fixtures and odds in the browser, then sends provider data without sending the saved key", async () => {
     const key = "test-api-football-key-123456789012345";
     window.localStorage.setItem("moneyball.apiFootball.browserKey.v1", key);
-    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v1.1", JSON.stringify({ cachedAt: Date.now(), rows: [] }));
-    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v1.2", JSON.stringify({ cachedAt: Date.now(), rows: [] }));
     const scanDate = brusselsDateKey();
     const scanSeason = Number(scanDate.slice(0, 4));
     const kickoff = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
@@ -145,7 +143,7 @@ describe("browser-direct API-Football scan transport", () => {
           subscription: { plan: "Pro", active: true },
           requests: { current: 10, limit_day: 7500 },
         },
-      }), { status: 200, headers: { "content-type": "application/json", "X-RateLimit-Remaining": "7" } }))
+      }), { status: 200, headers: { "content-type": "application/json", "X-RateLimit-Remaining": "2" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         errors: [],
         response: [{
