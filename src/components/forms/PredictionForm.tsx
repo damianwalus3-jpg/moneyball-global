@@ -146,7 +146,7 @@ export function PredictionForm({
               label="Prawdopodobieństwo %"
               htmlFor="prob"
               error={errors["probability"]}
-              hint={probability != null && probability > CANDIDATE_MIN_PROBABILITY ? "Kandydat na kupon (>75%)" : "Szacunek modelu"}
+              hint={probability != null && probability > CANDIDATE_MIN_PROBABILITY ? "Kandydat na kupon (>65%)" : "Szacunek modelu"}
             >
               <Input id="prob" inputMode="decimal" value={form.probability} onChange={(event) => setForm((current) => ({ ...current, probability: event.target.value }))} />
             </Field>
