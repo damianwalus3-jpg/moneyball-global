@@ -302,6 +302,7 @@ def export_table(
     columns: tuple[str, ...],
     *,
     owner_id: str | None,
+    verify_ids: list[str] | None = None,
 ) -> int:
     actual = available_columns(conn, table)
     missing = [column for column in columns if column not in actual]
@@ -346,6 +347,8 @@ def export_table(
                 if table == "moneyball_reschedule_sync_state":
                     row["singleton"] = 1 if row["singleton"] else 0
                 count += 1
+                if verify_ids is not None and "id" in row:
+                    verify_ids.append(str(row["id"]))
                 yield row
 
         write_inserts(
@@ -384,20 +387,42 @@ def count_source_table(conn, table: str, columns: tuple[str, ...], owner_id: str
     return count_value(row)
 
 
-def count_core_predictions(conn, owner_id: str) -> int:
-    """Count coupon/odds-referenced picks retained in the operational database."""
+def source_ids_for_table(conn, table: str, columns: tuple[str, ...], owner_id: str) -> list[str]:
+    """Read the exact source primary-key set included by export_table."""
+    if "id" not in columns:
+        return []
+    actual = available_columns(conn, table)
+    missing = [column for column in columns if column not in actual]
+    if missing:
+        fail(f"{table} is missing required source columns: {', '.join(missing)}")
+    params: list[Any] = []
+    where = ""
+    if "owner_id" in columns and table != "moneyball_tracker_categories":
+        where = " WHERE owner_id = %s::uuid"
+        params.append(owner_id)
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT id FROM public.{quote_ident(table)}{where} ORDER BY id", params)
+        return [str(row[0]) for row in cur.fetchall()]
+
+
+def core_prediction_ids(conn, owner_id: str) -> list[str]:
+    """Read the exact coupon/odds-linked source prediction keys."""
     referenced = """(
       EXISTS (SELECT 1 FROM public.coupon_legs cl WHERE cl.prediction_id = p.id)
       OR EXISTS (SELECT 1 FROM public.odds_snapshots os WHERE os.prediction_id = p.id)
     )"""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT COUNT(*) FROM public.predictions p "
-            "WHERE p.owner_id = %s::uuid AND " + referenced,
+            "SELECT p.id FROM public.predictions p "
+            "WHERE p.owner_id = %s::uuid AND " + referenced + " ORDER BY p.id",
             (owner_id,),
         )
-        row = cur.fetchone()
-    return count_value(row)
+        return [str(row[0]) for row in cur.fetchall()]
+
+
+def count_core_predictions(conn, owner_id: str) -> int:
+    """Count coupon/odds-referenced picks retained in the operational database."""
+    return len(core_prediction_ids(conn, owner_id))
 
 
 def export_predictions(
@@ -407,6 +432,7 @@ def export_predictions(
     *,
     shard: str | None,
     coupon_linked_only: bool = False,
+    verify_ids: list[str] | None = None,
 ) -> int:
     actual = available_columns(conn, "predictions")
     missing = [column for column in PREDICTION_COLUMNS if column not in actual]
@@ -444,6 +470,8 @@ def export_predictions(
             nonlocal count
             for row in cur:
                 count += 1
+                if verify_ids is not None:
+                    verify_ids.append(str(row["id"]))
                 yield row
 
         write_inserts(
@@ -477,18 +505,63 @@ def write_import_state(
     (output.parent / f"{dataset}_state.sql").write_text(sql, encoding="utf-8")
 
 
-def write_verification_sql(out_dir: Path, expected: dict[str, int]) -> None:
-    # Produce exactly one SELECT row with one scalar-count column per table.
-    # This avoids Wrangler's multi-statement --file aggregate output and D1's
-    # compound-SELECT term limit. Scalar subqueries do not use UNION/compound SQL.
-    columns = [
-        "(SELECT COUNT(*) FROM " + quote_ident(table) + ") AS " + quote_ident(table + "__count")
-        for table in expected
-    ]
-    # Keep generated SQL comment-free: Wrangler's --command parser can
-    # interpret "-- ..." inside the SQL argument as CLI options.
-    content = "SELECT " + ",\n       ".join(columns) + ";\n"
+def write_verification_sql(
+    out_dir: Path,
+    expected: dict[str, int],
+    verify_ids: dict[str, list[str]] | None = None,
+    *,
+    owner_id: str | None = None,
+) -> dict[str, int]:
+    """Generate exact source-key checks plus exact counts for keyless tables.
+
+    D1 can already contain valid rows that are not in the Supabase export. A
+    whole-table COUNT(*) comparison incorrectly treats those rows as an error.
+    For tables with an id, verify every exported source ID exists (and remains
+    attached to the original owner when the table is owner-scoped). Tables
+    without an id retain exact count verification.
+    """
+    verify_ids = verify_ids or {}
+    owner_scoped_tables = {
+        table for table, columns in CORE_TABLES
+        if "owner_id" in columns and table != "moneyball_tracker_categories"
+    } | {"app_users", "provider_odds"}
+    expected_checks: dict[str, int] = {}
+    count_columns: list[str] = []
+    verify_dir = out_dir / "verify_ids"
+    verify_dir.mkdir(parents=True, exist_ok=True)
+
+    for table, count in expected.items():
+        ids = verify_ids.get(table) or []
+        if ids:
+            for offset in range(0, len(ids), 250):
+                chunk = ids[offset : offset + 250]
+                chunk_number = offset // 250 + 1
+                key = f"{table}__ids_{chunk_number:04d}"
+                alias = key + "__count"
+                id_values = ", ".join(sql_literal(value) for value in chunk)
+                predicates = [f"id IN ({id_values})"]
+                if table in owner_scoped_tables:
+                    if not owner_id:
+                        fail("Owner ID is required for owner-scoped source-key verification.")
+                    predicates.append("owner_id = " + sql_literal(owner_id))
+                sql = (
+                    "SELECT COUNT(*) AS " + quote_ident(alias) + " FROM "
+                    + quote_ident(table) + " WHERE " + " AND ".join(predicates) + ";\n"
+                )
+                (verify_dir / f"{table}.{chunk_number:04d}.sql").write_text(sql, encoding="utf-8")
+                expected_checks[key] = len(chunk)
+        else:
+            count_columns.append(
+                "(SELECT COUNT(*) FROM " + quote_ident(table) + ") AS " + quote_ident(table + "__count")
+            )
+            expected_checks[table] = int(count)
+
+    if count_columns:
+        content = "SELECT " + ",\n       ".join(count_columns) + ";\n"
+    else:
+        content = "SELECT 1 AS __verification_dummy;\n"
     (out_dir / "verify.sql").write_text(content, encoding="utf-8")
+    return expected_checks
 
 
 def open_source():
@@ -688,6 +761,7 @@ def export_table_with_cursor(
     owner_id: str,
     batch_limit: int,
     after_id: str | None,
+    verify_ids: list[str] | None = None,
 ) -> tuple[int, str | None]:
     actual = available_columns(conn, table)
     missing = [column for column in columns if column not in actual]
@@ -717,6 +791,8 @@ def export_table_with_cursor(
             for row in cur:
                 last_id = str(row["id"])
                 count += 1
+                if verify_ids is not None:
+                    verify_ids.append(last_id)
                 yield row
 
         write_inserts(out_dir / f"{table}.sql", table, columns, rows())
