@@ -37,13 +37,23 @@ describe("D1 Poisson prediction engine", () => {
     expect(form.avg_goals_for).not.toBeNull();
   });
 
-  it("returns one best pick for each market with probabilities in range", () => {
+  it("evaluates all 14 supported selections and preserves probability totals", () => {
     const home = summarizeTeamForm(rows, "Arsenal");
     const away = summarizeTeamForm(rows, "Chelsea");
     const picks = calculatePoissonPicks(home, away);
-    expect(picks.map((pick) => pick.market)).toEqual(["1X2", "DOUBLE_CHANCE", "GOALS"]);
+    expect(picks).toHaveLength(14);
+    expect(picks.filter((pick) => pick.market === "1X2").map((pick) => pick.selection).sort()).toEqual(["1", "2", "X"]);
+    expect(picks.filter((pick) => pick.market === "DOUBLE_CHANCE").map((pick) => pick.selection).sort()).toEqual(["12", "1X", "X2"]);
+    expect(picks.filter((pick) => pick.market === "GOALS").map((pick) => pick.selection).sort()).toEqual([
+      "BTTS_NO", "BTTS_YES", "OVER_1.5", "OVER_2.5", "OVER_3.5", "UNDER_1.5", "UNDER_2.5", "UNDER_3.5",
+    ]);
     expect(picks.every((pick) => pick.probability >= 0 && pick.probability <= 100)).toBe(true);
     expect(picks[0]!.expected_total_goals).toBeGreaterThan(0);
+    for (const market of ["1X2", "DOUBLE_CHANCE", "GOALS"] as const) {
+      expect(picks.filter((pick) => pick.market === market).reduce((sum, pick) => sum + pick.probability, 0)).toBeCloseTo(
+        market === "1X2" ? 100 : market === "DOUBLE_CHANCE" ? 200 : 400, 0,
+      );
+    }
   });
 
   it("requires sufficient history and calculates value after odds are known", () => {
