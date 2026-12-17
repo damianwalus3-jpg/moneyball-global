@@ -175,12 +175,14 @@ export function parseScanRows(
     }
 
     const rawVerdict = value(row, "verdict").toUpperCase();
-    const verdict: Verdict =
-      rawVerdict === "WYBRANY" || rawVerdict === "ODRZUCONY"
-        ? rawVerdict
-        : probability != null && probability > threshold
-          ? "WYBRANY"
-          : "ODRZUCONY";
+    // An explicit CSV verdict may not bypass the strict probability gate.
+    // "WYBRANY" is valid only when the stored probability is strictly above
+    // the configured threshold; missing/low values are always rejected.
+    const verdict: Verdict = rawVerdict === "ODRZUCONY"
+      ? "ODRZUCONY"
+      : probability != null && probability > threshold
+        ? "WYBRANY"
+        : "ODRZUCONY";
 
     predictions.push({
       matchKey: key,
