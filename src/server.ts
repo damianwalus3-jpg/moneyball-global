@@ -2,6 +2,8 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { runD1AutomaticResultSync } from "../server/utils/d1-automatic-results-sync";
+import type { D1WorkerEnv } from "../server/utils/d1-auth";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -60,5 +62,13 @@ export default {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
     }
+  },
+  scheduled(controller: { scheduledTime: number; cron: string }, env: unknown, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+    const run = runD1AutomaticResultSync(env as D1WorkerEnv, new Date(controller.scheduledTime))
+      .catch((error) => {
+        console.error("[moneyball-d1-results-sync] scheduled execution failed", error);
+        throw error;
+      });
+    ctx.waitUntil(run);
   },
 };
