@@ -76,3 +76,15 @@ export function selectEspnLeagues(fixtures: EspnLeagueNeed[]): string[] {
   }
   return [...selected].sort();
 }
+
+ 
+/** Select a rotating window so leagues after the first batch are not starved forever. */
+export function rotateEspnLeagues(leagues: string[], rotationSlot: number, limit: number): string[] {
+  const unique = [...new Set(leagues)];
+  if (unique.length === 0 || !Number.isFinite(limit) || limit < 1) return [];
+  const count = Math.min(unique.length, Math.trunc(limit));
+  const slot = Number.isFinite(rotationSlot) ? Math.max(0, Math.trunc(rotationSlot)) : 0;
+  const start = (slot * count) % unique.length;
+  return Array.from({ length: count }, (_, index) => unique[(start + index) % unique.length]!)
+    .filter(Boolean);
+}
