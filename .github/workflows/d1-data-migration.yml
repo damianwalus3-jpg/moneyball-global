@@ -40,7 +40,9 @@ env:
   MIGRATION_CONFIRM_IMPORT: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 'true' || inputs.confirm_import }}
 
 concurrency:
-  group: moneyball-d1-free-shard-import
+  # Only migration phases share the import lock. Ordinary PRs skip the migration
+  # job and must not cancel a queued provider-odds/core/shard import.
+  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref_name, 'ops/d1-migration-')) || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'ops/d1-migration-'))) && 'moneyball-d1-free-shard-import' || format('moneyball-d1-non-migration-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
