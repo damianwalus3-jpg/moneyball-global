@@ -1,4 +1,4 @@
-import { isGeographicEuropeCountry } from "./geographic-europe.ts";
+import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "./geographic-europe.ts";
 
 const normalizeCompetition = (value: unknown) =>
   String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -66,4 +66,23 @@ export function isEligibleOpenMatchdayTier(value: unknown): boolean {
   if (!match) return false;
   const tier = Number(match[1]);
   return tier >= 1 && tier <= 2 && !/(?:cup|women|womens|female|youth|academy|reserve|reserves|u(?:15|16|17|18|19|20|21|23))/i.test(folder);
+}
+
+
+/** All API-Football senior men's competitions in Europe, including domestic cups
+ * and UEFA club/national-team competitions. Youth and women's competitions are
+ * excluded by explicit competition markers and team checks at the call site.
+ */
+export function isEligibleApiFootballSeniorCompetition(
+  country: unknown,
+  competition: unknown,
+  leagueType: unknown,
+): boolean {
+  const label = normalizeCompetition(competition);
+  const type = normalizeCompetition(leagueType);
+  if (!label || !["league", "cup"].includes(type)) return false;
+  const continental = /\b(?:uefa|champions league|europa league|conference league|super cup|nations league|european championship|euro qualifiers)\b/.test(label);
+  if (!isEuropeanFootballCountry(country) && !continental) return false;
+  if (/\b(?:women|womens|woman|female|frauen|feminine|femminile|femenina|femenino|ladies|girls|youth|academy|reserve|reserves|development|u(?:15|16|17|18|19|20|21|23)|under ?(?:15|16|17|18|19|20|21|23))\b/.test(label)) return false;
+  return true;
 }
