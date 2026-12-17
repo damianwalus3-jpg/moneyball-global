@@ -152,20 +152,24 @@ export async function fetchD1ResultsPage(args: {
     params.set("before_kickoff", args.cursor.kickoff_at);
     params.set("before_id", args.cursor.id);
   }
-  return await d1Request<D1ApiEnvelope & D1ResultsPageResult>(
+  const response = await d1Request<D1ApiEnvelope & D1ResultsPageResult>(
     "/api/d1/results-page?" + params.toString(),
   );
+  const { ok: _ok, ...page } = response;
+  return page as D1ResultsPageResult;
 }
 export async function runD1ResultsSync(): Promise<{
   run_id: string;
   status: "success" | "partial" | "blocked";
   summary: D1ResultsSyncSummary;
 }> {
-  return await d1Request<D1ApiEnvelope & {
+  const response = await d1Request<D1ApiEnvelope & {
     run_id: string;
     status: "success" | "partial" | "blocked";
     summary: D1ResultsSyncSummary;
   }>("/api/d1/results/sync", { method: "POST", body: JSON.stringify({}) });
+  const { ok: _ok, ...result } = response;
+  return result;
 }
 
 export async function fetchD1CouponPageData(): Promise<CouponPageData> {
