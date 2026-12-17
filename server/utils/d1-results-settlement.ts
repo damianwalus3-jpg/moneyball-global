@@ -61,6 +61,17 @@ export function getVerifiedApiFootballScore(fixture: ApiFootballResultFixture): 
   return { home: Number(fixture.home_score), away: Number(fixture.away_score) };
 }
 
+/** Public feeds may confirm a final score while API-Football still reports NS/LIVE or omits a valid score. */ 
+export function shouldFetchPublicResultFallback(
+  match: D1ResultMatchIdentity,
+  fixture: ApiFootballResultFixture | null | undefined,
+): boolean {
+  if (!fixture || !isExactApiFootballMatch(match, fixture)) return true;
+  const state = classifyApiFootballFixtureStatus(fixture.status_short);
+  if (state === "void") return false;
+  return state !== "finished" || getVerifiedApiFootballScore(fixture) === null;
+}
+
 export function calculateD1PredictionSettlement(
   market: unknown,
   selection: unknown,
