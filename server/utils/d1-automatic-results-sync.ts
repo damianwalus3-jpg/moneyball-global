@@ -81,7 +81,7 @@ function rotateWindow<T>(items: T[], rotationSlot: number, limit: number): T[] {
 
 async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotationSlot: number) {
   const errors: string[] = [];
-  let footyNomad: ApiFootballResultFixture[] = [];
+  let footyNomad: PublicScoreFixture[] = [];
   try {
     const response = await fetch("https://footynomad.com/fixtures/" + date, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; MoneyballGlobal/2.0)", "Accept": "text/html" },
@@ -97,7 +97,7 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
     league: (match as DueMatch & { competition?: string }).competition,
     gender: "men",
   }))), rotationSlot, MAX_ESPN_LEAGUES_PER_DATE);
-  const espn: ApiFootballResultFixture[] = [];
+  const espn: PublicScoreFixture[] = [];
   const requests = await Promise.allSettled(leagues.map(async (league) => {
     const url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/scoreboard?dates=" + date.replace(/-/g, "");
     const response = await fetch(url, {
