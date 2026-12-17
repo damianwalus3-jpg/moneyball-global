@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Field } from "@/components/app/ui-bits";
 import { insertRow, updateRow } from "@/lib/db";
 import { MATCH_STATUS_LABELS } from "@/lib/domain";
-import { useAction } from "@/lib/queries";
+import { useAction } from "@/lib/use-action";
 import { brusselsInputToISO, fmtDateTime, isoToBrusselsInput } from "@/lib/time";
 import type { Gender, Match, ScanRun } from "@/lib/types";
 
