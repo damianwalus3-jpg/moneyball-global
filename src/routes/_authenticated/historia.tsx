@@ -40,7 +40,8 @@ function Historia() {
     staleTime: 20_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
-    refetchInterval: 60_000,
+    refetchInterval: (query) => (query.state.data?.pages.length ?? 0) > 1 ? false : 60_000,
+    refetchIntervalInBackground: false,
   });
 
   const rows = (q.data?.pages.flatMap((page) => page.predictions) ?? []) as R[];
