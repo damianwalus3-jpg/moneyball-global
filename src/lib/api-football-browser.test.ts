@@ -157,6 +157,45 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(secondFetch).toHaveBeenCalledTimes(2);
   });
 
+  it("uses a validated stale bookmaker catalogue when the reference endpoint is rate-limited", async () => {
+    saveBrowserApiFootballKey(KEY);
+    window.localStorage.setItem("moneyball.apiFootball.bookmakers.v1", JSON.stringify({
+      cachedAt: Date.now() - 2 * 24 * 60 * 60 * 1000,
+      entries: [
+        { id: 1, name: "Bwin" },
+        { id: 2, name: "Unibet" },
+        { id: 3, name: "Bet365" },
+      ],
+    }));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [fixture(10, "England", "Premier League")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [leagueEntry(1010, "Premier League", "England")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [{ fixture: { id: 10 }, teams: {}, bookmakers: [] }],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: { message: "Requests blocked by firewall due to abnormal traffic" },
+        response: [],
+      }, 403));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(result.api_football_bookmakers_catalog_status).toBe("stale");
+    expect(result.api_football_bookmakers_catalog.map((entry) => entry.name)).toEqual(["Bwin", "Unibet", "Bet365"]);
+    expect(result.api_football_bookmakers_catalog_error?.code).toBe("RATE_LIMIT");
+  });
+
   it("does not spend odds calls when the date has no eligible European senior fixtures", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
