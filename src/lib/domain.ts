@@ -13,7 +13,7 @@ import type {
 import { brusselsDayKey } from "./time";
 import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stake.ts";
 export { FIXED_STAKE_EUR };
-import { isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
+import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization.ts";
 
 export const COUPON_SIZE = 3;
@@ -258,6 +258,11 @@ export function isEligibleEuropeanMatch(match: Pick<Match, "country" | "competit
   if (isWomensTeamName(match.home_team) || isWomensTeamName(match.away_team)) return false;
   if (isExcludedSeniorTeamName(match.home_team) || isExcludedSeniorTeamName(match.away_team)) return false;
   if (String(match.source ?? "").trim().toLowerCase() === "openmatchday") return isOpenMatchdayLeagueMatch(match);
+  if (String(match.source ?? "").trim().toLowerCase() === "api-football") {
+    const competition = String(match.competition ?? match.league ?? "");
+    const type = /\\b(?:cup|copa|pokal|coppa|coupe|taça|puchar|kupa)\\b/i.test(competition) ? "cup" : "league";
+    return isEligibleApiFootballSeniorCompetition(match.country, competition, type);
+  }
   return isEuropeanDomesticLeague(match.country, match.competition ?? match.league);
 }
 

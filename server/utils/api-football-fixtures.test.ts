@@ -39,7 +39,7 @@ describe("API-Football daily European fixture mapping", () => {
     expect(rows.map(row => row.external_id)).toEqual(["1", "2", "3", "4", "5"]);
   });
 
-  it("excludes cups, international tournaments, women, youth and non-European leagues", () => {
+  it("includes senior cups and UEFA fixtures while excluding women, youth and non-European leagues", () => {
     const rows = mapApiFootballFixtures([
       makeFixture(1, "England", "FA Cup", { type: "Cup" }),
       makeFixture(2, "World", "UEFA Nations League"),
@@ -50,7 +50,7 @@ describe("API-Football daily European fixture mapping", () => {
       makeFixture(7, "England", "National Cup", { type: "League" }),
       makeFixture(8, "England", "Unlisted Competition", { type: "Regional" }),
     ], "2026-12-16");
-    expect(rows).toEqual([]);
+    expect(rows.map(row => row.external_id)).toEqual(["1", "2", "6", "7"]);
   });
 
   it("maps provider status and keeps the stable API fixture ID", () => {

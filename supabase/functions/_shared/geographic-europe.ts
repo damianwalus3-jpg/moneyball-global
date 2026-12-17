@@ -36,6 +36,18 @@ function normalizeCountry(value: unknown): string {
     .trim()
     .replace(/\s+/g, " ");
 }
+const UEFA_COUNTRY_NAMES = new Set(["armenia","azerbaijan","cyprus","georgia","israel","kazakhstan","turkey","türkiye"]);
+const UEFA_COUNTRY_CODES = new Set(["arm","aze","cyp","geo","isr","kaz","tur"]);
+export function isUefaFootballCountry(value: unknown): boolean {
+  const raw = String(value ?? "");
+  return [raw, ...raw.split(/[|,/]/g)].some((candidate) => {
+    const normalized = normalizeCountry(candidate);
+    return UEFA_COUNTRY_NAMES.has(normalized) || UEFA_COUNTRY_CODES.has(normalized);
+  });
+}
+export function isEuropeanFootballCountry(value: unknown): boolean {
+  return isGeographicEuropeCountry(value) || isUefaFootballCountry(value);
+}
 export function isGeographicEuropeCountry(value: unknown): boolean {
   const raw = String(value ?? "");
   return [raw, ...raw.split(/[|,/]/g)].some((candidate) => {

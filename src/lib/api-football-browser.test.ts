@@ -161,14 +161,14 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(result.api_football_fixture_source).toBe("api-football");
     expect(result.api_football_fixtures_total).toBe(7);
-    expect(result.api_football_fixtures_eligible).toBe(4);
-    expect(result.api_football_fixtures.map(x => (x["fixture"] as Record<string, unknown>)["id"])).toEqual([10, 11, 15, 16]);
+    expect(result.api_football_fixtures_eligible).toBe(5);
+    expect(result.api_football_fixtures.map(x => (x["fixture"] as Record<string, unknown>)["id"])).toEqual([10, 11, 12, 15, 16]);
     expect(((result.api_football_fixtures[0]!["league"] as Record<string, unknown>)["type"])).toBe("league");
-    expect(result.api_football_filter_diagnostics!.reasons["eligible"]).toBe(4);
+    expect(result.api_football_filter_diagnostics!.reasons["eligible"]).toBe(5);
     expect(result.api_football_filter_diagnostics!.reasons["non_europe_country"]).toBe(1);
-    expect(result.api_football_filter_diagnostics!.reasons["cup"]).toBe(1);
+    expect(result.api_football_filter_diagnostics!.reasons["cup"]).toBe(0);
     expect(result.api_football_filter_diagnostics!.catalog_seasons).toEqual([2026]);
-    expect(result.api_football_filter_diagnostics!.samples.some(sample => sample.competition === "FA Cup" && sample.reason === "cup")).toBe(true);
+    expect(result.api_football_filter_diagnostics!.samples.some(sample => sample.competition === "FA Cup")).toBe(false);
 
     expect(result.api_football_odds).toHaveLength(1);
     expect(result.api_football_history).toMatchObject([{ external_id: "5001", team_id: "2010", home_team: "Arsenal", away_team: "Tottenham", home_score: 2, away_score: 1 }]);
@@ -195,7 +195,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     ]);
     expect(result.api_football_odds_coverage).toEqual({
       covered: 2,
-      not_covered: 1,
+      not_covered: 2,
       unknown: 1,
       leagues: expect.arrayContaining([
         expect.objectContaining({ league_id: "1010", odds_available: true }),
