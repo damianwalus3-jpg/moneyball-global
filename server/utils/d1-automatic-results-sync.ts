@@ -2,6 +2,8 @@ import {
   calculateD1PredictionSettlement,
   getRotatingBatchOffset,
   normalizeResultTeam,
+  resolveD1PredictionSettlementStatus,
+  getD1MatchTerminalStatus,
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { rotateEspnLeagues, selectEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
@@ -29,6 +31,7 @@ interface PendingPrediction {
   selection: string;
   odds: number | null;
   stake: number | null;
+  settlement_status: string | null;
 }
 
 interface CouponRow {
@@ -128,22 +131,26 @@ async function updatePredictionsForMatch(
   result: { home: number; away: number } | null,
   voidReason: string | null,
   now: string,
-): Promise<Map<string, "won" | "lost" | "void">> {
+): Promise<{ outcomes: Map<string, "won" | "lost" | "void">; newlySettled: number }> {
   const outcomes = new Map<string, "won" | "lost" | "void">();
+  let newlySettled = 0;
   for (const store of stores) {
     const rows = await store.db.prepare(
-      "SELECT id, owner_id, match_id, market, selection, odds, stake FROM predictions " +
-      "WHERE owner_id = ? AND match_id = ? AND settlement_status = 'pending'",
+      "SELECT id, owner_id, match_id, market, selection, odds, stake, settlement_status FROM predictions " +
+      "WHERE owner_id = ? AND match_id = ?",
     ).bind(match.owner_id, match.id).all<PendingPrediction>();
     const statements = [];
     for (const prediction of rows.results ?? []) {
-      const status = voidReason
-        ? "void"
-        : result
-          ? calculateD1PredictionSettlement(prediction.market, prediction.selection, result.home, result.away)
-          : null;
+      const status = resolveD1PredictionSettlementStatus(
+        prediction.settlement_status,
+        prediction.market,
+        prediction.selection,
+        result,
+        voidReason,
+      );
       if (!status) continue;
       outcomes.set(prediction.id, status);
+      if (String(prediction.settlement_status ?? "").trim().toLowerCase() !== "pending") continue;
       const stake = Number(prediction.stake ?? 5);
       const odds = prediction.odds == null ? null : Number(prediction.odds);
       const profitLoss = status === "won" && odds != null && Number.isFinite(odds)
@@ -152,7 +159,7 @@ async function updatePredictionsForMatch(
       statements.push(store.db.prepare(
         "UPDATE predictions SET settlement_status = ?, result_status = ?, verified = 1, " +
         "settled_at = ?, profit_loss = ?, note = CASE WHEN ? = 'void' THEN ? ELSE note END " +
-        "WHERE id = ? AND owner_id = ? AND settlement_status = 'pending'",
+        "WHERE id = ? AND owner_id = ? AND lower(settlement_status) = 'pending'",
       ).bind(
         status,
         status,
@@ -163,12 +170,13 @@ async function updatePredictionsForMatch(
         prediction.id,
         match.owner_id,
       ));
+      newlySettled += 1;
     }
     for (let offset = 0; offset < statements.length; offset += 40) {
       await store.db.batch(statements.slice(offset, offset + 40));
     }
   }
-  return outcomes;
+  return { outcomes, newlySettled };
 }
 
 async function reconcileD1Coupon(
@@ -272,51 +280,40 @@ async function processMatchResult(
     const resultId = crypto.randomUUID();
     const finishedAt = now;
     const outcome = score.home > score.away ? "1" : score.home < score.away ? "2" : "X";
-    const results = await db.batch([
-      db.prepare(
-        "INSERT INTO match_results (id, owner_id, match_id, home_score, away_score, outcome_1x2, verified, source, finished_at, verified_at, created_at, home_goals, away_goals, settled_at, notes) " +
-        "VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT(owner_id, match_id) DO UPDATE SET home_score = excluded.home_score, " +
-        "away_score = excluded.away_score, outcome_1x2 = excluded.outcome_1x2, verified = 1, " +
-        "source = excluded.source, finished_at = excluded.finished_at, verified_at = excluded.verified_at, " +
-        "home_goals = excluded.home_goals, away_goals = excluded.away_goals, settled_at = excluded.settled_at, notes = excluded.notes",
-      ).bind(
-        resultId,
-        match.owner_id,
-        match.id,
-        score.home,
-        score.away,
-        outcome,
-        resultSource,
-        finishedAt,
-        now,
-        now,
-        score.home,
-        score.away,
-        now,
-        "Potwierdzony wynik " + resultSource + " fixture " + fixture.fixture_id,
-      ),
-      db.prepare(
-        "UPDATE matches SET status = 'finished', updated_at = ? WHERE id = ? AND owner_id = ? AND status NOT IN ('postponed','cancelled')",
-      ).bind(now, match.id, match.owner_id),
-    ]);
-    if (results.some((entry) => !entry.success)) throw new Error("D1 verified result write failed for " + match.id);
-  } else {
-    const matchStatus = fixture.status_short.toUpperCase() === "PST" ? "postponed" : "cancelled";
-    const results = await db.batch([
-      db.prepare("UPDATE matches SET status = ?, updated_at = ? WHERE id = ? AND owner_id = ?")
-        .bind(matchStatus, now, match.id, match.owner_id),
-    ]);
-    if (results.some((entry) => !entry.success)) throw new Error("D1 void fixture write failed for " + match.id);
+    const resultWrite = await db.prepare(
+      "INSERT INTO match_results (id, owner_id, match_id, home_score, away_score, outcome_1x2, verified, source, finished_at, verified_at, created_at, home_goals, away_goals, settled_at, notes) " +
+      "VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT(owner_id, match_id) DO UPDATE SET home_score = excluded.home_score, " +
+      "away_score = excluded.away_score, outcome_1x2 = excluded.outcome_1x2, verified = 1, " +
+      "source = excluded.source, finished_at = excluded.finished_at, verified_at = excluded.verified_at, " +
+      "home_goals = excluded.home_goals, away_goals = excluded.away_goals, settled_at = excluded.settled_at, notes = excluded.notes",
+    ).bind(
+      resultId,
+      match.owner_id,
+      match.id,
+      score.home,
+      score.away,
+      outcome,
+      resultSource,
+      finishedAt,
+      now,
+      now,
+      score.home,
+      score.away,
+      now,
+      "Potwierdzony wynik " + resultSource + " fixture " + fixture.fixture_id,
+    ).run();
+    if (!resultWrite.success) throw new Error("D1 verified result write failed for " + match.id);
   }
 
-  const outcomes = await updatePredictionsForMatch(
+  const predictionSettlement = await updatePredictionsForMatch(
     stores,
     match,
     score,
     isVoid ? "Status potwierdzony przez FootyNomad i ESPN: " + fixture.status_short : null,
     now,
   );
+  const outcomes = predictionSettlement.outcomes;
 
   const legRows = await db.prepare(
     "SELECT id, coupon_id, prediction_id FROM coupon_legs WHERE owner_id = ? AND match_id = ? AND status = 'pending'",
@@ -340,8 +337,16 @@ async function processMatchResult(
     const status = await reconcileD1Coupon(db, match.owner_id, couponId, now);
     if (status !== "pending" && status !== "skipped") settledCoupons += 1;
   }
+  // A match is marked terminal only after every dependent settlement step succeeds.
+  // If a shard or coupon write fails before this point, the next cron can replay it.
+  const terminalStatus = getD1MatchTerminalStatus(fixture.status_short);
+  const matchUpdate = await db.prepare(
+    "UPDATE matches SET status = ?, updated_at = ? WHERE id = ? AND owner_id = ?",
+  ).bind(terminalStatus, now, match.id, match.owner_id).run();
+  if (!matchUpdate.success) throw new Error("D1 final match status write failed for " + match.id);
+
   return {
-    predictions: outcomes.size,
+    predictions: predictionSettlement.newlySettled,
     coupons: settledCoupons,
     status: isVoid ? "void" : "finished",
   };
@@ -375,7 +380,7 @@ export async function runD1AutomaticResultSync(
   const dueCountResult = await db.prepare(
     "SELECT COUNT(*) AS count FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
     "AND kickoff_at <= ? AND kickoff_at >= ? " +
-    "AND lower(status) NOT IN ('finished','postponed','cancelled')",
+    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned')",
   ).bind(nowIso, fromIso).first<{ count: number }>();
   const totalDueMatches = Number(dueCountResult?.count ?? 0);
   if (totalDueMatches <= 0) {
@@ -386,7 +391,7 @@ export async function runD1AutomaticResultSync(
     "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
     "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
     "AND kickoff_at <= ? AND kickoff_at >= ? " +
-    "AND lower(status) NOT IN ('finished','postponed','cancelled') " +
+    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned') " +
     "ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
   ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>();
   const due = dueResult.results ?? [];
