@@ -206,7 +206,7 @@ function Ustawienia() {
                     {Array.isArray(automaticResultSummary["espn_leagues_requested"]) && (automaticResultSummary["espn_leagues_requested"] as unknown[]).length > 0 && (
                       <div className="text-xs text-muted-foreground">Odpytane kody lig ESPN: {(automaticResultSummary["espn_leagues_requested"] as unknown[]).map(String).join(", ")}</div>
                     )}
-                    {automaticResultSummary["espn_fixtures_by_league"] && typeof automaticResultSummary["espn_fixtures_by_league"] === "object" && !Array.isArray(automaticResultSummary["espn_fixtures_by_league"]) && (
+                    {automaticResultSummary["espn_fixtures_by_league"] !== null && typeof automaticResultSummary["espn_fixtures_by_league"] === "object" && !Array.isArray(automaticResultSummary["espn_fixtures_by_league"]) && (
                       <div className="text-xs text-muted-foreground">Mecze według ligi ESPN: {Object.entries(automaticResultSummary["espn_fixtures_by_league"] as Record<string, unknown>).map(([league, count]) => league + " " + healthCount(count)).join(" · ")}</div>
                     )}
                     {Array.isArray(automaticResultSummary["espn_failed_leagues"]) && (automaticResultSummary["espn_failed_leagues"] as unknown[]).length > 0 && (
