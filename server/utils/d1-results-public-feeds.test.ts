@@ -64,8 +64,8 @@ describe("independent public score feeds", () => {
     expect(confirmPublicResult({ ...match, away_team: "Anderlecht" }, footy, espn)).toBeNull();
     expect(confirmPublicResult({ ...match, kickoff_at: "2026-12-18T05:30:00Z" }, footy, espn)).toBeNull();
   });
+});
 
- 
 describe("ESPN league rotation", () => {
   it("reaches every selected competition over successive cron slots", () => {
     const leagues = Array.from({ length: 19 }, (_, index) => "league." + index);
@@ -81,5 +81,4 @@ describe("ESPN league rotation", () => {
     expect(rotateEspnLeagues(["a", "a", "b"], 0, 8)).toEqual(["a", "b"]);
     expect(rotateEspnLeagues(["a", "b"], 0, 0)).toEqual([]);
   });
-});
 });
