@@ -26,26 +26,29 @@ describe("D1 backup helpers", () => {
 
   it("keeps all source columns on the allowlist and always replaces the owner ID", () => {
     expect(normalizeD1BackupRow("matches", {
-      id: "match-1", owner_id: "attacker", home_team: "A", away_team: "B", injected: true,
-    }, "owner-1")).toEqual({
-      id: "match-1", owner_id: "owner-1", home_team: "A", away_team: "B",
+      id: "match-1", owner_id: "owner-1", home_team: "A", away_team: "B", league: "Premier League", injected: true,
+    }, "owner-1", ["id", "owner_id", "home_team", "away_team", "league"])).toEqual({
+      id: "match-1", owner_id: "owner-1", home_team: "A", away_team: "B", league: "Premier League",
     });
+    expect(() => normalizeD1BackupRow("matches", {
+      id: "match-2", owner_id: "attacker",
+    }, "owner-1", ["id", "owner_id"])).toThrow(/innego konta/);
   });
 
   it("skips system/global tracker categories on restore", () => {
     expect(normalizeD1BackupRow("moneyball_tracker_categories", {
       id: "system", owner_id: null, is_system: 1, category_key: "CORE",
-    }, "owner-1")).toBeNull();
+    }, "owner-1", ["id", "owner_id", "is_system", "category_key"])).toBeNull();
     expect(normalizeD1BackupRow("moneyball_tracker_categories", {
       id: "custom", owner_id: "old-owner", is_system: 0, category_key: "CUSTOM", display_name: "Custom",
-    }, "owner-1")?.owner_id).toBe("owner-1");
+    }, "owner-1", ["id", "owner_id", "is_system", "category_key", "display_name"])?.owner_id).toBe("owner-1");
   });
 
   it("places coupon/odds-linked predictions in main and archives the rest by UUID", () => {
     const rows = [
-      { id: "123e4567-e89b-42d3-a456-426614174000" },
-      { id: "223e4567-e89b-42d3-a456-426614174001" },
-      { id: "323e4567-e89b-42d3-a456-426614174002" },
+      { id: "023e4567-e89b-42d3-a456-426614174000" },
+      { id: "123e4567-e89b-42d3-a456-426614174001" },
+      { id: "223e4567-e89b-42d3-a456-426614174002" },
     ];
     const placed = predictionRestorePlacement(rows, new Set([rows[1]!.id]));
     expect(placed.main.map((row) => row.id)).toEqual([rows[1]!.id]);
