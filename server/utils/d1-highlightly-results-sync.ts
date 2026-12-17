@@ -4,7 +4,7 @@ import {
   type PublicScoreFixture,
 } from "./d1-results-public-feeds";
 import { getStores, processMatchResult } from "./d1-automatic-results-sync";
-import { normalizeResultTeam, type D1ResultMatchIdentity } from "./d1-results-settlement";
+import { assertD1BatchSucceeded, normalizeResultTeam, type D1ResultMatchIdentity } from "./d1-results-settlement";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
@@ -285,6 +285,35 @@ export async function runD1HighlightlyResultsSync(
     }
     const footy = parseFootyNomadResultsForMatches(await feedResponse.text(), date, matches);
     const highlightly = parseHighlightlyMatches(highlightlyResponse.matches, date, matches);
+    const observedAt = new Date().toISOString();
+    const observationStatements = [];
+    for (const match of matches) {
+      const exactObservations = highlightly.filter((fixture) =>
+        normalizeResultTeam(match.home_team) === normalizeResultTeam(fixture.home_team) &&
+        normalizeResultTeam(match.away_team) === normalizeResultTeam(fixture.away_team) &&
+        brusselsDay(match.kickoff_at) === brusselsDay(fixture.kickoff_at) &&
+        Math.abs(Date.parse(match.kickoff_at) - Date.parse(String(fixture.kickoff_at ?? ""))) <= 6 * 60 * 60 * 1000,
+      );
+      if (exactObservations.length !== 1) continue;
+      const observation = exactObservations[0]!;
+      observationStatements.push(db.prepare(
+        "INSERT INTO moneyball_highlightly_observations " +
+        "(id, match_id, owner_id, highlightly_match_id, status_short, home_score, away_score, kickoff_at, observed_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(owner_id, match_id, highlightly_match_id) DO UPDATE SET " +
+        "status_short = excluded.status_short, home_score = excluded.home_score, " +
+        "away_score = excluded.away_score, kickoff_at = excluded.kickoff_at, observed_at = excluded.observed_at",
+      ).bind(
+        crypto.randomUUID(), match.id, match.owner_id, observation.fixture_id,
+        observation.status_short, observation.home_score, observation.away_score,
+        observation.kickoff_at, observedAt,
+      ));
+    }
+    for (let offset = 0; offset < observationStatements.length; offset += 40) {
+      const batch = await db.batch(observationStatements.slice(offset, offset + 40));
+      assertD1BatchSucceeded(batch, "Highlightly observation persistence");
+    }
+    summary.matched_fixtures = observationStatements.length;
     const stores = getStores(env);
     for (const match of matches) {
       const matchRows = matches.filter((candidate) =>
@@ -295,7 +324,6 @@ export async function runD1HighlightlyResultsSync(
       if (matchRows.length !== 1) continue;
       const confirmed = confirmIndependentPair(match, footy, highlightly);
       if (!confirmed) continue;
-      summary.matched_fixtures = Number(summary.matched_fixtures) + 1;
       const processed = await processMatchResult(db, stores, match, confirmed, nowIso, "FootyNomad+Highlightly");
       if (processed.status === "finished") summary.verified_results_saved = Number(summary.verified_results_saved) + 1;
       if (processed.status === "void") summary.void_fixtures = Number(summary.void_fixtures) + 1;
