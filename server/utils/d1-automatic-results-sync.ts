@@ -316,14 +316,17 @@ async function processMatchResult(
   const outcomes = predictionSettlement.outcomes;
 
   const legRows = await db.prepare(
-    "SELECT id, coupon_id, prediction_id FROM coupon_legs WHERE owner_id = ? AND match_id = ? AND status = 'pending'",
+    "SELECT id, coupon_id, prediction_id, status FROM coupon_legs WHERE owner_id = ? AND match_id = ?",
   ).bind(match.owner_id, match.id).all<{ id: string; coupon_id: string; prediction_id: string }>();
   const affectedCoupons = new Set<string>();
   const legStatements = [];
   for (const leg of legRows.results ?? []) {
+    // Include every linked coupon, not only pending legs. A prior cron may have
+    // updated some legs before another batch failed and skipped coupon reconciliation.
+    affectedCoupons.add(leg.coupon_id);
+    if (leg.status !== "pending") continue;
     const status = isVoid ? "void" : outcomes.get(leg.prediction_id);
     if (!status) continue;
-    affectedCoupons.add(leg.coupon_id);
     legStatements.push(db.prepare(
       "UPDATE coupon_legs SET status = ?, result_status = ? WHERE id = ? AND owner_id = ? AND status = 'pending'",
     ).bind(status, status, leg.id, match.owner_id));
