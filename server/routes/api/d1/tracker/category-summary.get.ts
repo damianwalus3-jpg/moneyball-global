@@ -40,8 +40,8 @@ export default defineHandler(async (event) => {
     ]);
 
     const categories = categoriesResult.results ?? [];
-    const categoryKeyById = new Map(categories.map((row) => [String(row.id), String(row.category_key)]));
-    const unclassifiedKey = String(categories.find((row) => row.category_key === "UNCLASSIFIED")?.category_key ?? "UNCLASSIFIED");
+    const categoryKeyById = new Map(categories.map((row) => [String(row["id"]), String(row["category_key"])]));
+    const unclassifiedKey = String(categories.find((row) => row["category_key"] === "UNCLASSIFIED")?.category_key ?? "UNCLASSIFIED");
     const aliasToKey = new Map<string, string>();
     for (const alias of aliasesResult.results ?? []) {
       const key = categoryKeyById.get(alias.category_id);
@@ -64,12 +64,12 @@ export default defineHandler(async (event) => {
     return jsonResponse({
       ok: true,
       categories: categories.map((row) => {
-        const counts = categoryCounts.get(String(row.category_key)) ?? { prediction_count: 0, coupon_count: 0 };
+        const counts = categoryCounts.get(String(row["category_key"])) ?? { prediction_count: 0, coupon_count: 0 };
         return {
-          category_key: row.category_key,
-          display_name: row.display_name,
-          category_group: row.category_group,
-          is_active: Number(row.is_active) === 1,
+          category_key: row["category_key"],
+          display_name: row["display_name"],
+          category_group: row["category_group"],
+          is_active: Number(row["is_active"]) === 1,
           ...counts,
         };
       }),
