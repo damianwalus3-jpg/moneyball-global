@@ -340,8 +340,10 @@ export function hasFreshConfirmedOdds(prediction: Prediction, nowMs: number): bo
   if (!immutableLock && !isFreshOddsTimestamp(coverage["odds_captured_at"], nowMs)) return false;
   if (!manualSource && (
     !providerTimestampsPresent ||
-    !isFreshOddsTimestamp(coverage["odds_provider_polled_at"], nowMs) ||
-    !isFreshOddsTimestamp(coverage["odds_price_timestamp"], nowMs)
+    (!immutableLock && (
+      !isFreshOddsTimestamp(coverage["odds_provider_polled_at"], nowMs) ||
+      !isFreshOddsTimestamp(coverage["odds_price_timestamp"], nowMs)
+    ))
   )) return false;
   if (coverage["odds_suspended"] === true || String(coverage["odds_suspended"] ?? "").toLowerCase() === "true") return false;
   if (String(coverage["odds_phase"] ?? "").toLowerCase() !== "prematch") return false;
