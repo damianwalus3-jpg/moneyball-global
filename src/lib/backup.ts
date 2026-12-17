@@ -32,7 +32,7 @@ export function toCsv(rows: Record<string, unknown>[]): string {
       value !== null && typeof value === "object" ? JSON.stringify(value) : value,
     ]),
   ));
-  return Papa.unparse(normalized, { quotes: false });
+  return Papa.unparse(normalized);
 }
 
 export function parseCsv(text: string): Record<string, unknown>[] {
