@@ -1,14 +1,7 @@
 import {
-  classifyApiFootballFixtureStatus,
   normalizeResultTeam,
-  type ApiFootballResultFixture,
   type D1ResultMatchIdentity,
 } from "./d1-results-settlement";
-
-export interface PublicScoreFixture extends ApiFootballResultFixture {
-  source: "FootyNomad" | "ESPN";
-  external_match_id: string;
-}
 
 export function classifyPublicFixtureStatus(status: unknown): "finished" | "void" | "live" | "pending" {
   const value = String(status ?? "").trim().toUpperCase();
@@ -16,6 +9,18 @@ export function classifyPublicFixtureStatus(status: unknown): "finished" | "void
   if (["PST", "CANC", "ABD"].includes(value)) return "void";
   if (["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"].includes(value)) return "live";
   return "pending";
+}
+
+export interface PublicScoreFixture {
+  fixture_id: string;
+  status_short: string;
+  kickoff_at: string | null;
+  home_team: string;
+  away_team: string;
+  home_score: number | null;
+  away_score: number | null;
+  source: "FootyNomad" | "ESPN";
+  external_match_id: string;
 }
 
 function cleanHtml(value: string): string {
