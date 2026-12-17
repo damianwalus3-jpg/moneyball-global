@@ -111,15 +111,20 @@ async function syncApiFootballOdds(day:string,matches:any[]){
   }
   if(best){used.add(Number(best.fixture.id));matched.push({match,fixture:best});}
  }
- const captured=new Date().toISOString(),rows:any[]=[];
+ const captured=new Date().toISOString(),capturedMs=Date.parse(captured),rows:any[]=[];
  const bookmakersSeen=new Set<string>(),acceptedBookmakers=new Set<string>();
- let oddsChecked=0,oddsErrors=0;
+ let oddsChecked=0,oddsErrors=0,missingUpdateTimestamps=0,staleUpdates=0,futureUpdates=0,suspendedQuotes=0;
  for(const pair of matched){
   const {match,fixture}=pair;
   let oddsPayload:any;
   try{oddsPayload=await apiFootball("/odds?fixture="+encodeURIComponent(String(fixture.fixture.id)));oddsChecked++;}
   catch(_){oddsErrors++;continue;}
   for(const oddsFixture of oddsPayload.response||[]){
+   const updatedAt=String(oddsFixture.update??"").trim();
+   const updatedMs=Date.parse(updatedAt);
+   if(!updatedAt||!Number.isFinite(updatedMs)){missingUpdateTimestamps++;continue;}
+   if(updatedMs>capturedMs){futureUpdates++;continue;}
+   if(capturedMs-updatedMs>6*60*60*1000){staleUpdates++;continue;}
    for(const bookmaker of oddsFixture.bookmakers||[]){
     const bookmakerName=String(bookmaker.name||"").trim();
     if(!bookmakerName)continue;
@@ -127,6 +132,7 @@ async function syncApiFootballOdds(day:string,matches:any[]){
     for(const bet of bookmaker.bets||[]){
      for(const value of bet.values||[]){
       const mapped=apiFootballSelection(bet,value),odd=Number(value.odd);
+      if(value.suspended===true){suspendedQuotes++;continue;}
       if(!mapped||!Number.isFinite(odd)||odd<=1)continue;
       const ownerId=match.owner_id||match.user_id;
       if(!ownerId)continue;
@@ -135,8 +141,8 @@ async function syncApiFootballOdds(day:string,matches:any[]){
        bookmaker:bookmakerName,sport:"soccer",market_group_id:String(bet.id||bet.name),market_id:String(bet.id||bet.name),
        market_name:String(bet.name||"Unknown"),selection_id:String(value.value||"")+"|"+String(value.handicap||""),
        selection_label:value.value??null,selection_side:value.value??null,selection_line:value.handicap??null,
-       selection_handicap:value.handicap??null,odds:odd,suspended:value.suspended===true,phase:"prematch",
-       price_timestamp:oddsFixture.update||fixture.fixture.date||captured,provider_polled_at:captured,captured_at:captured,
+       selection_handicap:value.handicap??null,odds:odd,suspended:false,phase:"prematch",
+       price_timestamp:updatedAt,provider_polled_at:captured,captured_at:captured,
        raw_quote:{fixture_id:fixture.fixture.id,bookmaker,bet,value},mapped_market:mapped.market,mapped_selection:mapped.selection
       });
       acceptedBookmakers.add(bookmakerName);
@@ -148,7 +154,7 @@ async function syncApiFootballOdds(day:string,matches:any[]){
  for(let i=0;i<rows.length;i+=250){
   await db("provider_odds?on_conflict=provider,provider_fixture_id,bookmaker,market_group_id,market_id,selection_id","POST",rows.slice(i,i+250),"resolution=merge-duplicates,return=minimal");
  }
- return {ok:true,provider:"API-Football",date:day,fixture_requests:1,fixtures_found:fixtures.length,app_matches:matches.length,matched_fixtures:matched.length,odds_requests:oddsChecked,odds_errors:oddsErrors,bookmaker_policy:"any named bookmaker",bookmakers_seen:[...bookmakersSeen].sort(),accepted_bookmakers:[...acceptedBookmakers].sort(),quotes_saved:rows.length,unmatched_matches:matches.filter(m=>!matched.some(x=>x.match.id===m.id)).map(m=>({home:m.home_team,away:m.away_team,kickoff:m.kickoff_at})),note:rows.length?"Imported real pre-match prices from all named bookmakers returned by API-Football.":"API-Football returned no usable named-bookmaker quotes; no synthetic odds were created."};
+ return {ok:true,provider:"API-Football",date:day,fixture_requests:1,fixtures_found:fixtures.length,app_matches:matches.length,matched_fixtures:matched.length,odds_requests:oddsChecked,odds_errors:oddsErrors,bookmaker_policy:"any named bookmaker",bookmakers_seen:[...bookmakersSeen].sort(),accepted_bookmakers:[...acceptedBookmakers].sort(),quotes_saved:rows.length,missing_update_timestamps:missingUpdateTimestamps,stale_updates:staleUpdates,future_updates:futureUpdates,suspended_quotes:suspendedQuotes,unmatched_matches:matches.filter(m=>!matched.some(x=>x.match.id===m.id)).map(m=>({home:m.home_team,away:m.away_team,kickoff:m.kickoff_at})),note:rows.length?"Imported real fresh pre-match prices from all named bookmakers returned by API-Football.":"API-Football returned no usable fresh named-bookmaker quotes; missing/stale/suspended prices were rejected and no synthetic odds were created."};
 }
 
 async function oddsPapi(path:string){
