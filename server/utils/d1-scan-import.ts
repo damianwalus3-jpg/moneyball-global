@@ -1,5 +1,18 @@
+import { CANDIDATE_MIN_PROBABILITY } from "../../src/lib/domain";
 import { matchKey, type ParsedMatch, type ParsedPrediction } from "../../src/lib/scan-import";
 import type { Gender } from "../../src/lib/types";
+
+export function hasValidD1ScanVerdict(
+  probability: number | null,
+  verdict: string,
+): boolean {
+  return verdict === "ODRZUCONY" || (
+    verdict === "WYBRANY" &&
+    probability != null &&
+    Number.isFinite(probability) &&
+    probability > CANDIDATE_MIN_PROBABILITY
+  );
+}
 
 export interface NewD1ScanPrediction {
   match_id: string;
@@ -68,6 +81,9 @@ export function buildNewD1ScanPredictions(
   const seen = new Set(existingIdentities);
   const output: NewD1ScanPrediction[] = [];
   for (const prediction of predictions) {
+    if (!hasValidD1ScanVerdict(prediction.probability, prediction.verdict)) {
+      throw new Error("Prognoza WYBRANY musi mieć prawdopodobieństwo ściśle większe niż 65%.");
+    }
     const matchId = matchIdsByKey.get(prediction.matchKey);
     if (!matchId) throw new Error("Nie udało się powiązać prognozy z meczem.");
     const identity = scanPredictionIdentity(matchId, prediction);
