@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildNewD1ScanPredictions,
+  canonicalExistingD1MatchKey,
   canonicalScanImportMatchKey,
   dedupeScanImportMatches,
   scanPredictionIdentity,
@@ -37,6 +38,19 @@ describe("D1 CSV scan import helpers", () => {
     expect(canonicalScanImportMatchKey(match())).toBe(
       "2026-12-17T19:00|arsenal|chelsea|premier league|men",
     );
+  });
+
+  it("treats a legacy NULL gender as men's default when finding existing D1 matches", () => {
+    const incoming = match();
+    const existing = canonicalExistingD1MatchKey({
+      kickoff_at: incoming.kickoff_at,
+      competition: incoming.competition,
+      country: incoming.country,
+      gender: null,
+      home_team: incoming.home_team,
+      away_team: incoming.away_team,
+    });
+    expect(existing).toBe(canonicalScanImportMatchKey(incoming));
   });
 
   it("deduplicates matches by the same Brussels match identity", () => {
