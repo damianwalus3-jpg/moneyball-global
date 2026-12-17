@@ -543,7 +543,7 @@ def write_verification_sql(
                     predicate = "owner_id = " + sql_literal(owner_id) + " AND 0"
                 sql = (
                     "SELECT COUNT(*) AS " + quote_ident(alias) + " FROM "
-                    + quote_ident(table) + " WHERE " + predicate + ";\\n"
+                    + quote_ident(table) + " WHERE " + predicate + ";\n"
                 )
                 (verify_dir / f"{table}.empty.sql").write_text(sql, encoding="utf-8")
                 expected_checks[key] = 0
