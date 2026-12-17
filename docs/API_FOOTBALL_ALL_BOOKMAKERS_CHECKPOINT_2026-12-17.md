@@ -42,11 +42,26 @@ Branch: `fix/accept-all-api-football-bookmakers-20261217`
 - `50ba1ee1173712cf66a0aa35685a379ce9d72658` — domain quote and manual-promotion tests.
 - `da41a972a1b1b2a41df5b1850af25b0cfd3ae52d` — README policy update.
 
-## Not yet verified
+## Post-merge and production verification — 2026-12-17
 
-- This work is on a feature branch; it has not been merged to `main`.
-- CI/tests/typecheck/production build have not yet been confirmed for this branch.
-- No Cloudflare deployment has been performed for these changes.
-- A successful authenticated scan on the deployed app is still required to prove live non-Bwin bookmaker quotes are imported, displayed, locked and usable in coupons.
-- Do not claim odds coverage for every European match: API-Football explicitly varies coverage by competition, fixture and bookmaker.
-- Do not change historical match/prediction/coupon data or production schema for this change.
+- PR #127 was merged into `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/127
+- Merge commit: `ad58834db339e942338b42bede10be65d0cf97f8`.
+- PR CI run #1831 passed; the follow-up run #1832 on the corrected commit also passed.
+- Main CI run #1833 passed on the merge commit, including Deno tests, the complete Vitest suite, TypeScript, production build and Wrangler dry-run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49991934148
+- Cloudflare deployment #1269 passed: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/49991934168
+- The deployment's production health verification returned:
+  - `ok=true`, `auth_crypto_ready=true`, `api_football_key_configured=true`, `oddspapi_key_configured=false`, `schema_ready=true`.
+  - Backend: `cloudflare-d1-free-shards`, region `WEUR`.
+  - All four production D1 databases (`main`, `predictions_a`, `predictions_b`, `odds`) returned `ready=true`, migrations `7/7`, and `missing_tables=[]`.
+  - `production_cutover=false` and `user_data_migrated=false`; no production cutover or historical-data migration occurred.
+- The API-Football browser scan, backend importer, frozen-odds validation, prediction evidence gate and coupon gate now accept any named bookmaker. OddsPapi is only an optional fallback, and its key remains unconfigured in production. No additional paid provider is required for the new primary path.
+
+## Still outstanding — one real in-app scan
+
+- A production health check proves the Worker and its four D1 databases are ready; it does not prove which bookmaker prices API-Football supplies for the user's fixtures that day.
+- The remaining validation is one authenticated scan from the existing MONEYBALL app on the user's phone, with the API-Football key already saved locally in that browser. Do not ask the user to paste the key into chat.
+- The scan report should show all-bookmaker pagination, nonzero matched event rows, the names of accepted bookmakers and saved quote counts. Confirm that at least one non-Bwin quote (when API-Football returns one for that date) appears with its source and timestamp, is locked as the first confirmed pre-match price and can pass coupon eligibility.
+- Do not repeatedly rescan just to chase a different price; the first valid price is intentionally immutable.
+- API-Football coverage still varies by competition, fixture, market and bookmaker. Never claim that every European match will have a price.
+- The Supabase SQL migration in this change aligns legacy Supabase validation functions, but the Cloudflare deployment workflow does not automatically apply Supabase migrations. Do not claim it has been applied to the live Supabase database.
+- No historical match, prediction, coupon, result or bankroll rows were rewritten. No existing production D1 schema migration was added.
