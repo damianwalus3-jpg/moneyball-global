@@ -241,15 +241,19 @@ describe("browser-direct API-Football full daily scan transport", () => {
       .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(accountResponse())
       .mockResolvedValueOnce(bookmakerCatalogue())
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", firstFetch);
     const first = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(first.api_football_fixtures_eligible).toBe(1);
     expect(first.api_football_bookmakers_catalog_status).toBe("fresh");
-    expect(firstFetch).toHaveBeenCalledTimes(5);
+    expect(firstFetch).toHaveBeenCalledTimes(7);
 
     const secondFetch = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [fixture(10, "England", "Premier League")], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", secondFetch);
     const second = await prepareBrowserApiFootballScanInput("2026-12-16");
@@ -257,7 +261,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(second.api_football_filter_diagnostics!.catalog_cache_hits).toBe(1);
     expect(second.api_football_bookmakers_catalog_status).toBe("cached");
     expect(second.api_football_account?.plan).toBe("Pro");
-    expect(secondFetch).toHaveBeenCalledTimes(2);
+    expect(secondFetch).toHaveBeenCalledTimes(4);
   });
 
   it("uses a validated stale bookmaker catalogue when the reference endpoint is rate-limited", async () => {
