@@ -26,6 +26,7 @@ const REQUIRED_MIGRATIONS = [
   "0005_durable_data_import_state.sql",
   "0006_preserve_project_work_log.sql",
   "0007_transactional_coupon_writes.sql",
+  "0008_d1_automatic_results_sync.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -39,7 +40,7 @@ async function inspectDatabase(
 
   try {
     const migrationResult = await db.prepare(
-      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?)",
+      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(...REQUIRED_MIGRATIONS).first<{ count: number }>();
 
     const tableResult = await db.prepare(
@@ -84,6 +85,7 @@ export default defineHandler(async (event) => {
       "app_users", "app_sessions", "matches", "predictions", "coupons",
       "coupon_legs", "match_results", "bankroll_transactions",
       "moneyball_import_state", "project_work_log", "moneyball_coupon_requests",
+      "moneyball_result_sync_runs",
     ]),
     inspectDatabase(env.PREDICTIONS_A, "moneyball-predictions-a-db", [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
@@ -99,6 +101,16 @@ export default defineHandler(async (event) => {
   ]);
 
   const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
+  let automaticResultsSync: Record<string, unknown> | null = null;
+  try {
+    automaticResultsSync = await env.DB?.prepare(
+      "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
+      "verified_results_saved, void_fixtures, predictions_settled, coupons_settled, provider_errors " +
+      "FROM moneyball_result_sync_runs ORDER BY scheduled_at DESC LIMIT 1",
+    ).first<Record<string, unknown>>() ?? null;
+  } catch {
+    automaticResultsSync = null;
+  }
   const schemaReady = Object.values(databases).every((database) => database.ready === true);
 
   // Exercise the SHA-256 and random-token primitives used by login throttling and sessions.
@@ -117,17 +129,23 @@ export default defineHandler(async (event) => {
   }
 
   const ready = schemaReady && authCryptoReady;
+  const apiFootballEnv = {
+    ...(env.API_FOOTBALL_KEY ? { API_FOOTBALL_KEY: env.API_FOOTBALL_KEY } : {}),
+    ...(env.API_FOOTBALL_PROXY_URL ? { API_FOOTBALL_EGRESS_URL: env.API_FOOTBALL_PROXY_URL } : {}),
+    ...(env.API_FOOTBALL_PROXY_TOKEN ? { API_FOOTBALL_EGRESS_TOKEN: env.API_FOOTBALL_PROXY_TOKEN } : {}),
+  };
   return jsonResponse({
     ok: ready,
     auth_crypto_ready: authCryptoReady,
-    api_football_key_configured: isApiFootballConfigured(env),
+    api_football_key_configured: isApiFootballConfigured(apiFootballEnv),
     oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
-    api_football_transport: apiFootballTransportMode(env),
+    api_football_transport: apiFootballTransportMode(apiFootballEnv),
     auth_crypto_error: authCryptoError,
     backend: "cloudflare-d1-free-shards",
     region: "WEUR",
     schema_ready: schemaReady,
     databases,
+    automatic_results_sync: automaticResultsSync,
     mode: "parallel-shards-readiness-only",
     production_cutover: false,
     user_data_migrated: false,

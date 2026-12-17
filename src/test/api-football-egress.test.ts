@@ -34,7 +34,7 @@ describe("API-Football fixed-egress transport", () => {
   });
 
   it("rejects unsupported upstream paths", async () => {
-    await expect(fetchApiFootball({ apiKey: "provider-key" }, "/fixtures")).rejects.toThrow("Unsupported");
+    await expect(fetchApiFootball({ apiKey: "provider-key" }, "/teams")).rejects.toThrow("Unsupported");
   });
 
   it("retains direct mode when no relay is configured", async () => {

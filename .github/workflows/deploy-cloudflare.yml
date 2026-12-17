@@ -24,6 +24,15 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Apply additive D1 migrations to all four production databases
+        run: |
+          bunx wrangler d1 migrations apply moneyball-global-db --remote --yes
+          bunx wrangler d1 migrations apply moneyball-predictions-a-db --remote --yes
+          bunx wrangler d1 migrations apply moneyball-predictions-b-db --remote --yes
+          bunx wrangler d1 migrations apply moneyball-provider-odds-db --remote --yes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Install Deno
         uses: denoland/setup-deno@v2
       - name: Test geographic Europe scope helper
@@ -50,7 +59,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify all four production D1 databases and seven migrations
+      - name: Verify all four production D1 databases and eight migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -82,10 +91,10 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 7 or db.get("migrations_required") != 7:
-                  raise SystemExit(f"FAIL {key}: expected migration count 7/7, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 8 or db.get("migrations_required") != 8:
+                  raise SystemExit(f"FAIL {key}: expected migration count 8/8, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 7/7 migrations, no missing tables")
+              print(f"PASS {key}: ready, 8/8 migrations, no missing tables")
           PY
 
