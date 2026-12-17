@@ -134,6 +134,19 @@ jobs:
                   for position in export_positions[-25:]:
                       print("EXPORT:", source[position:position+1400].replace("\\n", " ")[:1500])
                   print("FINAL 10000:", source[-10000:].replace("\\n", " ")[:10500])
+                  print("LAST EXPORT DEFAULT OFFSET:", source.rfind("export default"))
+                  p = source.rfind("export default")
+                  print("LAST EXPORT DEFAULT CONTEXT:", source[max(0,p-1200):p+3000].replace("\\n", " ")[:4500])
+                  for needle in ["export default", "export {", "export{", "async fetch(", "async scheduled(", "scheduled(controller"]:
+                      offsets = []
+                      cursor = 0
+                      while True:
+                          cursor = source.find(needle, cursor)
+                          if cursor < 0: break
+                          offsets.append(cursor)
+                          cursor += len(needle)
+                      print("NEEDLE", needle, "count", len(offsets), "last", offsets[-8:])
+                  print("SOURCE LAST 18000:", source[-18000:].replace("\\n", " ")[:18500])
           PY
 
       - name: Read exact scheduled invocation history from Cloudflare GraphQL
