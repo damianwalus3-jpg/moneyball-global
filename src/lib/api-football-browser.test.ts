@@ -129,7 +129,12 @@ describe("browser-direct API-Football full daily scan transport", () => {
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
-      .mockResolvedValueOnce(response({ errors: [], response: [] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [{
+        fixture: { id: 5001, date: "2026-12-10T20:00:00+01:00", status: { short: "FT" } },
+        league: { id: 39, name: "Premier League", country: "England" },
+        teams: { home: { id: 2000, name: "Arsenal" }, away: { id: 9000, name: "Tottenham" } },
+        goals: { home: 2, away: 1 },
+      }] }))
       .mockResolvedValueOnce(response({ errors: [], response: [] }))
       .mockResolvedValueOnce(oddsForAllBookmakers(10));
     vi.stubGlobal("fetch", fetchMock);
@@ -166,8 +171,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_filter_diagnostics!.samples.some(sample => sample.competition === "FA Cup" && sample.reason === "cup")).toBe(true);
 
     expect(result.api_football_odds).toHaveLength(1);
-    expect(result.api_football_history).toEqual([]);
-    expect(result.api_football_history_stats).toMatchObject({ teams_requested: 2, complete: false });
+    expect(result.api_football_history).toMatchObject([{ external_id: "5001", team_id: "2000", home_team: "Arsenal", away_team: "Tottenham", home_score: 2, away_score: 1 }]);
+    expect(result.api_football_history_stats).toMatchObject({ teams_requested: 2, fixtures_received: 1, cached_teams: 0, complete: false });
     expect(result.api_football_odds_pages_fetched).toBe(1);
     expect(result.api_football_odds_pages_total).toBe(1);
     expect(result.api_football_odds_complete).toBe(true);
