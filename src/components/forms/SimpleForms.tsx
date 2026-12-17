@@ -12,7 +12,7 @@ import { FIXED_STAKE_EUR, canPromoteManualOdds, hasFreshConfirmedOdds, isCouponC
 import { matchLabel, parseDecimal } from "@/lib/format";
 import { useAction } from "@/lib/use-action";
 import { brusselsInputToISO, isoToBrusselsInput, nowBrusselsInput } from "@/lib/time";
-import type { BankrollTransaction, Coupon, Match, MatchResult, OddsSnapshot, Prediction, ScanRun, TransactionType } from "@/lib/types";
+import type { Match, MatchResult, OddsSnapshot, Prediction, ScanRun } from "@/lib/types";
 
 function FormDialog({
   open,
