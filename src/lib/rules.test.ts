@@ -44,8 +44,8 @@ describe("Europe/Brussels time", () => {
 describe("canonical scan import", () => {
   it("keeps weak predictions as ODRZUCONY and separates 1X2 from Double Chance", () => {
     const result = parseScanRows([
-      { kickoff_at: "2026-11-14 20:45", competition: "First Division A", country: "Belgium", gender: "men", home_team: "A", away_team: "B", market: "1X2", selection: "1", probability: "60" },
-      { kickoff_at: "2026-11-14 20:45", competition: "First Division A", country: "Belgium", gender: "men", home_team: "A", away_team: "B", market: "DOUBLE_CHANCE", selection: "1X", probability: "82%" },
+      { kickoff_at: "2026-11-14 20:45", competition: "Premier League", country: "England", gender: "men", home_team: "A", away_team: "B", market: "1X2", selection: "1", probability: "60" },
+      { kickoff_at: "2026-11-14 20:45", competition: "Premier League", country: "England", gender: "men", home_team: "A", away_team: "B", market: "DOUBLE_CHANCE", selection: "1X", probability: "82%" },
     ]);
     expect(result.errors).toEqual([]);
     expect(result.matches).toHaveLength(1);
