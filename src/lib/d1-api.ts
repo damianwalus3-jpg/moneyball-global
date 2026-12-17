@@ -128,6 +128,23 @@ export interface D1HealthDatabase {
   migrations_required?: number;
   missing_tables?: string[];
 }
+export interface D1HealthSyncRun {
+  scheduled_at?: string | null;
+  completed_at?: string | null;
+  status?: string | null;
+  due_matches?: number | null;
+  out_of_scope_matches?: number | null;
+  provider_dates_requested?: number | null;
+  provider_pages_fetched?: number | null;
+  provider_matches_available?: number | null;
+  matched_fixtures?: number | null;
+  dual_source_confirmations?: number | null;
+  verified_results_saved?: number | null;
+  predictions_settled?: number | null;
+  coupons_settled?: number | null;
+  provider_errors?: string | null;
+  summary?: string | null;
+}
 export interface D1HealthResponse {
   ok: boolean;
   backend: string;
@@ -140,6 +157,8 @@ export interface D1HealthResponse {
   production_cutover: boolean;
   user_data_migrated: boolean;
   databases: Record<string, D1HealthDatabase>;
+  automatic_results_sync?: D1HealthSyncRun | null;
+  highlightly_results_sync?: D1HealthSyncRun | null;
   http_status?: number;
 }
 export async function fetchD1Health(): Promise<D1HealthResponse> {
