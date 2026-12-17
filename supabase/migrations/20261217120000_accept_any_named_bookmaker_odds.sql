@@ -498,3 +498,19 @@ BEGIN
   ) THEN RAISE EXCEPTION 'A locked first quote must remain usable as an immutable snapshot.'; END IF;
 END;
 $all_bookmaker_trigger_assertions$;
+
+-- Preserve one quote row per bookmaker as well as fixture/market/selection.
+
+-- The old unique key omitted bookmaker, so two operators quoting the same
+-- fixture/market/selection overwrote one another during PostgREST upsert.
+-- The old constraint guarantees there are no duplicates under the wider key.
+ALTER TABLE public.provider_odds
+  DROP CONSTRAINT IF EXISTS provider_odds_provider_provider_fixture_id_market_group_id_market_id_selection_id_key;
+
+ALTER TABLE public.provider_odds
+  ADD CONSTRAINT provider_odds_bookmaker_quote_unique
+  UNIQUE (provider,provider_fixture_id,bookmaker,market_group_id,market_id,selection_id);
+
+CREATE INDEX IF NOT EXISTS provider_odds_owner_fixture_market_fresh_idx
+  ON public.provider_odds(owner_id,match_id,mapped_market,mapped_selection,captured_at DESC)
+  WHERE suspended=false AND phase='prematch';
