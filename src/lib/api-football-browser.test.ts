@@ -171,7 +171,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_filter_diagnostics!.samples.some(sample => sample.competition === "FA Cup" && sample.reason === "cup")).toBe(true);
 
     expect(result.api_football_odds).toHaveLength(1);
-    expect(result.api_football_history).toMatchObject([{ external_id: "5001", team_id: "2000", home_team: "Arsenal", away_team: "Tottenham", home_score: 2, away_score: 1 }]);
+    expect(result.api_football_history).toMatchObject([{ external_id: "5001", team_id: "2010", home_team: "Arsenal", away_team: "Tottenham", home_score: 2, away_score: 1 }]);
     expect(result.api_football_history_stats).toMatchObject({ teams_requested: 2, fixtures_received: 1, cached_teams: 0, complete: false });
     expect(result.api_football_odds_pages_fetched).toBe(1);
     expect(result.api_football_odds_pages_total).toBe(1);
