@@ -14,6 +14,7 @@ import {
 } from "../../../../utils/d1-auth";
 import {
   buildNewD1ScanPredictions,
+  hasValidD1ScanVerdict,
   canonicalScanImportMatchKey,
   canonicalExistingD1MatchKey,
   dedupeScanImportMatches,
@@ -89,7 +90,7 @@ function parsePrediction(value: unknown): ParsedPrediction | null {
   if (!matchKeyValue || !modelVersion || !groupName ||
       !["1X2", "DOUBLE_CHANCE", "GOALS"].includes(String(market)) ||
       typeof selection !== "string" || !isValidPick(market as Market, selection) ||
-      !["WYBRANY", "ODRZUCONY"].includes(String(verdict)) ||
+      !hasValidD1ScanVerdict(probability, String(verdict)) ||
       (probability != null && (!Number.isFinite(probability) || probability < 0 || probability > 100)) ||
       (odds != null && (!Number.isFinite(odds) || odds <= 1 || odds > 10_000))) return null;
   return {
