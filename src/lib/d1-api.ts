@@ -389,7 +389,14 @@ export interface D1ScanResult {
  stake_per_coupon:number;
  history_sync?:{teams_total:number;teams_requested:number;teams_pending:number;fixtures_received:number;cached_teams:number;results_saved:number;complete:boolean;skipped_reason:string|null;error:{code:string;message:string}|null};
 }
-export interface D1HistoryResult { predictions:Array<Record<string,unknown>>; next_cursor:string|null }
+export interface D1HistoryCursor {
+  created_at: string;
+  id: string;
+}
+export interface D1HistoryResult {
+  predictions: Array<Record<string, unknown>>;
+  next_cursor: D1HistoryCursor | null;
+}
 export interface D1Statistics {
  predictions:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};
  selection_groups:{selected:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};approved_unselected:{total:number;won:number;lost:number;pending:number;win_rate:number|null};rejected_unselected:{total:number}};
@@ -403,7 +410,14 @@ export async function runD1DailyScan():Promise<D1ScanResult>{
  const providerInput=await prepareBrowserApiFootballScanInput();
  return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
 }
-export async function fetchD1History(limit=100):Promise<D1HistoryResult>{return await d1Request<D1ApiEnvelope&D1HistoryResult>("/api/d1/history?limit="+encodeURIComponent(String(Math.max(1,Math.min(100,limit)))));}
+export async function fetchD1History(limit = 100, cursor: D1HistoryCursor | null = null): Promise<D1HistoryResult> {
+  const params = new URLSearchParams({ limit: String(Math.max(1, Math.min(100, limit))) });
+  if (cursor) {
+    params.set("before_created_at", cursor.created_at);
+    params.set("before_id", cursor.id);
+  }
+  return await d1Request<D1ApiEnvelope & D1HistoryResult>("/api/d1/history?" + params.toString());
+}
 export async function fetchD1Statistics():Promise<D1Statistics>{return await d1Request<D1ApiEnvelope&D1Statistics>("/api/d1/statistics");}
 
 
