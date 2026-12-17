@@ -54,6 +54,9 @@ jobs:
         env:
           NITRO_PRESET: cloudflare_module
 
+      - name: Verify generated Cloudflare Cron Trigger and scheduled handler
+        run: node scripts/verify-cloudflare-cron-bundle.mjs
+
       - name: Deploy to Cloudflare Workers
         run: bunx nitro deploy --prebuilt
         env:

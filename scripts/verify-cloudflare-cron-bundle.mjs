@@ -1,0 +1,53 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+
+const serverDir = path.resolve(".output/server");
+const configPath = path.join(serverDir, "wrangler.json");
+if (!existsSync(configPath)) {
+  throw new Error("Generated Nitro Wrangler config is missing: " + configPath);
+}
+
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const crons = config.triggers?.crons ?? [];
+const expectedCron = "*/30 * * * *";
+if (!crons.includes(expectedCron)) {
+  throw new Error("Generated Worker is missing the expected Cron Trigger " + expectedCron + "; found: " + JSON.stringify(crons));
+}
+
+const main = String(config.main ?? "");
+if (!main) throw new Error("Generated Wrangler config has no main entry");
+const mainCandidates = [path.resolve(serverDir, main), path.resolve(main)];
+const mainPath = mainCandidates.find((candidate) => existsSync(candidate));
+if (!mainPath) throw new Error("Generated Worker main entry does not exist: " + main);
+
+function collectJavaScriptFiles(directory) {
+  const files = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const fullPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...collectJavaScriptFiles(fullPath));
+    else if (/\.(?:mjs|cjs|js)$/.test(entry.name)) files.push(fullPath);
+  }
+  return files;
+}
+
+const jsFiles = collectJavaScriptFiles(serverDir);
+const sources = jsFiles.map((file) => readFileSync(file, "utf8"));
+const combined = sources.join("\n");
+const mainSource = readFileSync(mainPath, "utf8");
+if (!mainSource.includes("scheduled")) {
+  throw new Error("Generated Worker main entry does not expose a scheduled handler");
+}
+for (const marker of [
+  "moneyball-d1-results-sync",
+  "moneyball_result_sync_runs",
+  "FootyNomad",
+  "ESPN",
+]) {
+  if (!combined.includes(marker)) {
+    throw new Error("Generated Worker bundle is missing scheduled result-sync marker: " + marker);
+  }
+}
+
+console.log("PASS generated Cron Trigger: " + expectedCron);
+console.log("PASS Worker main entry contains scheduled handler: " + main);
+console.log("PASS scheduled result-sync code and FootyNomad/ESPN markers are present in " + jsFiles.length + " bundle files");
