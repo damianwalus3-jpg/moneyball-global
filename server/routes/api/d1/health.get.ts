@@ -1,5 +1,4 @@
 import { defineHandler } from "nitro";
-import { apiFootballTransportMode, isApiFootballConfigured } from "../../../utils/api-football-transport";
 import { isOddsPapiKeyConfigured } from "../../../utils/d1-oddspapi";
 import {
   getD1Environment,
@@ -105,7 +104,7 @@ export default defineHandler(async (event) => {
   try {
     automaticResultsSync = await env.DB?.prepare(
       "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
-      "verified_results_saved, void_fixtures, predictions_settled, coupons_settled, provider_errors " +
+      "public_feed_dates_requested, verified_results_saved, void_fixtures, predictions_settled, coupons_settled, provider_errors, summary " +
       "FROM moneyball_result_sync_runs ORDER BY scheduled_at DESC LIMIT 1",
     ).first<Record<string, unknown>>() ?? null;
   } catch {
@@ -129,17 +128,12 @@ export default defineHandler(async (event) => {
   }
 
   const ready = schemaReady && authCryptoReady;
-  const apiFootballEnv = {
-    ...(env.API_FOOTBALL_KEY ? { API_FOOTBALL_KEY: env.API_FOOTBALL_KEY } : {}),
-    ...(env.API_FOOTBALL_PROXY_URL ? { API_FOOTBALL_EGRESS_URL: env.API_FOOTBALL_PROXY_URL } : {}),
-    ...(env.API_FOOTBALL_PROXY_TOKEN ? { API_FOOTBALL_EGRESS_TOKEN: env.API_FOOTBALL_PROXY_TOKEN } : {}),
-  };
   return jsonResponse({
     ok: ready,
     auth_crypto_ready: authCryptoReady,
-    api_football_key_configured: isApiFootballConfigured(apiFootballEnv),
+    result_providers: ["FootyNomad", "ESPN"],
+    result_provider_policy: "dual-source-agreement-required",
     oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
-    api_football_transport: apiFootballTransportMode(apiFootballEnv),
     auth_crypto_error: authCryptoError,
     backend: "cloudflare-d1-free-shards",
     region: "WEUR",
