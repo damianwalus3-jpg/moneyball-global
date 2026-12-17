@@ -92,3 +92,14 @@ Date: 2026-12-17 (Europe/Brussels)
 ## App migration progress update
 - Bankroll D1 CRUD is being prepared on branch `work/d1-bankroll-cutover-20261217`; it is not merged or production-deployed yet.
 - The migration must preserve chronological running balances, owner isolation, coupon references and €5 virtual stake behavior. Production dummy transactions must not be inserted for smoke tests.
+
+
+## Update — prediction shard A verified; shard B queued (2026-12-17 21:08 UTC)
+- Verification run [50156258684](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50156258684) completed SUCCESS.
+- The verifier reports: `D1 import verification passed. All 127 source table counts match the destination.`
+- All 127 bounded source-ID groups passed (last group contains 221 rows); owner UUID checks passed.
+- `PRAGMA foreign_key_check` returned zero violations.
+- The workflow wrote the verified prediction shard A marker (one row written). Existing data was not re-imported or deleted during this verify-only phase.
+- Bankroll PR #196 merged as `b1b10b9f7a1f67d47c320b7509213501c6ea1faa`; CI run [50156230496](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50156230496) and Cloudflare deploy [50156230318](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50156230318) succeeded. The D1 bankroll UI uses owner-scoped D1 reads and transaction CRUD; balance rebuild is server-side.
+- Prediction B trigger PR #198 created. A duplicate verify-A push run [50156268405](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50156268405) is still running under the migration concurrency group and must finish before B can execute. A first B trigger run [50157513010](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50157513010) was cancelled by concurrency; it has not imported B.
+- Next: wait for stale verify-A run to finish; rerun B trigger after the queue is free; then validate B and proceed to provider odds.
