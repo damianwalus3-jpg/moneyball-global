@@ -1,6 +1,33 @@
 # MONEYBALL GLOBAL 2.0 — durable project state
 
-Last verified: 2026-11-17 (Europe/Brussels)
+Last verified: 2026-12-17 (Europe/Brussels)
+
+## Current verified update — bookmaker discovery and odds freshness (2026-12-17)
+
+### Screenshot and root cause
+- The user's production Matches screen showed a completed scan with 4 matches, 12 predictions, 0 approved picks, 0 fresh Belgian quotes and diagnostic `NO_BELGIAN_BOOKMAKER`.
+- Fixture discovery was already reaching the model; the immediate blocker was the odds/bookmaker coverage path, not the European league filter.
+- The previous importer checked the provider's `update` timestamp and skipped rows older than six hours before recording which bookmakers the odds response contained. This could incorrectly present stale odds as “no Belgian bookmaker”.
+- Bookmaker matching also depended only on display-name substrings and did not use API-Football's stable bookmaker ID/reference catalogue.
+
+### Merged fix and production verification
+- PR #119: https://github.com/damianwalus3-jpg/moneyball-global/pull/119
+- Merge commit: `00f1c1fd4c4ebf2c2db76fe1697ebb12f9bde66b`.
+- The browser scan now requests `/odds/bookmakers` only when the daily odds response contains no recognised target operator label. It caches the full reference catalogue for 24 hours and may use a validated cache up to seven days old when the endpoint is rate-limited; stale-cache use is visible in the diagnostic output.
+- Compact odds rows preserve the bookmaker ID. The server resolves IDs to canonical names before matching operator aliases.
+- The importer now records bookmaker groups and observed names before freshness rejection. It distinguishes missing, future and older-than-six-hour provider update timestamps, absent bookmaker groups, catalogue unavailability, missing target brands in the catalogue, brands not offered for the actual fixtures, and unsupported markets.
+- The six-hour pre-match freshness guard remains unchanged. Stale, future or missing-timestamp quotes are never imported as current; model EV/probability thresholds are not reduced; no fake odds or market-line coercion is allowed.
+- Main-branch Moneyball CI run `49977495863` succeeded: 31 test files, 209/209 tests, Deno checks, TypeScript, build and Wrangler dry-run all passed.
+- Cloudflare production deploy run `49977495953` succeeded. Worker version: `796a369b-75be-437b-8402-96b3be330e22`.
+- Post-deploy `/api/d1/health` returned `ok=true`. Four D1 databases (main, predictions A, predictions B and odds) were ready, each with 7/7 migrations and no missing tables.
+- The health response still states `production_cutover=false` and `user_data_migrated=false`; do not describe the D1 shard setup as a completed migration of all historical business data or change Supabase's recorded source-of-truth status based on this scanner release alone.
+
+### Remaining live validation
+- The production update has not yet been followed by a new real browser scan using the user's locally stored API-Football key.
+- The next user-side check is one scan from the production Matches page. Do not request the key in chat or run repeated scans.
+- Use the resulting diagnostic to decide the next action: stale target-bookmaker prices, no bookmaker groups for the returned fixtures, missing operator catalogue, unsupported regional aliases, or unsupported market mapping. Only a fresh confirmed pre-match quote may become coupon-eligible.
+- A successful code deployment and D1 health response do not prove that API-Football provides Belgian-licensed prices for every European fixture; provider coverage must be demonstrated by the next real response.
+
 
 This file is the continuity ledger for maintenance work. Read it before changing the same area again. Do not repeat completed diagnostics or overwrite working changes without checking the latest commit and live deployment.
 
