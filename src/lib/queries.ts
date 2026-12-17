@@ -1,8 +1,8 @@
 import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient, useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { fetchAll, fetchDashboardSelectedPicks, fetchDashboardSummary, fetchCouponFinanceSummary, fetchLatestScanRun, fetchCouponPageData, fetchMatchPageData, fetchMatchesByIds, fetchCouponLegsByPredictionIds, fetchHistoryPage, fetchStatisticsPageData, fetchTrackerCategories, fetchJackpotEntries, fetchTrackerCategorySummary } from "./db";
+import { fetchAll, fetchDashboardSelectedPicks, fetchDashboardSummary, fetchCouponFinanceSummary, fetchLatestScanRun, fetchCouponPageData, fetchMatchPageData, fetchMatchesByIds, fetchCouponLegsByPredictionIds, fetchHistoryPage, fetchStatisticsPageData } from "./db";
 import type { HistoryPageCursor, ResultsPageCursor } from "./db";
-import { fetchD1CouponPageData, fetchD1LatestScanRun, fetchD1MatchPage, fetchD1Statistics, fetchD1ResultsPage, fetchD1Bankroll } from "./d1-api";
+import { fetchD1CouponPageData, fetchD1LatestScanRun, fetchD1MatchPage, fetchD1Statistics, fetchD1ResultsPage, fetchD1Bankroll, fetchD1TrackerCategories, fetchD1TrackerCategorySummary, fetchD1JackpotEntries, fetchD1Coupons } from "./d1-api";
 import type { TableName, TableRows } from "./types";
 
 /** Dashboard summaries refresh every two minutes; never poll while the tab is hidden. */
@@ -224,7 +224,7 @@ export function d1LatestScanRunQuery() {
 export function trackerCategoriesQuery() {
   return queryOptions({
     queryKey: ["tracker-categories"] as const,
-    queryFn: fetchTrackerCategories,
+    queryFn: fetchD1TrackerCategories,
     retry: false,
     staleTime: 10 * 60_000,
     gcTime: 600_000,
@@ -235,7 +235,7 @@ export function trackerCategoriesQuery() {
 export function jackpotEntriesQuery() {
   return queryOptions({
     queryKey: ["jackpot-entries"] as const,
-    queryFn: fetchJackpotEntries,
+    queryFn: fetchD1JackpotEntries,
     retry: false,
     staleTime: 30_000,
     gcTime: 600_000,
@@ -246,7 +246,7 @@ export function jackpotEntriesQuery() {
 export function trackerCategorySummaryQuery() {
   return queryOptions({
     queryKey: ["tracker-category-summary"] as const,
-    queryFn: fetchTrackerCategorySummary,
+    queryFn: fetchD1TrackerCategorySummary,
     retry: false,
     staleTime: 60_000,
     gcTime: 600_000,
@@ -349,5 +349,19 @@ export function liveD1StatisticsQuery() {
     gcTime: 600_000,
     refetchInterval: 120_000,
     refetchIntervalInBackground: false,
+  });
+}
+
+/** Owner-scoped coupon list used by the Tracker; read from D1, not the legacy Supabase table query. */
+export function d1CouponsQuery() {
+  return queryOptions({
+    queryKey: ["d1-coupons"] as const,
+    queryFn: fetchD1Coupons,
+    retry: false,
+    staleTime: 30_000,
+    gcTime: 600_000,
+    refetchInterval: 5 * 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 }
