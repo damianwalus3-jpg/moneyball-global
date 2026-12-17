@@ -939,13 +939,10 @@ export async function prepareBrowserApiFootballScanInput(
     // Reuse a cached catalogue only as a name fallback; do not spend a scarce
     // provider request refreshing a catalogue that is not needed to fetch odds.
     const bookmakerCatalog = await fetchBookmakerCatalog(key, false);
-    const history = await fetchRecentTeamHistory(key, fixtureData.fixtures, account);
-    const oddsAccount = {
-      ...account,
-      requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - history.requestsUsed),
-      requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - history.requestsUsed),
-    };
+    const history = account ? await fetchRecentTeamHistory(key, fixtureData.fixtures, account) : { rows: [], stats: { teams_requested: 0, fixtures_received: 0, cached_teams: 0, complete: false }, requestsUsed: 0 };
+    const oddsAccount = account ? { ...account, requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - history.requestsUsed), requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - history.requestsUsed) } : null;
     const odds = await fetchAllBookmakerOdds(key, date, oddsAccount);
+
     const oddsCoverage = collectOddsCoverage(fixtureData.fixtures);
     return {
       api_football_source: "browser",
