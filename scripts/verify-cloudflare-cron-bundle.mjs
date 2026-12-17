@@ -43,6 +43,9 @@ for (const marker of [
   "moneyball-d1-results-sync",
   "D1_SCHEDULER_START_RECORD_FAILED",
   "moneyball_result_sync_runs",
+  "moneyball_highlightly_sync_runs",
+  "moneyball-highlightly-results-sync",
+  "HIGHLIGHTLY_API_KEY",
   "FootyNomad",
   "ESPN",
 ]) {

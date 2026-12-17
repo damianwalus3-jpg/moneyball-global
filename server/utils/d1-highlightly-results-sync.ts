@@ -1,0 +1,375 @@
+import {
+  classifyPublicFixtureStatus,
+  parseFootyNomadResultsForMatches,
+  type PublicScoreFixture,
+} from "./d1-results-public-feeds";
+import { getStores, processMatchResult } from "./d1-automatic-results-sync";
+import { assertD1BatchSucceeded, getRotatingBatchOffset, normalizeResultTeam, type D1ResultMatchIdentity } from "./d1-results-settlement";
+import { partitionD1ResultMatches } from "./d1-result-match-scope";
+import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
+
+interface DueMatch extends D1ResultMatchIdentity {
+  id: string;
+  owner_id: string;
+  external_id: string;
+  source: string;
+  home_team: string;
+  away_team: string;
+  kickoff_at: string;
+  status: string;
+  country?: string;
+  competition?: string;
+}
+
+interface HighlightlyMatch {
+  id?: string | number;
+  date?: string;
+  homeTeam?: { name?: string };
+  awayTeam?: { name?: string };
+  state?: { description?: string; score?: { current?: string; penalties?: string } };
+}
+
+interface HighlightlyEnvelope {
+  data?: unknown;
+  pagination?: { totalCount?: number; limit?: number };
+}
+
+export interface HighlightlyScoreMatch {
+  fixture_id: string;
+  status_short: string;
+  kickoff_at: string | null;
+  home_team: string;
+  away_team: string;
+  home_score: number | null;
+  away_score: number | null;
+  source: "Highlightly";
+  external_match_id: string;
+}
+
+function brusselsDay(value: string | Date | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Brussels" }).format(date);
+}
+
+function parseScore(value: unknown): { home: number; away: number } | null {
+  if (typeof value !== "string") return null;
+  const match = value.trim().match(/^(\d{1,2})\s*[-:]\s*(\d{1,2})$/);
+  if (!match) return null;
+  const home = Number(match[1]);
+  const away = Number(match[2]);
+  return Number.isSafeInteger(home) && Number.isSafeInteger(away) ? { home, away } : null;
+}
+
+function statusCode(value: unknown): string {
+  const status = String(value ?? "").trim().toLowerCase();
+  if (["finished", "full time", "ft"].includes(status)) return "FT";
+  if (status.includes("finished after penalties") || status.includes("after penalties")) return "PEN";
+  if (status.includes("finished after extra time") || status.includes("after extra time")) return "AET";
+  if (status.includes("postpon")) return "PST";
+  if (status.includes("cancel")) return "CANC";
+  if (status.includes("abandon")) return "ABD";
+  if (status.includes("first half")) return "1H";
+  if (status.includes("second half")) return "2H";
+  if (status.includes("half time")) return "HT";
+  if (status.includes("extra time")) return "ET";
+  if (status.includes("penalt")) return "P";
+  if (status.includes("progress") || status.includes("live")) return "LIVE";
+  if (status.includes("suspend")) return "SUSP";
+  return "NS";
+}
+
+export function parseHighlightlyMatches(
+  payload: unknown,
+  date: string,
+  matches: D1ResultMatchIdentity[],
+): HighlightlyScoreMatch[] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
+  const data = (payload as HighlightlyEnvelope).data;
+  if (!Array.isArray(data)) return [];
+  const parsed: HighlightlyScoreMatch[] = [];
+  for (const raw of data) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const event = raw as HighlightlyMatch;
+    const id = String(event.id ?? "");
+    const home = String(event.homeTeam?.name ?? "").trim();
+    const away = String(event.awayTeam?.name ?? "").trim();
+    const kickoff = typeof event.date === "string" ? event.date : null;
+    if (!id || !home || !away || !kickoff || brusselsDay(kickoff) !== date) continue;
+    const status = statusCode(event.state?.description);
+    const score = parseScore(event.state?.score?.current);
+    parsed.push({
+      fixture_id: id,
+      external_match_id: id,
+      source: "Highlightly",
+      status_short: status,
+      kickoff_at: kickoff,
+      home_team: home,
+      away_team: away,
+      home_score: score?.home ?? null,
+      away_score: score?.away ?? null,
+    });
+  }
+
+  const exact = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch): boolean => {
+    if (normalizeResultTeam(candidate.home_team) !== normalizeResultTeam(feed.home_team)) return false;
+    if (normalizeResultTeam(candidate.away_team) !== normalizeResultTeam(feed.away_team)) return false;
+    if (brusselsDay(candidate.kickoff_at) !== date) return false;
+    const a = Date.parse(String(candidate.kickoff_at ?? ""));
+    const b = Date.parse(String(feed.kickoff_at ?? ""));
+    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 6 * 60 * 60 * 1000;
+  };
+
+  const output: HighlightlyScoreMatch[] = [];
+  for (const candidate of matches) {
+    if (brusselsDay(candidate.kickoff_at) !== date) continue;
+    const found = parsed.filter((fixture) => exact(candidate, fixture));
+    if (found.length !== 1) continue;
+    const dbMatches = matches.filter((other) => exact(other, found[0]!));
+    if (dbMatches.length === 1) output.push(found[0]!);
+  }
+  return output;
+}
+
+function confirmIndependentPair(
+  match: DueMatch,
+  footy: PublicScoreFixture[],
+  highlightly: HighlightlyScoreMatch[],
+): PublicScoreFixture | null {
+  const exact = (fixture: { home_team: string; away_team: string; kickoff_at: string | null }): boolean => {
+    if (normalizeResultTeam(match.home_team) !== normalizeResultTeam(fixture.home_team)) return false;
+    if (normalizeResultTeam(match.away_team) !== normalizeResultTeam(fixture.away_team)) return false;
+    const a = Date.parse(match.kickoff_at);
+    const b = Date.parse(String(fixture.kickoff_at ?? ""));
+    return brusselsDay(match.kickoff_at) === brusselsDay(fixture.kickoff_at) &&
+      Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 6 * 60 * 60 * 1000;
+  };
+  const f = footy.filter(exact);
+  const h = highlightly.filter(exact);
+  if (f.length !== 1 || h.length !== 1) return null;
+  const left = f[0]!;
+  const right = h[0]!;
+  const leftState = classifyPublicFixtureStatus(left.status_short);
+  const rightState = classifyPublicFixtureStatus(right.status_short);
+  if (leftState !== rightState) return null;
+  if (leftState === "finished") {
+    if (left.home_score == null || left.away_score == null ||
+        right.home_score == null || right.away_score == null ||
+        left.home_score !== right.home_score || left.away_score !== right.away_score) return null;
+    return {
+      ...right,
+      status_short: right.status_short,
+      home_score: right.home_score,
+      away_score: right.away_score,
+    };
+  }
+  if (leftState === "void" && left.status_short === right.status_short) return right;
+  return null;
+}
+
+async function fetchHighlightly(date: string, apiKey: string): Promise<{ matches: unknown; totalCount: number | null }> {
+  const url = new URL("https://soccer.highlightly.net/matches");
+  url.searchParams.set("date", date);
+  url.searchParams.set("timezone", "Europe/Brussels");
+  url.searchParams.set("limit", "100");
+  const response = await fetch(url, {
+    headers: { "x-rapidapi-key": apiKey, Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new Error("Highlightly HTTP " + response.status);
+  const payload: unknown = await response.json();
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Highlightly invalid JSON envelope");
+  }
+  const envelope = payload as HighlightlyEnvelope;
+  return {
+    matches: payload,
+    totalCount: Number.isFinite(Number(envelope.pagination?.totalCount))
+      ? Number(envelope.pagination?.totalCount)
+      : null,
+  };
+}
+
+export interface HighlightlySyncSummary {
+  ok: boolean;
+  reason?: string;
+  due_matches?: number;
+  provider_dates_requested?: number;
+  matched_fixtures?: number;
+  verified_results_saved?: number;
+  void_fixtures?: number;
+  predictions_settled?: number;
+  coupons_settled?: number;
+  provider_errors?: string[];
+}
+
+async function writeRun(
+  db: D1DatabaseBinding,
+  runId: string,
+  scheduledAt: string,
+  status: string,
+  summary: HighlightlySyncSummary,
+): Promise<void> {
+  const result = await db.prepare(
+    "UPDATE moneyball_highlightly_sync_runs SET completed_at = ?, status = ?, due_matches = ?, " +
+    "provider_dates_requested = ?, matched_fixtures = ?, verified_results_saved = ?, provider_errors = ?, summary = ? WHERE id = ?",
+  ).bind(
+    new Date().toISOString(),
+    status,
+    Number(summary.due_matches ?? 0),
+    Number(summary.provider_dates_requested ?? 0),
+    Number(summary.matched_fixtures ?? 0),
+    Number(summary.verified_results_saved ?? 0),
+    JSON.stringify(summary.provider_errors ?? []),
+    JSON.stringify(summary),
+    runId,
+  ).run();
+  if (!result.success) throw new Error("HIGHLIGHTLY_RUN_COMPLETION_WRITE_FAILED");
+  await db.prepare("DELETE FROM moneyball_highlightly_sync_runs WHERE scheduled_at < ?")
+    .bind(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()).run();
+  const observationsCleanup = await db.prepare("DELETE FROM moneyball_highlightly_observations WHERE observed_at < ?")
+    .bind(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString()).run();
+  if (!observationsCleanup.success) throw new Error("HIGHLIGHTLY_OBSERVATION_CLEANUP_FAILED");
+}
+
+export async function runD1HighlightlyResultsSync(
+  env: D1WorkerEnv,
+  now = new Date(),
+): Promise<HighlightlySyncSummary> {
+  const db = env.DB;
+  if (!db) return { ok: false, reason: "D1_BINDING_UNAVAILABLE" };
+  const apiKey = String(env.HIGHLIGHTLY_API_KEY ?? "").trim();
+  if (!apiKey) return { ok: false, reason: "HIGHLIGHTLY_API_KEY_NOT_CONFIGURED" };
+
+  const nowIso = now.toISOString();
+  const fromIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
+  const dueCount = await db.prepare(
+    "SELECT COUNT(*) AS count FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
+    "AND kickoff_at <= ? AND kickoff_at >= ? " +
+    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned')",
+  ).bind(nowIso, fromIso).first<{ count: number }>();
+  const totalDue = Number(dueCount?.count ?? 0);
+  if (totalDue <= 0) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
+  const dueOffset = getRotatingBatchOffset(totalDue, rotationSlot, 400);
+  const rows = await db.prepare(
+    "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
+    "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
+    "AND kickoff_at <= ? AND kickoff_at >= ? " +
+    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned') " +
+    "ORDER BY kickoff_at DESC, id ASC LIMIT 400 OFFSET ?",
+  ).bind(nowIso, fromIso, dueOffset).all<DueMatch>();
+  const scoped = partitionD1ResultMatches(rows.results ?? []);
+  const due = scoped.eligible;
+  if (!due.length) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
+
+  const byDate = new Map<string, DueMatch[]>();
+  for (const match of due) {
+    const date = brusselsDay(match.kickoff_at);
+    if (!date) continue;
+    const list = byDate.get(date) ?? [];
+    list.push(match);
+    byDate.set(date, list);
+  }
+  const dates = [...byDate.keys()].sort().reverse();
+  if (!dates.length) return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
+  // One Highlightly request per run keeps the 100/day free tier within 48 requests/day.
+  const date = dates[rotationSlot % dates.length]!
+  const matches = byDate.get(date) ?? [];
+  const summary: HighlightlySyncSummary = {
+    ok: true, due_matches: due.length, provider_dates_requested: 1,
+    matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
+    predictions_settled: 0, coupons_settled: 0, provider_errors: [],
+  };
+  try {
+    const [feedResponse, highlightlyResponse] = await Promise.all([
+      fetch("https://footynomad.com/fixtures/" + date, {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; MoneyballGlobal/2.0)", Accept: "text/html" },
+        signal: AbortSignal.timeout(10_000),
+      }),
+      fetchHighlightly(date, apiKey),
+    ]);
+    if (!feedResponse.ok) throw new Error("FootyNomad HTTP " + feedResponse.status);
+    if (highlightlyResponse.totalCount != null && highlightlyResponse.totalCount > 100) {
+      throw new Error("HIGHLIGHTLY_DATE_EXCEEDS_FREE_PAGE_LIMIT:" + highlightlyResponse.totalCount);
+    }
+    const footy = parseFootyNomadResultsForMatches(await feedResponse.text(), date, matches);
+    const highlightly = parseHighlightlyMatches(highlightlyResponse.matches, date, matches);
+    const observedAt = new Date().toISOString();
+    const observationStatements = [];
+    for (const match of matches) {
+      const exactObservations = highlightly.filter((fixture) =>
+        normalizeResultTeam(match.home_team) === normalizeResultTeam(fixture.home_team) &&
+        normalizeResultTeam(match.away_team) === normalizeResultTeam(fixture.away_team) &&
+        brusselsDay(match.kickoff_at) === brusselsDay(fixture.kickoff_at) &&
+        Math.abs(Date.parse(match.kickoff_at) - Date.parse(String(fixture.kickoff_at ?? ""))) <= 6 * 60 * 60 * 1000,
+      );
+      if (exactObservations.length !== 1) continue;
+      const observation = exactObservations[0]!;
+      observationStatements.push(db.prepare(
+        "INSERT INTO moneyball_highlightly_observations " +
+        "(id, match_id, owner_id, highlightly_match_id, status_short, home_score, away_score, kickoff_at, observed_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(owner_id, match_id, highlightly_match_id) DO UPDATE SET " +
+        "status_short = excluded.status_short, home_score = excluded.home_score, " +
+        "away_score = excluded.away_score, kickoff_at = excluded.kickoff_at, observed_at = excluded.observed_at",
+      ).bind(
+        crypto.randomUUID(), match.id, match.owner_id, observation.fixture_id,
+        observation.status_short, observation.home_score, observation.away_score,
+        observation.kickoff_at, observedAt,
+      ));
+    }
+    for (let offset = 0; offset < observationStatements.length; offset += 40) {
+      const batch = await db.batch(observationStatements.slice(offset, offset + 40));
+      assertD1BatchSucceeded(batch, "Highlightly observation persistence");
+    }
+    summary.matched_fixtures = observationStatements.length;
+    const stores = getStores(env);
+    for (const match of matches) {
+      const matchRows = matches.filter((candidate) =>
+        normalizeResultTeam(candidate.home_team) === normalizeResultTeam(match.home_team) &&
+        normalizeResultTeam(candidate.away_team) === normalizeResultTeam(match.away_team) &&
+        Math.abs(Date.parse(candidate.kickoff_at) - Date.parse(match.kickoff_at)) <= 6 * 60 * 60 * 1000,
+      );
+      if (matchRows.length !== 1) continue;
+      const confirmed = confirmIndependentPair(match, footy, highlightly);
+      if (!confirmed) continue;
+      const processed = await processMatchResult(db, stores, match, confirmed, nowIso, "FootyNomad+Highlightly");
+      if (processed.status === "finished") summary.verified_results_saved = Number(summary.verified_results_saved) + 1;
+      if (processed.status === "void") summary.void_fixtures = Number(summary.void_fixtures) + 1;
+      summary.predictions_settled = Number(summary.predictions_settled) + processed.predictions;
+      summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
+    }
+  } catch (error) {
+    summary.ok = false;
+    summary.provider_errors!.push(error instanceof Error ? error.message : "HIGHLIGHTLY_SYNC_FAILED");
+  }
+  return summary;
+}
+
+export async function handleD1HighlightlyScheduledResults(
+  controller: { scheduledTime: number; cron: string },
+  rawEnv: unknown,
+): Promise<void> {
+  const env = rawEnv as D1WorkerEnv;
+  const db = env.DB;
+  if (!db) throw new Error("HIGHLIGHTLY_D1_BINDING_UNAVAILABLE");
+  const scheduledAt = new Date(controller.scheduledTime).toISOString();
+  const runId = crypto.randomUUID();
+  const started = await db.prepare(
+    "INSERT INTO moneyball_highlightly_sync_runs (id, scheduled_at, status, provider_errors, summary) VALUES (?, ?, 'running', '[]', ?)",
+  ).bind(runId, scheduledAt, JSON.stringify({ phase: "started", cron: controller.cron })).run();
+  if (!started.success) throw new Error("HIGHLIGHTLY_RUN_START_WRITE_FAILED");
+
+  let summary: HighlightlySyncSummary;
+  try {
+    summary = await runD1HighlightlyResultsSync(env, new Date());
+  } catch (error) {
+    summary = { ok: false, reason: error instanceof Error ? error.message : "UNKNOWN_ERROR" };
+  }
+  const status = summary.ok ? (summary.provider_errors?.length ? "partial" : "success")
+    : summary.reason === "HIGHLIGHTLY_API_KEY_NOT_CONFIGURED" ? "waiting_for_secret" : "blocked";
+  await writeRun(db, runId, scheduledAt, status, summary);
+  console.log("[moneyball-highlightly-results-sync]", JSON.stringify({ runId, status, scheduledAt, ...summary }));
+}

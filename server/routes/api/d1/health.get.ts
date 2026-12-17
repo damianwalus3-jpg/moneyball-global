@@ -27,6 +27,7 @@ const REQUIRED_MIGRATIONS = [
   "0006_preserve_project_work_log.sql",
   "0007_transactional_coupon_writes.sql",
   "0008_d1_automatic_results_sync.sql",
+  "0009_highlightly_independent_results.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -40,7 +41,7 @@ async function inspectDatabase(
 
   try {
     const migrationResult = await db.prepare(
-      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?)",
+      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(...REQUIRED_MIGRATIONS).first<{ count: number }>();
 
     const tableResult = await db.prepare(
@@ -85,7 +86,7 @@ export default defineHandler(async (event) => {
       "app_users", "app_sessions", "matches", "predictions", "coupons",
       "coupon_legs", "match_results", "bankroll_transactions",
       "moneyball_import_state", "project_work_log", "moneyball_coupon_requests",
-      "moneyball_result_sync_runs",
+      "moneyball_result_sync_runs", "moneyball_highlightly_sync_runs", "moneyball_highlightly_observations",
     ]),
     inspectDatabase(env.PREDICTIONS_A, "moneyball-predictions-a-db", [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
@@ -102,6 +103,7 @@ export default defineHandler(async (event) => {
 
   const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
   let automaticResultsSync: Record<string, unknown> | null = null;
+  let highlightlyResultsSync: Record<string, unknown> | null = null;
   try {
     automaticResultsSync = await env.DB?.prepare(
       "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
@@ -110,6 +112,14 @@ export default defineHandler(async (event) => {
     ).first<Record<string, unknown>>() ?? null;
   } catch {
     automaticResultsSync = null;
+  }
+  try {
+    highlightlyResultsSync = await env.DB?.prepare(
+      "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, matched_fixtures, verified_results_saved, provider_errors, summary " +
+      "FROM moneyball_highlightly_sync_runs ORDER BY scheduled_at DESC LIMIT 1",
+    ).first<Record<string, unknown>>() ?? null;
+  } catch {
+    highlightlyResultsSync = null;
   }
   const schemaReady = Object.values(databases).every((database) => database.ready === true);
 
@@ -139,7 +149,8 @@ export default defineHandler(async (event) => {
     auth_crypto_ready: authCryptoReady,
     api_football_key_configured: isApiFootballConfigured(apiFootballEnv),
     api_football_transport: apiFootballTransportMode(apiFootballEnv),
-    result_providers: ["FootyNomad", "ESPN"],
+    result_providers: ["FootyNomad", "ESPN", "Highlightly"],
+    highlightly_api_key_configured: Boolean(env.HIGHLIGHTLY_API_KEY),
     result_provider_policy: "dual-source-agreement-required",
     oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
     auth_crypto_error: authCryptoError,
@@ -148,6 +159,7 @@ export default defineHandler(async (event) => {
     schema_ready: schemaReady,
     databases,
     automatic_results_sync: automaticResultsSync,
+    highlightly_results_sync: highlightlyResultsSync,
     mode: "parallel-shards-readiness-only",
     production_cutover: false,
     user_data_migrated: false,

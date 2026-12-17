@@ -133,7 +133,7 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
   }
   return { footyNomad, espn, errors };
 }
-function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
+export function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
   return PREDICTION_STORES.flatMap((name) => {
     const db = env[name];
     return db ? [{ name, db }] : [];
@@ -276,13 +276,13 @@ async function reconcileD1Coupon(
   return finance.status;
 }
 
-async function processMatchResult(
+export async function processMatchResult(
   db: D1DatabaseBinding,
   stores: Array<{ name: string; db: D1DatabaseBinding }>,
   match: DueMatch,
   fixture: PublicScoreFixture,
   now: string,
-  resultSource: "FootyNomad+ESPN",
+  resultSource: "FootyNomad+ESPN" | "FootyNomad+Highlightly",
 ): Promise<{ predictions: number; coupons: number; status: string }> {
   const state = classifyPublicFixtureStatus(fixture.status_short);
   const score = state === "finished" && isScore(fixture.home_score) && isScore(fixture.away_score)

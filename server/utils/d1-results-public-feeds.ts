@@ -19,7 +19,7 @@ export interface PublicScoreFixture {
   away_team: string;
   home_score: number | null;
   away_score: number | null;
-  source: "FootyNomad" | "ESPN";
+  source: "FootyNomad" | "ESPN" | "Highlightly";
   external_match_id: string;
 }
 
