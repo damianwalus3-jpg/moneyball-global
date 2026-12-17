@@ -11,10 +11,12 @@ import {
   calculateCouponOdds,
   calculateCouponPotentialReturn,
   parseMoneyballCouponCreateRequest,
+  D1_COUPON_MATCH_VALIDATION_COLUMNS,
 } from "../../../utils/d1-coupons";
 import {
   dedupeEuropeanMatches,
   hasFreshConfirmedOdds,
+  hasMinimumCouponExpectedValue,
   isEligibleCouponPrediction,
   isEligibleEuropeanMatch,
   isFinishedStatus,
@@ -58,6 +60,8 @@ interface D1MatchRow extends Record<string, unknown> {
   gender: string | null;
   league: string | null;
   kickoff_date: string | null;
+  source: string | null;
+  external_id: string | null;
 }
 
 const PREDICTION_COLUMNS = [
@@ -176,8 +180,11 @@ export default defineHandler(async (event) => {
 
     const matchIds = [...new Set(predictionIds.map((id) => predictionById.get(id)!.match_id))];
     const matchPlaceholders = matchIds.map(() => "?").join(",");
-    const matchSql = "SELECT id, owner_id, home_team, away_team, kickoff_at, status, competition, country, gender, league, kickoff_date " +
-      "FROM matches WHERE owner_id = ? AND id IN (" + matchPlaceholders + ")";
+    // Coupon eligibility must use the exact same provider-aware metadata as the browser.
+    // In particular, API-Football UEFA/cup fixtures are eligible even though they are not
+    // domestic-league labels; dropping source here silently reclassifies them and rejects them.
+    const matchSql = "SELECT " + D1_COUPON_MATCH_VALIDATION_COLUMNS.join(", ") +
+      " FROM matches WHERE owner_id = ? AND id IN (" + matchPlaceholders + ")";
     const matchResult = await db.prepare(matchSql).bind(user.id, ...matchIds).all<D1MatchRow>();
     const matches = matchResult.results ?? [];
     if (matches.length !== matchIds.length) {
@@ -196,13 +203,33 @@ export default defineHandler(async (event) => {
       if (!isEligibleCouponPrediction(prediction as never)) {
         return jsonResponse({ ok: false, error: "PREDICTION_NOT_ELIGIBLE", prediction_id: predictionId }, 409);
       }
-      if (!match || !isEligibleEuropeanMatch(match as unknown as Match) ||
-          !isKickoffToday(match.kickoff_at, nowMs) ||
-          !match.kickoff_at ||
-          Date.parse(match.kickoff_at) <= nowMs ||
-          isFinishedStatus(match.status) ||
-          ["live", "inplay", "1h", "2h", "ht"].includes(String(match.status).toLowerCase())) {
-        return jsonResponse({ ok: false, error: "MATCH_NOT_ELIGIBLE", match_id: prediction.match_id }, 409);
+      if (!hasMinimumCouponExpectedValue(prediction as never)) {
+        return jsonResponse({ ok: false, error: "EXPECTED_VALUE_TOO_LOW", prediction_id: predictionId }, 409);
+      }
+      const kickoffMs = match?.kickoff_at ? Date.parse(match.kickoff_at) : NaN;
+      const matchStatus = String(match?.status ?? "").toLowerCase();
+      const matchReason = !match
+        ? "MATCH_MISSING"
+        : !isEligibleEuropeanMatch(match as unknown as Match)
+          ? "EUROPEAN_COMPETITION_OR_TEAM_SCOPE"
+          : !match.kickoff_at || !Number.isFinite(kickoffMs)
+            ? "KICKOFF_MISSING_OR_INVALID"
+            : !isKickoffToday(match.kickoff_at, nowMs)
+              ? "NOT_TODAY_IN_BRUSSELS"
+              : kickoffMs <= nowMs
+                ? "KICKOFF_NOT_IN_FUTURE"
+                : isFinishedStatus(match.status)
+                  ? "FINISHED_OR_CANCELLED"
+                  : ["live", "inplay", "1h", "2h", "ht"].includes(matchStatus)
+                    ? "MATCH_ALREADY_LIVE"
+                    : null;
+      if (matchReason) {
+        return jsonResponse({
+          ok: false,
+          error: "MATCH_NOT_ELIGIBLE",
+          match_id: prediction.match_id,
+          match_reason: matchReason,
+        }, 409);
       }
       if (!hasFreshConfirmedOdds(prediction as never, nowMs)) {
         return jsonResponse({ ok: false, error: "ODDS_NOT_FRESH_OR_NOT_CONFIRMED", prediction_id: predictionId }, 409);
