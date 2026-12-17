@@ -135,6 +135,10 @@ export function saveBrowserApiFootballKey(value: string): void {
   }
   const target = storage();
   if (!target) throw new Error("Pamięć tej przeglądarki jest niedostępna.");
+  const previousKey = target.getItem(STORAGE_KEY)?.trim() ?? "";
+  if (previousKey && previousKey !== key) {
+    target.removeItem(API_FOOTBALL_ODDS_CURSOR_KEY);
+  }
   target.setItem(STORAGE_KEY, key);
 }
 
@@ -532,9 +536,10 @@ function readCachedApiFootballAccountStatus(): { cachedAt: number; value: ApiFoo
 /** Returns only plan/quota fields. Account name, email and other PII are never stored or sent to MONEYBALL. */
 async function fetchApiFootballAccountStatus(
   key: string,
+  forceRefresh = false,
 ): Promise<{ value: ApiFootballAccountStatus; cacheHit: boolean }> {
   const cached = readCachedApiFootballAccountStatus();
-  if (cached && Date.now() >= cached.cachedAt && Date.now() - cached.cachedAt < API_FOOTBALL_ACCOUNT_TTL_MS) {
+  if (!forceRefresh && cached && Date.now() >= cached.cachedAt && Date.now() - cached.cachedAt < API_FOOTBALL_ACCOUNT_TTL_MS) {
     return { value: cached.value, cacheHit: true };
   }
 
@@ -900,7 +905,8 @@ export async function prepareBrowserApiFootballScanInput(
     let account: ApiFootballAccountStatus | null = null;
     let accountError: BrowserOddsError | undefined;
     try {
-      account = (await fetchApiFootballAccountStatus(key)).value;
+      const resumeOddsPages = readApiFootballOddsCursor()?.date === date;
+      account = (await fetchApiFootballAccountStatus(key, resumeOddsPages)).value;
     } catch (error) {
       accountError = providerError(error);
     }
