@@ -636,9 +636,9 @@ describe("manual odds promotion", () => {
 
 describe("coupon candidates", () => {
   const now = Date.parse("2026-11-10T12:00:00Z");
-  it("requires probability strictly above 75%", () => {
-    expect(isCouponCandidate(prediction("p", "m1", 75), match("m1"), now)).toBe(false);
-    expect(isCouponCandidate(prediction("p", "m1", 75.1), match("m1"), now)).toBe(true);
+  it("requires probability strictly above 65%", () => {
+    expect(isCouponCandidate(prediction("p", "m1", 65), match("m1"), now)).toBe(false);
+    expect(isCouponCandidate(prediction("p", "m1", 65.1), match("m1"), now)).toBe(true);
   });
   it("rejects ODRZUCONY predictions", () => {
     expect(isCouponCandidate(prediction("p", "m1", 90, { verdict: "ODRZUCONY" }), match("m1"), now)).toBe(false);
@@ -682,9 +682,9 @@ describe("coupon candidates", () => {
 });
 
 describe("coupon persistence eligibility", () => {
-  it("accepts only pending WYBRANY predictions strictly above 75%", () => {
-    expect(isEligibleCouponPrediction(prediction("a", "m1", 75.1))).toBe(true);
-    expect(isEligibleCouponPrediction(prediction("b", "m2", 75))).toBe(false);
+  it("accepts only pending WYBRANY predictions strictly above 65%", () => {
+    expect(isEligibleCouponPrediction(prediction("a", "m1", 65.1))).toBe(true);
+    expect(isEligibleCouponPrediction(prediction("b", "m2", 65))).toBe(false);
     expect(isEligibleCouponPrediction(prediction("c", "m3", 90, { verdict: "ODRZUCONY" }))).toBe(false);
     expect(isEligibleCouponPrediction(prediction("d", "m4", 90, { settlement_status: "won" }))).toBe(false);
     expect(isEligibleCouponPrediction(prediction("e", "m5", 90, { probability: null }))).toBe(false);
@@ -702,7 +702,7 @@ describe("coupon builder", () => {
       prediction("e", "m5", 82),
       prediction("f", "m6", 80),
       prediction("g", "m7", 79),
-      prediction("low", "m8", 75),
+      prediction("low", "m8", 65),
     ];
     const batch = buildCouponBatch(candidates, 5);
     expect(batch).toHaveLength(2);
@@ -720,7 +720,7 @@ describe("coupon builder", () => {
       prediction("b", "m2", 86),
       prediction("c", "m3", 84),
       prediction("d", "m4", 80),
-      prediction("low", "m5", 75),
+      prediction("low", "m5", 65),
     ];
     const batch = buildSingleCouponBatch(candidates, 3);
     expect(batch).toHaveLength(3);
@@ -744,7 +744,7 @@ describe("coupon builder", () => {
   it("rejects incomplete coupons, duplicate matches, low probability and batch reuse", () => {
     expect(validateCoupon([prediction("a", "m1", 90), prediction("b", "m2", 90)])).toContain("Kupon musi mieć dokładnie 3 zdarzenia.");
     expect(validateCoupon([prediction("a", "m1", 90), prediction("b", "m1", 90), prediction("c", "m2", 90)])).toContain("Każde zdarzenie musi dotyczyć innego meczu.");
-    expect(validateCoupon([prediction("a", "m1", 75), prediction("b", "m2", 90), prediction("c", "m3", 90)]).length).toBe(1);
+    expect(validateCoupon([prediction("a", "m1", 65), prediction("b", "m2", 90), prediction("c", "m3", 90)]).length).toBe(1);
     expect(validateBatch([
       [prediction("a", "m1", 90), prediction("b", "m2", 90), prediction("c", "m3", 90)],
       [prediction("d", "m1", 90), prediction("e", "m4", 90), prediction("f", "m5", 90)],
