@@ -222,12 +222,33 @@ DECLARE
   v_coverage jsonb;
   v_captured timestamptz;
   v_locked_at timestamptz;
+  v_same_key boolean:=true;
+  v_new_quote_supplied boolean:=true;
 BEGIN
+  IF TG_OP='UPDATE' THEN
+    v_same_key :=
+      OLD.match_id IS NOT DISTINCT FROM NEW.match_id
+      AND OLD.market IS NOT DISTINCT FROM NEW.market
+      AND coalesce(OLD.selection,OLD.pick) IS NOT DISTINCT FROM coalesce(NEW.selection,NEW.pick)
+      AND coalesce(OLD.owner_id,OLD.user_id) IS NOT DISTINCT FROM coalesce(NEW.owner_id,NEW.user_id);
+    v_new_quote_supplied :=
+      NEW.data_coverage->>'odds_quote_id' IS DISTINCT FROM OLD.data_coverage->>'odds_quote_id'
+      OR NEW.data_coverage->>'odds_source' IS DISTINCT FROM OLD.data_coverage->>'odds_source'
+      OR NEW.data_coverage->>'odds_bookmaker' IS DISTINCT FROM OLD.data_coverage->>'odds_bookmaker'
+      OR NEW.data_coverage->>'odds_captured_at' IS DISTINCT FROM OLD.data_coverage->>'odds_captured_at';
+    IF NOT v_same_key AND NOT v_new_quote_supplied THEN
+      NEW.odds:=NULL;
+      NEW.data_coverage:=coalesce(NEW.data_coverage,'{}'::jsonb) - ARRAY[
+        'market_odds','odds_source','odds_bookmaker','odds_captured_at',
+        'odds_provider_polled_at','odds_price_timestamp','odds_status',
+        'odds_phase','odds_suspended','odds_source_url','odds_locked',
+        'odds_lock_policy','odds_locked_at','odds_quote_id'
+      ];
+    END IF;
+  END IF;
+
   IF TG_OP='UPDATE'
-     AND OLD.match_id=NEW.match_id
-     AND OLD.market=NEW.market
-     AND coalesce(OLD.selection,OLD.pick)=coalesce(NEW.selection,NEW.pick)
-     AND coalesce(OLD.owner_id,OLD.user_id)=coalesce(NEW.owner_id,NEW.user_id)
+     AND v_same_key
      AND OLD.odds IS NOT NULL
      AND public.moneyball_prediction_has_fresh_confirmed_odds(OLD.odds,OLD.data_coverage,now()) THEN
     v_coverage:=coalesce(OLD.data_coverage,'{}'::jsonb);
@@ -260,7 +281,8 @@ BEGIN
 
   -- A valid fresh quote supplied by the caller is itself the first observed
   -- snapshot and must be locked before any later trigger can replace it.
-  IF NEW.odds IS NOT NULL
+  IF (TG_OP='INSERT' OR v_same_key OR v_new_quote_supplied)
+     AND NEW.odds IS NOT NULL
      AND public.moneyball_prediction_has_fresh_confirmed_odds(NEW.odds,NEW.data_coverage,now()) THEN
     v_coverage:=coalesce(NEW.data_coverage,'{}'::jsonb);
     v_captured:=public.moneyball_safe_timestamptz(v_coverage->>'odds_captured_at');
