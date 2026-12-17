@@ -30,7 +30,7 @@ function validMoney(value: unknown): number | null {
  * Missing leg prices must stay unavailable; never render them as 0.00.
  */
 export function getCouponDisplayTotals(
-  coupon: Pick<Coupon, "combined_odds" | "total_odds" | "stake" | "potential_return" | "target_legs" | "coupon_type">,
+  coupon: Pick<Coupon, "combined_odds" | "total_odds" | "stake" | "potential_return" | "target_legs"> & Partial<Pick<Coupon, "coupon_type">>,
   legs: CouponDisplayLegPrice[],
 ): CouponDisplayTotals {
   const stake = validMoney(coupon.stake);
