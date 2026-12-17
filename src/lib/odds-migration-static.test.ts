@@ -9,8 +9,12 @@ const migration = readFileSync(
 const count = (needle: string) => migration.split(needle).length - 1;
 
 describe("all-bookmaker Supabase odds migration", () => {
-  it("defines each provider trigger helper exactly once", () => {
+  it("defines each quote validator and provider trigger helper exactly once", () => {
+    expect(count("CREATE OR REPLACE FUNCTION public.moneyball_prediction_has_fresh_confirmed_odds(")).toBe(1);
     expect(count("CREATE OR REPLACE FUNCTION public.moneyball_provider_quote_is_fresh(")).toBe(1);
+    expect(migration.indexOf("DO $all_bookmaker_odds_assertions$")).toBeGreaterThan(
+      migration.indexOf("CREATE OR REPLACE FUNCTION public.moneyball_prediction_has_fresh_confirmed_odds("),
+    );
     expect(count("CREATE OR REPLACE FUNCTION public.apply_latest_provider_odds_to_prediction()")).toBe(1);
     expect(count("CREATE OR REPLACE FUNCTION public.apply_provider_odds_to_matching_predictions()")).toBe(1);
     expect(count("CREATE OR REPLACE FUNCTION public.apply_provider_odds_to_predictions()")).toBe(1);
@@ -35,6 +39,8 @@ describe("all-bookmaker Supabase odds migration", () => {
     expect(migration).toContain("p_price_timestamp IS NOT NULL AND p_price_timestamp<=p_now AND p_price_timestamp>=p_now-interval '6 hours'");
     expect(migration).toContain("'odds_provider_polled_at',(v_now-interval '7 hours')::text");
     expect(migration).toContain("'odds_price_timestamp',(v_now-interval '7 hours')::text");
+    expect(migration).toContain("'odds_provider_polled_at',now()::text");
+    expect(migration).toContain("'odds_price_timestamp',now()::text");
   });
 
   it("validates manual source URLs and does not add a storage-heavy index", () => {
