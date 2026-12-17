@@ -112,8 +112,8 @@ export const Route = createFileRoute("/_authenticated/panel")({
 
 function Panel() {
   const [expandedType, setExpandedType] = useState<string | null>(null);
-  const dashboard = useQuery({ queryKey: ["d1-dashboard"], queryFn: loadDashboard, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
-  const couponQuery = useQuery({ queryKey: ["d1-dashboard-coupons"], queryFn: loadCoupons, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
+  const dashboard = useQuery({ queryKey: ["d1-dashboard"], queryFn: loadDashboard, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 15 * 60_000, staleTime: 60_000 });
+  const couponQuery = useQuery({ queryKey: ["d1-dashboard-coupons"], queryFn: loadCoupons, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 15 * 60_000, staleTime: 60_000 });
   const data = dashboard.data;
   const coupons = couponQuery.data?.coupons ?? [];
   const allStats = groupStats(coupons);
@@ -149,7 +149,7 @@ function Panel() {
         </div>
         {data?.day && <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
           <span>Dzień operacyjny: <strong className="text-foreground">{data.day}</strong></span>
-          <span className="inline-flex items-center gap-1.5"><RefreshCw className="size-3" /> Automatyczne odświeżanie co 60 sekund</span>
+          <span className="inline-flex items-center gap-1.5"><RefreshCw className="size-3" /> Automatyczne odświeżanie co 15 minut</span>
         </div>}
       </section>
       {dashboard.isLoading && <div className="surface-card p-5 text-sm text-muted-foreground">Ładowanie panelu z Cloudflare D1…</div>}
