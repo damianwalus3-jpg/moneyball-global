@@ -15,6 +15,7 @@ interface CouponRow {
   owner_id: string;
   name: string | null;
   status: string;
+  coupon_type: string;
   stake: number | null;
   target_legs: number;
   combined_odds: number | null;
@@ -47,7 +48,7 @@ export default defineHandler(async (event) => {
 
   try {
     const coupon = await db.prepare(
-      "SELECT id, owner_id, name, status, stake, target_legs, combined_odds, total_odds, potential_return, source_class " +
+      "SELECT id, owner_id, name, status, coupon_type, stake, target_legs, combined_odds, total_odds, potential_return, source_class " +
       "FROM coupons WHERE id = ? AND owner_id = ? LIMIT 1",
     ).bind(couponId, user.id).first<CouponRow>();
 
@@ -63,6 +64,7 @@ export default defineHandler(async (event) => {
     const finance = calculateD1CouponFinance({
       stake: coupon.stake,
       target_legs: coupon.target_legs,
+      coupon_type: coupon.coupon_type,
       legs: legResult.results ?? [],
     });
 
