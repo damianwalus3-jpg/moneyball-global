@@ -9,7 +9,7 @@ import {
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { fetchApiFootball } from "./api-football";
 import { selectEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
-import { confirmPublicResult, parseEspnResults, parseFootyNomadResults } from "./d1-results-public-feeds";
+import { confirmPublicResult, parseEspnResults, parseFootyNomadResultsForMatches } from "./d1-results-public-feeds";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 interface DueMatch {
@@ -134,7 +134,7 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[]) {
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error("FootyNomad HTTP " + response.status);
-    footyNomad = parseFootyNomadResults(await response.text());
+    footyNomad = parseFootyNomadResultsForMatches(await response.text(), date, matches);
   } catch (error) {
     errors.push("FootyNomad " + date + ": " + (error instanceof Error ? error.message : "request_failed"));
   }
