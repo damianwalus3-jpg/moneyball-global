@@ -234,7 +234,17 @@ export interface D1ScanResult {
  model_markets_with_quotes?:number;
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_account?:{plan:string|null;subscription_active:boolean|null;requests_current:number|null;requests_limit_day:number|null;requests_remaining:number|null;requests_per_minute_remaining:number|null}|null;
- api_football_import_diagnostics?:{imported:number;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;unmatched_samples:string[];belgian_bookmakers:number;mapped_quotes:number}|null;
+ api_football_import_diagnostics?:{
+  imported:number;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;
+  team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;
+  unmatched_samples:string[];belgian_bookmakers:number;mapped_quotes:number;
+  odds_rows_with_bookmakers:number;odds_rows_without_bookmakers:number;
+  stale_odds_updates:number;missing_odds_updates:number;future_odds_updates:number;
+  observed_bookmakers:string[];supported_bookmakers:string[];
+  available_belgian_bookmakers:Array<{id:number;name:string}>;
+  bookmaker_catalog_names:string[];bookmaker_catalog_total:number;bookmaker_catalog_status:string;
+  bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null;
+ }|null;
  stake_per_coupon:number;
 }
 export interface D1HistoryResult { predictions:Array<Record<string,unknown>>; next_cursor:string|null }

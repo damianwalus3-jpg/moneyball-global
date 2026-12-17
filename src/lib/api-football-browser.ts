@@ -10,6 +10,10 @@ const LEAGUE_CATALOG_CACHE_PREFIX = "moneyball.apiFootball.leagueCatalog.v1.";
 const LEAGUE_CATALOG_TTL_MS = 12 * 60 * 60 * 1000;
 const LEAGUE_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SEASON_CATALOGS_PER_SCAN = 4;
+const BOOKMAKER_CATALOG_CACHE_KEY = "moneyball.apiFootball.bookmakers.v1";
+const BOOKMAKER_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
+const BOOKMAKER_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+const TARGET_BOOKMAKERS = ["bwin", "unibet", "ladbrokes", "circus", "betfirst"];
 
 export interface BrowserOddsError {
   code: "RATE_LIMIT" | "AUTHENTICATION_ERROR" | "PLAN_ACCESS" | "PROVIDER_ERROR" | "NETWORK_ERROR" | "INVALID_RESPONSE" | "PAGINATION_LIMIT";
@@ -26,6 +30,10 @@ export interface BrowserOddsInput {
   api_football_fixtures_eligible: number;
   api_football_filter_diagnostics: { reasons: Record<string, number>; samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }>; catalog_seasons: number[]; catalog_cache_hits: number; stale_catalog_seasons: number[] };
   api_football_odds: Array<Record<string, unknown>>;
+  api_football_bookmakers_catalog: Array<{ id: number; name: string }>;
+  api_football_bookmakers_catalog_total: number;
+  api_football_bookmakers_catalog_status: "fresh" | "cached" | "stale" | "unavailable" | "not_checked";
+  api_football_bookmakers_catalog_error?: BrowserOddsError;
   api_football_error?: BrowserOddsError;
   api_football_fixture_error?: BrowserOddsError;
   api_football_odds_pages_fetched: number;
@@ -173,6 +181,24 @@ interface LeagueCatalogLoad {
   cacheHit: boolean;
   stale: boolean;
 }
+
+interface BookmakerCatalogEntry {
+  id: number;
+  name: string;
+}
+
+interface CachedBookmakerCatalog {
+  cachedAt: number;
+  entries: BookmakerCatalogEntry[];
+}
+
+interface BookmakerCatalogLoad {
+  entries: BookmakerCatalogEntry[];
+  total: number;
+  status: "fresh" | "cached" | "stale" | "unavailable" | "not_checked";
+  error?: BrowserOddsError;
+}
+
 
 function readLeagueCatalogCache(season: number): CachedLeagueCatalog | null {
   const raw = storage()?.getItem(LEAGUE_CATALOG_CACHE_PREFIX + season);
@@ -332,6 +358,82 @@ function asFixtureRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function normalizedBookmakerName(value: unknown): string {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+function isTargetBookmakerName(value: unknown): boolean {
+  const name = normalizedBookmakerName(value);
+  return TARGET_BOOKMAKERS.some((target) => name.includes(target));
+}
+
+function readBookmakerCatalogCache(): CachedBookmakerCatalog | null {
+  const raw = storage()?.getItem(BOOKMAKER_CATALOG_CACHE_KEY);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as CachedBookmakerCatalog;
+    if (!value || !Number.isFinite(value.cachedAt) || !Array.isArray(value.entries)) return null;
+    const entries = value.entries.filter((entry): entry is BookmakerCatalogEntry =>
+      Boolean(entry) && Number.isSafeInteger(entry.id) && entry.id > 0 &&
+      typeof entry.name === "string" && entry.name.trim().length > 0,
+    ).map((entry) => ({ id: entry.id, name: entry.name.trim() }));
+    return { cachedAt: value.cachedAt, entries };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchBookmakerCatalog(
+  key: string,
+  refreshWhenMissing: boolean,
+): Promise<BookmakerCatalogLoad> {
+  const cached = readBookmakerCatalogCache();
+  const age = cached ? Date.now() - cached.cachedAt : Number.POSITIVE_INFINITY;
+  if (cached && age >= 0 && age < BOOKMAKER_CATALOG_TTL_MS) {
+    return { entries: cached.entries, total: cached.entries.length, status: "cached" };
+  }
+  if (!refreshWhenMissing) {
+    if (cached && age >= 0 && age < BOOKMAKER_CATALOG_STALE_MAX_MS) {
+      return { entries: cached.entries, total: cached.entries.length, status: "stale" };
+    }
+    return { entries: [], total: 0, status: "not_checked" };
+  }
+
+  try {
+    const body = await requestProviderPayload(key, "/odds/bookmakers");
+    const entries = (body.response as unknown[]).filter(asFixtureRecord).flatMap((record) => {
+      const id = Number(record["id"]);
+      const name = String(record["name"] ?? "").trim();
+      return Number.isSafeInteger(id) && id > 0 && name ? [{ id, name }] : [];
+    });
+    const stored: CachedBookmakerCatalog = { cachedAt: Date.now(), entries };
+    try {
+      storage()?.setItem(BOOKMAKER_CATALOG_CACHE_KEY, JSON.stringify(stored));
+    } catch {
+      // The scan can proceed without a persistent reference catalogue.
+    }
+    return { entries, total: entries.length, status: "fresh" };
+  } catch (error) {
+    if (cached && age >= 0 && age < BOOKMAKER_CATALOG_STALE_MAX_MS) {
+      return {
+        entries: cached.entries,
+        total: cached.entries.length,
+        status: "stale",
+        error: providerError(error),
+      };
+    }
+    return { entries: [], total: 0, status: "unavailable", error: providerError(error) };
+  }
+}
+
+function oddsContainTargetBookmaker(odds: Array<Record<string, unknown>>): boolean {
+  return odds.some((item) => {
+    const books = Array.isArray(item["bookmakers"]) ? item["bookmakers"] as unknown[] : [];
+    return books.some((value) => asFixtureRecord(value) && isTargetBookmakerName(value["name"]));
+  });
+}
+
+
 function compactOddsFixture(item: Record<string, unknown>): Record<string, unknown> {
   const fixture = item["fixture"] as Record<string, unknown> | undefined;
   const teams = item["teams"] as Record<string, unknown> | undefined;
@@ -349,6 +451,7 @@ function compactOddsFixture(item: Record<string, unknown>): Record<string, unkno
     },
     update: item["update"] ?? null,
     bookmakers: bookmakers.filter(asFixtureRecord).map((book) => ({
+      id: book["id"] ?? null,
       name: book["name"] ?? "",
       bets: (Array.isArray(book["bets"]) ? book["bets"] as unknown[] : [])
         .filter(asFixtureRecord).map((bet) => ({
@@ -478,6 +581,9 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_eligible: 0,
       api_football_filter_diagnostics: { reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0, stale_catalog_seasons: [] },
       api_football_odds: [],
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
       api_football_fixture_error: providerError(error),
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
@@ -495,6 +601,9 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_eligible: 0,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: [],
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
       api_football_fixture_error: fixtureData.catalogError,
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
@@ -512,6 +621,9 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_eligible: 0,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: [],
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
       api_football_odds_complete: true,
@@ -520,6 +632,7 @@ export async function prepareBrowserApiFootballScanInput(
 
   try {
     const odds = await fetchAllDayOdds(key, date);
+    const bookmakerCatalog = await fetchBookmakerCatalog(key, !oddsContainTargetBookmaker(odds.odds));
     return {
       api_football_source: "browser",
       api_football_date: date,
@@ -529,6 +642,10 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_eligible: fixtureData.fixtures.length,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: odds.odds,
+      api_football_bookmakers_catalog: bookmakerCatalog.entries,
+      api_football_bookmakers_catalog_total: bookmakerCatalog.total,
+      api_football_bookmakers_catalog_status: bookmakerCatalog.status,
+      ...(bookmakerCatalog.error ? { api_football_bookmakers_catalog_error: bookmakerCatalog.error } : {}),
       api_football_odds_pages_fetched: odds.pagesFetched,
       api_football_odds_pages_total: odds.pagesTotal,
       api_football_odds_complete: odds.complete,
@@ -550,6 +667,9 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_eligible: fixtureData.fixtures.length,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: [],
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
       api_football_error: providerError(error),
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
