@@ -1,15 +1,15 @@
 import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient, useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { fetchAll, fetchDashboardSelectedPicks, fetchDashboardSummary, fetchLatestScanRun, fetchCouponPageData, fetchMatchPageData, fetchMatchesByIds, fetchCouponLegsByPredictionIds, fetchHistoryPage, fetchStatisticsPageData } from "./db";
+import { fetchAll, fetchCouponPageData, fetchMatchPageData, fetchMatchesByIds, fetchCouponLegsByPredictionIds, fetchHistoryPage, fetchStatisticsPageData } from "./db";
 import type { HistoryPageCursor, ResultsPageCursor } from "./db";
-import { fetchD1CouponPageData, fetchD1LatestScanRun, fetchD1MatchPage, fetchD1Statistics, fetchD1ResultsPage, fetchD1Bankroll, fetchD1CouponFinanceSummary, fetchD1TrackerCategories, fetchD1TrackerCategorySummary, fetchD1JackpotEntries, fetchD1Coupons } from "./d1-api";
+import { fetchD1CouponPageData, fetchD1LatestScanRun, fetchD1MatchPage, fetchD1Statistics, fetchD1ResultsPage, fetchD1Bankroll, fetchD1CouponFinanceSummary, fetchD1DashboardSelectedPicks, fetchD1DashboardSummary, fetchD1TrackerCategories, fetchD1TrackerCategorySummary, fetchD1JackpotEntries, fetchD1Coupons } from "./d1-api";
 import type { TableName, TableRows } from "./types";
 
-/** Dashboard summaries refresh every two minutes; never poll while the tab is hidden. */
+/** Live pages refresh on the established 15-minute cadence; never poll while hidden. */
 export const LIVE_REFRESH = {
   staleTime: 60_000,
   gcTime: 900_000,
-  refetchInterval: 120_000,
+  refetchInterval: 15 * 60_000,
   refetchIntervalInBackground: false,
   refetchOnWindowFocus: false,
 } as const;
@@ -43,17 +43,17 @@ const TABLE_REFRESH_BY_NAME: Partial<Record<TableName, TableRefreshPolicy>> = {
   match_results: {
     ...TABLE_REFRESH,
     staleTime: 2 * 60_000,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: 15 * 60_000,
   },
   coupons: {
     ...TABLE_REFRESH,
     staleTime: 2 * 60_000,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: 15 * 60_000,
   },
   coupon_legs: {
     ...TABLE_REFRESH,
     staleTime: 2 * 60_000,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: 15 * 60_000,
   },
 };
 
@@ -179,7 +179,7 @@ export function couponPageDataQuery() {
 export function latestScanRunQuery() {
   return queryOptions({
     queryKey: ["latest-scan-run"] as const,
-    queryFn: fetchLatestScanRun,
+    queryFn: fetchD1LatestScanRun,
     retry: false,
     staleTime: 2 * 60_000,
     gcTime: 900_000,
@@ -261,7 +261,7 @@ export function couponFinanceQuery() {
     retry: false,
     staleTime: 60_000,
     gcTime: 900_000,
-    refetchInterval: 120_000,
+    refetchInterval: 15 * 60_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: false,
   });
@@ -270,7 +270,7 @@ export function couponFinanceQuery() {
 export function dashboardSummaryQuery() {
   return queryOptions({
     queryKey: ["dashboard-summary"] as const,
-    queryFn: fetchDashboardSummary,
+    queryFn: fetchD1DashboardSummary,
     retry: false,
     ...LIVE_REFRESH,
   });
@@ -279,7 +279,7 @@ export function dashboardSummaryQuery() {
 export function dashboardSelectedPicksQuery() {
   return queryOptions({
     queryKey: ["dashboard-selected-picks"] as const,
-    queryFn: fetchDashboardSelectedPicks,
+    queryFn: fetchD1DashboardSelectedPicks,
     retry: false,
     ...LIVE_REFRESH,
   });
@@ -347,7 +347,7 @@ export function liveD1StatisticsQuery() {
     retry: false,
     staleTime: 60_000,
     gcTime: 600_000,
-    refetchInterval: 120_000,
+    refetchInterval: 15 * 60_000,
     refetchIntervalInBackground: false,
   });
 }
