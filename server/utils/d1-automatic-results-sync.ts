@@ -435,7 +435,7 @@ export async function runD1AutomaticResultSync(
         Math.abs(Date.parse(candidate.kickoff_at) - matchKickoff) <= 6 * 60 * 60 * 1000,
       );
       if (duplicateD1Matches.length !== 1) continue;
-      const confirmed = confirmPublicResult(match, publicFeeds.footyNomad as never, publicFeeds.espn as never);
+      const confirmed = confirmPublicResult(match, publicFeeds.footyNomad, publicFeeds.espn);
       if (!confirmed) continue;
       summary.dual_source_confirmations = Number(summary.dual_source_confirmations) + 1;
       const synthetic: PublicScoreFixture = {
