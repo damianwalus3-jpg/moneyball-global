@@ -21,6 +21,13 @@ const SELECTIONS: Record<Market, readonly string[]> = {
 };
 const GROUPS = new Set(["TEST", "MAIN", "MEGA", "EXTRA"]);
 
+interface ExistingPrediction extends Record<string, unknown> {
+  id: string;
+  match_id: string;
+  market: string;
+  selection: string;
+}
+
 function nullableText(value: unknown, maximum: number): string | null {
   if (value == null || value === "") return null;
   if (typeof value !== "string" || value.length > maximum) throw new Error("INVALID_TEXT_FIELD");
@@ -36,6 +43,25 @@ async function ownerMatch(db: D1DatabaseBinding, ownerId: string, matchId: strin
     "SELECT id,owner_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id = ? AND id = ? LIMIT 1",
   ).bind(ownerId, matchId).first<Record<string, unknown>>();
   return match && isEligibleEuropeanMatch(match as never) ? match : null;
+}
+function invalidFields(input: {
+  market: string;
+  selection: string;
+  verdict: string;
+  groupName: string;
+  probability: number | null;
+  odds: number | null;
+  stake: number | null;
+  potentialReturn: number | null;
+}): boolean {
+  return !["1X2", "DOUBLE_CHANCE", "GOALS"].includes(input.market) ||
+    !SELECTIONS[input.market as Market]?.includes(input.selection) ||
+    !["WYBRANY", "ODRZUCONY"].includes(input.verdict) ||
+    !GROUPS.has(input.groupName) ||
+    !Number.isFinite(input.probability) ||
+    (input.odds != null && !Number.isFinite(input.odds)) ||
+    !Number.isFinite(input.stake) ||
+    (input.potentialReturn != null && !Number.isFinite(input.potentialReturn));
 }
 
 export default defineHandler(async (event) => {
@@ -53,40 +79,66 @@ export default defineHandler(async (event) => {
   }
   const row = body["row"] as Record<string, unknown>;
   const id = typeof body["id"] === "string" ? body["id"] : null;
-  const matchId = typeof row["match_id"] === "string" ? row["match_id"] : "";
-  const market = String(row["market"] ?? "") as Market;
-  const selection = String(row["selection"] ?? "");
-  const probability = numeric(row["probability"], 0, 100, false);
-  const odds = numeric(row["odds"], 1.000001, 10000, true);
-  const verdict = String(row["verdict"] ?? "ODRZUCONY") as Verdict;
-  const confidence = nullableText(row["confidence"], 80);
-  const rationale = nullableText(row["rationale"], 5000);
-  const modelVersion = nullableText(row["model_version"], 120) ?? "MANUAL";
-  const groupName = String(row["group_name"] ?? "TEST");
-  const stake = numeric(row["stake"] ?? 5, 0, 100000, false);
-  const potentialReturn = numeric(row["potential_return"], 0, 100000000, true);
-  const note = nullableText(row["note"], 2000);
-
-  if (!matchId || !["1X2", "DOUBLE_CHANCE", "GOALS"].includes(market) ||
-      !SELECTIONS[market].includes(selection) || !Number.isFinite(probability) ||
-      !["WYBRANY", "ODRZUCONY"].includes(verdict) || !GROUPS.has(groupName) ||
-      !Number.isFinite(stake) || (odds != null && !Number.isFinite(odds)) ||
-      (potentialReturn != null && !Number.isFinite(potentialReturn))) {
-    return jsonResponse({ ok: false, error: "INVALID_PREDICTION_FIELDS" }, 400);
-  }
 
   try {
+    const stores = [db, a, b];
+    let existing: ExistingPrediction | null = null;
+    let foundIndices: number[] = [];
+    if (id) {
+      const found = await Promise.all(stores.map((store) => store.prepare(
+        "SELECT id,match_id,market,selection,probability,odds,confidence,verdict,model_version,group_name,stake,potential_return,rationale,note " +
+        "FROM predictions WHERE owner_id = ? AND id = ? LIMIT 1",
+      ).bind(user.id, id).first<ExistingPrediction>()));
+      foundIndices = found.map((value, index) => value ? index : -1).filter((index) => index >= 0);
+      existing = found.find((value): value is ExistingPrediction => Boolean(value)) ?? null;
+      if (!existing) return jsonResponse({ ok: false, error: "PREDICTION_NOT_FOUND_OR_NOT_OWNED" }, 404);
+    }
+
+    const matchId = typeof row["match_id"] === "string"
+      ? row["match_id"]
+      : String(existing?.match_id ?? "");
+    const market = String(existing?.market ?? row["market"] ?? "") as Market;
+    const selection = String(row["selection"] ?? existing?.selection ?? "");
+    const verdict = String(row["verdict"] ?? existing?.["verdict"] ?? "ODRZUCONY") as Verdict;
+    const groupName = String(row["group_name"] ?? existing?.["group_name"] ?? "TEST");
+
+    const probability = "probability" in row
+      ? numeric(row["probability"], 0, 100, false)
+      : existing?.["probability"] == null ? null : Number(existing["probability"]);
+    const odds = "odds" in row
+      ? numeric(row["odds"], 1.000001, 10000, true)
+      : existing?.["odds"] == null ? null : Number(existing["odds"]);
+    const stake = "stake" in row
+      ? numeric(row["stake"], 0, 100000, false)
+      : existing?.["stake"] == null ? 5 : Number(existing["stake"]);
+    const potentialReturn = "potential_return" in row
+      ? numeric(row["potential_return"], 0, 100000000, true)
+      : existing?.["potential_return"] == null ? null : Number(existing["potential_return"]);
+
+    let confidence: string | null = existing?.["confidence"] == null ? null : String(existing["confidence"]);
+    let rationale: string | null = existing?.["rationale"] == null ? null : String(existing["rationale"]);
+    let note: string | null = existing?.["note"] == null ? null : String(existing["note"]);
+    let modelVersion = String(existing?.["model_version"] ?? "MANUAL");
+    if ("confidence" in row) confidence = nullableText(row["confidence"], 80);
+    if ("rationale" in row) rationale = nullableText(row["rationale"], 5000);
+    if ("note" in row) note = nullableText(row["note"], 2000);
+    if ("model_version" in row) modelVersion = nullableText(row["model_version"], 120) ?? "MANUAL";
+
+    if (!matchId || !SELECTIONS[market]?.includes(selection) ||
+        (id && "market" in row && String(row["market"]) !== market) ||
+        !["WYBRANY", "ODRZUCONY"].includes(verdict) ||
+        !GROUPS.has(groupName) ||
+        ("probability" in row && !Number.isFinite(probability)) ||
+        ("odds" in row && odds != null && !Number.isFinite(odds)) ||
+        ("stake" in row && !Number.isFinite(stake)) ||
+        ("potential_return" in row && potentialReturn != null && !Number.isFinite(potentialReturn))) {
+      return jsonResponse({ ok: false, error: "INVALID_PREDICTION_FIELDS" }, 400);
+    }
+
     const match = await ownerMatch(db, user.id, matchId);
     if (!match) return jsonResponse({ ok: false, error: "MATCH_NOT_FOUND_OR_OUT_OF_SCOPE" }, 409);
 
     if (id) {
-      const stores = [db, a, b];
-      const found = await Promise.all(stores.map((store) => store.prepare(
-        "SELECT id FROM predictions WHERE owner_id = ? AND id = ? LIMIT 1",
-      ).bind(user.id, id).first<{ id: string }>()));
-      const foundIndices = found.map((value, index) => value ? index : -1).filter((index) => index >= 0);
-      if (foundIndices.length === 0) return jsonResponse({ ok: false, error: "PREDICTION_NOT_FOUND_OR_NOT_OWNED" }, 404);
-
       const linked = await db.prepare(
         "SELECT 1 AS used FROM coupon_legs WHERE owner_id = ? AND prediction_id = ? LIMIT 1",
       ).bind(user.id, id).first<{ used: number }>();
@@ -110,6 +162,9 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: true, id, updated: true });
     }
 
+    if (!Number.isFinite(probability) || !Number.isFinite(stake)) {
+      return jsonResponse({ ok: false, error: "INVALID_PREDICTION_FIELDS" }, 400);
+    }
     const predictionId = crypto.randomUUID();
     const createdAt = new Date().toISOString();
     await db.prepare(
@@ -123,6 +178,6 @@ export default defineHandler(async (event) => {
     return jsonResponse({ ok: true, id: predictionId, created: true });
   } catch (error) {
     console.error("[d1-prediction-save] failed", error instanceof Error ? error.message : String(error));
-    return jsonResponse({ ok: false, error: "PREDICTION_SAVE_FAILED" }, 503);
+    return jsonResponse({ ok: false, error: "PREDICTION_SAVE_FAILED" }, 400);
   }
 });
