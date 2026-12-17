@@ -1,4 +1,4 @@
-export type MoneyballNewCouponType = "MAIN" | "MEGA" | "EXTRA";
+export type MoneyballNewCouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
 
 export interface MoneyballCouponCreateRequest {
   request_id: string;
@@ -33,11 +33,11 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   const targetLegs = opts["targetLegs"];
   const couponType = opts["couponType"];
   if (targetLegs !== 1 && targetLegs !== 3) {
-    throw new Error("MONEYBALL zapisuje wyłącznie kupony single albo 3-zdarzeniowe.");
+    throw new Error("Nieprawidłowy typ kuponu.");
   }
   if (
     (targetLegs === 1 && couponType !== "MAIN") ||
-    (targetLegs === 3 && couponType !== "MEGA" && couponType !== "EXTRA")
+    (targetLegs === 3 && couponType !== "MEGA" && couponType !== "EXTRA" && couponType !== "JACKPOT")
   ) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
@@ -71,10 +71,15 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   }
   const allIds: string[] = [];
   const coupons = rawCoupons.map((raw, index) => {
-    if (!Array.isArray(raw) || raw.length !== targetLegs) {
-      throw new Error(`Kupon ${index + 1} musi zawierać dokładnie ${targetLegs} zdarzenie/zdarzenia.`);
+    const validLegCount = couponType === "JACKPOT"
+      ? Array.isArray(raw) && raw.length >= 1 && raw.length <= 20
+      : Array.isArray(raw) && raw.length === targetLegs;
+    if (!validLegCount) {
+      throw new Error(couponType === "JACKPOT"
+        ? "Kupon Jackpot " + (index + 1) + " musi zawierać od 1 do 20 zdarzeń."
+        : "Kupon " + (index + 1) + " musi zawierać dokładnie " + targetLegs + " zdarzenie/zdarzenia.");
     }
-    const ids = raw.map((id) => {
+    const ids = raw.map((id: unknown) => {
       if (typeof id !== "string" || !UUID_PATTERN.test(id)) {
         throw new Error(`Kupon ${index + 1} zawiera nieprawidłowy identyfikator prognozy.`);
       }

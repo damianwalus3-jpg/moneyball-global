@@ -8,6 +8,7 @@ export interface D1CouponLegForFinance {
 export interface D1CouponFinanceInput {
   stake: number | null;
   target_legs: number;
+  coupon_type?: string;
   legs: D1CouponLegForFinance[];
 }
 
@@ -28,7 +29,10 @@ export function calculateD1CouponFinance(input: D1CouponFinanceInput): D1CouponF
   const active = input.legs.filter((leg) => leg.status !== "void");
   let status: D1CouponStatus;
 
-  if (count === 0 || count !== input.target_legs) status = "pending";
+  const structureComplete = input.coupon_type === "JACKPOT"
+    ? count >= 1 && count <= 20
+    : count === input.target_legs;
+  if (!structureComplete) status = "pending";
   else if (lost > 0) status = "lost";
   else if (pending > 0) status = "pending";
   else if (active.length === 0) status = "void";

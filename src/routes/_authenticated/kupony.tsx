@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { cancelD1Coupon, createD1CouponBatch } from "@/lib/d1-api";
 import { d1CouponPageDataQuery, d1LatestScanRunQuery } from "@/lib/queries";
-import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, buildCouponBatch } from "@/lib/domain";
+import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, buildCouponBatch, buildJackpotCoupon, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
@@ -34,7 +34,7 @@ function Kupony(){
  const matches=query.data?.matches??[],predictions=query.data?.predictions??[],coupons=query.data?.coupons??[],legs=query.data?.legs??[];
  const matchById=useMemo(()=>new Map(matches.map(m=>[m.id,m])),[matches]);
  const predictionById=useMemo(()=>new Map(predictions.map(p=>[p.id,p])),[predictions]);
- const [legsCount,setLegsCount]=useState<1|3>(3),[preview,setPreview]=useState<Prediction[][]>([]);
+ const [couponMode,setCouponMode]=useState<"MAIN"|"MEGA"|"JACKPOT">("MEGA"),[preview,setPreview]=useState<Prediction[][]>([]);
  const saveRequestId=useRef<string|null>(null);
  const [name,setName]=useState("MONEYBALL"),now=Date.now();
  const activeMatchIds=new Set(legs.filter(l=>coupons.some(c=>c.id===l.coupon_id&&c.status==="pending")).map(l=>l.match_id).filter((x):x is string=>!!x));
@@ -53,7 +53,7 @@ function Kupony(){
   mutationFn:()=>{
    const requestId=saveRequestId.current;
    if(!requestId)throw new Error("Wygeneruj podgląd kuponu ponownie przed zapisem.");
-   return createD1CouponBatch(preview,{requestId,namePrefix:name.trim()||"MONEYBALL",couponType:legsCount===1?"MAIN":"MEGA",scanRunId:scan.data?.id??null,stake:5,targetLegs:legsCount});
+   return createD1CouponBatch(preview,{requestId,namePrefix:name.trim()||"MONEYBALL",couponType:couponMode,scanRunId:scan.data?.id??null,stake:5,targetLegs:couponMode==="MAIN"?1:3,notes:couponMode==="JACKPOT"?"AKO target 3.00; actual legs "+(preview[0]?.length??0):null});
   },
   onSuccess:async(r)=>{toast.success("Zapisano "+r.created+" kupon(ów) po 5 €.");saveRequestId.current=null;setPreview([]);await client.invalidateQueries({queryKey:["d1-coupon-page-data"]});await client.invalidateQueries({queryKey:["d1-dashboard"]});await client.invalidateQueries({queryKey:["live-d1-statistics"]});},
   onError:(e:Error)=>toast.error(e.message)
@@ -63,7 +63,16 @@ function Kupony(){
   onSuccess:async()=>{toast.success("Kupon anulowany, historia zachowana.");await client.invalidateQueries({queryKey:["d1-coupon-page-data"]});await client.invalidateQueries({queryKey:["d1-dashboard"]});},
   onError:(e:Error)=>toast.error(e.message)
  });
- function generate(){const next=legsCount===1?(uniqueCandidates[0]?[[uniqueCandidates[0]]]:[]):buildCouponBatch(uniqueCandidates,1);saveRequestId.current=next.length?crypto.randomUUID():null;setPreview(next);}
+ function generate(){
+  const next = couponMode === "MAIN"
+    ? (uniqueCandidates[0] ? [[uniqueCandidates[0]]] : [])
+    : couponMode === "MEGA"
+      ? buildCouponBatch(uniqueCandidates,1)
+      : (()=>{const jackpot=buildJackpotCoupon(uniqueCandidates);return jackpot.length? [jackpot] : [];})();
+  saveRequestId.current=next.length?crypto.randomUUID():null;
+  setPreview(next);
+  if(couponMode==="JACKPOT"&&!next.length)toast.info("Nie znaleziono zestawu świeżych kursów dającego AKO 2,85–3,15. Nie obniżono kryteriów.");
+}
  const open=coupons.filter(c=>c.status==="pending"),won=coupons.filter(c=>c.status==="won").length,lost=coupons.filter(c=>c.status==="lost").length;
  return <div>
   <PageHeader eyebrow="Wyłącznie zatwierdzone prognozy z aktualnym kursem" title="Kupony" description="Każdy nowy kupon ma stawkę €5. Kurs łączny × stawka pokazuje szacowany zwrot brutto."/>
@@ -74,12 +83,12 @@ function Kupony(){
   </section>}
   <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4"><StatCard label="Kupony zapisane" value={coupons.length}/><StatCard label="W grze" value={open.length}/><StatCard label="Wygrane" value={won}/><StatCard label="Przegrane" value={lost}/></div>
   <section className="surface-card mb-5 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold uppercase">Generator kuponu</h2><Badge variant="outline">STAŁA STAWKA 5 €</Badge></div>
-   <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant={legsCount===1?"default":"outline"} onClick={()=>{setLegsCount(1);setPreview([]);saveRequestId.current=null;}}>Single · 1 mecz</Button><Button size="sm" variant={legsCount===3?"default":"outline"} onClick={()=>{setLegsCount(3);setPreview([]);saveRequestId.current=null;}}>MEGA · 3 mecze</Button></div>
+   <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant={couponMode==="MAIN"?"default":"outline"} onClick={()=>{setCouponMode("MAIN");setPreview([]);saveRequestId.current=null;}}>MAIN · 1 mecz</Button><Button size="sm" variant={couponMode==="MEGA"?"default":"outline"} onClick={()=>{setCouponMode("MEGA");setPreview([]);saveRequestId.current=null;}}>MEGA · 3 mecze</Button><Button size="sm" variant={couponMode==="JACKPOT"?"default":"outline"} onClick={()=>{setCouponMode("JACKPOT");setPreview([]);saveRequestId.current=null;}}>JACKPOT · AKO 3.00</Button></div>
    <label className="mt-3 block text-xs text-muted-foreground">Nazwa kuponu</label><input value={name} onChange={e=>setName(e.target.value)} className="mt-1 h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm"/>
    <div className="mt-3 text-sm text-muted-foreground">Dostępne zatwierdzone typy z kursem: <strong className="text-foreground">{uniqueCandidates.length}</strong>. Mecze użyte w kuponach pozostających w grze są pomijane.</div>
-   <div className="mt-3 flex flex-wrap gap-2"><Button onClick={generate} disabled={uniqueCandidates.length<legsCount}>Utwórz podgląd</Button><Button variant="outline" onClick={()=>{saveRequestId.current=null;setPreview([]);}} disabled={!preview.length}>Wyczyść</Button></div>
+   <div className="mt-3 flex flex-wrap gap-2"><Button onClick={generate} disabled={uniqueCandidates.length<(couponMode==="MEGA"?3:1)}>Utwórz podgląd</Button><Button variant="outline" onClick={()=>{saveRequestId.current=null;setPreview([]);}} disabled={!preview.length}>Wyczyść</Button></div>
    {preview.length>0&&<div className="mt-4 rounded-xl border border-primary/30 p-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-bold">{legsCount===1?"Kupon single":"Kupon MEGA"}</div><Badge variant="outline">{coupon.length} zdarzenia</Badge></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-bold">{couponMode==="MAIN"?"Kupon MAIN":couponMode==="MEGA"?"Kupon MEGA":"Kupon JACKPOT · AKO około 3.00"}</div><Badge variant="outline">{coupon.length} mecz(e)</Badge></div>
     {coupon.map((p,index)=>{
      const coverage=predictionCoverage(p.data_coverage),locked=coverage["odds_locked"]===true;
      return <div key={p.id} className="mt-2 rounded-lg border border-border p-3">
@@ -90,6 +99,7 @@ function Kupony(){
       {typeof coverage["odds_bookmaker"]==="string"&&<div className="mt-1 text-xs text-muted-foreground">Bukmacher: {coverage["odds_bookmaker"]} · cena zapisana jako pierwsza potwierdzona</div>}
      </div>;
     })}
+    {couponMode==="JACKPOT"&&<div className="mt-2 text-xs text-muted-foreground">Cel AKO: {JACKPOT_TARGET_ODDS.toFixed(2)} · akceptowany zakres {JACKPOT_MIN_ODDS.toFixed(2)}–{JACKPOT_MAX_ODDS.toFixed(2)}. Liczba meczów dobierana automatycznie.</div>}
     <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
      <div><div className="eyebrow">Stawka</div><div className="num text-xl font-bold">{fmtMoney(5)}</div></div>
      <div><div className="eyebrow">Kurs łączny</div><div className="num text-xl font-bold">{fmtOdds(combinedOdds)}</div></div>

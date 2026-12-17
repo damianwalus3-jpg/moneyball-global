@@ -32,6 +32,27 @@ describe("D1 transactional coupon request validation", () => {
     expect(parsed.coupons[0]).toHaveLength(3);
   });
 
+  it("accepts a JACKPOT coupon with a variable number of legs and AKO near 3.00", () => {
+    const parsed = parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA, predictionB, predictionC, "40000000-0000-4000-8000-000000000004"]],
+      options: { namePrefix: "JACKPOT", couponType: "JACKPOT", targetLegs: 3, stake: 5, notes: "AKO 3.00" },
+    });
+    expect(parsed.coupons[0]).toHaveLength(4);
+    expect(parsed.options.couponType).toBe("JACKPOT");
+  });
+
+  it("rejects JACKPOT coupons with more than 20 legs", () => {
+    const ids = Array.from({ length: 21 }, (_, index) =>
+      (index + 1).toString(16).padStart(8, "0") + "-0000-4000-8000-000000000001"
+    );
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [ids],
+      options: { namePrefix: "JACKPOT", couponType: "JACKPOT", targetLegs: 3, stake: 5 },
+    })).toThrow("od 1 do 20");
+  });
+
   it("rejects TEST coupons and mismatched coupon types", () => {
     expect(() => parseMoneyballCouponCreateRequest({
       request_id: requestId,
@@ -129,6 +150,20 @@ describe("D1 coupon finance reconciliation", () => {
         { status: "void", odds: 1.6 },
       ],
     })).toMatchObject({ status: "void", odds: 1, potential_return: 4, payout: 4 });
+  });
+
+  it("settles a variable-leg JACKPOT coupon using its actual legs, not the legacy target_legs marker", () => {
+    expect(calculateD1CouponFinance({
+      stake: 5,
+      target_legs: 3,
+      coupon_type: "JACKPOT",
+      legs: [
+        { status: "won", odds: 1.2 },
+        { status: "won", odds: 1.25 },
+        { status: "won", odds: 1.25 },
+        { status: "won", odds: 1.6 },
+      ],
+    })).toMatchObject({ status: "won", legs: 4, odds: 3, potential_return: 15, payout: 15 });
   });
 
   it("does not fabricate a payout when an active leg lacks a valid stored price", () => {

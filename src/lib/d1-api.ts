@@ -2,7 +2,7 @@ import type { CouponPageData } from "./db";
 import type { Prediction, ScanRun } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
-export type D1CouponType = "MAIN" | "MEGA" | "EXTRA";
+export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
 
 export interface D1CouponWriteOptions {
   requestId: string;
@@ -135,7 +135,7 @@ export async function createD1CouponBatch(
   if (!batches.length) throw new Error("Brak kuponów do zapisania.");
   if (options.stake !== 5) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 €.");
   if ((options.targetLegs === 1 && options.couponType !== "MAIN") ||
-      (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "EXTRA")) {
+      (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "EXTRA" && options.couponType !== "JACKPOT")) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
 
