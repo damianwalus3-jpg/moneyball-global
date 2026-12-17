@@ -10,10 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { fmtMoney, fmtPct } from "@/lib/format";
 import { formatJackpotSequence, makeTrackerCategoryKey } from "@/lib/tracker-domain";
-import { classifyTrackerSource, fetchTrackerSourceAudit, fetchTrackerUnclassifiedPage, insertRow, updateRow } from "@/lib/db";
+import { archiveD1TrackerCategory, classifyD1TrackerSource, createD1JackpotEntry, createD1TrackerCategory, fetchD1TrackerSourceAudit, fetchD1TrackerUnclassifiedPage, updateD1TrackerCategory } from "@/lib/d1-api";
 import {
   couponFinanceQuery, dashboardSelectedPicksQuery, dashboardSummaryQuery, latestScanRunQuery,
-  trackerCategoriesQuery, jackpotEntriesQuery, trackerCategorySummaryQuery, tableQuery, useAction
+  trackerCategoriesQuery, jackpotEntriesQuery, trackerCategorySummaryQuery, d1CouponsQuery, useAction
 } from "@/lib/queries";
 
 export const Route = createFileRoute("/_authenticated/tracker")({
@@ -60,7 +60,7 @@ function TrackerPage() {
   const categories = useQuery(trackerCategoriesQuery());
   const categorySummary = useQuery(trackerCategorySummaryQuery());
   const jackpot = useQuery(jackpotEntriesQuery());
-  const coupons = useQuery(tableQuery("coupons"));
+  const coupons = useQuery(d1CouponsQuery());
   const [jackpotCouponId, setJackpotCouponId] = useState("");
   const [jackpotTitle, setJackpotTitle] = useState("");
   const [newCategoryName, setNewCategoryName] = useState("");
@@ -75,58 +75,44 @@ function TrackerPage() {
   const [legacyNote, setLegacyNote] = useState("");
   const legacyAudit = useQuery({
     queryKey: ["tracker-source-audit"],
-    queryFn: fetchTrackerSourceAudit,
+    queryFn: fetchD1TrackerSourceAudit,
     staleTime: 30_000,
     refetchInterval: false,
   });
   const legacyRows = useQuery({
     queryKey: ["tracker-unclassified", legacyEntityType, legacyOffset],
-    queryFn: () => fetchTrackerUnclassifiedPage(legacyEntityType, legacyOffset, 51),
+    queryFn: () => fetchD1TrackerUnclassifiedPage(legacyEntityType, legacyOffset, 51),
     staleTime: 30_000,
     refetchInterval: false,
   });
   const addJackpot = useAction(
-    async (args: { couponId: string; title: string }) => insertRow("moneyball_jackpot_entries", {
-      coupon_id: args.couponId,
-      title: args.title.trim(),
-    }),
+    async (args: { couponId: string; title: string }) => createD1JackpotEntry(args),
     {
       success: "Dodano kupon do rejestru JACKPOT",
       onDone: () => { setJackpotCouponId(""); setJackpotTitle(""); },
     },
   );
   const addCategory = useAction(
-    async (args: { name: string; key: string; group: "CORE" | "SPORT"; sortOrder: number }) => insertRow("moneyball_tracker_categories", {
-      category_key: args.key,
-      display_name: args.name,
-      description: null,
-      category_group: args.group,
-      sort_order: args.sortOrder,
-      is_system: false,
-      include_in_official_finance: false,
-    }),
+    async (args: { name: string; key: string; group: "CORE" | "SPORT"; sortOrder: number }) => createD1TrackerCategory(args),
     {
       success: "Dodano własną kategorię Trackera",
       onDone: () => setNewCategoryName(""),
     },
   );
   const toggleCategory = useAction(
-    async (args: { id: string; is_active: boolean }) => updateRow("moneyball_tracker_categories", args.id, { is_active: args.is_active }),
+    async (args: { id: string; is_active: boolean }) => archiveD1TrackerCategory({ id: args.id, isActive: args.is_active }),
     { success: "Zmieniono status kategorii Trackera" },
   );
   const classifyLegacy = useAction(
     async (args: { entityType: "prediction" | "coupon"; ids: string[]; sourceClass: "USER" | "MODEL" | "PAPER"; note: string }) =>
-      classifyTrackerSource({ entityType: args.entityType, ids: args.ids, sourceClass: args.sourceClass, note: args.note }),
+      classifyD1TrackerSource({ entityType: args.entityType, ids: args.ids, sourceClass: args.sourceClass, note: args.note }),
     {
       success: (count) => `Jawnie sklasyfikowano ${count} rekordów; zapisano ślad audytowy.`,
       onDone: () => { setLegacySelected([]); setLegacyNote(""); setLegacyOffset(0); void categorySummary.refetch(); },
     },
   );
   const updateCategory = useAction(
-    async (args: { id: string; name: string; description: string }) => updateRow("moneyball_tracker_categories", args.id, {
-      display_name: args.name.trim(),
-      description: args.description.trim() || null,
-    }),
+    async (args: { id: string; name: string; description: string }) => updateD1TrackerCategory(args),
     {
       success: "Zapisano nazwę i opis kategorii",
       onDone: () => { setEditingCategoryId(null); setEditingCategoryName(""); setEditingCategoryDescription(""); },
