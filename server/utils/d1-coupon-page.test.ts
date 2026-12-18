@@ -152,6 +152,30 @@ describe("D1 coupon-page assembly", () => {
     expect(normalized.match_id).toBe("match-1");
   });
 
+  it("keeps the original coupon selection when a linked prediction was later changed", () => {
+    const normalized = normalizeD1CouponLeg({
+      id: "leg-frozen",
+      owner_id: "owner-1",
+      coupon_id: "coupon-1",
+      prediction_id: "prediction-1",
+      leg_number: 1,
+      odds: 1.65,
+      status: "pending",
+      created_at: "2026-12-17T08:30:00.000Z",
+      match_id: "match-1",
+      prediction_type: "GOALS",
+      pick: "OVER_2.5",
+      probability: 76,
+    }, {
+      ...prediction,
+      market: "1X2",
+      selection: "1",
+      match_id: "match-1",
+    } as never);
+    expect(normalized.prediction_type).toBe("GOALS");
+    expect(normalized.pick).toBe("OVER_2.5");
+  });
+
   it("preserves the stored market, selection and probability when a prediction row has no enrichment", () => {
     const goals = normalizeD1CouponLeg({
       id: "leg-goals",
