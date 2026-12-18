@@ -121,6 +121,9 @@ describe("chronological European archive Poisson backtest", () => {
     const db = {
       prepare(sql: string) {
         return {
+          async first<T>() {
+            return { fixtures_count: 100, results_count: 70 } as T;
+          },
           bind() {
             return {
               async first<T>() {
@@ -159,6 +162,12 @@ describe("chronological European archive Poisson backtest", () => {
       prepare(sql: string) {
         sqlStatements.push(sql);
         return {
+          async first<T>() {
+            if (sql.includes("COUNT(*) AS fixtures_count")) {
+              return { fixtures_count: 1000, results_count: 850 } as T;
+            }
+            return null;
+          },
           bind(...values: unknown[]) {
             bindingsBySql.set(sql, values);
             return {
