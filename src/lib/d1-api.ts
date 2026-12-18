@@ -514,6 +514,7 @@ export interface D1EuropeanArchiveBacktestResult {
   target_fixtures: number;
   targets_with_archive_history: number;
   archive_history_links: number;
+  archive_history_matches_used: number;
   baseline: D1EuropeanArchiveBacktestMetrics;
   with_archive: D1EuropeanArchiveBacktestMetrics;
   paired: {
