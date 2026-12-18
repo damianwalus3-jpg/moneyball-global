@@ -1,29 +1,30 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding } from "../../../utils/d1-auth";
 import { approvedUnselectedMarketStatistics, approvedUnselectedStatistics, type ApprovedMarketAggregate } from "../../../utils/selection-analytics";
-type Aggregate={total:number;approved:number;rejected:number;pending:number;won:number;lost:number;approved_pending:number;approved_won:number;approved_lost:number};
+type Aggregate={total:number;approved:number;rejected:number;pending:number;won:number;lost:number;approved_pending:number;approved_won:number;approved_lost:number;approved_void:number};
 type SelectionAggregate=Aggregate & {selected:number;approved_unselected:number;rejected_unselected:number};
-const empty=():Aggregate=>({total:0,approved:0,rejected:0,pending:0,won:0,lost:0,approved_pending:0,approved_won:0,approved_lost:0});
-function add(target:Aggregate,row:Partial<Aggregate>){for(const key of ["total","approved","rejected","pending","won","lost","approved_pending","approved_won","approved_lost"] as const)target[key]+=Number(row[key]??0);}
+const empty=():Aggregate=>({total:0,approved:0,rejected:0,pending:0,won:0,lost:0,approved_pending:0,approved_won:0,approved_lost:0,approved_void:0});
+function add(target:Aggregate,row:Partial<Aggregate>){for(const key of ["total","approved","rejected","pending","won","lost","approved_pending","approved_won","approved_lost","approved_void"] as const)target[key]+=Number(row[key]??0);}
 function combine(rows:Array<Partial<Aggregate>>):Aggregate{const result=empty();for(const row of rows)add(result,row);return result;}
 async function aggregate(db:D1DatabaseBinding,ownerId:string,ids?:string[]):Promise<Aggregate>{
- const base="SELECT COUNT(*) AS total,SUM(CASE WHEN verdict='WYBRANY' THEN 1 ELSE 0 END) AS approved,SUM(CASE WHEN verdict='ODRZUCONY' THEN 1 ELSE 0 END) AS rejected,SUM(CASE WHEN settlement_status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS lost,SUM(CASE WHEN verdict='WYBRANY' AND settlement_status='pending' THEN 1 ELSE 0 END) AS approved_pending,SUM(CASE WHEN verdict='WYBRANY' AND settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS approved_won,SUM(CASE WHEN verdict='WYBRANY' AND settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS approved_lost FROM predictions WHERE owner_id=?";
+ const base="SELECT COUNT(*) AS total,SUM(CASE WHEN verdict='WYBRANY' THEN 1 ELSE 0 END) AS approved,SUM(CASE WHEN verdict='ODRZUCONY' THEN 1 ELSE 0 END) AS rejected,SUM(CASE WHEN settlement_status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS lost,SUM(CASE WHEN verdict='WYBRANY' AND settlement_status='pending' THEN 1 ELSE 0 END) AS approved_pending,SUM(CASE WHEN verdict='WYBRANY' AND settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS approved_won,SUM(CASE WHEN verdict='WYBRANY' AND settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS approved_lost,SUM(CASE WHEN verdict='WYBRANY' AND settlement_status='void' THEN 1 ELSE 0 END) AS approved_void FROM predictions WHERE owner_id=?";
  if(!ids)return (await db.prepare(base).bind(ownerId).first<Aggregate>())??empty();
  const result=empty();
  for(let offset=0;offset<ids.length;offset+=80){const chunk=ids.slice(offset,offset+80);if(!chunk.length)continue;const row=await db.prepare(base+" AND id IN ("+chunk.map(()=>"?").join(",")+")").bind(ownerId,...chunk).first<Aggregate>();add(result,row??{});}
  return result;
 }
 async function aggregateApprovedByMarket(db:D1DatabaseBinding,ownerId:string,ids?:string[]):Promise<ApprovedMarketAggregate[]>{
- const base="SELECT market,COUNT(*) AS total,SUM(CASE WHEN settlement_status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS lost FROM predictions WHERE owner_id=? AND verdict='WYBRANY'";
+ const base="SELECT market,COUNT(*) AS total,SUM(CASE WHEN settlement_status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS lost,SUM(CASE WHEN settlement_status='void' THEN 1 ELSE 0 END) AS void FROM predictions WHERE owner_id=? AND verdict='WYBRANY'";
  const merged=new Map<string,ApprovedMarketAggregate>();
  const collect=(rows:Array<Record<string,unknown>>|undefined)=>{
   for(const row of rows??[]){
    const market=String(row["market"]??"UNKNOWN");
-   const value=merged.get(market)??{market,total:0,pending:0,won:0,lost:0};
+   const value=merged.get(market)??{market,total:0,pending:0,won:0,lost:0,void:0};
    value.total+=Number(row["total"]??0);
    value.pending+=Number(row["pending"]??0);
    value.won+=Number(row["won"]??0);
    value.lost+=Number(row["lost"]??0);
+   value.void+=Number(row["void"]??0);
    merged.set(market,value);
   }
  };
@@ -43,8 +44,8 @@ async function aggregateApprovedByMarket(db:D1DatabaseBinding,ownerId:string,ids
 function combineMarketRows(rows:ApprovedMarketAggregate[]):ApprovedMarketAggregate[]{
  const merged=new Map<string,ApprovedMarketAggregate>();
  for(const row of rows){
-  const value=merged.get(row.market)??{market:row.market,total:0,pending:0,won:0,lost:0};
-  value.total+=row.total;value.pending+=row.pending;value.won+=row.won;value.lost+=row.lost;
+  const value=merged.get(row.market)??{market:row.market,total:0,pending:0,won:0,lost:0,void:0};
+  value.total+=row.total;value.pending+=row.pending;value.won+=row.won;value.lost+=row.lost;value.void+=row.void;
   merged.set(row.market,value);
  }
  return [...merged.values()];
@@ -70,8 +71,8 @@ export default defineHandler(async(event)=>{
   const [s0,s1,s2]=await Promise.all([aggregate(db,user.id,selectedIds),aggregate(a,user.id,selectedIds),aggregate(b,user.id,selectedIds)]);
   const all=combine([p0,p1,p2]),selected=combine([s0,s1,s2]);
   const approvedUnselected=approvedUnselectedStatistics(
-   {approved:all.approved,approved_pending:all.approved_pending,approved_won:all.approved_won,approved_lost:all.approved_lost},
-   {approved:selected.approved,approved_pending:selected.approved_pending,approved_won:selected.approved_won,approved_lost:selected.approved_lost}
+   {approved:all.approved,approved_pending:all.approved_pending,approved_won:all.approved_won,approved_lost:all.approved_lost,approved_void:all.approved_void},
+   {approved:selected.approved,approved_pending:selected.approved_pending,approved_won:selected.approved_won,approved_lost:selected.approved_lost,approved_void:selected.approved_void}
   );
   const rejectedUnselected=Math.max(0,all.rejected-selected.rejected);
   const tracked:SelectionAggregate={...all,selected:selected.total,approved_unselected:approvedUnselected.total,rejected_unselected:rejectedUnselected};
