@@ -23,7 +23,7 @@ Verification:
 - Required archive/import tables present on all four databases.
 - Preview health returned HTTP 200.
 - Preview-only `PREVIEW_IMPORT_TOKEN` was created for the controlled test and successfully deleted at the end of the workflow.
-- The Preview health endpoint now labels the resources as staging databases when `APP_ENV=preview`; production labels remain unchanged. The health CI check asserts these staging labels.
+- The Preview health endpoint labels resources as staging databases when `APP_ENV=preview`; production labels remain unchanged. The latest health CI response confirmed all four `moneyball-preview-*` labels, each with 13/13 migrations and no missing tables.
 
 ## OpenFootball archive import
 
@@ -73,15 +73,12 @@ This confirms that the imported archive is being read, chronologically filtered 
 
 ## CI / runtime verification
 
-At the previous tested code head `0e62405a06f282d8e5c7c6b18c2267c89bea55f9`:
-- Moneyball CI: SUCCESS (Vitest, Supabase Edge checks, TypeScript, build, Cron handler verification and Wrangler Worker bindings dry-run).
-- Preview staging workflow: SUCCESS (health, four D1 schemas, controlled import, idempotency, full archive, read-only Poisson backtest, token cleanup).
-- Staging provisioning workflow: SUCCESS.
-
-Latest follow-up commits:
-- `4e337e899cf718577633aa1ed163568d435f9503`: Preview-aware D1 names in health response.
-- `8ddeb3d7ddc2ce3ad84b73d96ebd0d3cfc84aa27`: assert staging labels in Preview health CI.
-- CI/Preview checks for this latest head are running and must be confirmed before treating the health-label fix as complete.
+At the final tested code head `4a0880092d98c7022beb0cd7a28865405081bb4b`:
+- Moneyball CI run `50318425355`: SUCCESS (Vitest, Supabase Edge checks, TypeScript, build, Cron handler verification and Wrangler Worker bindings dry-run).
+- Preview staging workflow run `50318425524`: SUCCESS (health with staging-name assertions, four D1 schemas, controlled import, idempotency, full archive, read-only Poisson backtest, token cleanup).
+- Staging provisioning workflow run `50318425190`: SUCCESS.
+- D1 capacity inspection run `50318425199`: SUCCESS.
+- Preview health returned HTTP 200 and explicitly identified all four `moneyball-preview-*` databases.
 
 ## Production safety
 
@@ -93,7 +90,6 @@ Latest follow-up commits:
 
 ## Next gates
 
-1. Confirm CI and Preview health checks for commit `8ddeb3d7ddc2ce3ad84b73d96ebd0d3cfc84aa27`.
-2. Build a meaningful paired chronological benchmark with a verified baseline history; do not claim uplift from the empty-owner staging probe.
-3. Validate shared archive visibility and sign-in from both Android devices.
-4. Only after explicit approval and all staging gates pass, consider production migration 0013 and controlled production import.
+1. Build a meaningful paired chronological benchmark with a verified baseline history; do not claim uplift from the empty-owner staging probe.
+2. Validate shared archive visibility and sign-in from both Android devices.
+3. Only after explicit approval and all staging gates pass, consider production migration 0013 and controlled production import.
