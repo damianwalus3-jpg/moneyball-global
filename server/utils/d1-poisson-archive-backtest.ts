@@ -226,9 +226,9 @@ function parseTarget(value: Record<string, unknown>): EuropeanArchiveBacktestTar
 
 function normalizeCountry(value: string): string {
   return value.normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 
