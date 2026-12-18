@@ -93,11 +93,12 @@ function Statystyki(){
     <div><div className="eyebrow text-primary">Pula kontrolna · poza kuponami</div><h2 className="mt-1 text-xl font-bold">Prognozy zatwierdzone, ale niewybrane</h2><p className="mt-1 max-w-2xl text-sm text-muted-foreground">Śledzimy wszystkie zaakceptowane przez MONEYBALL typy, które nie zostały dodane do żadnego kuponu. To niezależny pomiar jakości prognoz — nie wpływa na bankroll ani wynik kuponów.</p></div>
     <div className="rounded-xl border border-border bg-background/40 px-3 py-2 text-right"><div className="eyebrow">Skuteczność</div><div className="num text-3xl font-bold">{fmtPct(s.selection_groups.approved_unselected.win_rate)}</div><div className="text-[11px] text-muted-foreground">W / (W + P)</div></div>
    </div>
-   <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+   <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
     <div className="rounded-xl border border-border bg-background/40 p-3"><div className="eyebrow">Zatwierdzone poza kuponami</div><div className="num mt-1 text-2xl font-bold">{s.selection_groups.approved_unselected.total}</div></div>
     <div className="rounded-xl border border-border bg-background/40 p-3"><div className="eyebrow">Trafione</div><div className="num mt-1 text-2xl font-bold">{s.selection_groups.approved_unselected.won}</div></div>
     <div className="rounded-xl border border-border bg-background/40 p-3"><div className="eyebrow">Nietrafione</div><div className="num mt-1 text-2xl font-bold">{s.selection_groups.approved_unselected.lost}</div></div>
     <div className="rounded-xl border border-border bg-background/40 p-3"><div className="eyebrow">Oczekujące</div><div className="num mt-1 text-2xl font-bold">{s.selection_groups.approved_unselected.pending}</div></div>
+    <div className="rounded-xl border border-border bg-background/40 p-3"><div className="eyebrow">Zwroty / void</div><div className="num mt-1 text-2xl font-bold">{s.selection_groups.approved_unselected.void}</div></div>
    </div>
    <div className="mt-4 rounded-xl border border-border bg-background/40 p-3">
     <div className="flex items-center justify-between gap-2"><h3 className="font-bold">Skuteczność według rynku</h3><span className="text-[11px] text-muted-foreground">Tylko zweryfikowane wyniki</span></div>
@@ -106,7 +107,7 @@ function Statystyki(){
       const row=m.approved_unselected!;
       const label=m.market==="1X2"?"1X2":m.market==="DOUBLE_CHANCE"?"Double Chance":m.market==="GOALS"?"Gole / BTTS":m.market;
       return <div key={m.market} className="grid grid-cols-[1fr_auto] items-center gap-3 py-3">
-       <div className="min-w-0"><div className="font-semibold">{label}</div><div className="mt-1 text-xs text-muted-foreground">Łącznie {row.total} · W: {row.won} · P: {row.lost} · oczekujące: {row.pending}</div></div>
+       <div className="min-w-0"><div className="font-semibold">{label}</div><div className="mt-1 text-xs text-muted-foreground">Łącznie {row.total} · W: {row.won} · P: {row.lost} · oczekujące: {row.pending} · void: {row.void}</div></div>
        <div className="text-right"><div className="num text-lg font-bold">{fmtPct(row.win_rate)}</div><div className="mt-1 h-1.5 w-20 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{width:Math.max(0,Math.min(100,row.win_rate??0))+"%"}}/></div></div>
       </div>;
      })}
