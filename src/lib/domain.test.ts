@@ -19,6 +19,7 @@ import {
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
   dailyCouponRequestId,
+  dailyCouponPackageRequestId,
   hasSufficientPredictionEvidence,
   isValidOddsSourceUrl,
   isFreshOddsTimestamp,
@@ -99,6 +100,19 @@ describe("deterministic daily coupon request IDs", () => {
   });
 });
 
+describe("expanded automatic package request IDs", () => {
+  it("uses a separate stable idempotency namespace per day and coupon type", () => {
+    const ids = (["MAIN", "MEGA", "JACKPOT"] as const).map((type) =>
+      dailyCouponPackageRequestId("2026-12-18", type)
+    );
+    expect(new Set(ids).size).toBe(3);
+    expect(ids.every((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))).toBe(true);
+    expect(ids[0]).not.toBe(dailyCouponRequestId("2026-12-18", "MAIN"));
+    expect(ids[0]).toBe(dailyCouponPackageRequestId("2026-12-18", "MAIN"));
+    expect(ids[0]).not.toBe(dailyCouponPackageRequestId("2026-12-19", "MAIN"));
+  });
+});
+
 describe("automatic six-coupon package", () => {
   const packageCandidates = (): { id: string; match_id: string; probability: number; odds: number }[] => [
     ...Array.from({ length: 9 }, (_, index) => ({
@@ -125,6 +139,18 @@ describe("automatic six-coupon package", () => {
     expect(jackpotOdds).toBeGreaterThanOrEqual(2.8);
     expect(jackpotOdds).toBeLessThanOrEqual(3.0);
     expect(allLegs).toHaveLength(11);
+  });
+
+
+  it("builds only missing coupon groups without reusing fixtures already taken by earlier groups", () => {
+    const result = buildAutomaticCouponPackage(packageCandidates(), { main: 2, mega: 1, jackpot: 0 });
+    expect(result).not.toBeNull();
+    expect(result?.main).toHaveLength(2);
+    expect(result?.mega).toHaveLength(1);
+    expect(result?.jackpot).toHaveLength(0);
+    const allLegs = [...(result?.main.flat() ?? []), ...(result?.mega.flat() ?? [])];
+    expect(new Set(allLegs.map((pick) => pick.match_id)).size).toBe(allLegs.length);
+    expect(allLegs).toHaveLength(5);
   });
 
   it("refuses an incomplete package instead of filling it with weaker or duplicate fixtures", () => {
