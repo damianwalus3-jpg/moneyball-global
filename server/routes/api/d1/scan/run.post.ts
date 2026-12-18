@@ -849,7 +849,7 @@ export default defineHandler(async(event)=>{
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
     let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0;
-    let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0;
+    let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0;
     const withoutHistorySamples:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];
     const withoutQuoteSamples:Array<{home:string;away:string;competition:string}>=[];
     const statements:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
@@ -863,6 +863,7 @@ export default defineHandler(async(event)=>{
       if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
       fixturesAnalyzed++;
       const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS),coverage=modelCoverage(home,away);
+      archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away),available=quotes.get(match.id)??[];
       if(picks.length)fixturesWithModelPicks++;else{fixturesWithoutHistory++;if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});}
       if(available.length)fixturesWithQuotes++;else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
@@ -1032,8 +1033,8 @@ export default defineHandler(async(event)=>{
       locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       fixture_coverage:{analyzed:fixturesAnalyzed,with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
-       archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,lookback_days:archivedHistory.lookback_days},
-       stake_per_coupon:STAKE,history_source:mergedHistory.archive_rows_added>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (no additional archive rows matched this scan)",
+       archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,lookback_days:archivedHistory.lookback_days},
+       stake_per_coupon:STAKE,history_source:archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
