@@ -62,7 +62,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify all four production D1 databases and eight migrations
+      - name: Verify all four production D1 databases and nine migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -86,8 +86,26 @@ jobs:
               raise SystemExit("FAIL: production D1 schema_ready is not true")
           if payload.get("auth_crypto_ready") is not True:
               raise SystemExit("FAIL: production auth hashing/token primitives are not ready")
-          if payload.get("production_cutover") is not False or payload.get("user_data_migrated") is not False:
-              raise SystemExit("FAIL: unexpected production cutover/data migration state")
+          if payload.get("production_cutover") is not False:
+              raise SystemExit("FAIL: production_cutover must remain false until authenticated Android E2E and rollback gates pass")
+          markers = payload.get("migration_markers")
+          required_markers = ("core", "predictions_a", "predictions_b", "odds_dependencies", "provider_odds")
+          if not isinstance(markers, dict):
+              raise SystemExit("FAIL: production health response is missing verified D1 import markers")
+          missing_markers = [key for key in required_markers if not isinstance(markers.get(key), str) or not markers[key]]
+          if missing_markers:
+              raise SystemExit(f"FAIL: missing D1 import marker statuses: {missing_markers}")
+          unavailable_markers = [key for key in required_markers if markers[key] == "unavailable"]
+          if unavailable_markers:
+              raise SystemExit(f"FAIL: D1 import marker read unavailable: {unavailable_markers}")
+          expected_user_data = all(markers[key] == "complete" for key in ("core", "predictions_a", "predictions_b"))
+          if payload.get("user_data_migrated") is not expected_user_data:
+              raise SystemExit("FAIL: user_data_migrated does not match verified core/predictions markers")
+          if payload.get("provider_odds_migrated") is not (markers["provider_odds"] == "complete"):
+              raise SystemExit("FAIL: provider_odds_migrated does not match its verified marker")
+          if payload.get("odds_dependencies_migrated") is not (markers["odds_dependencies"] == "complete"):
+              raise SystemExit("FAIL: odds_dependencies_migrated does not match its verified marker")
+          print("PASS D1 migration flags agree with the five durable import markers; production_cutover remains false")
           expected = ("main", "predictions_a", "predictions_b", "odds")
           databases = payload.get("databases") or {}
           for key in expected:
