@@ -188,8 +188,8 @@ function Historia() {
                       return <div key={val(leg["id"], String(index))} className="flex flex-wrap items-center justify-between gap-2 p-3">
                         <div className="min-w-0">
                           <div className="text-sm font-semibold">{val(leg["home_team"])} vs {val(leg["away_team"])}</div>
-                          <div className="mt-1 text-xs text-muted-foreground">{val(leg["competition"])} · {val(leg["market"], val(leg["prediction_type"]))}: {val(leg["selection"], val(leg["pick"]))} · kurs {fmtOdds(leg["odds"])}</div>
-                          {scoreKnown && <div className="mt-1 text-xs font-semibold">Wynik: {leg["home_score"]}:{leg["away_score"]} · źródła: {val(leg["result_source"])}</div>}
+                          <div className="mt-1 text-xs text-muted-foreground">{val(leg["competition"])} · {val(leg["market"], val(leg["prediction_type"]))}: {val(leg["selection"], val(leg["pick"]))} · kurs {fmtOdds(leg["odds"] == null ? null : Number(leg["odds"]))}</div>
+                          {scoreKnown && <div className="mt-1 text-xs font-semibold">Wynik: {String(leg["home_score"])}:{String(leg["away_score"])} · źródła: {val(leg["result_source"])}</div>}
                         </div>
                         <Badge variant={legStatus === "won" ? "success" : legStatus === "lost" ? "destructive" : "secondary"}>{couponStatusLabel(legStatus)}</Badge>
                       </div>;
