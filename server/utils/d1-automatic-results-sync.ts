@@ -5,6 +5,7 @@ import {
   resolveD1PredictionSettlementStatus,
   getD1MatchTerminalStatus,
   assertD1BatchSucceeded,
+  getD1PendingResultCutoffIso,
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
@@ -62,7 +63,7 @@ const MAX_DUE_MATCHES = 400;
 const MAX_DATE_REQUESTS_PER_RUN = 4;
 const MAX_ESPN_LEAGUES_PER_DATE = 8;
 const MAX_THESPORTSDB_QUERIES_PER_RUN = 8;
-const MAX_MATCH_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// Pending fixtures remain eligible for the full current season; batches stay bounded and rotate.
 
 function brusselsDay(value: string | Date): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -442,7 +443,7 @@ export async function runD1AutomaticResultSync(
   const nowIso = now.toISOString();
   // Cron runs every 30 minutes; this stable slot rotates both date and league batches.
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
-  const fromIso = new Date(now.getTime() - MAX_MATCH_AGE_MS).toISOString();
+  const fromIso = getD1PendingResultCutoffIso(now);
   const dueCountResult = await db.prepare(
     "SELECT COUNT(*) AS count FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
     "AND kickoff_at <= ? AND kickoff_at >= ? " +
