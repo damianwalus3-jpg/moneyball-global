@@ -35,6 +35,7 @@ export interface D1CouponHistoryCleanupResult {
   extra: number;
   other: number;
   deleted_coupon_legs: number;
+  jackpot_entries_deleted: number;
   bankroll_transactions_detached: number;
   bankroll_amounts_changed: boolean;
   predictions_and_match_results_deleted: boolean;
