@@ -350,6 +350,7 @@ async function saveCatalogPage(
     row.is_current?1:0,row.fixtures_coverage==null?null:row.fixtures_coverage?1:0,
     row.standings_coverage==null?null:row.standings_coverage?1:0,
     row.standings_coverage===false?"unsupported":"queued",
+    null,null,null,
     row.fixtures_coverage===false?"unsupported":"queued",nowIso,nowIso,
   ));
   for (let offset=0;offset<statements.length;offset+=50) {
