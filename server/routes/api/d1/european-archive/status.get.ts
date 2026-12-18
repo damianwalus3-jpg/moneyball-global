@@ -14,9 +14,9 @@ export default defineHandler(async (event) => {
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
   try {
-    const [catalog, seasons, fixtures, standings] = await Promise.all([
+    const [catalog, seasons, fixtures, standings, failures] = await Promise.all([
       db.prepare(
-        "SELECT season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,last_error_code " +
+        "SELECT season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,last_error_code,next_attempt_at " +
         "FROM mb_european_archive_catalog ORDER BY season DESC",
       ).all<Record<string, unknown>>(),
       db.prepare(
@@ -37,6 +37,13 @@ export default defineHandler(async (event) => {
       db.prepare(
         "SELECT COUNT(*) AS standings_count FROM mb_european_archive_standings",
       ).first<Record<string, unknown>>(),
+      db.prepare(
+        "SELECT season,league_id,league_name,country,status,last_error_code,next_attempt_at," +
+        "standings_status,standings_last_error_code,standings_next_attempt_at " +
+        "FROM mb_european_archive_seasons " +
+        "WHERE status='error' OR standings_status='error' " +
+        "ORDER BY season DESC,country,league_name LIMIT 30",
+      ).all<Record<string, unknown>>(),
     ]);
     return jsonResponse({
       ok: true,
@@ -44,6 +51,7 @@ export default defineHandler(async (event) => {
       range_end: Number(new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Brussels", year: "numeric" }).format(new Date())),
       catalog: catalog.results ?? [],
       seasons: seasons.results ?? [],
+      errors: failures.results ?? [],
       totals: {
         league_seasons: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["league_seasons"] ?? 0), 0),
         complete: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["complete"] ?? 0), 0),
