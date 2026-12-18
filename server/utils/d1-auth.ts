@@ -160,6 +160,14 @@ export function randomDevicePairingCode(): string {
   return String(value % range).padStart(8, "0");
 }
 
+/** Hash a pairing code in an owner-specific namespace before persisting it. */
+export async function hashDevicePairingCode(userId: string, code: string): Promise<string> {
+  if (!userId || !/^\\d{8}$/.test(code)) {
+    throw new Error("Invalid device pairing identity or code.");
+  }
+  return sha256("moneyball-device-pair|" + userId + "|" + code);
+}
+
 const PASSWORD_HASH_ITERATIONS = 120_000;
 
 function randomSaltHex(byteLength = 16): string {
