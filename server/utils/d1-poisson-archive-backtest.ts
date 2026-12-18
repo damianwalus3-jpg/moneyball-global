@@ -283,6 +283,32 @@ function archiveRowsByTarget(
   return result;
 }
 
+function eligibleArchiveHistoryForTarget(
+  target: EuropeanArchiveBacktestTarget,
+  rows: HistoricalMatchRow[],
+): HistoricalMatchRow[] {
+  const cutoff = Date.parse(target.kickoff_at);
+  if (!Number.isFinite(cutoff)) return [];
+  const lowerBound = cutoff - EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
+  const expectedCountry = normalizeCountry(target.country);
+  const seen = new Set<string>();
+  const eligible: HistoricalMatchRow[] = [];
+  for (const row of rows) {
+    if (row.source_type !== "EUROPEAN_ARCHIVE" || !row.id ||
+        row.home_score == null || row.away_score == null ||
+        !Number.isSafeInteger(row.home_score) || !Number.isSafeInteger(row.away_score) ||
+        row.home_score < 0 || row.away_score < 0 ||
+        !row.home_team || !row.away_team) continue;
+    const kickoff = Date.parse(String(row.kickoff_at ?? ""));
+    if (!Number.isFinite(kickoff) || kickoff >= cutoff || kickoff < lowerBound) continue;
+    if (!row.country || normalizeCountry(row.country) !== expectedCountry) continue;
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    eligible.push(row);
+  }
+  return eligible;
+}
+
 export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   targets: EuropeanArchiveBacktestTarget[];
   ownerHistory: HistoricalMatchRow[];
@@ -300,7 +326,10 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   let archiveHistoryMatchesUsed = 0;
 
   for (const target of targets) {
-    const targetArchive = args.archiveHistory.get(target.fixture_id) ?? [];
+    const targetArchive = eligibleArchiveHistoryForTarget(
+      target,
+      args.archiveHistory.get(target.fixture_id) ?? [],
+    );
     if (targetArchive.length) targetsWithArchiveHistory += 1;
     archiveHistoryLinks += targetArchive.length;
     const baseline = scorePrediction(target.fixture_id, target, args.ownerHistory);
