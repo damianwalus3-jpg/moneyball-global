@@ -24,6 +24,17 @@ const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
 const OPENFOOTBALL_IMPORT_DATASET = "openfootball_archive_v1";
 const OPENFOOTBALL_RAW_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master/";
 const MAX_FILES_PER_RUN = 3;
+
+/**
+ * Preview may run the public archive importer for isolated verification.
+ * Production stays disabled unless the operator explicitly sets the Worker
+ * variable OPENFOOTBALL_ARCHIVE_ENABLED to the literal string "true".
+ */
+export function isOpenFootballArchiveCronEnabled(
+  env: Pick<D1WorkerEnv, "APP_ENV" | "OPENFOOTBALL_ARCHIVE_ENABLED"> | null | undefined,
+): boolean {
+  return env?.APP_ENV === "preview" || env?.OPENFOOTBALL_ARCHIVE_ENABLED === "true";
+}
 const CURRENT_SEASON_REFRESH_MS = 24 * 60 * 60 * 1000;
 const STALE_RUNNING_MS = 60 * 60 * 1000;
 
