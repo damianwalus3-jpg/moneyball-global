@@ -147,6 +147,28 @@ export function randomToken(byteLength = 32): string {
   return toBase64(bytes).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
+/** Generate an unbiased eight-digit, human-enterable device-pairing code. */
+export function randomDevicePairingCode(): string {
+  const range = 100_000_000;
+  const acceptedUpperBound = Math.floor(0x1_0000_0000 / range) * range;
+  const bytes = new Uint32Array(1);
+  let value = acceptedUpperBound;
+  while (value >= acceptedUpperBound) {
+    crypto.getRandomValues(bytes);
+    value = bytes[0] ?? acceptedUpperBound;
+  }
+  return String(value % range).padStart(8, "0");
+}
+
+/** Hash a pairing code in an owner-specific namespace before persisting it. */
+export async function hashDevicePairingCode(userId: string, code: string): Promise<string> {
+  const validDigits = code.length === 8 && [...code].every((character) => character >= "0" && character <= "9");
+  if (!userId || !validDigits) {
+    throw new Error("Invalid device pairing identity or code.");
+  }
+  return sha256("moneyball-device-pair|" + userId + "|" + code);
+}
+
 const PASSWORD_HASH_ITERATIONS = 120_000;
 
 function randomSaltHex(byteLength = 16): string {

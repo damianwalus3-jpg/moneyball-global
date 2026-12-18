@@ -4,7 +4,6 @@ import { Brand } from "@/components/app/AppShell";
 import { Field } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getSupabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/login")({
   ssr: false,
@@ -24,13 +23,14 @@ export const Route = createFileRoute("/login")({
   component: Login,
 });
 
-type LoginMode = "activate" | "login" | "reset";
+type LoginMode = "activate" | "login" | "reset" | "pair";
 
 function Login() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<LoginMode>("login");
   const [email, setEmail] = useState("");
   const [setupCode, setSetupCode] = useState("");
+  const [pairingCode, setPairingCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
@@ -47,6 +47,7 @@ function Login() {
   function changeMode(next: LoginMode) {
     setMode(next);
     setSetupCode("");
+    setPairingCode("");
     setPassword("");
     setConfirmPassword("");
     setError("");
@@ -57,14 +58,18 @@ function Login() {
     setBusy(true);
     setError("");
     try {
-      const endpoint = mode === "activate"
-        ? "/api/d1/auth/setup"
-        : mode === "reset"
-          ? "/api/d1/auth/reset"
-          : "/api/d1/auth/login";
-      const payload = mode === "login"
-        ? { email, password }
-        : { email, setupCode, password };
+      const endpoint = mode === "pair"
+        ? "/api/d1/auth/device-pair/exchange"
+        : mode === "activate"
+          ? "/api/d1/auth/setup"
+          : mode === "reset"
+            ? "/api/d1/auth/reset"
+            : "/api/d1/auth/login";
+      const payload = mode === "pair"
+        ? { email, pairingCode }
+        : mode === "login"
+          ? { email, password }
+          : { email, setupCode, password };
       const response = await fetch(endpoint, {
         method: "POST",
         credentials: "same-origin",
@@ -74,45 +79,10 @@ function Login() {
       const result = await response.json() as { ok?: boolean; error?: string };
       if (!response.ok || !result.ok) {
         if (mode === "login" && result.error === "PASSWORD_SETUP_REQUIRED") {
-          // The original Supabase password was intentionally not exported into D1.
-          // Verify it with the original Auth project, then enroll the same password
-          // as a PBKDF2 hash in D1 without revoking this owner's existing sessions.
-          const supabase = getSupabase();
-          if (!supabase) {
-            throw new Error("Nie można połączyć z poprzednim systemem logowania. Użyj aktywacji jednorazowej.");
-          }
-          const { data: legacyAuth, error: legacyError } = await supabase.auth.signInWithPassword({
-            email: email.trim(),
-            password,
-          });
-          if (legacyError || !legacyAuth.session?.access_token) {
-            throw new Error("Nie udało się potwierdzić dotychczasowego hasła w poprzednim systemie. Sprawdź hasło albo użyj jednorazowej aktywacji.");
-          }
-
-          const bridgeResponse = await fetch("/api/d1/auth/supabase-migrate", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: email.trim(),
-              password,
-              accessToken: legacyAuth.session.access_token,
-            }),
-          });
-          const bridgeResult = await bridgeResponse.json() as { ok?: boolean; error?: string };
-          if (!bridgeResponse.ok || !bridgeResult.ok) {
-            const bridgeMessages: Record<string, string> = {
-              LEGACY_CREDENTIALS_NOT_CONFIRMED: "Nie udało się potwierdzić tożsamości w poprzednim systemie.",
-              OWNER_ACCOUNT_NOT_FOUND: "Konto starego logowania nie pasuje do konta Moneyball D1.",
-              D1_PASSWORD_ALREADY_SET: "Konto ma już inne hasło D1. Nie zmieniono go.",
-              ACCOUNT_DISABLED: "Konto właściciela jest wyłączone.",
-              PASSWORD_MIGRATION_FAILED: "Nie udało się bezpiecznie przenieść hasła do D1. Spróbuj ponownie.",
-              TOO_MANY_LOGIN_ATTEMPTS: "Za dużo prób logowania. Odczekaj 10 minut.",
-            };
-            throw new Error(bridgeMessages[bridgeResult.error ?? ""] ?? bridgeResult.error ?? "Nie udało się zakończyć logowania.");
-          }
-          await navigate({ to: "/panel", replace: true });
-          return;
+          throw new Error(
+            "To konto nie ma jeszcze hasła D1. Na pierwszym telefonie otwórz Ustawienia → Drugie urządzenie, " +
+            "wygeneruj kod i tutaj wybierz „Mam kod z drugiego telefonu”. Nie potrzebujesz klucza Cloudflare ani nowego hasła.",
+          );
         }
         const messages: Record<string, string> = {
           D1_BINDING_UNAVAILABLE: "Baza D1 nie jest jeszcze podłączona do Workera.",
@@ -124,11 +94,15 @@ function Login() {
           INVALID_CREDENTIALS: "Nieprawidłowy e-mail lub hasło.",
           INVALID_PASSWORD: "Hasło musi mieć od 12 do 128 znaków.",
           OWNER_ALREADY_ACTIVATED: "Konto ma już ustawione hasło. Zaloguj się albo użyj odzyskiwania hasła.",
-          PASSWORD_SETUP_REQUIRED: "To konto wymaga jednorazowej aktywacji. Użyj klucza Cloudflare i ustaw nowe hasło.",
+          PASSWORD_SETUP_REQUIRED: "Użyj kodu z drugiego telefonu, aby dodać tę sesję bez zmiany hasła.",
           PASSWORD_RESET_FAILED: "Nie udało się bezpiecznie zmienić hasła. Spróbuj ponownie.",
           OWNER_RATE_LIMIT_UNAVAILABLE: "Nie działa zabezpieczenie prób logowania. Problem jest po stronie bazy D1.",
           TOO_MANY_SETUP_ATTEMPTS: "Za dużo prób. Odczekaj 10 minut.",
           TOO_MANY_LOGIN_ATTEMPTS: "Za dużo prób logowania. Odczekaj 10 minut.",
+          INVALID_PAIRING_DETAILS: "Wpisz poprawny e-mail i ośmiocyfrowy kod.",
+          INVALID_OR_EXPIRED_PAIRING_CODE: "Kod jest nieprawidłowy, wykorzystany albo wygasł. Wygeneruj nowy na pierwszym telefonie.",
+          TOO_MANY_DEVICE_PAIR_ATTEMPTS: "Za dużo prób parowania. Odczekaj 10 minut.",
+          DEVICE_PAIRING_UNAVAILABLE: "Parowanie jest chwilowo niedostępne. Wygeneruj nowy kod i spróbuj ponownie.",
           AUTHENTICATION_UNAVAILABLE: "Usługa logowania jest chwilowo niedostępna.",
         };
         throw new Error(messages[result.error ?? ""] ?? result.error ?? "Nie udało się uzyskać dostępu.");
@@ -141,21 +115,29 @@ function Login() {
     }
   }
 
-  const setupMode = mode !== "login";
-  const canSubmit = email.trim().length > 0 &&
-    password.length >= 12 && password.length <= 128 &&
-    (!setupMode || (setupCode.length >= 24 && confirmPassword === password));
+  const setupMode = mode === "activate" || mode === "reset";
+  const pairMode = mode === "pair";
+  const canSubmit = email.trim().length > 0 && (
+    pairMode
+      ? /^\d{8}$/.test(pairingCode)
+      : password.length >= 12 && password.length <= 128 &&
+        (!setupMode || (setupCode.length >= 24 && confirmPassword === password))
+  );
 
   const title = mode === "activate"
     ? "Aktywuj dostęp"
     : mode === "reset"
       ? "Odzyskaj dostęp"
-      : "Otwórz Moneyball";
+      : pairMode
+        ? "Połącz drugie urządzenie"
+        : "Otwórz Moneyball";
   const description = mode === "activate"
     ? "Klucz z Cloudflare służy wyłącznie do jednorazowej aktywacji. Ustaw własne hasło do codziennego logowania."
     : mode === "reset"
       ? "Użyj zachowanego klucza odzyskiwania, aby ustawić nowe hasło. Poprzednie sesje zostaną wygaszone."
-      : "Zaloguj się swoim hasłem. Klucz Cloudflare nie jest potrzebny do zwykłego logowania.";
+      : pairMode
+        ? "Na pierwszym telefonie wygeneruj jednorazowy kod w Ustawieniach. Wpisz tutaj ten sam e-mail i ośmiocyfrowy kod."
+        : "Zaloguj się swoim hasłem. Klucz Cloudflare nie jest potrzebny do zwykłego logowania.";
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -169,6 +151,22 @@ function Login() {
             <Field label="E-mail konta MONEYBALL" htmlFor="email">
               <Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </Field>
+            {pairMode && (
+              <Field label="Jednorazowy kod z pierwszego telefonu" htmlFor="pairingCode" hint="Kod ma 8 cyfr i działa przez 5 minut.">
+                <Input
+                  id="pairingCode"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{8}"
+                  minLength={8}
+                  maxLength={8}
+                  value={pairingCode}
+                  onChange={(e) => setPairingCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                  required
+                />
+              </Field>
+            )}
             {setupMode && (
               <Field label="Klucz z Cloudflare" htmlFor="setupCode">
                 <Input
@@ -183,6 +181,7 @@ function Login() {
                 />
               </Field>
             )}
+            {!pairMode && (
             <Field label={mode === "login" ? "Hasło konta" : "Nowe hasło (12–128 znaków)"} htmlFor="password">
               <Input
                 id="password"
@@ -195,6 +194,7 @@ function Login() {
                 required
               />
             </Field>
+            )}
             {setupMode && (
               <Field label="Powtórz nowe hasło" htmlFor="confirmPassword">
                 <Input
@@ -212,9 +212,10 @@ function Login() {
             {setupMode && confirmPassword && confirmPassword !== password && (
               <p className="text-sm text-destructive">Hasła nie są identyczne.</p>
             )}
+            {pairMode && <p className="text-xs text-muted-foreground">Parowanie doda nową sesję. Nie zmieni hasła ani nie wyloguje pierwszego telefonu.</p>}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <Button type="submit" size="lg" disabled={busy || !canSubmit}>
-              {busy ? "Łączenie…" : mode === "activate" ? "Aktywuj konto" : mode === "reset" ? "Ustaw nowe hasło" : "Zaloguj i otwórz panel"}
+              {busy ? "Łączenie…" : mode === "activate" ? "Aktywuj konto" : mode === "reset" ? "Ustaw nowe hasło" : pairMode ? "Połącz urządzenie" : "Zaloguj i otwórz panel"}
             </Button>
           </form>
           <div className="mt-4 grid gap-2 text-center text-sm">
@@ -226,6 +227,9 @@ function Login() {
               <>
                 <button type="button" className="text-primary underline" onClick={() => changeMode("activate")}>
                   Pierwsze uruchomienie? Aktywuj konto
+                </button>
+                <button type="button" className="text-primary underline" onClick={() => changeMode("pair")}>
+                  Mam kod z drugiego telefonu
                 </button>
                 <button type="button" className="text-primary underline" onClick={() => changeMode("reset")}>
                   Nie pamiętasz hasła? Odzyskaj dostęp

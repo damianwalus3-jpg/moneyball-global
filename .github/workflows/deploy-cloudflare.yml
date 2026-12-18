@@ -62,7 +62,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify all four production D1 databases and nine migrations
+      - name: Verify all four production D1 databases and ten migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -112,10 +112,10 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 9 or db.get("migrations_required") != 9:
-                  raise SystemExit(f"FAIL {key}: expected migration count 9/9, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 10 or db.get("migrations_required") != 10:
+                  raise SystemExit(f"FAIL {key}: expected migration count 10/10, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 9/9 migrations, no missing tables")
+              print(f"PASS {key}: ready, 10/10 migrations, no missing tables")
           PY
 

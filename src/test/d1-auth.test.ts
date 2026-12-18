@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { constantTimeEqual, hashPassword, randomToken, sha256, verifyPassword } from "../../server/utils/d1-auth";
+import { constantTimeEqual, hashDevicePairingCode, hashPassword, randomDevicePairingCode, randomToken, sha256, verifyPassword } from "../../server/utils/d1-auth";
 
 describe("D1 access-key authentication primitives", () => {
   afterEach(() => {
@@ -11,6 +11,36 @@ describe("D1 access-key authentication primitives", () => {
     expect(constantTimeEqual("a-long-secret-access-key", "a-long-secret-access-key")).toBe(true);
     expect(constantTimeEqual("a-long-secret-access-key", "a-long-secret-access-kex")).toBe(false);
     expect(constantTimeEqual("short", "a-long-secret-access-key")).toBe(false);
+  });
+
+  it("generates eight-digit pairing codes, preserving leading zeroes", () => {
+    vi.stubGlobal("crypto", {
+      getRandomValues: (array: Uint32Array) => {
+        array[0] = 42;
+        return array;
+      },
+    } as unknown as Crypto);
+
+    expect(randomDevicePairingCode()).toBe("00000042");
+  });
+
+  it("generates numeric pairing codes with exactly eight digits", () => {
+    vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+    for (let index = 0; index < 100; index += 1) {
+      expect(randomDevicePairingCode()).toMatch(/^\d{8}$/);
+    }
+  });
+
+  it("binds pairing-code digests to one owner and accepts only eight digits", async () => {
+    vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+
+    const ownerCode = await hashDevicePairingCode("owner-a", "00001234");
+    const sameOwnerCode = await hashDevicePairingCode("owner-a", "00001234");
+    const otherOwnerCode = await hashDevicePairingCode("owner-b", "00001234");
+    expect(ownerCode).toBe(sameOwnerCode);
+    expect(ownerCode).not.toBe(otherOwnerCode);
+    await expect(hashDevicePairingCode("owner-a", "1234")).rejects.toThrow("Invalid device pairing");
+    await expect(hashDevicePairingCode("", "00001234")).rejects.toThrow("Invalid device pairing");
   });
 
   it("creates stable SHA-256 digests and random session tokens", async () => {

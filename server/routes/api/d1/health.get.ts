@@ -29,6 +29,7 @@ const REQUIRED_MIGRATIONS = [
   "0007_transactional_coupon_writes.sql",
   "0008_d1_automatic_results_sync.sql",
   "0009_highlightly_independent_results.sql",
+  "0010_d1_device_pairing.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -42,7 +43,7 @@ async function inspectDatabase(
 
   try {
     const migrationResult = await db.prepare(
-      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(...REQUIRED_MIGRATIONS).first<{ count: number }>();
 
     const tableResult = await db.prepare(
@@ -88,6 +89,7 @@ export default defineHandler(async (event) => {
       "coupon_legs", "match_results", "bankroll_transactions",
       "moneyball_import_state", "project_work_log", "moneyball_coupon_requests",
       "moneyball_result_sync_runs", "moneyball_highlightly_sync_runs", "moneyball_highlightly_observations",
+      "moneyball_device_pairing_codes",
     ]),
     inspectDatabase(env.PREDICTIONS_A, "moneyball-predictions-a-db", [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
