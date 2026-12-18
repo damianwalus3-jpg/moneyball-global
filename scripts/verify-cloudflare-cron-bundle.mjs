@@ -11,11 +11,15 @@ const config = JSON.parse(readFileSync(configPath, "utf8"));
 const crons = config.triggers?.crons ?? [];
 const expectedCron = "*/30 * * * *";
 const archiveCron = "5 * * * *";
+const openFootballArchiveCron = "35 * * * *";
 if (!crons.includes(expectedCron)) {
   throw new Error("Generated Worker is missing the expected Cron Trigger " + expectedCron + "; found: " + JSON.stringify(crons));
 }
 if (!crons.includes(archiveCron)) {
   throw new Error("Generated Worker is missing the European archive Cron Trigger " + archiveCron + "; found: " + JSON.stringify(crons));
+}
+if (!crons.includes(openFootballArchiveCron)) {
+  throw new Error("Generated Worker is missing the OpenFootball archive Cron Trigger " + openFootballArchiveCron + "; found: " + JSON.stringify(crons));
 }
 
 const main = String(config.main ?? "");
@@ -51,6 +55,8 @@ for (const marker of [
   "moneyball-highlightly-results-sync",
   "moneyball-european-season-archive",
   "runD1EuropeanArchiveBatch",
+  "moneyball-openfootball-archive",
+  "runD1OpenFootballArchiveBatch",
   "HIGHLIGHTLY_API_KEY",
   "FootyNomad",
   "ESPN",
@@ -61,5 +67,6 @@ for (const marker of [
 }
 
 console.log("PASS generated Cron Trigger: " + expectedCron);
+console.log("PASS OpenFootball archive Cron Trigger: " + openFootballArchiveCron);
 console.log("PASS Worker main entry contains scheduled handler: " + main);
 console.log("PASS scheduled result-sync and European archive code markers are present in " + jsFiles.length + " bundle files");
