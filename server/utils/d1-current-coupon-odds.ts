@@ -16,7 +16,7 @@ export function selectFreshCurrentCouponQuote<T extends ProviderOddsQuote>(
   const valid = rows
     .map((row) => ({
       ...row,
-      suspended: row.suspended === false || Number(row.suspended) === 0,
+      suspended: !(row.suspended === false || Number(row.suspended) === 0),
     }) as T)
     .filter((row) => isFreshConfirmedProviderQuote(row, nowMs))
     .sort(compareProviderQuotes);
