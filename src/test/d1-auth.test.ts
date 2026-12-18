@@ -27,7 +27,7 @@ describe("D1 access-key authentication primitives", () => {
   it("generates numeric pairing codes with exactly eight digits", () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
     for (let index = 0; index < 100; index += 1) {
-      expect(randomDevicePairingCode()).toMatch(/^\\d{8}$/);
+      expect(randomDevicePairingCode()).toMatch(/^\d{8}$/);
     }
   });
 
