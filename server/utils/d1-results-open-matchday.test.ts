@@ -36,6 +36,18 @@ describe("OpenMatchday source-aware result CSV", () => {
       .toBe("SCO_1_premiership");
     expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Belgium", competition: "Unknown League" }))
       .toBeNull();
+    expect(selectOpenMatchdayFolder({
+      ...belgianMatch,
+      country: "Lithuania",
+      competition: "UEFA Europa Conference League",
+      home_team: "Kauno Žalgiris",
+      away_team: "SC Freiburg",
+    })).toBe("UEFA_1_conference-league");
+    expect(selectOpenMatchdayFolder({
+      ...belgianMatch,
+      country: "World",
+      competition: "UEFA Europa Conference League",
+    })).toBe("UEFA_1_conference-league");
   });
 
   it("accepts only independent fixturedl, soccerway and football-data.co.uk rows", () => {
@@ -143,5 +155,53 @@ describe("OpenMatchday source-aware result CSV", () => {
     expect(urls).toHaveLength(8);
     expect(result.competitionsQueried).toHaveLength(8);
     expect(result.errors).toEqual([]);
+  });
+});
+
+
+describe("UEFA Conference League coupon result confirmation", () => {
+  it("matches the real Kauno Žalgiris 0-3 Freiburg result by teams and kickoff across independent feeds", () => {
+    const match = {
+      external_id: "conf-20261217-1",
+      kickoff_at: "2026-12-17T20:00:00.000Z",
+      home_team: "Kauno Žalgiris",
+      away_team: "SC Freiburg",
+      country: "Lithuania",
+      competition: "UEFA Europa Conference League",
+    };
+    const conferenceCsv = [
+      "date,time,home,away,ft_home,ft_away,source",
+      "2026-12-17,21:00,Kauno Žalgiris,Freiburg,0,3,fixturedl",
+    ].join("\n");
+    const independent = parseOpenMatchdayResultsCsv(
+      conferenceCsv,
+      [match],
+      "UEFA_1_conference-league",
+    );
+    expect(independent).toHaveLength(1);
+    expect(independent[0]).toMatchObject({
+      status_short: "FT",
+      home_score: 0,
+      away_score: 3,
+      home_team: "Kauno Žalgiris",
+      away_team: "Freiburg",
+    });
+
+    const primary = [{
+      source: "FootyNomad" as const,
+      external_match_id: "footy-20261217-1",
+      fixture_id: "footy-20261217-1",
+      status_short: "FT",
+      kickoff_at: match.kickoff_at,
+      home_team: "Kauno Žalgiris",
+      away_team: "SC Freiburg",
+      home_score: 0,
+      away_score: 3,
+    }];
+    expect(confirmPublicResult(match, primary, independent)).toEqual({
+      home: 0,
+      away: 3,
+      status: "finished",
+    });
   });
 });

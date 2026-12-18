@@ -125,6 +125,15 @@ export function calculateD1PredictionSettlement(
 }
 
 
+/**
+ * The panel historically labels these persisted states as "W grze".
+ * Treat them as active/unsettled so retries can reconcile legacy D1 rows too.
+ */
+export function isD1PendingSettlementStatus(value: unknown): boolean {
+  const status = String(value ?? "pending").trim().toLowerCase().replace(/[ -]+/g, "_");
+  return status === "pending" || status === "open" || status === "in_play";
+}
+
 export type SettledD1PredictionStatus = "won" | "lost" | "void";
 
 /**
@@ -141,7 +150,7 @@ export function resolveD1PredictionSettlementStatus(
 ): SettledD1PredictionStatus | null {
   const current = String(currentStatus ?? "").trim().toLowerCase();
   if (current === "won" || current === "lost" || current === "void") return current;
-  if (current !== "pending") return null;
+  if (!isD1PendingSettlementStatus(currentStatus)) return null;
   if (voidReason) return "void";
   if (!result) return null;
   return calculateD1PredictionSettlement(market, selection, result.home, result.away);

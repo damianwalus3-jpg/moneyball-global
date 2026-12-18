@@ -6,6 +6,7 @@ import {
   getD1MatchTerminalStatus,
   assertD1BatchSucceeded,
   getD1PendingResultCutoffIso,
+  isD1PendingSettlementStatus,
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
@@ -28,6 +29,8 @@ export interface D1DueMatch {
   status: string;
   country?: string;
   competition?: string;
+  league?: string;
+  gender?: string;
 }
 type DueMatch = D1DueMatch;
 
@@ -225,7 +228,7 @@ export async function getD1MatchesByPendingIds(
   for (const chunk of chunkD1PendingResultMatchIds(ids)) {
     const placeholders = chunk.map(() => "?").join(",");
     const result = await db.prepare(
-      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender " +
       "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
       "AND kickoff_at <= ? AND kickoff_at >= ? AND id IN (" + placeholders + ")",
     ).bind(nowIso, fromIso, ...chunk).all<D1DueMatch>();
@@ -244,14 +247,14 @@ export async function getD1PendingResultMatchIds(
   for (const store of stores) {
     const count = await store.db.prepare(
       "SELECT COUNT(DISTINCT match_id) AS count FROM predictions " +
-      "WHERE lower(COALESCE(settlement_status, 'pending')) = 'pending' AND match_id IS NOT NULL",
+      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL",
     ).first<{ count: number }>();
     const total = Number(count?.count ?? 0);
     if (total <= 0) continue;
     const offset = getRotatingBatchOffset(total, rotationSlot, pageSize);
     const rows = await store.db.prepare(
       "SELECT DISTINCT match_id FROM predictions " +
-      "WHERE lower(COALESCE(settlement_status, 'pending')) = 'pending' AND match_id IS NOT NULL " +
+      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL " +
       "ORDER BY match_id LIMIT ? OFFSET ?",
     ).bind(pageSize, offset).all<{ match_id: string }>();
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
@@ -262,7 +265,7 @@ export async function getD1PendingResultMatchIds(
   const couponMatchJoin =
     " FROM coupon_legs cl LEFT JOIN predictions p " +
     "ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
-    "WHERE lower(COALESCE(cl.status, 'pending')) = 'pending' " +
+    "WHERE lower(COALESCE(cl.status, 'pending')) IN ('pending','open','in_play') " +
     "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL";
   const couponCount = await db.prepare(
     "SELECT COUNT(DISTINCT COALESCE(p.match_id, cl.match_id)) AS count" + couponMatchJoin,
@@ -309,7 +312,7 @@ async function updatePredictionsForMatch(
     const statements = [];
     for (const prediction of predictionRows) {
       predictionIds.add(prediction.id);
-      const isPending = String(prediction.settlement_status ?? "").trim().toLowerCase() === "pending";
+      const isPending = isD1PendingSettlementStatus(prediction.settlement_status);
       if (isPending) pendingBefore += 1;
       const status = resolveD1PredictionSettlementStatus(
         prediction.settlement_status,
@@ -332,7 +335,7 @@ async function updatePredictionsForMatch(
       statements.push(store.db.prepare(
         "UPDATE predictions SET settlement_status = ?, result_status = ?, verified = 1, " +
         "settled_at = ?, profit_loss = ?, note = CASE WHEN ? = 'void' THEN ? ELSE note END " +
-        "WHERE id = ? AND owner_id = ? AND lower(settlement_status) = 'pending'",
+        "WHERE id = ? AND owner_id = ? AND lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play')",
       ).bind(
         status,
         status,
@@ -363,7 +366,7 @@ async function reconcileD1Coupon(
     "SELECT id, owner_id, name, coupon_type, target_legs, status, stake, source_class " +
     "FROM coupons WHERE id = ? AND owner_id = ? LIMIT 1",
   ).bind(couponId, ownerId).first<CouponRow>();
-  if (!coupon || coupon.status !== "pending") return "skipped";
+  if (!coupon || !isD1PendingSettlementStatus(coupon.status)) return "skipped";
 
   const legRows = await db.prepare(
     "SELECT id, status, odds FROM coupon_legs WHERE owner_id = ? AND coupon_id = ? ORDER BY leg_number, id",
@@ -381,7 +384,7 @@ async function reconcileD1Coupon(
     db.prepare(
       "UPDATE coupons SET status = ?, combined_odds = COALESCE(?, combined_odds), " +
       "total_odds = COALESCE(?, total_odds), potential_return = COALESCE(?, potential_return), " +
-      "settled_at = ? WHERE id = ? AND owner_id = ? AND status = 'pending'",
+      "settled_at = ? WHERE id = ? AND owner_id = ? AND lower(COALESCE(status, 'pending')) IN ('pending','open','in_play')",
     ).bind(
       finance.status,
       finance.odds,
@@ -520,7 +523,7 @@ export async function processMatchResult(
   const couponLegRows = [...couponLegRowsById.values()];
   const couponLegsFound = couponLegRows.length;
   const pendingCouponLegsBefore = couponLegRows.filter((leg) =>
-    String(leg.status ?? "").trim().toLowerCase() === "pending"
+    isD1PendingSettlementStatus(leg.status)
   ).length;
   const affectedCoupons = new Set<string>();
   const legStatements = [];
@@ -528,11 +531,12 @@ export async function processMatchResult(
     // Include every linked coupon, not only pending legs. A prior cron may have
     // updated some legs before another batch failed and skipped coupon reconciliation.
     affectedCoupons.add(leg.coupon_id);
-    if (leg.status !== "pending") continue;
+    if (!isD1PendingSettlementStatus(leg.status)) continue;
     const status = isVoid ? "void" : outcomes.get(leg.prediction_id);
     if (!status) continue;
     legStatements.push(db.prepare(
-      "UPDATE coupon_legs SET status = ?, result_status = ? WHERE id = ? AND owner_id = ? AND status = 'pending'",
+      "UPDATE coupon_legs SET status = ?, result_status = ? WHERE id = ? AND owner_id = ? " +
+      "AND lower(COALESCE(status, 'pending')) IN ('pending','open','in_play')",
     ).bind(status, status, leg.id, match.owner_id));
   }
   for (let offset = 0; offset < legStatements.length; offset += 40) {
@@ -636,7 +640,7 @@ export async function runD1AutomaticResultSync(
   const dueOffset = getRotatingBatchOffset(totalDueMatches, rotationSlot, MAX_DUE_MATCHES);
   const dueResult = totalDueMatches > 0
     ? await db.prepare(
-      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender " +
       "FROM matches WHERE " + duePredicate +
       " ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
     ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>()

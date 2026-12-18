@@ -113,6 +113,18 @@ describe("D1 coupon finance reconciliation", () => {
     })).toMatchObject({ status: "pending", payout: null, pending_legs: 1 });
   });
 
+  it("keeps legacy open and in-play legs pending until a confirmed result settles them", () => {
+    expect(calculateD1CouponFinance({
+      stake: 5,
+      target_legs: 3,
+      legs: [
+        { status: "won", odds: 1.5 },
+        { status: "open", odds: 1.8 },
+        { status: "in_play", odds: 1.6 },
+      ],
+    })).toMatchObject({ status: "pending", pending_legs: 2, payout: null });
+  });
+
   it("marks the coupon lost as soon as any leg is lost", () => {
     expect(calculateD1CouponFinance({
       stake: 4,
@@ -123,6 +135,19 @@ describe("D1 coupon finance reconciliation", () => {
         { status: "pending", odds: 1.6 },
       ],
     })).toMatchObject({ status: "lost", payout: null });
+  });
+
+  it("calculates the confirmed €5 single Under 3.5 win at odds 1.48", () => {
+    expect(calculateD1CouponFinance({
+      stake: 5,
+      target_legs: 1,
+      legs: [{ status: "won", odds: 1.48 }],
+    })).toMatchObject({
+      status: "won",
+      odds: 1.48,
+      potential_return: 7.4,
+      payout: 7.4,
+    });
   });
 
   it("calculates a won three-leg payout from active frozen leg odds", () => {

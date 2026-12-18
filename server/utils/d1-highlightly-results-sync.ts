@@ -443,7 +443,7 @@ export async function runD1HighlightlyResultsSync(
   const dueOffset = getRotatingBatchOffset(totalDue, rotationSlot, 400);
   const rows = totalDue > 0
     ? await db.prepare(
-      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender " +
       "FROM matches WHERE " + duePredicate +
       " ORDER BY kickoff_at DESC, id ASC LIMIT 400 OFFSET ?",
     ).bind(nowIso, fromIso, dueOffset).all<DueMatch>()
