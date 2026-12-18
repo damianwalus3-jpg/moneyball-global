@@ -108,6 +108,16 @@ function Kupony(){
   <PageHeader eyebrow="Portfel kuponów · automatyczne rozliczenia" title="Kupony" description="Przejrzysty podgląd kuponów MAIN, MEGA i JACKPOT. Każda pozycja zachowuje zatwierdzone typy, zamrożone kursy i historię rozliczenia." actions={<Button size="sm" variant="outline" onClick={()=>refreshResults.mutate({})} disabled={refreshResults.isPending}><RefreshCw className={refreshResults.isPending?"animate-spin":""}/>{refreshResults.isPending?"Rozliczam…":"Rozlicz teraz"}</Button>}/>
   {syncReport&&<section className="surface-card mb-4 p-3" aria-live="polite">
    <div className="font-semibold">Ostatnia synchronizacja wyników</div>
+   <div className="mb-2 mt-2 rounded-lg border border-border p-3 text-sm">
+    <div className="font-semibold">API-Football Pro · {syncReport.api_football_configured===true?"klucz skonfigurowany":syncReport.api_football_configured===false?"brak klucza":"brak danych o konfiguracji"}</div>
+    <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
+     <div><span className="text-muted-foreground">Zapytania</span><div className="num font-bold">{syncReport.api_football_requests??"—"}</div></div>
+     <div><span className="text-muted-foreground">Pobrane mecze</span><div className="num font-bold">{syncReport.api_football_fixtures_received??"—"}</div></div>
+     <div><span className="text-muted-foreground">Potwierdzenia API</span><div className="num font-bold">{syncReport.api_football_confirmations??"—"}</div></div>
+     <div><span className="text-muted-foreground">Limit/min pozostały</span><div className="num font-bold">{syncReport.api_football_remaining_per_minute??"—"}</div></div>
+    </div>
+    {syncReport.api_football_remaining_daily!=null&&<div className="mt-1 text-xs text-muted-foreground">Pozostały dzienny limit API: {syncReport.api_football_remaining_daily}</div>}
+   </div>
    <div className="mt-1 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
     <div><span className="text-muted-foreground">Mecze do sprawdzenia</span><div className="num font-bold">{syncReport.due_matches??"—"}</div></div>
     <div><span className="text-muted-foreground">Wyniki potwierdzone</span><div className="num font-bold">{syncReport.verified_results_saved??0}</div></div>
