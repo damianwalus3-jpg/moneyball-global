@@ -9,7 +9,7 @@ if (!existsSync(configPath)) {
 
 const config = JSON.parse(readFileSync(configPath, "utf8"));
 const crons = config.triggers?.crons ?? [];
-const expectedCron = "*/30 * * * *";
+const expectedCron = "*/30 * * * *";\nconst archiveCron = "5,35 * * * *";
 if (!crons.includes(expectedCron)) {
   throw new Error("Generated Worker is missing the expected Cron Trigger " + expectedCron + "; found: " + JSON.stringify(crons));
 }
@@ -44,7 +44,7 @@ for (const marker of [
   "D1_SCHEDULER_START_RECORD_FAILED",
   "moneyball_result_sync_runs",
   "moneyball_highlightly_sync_runs",
-  "moneyball-highlightly-results-sync",
+  "moneyball-highlightly-results-sync",\n  "moneyball-european-season-archive",\n  "runD1EuropeanArchiveBatch",
   "HIGHLIGHTLY_API_KEY",
   "FootyNomad",
   "ESPN",
@@ -56,4 +56,4 @@ for (const marker of [
 
 console.log("PASS generated Cron Trigger: " + expectedCron);
 console.log("PASS Worker main entry contains scheduled handler: " + main);
-console.log("PASS scheduled result-sync code and FootyNomad/ESPN markers are present in " + jsFiles.length + " bundle files");
+console.log("PASS scheduled result-sync and European archive code markers are present in " + jsFiles.length + " bundle files");
