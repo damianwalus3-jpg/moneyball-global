@@ -26,11 +26,16 @@ export default defineHandler(async (event) => {
                   'kickoff_at', m.kickoff_at,
                   'market', p.market,
                   'selection', p.selection,
-                  'probability', p.probability
+                  'probability', p.probability,
+                  'home_score', r.home_score,
+                  'away_score', r.away_score,
+                  'result_verified', r.verified,
+                  'result_source', r.source
                 ))
                 FROM coupon_legs l
                 LEFT JOIN matches m ON m.id = l.match_id AND m.owner_id = l.owner_id
                 LEFT JOIN predictions p ON p.id = l.prediction_id AND p.owner_id = l.owner_id
+                LEFT JOIN match_results r ON r.match_id = l.match_id AND r.owner_id = l.owner_id
                 WHERE l.coupon_id = c.id AND l.owner_id = c.owner_id
               ), '[]') AS legs
          FROM coupons c
