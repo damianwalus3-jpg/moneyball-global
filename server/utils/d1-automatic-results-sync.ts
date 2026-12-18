@@ -420,6 +420,7 @@ async function updatePredictionsForMatch(
   found: number;
   pendingBefore: number;
   unsupportedPending: number;
+  unsupportedMarketSelections: Record<string, number>;
 }> {
   const outcomes = new Map<string, "won" | "lost" | "void">();
   const predictionIds = new Set<string>();
@@ -427,6 +428,7 @@ async function updatePredictionsForMatch(
   let found = 0;
   let pendingBefore = 0;
   let unsupportedPending = 0;
+  const unsupportedMarketSelections: Record<string, number> = {};
   for (const store of stores) {
     const rows = await store.db.prepare(
       "SELECT id, owner_id, match_id, market, selection, odds, stake, settlement_status FROM predictions " +
@@ -447,7 +449,13 @@ async function updatePredictionsForMatch(
         voidReason,
       );
       if (!status) {
-        if (isPending) unsupportedPending += 1;
+        if (isPending) {
+          unsupportedPending += 1;
+          const market = String(prediction.market ?? "").trim() || "(empty)";
+          const selection = String(prediction.selection ?? "").trim() || "(empty)";
+          const key = market + " | " + selection;
+          unsupportedMarketSelections[key] = Number(unsupportedMarketSelections[key] ?? 0) + 1;
+        }
         continue;
       }
       outcomes.set(prediction.id, status);
@@ -478,7 +486,15 @@ async function updatePredictionsForMatch(
       assertD1BatchSucceeded(results, "prediction settlement for store " + store.name + " match " + match.id);
     }
   }
-  return { outcomes, predictionIds: [...predictionIds], newlySettled: newlySettledIds.size, found, pendingBefore, unsupportedPending };
+  return {
+    outcomes,
+    predictionIds: [...predictionIds],
+    newlySettled: newlySettledIds.size,
+    found,
+    pendingBefore,
+    unsupportedPending,
+    unsupportedMarketSelections,
+  };
 }
 
 async function reconcileD1Coupon(
@@ -763,6 +779,7 @@ export interface D1ResultSyncSummary {
   predictions_found?: number;
   pending_predictions_seen?: number;
   unsupported_pending_predictions?: number;
+  unsupported_pending_market_selections?: Record<string, number>;
   coupon_legs_found?: number;
   pending_coupon_legs_seen?: number;
   coupons_examined?: number;
@@ -911,6 +928,7 @@ export async function runD1AutomaticResultSync(
     predictions_found: 0,
     pending_predictions_seen: 0,
     unsupported_pending_predictions: 0,
+    unsupported_pending_market_selections: {},
     coupon_legs_found: 0,
     pending_coupon_legs_seen: 0,
     coupons_examined: 0,
@@ -1141,6 +1159,11 @@ export async function runD1AutomaticResultSync(
       summary.predictions_found = Number(summary.predictions_found) + processed.predictionsFound;
       summary.pending_predictions_seen = Number(summary.pending_predictions_seen) + processed.pendingPredictionsBefore;
       summary.unsupported_pending_predictions = Number(summary.unsupported_pending_predictions) + processed.unsupportedPendingPredictions;
+      const unsupportedSelections = summary.unsupported_pending_market_selections ?? {};
+      for (const [key, count] of Object.entries(processed.unsupportedMarketSelections)) {
+        unsupportedSelections[key] = Number(unsupportedSelections[key] ?? 0) + count;
+      }
+      summary.unsupported_pending_market_selections = unsupportedSelections;
       summary.coupon_legs_found = Number(summary.coupon_legs_found) + processed.couponLegsFound;
       summary.pending_coupon_legs_seen = Number(summary.pending_coupon_legs_seen) + processed.pendingCouponLegsBefore;
       summary.coupons_examined = Number(summary.coupons_examined) + processed.couponsExamined;
