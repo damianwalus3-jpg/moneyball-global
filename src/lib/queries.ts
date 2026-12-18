@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
-  fetchD1CouponPageData,
+  fetchD1CouponPageData,\n  fetchD1EuropeanArchiveStatus,
   fetchD1LatestScanRun,
   fetchD1MatchPage,
   fetchD1Statistics,
@@ -55,6 +55,19 @@ export function latestScanRunQuery() {
     refetchInterval: 5 * 60_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: false,
+  });
+}
+
+export function europeanArchiveStatusQuery() {
+  return queryOptions({
+    queryKey: ["european-archive-status"] as const,
+    queryFn: fetchD1EuropeanArchiveStatus,
+    retry: false,
+    staleTime: 60_000,
+    gcTime: 900_000,
+    refetchInterval: 5 * 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
 }
 
