@@ -3,9 +3,9 @@ import {
   allowAuthAttempt,
   createSession,
   getD1Environment,
+  hashDevicePairingCode,
   jsonResponse,
   parseJson,
-  sha256,
   validOrigin,
 } from "../../../../../utils/d1-auth";
 
@@ -48,7 +48,7 @@ export default defineHandler(async (event) => {
     }
 
     const now = new Date().toISOString();
-    const codeHash = await sha256("moneyball-device-pair|" + owner.id + "|" + code);
+    const codeHash = await hashDevicePairingCode(owner.id, code);
 
     // A single conditional UPDATE consumes the code. Concurrent/replayed requests
     // cannot both receive a session because only one update can match this row.
