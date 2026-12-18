@@ -72,11 +72,6 @@ interface ScoredPrediction {
   probabilities: Record<"1" | "X" | "2", number>;
 }
 
-interface TargetArchiveHistory {
-  fixture_id: number;
-  rows: HistoricalMatchRow[];
-}
-
 function safeInteger(value: unknown): number | null {
   const numeric = Number(value);
   return Number.isSafeInteger(numeric) ? numeric : null;
