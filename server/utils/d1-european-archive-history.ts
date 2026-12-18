@@ -211,6 +211,11 @@ export async function readD1EuropeanArchiveHistory(
 function sameArchivedFixture(left: HistoricalMatchRow, right: HistoricalMatchRow): boolean {
   if (!teamNamesMatch(left.home_team, right.home_team) ||
       !teamNamesMatch(left.away_team, right.away_team)) return false;
+  const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
+    .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const leftCountry = normalizeCountry(left.country);
+  const rightCountry = normalizeCountry(right.country);
+  if (leftCountry && rightCountry && leftCountry !== rightCountry) return false;
   // A local history feed may store the regulation-time score while another
   // source stores a different post-extra-time representation. Ordered teams
   // and a close kickoff are enough to identify the same scheduled fixture.
