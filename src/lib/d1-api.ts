@@ -28,6 +28,18 @@ export interface D1CouponCancelResult {
   idempotentReplay: boolean;
 }
 
+export interface D1CouponHistoryCleanupResult {
+  history_start: string;
+  deleted_coupons: number;
+  before_start: number;
+  extra: number;
+  other: number;
+  deleted_coupon_legs: number;
+  bankroll_transactions_detached: number;
+  bankroll_amounts_changed: boolean;
+  predictions_and_match_results_deleted: boolean;
+}
+
 export interface D1CouponReconcileResult {
   couponId: string;
   status: "pending" | "won" | "lost" | "void";
@@ -516,6 +528,14 @@ export async function cancelD1Coupon(couponId: string): Promise<D1CouponCancelRe
     idempotentReplay: result.idempotent_replay === true,
   };
 }
+
+export async function cleanD1CouponHistory(): Promise<D1CouponHistoryCleanupResult> {
+  return await d1Request<D1ApiEnvelope & D1CouponHistoryCleanupResult>("/api/d1/coupons/cleanup", {
+    method: "POST",
+    body: JSON.stringify({ confirmation: "CLEAR_COUPON_HISTORY_FROM_2026_12_17" }),
+  });
+}
+
 
 export async function reconcileD1Coupon(couponId: string): Promise<D1CouponReconcileResult> {
   const result = await d1Request<D1ApiEnvelope & {
