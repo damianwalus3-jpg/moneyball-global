@@ -376,6 +376,54 @@ async function getD1ReusableStoredResults(
   return output;
 }
 
+/**
+ * Aggregate read-only diagnostics for active coupons. Does not expose owner IDs,
+ * coupon IDs, stakes or bank balances; it only reports counts by coupon type/leg target.
+ */
+export function buildD1CouponReconciliationReadinessQuery(): string {
+  const normalizedStatus =
+    "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
+  return (
+    "WITH active_coupon_state AS (" +
+    " SELECT c.id, COALESCE(c.coupon_type, '(empty)') AS coupon_type, " +
+    " COALESCE(c.target_legs, 0) AS target_legs, COUNT(cl.id) AS actual_legs, " +
+    " SUM(CASE WHEN cl.id IS NOT NULL AND " + normalizedStatus + " NOT IN ('won','lost','void') THEN 1 ELSE 0 END) AS pending_legs, " +
+    " SUM(CASE WHEN cl.id IS NOT NULL AND " + normalizedStatus + " = 'lost' THEN 1 ELSE 0 END) AS lost_legs " +
+    " FROM coupons c LEFT JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id " +
+    " WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+    " GROUP BY c.id, c.coupon_type, c.target_legs" +
+    ") " +
+    "SELECT coupon_type, target_legs, COUNT(*) AS active_coupons, " +
+    " SUM(CASE WHEN ((upper(trim(coupon_type)) = 'JACKPOT' AND actual_legs BETWEEN 1 AND 20) " +
+    " OR (upper(trim(coupon_type)) <> 'JACKPOT' AND actual_legs = target_legs)) THEN 1 ELSE 0 END) AS structurally_complete_coupons, " +
+    " SUM(CASE WHEN pending_legs > 0 THEN 1 ELSE 0 END) AS coupons_with_pending_legs, " +
+    " SUM(CASE WHEN lost_legs > 0 THEN 1 ELSE 0 END) AS coupons_with_lost_legs, " +
+    " SUM(CASE WHEN pending_legs = 0 THEN 1 ELSE 0 END) AS coupons_with_all_legs_terminal, " +
+    " SUM(CASE WHEN ((upper(trim(coupon_type)) = 'JACKPOT' AND actual_legs BETWEEN 1 AND 20) " +
+    " OR (upper(trim(coupon_type)) <> 'JACKPOT' AND actual_legs = target_legs)) " +
+    " AND (lost_legs > 0 OR pending_legs = 0) THEN 1 ELSE 0 END) AS ready_for_reconciliation " +
+    "FROM active_coupon_state GROUP BY coupon_type, target_legs ORDER BY coupon_type, target_legs"
+  );
+}
+
+/**
+ * Show only aggregate labels for unresolved coupon leg snapshots so unsupported
+ * legacy market/pick values can be diagnosed without exposing individual coupons.
+ */
+export function buildD1PendingCouponLegSelectionDiagnosticsQuery(): string {
+  const normalizedStatus =
+    "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
+  return (
+    "SELECT COALESCE(NULLIF(trim(cl.prediction_type), ''), '(empty)') AS prediction_type, " +
+    "COALESCE(NULLIF(trim(cl.pick), ''), '(empty)') AS pick, " +
+    normalizedStatus + " AS status, COUNT(*) AS legs " +
+    "FROM coupon_legs cl INNER JOIN coupons c ON c.id = cl.coupon_id AND c.owner_id = cl.owner_id " +
+    "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+    "AND " + normalizedStatus + " NOT IN ('won','lost','void') " +
+    "GROUP BY prediction_type, pick, status ORDER BY legs DESC LIMIT 20"
+  );
+}
+
 export function buildD1ReadyCouponReconciliationQuery(
   limit = MAX_COUPON_RECONCILIATION_SWEEP,
 ): { sql: string; bindings: number[] } {
