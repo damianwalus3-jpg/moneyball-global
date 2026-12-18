@@ -131,7 +131,7 @@ describe("chronological European archive Poisson backtest", () => {
               },
               async all<T>() {
                 if (sql.includes("WITH eligible AS")) {
-                  return [{
+                  return { results: [{
                     fixture_id: 44,
                     league_id: 39,
                     competition: "Premier League",
@@ -141,9 +141,9 @@ describe("chronological European archive Poisson backtest", () => {
                     away_team: "Chelsea",
                     fulltime_home: null,
                     fulltime_away: 0,
-                  }] as T[];
+                  }] as T[] };
                 }
-                return [] as T[];
+                return { results: [] as T[] };
               },
             };
           },
@@ -179,7 +179,7 @@ describe("chronological European archive Poisson backtest", () => {
               },
               async all<T>() {
                 if (sql.includes("WITH eligible AS")) {
-                  return [{
+                  return { results: [{
                     fixture_id: TARGET.fixture_id,
                     league_id: TARGET.league_id,
                     competition: TARGET.competition,
@@ -189,11 +189,11 @@ describe("chronological European archive Poisson backtest", () => {
                     away_team: TARGET.away_team,
                     fulltime_home: TARGET.home_score,
                     fulltime_away: TARGET.away_score,
-                  }] as T[];
+                  }] as T[] };
                 }
-                if (sql.includes("FROM match_results")) return [] as T[];
+                if (sql.includes("FROM match_results")) return { results: [] as T[] };
                 if (sql.includes("WITH target_rows AS")) {
-                  return archiveHistory().filter((row) => row.source_type === "EUROPEAN_ARCHIVE").map((row, index) => ({
+                  return { results: archiveHistory().filter((row) => row.source_type === "EUROPEAN_ARCHIVE").map((row, index) => ({
                     target_fixture_id: TARGET.fixture_id,
                     fixture_id: 1000 + index,
                     league_id: TARGET.league_id,
@@ -206,9 +206,9 @@ describe("chronological European archive Poisson backtest", () => {
                     away_team: row.away_team,
                     fulltime_home: row.home_score,
                     fulltime_away: row.away_score,
-                  })) as T[];
+                  })) as T[] };
                 }
-                return [] as T[];
+                return { results: [] as T[] };
               },
             };
           },
