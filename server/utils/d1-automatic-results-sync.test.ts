@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildD1CouponReconciliationReadinessQuery,
+  buildD1PendingCouponLegSelectionDiagnosticsQuery,
   buildD1CouponLegLookupQueries,
   buildD1MatchesByPendingIdsQuery,
   buildD1PendingCouponMatchJoin,
@@ -72,6 +74,33 @@ describe("D1 coupon-leg lookup by authoritative prediction link", () => {
   });
 });
 
+
+describe("active coupon settlement readiness diagnostics", () => {
+  it("reports active coupon structure and settlement blockers without exposing coupon identities", () => {
+    const sql = buildD1CouponReconciliationReadinessQuery();
+    expect(sql).toContain("LEFT JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id");
+    expect(sql).toContain("COUNT(cl.id) AS actual_legs");
+    expect(sql).toContain("coupons_with_pending_legs");
+    expect(sql).toContain("coupons_with_lost_legs");
+    expect(sql).toContain("ready_for_reconciliation");
+    expect(sql).toContain("upper(trim(coupon_type)) = 'JACKPOT'");
+    expect(sql).toContain("actual_legs >= 1 AND actual_legs = target_legs");
+    expect(sql).not.toContain("owner_id AS");
+    expect(sql).not.toContain("stake");
+  });
+
+  it("groups unresolved coupon legs only by stored market, pick and status", () => {
+    const sql = buildD1PendingCouponLegSelectionDiagnosticsQuery();
+    expect(sql).toContain("prediction_type");
+    expect(sql).toContain("pick");
+    expect(sql).toContain("COUNT(*) AS legs");
+    expect(sql).toContain("NOT IN ('won','lost','void')");
+    expect(sql).toContain("GROUP BY cl.prediction_type, cl.pick, lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))");
+    expect(sql).toContain("LIMIT 20");
+    expect(sql).not.toContain("owner_id AS");
+    expect(sql).not.toContain("coupon_id AS");
+  });
+});
 
 describe("active coupon settlement retry selection", () => {
   it("loads both current and historical API-Football fixture source aliases", () => {
