@@ -29,13 +29,19 @@ describe("D1 transactional coupon request validation", () => {
     expect(parsed.options.stake).toBe(5);
   });
 
-  it("accepts a three-leg MEGA or EXTRA coupon", () => {
+  it("accepts three-leg MEGA coupons and rejects new EXTRA coupons", () => {
     const parsed = parseMoneyballCouponCreateRequest({
       request_id: requestId,
       coupons: [[predictionA, predictionB, predictionC]],
       options: { namePrefix: "MEGA", couponType: "MEGA", targetLegs: 3, stake: 5 },
     });
     expect(parsed.coupons[0]).toHaveLength(3);
+
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      coupons: [[predictionA, predictionB, predictionC]],
+      options: { namePrefix: "EXTRA", couponType: "EXTRA", targetLegs: 3, stake: 5 },
+    })).toThrow("Typ kuponu");
   });
 
   it("accepts a JACKPOT coupon with a variable number of legs and AKO near 3.00", () => {
