@@ -190,7 +190,7 @@ describe("chronological European archive Poisson backtest", () => {
                     league_id: TARGET.league_id,
                     season: 2026,
                     competition: TARGET.competition,
-                    country: TARGET.country,
+                    country: row.country ?? TARGET.country,
                     kickoff_at: row.kickoff_at,
                     status_short: "FT",
                     home_team: row.home_team,
