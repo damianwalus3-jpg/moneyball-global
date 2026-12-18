@@ -4,7 +4,7 @@ Date: 2026-12-18
 ## Purpose
 Measure whether the shared European season archive improves the Moneyball D1 Poisson engine, rather than treating a larger history count as proof of better predictions.
 
-## Implementation on this branch
+## Production implementation
 - New owner-authenticated read-only endpoint: `POST /api/d1/backtest/european-archive`.
 - Manual button and report on the authenticated Matches screen: **Czy archiwum poprawia prognozy?**
 - No new API-Football requests, no D1 writes, no prediction rows, no coupons, no bankroll changes, and no odds changes.
@@ -38,8 +38,13 @@ Measure whether the shared European season archive improves the Moneyball D1 Poi
 - Target-score null rejection.
 - Exact country, native-script matching, strict kickoff cutoff, cross-country rejection, unique head-to-head archive-use counting and duplicate protection.
 
-## Verification state
-- Branch: `feature/chronological-poisson-archive-backtest`.
-- PR, CI, production build and Cloudflare deployment are pending.
-- No production deploy is claimed for the backtest endpoint or UI.
-- The backtest runs only when a signed-in user presses the manual button. A user must run it after deployment to obtain real measured data.
+## Verification and production deployment
+- PR #289 merged to `main` on 2026-12-18.
+- Production merge commit: `fea6010e2b80d2e66d408d79512e7fb61e2db6af`.
+- PR CI: SUCCESS (run 50296250191); tests, TypeScript, build, cron verification and Wrangler dry-run all passed.
+- Post-merge Moneyball CI: SUCCESS (run 50296470841).
+- Cloudflare Workers production deployment: SUCCESS (run 50296470874).
+- Production health-check after deploy: 4/4 D1 databases ready; each has 11/11 migrations and no missing tables.
+- Public login route `/login?redirect=%2Fmecze` and `/api/d1/health` were checked after deployment.
+- No production backtest has been run through an authenticated user session yet. The user must sign in, open Mecze and press **Uruchom backtest** to calculate real archive-impact metrics.
+- Backtest is manual and read-only; it does not write predictions, coupons, bankroll entries or odds.
