@@ -1,10 +1,11 @@
 import {
   classifyPublicFixtureStatus,
   parseFootyNomadResultsForMatches,
+  normalizePublicResultTeam,
   type PublicScoreFixture,
 } from "./d1-results-public-feeds";
-import { getStores, processMatchResult } from "./d1-automatic-results-sync";
-import { assertD1BatchSucceeded, getRotatingBatchOffset, normalizeResultTeam, type D1ResultMatchIdentity } from "./d1-results-settlement";
+import { getD1PendingResultMatchIds, getStores, processMatchResult } from "./d1-automatic-results-sync";
+import { assertD1BatchSucceeded, getRotatingBatchOffset, type D1ResultMatchIdentity } from "./d1-results-settlement";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
@@ -159,7 +160,7 @@ export function inspectHighlightlyMatches(
 
   const output: HighlightlyScoreMatch[] = [];
   const sameTeams = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch) =>
-    normalizeResultTeam(candidate.home_team) === normalizeResultTeam(feed.home_team) &&
+    normalizePublicResultTeam(candidate.home_team) === normalizeResultTeam(feed.home_team) &&
     normalizeResultTeam(candidate.away_team) === normalizeResultTeam(feed.away_team);
   const withinKickoffWindow = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch) => {
     const a = Date.parse(String(candidate.kickoff_at ?? ""));
@@ -395,23 +396,31 @@ export async function runD1HighlightlyResultsSync(
   if (!apiKey) return { ok: false, reason: "HIGHLIGHTLY_API_KEY_NOT_CONFIGURED" };
 
   const nowIso = now.toISOString();
-  const fromIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const fromIso = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000).toISOString();
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
+  const stores = getStores(env);
+  const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
+  const pendingMatchClause = pendingMatchIds.length
+    ? " OR id IN (" + pendingMatchIds.map(() => "?").join(",") + ")"
+    : "";
+  const duePredicate =
+    "source = 'API-Football' AND external_id GLOB '[0-9]*' " +
+    "AND kickoff_at <= ? AND kickoff_at >= ? AND (" +
+    "(lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (" +
+    "SELECT 1 FROM match_results mr WHERE mr.owner_id = matches.owner_id " +
+    "AND mr.match_id = matches.id AND mr.verified = 1))" +
+    pendingMatchClause + ")";
   const dueCount = await db.prepare(
-    "SELECT COUNT(*) AS count FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
-    "AND kickoff_at <= ? AND kickoff_at >= ? " +
-    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned')",
-  ).bind(nowIso, fromIso).first<{ count: number }>();
+    "SELECT COUNT(*) AS count FROM matches WHERE " + duePredicate,
+  ).bind(nowIso, fromIso, ...pendingMatchIds).first<{ count: number }>();
   const totalDue = Number(dueCount?.count ?? 0);
   if (totalDue <= 0) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
   const dueOffset = getRotatingBatchOffset(totalDue, rotationSlot, 400);
   const rows = await db.prepare(
     "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
-    "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
-    "AND kickoff_at <= ? AND kickoff_at >= ? " +
-    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned') " +
-    "ORDER BY kickoff_at DESC, id ASC LIMIT 400 OFFSET ?",
-  ).bind(nowIso, fromIso, dueOffset).all<DueMatch>();
+    "FROM matches WHERE " + duePredicate +
+    " ORDER BY kickoff_at DESC, id ASC LIMIT 400 OFFSET ?",
+  ).bind(nowIso, fromIso, ...pendingMatchIds, dueOffset).all<DueMatch>();
   const scoped = partitionD1ResultMatches(rows.results ?? []);
   const due = scoped.eligible;
   if (!due.length) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
@@ -486,7 +495,6 @@ export async function runD1HighlightlyResultsSync(
       assertD1BatchSucceeded(batch, "Highlightly observation persistence");
     }
     summary.matched_fixtures = observationStatements.length;
-    const stores = getStores(env);
     for (const match of matches) {
       const matchRows = matches.filter((candidate) =>
         normalizeResultTeam(candidate.home_team) === normalizeResultTeam(match.home_team) &&
