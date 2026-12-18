@@ -117,7 +117,7 @@ function archiveHistorySql(countryCount: number): string {
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
       "fulltime_home,fulltime_away,away_team AS tracked_team FROM eligible" +
     "), ranked AS (" +
-      "SELECT *,ROW_NUMBER() OVER (PARTITION BY tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
+      "SELECT *,ROW_NUMBER() OVER (PARTITION BY country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
       "FROM appearances" +
     ") " +
     "SELECT DISTINCT fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
