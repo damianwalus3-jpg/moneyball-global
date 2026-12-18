@@ -205,6 +205,37 @@ describe("D1 coupon finance reconciliation", () => {
     })).toMatchObject({ status: "won", legs: 4, odds: 3, potential_return: 15, payout: 15 });
   });
 
+  it.each(["JACKPOT", "jackpot", "JackPot", " JACKPOT "])(
+    "settles variable-leg JACKPOT coupons regardless of stored type casing (%s)",
+    (couponType) => {
+      expect(calculateD1CouponFinance({
+        stake: 5,
+        target_legs: 3,
+        coupon_type: couponType,
+        legs: [
+          { status: "WON", odds: 1.2 },
+          { status: "won", odds: 1.25 },
+          { status: "won", odds: 1.25 },
+          { status: "won", odds: 1.6 },
+        ],
+      })).toMatchObject({ status: "won", legs: 4, odds: 3, potential_return: 15, payout: 15 });
+    },
+  );
+
+  it("keeps a variable-leg JACKPOT pending while any of its actual legs is unresolved", () => {
+    expect(calculateD1CouponFinance({
+      stake: 5,
+      target_legs: 3,
+      coupon_type: "jackpot",
+      legs: [
+        { status: "won", odds: 1.2 },
+        { status: "pending", odds: 1.25 },
+        { status: "won", odds: 1.25 },
+        { status: "won", odds: 1.6 },
+      ],
+    })).toMatchObject({ status: "pending", legs: 4, pending_legs: 1, payout: null });
+  });
+
   it("does not fabricate a payout when an active leg lacks a valid stored price", () => {
     expect(calculateD1CouponFinance({
       stake: 4,
