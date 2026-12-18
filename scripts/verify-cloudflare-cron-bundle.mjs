@@ -9,7 +9,8 @@ if (!existsSync(configPath)) {
 
 const config = JSON.parse(readFileSync(configPath, "utf8"));
 const crons = config.triggers?.crons ?? [];
-const expectedCron = "*/30 * * * *";\nconst archiveCron = "5,35 * * * *";
+const expectedCron = "*/30 * * * *";
+const archiveCron = "5,35 * * * *";
 if (!crons.includes(expectedCron)) {
   throw new Error("Generated Worker is missing the expected Cron Trigger " + expectedCron + "; found: " + JSON.stringify(crons));
 }
@@ -44,7 +45,9 @@ for (const marker of [
   "D1_SCHEDULER_START_RECORD_FAILED",
   "moneyball_result_sync_runs",
   "moneyball_highlightly_sync_runs",
-  "moneyball-highlightly-results-sync",\n  "moneyball-european-season-archive",\n  "runD1EuropeanArchiveBatch",
+  "moneyball-highlightly-results-sync",
+  "moneyball-european-season-archive",
+  "runD1EuropeanArchiveBatch",
   "HIGHLIGHTLY_API_KEY",
   "FootyNomad",
   "ESPN",
