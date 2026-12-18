@@ -124,7 +124,7 @@ function scorePrediction(
   probabilities["1"] /= total;
   probabilities.X /= total;
   probabilities["2"] /= total;
-  const predicted = (["1", "X", "2"] as const)
+  const predicted = (["1", "X", "2"] as ("1" | "X" | "2")[])
     .sort((left, right) => probabilities[right] - probabilities[left])[0];
   if (!predicted) return null;
   const archiveMatchesUsed = new Set(
@@ -150,7 +150,7 @@ function metricsFor(
   if (!rows.length) {
     return {
       predictions: 0,
-      coverage_percent: totalTargets > 0 ? 0 : 0,
+      coverage_percent: 0,
       accuracy_percent: null,
       brier_score: null,
       log_loss: null,
