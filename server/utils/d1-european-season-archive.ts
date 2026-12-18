@@ -223,7 +223,7 @@ async function requestApiFootball(
   path: string,
 ): Promise<{ payload: RecordValue; pagesTotal: number }> {
   const response = await fetchApiFootball({
-    apiKey: env.API_FOOTBALL_API_KEY ?? env.API_FOOTBALL_KEY ?? "",
+    apiKey: env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || "",
     proxyUrl: env.API_FOOTBALL_PROXY_URL,
     proxyToken: env.API_FOOTBALL_PROXY_TOKEN,
   }, path, 25_000);
@@ -326,7 +326,7 @@ export async function runD1EuropeanArchiveBatch(
     fixture_pages_saved:0,fixtures_saved:0,errors:[],
   };
   if (!db) throw new Error("EUROPEAN_ARCHIVE_D1_UNAVAILABLE");
-  if (!(env.API_FOOTBALL_API_KEY ?? env.API_FOOTBALL_KEY)) {
+  if (!(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY)) {
     summary.ok=false;
     summary.errors.push({code:"API_KEY_MISSING",message:"Brak klucza API-Football w ustawieniach serwera.",http_status:null});
     return summary;
