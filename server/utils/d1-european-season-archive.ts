@@ -114,7 +114,9 @@ function asBool(value: unknown): boolean | null {
 
 function readCoverage(season: RecordValue, key: string): boolean | null {
   const coverage = isRecord(season["coverage"]) ? season["coverage"] : {};
-  return asBool(coverage[key]);
+  const value = coverage[key];
+  if (key === "fixtures" && isRecord(value)) return true;
+  return asBool(value);
 }
 
 /** Parse only provider catalogues explicitly classified as European domestic senior men's leagues. */
