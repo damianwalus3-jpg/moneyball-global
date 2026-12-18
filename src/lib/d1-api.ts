@@ -399,6 +399,7 @@ export interface D1ResultsSyncSummary {
   coupon_reconciliation_sweep_examined?: number;
   coupon_reconciliation_sweep_settled?: number;
   coupon_reconciliation_sweep_errors?: number;
+  stored_dual_source_results_reused?: number;
   provider_errors?: string[];
 }
 export async function fetchD1ResultsPage(args: {
