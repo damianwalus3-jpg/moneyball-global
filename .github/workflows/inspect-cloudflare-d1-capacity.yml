@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: moneyball-preview-d1
+  group: moneyball-preview-capacity
   cancel-in-progress: false
 
 jobs:
