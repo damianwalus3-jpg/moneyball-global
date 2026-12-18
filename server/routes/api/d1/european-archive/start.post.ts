@@ -29,11 +29,13 @@ export default defineHandler(async (event) => {
     for (let season = FIRST_SEASON; season <= currentYear; season += 1) {
       const existing = await db.prepare(
         "SELECT status,last_synced_at,next_attempt_at FROM mb_european_archive_catalog WHERE season=? LIMIT 1",
-      ).bind(season).first<{ status: string; last_synced_at: string | null }>();
+      ).bind(season).first<{ status: string; last_synced_at: string | null; next_attempt_at: string | null }>();
       const lastSynced = Date.parse(String(existing?.last_synced_at ?? ""));
       const freshComplete = existing?.status === "complete" &&
         Number.isFinite(lastSynced) && Date.now() - lastSynced < catalogMaxAge;
-      if (freshComplete) continue;
+      const alreadyQueued = existing?.status === "queued" || existing?.status === "running";
+      const inBackoff = existing?.status === "error" && existing.next_attempt_at && existing.next_attempt_at > now;
+      if (freshComplete || alreadyQueued || inBackoff) continue;
 
       await db.prepare(
         "INSERT INTO mb_european_archive_catalog " +
