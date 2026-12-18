@@ -30,7 +30,7 @@ describe("shared European archive history integration", () => {
       },
     ]);
 
-    expect(plan.countries).toEqual(["Belgium"]);
+    expect(plan.countries).toEqual(["Belgium", "England"]);
     expect(plan.search_terms).toEqual(expect.arrayContaining(["arsenal", "chelsea", "loznica", "metalac"]));
     expect(new Set(plan.search_terms).size).toBe(plan.search_terms.length);
     expect(plan.search_terms).not.toContain("united");
@@ -126,6 +126,7 @@ describe("shared European archive history integration", () => {
     expect(capturedSql).toContain("team_rank<=10");
     expect(capturedSql).toContain("IN ('FT','AET','PEN')");
     expect(capturedSql).toContain("f.fulltime_home IS NOT NULL");
+    expect(capturedSql).toContain("lower(json_extract(search_entry.value,'$.country'))=lower(s.country)");
     expect(capturedBindings[0]).toBe("England");
     const entries = JSON.parse(String(capturedBindings[3])) as Array<{ country: string; term: string }>;
     expect(entries).toEqual(expect.arrayContaining([
