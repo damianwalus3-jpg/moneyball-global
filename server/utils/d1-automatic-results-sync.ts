@@ -506,28 +506,6 @@ async function reconcileD1Coupon(
 
   const official = (coupon.source_class ?? "UNCLASSIFIED") !== "PAPER";
 
-async function reconcileD1ReadyCoupons(
-  db: D1DatabaseBinding,
-  now: string,
-): Promise<{ examined: number; settled: number; errors: number }> {
-  const query = buildD1ReadyCouponReconciliationQuery();
-  const rows = await db.prepare(query.sql).bind(...query.bindings)
-    .all<{ id: string; owner_id: string }>();
-  let examined = 0;
-  let settled = 0;
-  let errors = 0;
-  for (const coupon of rows.results ?? []) {
-    examined += 1;
-    try {
-      const status = await reconcileD1Coupon(db, coupon.owner_id, coupon.id, now);
-      if (status === "won" || status === "lost" || status === "void") settled += 1;
-    } catch (error) {
-      errors += 1;
-      console.error("[moneyball-d1-coupon-sweep]", error instanceof Error ? error.message : "reconciliation_failed");
-    }
-  }
-  return { examined, settled, errors };
-}
   const statements = [
     db.prepare(
       "UPDATE coupons SET status = ?, combined_odds = COALESCE(?, combined_odds), " +
@@ -583,6 +561,29 @@ async function reconcileD1ReadyCoupons(
     throw new Error("D1 coupon finance batch failed for " + couponId);
   }
   return finance.status;
+}
+
+async function reconcileD1ReadyCoupons(
+  db: D1DatabaseBinding,
+  now: string,
+): Promise<{ examined: number; settled: number; errors: number }> {
+  const query = buildD1ReadyCouponReconciliationQuery();
+  const rows = await db.prepare(query.sql).bind(...query.bindings)
+    .all<{ id: string; owner_id: string }>();
+  let examined = 0;
+  let settled = 0;
+  let errors = 0;
+  for (const coupon of rows.results ?? []) {
+    examined += 1;
+    try {
+      const status = await reconcileD1Coupon(db, coupon.owner_id, coupon.id, now);
+      if (status === "won" || status === "lost" || status === "void") settled += 1;
+    } catch (error) {
+      errors += 1;
+      console.error("[moneyball-d1-coupon-sweep]", error instanceof Error ? error.message : "reconciliation_failed");
+    }
+  }
+  return { examined, settled, errors };
 }
 
 export async function processMatchResult(
