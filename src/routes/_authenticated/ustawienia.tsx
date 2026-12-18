@@ -262,7 +262,7 @@ function Ustawienia() {
                 <div>
                   <div className="font-medium">{database.name || key}</div>
                   <div className="text-xs text-muted-foreground">
-                    Migracje: {database.migrations_applied ?? 0}/{database.migrations_required ?? 9}
+                    Migracje: {database.migrations_applied ?? 0}/{database.migrations_required ?? 10}
                     {database.missing_tables?.length ? " · Brak tabel: " + database.missing_tables.join(", ") : ""}
                     {database.error ? " · " + database.error : ""}
                   </div>
