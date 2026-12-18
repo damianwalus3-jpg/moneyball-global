@@ -351,9 +351,17 @@ export default defineHandler(async (event) => {
         return fixture + ": " + quote.odds.toFixed(2) + " (" + quote.provider + " / " +
           quote.bookmaker + "; " + quote.capturedAt + ")";
       }).join(" | ");
+      const quoteEvidenceSnapshot = selectedWithQuotes.map(({ prediction, quote }) => ({
+        match_id: prediction.match_id,
+        odds: quote.odds,
+        provider: quote.provider,
+        bookmaker: quote.bookmaker,
+        captured_at: quote.capturedAt,
+      }));
       const couponNotes = [
         input.options.notes?.trim() ?? "",
         "Kursy potwierdzone przy zapisie kuponu: " + quoteEvidence,
+        "CURRENT_ODDS_SNAPSHOT_V1:" + JSON.stringify(quoteEvidenceSnapshot),
       ].filter(Boolean).join(" | ");
 
       // Prediction rows keep their immutable historical odds. The coupon legs
