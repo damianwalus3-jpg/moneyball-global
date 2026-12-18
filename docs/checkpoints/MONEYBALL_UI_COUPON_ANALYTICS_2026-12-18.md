@@ -53,3 +53,15 @@ Date: 2026-12-18 (Europe/Brussels)
 2. Run full `bun run test`, `bunx tsc --noEmit`, and `bun run build` through the repository CI.
 3. Only after green validation, merge to main and confirm the existing Cloudflare Worker deployment.
 4. Verify on Android that the main panel, Statistics, type/date/status filters and all historic coupon details render correctly with the owner’s signed-in D1 data.
+
+
+## Final merge and CI verification — 2026-12-18
+
+- PR #252 merged to `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/252
+- Merge commit: `37cdbd1f91e860451cda8222fec215c73c2fa154`.
+- Feature PR head passed Moneyball CI run `50240393767`: SUCCESS.
+- Passed: repository test suite, Deno shared/Edge checks, TypeScript, production build, generated Cloudflare Cron verification and Wrangler Worker binding dry-run.
+- The CI workflow is validation-only; it does not itself execute `wrangler deploy`. The available GitHub connector in this session exposes no Cloudflare deployment action/credentials.
+- Public Worker verification did not establish the running release: unauthenticated access to the private statistics route returns `login_required`. No signed-in Android session was available for a production visual smoke test.
+- Therefore: source changes are merged and CI-validated; **Cloudflare production deployment and authenticated Android display remain unconfirmed**. Do not claim the new interface is live until the Worker version is independently checked in Cloudflare or through an authenticated app session.
+- Next mobile verification: open the existing Moneyball app on Android, sign in, open `/statystyki`, and confirm the “Pula kontrolna · poza kuponami” section and the per-market table. If missing, collect the displayed app version / error for the deployment-path check.
