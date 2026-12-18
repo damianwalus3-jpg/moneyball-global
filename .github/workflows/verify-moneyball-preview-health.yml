@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
 
+# Serialize Preview database migrations and imports to avoid D1 write pressure.
 concurrency:
   group: moneyball-preview-d1
   cancel-in-progress: false
