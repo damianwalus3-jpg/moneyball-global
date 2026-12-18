@@ -99,6 +99,18 @@ export interface HighlightlyMatchInspection {
   diagnostics: HighlightlyMatchDiagnostics;
 }
 
+export interface HighlightlyTeamPairSample {
+  candidate_home_team?: string;
+  candidate_away_team?: string;
+  home_team: string;
+  away_team: string;
+  normalized_home: string;
+  normalized_away: string;
+  kickoff_at?: string;
+  kickoff_delta_minutes?: number;
+}
+
+
 /** Parse provider events and explain where exact D1 fixture matching fails. */
 export function inspectHighlightlyMatches(
   payload: unknown,
@@ -343,6 +355,8 @@ export interface HighlightlySyncSummary {
   candidate_no_team_match?: number;
   candidate_kickoff_mismatch?: number;
   candidate_ambiguous_matches?: number;
+  d1_team_pair_samples?: HighlightlyTeamPairSample[];
+  provider_team_pair_samples?: HighlightlyTeamPairSample[];
   matched_fixtures?: number;
   verified_results_saved?: number;
   void_fixtures?: number;
@@ -468,6 +482,51 @@ export async function runD1HighlightlyResultsSync(
     summary.candidate_no_team_match = highlightlyInspection.diagnostics.candidate_no_team_match;
     summary.candidate_kickoff_mismatch = highlightlyInspection.diagnostics.candidate_kickoff_mismatch;
     summary.candidate_ambiguous_matches = highlightlyInspection.diagnostics.candidate_ambiguous_matches;
+    summary.d1_team_pair_samples = matches
+      .filter((match) => brusselsDay(match.kickoff_at) === date)
+      .slice(0, 5)
+      .map((match) => ({
+        home_team: match.home_team,
+        away_team: match.away_team,
+        normalized_home: normalizePublicResultTeam(match.home_team),
+        normalized_away: normalizePublicResultTeam(match.away_team),
+      }));
+    const providerData = highlightlyResponse.matches as { data?: unknown[] };
+    const providerTeamPairs = (Array.isArray(providerData?.data) ? providerData.data : [])
+      .flatMap((raw) => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+        const event = raw as HighlightlyMatch;
+        const home = String(event.homeTeam?.name ?? "").trim();
+        const away = String(event.awayTeam?.name ?? "").trim();
+        const kickoff = typeof event.date === "string" ? event.date : "";
+        if (!home || !away || !kickoff || brusselsDay(kickoff) !== date) return [];
+        return [{
+          home_team: home,
+          away_team: away,
+          normalized_home: normalizePublicResultTeam(home),
+          normalized_away: normalizePublicResultTeam(away),
+          kickoff_at: kickoff,
+        }];
+      });
+    // For each queued Moneyball fixture, retain the three provider events closest
+    // to its kickoff. This makes name mismatches diagnosable without accepting
+    // fuzzy matches for settlement.
+    summary.provider_team_pair_samples = matches
+      .filter((match) => brusselsDay(match.kickoff_at) === date)
+      .slice(0, 5)
+      .flatMap((candidate) => {
+        const candidateKickoff = Date.parse(candidate.kickoff_at);
+        if (!Number.isFinite(candidateKickoff)) return [];
+        return providerTeamPairs
+          .map((provider) => ({
+            ...provider,
+            candidate_home_team: candidate.home_team,
+            candidate_away_team: candidate.away_team,
+            kickoff_delta_minutes: Math.round(Math.abs(Date.parse(provider.kickoff_at) - candidateKickoff) / 60_000),
+          }))
+          .sort((a, b) => a.kickoff_delta_minutes! - b.kickoff_delta_minutes!)
+          .slice(0, 3);
+      });
     const observedAt = new Date().toISOString();
     const observationStatements = [];
     for (const match of matches) {
