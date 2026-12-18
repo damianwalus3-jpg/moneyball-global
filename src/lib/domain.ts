@@ -575,6 +575,43 @@ export function buildSingleCouponBatch<T extends { match_id: string; probability
     .map((candidate) => [candidate]);
 }
 
+/** Build the complete daily package without reusing any fixture across coupons. */
+export interface AutomaticCouponPackage<T> {
+  main: T[][];
+  mega: T[][];
+  jackpot: T[];
+}
+
+export function buildAutomaticCouponPackage<T extends {
+  match_id: string;
+  probability: number | null;
+  odds: number | null;
+}>(candidates: T[]): AutomaticCouponPackage<T> | null {
+  const eligible = candidates.filter((candidate) =>
+    candidate.probability != null &&
+    Number.isFinite(Number(candidate.probability)) &&
+    Number(candidate.probability) > CANDIDATE_MIN_PROBABILITY &&
+    Number(candidate.probability) <= 100 &&
+    candidate.odds != null &&
+    Number.isFinite(Number(candidate.odds)) &&
+    Number(candidate.odds) > 1
+  );
+  const main = buildSingleCouponBatch(eligible, 3);
+  if (main.length !== 3) return null;
+
+  const usedMatchIds = new Set(main.flat().map((candidate) => candidate.match_id));
+  const afterMain = eligible.filter((candidate) => !usedMatchIds.has(candidate.match_id));
+  const mega = buildCouponBatch(afterMain, 2);
+  if (mega.length !== 2) return null;
+  mega.flat().forEach((candidate) => usedMatchIds.add(candidate.match_id));
+
+  const afterMega = eligible.filter((candidate) => !usedMatchIds.has(candidate.match_id));
+  const jackpot = buildJackpotCoupon(afterMega);
+  if (!jackpot.length || jackpot.some((candidate) => usedMatchIds.has(candidate.match_id))) return null;
+
+  return { main, mega, jackpot };
+}
+
 export function validateCoupon(
   legs: { match_id: string; probability: number | null; odds?: number | null }[],
   usedMatchIds: Set<string> = new Set(),
