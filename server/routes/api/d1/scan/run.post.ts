@@ -1032,7 +1032,8 @@ export default defineHandler(async(event)=>{
       locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       fixture_coverage:{analyzed:fixturesAnalyzed,with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
-      stake_per_coupon:STAKE,history_source:"D1 verified match_results",
+       archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,lookback_days:archivedHistory.lookback_days},
+       stake_per_coupon:STAKE,history_source:mergedHistory.archive_rows_added>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (no additional archive rows matched this scan)",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
