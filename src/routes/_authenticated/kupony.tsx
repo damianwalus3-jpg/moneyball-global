@@ -195,7 +195,9 @@ function Kupony() {
     success: (result) =>
       "Usunięto " +
       result.deleted_coupons +
-      " kuponów. Stawki, zwroty, saldo i historia portfela zachowane.",
+      " kuponów i " +
+      result.jackpot_entries_deleted +
+      " powiązanych wpisów JACKPOT. Stawki, zwroty, saldo i historia portfela zachowane.",
     onDone: () => setCleanupDialogOpen(false),
   });
 
@@ -269,7 +271,8 @@ function Kupony() {
                 <p className="text-xs text-muted-foreground">
                   MAIN, MEGA, JACKPOT i TEST od 17 grudnia pozostaną. Wpisy portfela, stawki,
                   zwroty, kwoty i saldo nie zostaną zmienione — zostanie odłączone tylko techniczne
-                  powiązanie wpisu z usuwanym kuponem. Prognozy, mecze i wyniki pozostają nietknięte.
+                  powiązanie wpisu z usuwanym kuponem. Powiązane wpisy rejestru JACKPOT zostaną usunięte,
+                  aby nie blokowały kasowania kuponów. Prognozy, mecze i wyniki pozostają nietknięte.
                 </p>
                 <AlertDialogFooter>
                   <AlertDialogCancel disabled={cleanupHistory.isPending}>Anuluj</AlertDialogCancel>
