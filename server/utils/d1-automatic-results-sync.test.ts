@@ -119,6 +119,7 @@ describe("safe reuse of persisted dual-source results", () => {
     expect(isReusableD1VerifiedResult("FootyNomad+ESPN", -1, 1)).toBe(false);
     expect(isReusableD1VerifiedResult("FootyNomad+ESPN", 2, 1.5)).toBe(false);
     expect(isReusableD1VerifiedResult("FootyNomad+ESPN", null, 1)).toBe(false);
+    expect(isReusableD1VerifiedResult("UnknownFeed+ESPN", 2, 1)).toBe(false);
   });
 });
 
