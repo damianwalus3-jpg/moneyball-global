@@ -68,7 +68,7 @@ function brusselsDay(value: string | null | undefined): string | null {
 function parseUtcTimestamp(value: string | null | undefined): string | null {
   if (!value) return null;
   const raw = value.trim();
-  const normalized = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(raw) ? raw : raw + "Z";
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : raw + "Z";
   const timestamp = Date.parse(normalized);
   return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
 }
@@ -102,7 +102,7 @@ export function parseTheSportsDbResult(
   for (const event of events) {
     if (!event || String(event.strSport ?? "").toLowerCase() !== "soccer") continue;
     const apiFootballId = String(event.idAPIfootball ?? "");
-    if (!/^\\d+$/.test(apiFootballId) || apiFootballId !== String(match.external_id)) continue;
+    if (!/^\d+$/.test(apiFootballId) || apiFootballId !== String(match.external_id)) continue;
 
     const home = String(event.strHomeTeam ?? "");
     const away = String(event.strAwayTeam ?? "");
@@ -142,7 +142,7 @@ function buildTheSportsDbSearchUrl(match: D1ResultMatchIdentity, date: string): 
   const home = toTheSportsDbSearchName(match.home_team);
   const away = toTheSportsDbSearchName(match.away_team);
   const params = new URLSearchParams({
-    e: home.replace(/\\s+/g, "_") + "_vs_" + away.replace(/\\s+/g, "_"),
+    e: home.replace(/\s+/g, "_") + "_vs_" + away.replace(/\s+/g, "_"),
     d: date,
   });
   return "https://www.thesportsdb.com/api/v1/json/123/searchevents.php?" + params.toString();
@@ -165,8 +165,8 @@ export function selectOpenLigaDbShortcut(match: Pick<D1ResultMatchIdentity, "hom
   const country = normalizeResultTeam(match.country);
   if (country !== "germany" && country !== "deutschland") return null;
   const competition = normalizeResultTeam(match.competition);
-  if (/\\b2\\s*bundesliga\\b/.test(competition) || competition === "2 bundesliga") return "bl2";
-  if (/\\b3\\s*liga\\b/.test(competition) || competition === "3 liga") return "bl3";
+  if (/\b2\s*bundesliga\b/.test(competition) || competition === "2 bundesliga") return "bl2";
+  if (/\b3\s*liga\b/.test(competition) || competition === "3 liga") return "bl3";
   if (competition.includes("bundesliga")) return "bl1";
   return null;
 }
