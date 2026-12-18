@@ -774,9 +774,9 @@ export async function processMatchResult(
     affectedCoupons.add(leg.coupon_id);
     if (!isD1PendingCouponLegStatus(leg.status)) continue;
     const predictionOutcome = outcomes.get(leg.prediction_id);
-    // Older/imported coupon legs keep their own market + pick snapshot. Use it
-    // only when the linked prediction cannot resolve this result.
-    const snapshotOutcome = predictionOutcome ? null : resolveD1PredictionSettlementStatus(
+    // Coupon leg snapshots freeze the user's accepted selection. Prefer that
+    // immutable market/pick pair even if the linked prediction was later edited.
+    const snapshotOutcome = resolveD1PredictionSettlementStatus(
       "pending",
       null,
       null,
@@ -785,9 +785,9 @@ export async function processMatchResult(
       leg.prediction_type,
       leg.pick,
     );
-    const status = isVoid ? "void" : predictionOutcome ?? snapshotOutcome;
+    const status = isVoid ? "void" : snapshotOutcome ?? predictionOutcome;
     if (!status) continue;
-    if (!predictionOutcome && snapshotOutcome) couponLegSnapshotSettlements += 1;
+    if (snapshotOutcome && !predictionOutcome) couponLegSnapshotSettlements += 1;
     legStatements.push(db.prepare(
       "UPDATE coupon_legs SET status = ?, result_status = ? WHERE id = ? AND owner_id = ? " +
       "AND lower(replace(replace(COALESCE(status, 'pending'), ' ', '_'), '-', '_')) NOT IN ('won','lost','void')",
