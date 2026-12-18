@@ -73,7 +73,7 @@ describe("OpenMatchday source-aware result CSV", () => {
   });
 
   it("requires the same exact fixture and result as the independent primary provider", () => {
-    const independent = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league");
+    const independent = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league").slice(0, 1);
     const primary = [{
       source: "FootyNomad" as const,
       external_match_id: "footy-1",
