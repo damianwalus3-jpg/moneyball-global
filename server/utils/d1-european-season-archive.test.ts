@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseEuropeanArchiveLeagueSeasons,
   parseEuropeanArchiveFixtures,
+  parseEuropeanArchiveStandings,
 } from "./d1-european-season-archive";
 
 describe("European league season archive parsing", () => {
@@ -108,5 +109,69 @@ describe("European league season archive parsing", () => {
       },
     ], 2024);
     expect(rows[0]?.fixtures_coverage).toBe(false);
+  });
+
+  it("parses historical league table positions and standings metrics", () => {
+    const leagueSeason = {
+      league_id: 78,
+      season: 2024,
+      league_name: "Bundesliga",
+      country: "Germany",
+      country_code: "DE",
+      season_start: "2024-08-23",
+      season_end: "2025-05-17",
+      is_current: false,
+      fixtures_coverage: true,
+      standings_coverage: true,
+    };
+    const rows = parseEuropeanArchiveStandings([
+      {
+        league: {
+          id: 78,
+          season: 2024,
+          standings: [[
+            {
+              rank: 1,
+              team: { id: 10, name: "Team A" },
+              points: 76,
+              goalsDiff: 45,
+              group: "Regular Season",
+              form: "WWDWW",
+              description: "Promotion - Champions League (League phase)",
+              update: "2025-05-17T17:00:00+00:00",
+              all: {
+                played: 34, win: 23, draw: 7, lose: 4,
+                goals: { for: 85, against: 40 },
+              },
+            },
+            {
+              rank: 2,
+              team: { id: 11, name: "Team B U19" },
+              points: 60,
+              goalsDiff: 20,
+              all: { played: 34, win: 18, draw: 6, lose: 10, goals: { for: 60, against: 40 } },
+            },
+          ]],
+        },
+      },
+    ], leagueSeason);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      league_id: 78,
+      season: 2024,
+      group_name: "Regular Season",
+      rank: 1,
+      team_id: 10,
+      team_name: "Team A",
+      points: 76,
+      goals_diff: 45,
+      played: 34,
+      wins: 23,
+      draws: 7,
+      loses: 4,
+      goals_for: 85,
+      goals_against: 40,
+      form: "WWDWW",
+    });
   });
 });
