@@ -434,7 +434,7 @@ export function buildD1PendingCouponLegMatchDiagnosticsQuery(): string {
   const linkedMatchId = "COALESCE(p.match_id, cl.match_id)";
   return (
     "WITH pending_coupon_legs AS (" +
-    " SELECT cl.id, " + linkedMatchId + " AS linked_match_id, " +
+    " SELECT 1 AS leg_marker, " + linkedMatchId + " AS linked_match_id, " +
     " m.id AS found_match_id, m.source AS match_source, m.external_id, " +
     " m.kickoff_at, m.status AS match_status, mr.match_id AS verified_result_match_id " +
     " FROM coupon_legs cl INNER JOIN coupons c ON c.id = cl.coupon_id AND c.owner_id = cl.owner_id " +
