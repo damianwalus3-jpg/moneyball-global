@@ -93,3 +93,19 @@ At the final tested code head `4a0880092d98c7022beb0cd7a28865405081bb4b`:
 1. Build a meaningful paired chronological benchmark with a verified baseline history; do not claim uplift from the empty-owner staging probe.
 2. Validate shared archive visibility and sign-in from both Android devices.
 3. Only after explicit approval and all staging gates pass, consider production migration 0013 and controlled production import.
+
+
+## Latest repeat verification and production schedule guard — 2026-12-18
+
+Latest application-code head: `eb4406b2683755d36c9ed1883365b64102de9afb`.
+
+- Added an explicit production safety gate to the OpenFootball scheduled handler. Preview is allowed for controlled staging; outside Preview the cron runs only when `OPENFOOTBALL_ARCHIVE_ENABLED` is exactly `true`. With the variable absent, a production deployment does not begin automatic OpenFootball imports.
+- Added regression tests for Preview allowance, production default-off and exact literal opt-in.
+- Moneyball CI run `50374215235`: SUCCESS — 68 test files, 569 tests; Supabase Edge checks, D1 migration utility validation, TypeScript, build, generated Cron verification and Wrangler bindings dry-run all passed.
+- Preview staging verification run `50374215002`: SUCCESS on the latest application-code head. Preview health identified the four isolated staging D1 databases, all with 13/13 migrations and no missing tables.
+- The repeat import again completed 46/46 league-seasons over 3 seasons, with 11,259 unique fixtures and 11,259 complete full-time result pairs.
+- Idempotency replay again kept the Austrian Bundesliga 2024/25 count at 194 unique fixtures after two imports.
+- Read-only Poisson probe again returned 1,194 chronological history links, 1,132 archive matches used and 61 archive-augmented predictions (95.3% coverage). Baseline predictions and paired fixtures remained 0; no forecast uplift, ROI or EV profitability is established.
+- The one-time Preview import token was removed successfully.
+- Staging provisioning run `50374214651` and capacity inspection run `50374214822`: SUCCESS. Production data migration run `50374214654`: SKIPPED.
+- PR #293 remains OPEN / DRAFT. No production migration, production archive import or cutover occurred.
