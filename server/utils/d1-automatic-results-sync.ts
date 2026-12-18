@@ -28,6 +28,8 @@ export interface D1DueMatch {
   status: string;
   country?: string;
   competition?: string;
+  league?: string;
+  gender?: string;
 }
 type DueMatch = D1DueMatch;
 
@@ -225,7 +227,7 @@ export async function getD1MatchesByPendingIds(
   for (const chunk of chunkD1PendingResultMatchIds(ids)) {
     const placeholders = chunk.map(() => "?").join(",");
     const result = await db.prepare(
-      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender " +
       "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
       "AND kickoff_at <= ? AND kickoff_at >= ? AND id IN (" + placeholders + ")",
     ).bind(nowIso, fromIso, ...chunk).all<D1DueMatch>();
@@ -636,7 +638,7 @@ export async function runD1AutomaticResultSync(
   const dueOffset = getRotatingBatchOffset(totalDueMatches, rotationSlot, MAX_DUE_MATCHES);
   const dueResult = totalDueMatches > 0
     ? await db.prepare(
-      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender " +
       "FROM matches WHERE " + duePredicate +
       " ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
     ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>()
