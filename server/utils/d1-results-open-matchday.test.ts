@@ -158,6 +158,67 @@ describe("OpenMatchday source-aware result CSV", () => {
   });
 });
 
+describe("OpenMatchday coupon priority", () => {
+  it("fetches coupon-linked competition CSVs before rotating background competitions", async () => {
+    const countries: Array<[string, string]> = [
+      ["England", "Premier League"], ["Spain", "La Liga"], ["Germany", "Bundesliga"],
+      ["Italy", "Serie A"], ["France", "Ligue 1"],
+    ];
+    const matches = countries.map(([country, competition], index) => ({
+      ...belgianMatch,
+      external_id: String(2000 + index),
+      country,
+      competition,
+      home_team: "Priority Home " + index,
+      away_team: "Priority Away " + index,
+    }));
+    const urls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      urls.push(String(input));
+      return new Response("date,time,home,away,ft_home,ft_away,source\n", { status: 200 });
+    };
+
+    const result = await fetchOpenMatchdayResults(
+      matches,
+      3,
+      2,
+      mockFetch,
+      [matches[4]!],
+    );
+
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toContain("FRA_1_ligue-1");
+    expect(result.competitionsQueried[0]).toBe("FRA_1_ligue-1");
+    expect(result.errors).toEqual([]);
+  });
+
+  it("rotates overflow coupon competitions so a stale coupon queue cannot starve the ninth league", async () => {
+    const countries: Array<[string, string]> = [
+      ["England", "Premier League"], ["England", "Championship"], ["England", "League One"],
+      ["England", "League Two"], ["Spain", "La Liga"], ["Spain", "Segunda Division"],
+      ["Germany", "Bundesliga"], ["Germany", "2. Bundesliga"], ["Italy", "Serie A"],
+    ];
+    const matches = countries.map(([country, competition], index) => ({
+      ...belgianMatch,
+      external_id: String(3000 + index),
+      country,
+      competition,
+      home_team: "Overflow Home " + index,
+      away_team: "Overflow Away " + index,
+    }));
+    const mockFetch: typeof fetch = async () =>
+      new Response("date,time,home,away,ft_home,ft_away,source\n", { status: 200 });
+
+    const first = await fetchOpenMatchdayResults(matches, 0, 8, mockFetch, matches);
+    const ninthFolder = "ITA_1_serie-a";
+    const second = await fetchOpenMatchdayResults(matches, 1, 8, mockFetch, matches);
+
+    expect(first.competitionsQueried).toHaveLength(8);
+    expect(second.competitionsQueried).toHaveLength(8);
+    expect(first.competitionsQueried).not.toContain(ninthFolder);
+    expect(second.competitionsQueried).toContain(ninthFolder);
+  });
+});
 
 describe("UEFA Conference League coupon result confirmation", () => {
   it("matches the real Kauno Žalgiris 0-3 Freiburg result by teams and kickoff across independent feeds", () => {
