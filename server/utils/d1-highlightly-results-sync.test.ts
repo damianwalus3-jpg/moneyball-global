@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchHighlightly, inspectHighlightlyMatches, parseHighlightlyMatches } from "./d1-highlightly-results-sync";
+import { fetchHighlightly, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, parseHighlightlyMatches } from "./d1-highlightly-results-sync";
 
 const match = {
   external_id: "123",
@@ -116,6 +116,12 @@ describe("Highlightly result parser", () => {
       candidate_kickoff_matches: 1,
       matched_fixtures: 1,
     });
+  });
+
+  it("scores diagnostic name similarity without relaxing fixture acceptance", () => {
+    expect(getHighlightlyDiagnosticTeamSimilarity("Crewe", "Crewe Alexandra")).toBe(0.5);
+    expect(getHighlightlyDiagnosticTeamSimilarity("Ham-Kam", "HamKam")).toBe(1);
+    expect(getHighlightlyDiagnosticTeamSimilarity("Salford City", "Real Madrid")).toBe(0);
   });
 
   it("matches the verified Kongsvinger and HamKam provider name variants", () => {

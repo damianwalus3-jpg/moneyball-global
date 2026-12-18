@@ -99,6 +99,19 @@ export interface HighlightlyMatchInspection {
   diagnostics: HighlightlyMatchDiagnostics;
 }
 
+/** Diagnostic-only similarity score; never used to accept or settle a fixture. */
+export function getHighlightlyDiagnosticTeamSimilarity(left: unknown, right: unknown): number {
+  const normalizedLeft = normalizePublicResultTeam(left);
+  const normalizedRight = normalizePublicResultTeam(right);
+  if (!normalizedLeft || !normalizedRight) return 0;
+  if (normalizedLeft === normalizedRight) return 1;
+  if (normalizedLeft.replace(/\s+/g, "") === normalizedRight.replace(/\\s+/g, "")) return 1;
+  const leftTokens = new Set(normalizedLeft.split(" "));
+  const rightTokens = new Set(normalizedRight.split(" "));
+  const shared = [...leftTokens].filter((token) => rightTokens.has(token)).length;
+  return shared / Math.max(leftTokens.size, rightTokens.size);
+}
+
 export interface HighlightlyTeamPairSample {
   candidate_home_team?: string;
   candidate_away_team?: string;
@@ -108,6 +121,9 @@ export interface HighlightlyTeamPairSample {
   normalized_away: string;
   kickoff_at?: string;
   kickoff_delta_minutes?: number;
+  home_name_similarity?: number;
+  away_name_similarity?: number;
+  team_pair_similarity?: number;
 }
 
 
@@ -523,8 +539,16 @@ export async function runD1HighlightlyResultsSync(
             candidate_home_team: candidate.home_team,
             candidate_away_team: candidate.away_team,
             kickoff_delta_minutes: Math.round(Math.abs(Date.parse(provider.kickoff_at) - candidateKickoff) / 60_000),
+            home_name_similarity: getHighlightlyDiagnosticTeamSimilarity(candidate.home_team, provider.home_team),
+            away_name_similarity: getHighlightlyDiagnosticTeamSimilarity(candidate.away_team, provider.away_team),
+            team_pair_similarity:
+              getHighlightlyDiagnosticTeamSimilarity(candidate.home_team, provider.home_team) +
+              getHighlightlyDiagnosticTeamSimilarity(candidate.away_team, provider.away_team),
           }))
-          .sort((a, b) => a.kickoff_delta_minutes! - b.kickoff_delta_minutes!)
+          .sort((a, b) =>
+            b.team_pair_similarity! - a.team_pair_similarity! ||
+            a.kickoff_delta_minutes! - b.kickoff_delta_minutes!
+          )
           .slice(0, 3);
       });
     const observedAt = new Date().toISOString();
