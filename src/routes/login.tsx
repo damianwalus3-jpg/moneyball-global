@@ -4,7 +4,6 @@ import { Brand } from "@/components/app/AppShell";
 import { Field } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getSupabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/login")({
   ssr: false,
@@ -24,13 +23,14 @@ export const Route = createFileRoute("/login")({
   component: Login,
 });
 
-type LoginMode = "activate" | "login" | "reset";
+type LoginMode = "activate" | "login" | "reset" | "pair";
 
 function Login() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<LoginMode>("login");
   const [email, setEmail] = useState("");
   const [setupCode, setSetupCode] = useState("");
+  const [pairingCode, setPairingCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
@@ -47,6 +47,7 @@ function Login() {
   function changeMode(next: LoginMode) {
     setMode(next);
     setSetupCode("");
+    setPairingCode("");
     setPassword("");
     setConfirmPassword("");
     setError("");
@@ -57,14 +58,18 @@ function Login() {
     setBusy(true);
     setError("");
     try {
-      const endpoint = mode === "activate"
-        ? "/api/d1/auth/setup"
-        : mode === "reset"
-          ? "/api/d1/auth/reset"
-          : "/api/d1/auth/login";
-      const payload = mode === "login"
-        ? { email, password }
-        : { email, setupCode, password };
+      const endpoint = mode === "pair"
+        ? "/api/d1/auth/device-pair/exchange"
+        : mode === "activate"
+          ? "/api/d1/auth/setup"
+          : mode === "reset"
+            ? "/api/d1/auth/reset"
+            : "/api/d1/auth/login";
+      const payload = mode === "pair"
+        ? { email, pairingCode }
+        : mode === "login"
+          ? { email, password }
+          : { email, setupCode, password };
       const response = await fetch(endpoint, {
         method: "POST",
         credentials: "same-origin",
@@ -74,45 +79,10 @@ function Login() {
       const result = await response.json() as { ok?: boolean; error?: string };
       if (!response.ok || !result.ok) {
         if (mode === "login" && result.error === "PASSWORD_SETUP_REQUIRED") {
-          // The original Supabase password was intentionally not exported into D1.
-          // Verify it with the original Auth project, then enroll the same password
-          // as a PBKDF2 hash in D1 without revoking this owner's existing sessions.
-          const supabase = getSupabase();
-          if (!supabase) {
-            throw new Error("Nie można połączyć z poprzednim systemem logowania. Użyj aktywacji jednorazowej.");
-          }
-          const { data: legacyAuth, error: legacyError } = await supabase.auth.signInWithPassword({
-            email: email.trim(),
-            password,
-          });
-          if (legacyError || !legacyAuth.session?.access_token) {
-            throw new Error("Nie udało się potwierdzić dotychczasowego hasła w poprzednim systemie. Sprawdź hasło albo użyj jednorazowej aktywacji.");
-          }
-
-          const bridgeResponse = await fetch("/api/d1/auth/supabase-migrate", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: email.trim(),
-              password,
-              accessToken: legacyAuth.session.access_token,
-            }),
-          });
-          const bridgeResult = await bridgeResponse.json() as { ok?: boolean; error?: string };
-          if (!bridgeResponse.ok || !bridgeResult.ok) {
-            const bridgeMessages: Record<string, string> = {
-              LEGACY_CREDENTIALS_NOT_CONFIRMED: "Nie udało się potwierdzić tożsamości w poprzednim systemie.",
-              OWNER_ACCOUNT_NOT_FOUND: "Konto starego logowania nie pasuje do konta Moneyball D1.",
-              D1_PASSWORD_ALREADY_SET: "Konto ma już inne hasło D1. Nie zmieniono go.",
-              ACCOUNT_DISABLED: "Konto właściciela jest wyłączone.",
-              PASSWORD_MIGRATION_FAILED: "Nie udało się bezpiecznie przenieść hasła do D1. Spróbuj ponownie.",
-              TOO_MANY_LOGIN_ATTEMPTS: "Za dużo prób logowania. Odczekaj 10 minut.",
-            };
-            throw new Error(bridgeMessages[bridgeResult.error ?? ""] ?? bridgeResult.error ?? "Nie udało się zakończyć logowania.");
-          }
-          await navigate({ to: "/panel", replace: true });
-          return;
+          throw new Error(
+            "To konto nie ma jeszcze hasła D1. Na pierwszym telefonie otwórz Ustawienia → Drugie urządzenie, " +
+            "wygeneruj kod i tutaj wybierz „Mam kod z drugiego telefonu”. Nie potrzebujesz klucza Cloudflare ani nowego hasła.",
+          );
         }
         const messages: Record<string, string> = {
           D1_BINDING_UNAVAILABLE: "Baza D1 nie jest jeszcze podłączona do Workera.",
