@@ -100,10 +100,14 @@ export interface HighlightlyMatchInspection {
 }
 
 export interface HighlightlyTeamPairSample {
+  candidate_home_team?: string;
+  candidate_away_team?: string;
   home_team: string;
   away_team: string;
   normalized_home: string;
   normalized_away: string;
+  kickoff_at?: string;
+  kickoff_delta_minutes?: number;
 }
 
 
@@ -488,20 +492,40 @@ export async function runD1HighlightlyResultsSync(
         normalized_away: normalizePublicResultTeam(match.away_team),
       }));
     const providerData = highlightlyResponse.matches as { data?: unknown[] };
-    summary.provider_team_pair_samples = (Array.isArray(providerData?.data) ? providerData.data : [])
-      .slice(0, 8)
+    const providerTeamPairs = (Array.isArray(providerData?.data) ? providerData.data : [])
       .flatMap((raw) => {
         if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
         const event = raw as HighlightlyMatch;
         const home = String(event.homeTeam?.name ?? "").trim();
         const away = String(event.awayTeam?.name ?? "").trim();
-        if (!home || !away) return [];
+        const kickoff = typeof event.date === "string" ? event.date : "";
+        if (!home || !away || !kickoff || brusselsDay(kickoff) !== date) return [];
         return [{
           home_team: home,
           away_team: away,
           normalized_home: normalizePublicResultTeam(home),
           normalized_away: normalizePublicResultTeam(away),
+          kickoff_at: kickoff,
         }];
+      });
+    // For each queued Moneyball fixture, retain the three provider events closest
+    // to its kickoff. This makes name mismatches diagnosable without accepting
+    // fuzzy matches for settlement.
+    summary.provider_team_pair_samples = matches
+      .filter((match) => brusselsDay(match.kickoff_at) === date)
+      .slice(0, 5)
+      .flatMap((candidate) => {
+        const candidateKickoff = Date.parse(candidate.kickoff_at);
+        if (!Number.isFinite(candidateKickoff)) return [];
+        return providerTeamPairs
+          .map((provider) => ({
+            ...provider,
+            candidate_home_team: candidate.home_team,
+            candidate_away_team: candidate.away_team,
+            kickoff_delta_minutes: Math.round(Math.abs(Date.parse(provider.kickoff_at) - candidateKickoff) / 60_000),
+          }))
+          .sort((a, b) => a.kickoff_delta_minutes! - b.kickoff_delta_minutes!)
+          .slice(0, 3);
       });
     const observedAt = new Date().toISOString();
     const observationStatements = [];
