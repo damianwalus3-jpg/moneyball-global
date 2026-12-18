@@ -27,7 +27,7 @@ function Statystyki(){
   {type:"JACKPOT",title:"JACKPOT",description:"Kupony wysokiego AKO"},
   {type:"TEST",title:"TEST",description:"Kupony testowe"},
   {type:"OTHER",title:"INNE",description:"Pozostałe typy historyczne"},
- ];
+ ] as const;
  return <div><PageHeader eyebrow="Wyniki decyzji i finanse" title="Statystyki" description="Skuteczność prognoz, jakość decyzji i wynik finansowy w oparciu o zapisane oraz zweryfikowane dane." actions={<Button variant="outline" onClick={()=>void q.refetch()} disabled={q.isFetching}>Odśwież</Button>}/>
   <section className="surface-hero mb-4 flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
    <div><div className="eyebrow text-primary">Bilans finansowy</div><div className={`num mt-1 text-3xl font-bold sm:text-4xl ${s.finance.net_profit>=0?"text-success":"text-destructive"}`}>{fmtMoney(s.finance.net_profit)}</div><p className="mt-1 text-xs text-muted-foreground">Wynik netto zarejestrowany w statystykach MONEYBALL.</p></div>
@@ -56,7 +56,7 @@ function Statystyki(){
       const typeMonthlyTrend=buildMonthlyCouponTrend(rows,6);
       const width=Math.max(0,Math.min(100,stats.winRate??0));
       return <article key={group.type} className="surface-card analytics-group-card p-4">
-       <div className="flex items-start justify-between gap-2"><div><div className="eyebrow text-primary">{group.title}</div><h3 className="mt-1 font-semibold">{group.description}</h3></div><span className="rounded-full border border-border px-2.5 py-1 text-xs font-semibold">{stats.total} kuponów</span></div>
+       <div className="flex items-start justify-between gap-2"><div><div className="eyebrow text-primary">{group.title}</div><h3 className="mt-1 font-semibold">{group.description}</h3></div><div className="flex flex-col items-end gap-2"><span className="rounded-full border border-border px-2.5 py-1 text-xs font-semibold">{stats.total} kuponów</span>{stats.total>0?<Button size="sm" variant="outline" asChild><Link to="/kupony" search={{couponType:group.type,couponDate:"all"}}>Zobacz kupony</Link></Button>:<Button size="sm" variant="outline" disabled>Brak kuponów</Button>}</div></div>
        <div className="mt-4 flex items-end justify-between gap-2"><span className="text-sm text-muted-foreground">Skuteczność</span><strong className="num text-2xl">{fmtPct(stats.winRate)}</strong></div>
        <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={"Skuteczność "+group.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={width}><div className="h-full rounded-full bg-primary transition-[width]" style={{width:width+"%"}}/></div>
        <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
