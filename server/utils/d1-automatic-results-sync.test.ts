@@ -6,6 +6,7 @@ import {
   chunkD1PendingResultMatchIds,
   buildD1OldestPendingCouponMatchesQuery,
   buildD1ReadyCouponReconciliationQuery,
+  isReusableD1VerifiedResult,
   selectFairD1ResultDates,
 } from "./d1-automatic-results-sync";
 
@@ -105,6 +106,21 @@ describe("active coupon settlement retry selection", () => {
   });
 });
 
+
+describe("safe reuse of persisted dual-source results", () => {
+  it("reuses only a valid score whose source names two distinct providers", () => {
+    expect(isReusableD1VerifiedResult("FootyNomad+ESPN", 2, 1)).toBe(true);
+    expect(isReusableD1VerifiedResult("FootyNomad+Highlightly", 0, 0)).toBe(true);
+  });
+
+  it("rejects single-source, duplicate-source and invalid-score history", () => {
+    expect(isReusableD1VerifiedResult("API-Football", 2, 1)).toBe(false);
+    expect(isReusableD1VerifiedResult("FootyNomad+FootyNomad", 2, 1)).toBe(false);
+    expect(isReusableD1VerifiedResult("FootyNomad+ESPN", -1, 1)).toBe(false);
+    expect(isReusableD1VerifiedResult("FootyNomad+ESPN", 2, 1.5)).toBe(false);
+    expect(isReusableD1VerifiedResult("FootyNomad+ESPN", null, 1)).toBe(false);
+  });
+});
 
 describe("fair result date scheduling for coupon settlement", () => {
   it("prioritizes coupon-linked fixtures by original coupon creation time", () => {
