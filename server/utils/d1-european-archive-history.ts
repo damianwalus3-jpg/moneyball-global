@@ -37,7 +37,7 @@ function rawTeamSearchTokens(value: string): string[] {
   return value.toLocaleLowerCase()
     .normalize("NFC")
     .replace(/&/g, " and ")
-    .split(/[^\\p{L}\\p{N}]+/u)
+    .split(/[^\p{L}\p{N}]+/u)
     .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token) && !TEAM_PREFIX_TOKENS.has(token))
     .sort((a, b) => b.length - a.length || a.localeCompare(b))
     .slice(0, 2);
