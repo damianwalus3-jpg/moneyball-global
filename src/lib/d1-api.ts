@@ -276,6 +276,8 @@ async function d1Request<T extends D1ApiEnvelope>(
       EXPECTED_VALUE_TOO_LOW: "Prognoza nie osiąga minimalnej wartości oczekiwanej +3%.",
       MATCH_NOT_ELIGIBLE: "Kupon może zawierać tylko kwalifikujące się mecze dzisiejsze.",
       ODDS_NOT_FRESH_OR_NOT_CONFIRMED: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      ODDS_NOT_CURRENT: "Brak aktualnego kursu dla nowego kuponu; stary kurs pozostaje wyłącznie w historii prognozy.",
+      JACKPOT_ODDS_OUT_OF_RANGE: "Aktualne kursy dają łączny kurs JACKPOT poza zakresem 2,80–3,00.",
       COUPON_STATE_CHANGED: "Status kuponu zmienił się w czasie operacji. Odśwież dane.",
       ONLY_PENDING_COUPONS_CAN_BE_CANCELLED: "Można anulować wyłącznie kupony pozostające w grze.",
       CANCELLED_COUPON_CANNOT_BE_RECONCILED: "Anulowanego kuponu nie można ponownie rozliczyć.",
