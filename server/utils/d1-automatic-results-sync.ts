@@ -285,12 +285,56 @@ export function buildD1OldestPendingCouponMatchesQuery(limit = 400): { sql: stri
   };
 }
 
-/** Select the oldest unresolved match dates first so a backlog cannot starve yesterday's coupons. */
-export function selectOldestD1ResultDates(dates: string[], limit = MAX_DATE_REQUESTS_PER_RUN): string[] {
-  const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : MAX_DATE_REQUESTS_PER_RUN;
-  return [...new Set(dates.map((date) => String(date).trim()).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))]
-    .sort((a, b) => a.localeCompare(b))
-    .slice(0, safeLimit);
+/**
+ * Select result dates fairly: reserve half the request budget for dates with
+ * active coupons, then rotate both coupon and background queues. This prevents
+ * one old date with a missing provider event from starving every newer date.
+ */
+export function selectFairD1ResultDates(
+  dates: string[],
+  couponDates: string[],
+  rotationSlot: number,
+  limit = MAX_DATE_REQUESTS_PER_RUN,
+): string[] {
+  const safeLimit = Number.isFinite(limit)
+    ? Math.max(0, Math.trunc(limit))
+    : MAX_DATE_REQUESTS_PER_RUN;
+  if (safeLimit === 0) return [];
+
+  const availableDates = [...new Set(dates
+    .map((date) => String(date).trim())
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))]
+    .sort((a, b) => a.localeCompare(b));
+  if (availableDates.length === 0) return [];
+
+  const slot = Number.isFinite(rotationSlot) ? Math.max(0, Math.trunc(rotationSlot)) : 0;
+  const available = new Set(availableDates);
+  const priorityDates = [...new Set(couponDates
+    .map((date) => String(date).trim())
+    .filter((date) => available.has(date)))];
+  if (priorityDates.length === 0) return rotateWindow(availableDates, slot, safeLimit);
+
+  const prioritySet = new Set(priorityDates);
+  const backgroundDates = availableDates.filter((date) => !prioritySet.has(date));
+  const couponSlots = Math.min(Math.ceil(safeLimit / 2), priorityDates.length);
+  const selected = [
+    ...rotateWindow(priorityDates, slot, couponSlots),
+    ...rotateWindow(backgroundDates, slot, safeLimit - couponSlots),
+  ];
+  const selectedSet = new Set(selected);
+  if (selected.length >= safeLimit) return selected.slice(0, safeLimit);
+
+  // Fill unused slots when either queue has fewer dates than its reserved share.
+  for (const date of [
+    ...rotateWindow(priorityDates, slot, priorityDates.length),
+    ...rotateWindow(backgroundDates, slot, backgroundDates.length),
+  ]) {
+    if (selectedSet.has(date)) continue;
+    selected.push(date);
+    selectedSet.add(date);
+    if (selected.length >= safeLimit) break;
+  }
+  return selected;
 }
 
 export async function getD1PendingResultMatchIds(
@@ -745,10 +789,15 @@ export async function runD1AutomaticResultSync(
     list.push(match);
     byDate.set(date, list);
   }
-  // Always drain the oldest unresolved match dates first. The previous
-  // rotating newest-first window could repeatedly postpone a date with pending
-  // coupons, even though its matches had been finished for many hours.
-  const dates = selectOldestD1ResultDates([...byDate.keys()], MAX_DATE_REQUESTS_PER_RUN);
+  // Keep active coupon dates ahead of background dates, but rotate both queues
+  // so an unmatchable old fixture cannot permanently starve later result dates.
+  const priorityCouponDates = [...new Set(priorityCouponMatches.map((match) => brusselsDay(match.kickoff_at)))];
+  const dates = selectFairD1ResultDates(
+    [...byDate.keys()],
+    priorityCouponDates,
+    rotationSlot,
+    MAX_DATE_REQUESTS_PER_RUN,
+  );
   const summary: D1ResultSyncSummary = {
     ok: true,
     due_matches: due.length,
