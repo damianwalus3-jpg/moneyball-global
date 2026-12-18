@@ -611,6 +611,7 @@ export async function runD1AutomaticResultSync(
       const normalizedAway = normalizeResultTeam(match.away_team);
       const matchKickoff = Date.parse(match.kickoff_at);
       const duplicateD1Matches = matches.filter((candidate) =>
+        candidate.owner_id === match.owner_id &&
         normalizeResultTeam(candidate.home_team) === normalizedHome &&
         normalizeResultTeam(candidate.away_team) === normalizedAway &&
         Number.isFinite(matchKickoff) &&
