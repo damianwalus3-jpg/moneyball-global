@@ -490,7 +490,7 @@ function TrackerPage() {
         </div>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {MODULES.map((module) => (
-            <Link key={module.title} to={module.to} className="group rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/50 hover:bg-secondary/30">
+            <Link key={module.title} to={module.to} className="tracker-module-card group rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/50 hover:bg-secondary/30">
               <div className="flex items-center gap-2 font-semibold"><module.icon className="size-4 text-primary" />{module.title}</div>
               <p className="mt-1 text-sm text-muted-foreground">{module.description}</p>
             </Link>
