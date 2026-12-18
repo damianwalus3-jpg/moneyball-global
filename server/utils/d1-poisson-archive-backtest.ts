@@ -1,4 +1,5 @@
 import type { D1DatabaseBinding } from "./d1-auth";
+import { teamNamesMatch } from "./api-football-team-matching";
 import {
   EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS,
   buildEuropeanArchiveTeamSearchVariants,
@@ -61,6 +62,7 @@ export interface EuropeanArchiveBacktestResponse {
     calibration_error_improvement: number | null;
   };
   reliability: "small_sample" | "moderate_sample" | "large_sample";
+  baseline_mode: "owner_verified" | "synthetic_limited_archive";
   notes: string[];
 }
 
@@ -309,10 +311,53 @@ function eligibleArchiveHistoryForTarget(
   return eligible;
 }
 
+/**
+ * Build a deterministic synthetic baseline from at most four prior public
+ * archive matches per target team. Relabelling happens in memory only; no
+ * database rows or user data are written.
+ */
+export function buildSyntheticLimitedArchiveBaseline(
+  targets: EuropeanArchiveBacktestTarget[],
+  archiveHistory: Map<number, HistoricalMatchRow[]>,
+  matchesPerTeam = 4,
+): Map<number, HistoricalMatchRow[]> {
+  const limit = Number.isSafeInteger(matchesPerTeam) ? Math.max(1, Math.min(10, matchesPerTeam)) : 4;
+  const result = new Map<number, HistoricalMatchRow[]>();
+
+  for (const target of targets) {
+    const rows = eligibleArchiveHistoryForTarget(target, archiveHistory.get(target.fixture_id) ?? [])
+      .sort((left, right) => Date.parse(right.kickoff_at ?? "") - Date.parse(left.kickoff_at ?? ""));
+    const selected: HistoricalMatchRow[] = [];
+    let homeAppearances = 0;
+    let awayAppearances = 0;
+
+    for (const row of rows) {
+      const hasHome = teamNamesMatch(row.home_team, target.home_team) ||
+        teamNamesMatch(row.away_team, target.home_team);
+      const hasAway = teamNamesMatch(row.home_team, target.away_team) ||
+        teamNamesMatch(row.away_team, target.away_team);
+      if (!hasHome && !hasAway) continue;
+      // A head-to-head counts for both teams. Never exceed either team's cap.
+      if ((hasHome && homeAppearances >= limit) || (hasAway && awayAppearances >= limit)) continue;
+
+      selected.push({ ...row, source_type: "OWNER_VERIFIED" });
+      if (hasHome) homeAppearances += 1;
+      if (hasAway) awayAppearances += 1;
+      if (homeAppearances >= limit && awayAppearances >= limit) break;
+    }
+
+    result.set(target.fixture_id, selected);
+  }
+
+  return result;
+}
+
 export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   targets: EuropeanArchiveBacktestTarget[];
   ownerHistory: HistoricalMatchRow[];
   archiveHistory: Map<number, HistoricalMatchRow[]>;
+  baselineHistoryByTarget?: Map<number, HistoricalMatchRow[]>;
+  baselineMode?: "owner_verified" | "synthetic_limited_archive";
   archiveFixturesAvailable?: number;
   archiveResultsAvailable?: number;
   generatedAt?: string;
@@ -332,7 +377,8 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     );
     if (targetArchive.length) targetsWithArchiveHistory += 1;
     archiveHistoryLinks += targetArchive.length;
-    const baseline = scorePrediction(target.fixture_id, target, args.ownerHistory);
+    const baselineHistory = args.baselineHistoryByTarget?.get(target.fixture_id) ?? args.ownerHistory;
+    const baseline = scorePrediction(target.fixture_id, target, baselineHistory);
     if (baseline) baselineRows.push(baseline);
 
     const merged = mergeEuropeanArchiveHistory(args.ownerHistory, targetArchive);
@@ -363,11 +409,16 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   const hasPairedPredictions = pairedBaseline.length > 0;
   const notes = [
     "Test walk-forward: mecze są oceniane chronologicznie, a historia każdego meczu jest odcinana na jego godzinie rozpoczęcia.",
-    "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
+    args.baselineMode === "synthetic_limited_archive"
+      ? "Wersja bazowa to kontrolowana symulacja: do czterech wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
+      : "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
     "Obie wersje stosują minimum 4 wcześniejsze mecze na drużynę, okno 240 dni i ten sam wzór Poissona.",
     "Brier, log loss i błąd kalibracji są lepsze, gdy są niższe. Dokładność jest lepsza, gdy jest wyższa.",
     "To test prawdopodobieństw 1X2. Bez historycznych kursów nie wyliczamy ROI ani rentowności EV.",
   ];
+  if (args.baselineMode === "synthetic_limited_archive") {
+    notes.push("To symulacja ograniczonej historii na publicznym archiwum, a nie historia konta użytkownika ani dowód rentowności. Nie zapisuje danych i nie zmienia działania prognoz.");
+  }
   if (!enoughTargets) notes.push("Próba zawiera mniej niż 30 meczów; wyniki są orientacyjne i nie uzasadniają jeszcze zmiany progów.");
   if (!hasPairedPredictions) notes.push("Brak wspólnych meczów, dla których obie wersje miały wystarczającą historię. Bez parowanej próby nie można uczciwie ocenić wpływu archiwum.");
   if ((args.archiveFixturesAvailable ?? 0) === 0 || (args.archiveResultsAvailable ?? 0) === 0) {
@@ -407,6 +458,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
       calibration_error_improvement: delta(pairedArchiveMetrics.calibration_error, pairedBaselineMetrics.calibration_error),
     },
     reliability: pairedBaseline.length >= 100 ? "large_sample" : pairedBaseline.length >= 30 ? "moderate_sample" : "small_sample",
+    baseline_mode: args.baselineMode ?? "owner_verified",
     notes,
   };
 }
@@ -454,6 +506,7 @@ export async function runD1EuropeanArchiveBacktest(
   db: D1DatabaseBinding,
   ownerId: string,
   now = new Date(),
+  options: { baselineMode?: "owner_verified" | "synthetic_limited_archive" } = {},
 ): Promise<EuropeanArchiveBacktestResponse> {
   const generatedAt = now.toISOString();
   const windowStart = new Date(now.getTime() - EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
@@ -480,14 +533,16 @@ export async function runD1EuropeanArchiveBacktest(
       "FROM ranked WHERE league_rank<=" + EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE + " " +
       "ORDER BY kickoff_at DESC,fixture_id DESC LIMIT " + EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES,
     ).bind(windowStart, windowEnd).all<Record<string, unknown>>(),
-    db.prepare(
-      "SELECT m.id,m.home_team,m.away_team,m.competition,m.country," +
-      "COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
-      "FROM match_results r " +
-      "INNER JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
-      "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
-      "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000",
-    ).bind(ownerId).all<Record<string, unknown>>(),
+    options.baselineMode === "synthetic_limited_archive"
+      ? Promise.resolve({ results: [] as Record<string, unknown>[] })
+      : db.prepare(
+        "SELECT m.id,m.home_team,m.away_team,m.competition,m.country," +
+        "COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
+        "FROM match_results r " +
+        "INNER JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
+        "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+        "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000",
+      ).bind(ownerId).all<Record<string, unknown>>(),
   ]);
 
   const targets = (targetsResult.results ?? [])
@@ -541,10 +596,16 @@ export async function runD1EuropeanArchiveBacktest(
 
   const archiveFixturesAvailable = Number(archiveCounts?.["fixtures_count"] ?? 0);
   const archiveResultsAvailable = Number(archiveCounts?.["results_count"] ?? 0);
+  const baselineMode = options.baselineMode ?? "owner_verified";
+  const baselineHistoryByTarget = baselineMode === "synthetic_limited_archive"
+    ? buildSyntheticLimitedArchiveBaseline(targets, archiveHistory, 4)
+    : undefined;
   return evaluateChronologicalEuropeanArchiveBacktest({
     targets,
     ownerHistory,
     archiveHistory,
+    baselineHistoryByTarget,
+    baselineMode,
     archiveFixturesAvailable: Number.isFinite(archiveFixturesAvailable) ? archiveFixturesAvailable : 0,
     archiveResultsAvailable: Number.isFinite(archiveResultsAvailable) ? archiveResultsAvailable : 0,
     generatedAt,
