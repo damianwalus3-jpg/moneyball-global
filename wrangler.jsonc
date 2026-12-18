@@ -2,8 +2,17 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "moneyball-global",
   "compatibility_date": "2026-11-14",
-  "triggers": { "crons": ["*/30 * * * *", "15,45 * * * *", "5 * * * *", "35 * * * *"] },
-  "observability": { "enabled": true },
+  "triggers": {
+    "crons": [
+      "*/30 * * * *",
+      "15,45 * * * *",
+      "5 * * * *",
+      "35 * * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -30,5 +39,31 @@
       "migrations_dir": "cloudflare/migrations"
     }
   ],
-  "previews": {}
+  "previews": {
+    "vars": {
+      "APP_ENV": "preview"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "moneyball-preview-main",
+        "database_id": "925340bc-9356-40b4-adfa-43f7e033f483"
+      },
+      {
+        "binding": "PREDICTIONS_A",
+        "database_name": "moneyball-preview-predictions-a",
+        "database_id": "1657583c-2bf4-40fe-8f06-387c0ed9847d"
+      },
+      {
+        "binding": "PREDICTIONS_B",
+        "database_name": "moneyball-preview-predictions-b",
+        "database_id": "0f2d36de-3e3c-41d1-b85a-7759583a1c5d"
+      },
+      {
+        "binding": "ODDS",
+        "database_name": "moneyball-preview-odds",
+        "database_id": "2de00fb2-29d9-44b2-9298-fff850c69e86"
+      }
+    ]
+  }
 }
