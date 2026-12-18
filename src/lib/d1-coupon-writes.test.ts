@@ -125,6 +125,14 @@ describe("D1 coupon finance reconciliation", () => {
     })).toMatchObject({ status: "pending", pending_legs: 2, payout: null });
   });
 
+  it("keeps unknown legacy coupon-leg labels pending instead of treating them as wins", () => {
+    expect(calculateD1CouponFinance({
+      stake: 5,
+      target_legs: 1,
+      legs: [{ status: "awaiting_result", odds: 1.8 }],
+    })).toMatchObject({ status: "pending", pending_legs: 1, payout: null });
+  });
+
   it("marks the coupon lost as soon as any leg is lost", () => {
     expect(calculateD1CouponFinance({
       stake: 4,

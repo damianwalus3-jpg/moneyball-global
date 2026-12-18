@@ -134,6 +134,16 @@ export function isD1PendingSettlementStatus(value: unknown): boolean {
   return status === "pending" || status === "open" || status === "in_play";
 }
 
+/**
+ * Coupon legs can be imported from older stores with non-canonical active
+ * labels. Only the three explicit financial outcomes are terminal; unknown
+ * labels must remain pending until a verified match result resolves them.
+ */
+export function isD1PendingCouponLegStatus(value: unknown): boolean {
+  const status = String(value ?? "pending").trim().toLowerCase().replace(/[ -]+/g, "_");
+  return status !== "won" && status !== "lost" && status !== "void";
+}
+
 export type SettledD1PredictionStatus = "won" | "lost" | "void";
 
 /**

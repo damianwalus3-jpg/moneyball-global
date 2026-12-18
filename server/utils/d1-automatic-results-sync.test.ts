@@ -5,6 +5,7 @@ import {
   buildD1PendingCouponMatchJoin,
   chunkD1PendingResultMatchIds,
   buildD1OldestPendingCouponMatchesQuery,
+  buildD1ReadyCouponReconciliationQuery,
   selectFairD1ResultDates,
 } from "./d1-automatic-results-sync";
 
@@ -111,6 +112,22 @@ describe("fair result date scheduling for coupon settlement", () => {
     expect(query.sql).toContain("ORDER BY MIN(c.created_at) ASC, match_id ASC LIMIT ?");
     expect(query.sql).toContain("lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play')");
     expect(query.bindings).toEqual([400]);
+  });
+
+  it("sweeps only active, structurally complete coupons with a lost leg or all terminal leg outcomes", () => {
+    const query = buildD1ReadyCouponReconciliationQuery(999);
+    expect(query.sql).toContain("INNER JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id");
+    expect(query.sql).toContain("lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play')");
+    expect(query.sql).toContain("COUNT(*) BETWEEN 1 AND 20");
+    expect(query.sql).toContain("COUNT(*) = c.target_legs");
+    expect(query.sql).toContain("= 'lost' THEN 1 ELSE 0 END) > 0");
+    expect(query.sql).toContain("NOT IN ('won','lost','void') THEN 1 ELSE 0 END) = 0");
+    expect(query.bindings).toEqual([200]);
+  });
+
+  it("uses a bounded positive reconciliation batch size", () => {
+    expect(buildD1ReadyCouponReconciliationQuery(0).bindings).toEqual([1]);
+    expect(buildD1ReadyCouponReconciliationQuery(Number.NaN).bindings).toEqual([200]);
   });
 
   it("rotates the background date window so a missing old feed cannot starve newer dates", () => {
