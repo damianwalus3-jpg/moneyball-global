@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Target } from "lucide-react";
 import { d1CouponsQuery, liveD1StatisticsQuery } from "@/lib/queries";
-import { buildMonthlyCouponTrend, summarizeCoupons } from "@/lib/coupon-analytics";
+import { buildMonthlyCouponTrend, couponMatchesExactGroup, summarizeCoupons } from "@/lib/coupon-analytics";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fmtMoney, fmtPct } from "@/lib/format";
@@ -19,7 +19,6 @@ function Statystyki(){
  const s=q.data;
  const couponRows=couponQuery.data??[];
  const couponSummary=summarizeCoupons(couponRows);
- const monthlyTrend=buildMonthlyCouponTrend(couponRows,6);
  const controlMarketRows=s.markets.filter(m=>(m.approved_unselected?.total??0)>0).sort((a,b)=>(b.approved_unselected?.total??0)-(a.approved_unselected?.total??0));
  const couponGroups=[
   {type:"MAIN",title:"MAIN",description:"Kupony pojedyncze"},
@@ -52,11 +51,9 @@ function Statystyki(){
     </div>
     <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
      {couponGroups.map(group=>{
-      const rows=couponRows.filter(c=>{
-       const raw=String(c.coupon_type??"").trim().toUpperCase();
-       return group.type==="OTHER" ? !["MAIN","MEGA","EXTRA","JACKPOT","TEST"].includes(raw) : raw===group.type;
-      });
+      const rows=couponRows.filter(c=>couponMatchesExactGroup(c.coupon_type,group.type as "MAIN"|"MEGA"|"EXTRA"|"JACKPOT"|"TEST"|"OTHER"));
       const stats=summarizeCoupons(rows);
+      const typeMonthlyTrend=buildMonthlyCouponTrend(rows,6);
       const width=Math.max(0,Math.min(100,stats.winRate??0));
       return <article key={group.type} className="rounded-xl border border-border p-4">
        <div className="flex items-start justify-between gap-2"><div><div className="eyebrow text-primary">{group.title}</div><h3 className="mt-1 font-semibold">{group.description}</h3></div><span className="rounded-full border border-border px-2.5 py-1 text-xs font-semibold">{stats.total} kuponów</span></div>
@@ -70,28 +67,27 @@ function Statystyki(){
        </div>
        <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm"><span className="text-muted-foreground">ROI</span><strong className="num">{fmtPct(stats.roi)}</strong></div>
        <div className="mt-1 flex items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">Bilans netto</span><strong className="num">{stats.netProfit==null?"—":fmtMoney(stats.netProfit)}</strong></div>
+       <div className="mt-4 border-t border-border pt-3">
+        <h4 className="text-xs font-bold uppercase text-muted-foreground">Historia skuteczności · {group.title}</h4>
+        {typeMonthlyTrend.length===0?<p className="mt-2 text-xs text-muted-foreground">Brak rozliczonych kuponów tego rodzaju w historii miesięcznej.</p>:<div className="mt-3 space-y-2">
+         {typeMonthlyTrend.map(month=><div key={month.key} className="grid grid-cols-[48px_1fr_auto] items-center gap-2">
+          <span className="text-[11px] capitalize text-muted-foreground">{month.label}</span>
+          <div className="min-w-0">
+           <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={"Skuteczność "+group.title+" "+month.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={month.winRate}><div className="h-full rounded-full bg-primary" style={{width:month.winRate+"%"}}/></div>
+           <div className="mt-1 text-[10px] text-muted-foreground">W: {month.won} · P: {month.lost}</div>
+          </div>
+          <strong className="num text-xs">{fmtPct(month.winRate)}</strong>
+         </div>)}
+        </div>}
+       </div>
        {stats.financialRecordsMissing>0&&<p className="mt-2 text-xs text-warning">Brakuje danych finansowych dla {stats.financialRecordsMissing} kuponów. ROI nie jest szacowane.</p>}
       </article>;
      })}
     </div>
     {couponSummary.otherStatus>0&&<p className="mt-3 text-xs text-muted-foreground">Poza standardowymi statusami: {couponSummary.otherStatus} rekordów. Zostają wyłączone ze skuteczności.</p>}
-    {monthlyTrend.length>0&&<section className="mt-5 border-t border-border pt-4">
-     <div><h3 className="font-bold uppercase">Skuteczność w czasie</h3><p className="mt-1 text-xs text-muted-foreground">Ostatnie 6 miesięcy z rozliczonymi kuponami · czas belgijski; starszy rekord bez daty rozliczenia używa daty utworzenia.</p></div>
-     <div className="mt-3 space-y-3">
-      {monthlyTrend.map(month=><div key={month.key} className="grid grid-cols-[52px_1fr_auto] items-center gap-3">
-       <span className="text-xs font-semibold capitalize text-muted-foreground">{month.label}</span>
-       <div className="min-w-0">
-        <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={"Skuteczność "+month.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={month.winRate}>
-         <div className="h-full rounded-full bg-primary" style={{width:month.winRate+"%"}}/>
-        </div>
-        <div className="mt-1 text-[11px] text-muted-foreground">W: {month.won} · P: {month.lost}</div>
-       </div>
-       <strong className="num text-sm">{fmtPct(month.winRate)}</strong>
-      </div>)}
-     </div>
-    </section>}
 
-    <p className="mt-3 text-xs text-muted-foreground">Każdy rodzaj jest liczony osobno na podstawie oryginalnego pola coupon_type. EXTRA nie jest łączony z MEGA, a kupony TEST nie wpływają na wyniki MAIN, MEGA ani JACKPOT.</p>
+
+    <p className="mt-3 text-xs text-muted-foreground">Każdy rodzaj ma własne liczniki, skuteczność, miesięczną historię trafień, ROI i bilans netto. MAIN, MEGA, EXTRA, JACKPOT i TEST są liczone niezależnie — EXTRA nie jest łączony z MEGA.</p>
    </>}
   </section>
   <section className="surface-hero mt-4 p-4 sm:p-5">
