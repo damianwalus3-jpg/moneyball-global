@@ -100,7 +100,7 @@ describe("deterministic daily coupon request IDs", () => {
 });
 
 describe("automatic six-coupon package", () => {
-  const packageCandidates = () => [
+  const packageCandidates = (): { id: string; match_id: string; probability: number; odds: number }[] => [
     ...Array.from({ length: 9 }, (_, index) => ({
       id: "pick-" + (index + 1),
       match_id: "match-" + (index + 1),
