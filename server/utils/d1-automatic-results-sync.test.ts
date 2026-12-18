@@ -3,6 +3,7 @@ import {
   buildD1CouponReconciliationReadinessQuery,
   buildD1PendingCouponLegSelectionDiagnosticsQuery,
   buildD1PendingCouponLegMatchDiagnosticsQuery,
+  buildD1PendingCouponHighlightlyDiagnosticsQuery,
   buildD1CouponLegLookupQueries,
   buildD1MatchesByPendingIdsQuery,
   buildD1PendingCouponMatchJoin,
@@ -124,6 +125,26 @@ describe("pending coupon leg result-pipeline blocker diagnostics", () => {
     expect(sql).not.toContain("owner_id AS");
     expect(sql).not.toContain("home_team");
     expect(sql).not.toContain("away_team");
+  });
+});
+
+describe("pending coupon Highlightly observation diagnostics", () => {
+  it("uses only the latest observation per owner/match and groups recent feed state", () => {
+    const sql = buildD1PendingCouponHighlightlyDiagnosticsQuery();
+    expect(sql).toContain("LEFT JOIN moneyball_highlightly_observations ho");
+    expect(sql).toContain("ho2.owner_id = cl.owner_id AND ho2.match_id = COALESCE(p.match_id, cl.match_id)");
+    expect(sql).toContain("ORDER BY ho2.observed_at DESC, ho2.id DESC LIMIT 1");
+    expect(sql).toContain("datetime('now', '-12 hours')");
+    expect(sql).toContain("HIGHLIGHTLY_FINAL_AWAITING_SECOND_SOURCE");
+    expect(sql).toContain("HIGHLIGHTLY_FINAL_SCORE_INCOMPLETE");
+    expect(sql).toContain("HIGHLIGHTLY_OBSERVATION_NOT_FINAL");
+    expect(sql).toContain("NO_RECENT_HIGHLIGHTLY_OBSERVATION");
+    expect(sql).toContain("COUNT(*) AS legs");
+    expect(sql).not.toContain("SELECT ho2.id AS");
+    expect(sql).not.toContain("owner_id AS");
+    expect(sql).not.toContain("home_team");
+    expect(sql).not.toContain("away_team");
+    expect(sql).not.toContain("coupon_id AS");
   });
 });
 
