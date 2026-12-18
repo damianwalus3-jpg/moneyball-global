@@ -18,7 +18,8 @@ export const Route=createFileRoute("/_authenticated/kupony")({
  // renders an inline retry state instead of the global route error screen.
  pendingComponent:PageLoader,component:Kupony
 });
-function statusLabel(v:string){return ({pending:"W grze",won:"Wygrany",lost:"Przegrany",void:"Zwrot",cancelled:"Anulowany"} as Record<string,string>)[v]??v;}
+function isActiveCouponStatus(v:string){return ["pending","open","in_play"].includes(String(v??"").trim().toLowerCase().replace(/[ -]+/g,"_"));}
+function statusLabel(v:string){return isActiveCouponStatus(v)?"W grze":({won:"Wygrany",lost:"Przegrany",void:"Zwrot",cancelled:"Anulowany"} as Record<string,string>)[v]??v;}
 function couponSelection(market:unknown,selection:unknown){
  return formatCouponSelection(market,selection);
 }
@@ -35,7 +36,7 @@ function Kupony(){
  const [couponFilter,setCouponFilter]=useState<"all"|"pending"|"settled">("all");
  const saveRequestId=useRef<string|null>(null);
  const [name,setName]=useState("MONEYBALL"),now=Date.now();
- const activeMatchIds=new Set(legs.filter(l=>coupons.some(c=>c.id===l.coupon_id&&c.status==="pending")).map(l=>l.match_id).filter((x):x is string=>!!x));
+ const activeMatchIds=new Set(legs.filter(l=>coupons.some(c=>c.id===l.coupon_id&&isActiveCouponStatus(c.status))).map(l=>l.match_id).filter((x):x is string=>!!x));
  const candidates=predictions.filter(p=>isActivePredictionVersion(p.model_version))
   .filter(p=>isCouponCandidate(p,matchById.get(p.match_id),now))
   .filter(p=>isKickoffToday(matchById.get(p.match_id)?.kickoff_at,now))
@@ -72,14 +73,14 @@ function Kupony(){
   setPreview(next);
   if(couponMode==="JACKPOT"&&!next.length)toast.info("Nie znaleziono zestawu świeżych kursów dającego AKO 2,80–3,00. Nie obniżono kryteriów.");
 }
- const open=coupons.filter(c=>c.status==="pending"),won=coupons.filter(c=>c.status==="won").length,lost=coupons.filter(c=>c.status==="lost").length;
+ const open=coupons.filter(c=>isActiveCouponStatus(c.status)),won=coupons.filter(c=>c.status==="won").length,lost=coupons.filter(c=>c.status==="lost").length;
  const settledWon=coupons.filter(c=>c.status==="won");
  const settledLost=coupons.filter(c=>c.status==="lost");
  const grossPaid=settledWon.reduce((sum,c)=>sum+Math.max(0,Number(c.potential_return??0)),0);
  const netWon=settledWon.reduce((sum,c)=>sum+Math.max(0,Number(c.potential_return??0))-Math.max(0,Number(c.stake??5)),0);
  const lostAmount=settledLost.reduce((sum,c)=>sum+Math.max(0,Number(c.stake??5)),0);
  const netBalance=netWon-lostAmount;
- const listedCoupons=[...coupons].filter(c=>couponFilter==="all"||(couponFilter==="pending"?c.status==="pending":["won","lost","void","cancelled"].includes(c.status))).sort((a,b)=>Number(b.status==="pending")-Number(a.status==="pending")||b.created_at.localeCompare(a.created_at));
+ const listedCoupons=[...coupons].filter(c=>couponFilter==="all"||(couponFilter==="pending"?isActiveCouponStatus(c.status):["won","lost","void","cancelled"].includes(c.status))).sort((a,b)=>Number(isActiveCouponStatus(b.status))-Number(isActiveCouponStatus(a.status))||b.created_at.localeCompare(a.created_at));
  return <div>
   <PageHeader eyebrow="Portfel kuponów · automatyczne rozliczenia" title="Kupony" description="Przejrzysty podgląd kuponów MAIN, MEGA i JACKPOT. Każda pozycja zachowuje zatwierdzone typy, zamrożone kursy i historię rozliczenia."/>
   {query.isError&&<section role="alert" className="surface-card mb-4 border border-destructive/40 p-4">
@@ -147,7 +148,7 @@ function Kupony(){
      const couponLegs=legs.filter(l=>l.coupon_id===c.id).sort((a,b)=>a.leg_number-b.leg_number);
      const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds??null})));
      return <article key={c.id} className="surface-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2"><strong className="text-base leading-6">{c.name}</strong><Badge variant={c.status==="won"?"success":c.status==="lost"?"destructive":c.status==="pending"?"secondary":"outline"}>{statusLabel(c.status)}</Badge></div>
+      <div className="flex flex-wrap items-start justify-between gap-2"><strong className="text-base leading-6">{c.name}</strong><Badge variant={c.status==="won"?"success":c.status==="lost"?"destructive":isActiveCouponStatus(c.status)?"secondary":"outline"}>{statusLabel(c.status)}</Badge></div>
       <div className="mt-1 text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pl-BE")} · {c.coupon_type} · {couponLegs.length} zdarzenia</div>
       <div className="mt-3 grid gap-2">
        {couponLegs.map((l,index)=>{
@@ -180,7 +181,7 @@ function Kupony(){
       {c.status==="lost"&&<div className="mt-2 rounded-md border border-border p-2 text-sm">Strata kuponu: <strong>{fmtMoney(-Number(c.stake??5))}</strong></div>}
       {c.status==="void"&&<div className="mt-2 rounded-md border border-border p-2 text-sm">Zwrot stawki: <strong>{fmtMoney(c.stake??5)}</strong> · wynik netto 0,00 €</div>}
       {totals.combinedOdds==null&&<div className="mt-2 text-xs text-warning">Brak pełnego zestawu zapisanych kursów — nie wyświetlam sztucznego kursu 0,00.</div>}
-      {c.status==="pending"&&<Button className="mt-3" size="sm" variant="outline" onClick={()=>cancel.mutate(c.id)} disabled={cancel.isPending}><Trash2/> Anuluj i zwróć stawkę</Button>}
+      {isActiveCouponStatus(c.status)&&<Button className="mt-3" size="sm" variant="outline" onClick={()=>cancel.mutate(c.id)} disabled={cancel.isPending}><Trash2/> Anuluj i zwróć stawkę</Button>}
      </article>;
     })}
    </div>}
