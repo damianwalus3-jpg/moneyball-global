@@ -470,12 +470,12 @@ export interface D1EuropeanArchiveStatus {
     errors: number;
     unsupported: number;
     fixtures_count: number;
-    standings_complete: number;
     last_synced_at: string | null;
   }>;
   totals: {
     league_seasons: number;
     complete: number;
+    standings_complete: number;
     pending: number;
     errors: number;
     unsupported: number;
