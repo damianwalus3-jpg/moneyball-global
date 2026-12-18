@@ -27,7 +27,7 @@ type LoginMode = "activate" | "login" | "reset";
 
 function Login() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<LoginMode>("activate");
+  const [mode, setMode] = useState<LoginMode>("login");
   const [email, setEmail] = useState("");
   const [setupCode, setSetupCode] = useState("");
   const [password, setPassword] = useState("");
