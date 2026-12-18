@@ -146,7 +146,7 @@ function normalizedCompetition(value: unknown): string {
   return competition
     .replace(/^uefa /, "")
     .replace(/^the /, "")
-    .replace(/\\s+/g, " ");
+    .replace(/\s+/g, " ");
 }
 
 export function selectOpenMatchdayFolder(
@@ -227,8 +227,8 @@ export function parseOpenMatchdayResultsCsv(
       folder,
       date,
       time,
-      normalizeName(home).replace(/\\s+/g, "-"),
-      normalizeName(away).replace(/\\s+/g, "-"),
+      normalizeName(home).replace(/\s+/g, "-"),
+      normalizeName(away).replace(/\s+/g, "-"),
     ].join(":");
     output.push({
       source: source === "fixturedl" ? "OpenMatchday-fixturedl"
