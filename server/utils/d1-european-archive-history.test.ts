@@ -39,6 +39,21 @@ describe("shared European archive history integration", () => {
     expect(plan.search_entries.some((entry) => entry.country === "Belgium" && entry.term === "manchester")).toBe(false);
   });
 
+  it("retains native diacritics and Cyrillic terms alongside normalized team aliases", () => {
+    const plan = buildEuropeanArchiveHistorySearchPlan([
+      {
+        country: "Serbia",
+        home_team: "ФК Лозница",
+        away_team: "Železničar",
+        kickoff_at: "2026-12-10T18:00:00.000Z",
+      },
+    ]);
+    expect(plan.search_entries).toContainEqual({ country: "Serbia", term: "лозница" });
+    expect(plan.search_entries).toContainEqual({ country: "Serbia", term: "loznica" });
+    expect(plan.search_entries).toContainEqual({ country: "Serbia", term: "železničar" });
+    expect(plan.search_entries).toContainEqual({ country: "Serbia", term: "zeleznicar" });
+  });
+
   it("does not guess a club's domestic country for UEFA fixtures marked World", () => {
     const plan = buildEuropeanArchiveHistorySearchPlan([
       {
