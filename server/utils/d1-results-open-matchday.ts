@@ -112,7 +112,7 @@ const LEAGUE_RULES: Array<{
   { country: "israel", competitions: ["premier league", "israeli premier league"], folder: "ISR_1_premier-league" },
   { country: "uefa", competitions: ["champions league", "uefa champions league"], folder: "UEFA_1_champions-league" },
   { country: "uefa", competitions: ["europa league", "uefa europa league"], folder: "UEFA_1_europa-league" },
-  { country: "uefa", competitions: ["conference league", "uefa conference league"], folder: "UEFA_1_conference-league" },
+  { country: "uefa", competitions: ["conference league", "uefa conference league", "europa conference league", "uefa europa conference league"], folder: "UEFA_1_conference-league" },
 ];
 
 const COUNTRY_ALIASES: Record<string, string> = {
@@ -162,7 +162,7 @@ export function selectOpenMatchdayFolder(
   match: Pick<D1ResultMatchIdentity, "home_team" | "away_team"> & { country?: string; competition?: string },
 ): string | null {
   const competition = normalizedCompetition(match.competition);
-  const country = /^(champions league|europa league|conference league)$/.test(competition)
+  const country = /^(champions league|europa league|conference league|europa conference league)$/.test(competition)
     ? "uefa"
     : normalizedCountry(match.country);
   const rule = LEAGUE_RULES.find((candidate) =>
