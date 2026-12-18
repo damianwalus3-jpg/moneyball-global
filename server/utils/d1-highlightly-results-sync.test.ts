@@ -118,6 +118,13 @@ describe("Highlightly result parser", () => {
     });
   });
 
+  it("scores diagnostic name similarity without relaxing fixture acceptance", async () => {
+    const { getHighlightlyDiagnosticTeamSimilarity } = await import("./d1-highlightly-results-sync");
+    expect(getHighlightlyDiagnosticTeamSimilarity("Crewe", "Crewe Alexandra")).toBe(0.5);
+    expect(getHighlightlyDiagnosticTeamSimilarity("Ham-Kam", "HamKam")).toBe(1);
+    expect(getHighlightlyDiagnosticTeamSimilarity("Salford City", "Real Madrid")).toBe(0);
+  });
+
   it("matches the verified Kongsvinger and HamKam provider name variants", () => {
     const norwegianMatch = {
       external_id: "164821",
