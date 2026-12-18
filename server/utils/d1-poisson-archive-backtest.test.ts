@@ -226,6 +226,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(historySql).toContain("team_rank<=10");
     expect(historySql).toContain("IN ('FT','AET','PEN')");
     expect(historySql).toContain("lower(s.country)=lower(t.target_country)");
+    expect(historySql).toContain("instr(f.home_team,token.value)>0");
     expect(String(targetBinds[0])).toBe("2026-06-21T12:00:00.000Z");
     expect(searchEntries.some((entry) => entry.target_fixture_id === TARGET.fixture_id && entry.target_team === "Arsenal" && entry.country === "England")).toBe(true);
     expect(searchEntries.every((entry) => entry.tokens.length > 0)).toBe(true);
