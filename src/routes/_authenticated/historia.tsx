@@ -206,7 +206,7 @@ function Historia() {
               const payout = coupon["potential_return"] == null ? null : Number(coupon["potential_return"]);
               const profit = payout == null || stake == null ? null : status === "won" ? payout - stake : status === "lost" ? -stake : 0;
               return (
-                <article key={val(coupon["id"])} className="rounded-xl border border-border p-4">
+                <article key={val(coupon["id"])} className="surface-card history-coupon-card p-4 sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="eyebrow">{couponTypeLabel(coupon["coupon_type"])} · utworzony {dateLabel(coupon["created_at"])}</div>
@@ -377,7 +377,7 @@ function Historia() {
             const probability = row["probability"] == null ? null : Number(row["probability"]);
             const odds = row["odds"] == null ? null : Number(row["odds"]);
             return (
-              <article key={val(row["id"])} className="surface-card p-4 sm:p-5">
+              <article key={val(row["id"])} className="surface-card history-pick-card p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="eyebrow">{val(match["competition"])} · {val(match["country"])}</div>
