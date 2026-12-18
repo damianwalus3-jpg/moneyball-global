@@ -287,7 +287,7 @@ export function buildD1OldestPendingCouponMatchesQuery(limit = 400): { sql: stri
 /** Select the oldest unresolved match dates first so a backlog cannot starve yesterday's coupons. */
 export function selectOldestD1ResultDates(dates: string[], limit = MAX_DATE_REQUESTS_PER_RUN): string[] {
   const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : MAX_DATE_REQUESTS_PER_RUN;
-  return [...new Set(dates.map((date) => String(date).trim()).filter((date) => /^\\d{4}-\\d{2}-\\d{2}$/.test(date)))]
+  return [...new Set(dates.map((date) => String(date).trim()).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))]
     .sort((a, b) => a.localeCompare(b))
     .slice(0, safeLimit);
 }
