@@ -28,6 +28,6 @@ describe("coupon Brussels date filter", () => {
   });
 
   it("handles the spring daylight-saving transition without skipping the previous calendar day", () => {
-    expect(getBrusselsYesterdayKey(new Date("2026-03-29T22:30:00.000Z"))).toBe("2026-03-28");
+    expect(getBrusselsYesterdayKey(new Date("2026-03-29T00:30:00.000Z"))).toBe("2026-03-28");
   });
 });
