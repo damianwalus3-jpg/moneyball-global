@@ -393,6 +393,12 @@ export interface D1ResultsSyncSummary {
   verified_results_saved?: number;
   predictions_settled?: number;
   coupons_settled?: number;
+  unsupported_pending_predictions?: number;
+  unsupported_pending_market_selections?: Record<string, number>;
+  coupon_leg_snapshot_settlements?: number;
+  coupon_reconciliation_sweep_examined?: number;
+  coupon_reconciliation_sweep_settled?: number;
+  coupon_reconciliation_sweep_errors?: number;
   provider_errors?: string[];
 }
 export async function fetchD1ResultsPage(args: {
