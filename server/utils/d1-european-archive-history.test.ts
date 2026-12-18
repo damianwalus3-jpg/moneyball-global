@@ -22,12 +22,21 @@ describe("shared European archive history integration", () => {
         away_team: "Chelsea",
         kickoff_at: "2026-12-10T20:00:00.000Z",
       },
+      {
+        country: "England",
+        home_team: "Arsenal",
+        away_team: "Manchester City",
+        kickoff_at: "2026-12-10T20:00:00.000Z",
+      },
     ]);
 
     expect(plan.countries).toEqual(["Belgium"]);
     expect(plan.search_terms).toEqual(expect.arrayContaining(["arsenal", "chelsea", "loznica", "metalac"]));
     expect(new Set(plan.search_terms).size).toBe(plan.search_terms.length);
     expect(plan.search_terms).not.toContain("united");
+    expect(plan.search_entries).toContainEqual({ country: "Belgium", term: "arsenal" });
+    expect(plan.search_entries).toContainEqual({ country: "England", term: "arsenal" });
+    expect(plan.search_entries.some((entry) => entry.country === "Belgium" && entry.term === "manchester")).toBe(false);
   });
 
   it("does not guess a club's domestic country for UEFA fixtures marked World", () => {
@@ -118,13 +127,18 @@ describe("shared European archive history integration", () => {
     expect(capturedSql).toContain("IN ('FT','AET','PEN')");
     expect(capturedSql).toContain("f.fulltime_home IS NOT NULL");
     expect(capturedBindings[0]).toBe("England");
-    expect(JSON.parse(String(capturedBindings[3]))).toEqual(expect.arrayContaining(["arsenal", "chelsea"]));
+    const entries = JSON.parse(String(capturedBindings[3])) as Array<{ country: string; term: string }>;
+    expect(entries).toEqual(expect.arrayContaining([
+      { country: "England", term: "arsenal" },
+      { country: "England", term: "chelsea" },
+    ]));
     expect(result.fetched_rows).toBe(3);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       id: "EUROPEAN_ARCHIVE:501",
       home_team: "Arsenal",
       away_team: "Chelsea",
+      country: "England",
       home_score: 2,
       away_score: 1,
       source_type: "EUROPEAN_ARCHIVE",
