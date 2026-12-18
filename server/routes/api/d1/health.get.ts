@@ -94,8 +94,22 @@ export default defineHandler(async (event) => {
     }, 503);
   }
 
+  const databaseNames = env.APP_ENV === "preview"
+    ? {
+      main: "moneyball-preview-main",
+      predictionsA: "moneyball-preview-predictions-a",
+      predictionsB: "moneyball-preview-predictions-b",
+      odds: "moneyball-preview-odds",
+    }
+    : {
+      main: "moneyball-global-db",
+      predictionsA: "moneyball-predictions-a-db",
+      predictionsB: "moneyball-predictions-b-db",
+      odds: "moneyball-provider-odds-db",
+    };
+
   const [main, predictionsA, predictionsB, odds] = await Promise.all([
-    inspectDatabase(env.DB, "moneyball-global-db", [
+    inspectDatabase(env.DB, databaseNames.main, [
       "app_users", "app_sessions", "matches", "predictions", "coupons",
       "coupon_legs", "match_results", "bankroll_transactions",
       "moneyball_import_state", "project_work_log", "moneyball_coupon_requests",
@@ -104,15 +118,15 @@ export default defineHandler(async (event) => {
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
       "mb_european_archive_standings",
     ]),
-    inspectDatabase(env.PREDICTIONS_A, "moneyball-predictions-a-db", [
+    inspectDatabase(env.PREDICTIONS_A, databaseNames.predictionsA, [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
       "moneyball_import_state",
     ]),
-    inspectDatabase(env.PREDICTIONS_B, "moneyball-predictions-b-db", [
+    inspectDatabase(env.PREDICTIONS_B, databaseNames.predictionsB, [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
       "moneyball_import_state",
     ]),
-    inspectDatabase(env.ODDS, "moneyball-provider-odds-db", [
+    inspectDatabase(env.ODDS, databaseNames.odds, [
       "app_users", "matches", "provider_odds", "moneyball_import_state",
     ]),
   ]);
