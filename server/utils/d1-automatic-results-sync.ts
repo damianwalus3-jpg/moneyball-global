@@ -257,17 +257,22 @@ export async function getD1PendingResultMatchIds(
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
 
+  // Resolve the canonical fixture through the linked prediction first. Imported or
+  // historical coupon legs can carry a stale match_id while prediction_id remains valid.
+  const couponMatchJoin =
+    " FROM coupon_legs cl LEFT JOIN predictions p " +
+    "ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
+    "WHERE lower(COALESCE(cl.status, 'pending')) = 'pending' " +
+    "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL";
   const couponCount = await db.prepare(
-    "SELECT COUNT(DISTINCT match_id) AS count FROM coupon_legs " +
-    "WHERE lower(COALESCE(status, 'pending')) = 'pending' AND match_id IS NOT NULL",
+    "SELECT COUNT(DISTINCT COALESCE(p.match_id, cl.match_id)) AS count" + couponMatchJoin,
   ).first<{ count: number }>();
   const totalCouponMatches = Number(couponCount?.count ?? 0);
   if (totalCouponMatches > 0) {
     const offset = getRotatingBatchOffset(totalCouponMatches, rotationSlot, pageSize);
     const rows = await db.prepare(
-      "SELECT DISTINCT match_id FROM coupon_legs " +
-      "WHERE lower(COALESCE(status, 'pending')) = 'pending' AND match_id IS NOT NULL " +
-      "ORDER BY match_id LIMIT ? OFFSET ?",
+      "SELECT DISTINCT COALESCE(p.match_id, cl.match_id) AS match_id" + couponMatchJoin +
+      " ORDER BY match_id LIMIT ? OFFSET ?",
     ).bind(pageSize, offset).all<{ match_id: string }>();
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
