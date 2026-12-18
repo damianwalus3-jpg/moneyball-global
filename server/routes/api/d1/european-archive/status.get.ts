@@ -22,10 +22,10 @@ export default defineHandler(async (event) => {
       db.prepare(
         "SELECT season,COUNT(*) AS league_seasons," +
         "SUM(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS complete," +
-        "SUM(CASE WHEN status IN ('queued','running','partial') THEN 1 ELSE 0 END) AS pending," +
+        "SUM(CASE WHEN status IN ('queued','running','partial') OR standings_status IN ('queued','error') THEN 1 ELSE 0 END) AS pending," +
         "SUM(CASE WHEN status='error' OR standings_status='error' THEN 1 ELSE 0 END) AS errors," +
         "SUM(CASE WHEN standings_status='complete' THEN 1 ELSE 0 END) AS standings_complete," +
-        "SUM(CASE WHEN status='unsupported' THEN 1 ELSE 0 END) AS unsupported," +
+        "SUM(CASE WHEN status='unsupported' OR standings_status='unsupported' THEN 1 ELSE 0 END) AS unsupported," +
         "SUM(fixtures_count) AS fixtures_count,MAX(last_synced_at) AS last_synced_at " +
         "FROM mb_european_archive_seasons GROUP BY season ORDER BY season DESC",
       ).all<Record<string, unknown>>(),
