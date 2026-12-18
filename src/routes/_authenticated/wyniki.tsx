@@ -44,6 +44,7 @@ function resultConfirmationReasonLabel(reason: string): string {
     THESPORTSDB_REQUEST_FAILED: "błąd połączenia z TheSportsDB",
     THESPORTSDB_QUERY_LIMIT_REACHED: "limit dodatkowych zapytań TheSportsDB w tym przebiegu",
     OPENMATCHDAY_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący rekord Open Matchday",
+    OPENMATCHDAY_SOURCE_CONFLICT: "różne źródła Open Matchday podają inny wynik",
     OPENMATCHDAY_NOT_CONFIRMED: "Open Matchday nie potwierdził końcowego wyniku",
     STATUS_MISMATCH: "różny status meczu w obu źródłach",
     VOID_STATUS_MISMATCH: "różny status przełożenia/anulowania",

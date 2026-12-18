@@ -260,6 +260,47 @@ export function parseOpenMatchdayResultsCsv(
   return output;
 }
 
+export type OpenMatchdayObservationSelection = {
+  fixture: PublicScoreFixture | null;
+  failure: "OPENMATCHDAY_MATCH_NOT_UNIQUE" | "OPENMATCHDAY_SOURCE_CONFLICT" | null;
+};
+
+/**
+ * Some OpenMatchday CSVs can contain the same fixture from two independent
+ * upstreams. Agreeing, one-per-source rows are treated as one usable
+ * observation; repeated rows from one source or conflicting values are not.
+ */
+export function selectOpenMatchdayObservation(
+  fixtures: PublicScoreFixture[],
+): OpenMatchdayObservationSelection {
+  if (fixtures.length === 0) return { fixture: null, failure: null };
+
+  const sourceNames = fixtures.map((fixture) => fixture.source);
+  if (new Set(sourceNames).size !== sourceNames.length) {
+    return { fixture: null, failure: "OPENMATCHDAY_MATCH_NOT_UNIQUE" };
+  }
+
+  const first = fixtures[0];
+  if (!first) return { fixture: null, failure: "OPENMATCHDAY_MATCH_NOT_UNIQUE" };
+  const agrees = fixtures.every((fixture) =>
+    fixture.status_short === first.status_short &&
+    fixture.home_score === first.home_score &&
+    fixture.away_score === first.away_score &&
+    fixture.kickoff_at === first.kickoff_at
+  );
+  if (!agrees) return { fixture: null, failure: "OPENMATCHDAY_SOURCE_CONFLICT" };
+
+  const priority: Record<string, number> = {
+    "OpenMatchday-fixturedl": 0,
+    "OpenMatchday-soccerway": 1,
+    "OpenMatchday-fd.co.uk": 2,
+  };
+  const selected = [...fixtures].sort(
+    (a, b) => (priority[a.source] ?? 99) - (priority[b.source] ?? 99),
+  )[0] ?? null;
+  return { fixture: selected, failure: null };
+}
+
 export async function fetchOpenMatchdayResults(
   matches: Array<D1ResultMatchIdentity & { country?: string; competition?: string }>,
   rotationSlot: number,

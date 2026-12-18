@@ -3,6 +3,7 @@ import {
   fetchOpenMatchdayResults,
   parseOpenMatchdayResultsCsv,
   selectOpenMatchdayFolder,
+  selectOpenMatchdayObservation,
 } from "./d1-results-open-matchday";
 import { confirmPublicResult } from "./d1-results-public-feeds";
 
@@ -62,6 +63,29 @@ describe("OpenMatchday source-aware result CSV", () => {
       "1,2026-12-17,20:00,Club Brugge,KAA Gent,2,1,openligadb",
     ].join("\n");
     expect(parseOpenMatchdayResultsCsv(filtered, [belgianMatch], "BEL_1_pro-league")).toEqual([]);
+  });
+
+  it("selects one agreeing observation when multiple independent upstream rows report the same match", () => {
+    const fixtures = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league");
+    const selection = selectOpenMatchdayObservation(fixtures);
+    expect(selection.failure).toBeNull();
+    expect(selection.fixture?.source).toBe("OpenMatchday-fixturedl");
+  });
+
+  it("rejects conflicting scores or duplicate rows from the same upstream source", () => {
+    const fixtures = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league");
+    const conflicting = selectOpenMatchdayObservation(fixtures.map((fixture) =>
+      fixture.source === "OpenMatchday-soccerway"
+        ? { ...fixture, home_score: 9 }
+        : fixture
+    ));
+    expect(conflicting).toEqual({ fixture: null, failure: "OPENMATCHDAY_SOURCE_CONFLICT" });
+
+    const duplicateSource = selectOpenMatchdayObservation([
+      fixtures[0]!,
+      { ...fixtures[0]!, external_match_id: "duplicate" },
+    ]);
+    expect(duplicateSource).toEqual({ fixture: null, failure: "OPENMATCHDAY_MATCH_NOT_UNIQUE" });
   });
 
   it("uses the documented fixed CET-1 source time and parses quoted CSV fields", () => {

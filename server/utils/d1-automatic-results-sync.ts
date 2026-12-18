@@ -13,7 +13,7 @@ import { fetchD1EspnScoreboard, selectD1SupportedEspnLeagues } from "./d1-result
 import { checkPublicResultConfirmation, classifyPublicFixtureStatus, getExactPublicFixtures, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
 import { confirmPublicResult } from "./d1-results-public-feeds";
 import { fetchOpenLigaDbResults, fetchTheSportsDbResult } from "./d1-results-additional-feeds";
-import { fetchOpenMatchdayResults } from "./d1-results-open-matchday";
+import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-results-open-matchday";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 interface DueMatch {
@@ -598,19 +598,22 @@ export async function runD1AutomaticResultSync(
           } else {
             const openMatchdayMatches = getExactPublicFixtures(match, openMatchday.fixtures);
             if (openMatchdayMatches.length > 0) {
-              const openMatchdayConfirmation = openMatchdayMatches.length === 1
-                ? confirmPublicResult(match, primaryMatches, openMatchdayMatches)
-                : null;
-              if (openMatchdayConfirmation) {
-                confirmed = openMatchdayConfirmation;
-                confirmedBy = check.failure === "FOOTYNOMAD_MATCH_MISSING"
-                  ? primaryMatches[0]!.source + "+" + openMatchdayMatches[0]!.source
-                  : primaryMatches[0]!.source + "+" + openMatchdayMatches[0]!.source;
-                summary.openmatchday_confirmations = Number(summary.openmatchday_confirmations ?? 0) + 1;
+              const selectedOpenMatchday = selectOpenMatchdayObservation(openMatchdayMatches);
+              if (selectedOpenMatchday.fixture) {
+                const openMatchdayConfirmation = confirmPublicResult(
+                  match,
+                  primaryMatches,
+                  [selectedOpenMatchday.fixture],
+                );
+                if (openMatchdayConfirmation) {
+                  confirmed = openMatchdayConfirmation;
+                  confirmedBy = primaryMatches[0]!.source + "+" + selectedOpenMatchday.fixture.source;
+                  summary.openmatchday_confirmations = Number(summary.openmatchday_confirmations ?? 0) + 1;
+                } else {
+                  additionalFailure = "OPENMATCHDAY_NOT_CONFIRMED";
+                }
               } else {
-                additionalFailure = openMatchdayMatches.length > 1
-                  ? "OPENMATCHDAY_MATCH_NOT_UNIQUE"
-                  : "OPENMATCHDAY_NOT_CONFIRMED";
+                additionalFailure = selectedOpenMatchday.failure ?? "OPENMATCHDAY_NOT_CONFIRMED";
               }
             } else if (theSportsDbQueriesRemaining > 0) {
               theSportsDbQueriesRemaining -= 1;
