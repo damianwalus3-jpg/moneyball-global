@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, Ticket, Trash2 } from "lucide-react";
+import { ChevronRight, RefreshCw, Ticket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,12 +44,18 @@ function Kupony(){
  const matchById=useMemo(()=>new Map(matches.map(m=>[m.id,m])),[matches]);
  const predictionById=useMemo(()=>new Map(predictions.map(p=>[p.id,p])),[predictions]);
  const resultByMatchId=useMemo(()=>new Map(results.map(r=>[r.match_id,r])),[results]);
- const [couponFilter,setCouponFilter]=useState<"all"|"pending"|"settled">("all");
+ const [couponFilter,setCouponFilter]=useState<"all"|"pending"|"settled"|"won"|"lost">("all");
  const [couponDateFilter,setCouponDateFilter]=useState<CouponDateFilter>("yesterday");
  const [couponTypeFilter,setCouponTypeFilter]=useState<"ALL"|CouponAnalyticsGroup>("ALL");
  const now=Date.now();
  const [syncReport,setSyncReport]=useState<D1ResultsSyncSummary|null>(null);
  const autoSyncStarted=useRef(false);
+ const showCouponOverview=(filter:typeof couponFilter)=>{
+  setCouponFilter(filter);
+  setCouponDateFilter("all");
+  setCouponTypeFilter("ALL");
+  document.getElementById("coupon-list")?.scrollIntoView({behavior:"smooth",block:"start"});
+ };
  const invalidateCouponViews=useCallback(async()=>{
   await Promise.all([
    client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
@@ -128,10 +134,17 @@ function Kupony(){
  const dateFilteredCoupons=filterCouponsByBrusselsDay(coupons,couponDateFilter,dateFilterNow);
  const dateFilteredTypeCoupons=dateFilteredCoupons.filter(c=>couponTypeFilter==="ALL"||couponMatchesExactGroup(c.coupon_type,couponTypeFilter));
  const dateFilteredOpen=dateFilteredTypeCoupons.filter(c=>isActiveCouponStatus(c.status));
+ const dateFilteredWon=dateFilteredTypeCoupons.filter(c=>c.status==="won");
+ const dateFilteredLost=dateFilteredTypeCoupons.filter(c=>c.status==="lost");
  const dateFilteredSettled=dateFilteredTypeCoupons.filter(c=>["won","lost","void","cancelled"].includes(c.status));
  const countCouponType=(filter:CouponAnalyticsGroup)=>dateFilteredCoupons.filter(c=>couponMatchesExactGroup(c.coupon_type,filter)).length;
  const dateLabel=(key:string)=>{const [,month,day]=key.split("-");return day+"."+month;};
- const listedCoupons=[...dateFilteredTypeCoupons].filter(c=>couponFilter==="all"||(couponFilter==="pending"?isActiveCouponStatus(c.status):["won","lost","void","cancelled"].includes(c.status))).sort((a,b)=>Number(isActiveCouponStatus(b.status))-Number(isActiveCouponStatus(a.status))||b.created_at.localeCompare(a.created_at));
+ const listedCoupons=[...dateFilteredTypeCoupons].filter(c=>{
+  if(couponFilter==="all")return true;
+  if(couponFilter==="pending")return isActiveCouponStatus(c.status);
+  if(couponFilter==="won"||couponFilter==="lost")return c.status===couponFilter;
+  return ["won","lost","void","cancelled"].includes(c.status);
+ }).sort((a,b)=>Number(isActiveCouponStatus(b.status))-Number(isActiveCouponStatus(a.status))||b.created_at.localeCompare(a.created_at));
  return <div>
   <PageHeader eyebrow="Portfel kuponów · automatyczne rozliczenia" title="Kupony" description="Przejrzysty podgląd kuponów MAIN, MEGA i JACKPOT. Każda pozycja zachowuje zatwierdzone typy, zamrożone kursy i historię rozliczenia." actions={<Button size="sm" variant="outline" onClick={()=>refreshResults.mutate({})} disabled={refreshResults.isPending}><RefreshCw className={refreshResults.isPending?"animate-spin":""}/>{refreshResults.isPending?"Rozliczam…":"Rozlicz teraz"}</Button>}/>
   {syncReport&&<section className="surface-card mb-4 p-3" aria-live="polite">
@@ -165,7 +178,20 @@ function Kupony(){
    <p className="mt-1 text-sm text-muted-foreground">{query.error instanceof Error?query.error.message:"Wystąpił błąd połączenia z MONEYBALL D1."}</p>
    <Button className="mt-3" size="sm" variant="outline" onClick={()=>void query.refetch()} disabled={query.isFetching}>{query.isFetching?"Ponawiam…":"Spróbuj ponownie"}</Button>
   </section>}
-  <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4"><StatCard label="Kupony zapisane" value={coupons.length}/><StatCard label="W grze" value={open.length}/><StatCard label="Wygrane" value={won}/><StatCard label="Przegrane" value={lost}/></div>
+  <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+   <button type="button" aria-pressed={couponFilter==="all"&&couponDateFilter==="all"&&couponTypeFilter==="ALL"} aria-label={`Pokaż wszystkie zapisane kupony: ${coupons.length}`} data-active={couponFilter==="all"&&couponDateFilter==="all"&&couponTypeFilter==="ALL" ? "true" : "false"} onClick={()=>showCouponOverview("all")} className="surface-card metric-card group relative flex min-h-32 w-full flex-col overflow-hidden p-4 text-left transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:translate-y-0 data-[active=true]:border-primary/60 data-[active=true]:bg-primary/[0.06] sm:p-5">
+    <span className="eyebrow leading-snug">Kupony zapisane</span><span className="num mt-3 text-3xl font-semibold leading-none tracking-tight sm:text-[2rem]">{coupons.length}</span><span className="mt-auto flex items-center justify-between gap-2 pt-3 text-[11px] text-muted-foreground group-hover:text-primary"><span>Zobacz wszystkie</span><ChevronRight className="size-4"/></span>
+   </button>
+   <button type="button" aria-pressed={couponFilter==="pending"&&couponDateFilter==="all"&&couponTypeFilter==="ALL"} aria-label={`Pokaż kupony w grze: ${open.length}`} data-active={couponFilter==="pending"&&couponDateFilter==="all"&&couponTypeFilter==="ALL" ? "true" : "false"} onClick={()=>showCouponOverview("pending")} className="surface-card metric-card group relative flex min-h-32 w-full flex-col overflow-hidden p-4 text-left transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:translate-y-0 data-[active=true]:border-primary/60 data-[active=true]:bg-primary/[0.06] sm:p-5">
+    <span className="eyebrow leading-snug">W grze</span><span className="num mt-3 text-3xl font-semibold leading-none tracking-tight sm:text-[2rem]">{open.length}</span><span className="mt-auto flex items-center justify-between gap-2 pt-3 text-[11px] text-muted-foreground group-hover:text-primary"><span>Zobacz kupony w grze</span><ChevronRight className="size-4"/></span>
+   </button>
+   <button type="button" aria-pressed={couponFilter==="won"&&couponDateFilter==="all"&&couponTypeFilter==="ALL"} aria-label={`Pokaż wygrane kupony: ${won}`} data-active={couponFilter==="won"&&couponDateFilter==="all"&&couponTypeFilter==="ALL" ? "true" : "false"} onClick={()=>showCouponOverview("won")} className="surface-card metric-card group relative flex min-h-32 w-full flex-col overflow-hidden p-4 text-left transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:translate-y-0 data-[active=true]:border-primary/60 data-[active=true]:bg-primary/[0.06] sm:p-5">
+    <span className="eyebrow leading-snug">Wygrane</span><span className="num mt-3 text-3xl font-semibold leading-none tracking-tight sm:text-[2rem]">{won}</span><span className="mt-auto flex items-center justify-between gap-2 pt-3 text-[11px] text-muted-foreground group-hover:text-primary"><span>Zobacz wygrane</span><ChevronRight className="size-4"/></span>
+   </button>
+   <button type="button" aria-pressed={couponFilter==="lost"&&couponDateFilter==="all"&&couponTypeFilter==="ALL"} aria-label={`Pokaż przegrane kupony: ${lost}`} data-active={couponFilter==="lost"&&couponDateFilter==="all"&&couponTypeFilter==="ALL" ? "true" : "false"} onClick={()=>showCouponOverview("lost")} className="surface-card metric-card group relative flex min-h-32 w-full flex-col overflow-hidden p-4 text-left transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:translate-y-0 data-[active=true]:border-primary/60 data-[active=true]:bg-primary/[0.06] sm:p-5">
+    <span className="eyebrow leading-snug">Przegrane</span><span className="num mt-3 text-3xl font-semibold leading-none tracking-tight sm:text-[2rem]">{lost}</span><span className="mt-auto flex items-center justify-between gap-2 pt-3 text-[11px] text-muted-foreground group-hover:text-primary"><span>Zobacz przegrane</span><ChevronRight className="size-4"/></span>
+   </button>
+  </div>
   <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3"><StatCard label="Wypłaty brutto" value={fmtMoney(grossPaid)}/><StatCard label="Straty ze stawek" value={fmtMoney(lostAmount)}/><StatCard label="Bilans netto" value={fmtMoney(netBalance)}/></div>
   <section className="surface-card mb-5 border border-primary/30 p-4">
    <div className="flex flex-wrap items-center justify-between gap-2">
@@ -203,7 +229,7 @@ function Kupony(){
     </article>)}
    </div>}
   </section>
-  <section className="mb-6">
+  <section id="coupon-list" className="mb-6 scroll-mt-24">
    <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-display text-xl font-bold tracking-wide">Zapisane kupony</h2><p className="mt-1 text-xs text-muted-foreground">Kupony według dnia utworzenia · czas belgijski.</p></div></div>
    <div className="mb-2 flex flex-wrap gap-2">
     <Button size="sm" variant={couponDateFilter==="yesterday"?"default":"outline"} onClick={()=>setCouponDateFilter("yesterday")}>Wczoraj · {dateLabel(yesterdayKey)} · {yesterdayCoupons.length}</Button>
@@ -225,6 +251,8 @@ function Kupony(){
    <div className="mb-4 flex flex-wrap gap-2">
     <Button size="sm" variant={couponFilter==="all"?"default":"outline"} onClick={()=>setCouponFilter("all")}>Wszystkie · {dateFilteredTypeCoupons.length}</Button>
     <Button size="sm" variant={couponFilter==="pending"?"default":"outline"} onClick={()=>setCouponFilter("pending")}>W grze · {dateFilteredOpen.length}</Button>
+    <Button size="sm" variant={couponFilter==="won"?"default":"outline"} onClick={()=>setCouponFilter("won")}>Wygrane · {dateFilteredWon.length}</Button>
+    <Button size="sm" variant={couponFilter==="lost"?"default":"outline"} onClick={()=>setCouponFilter("lost")}>Przegrane · {dateFilteredLost.length}</Button>
     <Button size="sm" variant={couponFilter==="settled"?"default":"outline"} onClick={()=>setCouponFilter("settled")}>Rozliczone · {dateFilteredSettled.length}</Button>
    </div>
    {query.isPending?<PageLoader/>:query.isError?<div className="surface-card p-4 text-sm text-destructive">Nie udało się odczytać kuponów z D1. {query.error.message}</div>:coupons.length===0?<EmptyState icon={Ticket} title="Brak kuponów" description="Zatwierdzone typy pojawią się w generatorze po skanie."/>:dateFilteredCoupons.length===0?<div className="surface-card p-5 text-sm text-muted-foreground">{couponDateFilter==="yesterday"?"Nie ma jeszcze kuponów utworzonych wczoraj. Wybierz „Wszystkie dni”, aby zobaczyć pełną historię.":couponDateFilter==="today"?"Nie utworzono jeszcze kuponów dzisiaj. Wybierz „Wszystkie dni”, aby zobaczyć historię.":"Brak kuponów."}</div>:listedCoupons.length===0?<div className="surface-card p-5 text-sm text-muted-foreground">Brak kuponów w wybranym statusie dla tego dnia. Zmień filtr statusu, aby zobaczyć pozostałe pozycje.</div>:<div className="grid gap-3">
