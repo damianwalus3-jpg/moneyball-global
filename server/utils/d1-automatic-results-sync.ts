@@ -11,6 +11,8 @@ import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sy
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import { fetchD1EspnScoreboard, selectD1SupportedEspnLeagues } from "./d1-results-espn";
 import { checkPublicResultConfirmation, classifyPublicFixtureStatus, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
+import { confirmPublicResult } from "./d1-results-public-feeds";
+import { fetchOpenLigaDbResults, fetchTheSportsDbResult } from "./d1-results-additional-feeds";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 interface DueMatch {
@@ -58,6 +60,7 @@ const PREDICTION_STORES = ["DB", "PREDICTIONS_A", "PREDICTIONS_B"] as const;
 const MAX_DUE_MATCHES = 400;
 const MAX_DATE_REQUESTS_PER_RUN = 4;
 const MAX_ESPN_LEAGUES_PER_DATE = 8;
+const MAX_THESPORTSDB_QUERIES_PER_RUN = 8;
 const MAX_MATCH_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 function brusselsDay(value: string | Date): string {
@@ -139,9 +142,12 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
       errors.push("ESPN " + league + ": " + (result.reason instanceof Error ? result.reason.message : "request_failed"));
     }
   }
+  const openLigaDb = await fetchOpenLigaDbResults(date, matches);
+  errors.push(...openLigaDb.errors);
   return {
     footyNomad,
     espn,
+    openLigaDb,
     errors,
     espnLeaguesQueried: leagues.length,
     espnLeaguesRequested: leagues,
@@ -399,6 +405,12 @@ export interface D1ResultSyncSummary {
   result_sources?: string[];
   public_feed_dates_requested?: number;
   dual_source_confirmations?: number;
+  the_sports_db_queries?: number;
+  the_sports_db_fixtures_received?: number;
+  the_sports_db_confirmations?: number;
+  openligadb_leagues_queried?: string[];
+  openligadb_fixtures_received?: number;
+  openligadb_confirmations?: number;
   footynomad_fixture_candidates?: number;
   espn_leagues_queried?: number;
   espn_fixtures_received?: number;
@@ -474,9 +486,15 @@ export async function runD1AutomaticResultSync(
     due_matches: due.length,
     out_of_scope_matches: scoped.excluded.length,
     provider_dates_requested: 0,
-    result_sources: ["FootyNomad", "ESPN"],
+    result_sources: ["FootyNomad", "ESPN", "TheSportsDB", "OpenLigaDB"],
     public_feed_dates_requested: 0,
     dual_source_confirmations: 0,
+    the_sports_db_queries: 0,
+    the_sports_db_fixtures_received: 0,
+    the_sports_db_confirmations: 0,
+    openligadb_leagues_queried: [],
+    openligadb_fixtures_received: 0,
+    openligadb_confirmations: 0,
     footynomad_fixture_candidates: 0,
     espn_leagues_queried: 0,
     espn_fixtures_received: 0,
@@ -495,6 +513,7 @@ export async function runD1AutomaticResultSync(
     provider_errors: [],
   };
 
+  let theSportsDbQueriesRemaining = MAX_THESPORTSDB_QUERIES_PER_RUN;
   for (const date of dates) {
     const matches = byDate.get(date) ?? [];
     const publicFeeds = await fetchPublicFeedsForDate(date, matches, rotationSlot);
@@ -511,6 +530,9 @@ export async function runD1AutomaticResultSync(
     }
     summary.espn_fixtures_by_league = fixtureCounts;
     summary.espn_failed_leagues = [...new Set([...(summary.espn_failed_leagues ?? []), ...publicFeeds.espnFailedLeagues])];
+    summary.openligadb_leagues_queried = [...new Set([...(summary.openligadb_leagues_queried ?? []), ...publicFeeds.openLigaDb.leaguesQueried])];
+    summary.openligadb_fixtures_received = Number(summary.openligadb_fixtures_received ?? 0) + publicFeeds.openLigaDb.fixtures.length;
+    summary.provider_errors!.push(...publicFeeds.openLigaDb.errors);
     summary.unmapped_competitions = Number(summary.unmapped_competitions) + publicFeeds.unmappedCompetitions;
     summary.unmapped_competition_labels = [...new Set([...(summary.unmapped_competition_labels ?? []), ...publicFeeds.unmappedCompetitionLabels])];
     for (const match of matches) {
@@ -529,19 +551,61 @@ export async function runD1AutomaticResultSync(
       }
       summary.d1_match_candidates_checked = Number(summary.d1_match_candidates_checked) + 1;
       const check = checkPublicResultConfirmation(match, publicFeeds.footyNomad, publicFeeds.espn);
-      if (!check.result) {
+      let confirmed = check.result;
+      let confirmedBy = "FootyNomad+ESPN";
+
+      // Only use a third provider when exactly one of the original feeds is missing.
+      // An existing disagreement, ambiguous fixture or incomplete final score is never
+      // overridden by a third source.
+      if (!confirmed && (check.failure === "FOOTYNOMAD_MATCH_MISSING" || check.failure === "ESPN_MATCH_MISSING")) {
+        const primary = check.failure === "FOOTYNOMAD_MATCH_MISSING"
+          ? publicFeeds.espn
+          : publicFeeds.footyNomad;
+        if (primary.length === 1) {
+          const openLigaConfirmation = confirmPublicResult(match, primary, publicFeeds.openLigaDb.fixtures);
+          if (openLigaConfirmation) {
+            confirmed = openLigaConfirmation;
+            confirmedBy = check.failure === "FOOTYNOMAD_MATCH_MISSING"
+              ? "ESPN+OpenLigaDB"
+              : "FootyNomad+OpenLigaDB";
+            summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
+          } else if (theSportsDbQueriesRemaining > 0) {
+            theSportsDbQueriesRemaining -= 1;
+            summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
+            try {
+              const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
+              summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
+              const sportsDbConfirmation = confirmPublicResult(match, primary, sportsDbFixtures);
+              if (sportsDbConfirmation) {
+                confirmed = sportsDbConfirmation;
+                confirmedBy = check.failure === "FOOTYNOMAD_MATCH_MISSING"
+                  ? "ESPN+TheSportsDB"
+                  : "FootyNomad+TheSportsDB";
+                summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
+              }
+            } catch (error) {
+              summary.provider_errors!.push(
+                "TheSportsDB " + match.external_id + ": " +
+                (error instanceof Error ? error.message : "request_failed"),
+              );
+            }
+          }
+        }
+      }
+
+      if (!confirmed) {
         const reason = check.failure ?? "UNKNOWN_CONFIRMATION_FAILURE";
         const counts = summary.unconfirmed_reasons ?? {};
         counts[reason] = Number(counts[reason] ?? 0) + 1;
         summary.unconfirmed_reasons = counts;
         continue;
       }
-      const confirmed = check.result;
+
       summary.dual_source_confirmations = Number(summary.dual_source_confirmations) + 1;
       const synthetic: PublicScoreFixture = {
-        source: "FootyNomad",
-        external_match_id: "footynomad:" + match.external_id,
-        fixture_id: "footynomad:" + match.external_id,
+        source: "TheSportsDB",
+        external_match_id: "verified:" + match.external_id,
+        fixture_id: "verified:" + match.external_id,
         status_short: confirmed.status === "void" ? confirmed.void_status : "FT",
         kickoff_at: match.kickoff_at,
         home_team: match.home_team,
@@ -549,7 +613,7 @@ export async function runD1AutomaticResultSync(
         home_score: confirmed.status === "finished" ? confirmed.home : null,
         away_score: confirmed.status === "finished" ? confirmed.away : null,
       };
-      const processed = await processMatchResult(db, stores, match, synthetic, nowIso, "FootyNomad+ESPN");
+      const processed = await processMatchResult(db, stores, match, synthetic, nowIso, confirmedBy);
       if (processed.status === "finished") summary.verified_results_saved = Number(summary.verified_results_saved) + 1;
       if (processed.status === "void") summary.void_fixtures = Number(summary.void_fixtures) + 1;
       summary.predictions_settled = Number(summary.predictions_settled) + processed.predictions;
