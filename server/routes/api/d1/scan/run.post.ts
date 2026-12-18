@@ -103,12 +103,12 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
 }
 async function readHistory(db:D1DatabaseBinding,owner:string):Promise<HistoricalMatchRow[]>{
   const r=await db.prepare(
-    "SELECT m.id,m.home_team,m.away_team,m.competition,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
+    "SELECT m.id,m.home_team,m.away_team,m.competition,m.country,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
     "FROM match_results r JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
     "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
     "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
   ).bind(owner).all<Record<string,unknown>>();
-  return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"]),source_type:"OWNER_VERIFIED" as const}));
+  return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),country:x["country"]==null?null:String(x["country"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"]),source_type:"OWNER_VERIFIED" as const}));
 }
 async function readExistingPredictions(
   db:D1DatabaseBinding,
@@ -862,7 +862,7 @@ export default defineHandler(async(event)=>{
     for(const match of matches){
       if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
       fixturesAnalyzed++;
-      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS),coverage=modelCoverage(home,away);
+      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS,match.country),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS,match.country),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away),available=quotes.get(match.id)??[];
       if(picks.length)fixturesWithModelPicks++;else{fixturesWithoutHistory++;if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});}
