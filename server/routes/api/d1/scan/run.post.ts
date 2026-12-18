@@ -929,7 +929,7 @@ export default defineHandler(async(event)=>{
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
-          home_form:home,away_form:away,history_source:"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE",history_lookback_days:240,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
+          home_form:home,away_form:away,history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_lookback_days:240,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
           odds_source:quote?String(quote.provider):null,odds_bookmaker:quote?String(quote.bookmaker):null,
           odds_captured_at:quote?String(quote.captured_at):null,odds_provider_polled_at:quote?String(quote.provider_polled_at):null,
           odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,
@@ -948,7 +948,8 @@ export default defineHandler(async(event)=>{
           pick.probability==null?"NONE":Math.min(home.matches,away.matches)>=6?"HIGH":"MEDIUM",
           verdict,
           pick.probability==null?"Model nie wyliczył prognozy z powodu braku historii.":
-            "Poisson z ostatnich 10 zweryfikowanych wyników z 240-dniowego okna (w tym ze wspólnego archiwum sezonów europejskich). Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
+            "Poisson z ostatnich maksymalnie 10 zweryfikowanych wyników w 240-dniowym oknie. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
+            ((home.archive_matches+away.archive_matches)>0?". Dodatkowo wykorzystano wspólne archiwum sezonów europejskich: gospodarze "+home.archive_matches+", goście "+away.archive_matches+" meczów.":"")+
             ". Oczekiwane gole "+pick.expected_home_goals.toFixed(2)+":"+pick.expected_away_goals.toFixed(2)+
             ". xG, strzały, potwierdzone składy i kontuzje nie były dostępne w tym skanie.",
           now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
