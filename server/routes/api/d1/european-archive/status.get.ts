@@ -20,7 +20,7 @@ export default defineHandler(async (event) => {
         "FROM mb_european_archive_catalog ORDER BY season DESC",
       ).all<Record<string, unknown>>(),
       db.prepare(
-        "SELECT season,COUNT(*) AS league_seasons," +
+        "SELECT season,archive_source,COUNT(*) AS league_seasons," +
         "SUM(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS complete," +
         "SUM(CASE WHEN status IN ('queued','running','partial') OR standings_status IN ('queued','error') THEN 1 ELSE 0 END) AS pending," +
         "SUM(CASE WHEN status='error' OR standings_status='error' THEN 1 ELSE 0 END) AS errors," +
@@ -38,7 +38,7 @@ export default defineHandler(async (event) => {
         "SELECT COUNT(*) AS standings_count FROM mb_european_archive_standings",
       ).first<Record<string, unknown>>(),
       db.prepare(
-        "SELECT season,league_id,league_name,country,status,last_error_code,last_error_detail,next_attempt_at," +
+        "SELECT season,archive_source,league_id,league_name,country,status,last_error_code,last_error_detail,next_attempt_at," +
         "standings_status,standings_last_error_code,standings_last_error_detail,standings_next_attempt_at " +
         "FROM mb_european_archive_seasons " +
         "WHERE status='error' OR standings_status='error' " +
