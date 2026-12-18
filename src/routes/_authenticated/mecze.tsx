@@ -337,7 +337,7 @@ function Mecze(){
        <div className="mt-1 text-muted-foreground">Strony: {item.pages_total?Math.min(item.next_page,item.pages_total)+"/"+item.pages_total:"—"} · ligi zarejestrowane: {item.leagues_imported}</div>
       </div>)}
      </div>
-     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Import działa automatycznie porcjami co 30 minut i nie odpytuje API przy każdym otwarciu strony. Dane są wspólne dla obu telefonów. Brak pokrycia danego sezonu w API-Football oznaczymy jawnie — nie będziemy uzupełniać go fikcyjnymi wynikami.</p>
+     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Import działa automatycznie co godzinę, maksymalnie 4 zapytania na uruchomienie (do 96 na dobę), i nie odpytuje API przy każdym otwarciu strony. Dane są wspólne dla obu telefonów. Brak pokrycia danego sezonu w API-Football oznaczymy jawnie — nie będziemy uzupełniać go fikcyjnymi wynikami.</p>
     </>
    )}
   </section>
