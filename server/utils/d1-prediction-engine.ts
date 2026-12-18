@@ -5,6 +5,7 @@ export interface HistoricalMatchRow {
   home_team: string;
   away_team: string;
   competition?: string | null;
+  country?: string | null;
   kickoff_at: string | null;
   home_score: number | null;
   away_score: number | null;
@@ -62,11 +63,19 @@ export function summarizeTeamForm(
   team: string,
   asOf?: string | number,
   maxAgeMs?: number,
+  targetCountry?: string | null,
 ): TeamFormSummary {
   const games: RecentTeamGame[] = [];
   const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
+  const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
+    .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   for (const row of rows) {
     if (row.home_score == null || row.away_score == null) continue;
+    if (row.source_type === "EUROPEAN_ARCHIVE") {
+      const rowCountry = normalizeCountry(row.country);
+      const expectedCountry = normalizeCountry(targetCountry);
+      if (!rowCountry || !expectedCountry || rowCountry !== expectedCountry) continue;
+    }
     const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
     if (!Number.isFinite(kickoffMs)) continue;
     if (asOfMs != null && (!Number.isFinite(asOfMs) || kickoffMs >= asOfMs)) continue;
