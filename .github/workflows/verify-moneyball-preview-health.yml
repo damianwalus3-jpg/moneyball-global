@@ -11,10 +11,7 @@ permissions:
   issues: read
   pull-requests: read
 
-# Serialize Preview database migrations and imports to avoid D1 write pressure.
-concurrency:
-  group: moneyball-preview-d1
-  cancel-in-progress: false
+# This workflow owns the full Preview reset, import and benchmark sequence.
 
 jobs:
   health:
