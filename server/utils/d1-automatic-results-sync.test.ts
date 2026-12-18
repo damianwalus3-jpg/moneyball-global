@@ -134,7 +134,7 @@ describe("pending coupon Highlightly observation diagnostics", () => {
     expect(sql).toContain("LEFT JOIN moneyball_highlightly_observations ho");
     expect(sql).toContain("ho2.owner_id = cl.owner_id AND ho2.match_id = COALESCE(p.match_id, cl.match_id)");
     expect(sql).toContain("ORDER BY ho2.observed_at DESC, ho2.id DESC LIMIT 1");
-    expect(sql).toContain("datetime('now', '-12 hours')");
+    expect(sql).toContain("julianday(highlightly_observed_at) >= julianday('now', '-12 hours')");
     expect(sql).toContain("HIGHLIGHTLY_FINAL_AWAITING_SECOND_SOURCE");
     expect(sql).toContain("HIGHLIGHTLY_FINAL_SCORE_INCOMPLETE");
     expect(sql).toContain("HIGHLIGHTLY_OBSERVATION_NOT_FINAL");
