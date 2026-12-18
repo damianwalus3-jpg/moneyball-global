@@ -396,7 +396,7 @@ export async function runD1HighlightlyResultsSync(
   if (!apiKey) return { ok: false, reason: "HIGHLIGHTLY_API_KEY_NOT_CONFIGURED" };
 
   const nowIso = now.toISOString();
-  const fromIso = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000).toISOString();
+  const fromIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
   const stores = getStores(env);
   const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
