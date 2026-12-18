@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { constantTimeEqual, hashPassword, randomDevicePairingCode, randomToken, sha256, verifyPassword } from "../../server/utils/d1-auth";
+import { constantTimeEqual, hashDevicePairingCode, hashPassword, randomDevicePairingCode, randomToken, sha256, verifyPassword } from "../../server/utils/d1-auth";
 
 describe("D1 access-key authentication primitives", () => {
   afterEach(() => {
@@ -29,6 +29,18 @@ describe("D1 access-key authentication primitives", () => {
     for (let index = 0; index < 100; index += 1) {
       expect(randomDevicePairingCode()).toMatch(/^\d{8}$/);
     }
+  });
+
+  it("binds pairing-code digests to one owner and accepts only eight digits", async () => {
+    vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+
+    const ownerCode = await hashDevicePairingCode("owner-a", "00001234");
+    const sameOwnerCode = await hashDevicePairingCode("owner-a", "00001234");
+    const otherOwnerCode = await hashDevicePairingCode("owner-b", "00001234");
+    expect(ownerCode).toBe(sameOwnerCode);
+    expect(ownerCode).not.toBe(otherOwnerCode);
+    await expect(hashDevicePairingCode("owner-a", "1234")).rejects.toThrow("Invalid device pairing");
+    await expect(hashDevicePairingCode("", "00001234")).rejects.toThrow("Invalid device pairing");
   });
 
   it("creates stable SHA-256 digests and random session tokens", async () => {
