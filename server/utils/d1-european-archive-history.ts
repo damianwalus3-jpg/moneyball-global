@@ -50,7 +50,10 @@ export function buildEuropeanArchiveHistorySearchPlan(
 
   for (const target of targets) {
     const country = validString(target.country);
-    if (country) countries.add(country);
+    // Do not guess the domestic country of UEFA/international fixtures marked
+    // "World". Searching every country could confuse same-named clubs.
+    if (!country || ["world", "international", "europe", "uefa", "unknown"].includes(country.toLowerCase())) continue;
+    countries.add(country);
 
     for (const teamName of [target.home_team, target.away_team]) {
       const normalized = normalizeTeamName(teamName);
