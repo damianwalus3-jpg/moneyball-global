@@ -6,7 +6,7 @@ Date: 2026-12-18 (Europe/Brussels)
 - Repository: `damianwalus3-jpg/moneyball-global`
 - Production branch: `main`
 - Feature branch: `ui/coupon-analytics-history-20261218-v3`
-- Pull request: https://github.com/damianwalus3-jpg/moneyball-global/pull/251
+- Pull request: https://github.com/damianwalus3-jpg/moneyball-global/pull/252
 - Checkpoint commit: pending final checkpoint update.
 - Feature branch is based on latest main commit `0b85a98eff2e9f22ff5b9fc6914ca44ffc5f85e7`; compare reports ahead 10, behind 0.
 - Latest API-Football HTTP 429/shared-egress diagnostic improvements from main are preserved.
