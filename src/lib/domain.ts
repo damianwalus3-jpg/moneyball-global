@@ -29,6 +29,14 @@ export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCoupo
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
 
+/** Separate idempotency namespace for the expanded six-coupon daily package. */
+export function dailyCouponPackageRequestId(dateKey: string, couponType: AutomaticCouponType): string {
+  const compactDate = dateKey.replace(/-/g, "");
+  if (!/^\\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
+  const suffix = couponType === "MAIN" ? "1001" : couponType === "MEGA" ? "1002" : "1003";
+  return "00000000-0000-4000-8000-" + compactDate + suffix;
+}
+
 export const MIN_COUPON_EXPECTED_VALUE = 0.03;
 
 export function hasMinimumCouponExpectedValue(
@@ -582,11 +590,25 @@ export interface AutomaticCouponPackage<T> {
   jackpot: T[];
 }
 
+export interface AutomaticCouponPackageCounts {
+  main: number;
+  mega: number;
+  jackpot: 0 | 1;
+}
+
+/** Build only the missing groups of the daily package while keeping every fixture unique. */
 export function buildAutomaticCouponPackage<T extends {
   match_id: string;
   probability: number | null;
   odds: number | null;
-}>(candidates: T[]): AutomaticCouponPackage<T> | null {
+}>(
+  candidates: T[],
+  counts: AutomaticCouponPackageCounts = { main: 3, mega: 2, jackpot: 1 },
+): AutomaticCouponPackage<T> | null {
+  const { main: mainCount, mega: megaCount, jackpot: jackpotCount } = counts;
+  if (![mainCount, megaCount, jackpotCount].every((value) => Number.isInteger(value) && value >= 0) ||
+      mainCount > 3 || megaCount > 2 || jackpotCount > 1) return null;
+
   const eligible = candidates.filter((candidate) =>
     candidate.probability != null &&
     Number.isFinite(Number(candidate.probability)) &&
@@ -596,18 +618,19 @@ export function buildAutomaticCouponPackage<T extends {
     Number.isFinite(Number(candidate.odds)) &&
     Number(candidate.odds) > 1
   );
-  const main = buildSingleCouponBatch(eligible, 3);
-  if (main.length !== 3) return null;
+  const main = buildSingleCouponBatch(eligible, mainCount);
+  if (main.length !== mainCount) return null;
 
   const usedMatchIds = new Set(main.flat().map((candidate) => candidate.match_id));
   const afterMain = eligible.filter((candidate) => !usedMatchIds.has(candidate.match_id));
-  const mega = buildCouponBatch(afterMain, 2);
-  if (mega.length !== 2) return null;
+  const mega = buildCouponBatch(afterMain, megaCount);
+  if (mega.length !== megaCount) return null;
   mega.flat().forEach((candidate) => usedMatchIds.add(candidate.match_id));
 
   const afterMega = eligible.filter((candidate) => !usedMatchIds.has(candidate.match_id));
-  const jackpot = buildJackpotCoupon(afterMega);
-  if (!jackpot.length || jackpot.some((candidate) => usedMatchIds.has(candidate.match_id))) return null;
+  const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega) : [];
+  if (jackpotCount === 1 && !jackpot.length) return null;
+  if (jackpot.some((candidate) => usedMatchIds.has(candidate.match_id))) return null;
 
   return { main, mega, jackpot };
 }
