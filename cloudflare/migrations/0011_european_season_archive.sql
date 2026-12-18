@@ -48,6 +48,8 @@ CREATE INDEX IF NOT EXISTS mb_european_archive_seasons_queue_idx
   ON mb_european_archive_seasons(status, next_attempt_at, last_synced_at);
 CREATE INDEX IF NOT EXISTS mb_european_archive_seasons_country_idx
   ON mb_european_archive_seasons(season, country, league_name);
+CREATE INDEX IF NOT EXISTS mb_european_archive_standings_queue_idx
+  ON mb_european_archive_seasons(standings_status, standings_next_attempt_at, standings_synced_at);
 
 CREATE TABLE IF NOT EXISTS mb_european_archive_fixtures (
   fixture_id INTEGER PRIMARY KEY,
