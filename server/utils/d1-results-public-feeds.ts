@@ -111,12 +111,20 @@ export function parseFootyNomadResultsForMatches(
       Math.abs(matchTime - feedTime) <= 6 * 60 * 60 * 1000;
   };
   const output: PublicScoreFixture[] = [];
+  const outputFixtureIds = new Set<string>();
   for (const candidate of matches) {
     if (brusselsDay(candidate.kickoff_at) !== date) continue;
     const fixturesForMatch = fixtures.filter((fixture) => matchesFixture(candidate, fixture));
     if (fixturesForMatch.length !== 1) continue;
-    const dbMatchesForFixture = matches.filter((other) => matchesFixture(other, fixturesForMatch[0]!));
-    if (dbMatchesForFixture.length === 1) output.push(fixturesForMatch[0]!);
+    const dbMatchesForFixture = matches.filter((other) =>
+      (!candidate.owner_id || !other.owner_id || candidate.owner_id === other.owner_id) &&
+      matchesFixture(other, fixturesForMatch[0]!)
+    );
+    const selected = fixturesForMatch[0]!;
+    if (dbMatchesForFixture.length === 1 && !outputFixtureIds.has(selected.fixture_id)) {
+      output.push(selected);
+      outputFixtureIds.add(selected.fixture_id);
+    }
   }
   return output;
 }
