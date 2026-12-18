@@ -68,14 +68,14 @@ describe("approved but unselected prediction statistics", () => {
     expect(approvedUnselectedStatistics(
       aggregate(4, 4, 0, 0),
       aggregate(1, 1, 0, 0),
-    )).toMatchObject({ total: 3, pending: 3, won: 0, lost: 0, win_rate: null });
+    )).toMatchObject({ total: 3, pending: 3, won: 0, lost: 0, void: 0, win_rate: null });
   });
 
   it("clamps inconsistent selected aggregates instead of producing negative counts", () => {
     expect(approvedUnselectedStatistics(
       aggregate(2, 1, 1, 0),
       aggregate(3, 2, 1, 1),
-    )).toEqual({ total: 0, pending: 0, won: 0, lost: 0, win_rate: null });
+    )).toEqual({ total: 0, pending: 0, won: 0, lost: 0, void: 0, win_rate: null });
   });
 
   it("builds separate hit rates by market", () => {
@@ -90,9 +90,9 @@ describe("approved but unselected prediction statistics", () => {
         market("DOUBLE_CHANCE", 1, 0, 0, 1),
       ],
     )).toEqual([
-      { market: "1X2", total: 6, pending: 3, won: 2, lost: 1, win_rate: 66.7 },
-      { market: "DOUBLE_CHANCE", total: 4, pending: 1, won: 2, lost: 1, win_rate: 66.7 },
-      { market: "GOALS", total: 2, pending: 2, won: 0, lost: 0, win_rate: null },
+      { market: "1X2", total: 6, pending: 3, won: 2, lost: 1, void: 0, win_rate: 66.7 },
+      { market: "DOUBLE_CHANCE", total: 4, pending: 1, won: 2, lost: 1, void: 0, win_rate: 66.7 },
+      { market: "GOALS", total: 2, pending: 2, won: 0, lost: 0, void: 0, win_rate: null },
     ]);
   });
   it("reports voided picks separately without counting them as wins or losses", () => {
