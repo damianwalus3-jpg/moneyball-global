@@ -207,7 +207,7 @@ function parseTarget(value: Record<string, unknown>): EuropeanArchiveBacktestTar
   const awayTeam = safeText(value["away_team"]);
   const homeScore = safeInteger(value["fulltime_home"]);
   const awayScore = safeInteger(value["fulltime_away"]);
-  if (fixtureId == null || fixtureId <= 0 || leagueId == null || leagueId <= 0 ||
+  if (fixtureId == null || fixtureId === 0 || leagueId == null || leagueId === 0 ||
       !competition || !country || !kickoffAt || !Number.isFinite(Date.parse(kickoffAt)) ||
       !homeTeam || !awayTeam || homeTeam === awayTeam ||
       homeScore == null || homeScore < 0 || awayScore == null || awayScore < 0) return null;
