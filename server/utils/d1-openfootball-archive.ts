@@ -28,7 +28,7 @@ const CURRENT_SEASON_REFRESH_MS = 24 * 60 * 60 * 1000;
 const STALE_RUNNING_MS = 60 * 60 * 1000;
 
 function countryForCode(code: string): string {
-  const key = code.split(".")[0];
+  const key = code.split(".")[0] ?? "";
   const countries: Record<string,string> = {
     at: "Austria", be: "Belgium", de: "Germany", en: "England", es: "Spain",
     fr: "France", gr: "Greece", it: "Italy", nl: "Netherlands", pt: "Portugal",
