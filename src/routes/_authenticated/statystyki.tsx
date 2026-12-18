@@ -40,7 +40,7 @@ function Statystyki(){
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
     <div><h2 className="font-bold uppercase">Historia i skuteczność kuponów</h2><p className="mt-1 max-w-2xl text-xs text-muted-foreground">Każdy zapisany kupon liczony jest jeden raz. Skuteczność = wygrane ÷ (wygrane + przegrane). Kupony w grze, zwroty i anulowane nie zmieniają tego procentu.</p></div>
-    <Button size="sm" variant="outline" asChild><Link to="/kupony">Otwórz pełną historię</Link></Button>
+    <Button size="sm" variant="outline" asChild><Link to="/kupony" search={{couponType:"ALL",couponDate:"all"}}>Otwórz pełną historię</Link></Button>
    </div>
    {couponQuery.isPending?<p className="mt-4 text-sm text-muted-foreground">Ładowanie historii kuponów…</p>:couponQuery.isError?<div role="alert" className="mt-4 text-sm text-destructive">Nie udało się pobrać historii kuponów: {couponQuery.error instanceof Error?couponQuery.error.message:"błąd odczytu D1"} <Button className="ml-2" size="sm" variant="outline" onClick={()=>void couponQuery.refetch()}>Ponów</Button></div>:<>
     <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
