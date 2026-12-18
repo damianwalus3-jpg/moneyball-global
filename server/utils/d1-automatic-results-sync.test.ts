@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildD1CouponReconciliationReadinessQuery,
   buildD1PendingCouponLegSelectionDiagnosticsQuery,
+  buildD1PendingCouponLegMatchDiagnosticsQuery,
   buildD1CouponLegLookupQueries,
   buildD1MatchesByPendingIdsQuery,
   buildD1PendingCouponMatchJoin,
@@ -99,6 +100,29 @@ describe("active coupon settlement readiness diagnostics", () => {
     expect(sql).toContain("LIMIT 20");
     expect(sql).not.toContain("owner_id AS");
     expect(sql).not.toContain("coupon_id AS");
+  });
+});
+
+describe("pending coupon leg result-pipeline blocker diagnostics", () => {
+  it("classifies unresolved legs without returning private match or coupon identifiers", () => {
+    const sql = buildD1PendingCouponLegMatchDiagnosticsQuery();
+    expect(sql).toContain("LEFT JOIN predictions p ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id");
+    expect(sql).toContain("LEFT JOIN matches m ON m.id = COALESCE(p.match_id, cl.match_id)");
+    expect(sql).toContain("LEFT JOIN match_results mr ON mr.match_id = COALESCE(p.match_id, cl.match_id)");
+    expect(sql).toContain("MISSING_MATCH_ID");
+    expect(sql).toContain("MATCH_ROW_MISSING");
+    expect(sql).toContain("UNSUPPORTED_MATCH_SOURCE");
+    expect(sql).toContain("INVALID_PROVIDER_FIXTURE_ID");
+    expect(sql).toContain("OUTSIDE_LOOKBACK");
+    expect(sql).toContain("VERIFIED_RESULT_EXISTS");
+    expect(sql).toContain("TERMINAL_MATCH_WITHOUT_VERIFIED_RESULT");
+    expect(sql).toContain("PAST_KICKOFF_AWAITING_VERIFIED_RESULT");
+    expect(sql).toContain("NOT_YET_KICKED_OFF");
+    expect(sql).toContain("COUNT(*) AS legs");
+    expect(sql).not.toContain("SELECT cl.id");
+    expect(sql).not.toContain("owner_id AS");
+    expect(sql).not.toContain("home_team");
+    expect(sql).not.toContain("away_team");
   });
 });
 
