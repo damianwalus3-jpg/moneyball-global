@@ -213,15 +213,6 @@ function Mecze(){
   },
   onError:(error:Error)=>toast.error("Nie udało się wykonać backtestu: "+error.message),
  });
- const archiveBacktest=useMutation({
-  mutationFn:runD1EuropeanArchiveBacktest,
-  onSuccess:(result:D1EuropeanArchiveBacktestResult)=>{
-   toast.success(result.status==="completed"
-    ?"Backtest zakończony: "+result.target_fixtures+" meczów · wspólna próba "+result.paired.fixtures+"."
-    :"Backtest uruchomiony, ale archiwum nie dostarczyło jeszcze wystarczającej próby.");
-  },
-  onError:(error:Error)=>toast.error("Nie udało się wykonać backtestu: "+error.message),
- });
  const autoScanAttemptedDate=useRef<string|null>(null);
  const autoCouponAttemptedScan=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
@@ -360,71 +351,7 @@ function Mecze(){
     </>
    )}
   </section>
-  <section className="surface-card mb-4 p-3 sm:p-4">
-   <div className="flex flex-wrap items-start justify-between gap-3">
-    <div className="flex min-w-0 items-start gap-3">
-     <div className="rounded-xl border border-primary/20 bg-primary/10 p-2 text-primary"><Activity className="size-5"/></div>
-     <div className="min-w-0">
-      <div className="eyebrow text-primary">Kontrola jakości · test chronologiczny</div>
-      <h2 className="mt-1 font-bold">Czy archiwum poprawia prognozy?</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Porównanie Poissona bez archiwum i z archiwum na zakończonych meczach z ostatnich 180 dni. Każdy mecz używa wyłącznie historii sprzed jego rozpoczęcia. Test jest tylko do odczytu — nie tworzy prognoz, kuponów ani zapytań API-Football.</p>
-     </div>
-    </div>
-    <Button size="sm" onClick={()=>archiveBacktest.mutate()} disabled={archiveBacktest.isPending}>
-     <Activity className={archiveBacktest.isPending?"animate-pulse":""}/>
-     {archiveBacktest.isPending?"Liczymy chronologicznie…":"Uruchom backtest"}
-    </Button>
-   </div>
-   {archiveBacktest.data&&(()=>{
-    const result=archiveBacktest.data;
-    const percent=(value:number|null)=>value==null?"—":value.toFixed(1)+"%";
-    const metric=(value:number|null)=>value==null?"—":value.toFixed(4);
-    const signed=(value:number|null,suffix="")=>value==null?"—":(value>0?"+":"")+value.toFixed(2)+suffix;
-    const quality=result.reliability==="large_sample"?"duża próba":result.reliability==="moderate_sample"?"średnia próba":"mała próba";
-    const paired=result.paired;
-    return <div className="mt-4 space-y-3">
-     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-      <Badge variant={result.status==="completed"?"success":"warning"}>{result.status==="completed"?"BACKTEST WYKONANY":"ZA MAŁO DANYCH"}</Badge>
-      <span className="text-muted-foreground">Wygenerowano: {when(result.generated_at)} · {quality}</span>
-     </div>
-     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Mecze testowe</div><div className="num mt-1 text-xl font-bold">{result.target_fixtures}</div></div>
-      <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Wspólna próba</div><div className="num mt-1 text-xl font-bold">{paired.fixtures}</div></div>
-      <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Mecze z historią archiwum</div><div className="num mt-1 text-xl font-bold">{result.targets_with_archive_history}</div></div>
-      <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Powiązane wyniki archiwum</div><div className="num mt-1 text-xl font-bold">{result.archive_history_links}</div></div>
-     </div>
-     <div className="overflow-hidden rounded-lg border border-border">
-      <div className="grid grid-cols-[1.05fr_1fr_1fr] gap-2 bg-muted/50 px-3 py-2 text-xs font-semibold">
-       <div>Wskaźnik</div><div>Bez archiwum</div><div>Z archiwum</div>
-      </div>
-      {([
-       ["Pokrycie prognoz",percent(result.baseline.coverage_percent),percent(result.with_archive.coverage_percent)],
-       ["Dokładność 1X2",percent(result.baseline.accuracy_percent),percent(result.with_archive.accuracy_percent)],
-       ["Brier score",metric(result.baseline.brier_score),metric(result.with_archive.brier_score)],
-       ["Log loss",metric(result.baseline.log_loss),metric(result.with_archive.log_loss)],
-       ["Błąd kalibracji ECE",metric(result.baseline.calibration_error),metric(result.with_archive.calibration_error)],
-      ] as Array<[string,string,string]>).map(([label,base,augmented])=><div key={label} className="grid grid-cols-[1.05fr_1fr_1fr] gap-2 border-t border-border px-3 py-2 text-xs">
-       <div className="text-muted-foreground">{label}</div><div className="num">{base}</div><div className="num font-semibold">{augmented}</div>
-      </div>)}
-     </div>
-     <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
-      <div className="font-semibold text-sm">Porównanie tych samych meczów ({paired.fixtures})</div>
-      <p className="mt-1 text-xs text-muted-foreground">To najuczciwsze porównanie wpływu archiwum: obie wersje oceniono dokładnie na tych samych spotkaniach.</p>
-      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
-       <div><div className="text-muted-foreground">Zmiana dokładności</div><div className="num mt-1 font-semibold">{signed(paired.accuracy_change_percentage_points," pp")}</div></div>
-       <div><div className="text-muted-foreground">Poprawa Brier</div><div className="num mt-1 font-semibold">{signed(paired.brier_improvement)}</div></div>
-       <div><div className="text-muted-foreground">Poprawa log loss</div><div className="num mt-1 font-semibold">{signed(paired.log_loss_improvement)}</div></div>
-       <div><div className="text-muted-foreground">Poprawa ECE</div><div className="num mt-1 font-semibold">{signed(paired.calibration_error_improvement)}</div></div>
-      </div>
-     </div>
-     <div className="space-y-1 text-[11px] leading-5 text-muted-foreground">
-      <div>Archiwum: {result.archive_fixtures_available.toLocaleString("pl-BE")} meczów · {result.archive_results_available.toLocaleString("pl-BE")} kompletnych wyników · okno testowe {result.window_days} dni · historia do {result.history_lookback_days} dni.</div>
-      {result.notes.map((note,index)=><p key={index}>• {note}</p>)}
-      <p>Dokładność i metryki jakości odnoszą się do prawdopodobieństw 1X2. Bez historycznych kursów nie wyliczamy zysku, ROI ani skuteczności EV.</p>
-     </div>
-    </div>;
-   })()}
-  </section>
+
   <section className="surface-card mb-4 p-3 sm:p-4">
    <div className="flex flex-wrap items-start justify-between gap-3">
     <div className="flex min-w-0 items-start gap-3">
