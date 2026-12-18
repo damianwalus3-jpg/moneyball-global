@@ -219,7 +219,7 @@ function Mecze(){
  });
  const hasArchiveErrors=Boolean(archiveQuery.data&&(
   archiveQuery.data.catalog.some(item=>item.status==="error")||
-  archiveQuery.data.errors.length>0
+  archiveQuery.data.errors.some(item=>item.archive_source==="API-Football")
  ));
  const archiveBacktest=useMutation({
   mutationFn:runD1EuropeanArchiveBacktest,
