@@ -1,6 +1,7 @@
 import { defineHandler } from "nitro";
 import { apiFootballTransportMode, isApiFootballConfigured } from "../../../utils/api-football-transport";
 import { isOddsPapiKeyConfigured } from "../../../utils/d1-oddspapi";
+import { buildD1CouponFinanceIntegrityQuery } from "../../../utils/d1-coupon-finance";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
 import {
   buildD1CouponReconciliationReadinessQuery,
@@ -157,6 +158,7 @@ export default defineHandler(async (event) => {
   let pendingCouponLegSelections: Record<string, unknown>[] | null = null;
   let pendingCouponLegMatchDiagnostics: Record<string, unknown>[] | null = null;
   let pendingCouponLegHighlightlyDiagnostics: Record<string, unknown>[] | null = null;
+  let couponFinanceIntegrity: Record<string, unknown> | null = null;
   try {
     const [readiness, pendingSelections, matchDiagnostics, highlightlyDiagnostics] = await Promise.all([
       env.DB?.prepare(buildD1CouponReconciliationReadinessQuery()).all<Record<string, unknown>>(),
@@ -174,6 +176,14 @@ export default defineHandler(async (event) => {
     pendingCouponLegSelections = null;
     pendingCouponLegMatchDiagnostics = null;
     pendingCouponLegHighlightlyDiagnostics = null;
+  }
+
+  try {
+    couponFinanceIntegrity = await env.DB?.prepare(buildD1CouponFinanceIntegrityQuery())
+      .first<Record<string, unknown>>() ?? null;
+  } catch {
+    // Finance diagnostics are optional and aggregate-only; health remains available.
+    couponFinanceIntegrity = null;
   }
 
   const schemaReady = Object.values(databases).every((database) => database.ready === true);
@@ -219,6 +229,7 @@ export default defineHandler(async (event) => {
     pending_coupon_leg_selections: pendingCouponLegSelections,
     pending_coupon_leg_match_diagnostics: pendingCouponLegMatchDiagnostics,
     pending_coupon_leg_highlightly_diagnostics: pendingCouponLegHighlightlyDiagnostics,
+    coupon_finance_integrity: couponFinanceIntegrity,
     mode: "verified-import-parallel-cutover-pending",
     migration_markers: migrationMarkers,
     user_data_migrated: userDataMigrated,
