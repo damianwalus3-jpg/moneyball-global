@@ -469,6 +469,7 @@ export interface D1EuropeanArchiveStatus {
     errors: number;
     unsupported: number;
     fixtures_count: number;
+    standings_complete: number;
     last_synced_at: string | null;
   }>;
   totals: {
@@ -478,6 +479,7 @@ export interface D1EuropeanArchiveStatus {
     errors: number;
     unsupported: number;
     fixtures_count: number;
+    standings_count: number;
     results_count: number;
     last_saved_at: string | null;
   };
