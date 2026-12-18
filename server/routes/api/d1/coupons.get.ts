@@ -20,12 +20,14 @@ export default defineHandler(async (event) => {
                   'match_id', l.match_id,
                   'odds', l.odds,
                   'status', l.status,
+                  'prediction_type', l.prediction_type,
+                  'pick', l.pick,
                   'home_team', m.home_team,
                   'away_team', m.away_team,
                   'competition', m.competition,
                   'kickoff_at', m.kickoff_at,
-                  'market', p.market,
-                  'selection', p.selection,
+                  'market', COALESCE(NULLIF(l.prediction_type, ''), p.market),
+                  'selection', COALESCE(NULLIF(l.pick, ''), p.selection),
                   'probability', p.probability,
                   'home_score', r.home_score,
                   'away_score', r.away_score,
@@ -34,14 +36,13 @@ export default defineHandler(async (event) => {
                 ))
                 FROM coupon_legs l
                 LEFT JOIN predictions p ON p.id = l.prediction_id AND p.owner_id = l.owner_id
-                LEFT JOIN matches m ON m.id = COALESCE(p.match_id, l.match_id) AND m.owner_id = l.owner_id
-                LEFT JOIN match_results r ON r.match_id = COALESCE(p.match_id, l.match_id) AND r.owner_id = l.owner_id
+                LEFT JOIN matches m ON m.id = COALESCE(l.match_id, p.match_id) AND m.owner_id = l.owner_id
+                LEFT JOIN match_results r ON r.match_id = COALESCE(l.match_id, p.match_id) AND r.owner_id = l.owner_id
                 WHERE l.coupon_id = c.id AND l.owner_id = c.owner_id
               ), '[]') AS legs
          FROM coupons c
         WHERE c.owner_id = ?
-        ORDER BY c.created_at DESC
-        LIMIT 100`,
+        ORDER BY c.created_at DESC`,
     ).bind(user.id).all<Record<string, unknown>>();
 
     const coupons = (result.results ?? []).map((row) => {
