@@ -3,6 +3,7 @@ export interface ApprovedPredictionAggregate {
   approved_pending: number;
   approved_won: number;
   approved_lost: number;
+  approved_void: number;
 }
 
 export interface ApprovedUnselectedStatistics {
@@ -10,6 +11,7 @@ export interface ApprovedUnselectedStatistics {
   pending: number;
   won: number;
   lost: number;
+  void: number;
   win_rate: number | null;
 }
 
@@ -39,6 +41,7 @@ export function approvedUnselectedStatistics(
   const pending = Math.max(0, allApproved.approved_pending - includedInCoupons.approved_pending);
   const won = Math.max(0, allApproved.approved_won - includedInCoupons.approved_won);
   const lost = Math.max(0, allApproved.approved_lost - includedInCoupons.approved_lost);
+  const voided = Math.max(0, allApproved.approved_void - includedInCoupons.approved_void);
   const settled = won + lost;
 
   return {
@@ -46,6 +49,7 @@ export function approvedUnselectedStatistics(
     pending,
     won,
     lost,
+    void: voided,
     win_rate: settled > 0 ? Math.round((won / settled) * 1000) / 10 : null,
   };
 }
@@ -68,12 +72,14 @@ export function approvedUnselectedMarketStatistics(
           approved_pending: row.pending,
           approved_won: row.won,
           approved_lost: row.lost,
+          approved_void: row.void,
         },
         {
           approved: included?.total ?? 0,
           approved_pending: included?.pending ?? 0,
           approved_won: included?.won ?? 0,
           approved_lost: included?.lost ?? 0,
+          approved_void: included?.void ?? 0,
         },
       );
       return { market: row.market, ...stats };
