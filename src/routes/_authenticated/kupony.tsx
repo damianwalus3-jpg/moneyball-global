@@ -25,6 +25,13 @@ export const Route=createFileRoute("/_authenticated/kupony")({
 function isActiveCouponStatus(v:string){return ["pending","open","in_play"].includes(String(v??"").trim().toLowerCase().replace(/[ -]+/g,"_"));}
 function statusLabel(v:string){return isActiveCouponStatus(v)?"W grze":({won:"Wygrany",lost:"Przegrany",void:"Zwrot",cancelled:"Anulowany"} as Record<string,string>)[v]??v;}
 function couponTypeLabel(value:unknown){const type=String(value??"").trim().toUpperCase();return ["MAIN","MEGA","EXTRA","JACKPOT","TEST"].includes(type)?type:"INNE";}
+function couponMarketLabel(value:unknown){
+ const market=String(value??"").trim().toUpperCase();
+ if(market==="1X2")return "Wynik meczu · 1X2";
+ if(market==="DOUBLE_CHANCE"||market==="DC")return "Podwójna szansa";
+ if(market==="GOALS")return "Gole / BTTS";
+ return market||"Rynek nieokreślony";
+}
 function couponSelection(market:unknown,selection:unknown){
  return formatCouponSelection(market,selection);
 }
@@ -315,7 +322,7 @@ function Kupony(){
     {listedCoupons.map(c=>{
      const couponLegs=legs.filter(l=>l.coupon_id===c.id).sort((a,b)=>a.leg_number-b.leg_number);
      const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds??null})));
-     return <article key={c.id} className="surface-card p-4">
+     return <article key={c.id} className="surface-card coupon-ticket-card p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2"><strong className="text-base leading-6">{c.name}</strong><Badge variant={c.status==="won"?"success":c.status==="lost"?"destructive":isActiveCouponStatus(c.status)?"secondary":"outline"}>{statusLabel(c.status)}</Badge></div>
       <div className="mt-1 text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pl-BE")} · {couponTypeLabel(c.coupon_type)} · {couponLegs.length} zdarzenia</div>
       <div className="mt-3 grid gap-2">
@@ -323,14 +330,22 @@ function Kupony(){
         const prediction=predictionById.get(l.prediction_id),coverage=predictionCoverage(prediction?.data_coverage);
         const price=l.odds??prediction?.odds??null,locked=coverage["odds_locked"]===true;
         const selection=l.pick??prediction?.selection??"—";
+        const market=prediction?.market??(l.prediction_type==="DC"?"DOUBLE_CHANCE":l.prediction_type);
         // Prediction.match_id is the authoritative fixture link for legacy legs.
         const matchId=prediction?.match_id??l.match_id??"";
         const matchResult=resultByMatchId.get(matchId);
         const hasScore=matchResult?.home_score!=null&&matchResult?.away_score!=null;
-        return <div key={l.id} className="rounded-lg border border-border p-3">
+        return <div key={l.id} className="coupon-leg-card rounded-xl border border-border/80 p-3 sm:p-4">
          <div className="flex items-center justify-between gap-2"><span className="eyebrow">ZDARZENIE {index+1}</span>{locked&&<Badge variant="success">KURS ZABLOKOWANY</Badge>}</div>
          <div className="mt-1 font-semibold">{matchLabel(matchById.get(matchId))}</div>
-         <div className="mt-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"><div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Wybrany typ</div><div className="mt-0.5 text-sm font-bold">{couponSelection(prediction?.market ?? (l.prediction_type === "DC" ? "DOUBLE_CHANCE" : l.prediction_type),selection)}</div></div>
+         <div className="mt-2 rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+           <span className="eyebrow text-primary">Rynek</span>
+           <span className="rounded-full border border-border bg-background/60 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">{couponMarketLabel(market)}</span>
+          </div>
+          <div className="mt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Wybrany typ</div>
+          <div className="mt-1 text-base font-bold leading-snug text-foreground sm:text-lg">{couponSelection(market,selection)}</div>
+         </div>
          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm"><span>Kurs <strong>{fmtOdds(price)}</strong></span><span className="text-muted-foreground">{String(coverage["odds_bookmaker"]??"Kurs źródłowy zapisany w typie")}</span></div>
          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
           <span className={hasScore&&matchResult?.verified?"font-semibold text-success": "text-muted-foreground"}>{hasScore?("Wynik: "+matchResult!.home_score+":"+matchResult!.away_score+" · "+(matchResult!.verified?"potwierdzony":"niepotwierdzony")):"Wynik: oczekuje na potwierdzenie"}</span>
