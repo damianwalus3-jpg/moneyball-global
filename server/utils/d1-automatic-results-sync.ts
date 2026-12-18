@@ -742,7 +742,7 @@ export async function runD1AutomaticResultSync(
     provider_dates_requested: 0,
     result_sources: ["API-Football", "FootyNomad", "ESPN", "TheSportsDB", "OpenLigaDB", "OpenMatchday"],
     public_feed_dates_requested: 0,
-    api_football_configured: Boolean((env.API_FOOTBALL_API_KEY ?? env.API_FOOTBALL_KEY ?? "").trim() || (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim())),
+    api_football_configured: Boolean((env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim() || "") || (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim())),
     api_football_requests: 0,
     api_football_fixtures_received: 0,
     api_football_confirmations: 0,
