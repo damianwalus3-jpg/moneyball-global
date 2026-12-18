@@ -23,6 +23,19 @@ export const Route=createFileRoute("/_authenticated/mecze")({
 });
 type R=Record<string,unknown>;
 function val(v:unknown,fallback="—"){return v==null||v===""?fallback:String(v);}
+function archiveErrorLabel(code:string|null|undefined){
+ const labels:Record<string,string>={
+  AUTHENTICATION_ERROR:"API-Football odrzuciło klucz serwera.",
+  RATE_LIMIT:"API-Football zgłosiło limit lub blokadę ochronną.",
+  PLAN_ACCESS:"Pakiet API-Football nie udostępnia tego endpointu.",
+  INVALID_REQUEST:"Dostawca odrzucił parametry zapytania.",
+  PROVIDER_UNAVAILABLE:"API-Football chwilowo nie odpowiada.",
+  NETWORK_ERROR:"Worker nie połączył się z API-Football.",
+  INVALID_RESPONSE:"API-Football zwróciło nieprawidłową odpowiedź.",
+  PROVIDER_ERROR:"API-Football zwróciło nierozpoznany błąd.",
+ };
+ return code?labels[code]??("Błąd importu: "+code):"Brak kodu błędu.";
+}
 function num(v:unknown):number|null{const n=Number(v);return v==null||v===""||!Number.isFinite(n)?null:n;}
 function when(v:unknown){if(!v)return"Godzina nieznana";const d=new Date(String(v));return Number.isNaN(d.getTime())?String(v):d.toLocaleString("pl-BE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});}
 function matchStatus(v:unknown){
@@ -197,13 +210,17 @@ function Mecze(){
  const latestScanQuery=useQuery({...d1LatestScanRunQuery(),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:5*60_000});
  const archiveQuery=useQuery(europeanArchiveStatusQuery());
  const archiveStart=useMutation({
-  mutationFn:startD1EuropeanArchive,
+  mutationFn:(retryFailed:boolean)=>startD1EuropeanArchive(retryFailed),
   onSuccess:async(result)=>{
    toast.success("Archiwum sezonów dodane do kolejki: "+result.range_start+"–"+result.range_end+".");
    await client.invalidateQueries({queryKey:["european-archive-status"]});
   },
   onError:(error:Error)=>toast.error("Nie udało się uruchomić archiwum: "+error.message),
  });
+ const hasArchiveErrors=Boolean(archiveQuery.data&&(
+  archiveQuery.data.catalog.some(item=>item.status==="error")||
+  archiveQuery.data.errors.length>0
+ ));
  const archiveBacktest=useMutation({
   mutationFn:runD1EuropeanArchiveBacktest,
   onSuccess:(result:D1EuropeanArchiveBacktestResult)=>{
@@ -320,10 +337,16 @@ function Mecze(){
       <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Sezony od 2024 roku · ligi krajowe seniorów mężczyzn · wszystkie poziomy dostępne w API-Football. Zapisujemy terminarze, zweryfikowane wyniki i historyczne tabele ligowe, jeżeli dostawca je udostępnia.</p>
      </div>
     </div>
-    <Button size="sm" onClick={()=>archiveStart.mutate()} disabled={archiveStart.isPending}>
-     <Database className={archiveStart.isPending?"animate-pulse":""}/>
-     {archiveStart.isPending?"Dodawanie do kolejki…":"Utwórz archiwum"}
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+     {hasArchiveErrors&&<Button size="sm" variant="outline" onClick={()=>archiveStart.mutate(true)} disabled={archiveStart.isPending}>
+      <RefreshCw className={archiveStart.isPending?"animate-spin":""}/>
+      {archiveStart.isPending?"Ponawianie…":"Ponów błędne importy"}
+     </Button>}
+     <Button size="sm" onClick={()=>archiveStart.mutate(false)} disabled={archiveStart.isPending}>
+      <Database className={archiveStart.isPending?"animate-pulse":""}/>
+      {archiveStart.isPending?"Dodawanie do kolejki…":"Utwórz archiwum"}
+     </Button>
+    </div>
    </div>
    {archiveQuery.isPending?<p className="mt-3 text-xs text-muted-foreground">Odczytuję stan archiwum…</p>:archiveQuery.isError?<div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-destructive"><span>Nie udało się odczytać archiwum.</span><Button variant="outline" size="sm" onClick={()=>void archiveQuery.refetch()}>Spróbuj ponownie</Button></div>:archiveQuery.data&&(
     <>
@@ -345,9 +368,20 @@ function Mecze(){
       {archiveQuery.data.catalog.map(item=><div key={item.season} className="rounded-lg bg-muted/40 px-3 py-2 text-xs">
        <div className="flex items-center justify-between gap-2"><strong>Sezon {item.season}</strong><Badge variant={item.status==="complete"?"success":item.status==="error"?"destructive":"secondary"}>{item.status==="complete"?"Katalog gotowy":item.status==="error"?"Błąd katalogu":"Wczytywanie katalogu"}</Badge></div>
        <div className="mt-1 text-muted-foreground">Strony: {item.pages_total?Math.min(item.next_page,item.pages_total)+"/"+item.pages_total:"—"} · ligi zarejestrowane: {item.leagues_imported}</div>
+       {item.last_error_code&&<p className="mt-2 text-[11px] leading-5 text-destructive">Przyczyna: {archiveErrorLabel(item.last_error_code)} {item.next_attempt_at? "· kolejna próba: "+when(item.next_attempt_at):""}</p>}
       </div>)}
      </div>
-     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Import działa automatycznie co godzinę, maksymalnie 4 zapytania na uruchomienie (do 96 na dobę), i nie odpytuje API przy każdym otwarciu strony. Dane są wspólne dla obu telefonów. Brak pokrycia danego sezonu w API-Football oznaczymy jawnie — nie będziemy uzupełniać go fikcyjnymi wynikami.</p>
+     {archiveQuery.data.errors.length>0&&<div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+      <div className="text-xs font-semibold text-destructive">Błędy importu lig — szczegóły</div>
+      <div className="mt-2 space-y-2">
+       {archiveQuery.data.errors.map((item,index)=><div key={item.season+"-"+item.league_id+"-"+index} className="text-xs">
+        <div className="font-medium">{item.season} · {item.country} · {item.league_name}</div>
+        {item.status==="error"&&<p className="text-muted-foreground">Mecze: {archiveErrorLabel(item.last_error_code)} {item.next_attempt_at?"· ponowienie: "+when(item.next_attempt_at):""}</p>}
+        {item.standings_status==="error"&&<p className="text-muted-foreground">Tabela: {archiveErrorLabel(item.standings_last_error_code)} {item.standings_next_attempt_at?"· ponowienie: "+when(item.standings_next_attempt_at):""}</p>}
+       </div>)}
+      </div>
+     </div>}
+     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Import działa automatycznie co godzinę, maksymalnie 4 zapytania na uruchomienie (do 96 na dobę), i nie odpytuje API przy każdym otwarciu strony. Nieudane pozycje można ponowić przyciskiem „Ponów błędne importy”. Dane są wspólne dla obu telefonów. Brak pokrycia danego sezonu w API-Football oznaczymy jawnie — nie będziemy uzupełniać go fikcyjnymi wynikami.</p>
     </>
    )}
   </section>
