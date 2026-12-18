@@ -848,6 +848,10 @@ export async function runD1AutomaticResultSync(
       if (exactApiFixtures.length > 1) {
         additionalFailure = "API_FOOTBALL_MATCH_NOT_UNIQUE";
       } else if (exactApiFixtures.length === 1) {
+        const apiObservation = exactApiFixtures[0]!;
+        const apiIsTerminal = ["FT", "AET", "PEN", "AWD", "WO", "PST", "CANC", "ABD"].includes(
+          String(apiObservation.status_short).toUpperCase(),
+        );
         const independentFeeds = [
           publicFeeds.footyNomad,
           publicFeeds.espn,
@@ -861,6 +865,10 @@ export async function runD1AutomaticResultSync(
             additionalFailure = "INDEPENDENT_RESULT_MATCH_NOT_UNIQUE";
             break;
           }
+          const independentIsTerminal = ["finished", "void"].includes(
+            classifyPublicFixtureStatus(exactIndependent[0]!.status_short),
+          );
+          if (!apiIsTerminal || !independentIsTerminal) continue;
           const apiConfirmation = confirmPublicResult(match, exactApiFixtures, exactIndependent);
           if (apiConfirmation) {
             confirmed = apiConfirmation;
@@ -868,8 +876,8 @@ export async function runD1AutomaticResultSync(
             summary.api_football_confirmations = Number(summary.api_football_confirmations ?? 0) + 1;
             break;
           }
-          // A second source found the same fixture but disagreed or was not final:
-          // do not silently override that conflict with a different pair.
+          // Two terminal observations disagree. Never overwrite this with a
+          // different pair; wait for an unambiguous authoritative confirmation.
           additionalFailure = "API_FOOTBALL_INDEPENDENT_SCORE_OR_STATUS_MISMATCH";
           break;
         }
