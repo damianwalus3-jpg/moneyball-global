@@ -725,7 +725,9 @@ export interface D1ScanResult {
   bookmaker_catalog_names:string[];bookmaker_catalog_total:number;bookmaker_catalog_status:string;
   bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null;
  }|null;
- stake_per_coupon:number;
+ archive_history?:{countries_queried:number;search_terms:number;fixtures_read:number;fixtures_added:number;duplicates_ignored:number;lookback_days:number};
+  history_source?:string;
+  stake_per_coupon:number;
  history_sync?:{teams_total:number;teams_requested:number;teams_pending:number;fixtures_received:number;cached_teams:number;results_saved:number;complete:boolean;skipped_reason:string|null;error:{code:string;message:string}|null};
 }
 export interface D1HistoryCursor {
