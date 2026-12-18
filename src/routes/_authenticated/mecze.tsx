@@ -340,7 +340,7 @@ function Mecze(){
     <div className="flex flex-wrap items-center gap-2">
      {hasArchiveErrors&&<Button size="sm" variant="outline" onClick={()=>archiveStart.mutate(true)} disabled={archiveStart.isPending}>
       <RefreshCw className={archiveStart.isPending?"animate-spin":""}/>
-      {archiveStart.isPending?"Ponawianie…":"Ponów błędne importy"}
+      {archiveStart.isPending?"Ponawianie…":"Ponów błędne importy API-Football"}
      </Button>}
      <Button size="sm" onClick={()=>archiveStart.mutate(false)} disabled={archiveStart.isPending}>
       <Database className={archiveStart.isPending?"animate-pulse":""}/>
@@ -357,6 +357,10 @@ function Mecze(){
        <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Pozycje w tabelach</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.standings_count.toLocaleString("pl-BE")}</div></div>
        <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Mecze zapisane</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.fixtures_count.toLocaleString("pl-BE")}</div></div>
       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Wyniki z golami</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.results_count.toLocaleString("pl-BE")}</div></div>
+     </div>
+     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+      <span>API-Football: {archiveQuery.data.seasons.filter(item=>item.archive_source==="API-Football").reduce((sum,item)=>sum+item.league_seasons,0)} lig/sezonów · {archiveQuery.data.seasons.filter(item=>item.archive_source==="API-Football").reduce((sum,item)=>sum+item.fixtures_count,0).toLocaleString("pl-BE")} meczów</span>
+      <span>OpenFootball: {archiveQuery.data.seasons.filter(item=>item.archive_source==="OpenFootball").reduce((sum,item)=>sum+item.league_seasons,0)} lig/sezonów · {archiveQuery.data.seasons.filter(item=>item.archive_source==="OpenFootball").reduce((sum,item)=>sum+item.fixtures_count,0).toLocaleString("pl-BE")} meczów</span>
      </div>
      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <span>W kolejce: {archiveQuery.data.totals.pending}</span>
