@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey } from "./coupon-date-filter";
+import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey, normalizeCouponNavigationSearch } from "./coupon-date-filter";
 
 describe("coupon Brussels date filter", () => {
   const now = new Date("2026-12-18T05:30:00.000Z"); // 06:30 in Belgium.
@@ -29,5 +29,23 @@ describe("coupon Brussels date filter", () => {
 
   it("handles the spring daylight-saving transition without skipping the previous calendar day", () => {
     expect(getBrusselsYesterdayKey(new Date("2026-03-29T00:30:00.000Z"))).toBe("2026-03-28");
+  });
+});
+
+
+describe("coupon navigation search", () => {
+  it("accepts each supported type and all-history date filter", () => {
+    for (const couponType of ["MAIN", "MEGA", "EXTRA", "JACKPOT", "TEST", "OTHER"]) {
+      expect(normalizeCouponNavigationSearch({ couponType, couponDate: "all" })).toEqual({ couponType, couponDate: "all" });
+    }
+  });
+
+  it("keeps normal Kupony defaults when no navigation filters are supplied", () => {
+    expect(normalizeCouponNavigationSearch({})).toEqual({ couponType: "ALL", couponDate: "yesterday" });
+  });
+
+  it("rejects unknown types and dates and normalizes case and whitespace", () => {
+    expect(normalizeCouponNavigationSearch({ couponType: "DROP TABLE", couponDate: "future" })).toEqual({ couponType: "ALL", couponDate: "yesterday" });
+    expect(normalizeCouponNavigationSearch({ couponType: " mega ", couponDate: "today" })).toEqual({ couponType: "MEGA", couponDate: "today" });
   });
 });

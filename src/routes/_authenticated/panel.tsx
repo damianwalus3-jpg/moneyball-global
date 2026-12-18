@@ -142,7 +142,7 @@ function Panel() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button asChild><Link to="/mecze"><CalendarDays /> Przejdź do meczów</Link></Button>
-            <Button variant="outline" asChild><Link to="/kupony"><Ticket /> Moje kupony</Link></Button>
+            <Button variant="outline" asChild><Link to="/kupony" search={{couponType:"ALL",couponDate:"yesterday"}}><Ticket /> Moje kupony</Link></Button>
             <Button variant="outline" asChild><Link to="/statystyki"><BarChart3 /> Statystyki</Link></Button>
           </div>
         </div>
@@ -213,7 +213,7 @@ function Panel() {
         </section>
 
         <section className="mb-4">
-          <div className="mb-2 flex items-center justify-between gap-2"><h2 className="font-bold uppercase">Nasze trzy rodzaje kuponów</h2><Button size="sm" variant="outline" asChild><Link to="/kupony">Otwórz zakładkę Kupony</Link></Button></div>
+          <div className="mb-2 flex items-center justify-between gap-2"><h2 className="font-bold uppercase">Nasze trzy rodzaje kuponów</h2><Button size="sm" variant="outline" asChild><Link to="/kupony" search={{couponType:"ALL",couponDate:"yesterday"}}>Otwórz zakładkę Kupony</Link></Button></div>
           <div className="grid gap-3 sm:grid-cols-3">
             {groups.map(group => {
               const own = coupons.filter(c => couponType(c) === group.type);
@@ -249,7 +249,7 @@ function Panel() {
                     </div>}
                     <div className={`mt-2 text-right text-sm font-bold ${couponNet(c) == null ? "text-muted-foreground" : couponNet(c)! > 0 ? "text-primary" : couponNet(c)! < 0 ? "text-destructive" : "text-muted-foreground"}`}>Wynik netto: {couponNet(c) == null ? "—" : (couponNet(c)! > 0 ? "+" : "") + fmtMoney(couponNet(c))}</div>
                   </div>)}
-                  <Button size="sm" variant="outline" className="w-full" asChild><Link to="/kupony">Przejdź do pełnej listy kuponów</Link></Button>
+                  <Button size="sm" variant="outline" className="w-full" asChild><Link to="/kupony" search={{couponType:"ALL",couponDate:"yesterday"}}>Przejdź do pełnej listy kuponów</Link></Button>
                 </div>}
               </article>;
             })}
@@ -267,7 +267,7 @@ function Panel() {
               </div>;
             })}
           </div>}
-          <Button className="mt-3 w-full" variant="outline" asChild><Link to="/kupony">Pełna historia i szczegóły kuponów</Link></Button>
+          <Button className="mt-3 w-full" variant="outline" asChild><Link to="/kupony" search={{couponType:"ALL",couponDate:"yesterday"}}>Pełna historia i szczegóły kuponów</Link></Button>
         </section>
 
         <div className="surface-card p-4">
@@ -276,7 +276,7 @@ function Panel() {
           <p className="mt-2 text-sm text-muted-foreground">Data operacyjna: {data.day}. Statystyki i historia są pobierane z zapisanych kuponów, bez ingerencji w generator.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button asChild><Link to="/mecze">Mecze</Link></Button>
-            <Button variant="outline" asChild><Link to="/kupony">Kupony</Link></Button>
+            <Button variant="outline" asChild><Link to="/kupony" search={{couponType:"ALL",couponDate:"yesterday"}}>Kupony</Link></Button>
             <Button variant="outline" asChild><Link to="/bankroll">Bankroll</Link></Button>
           </div>
         </div>
