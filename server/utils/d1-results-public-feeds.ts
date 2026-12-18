@@ -172,7 +172,7 @@ const PUBLIC_RESULT_TEAM_ALIASES: Record<string, string> = {
   "union sg": "union st gilloise",
 };
 
-function normalizePublicResultTeam(value: unknown): string {
+export function normalizePublicResultTeam(value: unknown): string {
   const normalized = normalizeResultTeam(value);
   return PUBLIC_RESULT_TEAM_ALIASES[normalized] ?? normalized;
 }
