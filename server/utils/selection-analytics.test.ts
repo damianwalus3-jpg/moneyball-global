@@ -60,6 +60,7 @@ describe("approved but unselected prediction statistics", () => {
       pending: 1,
       won: 1,
       lost: 0,
+      void: 0,
       win_rate: 100,
     });
   });
