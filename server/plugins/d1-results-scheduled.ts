@@ -1,6 +1,6 @@
 import { definePlugin } from "nitro";
 import { handleD1ScheduledResults, type D1ScheduledController } from "../utils/d1-scheduled-results-handler";
-import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-results-sync";
+import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-results-sync";\nimport { runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import type { D1WorkerEnv } from "../utils/d1-auth";
 
 interface CloudflareScheduledHookPayload {
@@ -15,7 +15,7 @@ export default definePlugin((nitroApp) => {
   console.log("[moneyball-d1-results-sync] Nitro cloudflare:scheduled hook registered");
   nitroApp.hooks.hook("cloudflare:scheduled", async (payload) => {
     const event = payload as unknown as CloudflareScheduledHookPayload;
-    if (event.controller.cron === "15,45 * * * *") {
+    if (event.controller.cron === "5,35 * * * *") {\n      const summary = await runD1EuropeanArchiveBatch(event.env);\n      console.log("[moneyball-european-season-archive]", JSON.stringify(summary));\n      return;\n    }\n    if (event.controller.cron === "15,45 * * * *") {
       await handleD1HighlightlyScheduledResults(event.controller, event.env);
       return;
     }
