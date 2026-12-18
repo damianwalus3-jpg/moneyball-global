@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { getExactD1ApiFootballFixture, parseD1ApiFootballFixtures } from "./d1-results-api-football";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchD1ApiFootballResults, getExactD1ApiFootballFixture, parseD1ApiFootballFixtures } from "./d1-results-api-football";
 
 const date = "2026-12-17";
 
@@ -62,5 +62,52 @@ describe("API-Football result fixtures", () => {
     expect(getExactD1ApiFootballFixture({ ...match, external_id: "124" }, rows)).toHaveLength(0);
     expect(getExactD1ApiFootballFixture({ ...match, away_team: "Lorient" }, rows)).toHaveLength(0);
     expect(getExactD1ApiFootballFixture({ ...match, kickoff_at: "2026-12-18T05:30:00.000Z" }, rows)).toHaveLength(0);
+  });
+});
+
+
+describe("API-Football Pro transport", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("uses the configured API_FOOTBALL_API_KEY secret and Brussels date endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      errors: [],
+      response: [fixture(123, "FT")],
+    }), { status: 200, headers: { "X-RateLimit-Remaining": "12", "x-ratelimit-requests-remaining": "7100" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await fetchD1ApiFootballResults({ API_FOOTBALL_API_KEY: "test-secret-value" }, date);
+    expect(result.configured).toBe(true);
+    expect(result.error).toBeNull();
+    expect(result.fixtures).toHaveLength(1);
+    expect(result.remaining_per_minute).toBe(12);
+    expect(result.remaining_daily).toBe(7100);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://v3.football.api-sports.io/fixtures?date=2026-12-17&timezone=Europe%2FBrussels");
+    expect((init.headers as Record<string, string>)["x-apisports-key"]).toBe("test-secret-value");
+  });
+
+  it("supports the older API_FOOTBALL_KEY secret alias", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ errors: [], response: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await fetchD1ApiFootballResults({ API_FOOTBALL_KEY: "legacy-secret" }, date);
+    expect(result.configured).toBe(true);
+    expect(result.error).toBeNull();
+  });
+
+  it("reports missing configuration without making an outbound request", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await fetchD1ApiFootballResults({}, date);
+    expect(result.error).toBe("API_FOOTBALL_NOT_CONFIGURED");
+    expect(result.configured).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("classifies rejected credentials without returning provider payloads", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ errors: { token: "invalid api key" }, response: [] }), { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await fetchD1ApiFootballResults({ API_FOOTBALL_API_KEY: "secret" }, date);
+    expect(result.error).toBe("AUTHENTICATION_ERROR");
+    expect(JSON.stringify(result)).not.toContain("secret");
   });
 });
