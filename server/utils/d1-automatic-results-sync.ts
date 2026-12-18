@@ -683,6 +683,13 @@ export async function runD1AutomaticResultSync(
   const fromIso = getD1PendingResultCutoffIso(now);
   const stores = getStores(env);
   const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
+  // Keep the oldest coupon-linked fixture IDs separately so their competition
+  // CSVs are fetched before general background leagues.
+  const oldestCouponQuery = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES);
+  const oldestCouponRows = await db.prepare(oldestCouponQuery.sql)
+    .bind(...oldestCouponQuery.bindings).all<{ match_id: string }>();
+  const oldestCouponMatchIds = (oldestCouponRows.results ?? [])
+    .map((row) => row.match_id).filter(Boolean);
   // Regular retry path: no verified result yet, regardless of a "finished" status.
   // Pending predictions/coupon legs are loaded separately in <=40-ID queries so
   // a large backlog can never exceed D1's SQL bind-variable limit.
@@ -717,6 +724,11 @@ export async function runD1AutomaticResultSync(
   }
   const scoped = partitionD1ResultMatches(candidates);
   const due = scoped.eligible;
+  const dueById = new Map(due.map((match) => [match.id, match]));
+  const priorityCouponMatches = oldestCouponMatchIds.flatMap((id) => {
+    const match = dueById.get(id);
+    return match ? [match] : [];
+  });
   if (!due.length) {
     return {
       ok: true,
@@ -786,10 +798,16 @@ export async function runD1AutomaticResultSync(
     provider_errors: [],
   };
 
-  // OpenMatchday publishes one daily CSV per competition. Read at most eight
-  // mapped European competitions per cron run; source provenance is checked
-  // per row before a record may act as an independent score confirmation.
-  const openMatchday = await fetchOpenMatchdayResults(due, rotationSlot, 8);
+  // OpenMatchday publishes one daily CSV per competition. Keep the bounded
+  // eight-file budget, but spend it on the oldest coupon-linked competitions
+  // first; use rotation only for overflow and general background coverage.
+  const openMatchday = await fetchOpenMatchdayResults(
+    due,
+    rotationSlot,
+    8,
+    fetch,
+    priorityCouponMatches,
+  );
   summary.openmatchday_competitions_queried = openMatchday.competitionsQueried;
   summary.openmatchday_fixtures_received = openMatchday.fixtures.length;
   summary.provider_errors!.push(...openMatchday.errors);
