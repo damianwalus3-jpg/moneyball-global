@@ -132,8 +132,17 @@ const COUNTRY_ALIASES: Record<string, string> = {
   "europe": "uefa",
 };
 
+const TEAM_ALIASES: Record<string, string> = {
+  "oh leuven": "oud heverlee leuven",
+  "st truiden": "sint truiden",
+  "sint truidense": "sint truiden",
+  "st gilloise": "union st gilloise",
+  "union sg": "union st gilloise",
+};
+
 function normalizeName(value: unknown): string {
-  return normalizeResultTeam(value);
+  const normalized = normalizeResultTeam(value);
+  return TEAM_ALIASES[normalized] ?? normalized;
 }
 
 function normalizedCountry(value: unknown): string {
@@ -152,8 +161,10 @@ function normalizedCompetition(value: unknown): string {
 export function selectOpenMatchdayFolder(
   match: Pick<D1ResultMatchIdentity, "home_team" | "away_team"> & { country?: string; competition?: string },
 ): string | null {
-  const country = normalizedCountry(match.country);
   const competition = normalizedCompetition(match.competition);
+  const country = /^(champions league|europa league|conference league)$/.test(competition)
+    ? "uefa"
+    : normalizedCountry(match.country);
   const rule = LEAGUE_RULES.find((candidate) =>
     candidate.country === country && candidate.competitions.some((name) => normalizeName(name) === competition)
   );
