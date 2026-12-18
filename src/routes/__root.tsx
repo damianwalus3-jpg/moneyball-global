@@ -79,7 +79,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "MONEYBALL GLOBAL 2.0" },
       { name: "description", content: "Śledzenie prognoz piłkarskich 1X2 i Double Chance, kupony i rozliczenia ze stałą wirtualną stawką 5 €." },
-      { name: "theme-color", content: "#00202b" },
+      { name: "theme-color", content: "#040B13" },
       { name: "league-scope-version", content: "europe-m49-men-domestic-tier1-2-2026-11-18" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },

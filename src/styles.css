@@ -559,3 +559,126 @@
     content: "−";
   }
 }
+
+
+/* Original Moneyball access screen — branded, calm and responsive. */
+@layer components {
+  .login-shell {
+    isolation: isolate;
+    background-color: var(--background);
+    background-image:
+      radial-gradient(70% 48% at 50% 0%, color-mix(in oklab, var(--primary) 8%, transparent), transparent 78%),
+      var(--gradient-pitch);
+  }
+
+  .login-orbit {
+    position: absolute;
+    z-index: -1;
+    width: min(82vw, 34rem);
+    aspect-ratio: 1;
+    border: 1px solid color-mix(in oklab, var(--primary) 14%, transparent);
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0.75;
+  }
+
+  .login-orbit::before,
+  .login-orbit::after {
+    position: absolute;
+    inset: 9%;
+    border: 1px solid color-mix(in oklab, var(--info) 12%, transparent);
+    border-radius: 50%;
+    content: "";
+  }
+
+  .login-orbit::after {
+    inset: 21%;
+    border-color: color-mix(in oklab, var(--primary) 10%, transparent);
+  }
+
+  .login-orbit--one {
+    top: -19rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .login-orbit--two {
+    right: -25rem;
+    bottom: -25rem;
+    width: min(90vw, 42rem);
+    opacity: 0.4;
+  }
+
+  .login-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: calc(var(--radius) + 8px);
+    background:
+      linear-gradient(150deg, color-mix(in oklab, var(--surface-raised) 55%, var(--card)), var(--card) 58%);
+    box-shadow:
+      0 1px 0 color-mix(in oklab, white 6%, transparent) inset,
+      0 26px 70px -38px oklch(0 0 0 / 0.9);
+  }
+
+  .login-card::before {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--primary) 34%, var(--info) 68%, transparent);
+    content: "";
+    opacity: 0.9;
+  }
+
+  .login-features > div {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.4rem;
+    border: 1px solid color-mix(in oklab, var(--border) 90%, transparent);
+    border-radius: 0.7rem;
+    background: color-mix(in oklab, var(--surface) 75%, transparent);
+    padding: 0.55rem 0.6rem;
+    color: var(--muted-foreground);
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .login-feature-dot {
+    width: 0.4rem;
+    height: 0.4rem;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--primary);
+    box-shadow: 0 0 10px color-mix(in oklab, var(--primary) 48%, transparent);
+  }
+
+  .login-links button {
+    min-height: 2.5rem;
+    border-radius: 0.7rem;
+    padding: 0.55rem 0.75rem;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  .login-links button:hover {
+    background: color-mix(in oklab, var(--primary) 7%, transparent);
+  }
+
+  @media (max-width: 420px) {
+    .login-features > div {
+      flex-direction: column;
+      justify-content: center;
+      text-align: center;
+      min-height: 3.8rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .login-card,
+    .login-links button {
+      transition: none;
+    }
+  }
+}
