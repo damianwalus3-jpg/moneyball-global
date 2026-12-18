@@ -33,7 +33,7 @@ export function parseD1ApiFootballFixtures(payload: unknown, date: string): Publ
     const away = String((teams?.away as Record<string, unknown> | undefined)?.name ?? "").trim();
     const kickoff = String(fixture?.date ?? "");
     const statusShort = String(status?.short ?? "NS").trim().toUpperCase();
-    if (!/^\\d+$/.test(id) || seen.has(id) || !home || !away || !kickoff || brusselsDay(kickoff) !== date) continue;
+    if (!/^\d+$/.test(id) || seen.has(id) || !home || !away || !kickoff || brusselsDay(kickoff) !== date) continue;
     const terminal = ["FT", "AET", "PEN", "AWD", "WO"].includes(statusShort);
     const homeScore = terminal ? safeScore(goals?.home) : null;
     const awayScore = terminal ? safeScore(goals?.away) : null;
