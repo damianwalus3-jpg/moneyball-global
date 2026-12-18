@@ -209,6 +209,13 @@ describe("stored Highlightly confirmation for pending coupon matches", () => {
     ], now)).toBeNull();
   });
 
+  it("does not fall back to an older valid row when the latest row has a mismatched kickoff", () => {
+    expect(selectD1FreshHighlightlyObservation(match, [
+      observation({ highlightly_match_id: "hl-valid-old", observed_at: "2026-12-18T18:20:00.000Z" }),
+      observation({ highlightly_match_id: "hl-new-invalid", observed_at: "2026-12-18T18:45:00.000Z", kickoff_at: "2026-12-18T08:00:00.000Z" }),
+    ], now)).toBeNull();
+  });
+
   it("confirms a stored Highlightly score only when the independent primary feed agrees", () => {
     const highlightly = selectD1FreshHighlightlyObservation(match, [observation()], now);
     expect(highlightly).not.toBeNull();
