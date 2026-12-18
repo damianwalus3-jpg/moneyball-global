@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Target } from "lucide-react";
 import { d1CouponsQuery, liveD1StatisticsQuery } from "@/lib/queries";
-import { buildMonthlyCouponTrend, getCouponAnalyticsType, summarizeCoupons } from "@/lib/coupon-analytics";
+import { buildMonthlyCouponTrend, summarizeCoupons } from "@/lib/coupon-analytics";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fmtMoney, fmtPct } from "@/lib/format";
