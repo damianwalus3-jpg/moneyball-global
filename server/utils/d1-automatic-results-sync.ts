@@ -630,6 +630,8 @@ export interface D1ResultSyncSummary {
   result_sources?: string[];
   public_feed_dates_requested?: number;
   api_football_configured?: boolean;
+  api_football_transport?: "direct" | "dedicated_egress" | "not_configured" | "misconfigured";
+  api_football_http_status?: number | null;
   api_football_requests?: number;
   api_football_fixtures_received?: number;
   api_football_confirmations?: number;
@@ -743,6 +745,8 @@ export async function runD1AutomaticResultSync(
     result_sources: ["API-Football", "FootyNomad", "ESPN", "TheSportsDB", "OpenLigaDB", "OpenMatchday"],
     public_feed_dates_requested: 0,
     api_football_configured: Boolean((env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim() || "") || (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim())),
+    api_football_transport: (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim()) ? "dedicated_egress" : ((env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim()) ? "direct" : "not_configured"),
+    api_football_http_status: null,
     api_football_requests: 0,
     api_football_fixtures_received: 0,
     api_football_confirmations: 0,
@@ -800,6 +804,7 @@ export async function runD1AutomaticResultSync(
     summary.api_football_requests = Number(summary.api_football_requests ?? 0) + (apiFootball.configured ? 1 : 0);
     summary.api_football_fixtures_received = Number(summary.api_football_fixtures_received ?? 0) + apiFootball.fixtures.length;
     summary.api_football_remaining_per_minute = apiFootball.remaining_per_minute;
+    summary.api_football_http_status = apiFootball.http_status;
     summary.api_football_remaining_daily = apiFootball.remaining_daily;
     if (apiFootball.error) summary.provider_errors!.push("API-Football " + date + ": " + apiFootball.error);
     const publicFeeds = await fetchPublicFeedsForDate(date, matches, rotationSlot);
