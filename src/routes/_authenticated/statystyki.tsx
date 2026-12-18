@@ -20,6 +20,7 @@ function Statystyki(){
  const couponRows=couponQuery.data??[];
  const couponSummary=summarizeCoupons(couponRows);
  const monthlyTrend=buildMonthlyCouponTrend(couponRows,6);
+ const controlMarketRows=s.markets.filter(m=>(m.approved_unselected?.total??0)>0).sort((a,b)=>(b.approved_unselected?.total??0)-(a.approved_unselected?.total??0));
  const couponGroups=[
   {type:"MAIN" as const,title:"MAIN",description:"Kupony pojedyncze"},
   {type:"MEGA" as const,title:"MEGA",description:"Kupony AKO"},
@@ -87,10 +88,35 @@ function Statystyki(){
     {couponRows.some(c=>getCouponAnalyticsType(c.coupon_type)==="OTHER")&&<div className="mt-3 rounded-lg border border-border p-3 text-sm"><strong>Pozostałe / historyczne typy:</strong> {summarizeCoupons(couponRows.filter(c=>getCouponAnalyticsType(c.coupon_type)==="OTHER")).total} kuponów. Nie są przypisywane do MAIN, MEGA ani JACKPOT.</div>}
    </>}
   </section>
-  <section className="surface-card mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Skuteczność wszystkich typów</h2><p className="mt-1 text-xs text-muted-foreground">Porównanie typów wykorzystanych w kuponach z zaakceptowanymi, ale niewybranymi. Wyniki liczone wyłącznie po zweryfikowanym rozliczeniu.</p><div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+  <section className="surface-hero mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">Pula kontrolna · poza kuponami</div><h2 className="mt-1 text-xl font-bold">Prognozy zatwierdzone, ale niewybrane</h2><p className="mt-1 max-w-2xl text-sm text-muted-foreground">Śledzimy wszystkie zaakceptowane przez MONEYBALL typy, które nie zostały dodane do żadnego kuponu. To niezależny pomiar jakości prognoz — nie wpływa na bankroll ani wynik kuponów.</p></div>
+    <div className="rounded-xl border border-border bg-background/40 px-3 py-2 text-right"><div className="eyebrow">Skuteczność</div><div className="num text-3xl font-bold">{fmtPct(s.selection_groups.approved_unselected.win_rate)}</div><div className="text-[11px] text-muted-foreground">W / (W + P)</div></div>
+   </div>
+   <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="rounded-xl border border-border bg-background/40 p-3"><div className="eyebrow">Zatwierdzone poza kuponami</div><div className="num mt-1 text-2xl font-bold">{s.selection_groups.approved_unselected.total}</div></div>
+    <div className="rounded-xl border border-border bg-background/40 p-3"><div className="eyebrow">Trafione</div><div className="num mt-1 text-2xl font-bold">{s.selection_groups.approved_unselected.won}</div></div>
+    <div className="rounded-xl border border-border bg-background/40 p-3"><div className="eyebrow">Nietrafione</div><div className="num mt-1 text-2xl font-bold">{s.selection_groups.approved_unselected.lost}</div></div>
+    <div className="rounded-xl border border-border bg-background/40 p-3"><div className="eyebrow">Oczekujące</div><div className="num mt-1 text-2xl font-bold">{s.selection_groups.approved_unselected.pending}</div></div>
+   </div>
+   <div className="mt-4 rounded-xl border border-border bg-background/40 p-3">
+    <div className="flex items-center justify-between gap-2"><h3 className="font-bold">Skuteczność według rynku</h3><span className="text-[11px] text-muted-foreground">Tylko zweryfikowane wyniki</span></div>
+    {controlMarketRows.length===0?<p className="mt-3 text-sm text-muted-foreground">Brak zatwierdzonych, niewybranych prognoz w zapisanej historii.</p>:<div className="mt-2 divide-y divide-border">
+     {controlMarketRows.map(m=>{
+      const row=m.approved_unselected!;
+      const label=m.market==="1X2"?"1X2":m.market==="DOUBLE_CHANCE"?"Double Chance":m.market==="GOALS"?"Gole / BTTS":m.market;
+      return <div key={m.market} className="grid grid-cols-[1fr_auto] items-center gap-3 py-3">
+       <div className="min-w-0"><div className="font-semibold">{label}</div><div className="mt-1 text-xs text-muted-foreground">Łącznie {row.total} · W: {row.won} · P: {row.lost} · oczekujące: {row.pending}</div></div>
+       <div className="text-right"><div className="num text-lg font-bold">{fmtPct(row.win_rate)}</div><div className="mt-1 h-1.5 w-20 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{width:Math.max(0,Math.min(100,row.win_rate??0))+"%"}}/></div></div>
+      </div>;
+     })}
+    </div>}
+   </div>
+   <p className="mt-3 text-xs text-muted-foreground">Do puli trafiają wyłącznie prognozy ze statusem WYBRANY, które nie występują w żadnym rekordzie coupon_legs. Wygrane i przegrane wymagają zweryfikowanego wyniku meczu. Typ dodany kiedykolwiek do kuponu pozostaje w grupie wybranych, także gdy kupon został później anulowany.</p>
+  </section>
+  <section className="surface-card mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Porównanie grup</h2><p className="mt-1 text-xs text-muted-foreground">Wyniki prognoz w kuponach porównujemy z zatwierdzonymi typami, których nigdy nie użyto w kuponie. Odrzucone pozostają osobną grupą.</p><div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Wybrane do kuponów</div><div className="num text-2xl font-semibold">{s.selection_groups.selected.total}</div><div className="mt-1 text-sm">W: {s.selection_groups.selected.won} · P: {s.selection_groups.selected.lost} · Oczekujące: {s.selection_groups.selected.pending}</div><div className="mt-1 text-sm font-semibold">Skuteczność: {fmtPct(s.selection_groups.selected.win_rate)}</div></div>
-   <div className="rounded-lg border border-border p-3"><div className="eyebrow">Zatwierdzone, niewybrane</div><div className="num text-2xl font-semibold">{s.selection_groups.approved_unselected.total}</div><div className="mt-1 text-sm">W: {s.selection_groups.approved_unselected.won} · P: {s.selection_groups.approved_unselected.lost} · Oczekujące: {s.selection_groups.approved_unselected.pending}</div><div className="mt-1 text-sm font-semibold">Skuteczność: {fmtPct(s.selection_groups.approved_unselected.win_rate)}</div></div>
-   <div className="rounded-lg border border-border p-3"><div className="eyebrow">Odrzucone, niewybrane</div><div className="num text-2xl font-semibold">{s.selection_groups.rejected_unselected.total}</div><div className="mt-1 text-sm text-muted-foreground">Osobna grupa kontrolna — bez wpływu na bankroll.</div></div>
+   <div className="rounded-lg border border-border p-3"><div className="eyebrow">Odrzucone, niewybrane</div><div className="num text-2xl font-semibold">{s.selection_groups.rejected_unselected.total}</div><div className="mt-1 text-sm text-muted-foreground">Osobna grupa kontrolna — nie jest mieszana z prognozami zaakceptowanymi.</div></div>
   </div></section>
   <section className="surface-card mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Wynik finansowy</h2><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
    <div><div className="eyebrow">Suma stawek</div><div className="num text-xl font-semibold">{fmtMoney(s.finance.total_staked)}</div></div>
