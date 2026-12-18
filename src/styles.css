@@ -69,22 +69,22 @@
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: oklch(0.17 0.03 225);
-  --foreground: oklch(0.95 0.01 220);
-  --surface: oklch(0.2 0.032 225);
-  --surface-raised: oklch(0.235 0.035 225);
-  --card: oklch(0.205 0.032 225);
-  --card-foreground: oklch(0.95 0.01 220);
-  --popover: oklch(0.22 0.034 225);
-  --popover-foreground: oklch(0.95 0.01 220);
-  --primary: oklch(0.89 0.21 128);
-  --primary-foreground: oklch(0.2 0.04 225);
-  --secondary: oklch(0.27 0.035 225);
+  --radius: 0.95rem;
+  --background: oklch(0.145 0.022 246);
+  --foreground: oklch(0.955 0.01 238);
+  --surface: oklch(0.18 0.024 244);
+  --surface-raised: oklch(0.218 0.027 244);
+  --card: oklch(0.19 0.024 244);
+  --card-foreground: oklch(0.955 0.01 238);
+  --popover: oklch(0.205 0.026 244);
+  --popover-foreground: oklch(0.955 0.01 238);
+  --primary: oklch(0.86 0.17 132);
+  --primary-foreground: oklch(0.16 0.022 246);
+  --secondary: oklch(0.245 0.026 244);
   --secondary-foreground: oklch(0.93 0.01 220);
-  --muted: oklch(0.25 0.03 225);
-  --muted-foreground: oklch(0.7 0.025 220);
-  --accent: oklch(0.29 0.045 210);
+  --muted: oklch(0.225 0.024 244);
+  --muted-foreground: oklch(0.72 0.018 238);
+  --accent: oklch(0.265 0.035 216);
   --accent-foreground: oklch(0.96 0.01 220);
   --destructive: oklch(0.66 0.21 24);
   --destructive-foreground: oklch(0.98 0.01 20);
@@ -94,37 +94,37 @@
   --warning-foreground: oklch(0.22 0.04 60);
   --info: oklch(0.76 0.12 225);
   --info-foreground: oklch(0.2 0.04 225);
-  --border: oklch(0.31 0.035 225);
-  --input: oklch(0.33 0.035 225);
-  --ring: oklch(0.89 0.21 128);
-  --chart-1: oklch(0.89 0.21 128);
-  --chart-2: oklch(0.76 0.12 225);
+  --border: oklch(0.295 0.024 244);
+  --input: oklch(0.315 0.025 244);
+  --ring: oklch(0.86 0.17 132);
+  --chart-1: oklch(0.86 0.17 132);
+  --chart-2: oklch(0.76 0.12 218);
   --chart-3: oklch(0.82 0.15 78);
   --chart-4: oklch(0.66 0.21 24);
   --chart-5: oklch(0.72 0.1 180);
-  --sidebar: oklch(0.15 0.028 225);
-  --sidebar-foreground: oklch(0.9 0.015 220);
-  --sidebar-primary: oklch(0.89 0.21 128);
-  --sidebar-primary-foreground: oklch(0.2 0.04 225);
-  --sidebar-accent: oklch(0.24 0.035 225);
+  --sidebar: oklch(0.125 0.02 246);
+  --sidebar-foreground: oklch(0.91 0.012 238);
+  --sidebar-primary: oklch(0.86 0.17 132);
+  --sidebar-primary-foreground: oklch(0.16 0.022 246);
+  --sidebar-accent: oklch(0.215 0.024 244);
   --sidebar-accent-foreground: oklch(0.96 0.01 220);
-  --sidebar-border: oklch(0.27 0.03 225);
-  --sidebar-ring: oklch(0.89 0.21 128);
+  --sidebar-border: oklch(0.245 0.022 244);
+  --sidebar-ring: oklch(0.86 0.17 132);
 
   --gradient-pitch: radial-gradient(
       120% 80% at 100% 0%,
-      color-mix(in oklab, var(--primary) 14%, transparent) 0%,
+      color-mix(in oklab, var(--primary) 8%, transparent) 0%,
       transparent 55%
     ),
-    radial-gradient(90% 60% at 0% 100%, color-mix(in oklab, var(--info) 10%, transparent) 0%, transparent 60%);
+    radial-gradient(90% 60% at 0% 100%, color-mix(in oklab, var(--info) 6%, transparent) 0%, transparent 60%);
   --gradient-hero: linear-gradient(
     145deg,
-    color-mix(in oklab, var(--primary) 18%, var(--card)) 0%,
+    color-mix(in oklab, var(--primary) 10%, var(--card)) 0%,
     var(--card) 55%
   );
   --shadow-glow: 0 0 0 1px color-mix(in oklab, var(--primary) 35%, transparent),
     0 12px 40px -12px color-mix(in oklab, var(--primary) 45%, transparent);
-  --shadow-card: 0 1px 0 0 color-mix(in oklab, white 4%, transparent) inset, 0 10px 30px -18px oklch(0 0 0 / 0.7);
+  --shadow-card: 0 1px 0 0 color-mix(in oklab, white 4%, transparent) inset, 0 12px 34px -22px oklch(0 0 0 / 0.82);
 }
 
 @layer base {
@@ -211,7 +211,49 @@
 
 @layer components {
   .surface-card {
-    transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+    transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+  }
+
+  .surface-hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+  }
+
+  .surface-hero::after {
+    content: "";
+    position: absolute;
+    z-index: 0;
+    top: -9rem;
+    right: -7rem;
+    width: 21rem;
+    aspect-ratio: 1;
+    border: 1px solid color-mix(in oklab, var(--primary) 22%, transparent);
+    border-radius: 50%;
+    box-shadow:
+      inset 0 0 0 2.2rem color-mix(in oklab, var(--primary) 3%, transparent),
+      inset 0 0 0 4.4rem color-mix(in oklab, var(--primary) 3%, transparent),
+      0 0 0 2.2rem color-mix(in oklab, var(--info) 3%, transparent),
+      0 0 0 4.4rem color-mix(in oklab, var(--info) 2%, transparent);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+
+  .surface-hero > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .metric-card {
+    background-image: linear-gradient(145deg, color-mix(in oklab, var(--surface-raised) 55%, transparent), transparent 68%);
+  }
+
+  .coupon-ticket-card {
+    background-image: linear-gradient(145deg, color-mix(in oklab, var(--primary) 4%, var(--card)), var(--card) 48%);
+  }
+
+  .coupon-leg-card {
+    background: color-mix(in oklab, var(--surface) 76%, transparent);
   }
 
   @media (hover: hover) and (pointer: fine) {

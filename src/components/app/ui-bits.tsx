@@ -30,11 +30,11 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-4 border-b border-border/70 pb-5 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-6 flex flex-col gap-4 border-b border-border/70 pb-5 sm:mb-7 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        {eyebrow && <div className="eyebrow mb-2 flex items-center gap-2"><span className="inline-block size-1.5 rounded-full bg-primary" />{eyebrow}</div>}
-        <h1 className="font-display text-3xl font-bold leading-tight tracking-wide sm:text-4xl">{title}</h1>
-        {description && <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">{description}</p>}
+        {eyebrow && <div className="eyebrow mb-3 inline-flex w-fit items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 text-primary"><span className="inline-block size-1.5 rounded-full bg-primary shadow-[0_0_10px_var(--primary)]" />{eyebrow}</div>}
+        <h1 className="font-display text-4xl font-bold leading-none tracking-wide sm:text-5xl">{title}</h1>
+        {description && <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-[15px]">{description}</p>}
       </div>
       {actions && <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end [&_button]:min-h-10">{actions}</div>}
     </div>
@@ -80,23 +80,23 @@ export function StatCard({
   className?: string;
 }) {
   return (
-    <div className={cn(tone === "primary" ? "surface-hero" : "surface-card", "relative min-h-28 overflow-hidden p-4", tone === "warning" && "border-warning/25", tone === "danger" && "border-destructive/25", className)}>
-      <div className="flex items-center justify-between">
-        <span className="eyebrow">{label}</span>
+    <div className={cn(tone === "primary" ? "surface-hero" : "surface-card", "metric-card relative min-h-32 overflow-hidden p-4 sm:p-5", tone === "warning" && "border-warning/25", tone === "danger" && "border-destructive/25", className)}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="eyebrow leading-snug">{label}</span>
         {Icon && (
-          <Icon
-            className={cn(
-              "size-4",
-              tone === "primary" && "text-primary",
-              tone === "warning" && "text-warning",
-              tone === "danger" && "text-destructive",
-              tone === "default" && "text-muted-foreground",
-            )}
-          />
+          <span className={cn(
+            "flex size-9 shrink-0 items-center justify-center rounded-xl border",
+            tone === "primary" && "border-primary/25 bg-primary/10 text-primary",
+            tone === "warning" && "border-warning/20 bg-warning/10 text-warning",
+            tone === "danger" && "border-destructive/20 bg-destructive/10 text-destructive",
+            tone === "default" && "border-border bg-muted/70 text-muted-foreground",
+          )}>
+            <Icon className="size-4" />
+          </span>
         )}
       </div>
-      <div className="num mt-2 text-2xl font-semibold leading-tight sm:text-3xl">{value}</div>
-      {hint && <div className="mt-1 text-xs text-muted-foreground">{hint}</div>}
+      <div className="num mt-3 text-3xl font-semibold leading-none tracking-tight sm:text-[2rem]">{value}</div>
+      {hint && <div className="mt-2 text-xs leading-5 text-muted-foreground">{hint}</div>}
     </div>
   );
 }

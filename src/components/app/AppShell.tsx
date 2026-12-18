@@ -46,7 +46,7 @@ const NAV: { to: NavTo; label: string; short: string; icon: LucideIcon }[] = [
   { to: "/statystyki", label: "Statystyki", short: "Statystyki", icon: BarChart3 },
   { to: "/ustawienia", label: "Ustawienia", short: "Ustawienia", icon: Settings },
 ];
-const MOBILE_MAIN: NavTo[] = ["/panel", "/mecze", "/kupony", "/bankroll", "/tracker", "/historia"];
+const MOBILE_MAIN: NavTo[] = ["/panel", "/mecze", "/kupony", "/bankroll"];
 
 export function Brand({ compact = false }: { compact?: boolean }) {
   return (
@@ -70,9 +70,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen lg:pl-64">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
-        <div className="px-5 py-5">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-sidebar-border bg-sidebar/95 backdrop-blur-xl lg:flex">
+        <div className="border-b border-sidebar-border/80 px-5 py-5">
           <Brand />
+          <p className="eyebrow mt-3 pl-0.5 text-sidebar-foreground/55">Football intelligence</p>
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3">
           {NAV.map((n) => (
@@ -105,8 +106,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="mx-auto w-full max-w-[1440px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">{children}</main>
 
       {/* Mobile bottom nav */}
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/95 shadow-[0_-8px_30px_-20px_rgba(0,0,0,0.8)] backdrop-blur-xl lg:hidden">
-        <div className="grid grid-cols-7">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/96 shadow-[0_-10px_34px_-20px_rgba(0,0,0,0.9)] backdrop-blur-2xl lg:hidden">
+        <div className="grid grid-cols-5">
           {NAV.filter((n) => MOBILE_MAIN.includes(n.to)).map((n) => (
             <Link
               key={n.to}

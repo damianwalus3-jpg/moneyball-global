@@ -110,6 +110,13 @@ function Panel() {
   const allStats = groupStats(coupons);
   const completed = [...coupons].filter(c => ["won", "lost", "void", "cancelled"].includes(c.status))
     .sort((a, b) => String(b.settled_at ?? b.created_at).localeCompare(String(a.settled_at ?? a.created_at))).slice(0, 8);
+  const outcomeSegments = [
+    { label: "Wygrane", value: allStats.won, color: "bg-primary" },
+    { label: "Przegrane", value: allStats.lost, color: "bg-destructive" },
+    { label: "W grze", value: allStats.pending, color: "bg-warning" },
+    { label: "Zwroty / anulowane", value: allStats.void + allStats.cancelled, color: "bg-muted-foreground/70" },
+  ];
+  const outcomeTotal = outcomeSegments.reduce((total, segment) => total + segment.value, 0);
 
   return (
     <div>
@@ -179,7 +186,29 @@ function Panel() {
               <div className="text-right"><div className="eyebrow">ROI</div><div className="num mt-1 text-2xl font-bold">{fmtPct(allStats.roi)}</div></div>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">Skuteczność liczy wyłącznie wygrane i przegrane kupony. Zwroty, anulowane i oczekujące są raportowane osobno.</p>
-            {allStats.financialRecordsMissing > 0 && <p className="mt-2 text-xs text-warning">Brakuje pełnych kwot dla {allStats.financialRecordsMissing} rozliczonych kuponów. Bilans i ROI nie są szacowane.</p>}
+            <div className="mt-4 border-t border-border/80 pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <span className="eyebrow text-primary">Struktura kuponów</span>
+                <span className="num text-xs text-muted-foreground">{outcomeTotal} łącznie</span>
+              </div>
+              {outcomeTotal === 0 ? <p className="mt-2 text-sm text-muted-foreground">Brak zapisanych kuponów do pokazania.</p> : <>
+                <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-muted" role="img" aria-label="Wykres struktury statusów kuponów">
+                  {outcomeSegments.filter(segment => segment.value > 0).map(segment => (
+                    <div key={segment.label} className={segment.color} style={{ width: (segment.value / outcomeTotal * 100) + "%" }} title={segment.label + ": " + segment.value} />
+                  ))}
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+                  {outcomeSegments.map(segment => (
+                    <div key={segment.label} className="flex min-w-0 items-center gap-2 text-xs">
+                      <span className={"size-2.5 shrink-0 rounded-full " + segment.color} />
+                      <span className="min-w-0 truncate text-muted-foreground">{segment.label}</span>
+                      <strong className="num ml-auto">{segment.value}</strong>
+                    </div>
+                  ))}
+                </div>
+              </>}
+            </div>
+            {allStats.financialRecordsMissing > 0 && <p className="mt-3 text-xs text-warning">Brakuje pełnych kwot dla {allStats.financialRecordsMissing} rozliczonych kuponów. Bilans i ROI nie są szacowane.</p>}
           </>}
         </section>
 
