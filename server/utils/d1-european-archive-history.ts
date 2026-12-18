@@ -110,14 +110,18 @@ function parseArchiveHistoryRow(value: Record<string, unknown>): HistoricalMatch
   const competition = validString(value["competition"]);
   const kickoffAt = validString(value["kickoff_at"]);
   const status = String(value["status_short"] ?? "").trim().toUpperCase();
-  const homeScore = Number(value["fulltime_home"]);
-  const awayScore = Number(value["fulltime_away"]);
+  const rawHomeScore = value["fulltime_home"];
+  const rawAwayScore = value["fulltime_away"];
+  const homeScore = Number(rawHomeScore);
+  const awayScore = Number(rawAwayScore);
   const kickoffMs = kickoffAt ? Date.parse(kickoffAt) : Number.NaN;
 
   if (!Number.isSafeInteger(fixtureId) || fixtureId <= 0 ||
       !homeTeam || !awayTeam || homeTeam === awayTeam ||
       !competition || !kickoffAt || !Number.isFinite(kickoffMs) ||
       !["FT", "AET", "PEN"].includes(status) ||
+      rawHomeScore == null || rawHomeScore === "" ||
+      rawAwayScore == null || rawAwayScore === "" ||
       !Number.isSafeInteger(homeScore) || homeScore < 0 ||
       !Number.isSafeInteger(awayScore) || awayScore < 0) {
     return null;
@@ -181,7 +185,9 @@ export async function readD1EuropeanArchiveHistory(
 function sameArchivedFixture(left: HistoricalMatchRow, right: HistoricalMatchRow): boolean {
   if (!teamNamesMatch(left.home_team, right.home_team) ||
       !teamNamesMatch(left.away_team, right.away_team)) return false;
-  if (left.home_score !== right.home_score || left.away_score !== right.away_score) return false;
+  // A local history feed may store the regulation-time score while another
+  // source stores a different post-extra-time representation. Ordered teams
+  // and a close kickoff are enough to identify the same scheduled fixture.
   const leftKickoff = Date.parse(String(left.kickoff_at ?? ""));
   const rightKickoff = Date.parse(String(right.kickoff_at ?? ""));
   return Number.isFinite(leftKickoff) && Number.isFinite(rightKickoff) &&
