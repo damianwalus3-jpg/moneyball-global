@@ -10,7 +10,7 @@ import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import { fetchD1EspnScoreboard, selectD1SupportedEspnLeagues } from "./d1-results-espn";
-import { checkPublicResultConfirmation, classifyPublicFixtureStatus, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
+import { checkPublicResultConfirmation, classifyPublicFixtureStatus, getExactPublicFixtures, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
 import { confirmPublicResult } from "./d1-results-public-feeds";
 import { fetchOpenLigaDbResults, fetchTheSportsDbResult } from "./d1-results-additional-feeds";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
@@ -557,44 +557,65 @@ export async function runD1AutomaticResultSync(
       // Only use a third provider when exactly one of the original feeds is missing.
       // An existing disagreement, ambiguous fixture or incomplete final score is never
       // overridden by a third source.
+      let additionalFailure: string | null = null;
       if (!confirmed && (check.failure === "FOOTYNOMAD_MATCH_MISSING" || check.failure === "ESPN_MATCH_MISSING")) {
         const primary = check.failure === "FOOTYNOMAD_MATCH_MISSING"
           ? publicFeeds.espn
           : publicFeeds.footyNomad;
-        if (primary.length === 1) {
-          const openLigaConfirmation = confirmPublicResult(match, primary, publicFeeds.openLigaDb.fixtures);
-          if (openLigaConfirmation) {
-            confirmed = openLigaConfirmation;
-            confirmedBy = check.failure === "FOOTYNOMAD_MATCH_MISSING"
-              ? "ESPN+OpenLigaDB"
-              : "FootyNomad+OpenLigaDB";
-            summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
+        const primaryMatches = getExactPublicFixtures(match, primary);
+        if (primaryMatches.length === 1) {
+          const openLigaMatches = getExactPublicFixtures(match, publicFeeds.openLigaDb.fixtures);
+          if (openLigaMatches.length > 0) {
+            const openLigaConfirmation = confirmPublicResult(match, primaryMatches, openLigaMatches);
+            if (openLigaConfirmation) {
+              confirmed = openLigaConfirmation;
+              confirmedBy = check.failure === "FOOTYNOMAD_MATCH_MISSING"
+                ? "ESPN+OpenLigaDB"
+                : "FootyNomad+OpenLigaDB";
+              summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
+            } else {
+              // An exact OpenLigaDB fixture exists but disagrees or is not final.
+              // Do not bypass that observation with a third provider.
+              additionalFailure = openLigaMatches.length > 1
+                ? "OPENLIGADB_MATCH_NOT_UNIQUE"
+                : "OPENLIGADB_NOT_CONFIRMED";
+            }
           } else if (theSportsDbQueriesRemaining > 0) {
             theSportsDbQueriesRemaining -= 1;
             summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
             try {
               const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
               summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
-              const sportsDbConfirmation = confirmPublicResult(match, primary, sportsDbFixtures);
+              const exactSportsDbFixtures = getExactPublicFixtures(match, sportsDbFixtures);
+              const sportsDbConfirmation = confirmPublicResult(match, primaryMatches, exactSportsDbFixtures);
               if (sportsDbConfirmation) {
                 confirmed = sportsDbConfirmation;
                 confirmedBy = check.failure === "FOOTYNOMAD_MATCH_MISSING"
                   ? "ESPN+TheSportsDB"
                   : "FootyNomad+TheSportsDB";
                 summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
+              } else {
+                additionalFailure = exactSportsDbFixtures.length > 1
+                  ? "THESPORTSDB_MATCH_NOT_UNIQUE"
+                  : exactSportsDbFixtures.length === 0
+                    ? "THESPORTSDB_MATCH_MISSING"
+                    : "THESPORTSDB_NOT_CONFIRMED";
               }
             } catch (error) {
+              additionalFailure = "THESPORTSDB_REQUEST_FAILED";
               summary.provider_errors!.push(
                 "TheSportsDB " + match.external_id + ": " +
                 (error instanceof Error ? error.message : "request_failed"),
               );
             }
+          } else {
+            additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
           }
         }
       }
 
       if (!confirmed) {
-        const reason = check.failure ?? "UNKNOWN_CONFIRMATION_FAILURE";
+        const reason = additionalFailure ?? check.failure ?? "UNKNOWN_CONFIRMATION_FAILURE";
         const counts = summary.unconfirmed_reasons ?? {};
         counts[reason] = Number(counts[reason] ?? 0) + 1;
         summary.unconfirmed_reasons = counts;
