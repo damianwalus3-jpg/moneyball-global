@@ -190,6 +190,73 @@ export function selectIndependentResultForMatch(
   return { fixture: exact[0]!, failure: null };
 }
 
+export interface D1HighlightlyAlternateFeed {
+  fixtures: PublicScoreFixture[];
+  allowOpenMatchdayConsensus?: boolean;
+}
+
+/**
+ * Confirm a stored Highlightly final observation against another exact,
+ * independent provider. The helper is deliberately fail-closed: a duplicate,
+ * non-final, void-reason mismatch or score mismatch blocks later providers.
+ */
+export function confirmD1StoredHighlightlyWithAlternates(
+  match: D1ResultMatchIdentity,
+  highlightly: PublicScoreFixture | null,
+  feeds: D1HighlightlyAlternateFeed[],
+): {
+  result: ReturnType<typeof confirmPublicResult>;
+  confirmedBy: string | null;
+  failure: string | null;
+} {
+  if (!highlightly) {
+    return { result: null, confirmedBy: null, failure: "HIGHLIGHTLY_OBSERVATION_MISSING" };
+  }
+
+  const exactHighlightly = getExactPublicFixtures(match, [highlightly]);
+  if (exactHighlightly.length !== 1) {
+    return { result: null, confirmedBy: null, failure: "HIGHLIGHTLY_MATCH_NOT_UNIQUE" };
+  }
+  const highlightlyState = classifyPublicFixtureStatus(exactHighlightly[0]!.status_short);
+  if (highlightlyState !== "finished" && highlightlyState !== "void") {
+    return { result: null, confirmedBy: null, failure: "HIGHLIGHTLY_NOT_FINAL" };
+  }
+
+  for (const feed of feeds) {
+    const selected = selectIndependentResultForMatch(
+      match,
+      feed.fixtures,
+      feed.allowOpenMatchdayConsensus === true,
+    );
+    if (selected.failure) {
+      return { result: null, confirmedBy: null, failure: selected.failure };
+    }
+    const independent = selected.fixture;
+    if (!independent) continue;
+
+    const independentState = classifyPublicFixtureStatus(independent.status_short);
+    if (independentState !== "finished" && independentState !== "void") {
+      return { result: null, confirmedBy: null, failure: "INDEPENDENT_RESULT_NOT_FINAL" };
+    }
+
+    const result = confirmPublicResult(match, [independent], exactHighlightly);
+    if (!result) {
+      return {
+        result: null,
+        confirmedBy: null,
+        failure: "HIGHLIGHTLY_ALTERNATE_SCORE_OR_STATUS_MISMATCH",
+      };
+    }
+    return {
+      result,
+      confirmedBy: independent.source + "+Highlightly",
+      failure: null,
+    };
+  }
+
+  return { result: null, confirmedBy: null, failure: null };
+}
+
 export function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
   return PREDICTION_STORES.flatMap((name) => {
     const db = env[name];
@@ -1575,6 +1642,65 @@ export async function runD1AutomaticResultSync(
               } else {
                 additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
               }
+            }
+          } else if (storedHighlightlyResults.has(match.id)) {
+            // Both FootyNomad and ESPN may be missing the exact fixture. In that
+            // case, pair the saved Highlightly observation with one exact
+            // independent alternate (OpenLigaDB, OpenMatchday, then TheSportsDB).
+            // Any exact-source conflict blocks the fallback; Highlightly alone
+            // is never enough to write a verified result.
+            const storedHighlightly = storedHighlightlyResults.get(match.id) ?? null;
+            const alternateConfirmation = confirmD1StoredHighlightlyWithAlternates(
+              match,
+              storedHighlightly,
+              [
+                { fixtures: publicFeeds.openLigaDb.fixtures },
+                { fixtures: openMatchday.fixtures, allowOpenMatchdayConsensus: true },
+              ],
+            );
+            if (alternateConfirmation.result) {
+              confirmed = alternateConfirmation.result;
+              confirmedBy = alternateConfirmation.confirmedBy ?? "Highlightly+independent";
+              summary.stored_highlightly_confirmations =
+                Number(summary.stored_highlightly_confirmations ?? 0) + 1;
+              if (confirmedBy.startsWith("OpenLigaDB+")) {
+                summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
+              } else {
+                summary.openmatchday_confirmations = Number(summary.openmatchday_confirmations ?? 0) + 1;
+              }
+            } else if (alternateConfirmation.failure) {
+              additionalFailure = alternateConfirmation.failure;
+            } else if (theSportsDbQueriesRemaining > 0) {
+              theSportsDbQueriesRemaining -= 1;
+              summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
+              try {
+                const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
+                summary.the_sports_db_fixtures_received =
+                  Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
+                const sportsDbConfirmation = confirmD1StoredHighlightlyWithAlternates(
+                  match,
+                  storedHighlightly,
+                  [{ fixtures: sportsDbFixtures }],
+                );
+                if (sportsDbConfirmation.result) {
+                  confirmed = sportsDbConfirmation.result;
+                  confirmedBy = sportsDbConfirmation.confirmedBy ?? "TheSportsDB+Highlightly";
+                  summary.the_sports_db_confirmations =
+                    Number(summary.the_sports_db_confirmations ?? 0) + 1;
+                  summary.stored_highlightly_confirmations =
+                    Number(summary.stored_highlightly_confirmations ?? 0) + 1;
+                } else {
+                  additionalFailure = sportsDbConfirmation.failure ?? "HIGHLIGHTLY_ALTERNATE_MATCH_MISSING";
+                }
+              } catch (error) {
+                additionalFailure = "THESPORTSDB_REQUEST_FAILED";
+                summary.provider_errors!.push(
+                  "TheSportsDB " + match.external_id + ": " +
+                  (error instanceof Error ? error.message : "request_failed"),
+                );
+              }
+            } else {
+              additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
             }
           }
         }
