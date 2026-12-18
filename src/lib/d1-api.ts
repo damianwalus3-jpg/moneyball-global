@@ -362,6 +362,8 @@ export interface D1ResultsSyncSummary {
   provider_dates_requested?: number;
   public_feed_dates_requested?: number;
   api_football_configured?: boolean;
+  api_football_transport?: "direct" | "dedicated_egress" | "not_configured" | "misconfigured";
+  api_football_http_status?: number | null;
   api_football_requests?: number;
   api_football_fixtures_received?: number;
   api_football_confirmations?: number;

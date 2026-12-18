@@ -110,6 +110,8 @@ function Kupony(){
    <div className="font-semibold">Ostatnia synchronizacja wyników</div>
    <div className="mb-2 mt-2 rounded-lg border border-border p-3 text-sm">
     <div className="font-semibold">API-Football Pro · {syncReport.api_football_configured===true?"klucz skonfigurowany":syncReport.api_football_configured===false?"brak klucza":"brak danych o konfiguracji"}</div>
+    <div className="mt-1 text-xs text-muted-foreground">Połączenie: {syncReport.api_football_transport==="dedicated_egress"?"dedykowany adres IP":syncReport.api_football_transport==="direct"?"bezpośrednie · współdzielone wyjście Cloudflare":syncReport.api_football_transport??"—"} · HTTP: {syncReport.api_football_http_status??"—"}</div>
+    {syncReport.api_football_http_status===429&&<p className="mt-1 text-xs text-warning">API odrzuciło zapytanie limitem 429. Przy bezpośrednim wyjściu Cloudflare możliwy jest limit współdzielonego adresu IP. Wymagany jest dedykowany relay HTTPS; nie ponawiaj skanu wielokrotnie.</p>}
     <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
      <div><span className="text-muted-foreground">Zapytania</span><div className="num font-bold">{syncReport.api_football_requests??"—"}</div></div>
      <div><span className="text-muted-foreground">Pobrane mecze</span><div className="num font-bold">{syncReport.api_football_fixtures_received??"—"}</div></div>
