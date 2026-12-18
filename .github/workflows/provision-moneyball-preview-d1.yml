@@ -1,0 +1,162 @@
+name: Provision isolated Moneyball Preview D1
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/provision-moneyball-preview-d1.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    if: github.event.pull_request.head.ref == 'feature/openfootball-free-archive-import' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Create or reuse four isolated staging databases
+        id: provision
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          inventory="$RUNNER_TEMP/d1-databases.json"
+          bunx wrangler d1 list --json > "$inventory"
+
+          python3 - "$inventory" <<'PY'
+          import json, sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+
+          if isinstance(payload, list):
+              databases = payload
+          elif isinstance(payload, dict) and isinstance(payload.get("result"), list):
+              databases = payload["result"]
+          elif isinstance(payload, dict) and isinstance(payload.get("databases"), list):
+              databases = payload["databases"]
+          else:
+              raise SystemExit("FAIL: unexpected D1 inventory structure; no staging resource was created.")
+
+          required = {
+              "moneyball-preview-main",
+              "moneyball-preview-predictions-a",
+              "moneyball-preview-predictions-b",
+              "moneyball-preview-odds",
+          }
+          existing = {
+              str(item.get("name", ""))
+              for item in databases
+              if isinstance(item, dict)
+          }
+          missing = required - existing
+          remaining = max(0, 10 - len(databases))
+          print(f"Current D1 databases: {len(databases)} / 10")
+          print(f"Staging databases already present: {len(required & existing)} / 4")
+          print(f"Staging databases to create: {len(missing)}")
+          if len(missing) > remaining:
+              raise SystemExit(
+                  f"STOP: need {len(missing)} new databases but only {remaining} free-plan slots remain. No database was created."
+              )
+          PY
+
+          ensure_database() {
+            local name="$1"
+            local found
+            found="$(python3 - "$inventory" "$name" <<'PY'
+          import json, sys
+          path, wanted = sys.argv[1], sys.argv[2]
+          payload = json.load(open(path, encoding="utf-8"))
+          rows = payload if isinstance(payload, list) else payload.get("result", payload.get("databases", []))
+          for row in rows:
+              if isinstance(row, dict) and row.get("name") == wanted:
+                  print(row.get("uuid") or row.get("database_id") or row.get("id") or "")
+                  break
+          PY
+            )"
+            if [[ -z "$found" ]]; then
+              echo "Creating isolated staging D1: $name"
+              bunx wrangler d1 create "$name" --location weur
+              bunx wrangler d1 list --json > "$inventory"
+              found="$(python3 - "$inventory" "$name" <<'PY'
+          import json, sys
+          path, wanted = sys.argv[1], sys.argv[2]
+          payload = json.load(open(path, encoding="utf-8"))
+          rows = payload if isinstance(payload, list) else payload.get("result", payload.get("databases", []))
+          for row in rows:
+              if isinstance(row, dict) and row.get("name") == wanted:
+                  print(row.get("uuid") or row.get("database_id") or row.get("id") or "")
+                  break
+          PY
+              )"
+            else
+              echo "Reusing existing staging D1: $name"
+            fi
+            if [[ ! "$found" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+              echo "FAIL: no valid D1 UUID was returned for $name"
+              exit 1
+            fi
+            printf '%s=%s\n' "$name" "$found" >> "$RUNNER_TEMP/staging-d1-ids.txt"
+          }
+
+          ensure_database moneyball-preview-main
+          ensure_database moneyball-preview-predictions-a
+          ensure_database moneyball-preview-predictions-b
+          ensure_database moneyball-preview-odds
+
+          bunx wrangler d1 list --json > "$inventory"
+          python3 - "$inventory" "$RUNNER_TEMP/staging-d1-ids.txt" <<'PY'
+          import json, re, sys
+
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          rows = payload if isinstance(payload, list) else payload.get("result", payload.get("databases", []))
+          names = {
+              "moneyball-preview-main",
+              "moneyball-preview-predictions-a",
+              "moneyball-preview-predictions-b",
+              "moneyball-preview-odds",
+          }
+          found = {
+              str(row.get("name")): str(row.get("uuid") or row.get("database_id") or row.get("id") or "")
+              for row in rows if isinstance(row, dict)
+          }
+          missing = sorted(name for name in names if not re.fullmatch(r"[0-9a-fA-F-]{36}", found.get(name, "")))
+          if missing:
+              raise SystemExit(f"FAIL: missing staging databases or UUIDs: {missing}")
+          if len({found[name] for name in names}) != 4:
+              raise SystemExit("FAIL: staging database IDs are not unique.")
+          if len(rows) > 10:
+              raise SystemExit("FAIL: D1 account inventory exceeded the Workers Free database limit.")
+          print(f"PASS: four isolated staging databases present; account total {len(rows)}/10.")
+          for name in sorted(names):
+              print(f"{name}={found[name]}")
+          with open(sys.argv[2], encoding="utf-8") as handle:
+              print("\n".join(handle.read().splitlines()))
+          PY
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Summarize staging database provisioning
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## Moneyball Preview D1"
+            echo
+            echo "Four isolated staging databases are provisioned in Western Europe."
+            echo "They are separate from all production D1 databases."
+            echo "No production data was copied, migrated, or modified."
+            echo
+            cat "$RUNNER_TEMP/staging-d1-ids.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
