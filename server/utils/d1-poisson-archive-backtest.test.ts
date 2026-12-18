@@ -8,8 +8,8 @@ import {
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
 
 const TARGET: EuropeanArchiveBacktestTarget = {
-  fixture_id: 9001,
-  league_id: 39,
+  fixture_id: -9001,
+  league_id: -39,
   competition: "Premier League",
   country: "England",
   kickoff_at: "2026-12-10T20:00:00.000Z",
