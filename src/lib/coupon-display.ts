@@ -60,12 +60,20 @@ export function getCouponDisplayTotals(
   const calculatedCombined = rawCalculatedCombined == null
     ? null
     : Math.round(rawCalculatedCombined * 1000) / 1000;
-  const combinedOdds = storedCombined ?? (
-    calculatedCombined != null && calculatedCombined > 1 ? calculatedCombined : null
-  );
+  // JACKPOT can contain a variable number of legs. Its displayed AKO must be
+  // recalculated from every frozen leg price, rather than trusting a stale or
+  // legacy parent-row total. Other coupon types keep the immutable stored total.
+  const combinedOdds = coupon.coupon_type === "JACKPOT"
+    ? (calculatedCombined != null && calculatedCombined > 1 ? calculatedCombined : storedCombined)
+    : storedCombined ?? (
+      calculatedCombined != null && calculatedCombined > 1 ? calculatedCombined : null
+    );
   const storedReturn = validMoney(coupon.potential_return);
+  // A JACKPOT's stored return may have been calculated from an obsolete AKO.
+  // Keep the summary internally consistent by deriving its gross return from
+  // the displayed combined odds and stake every time.
   const grossReturn = combinedOdds != null
-    ? (storedReturn != null && storedReturn > 0
+    ? (coupon.coupon_type !== "JACKPOT" && storedReturn != null && storedReturn > 0
       ? storedReturn
       : stake == null ? null : Math.round(stake * combinedOdds * 100) / 100)
     : null;
