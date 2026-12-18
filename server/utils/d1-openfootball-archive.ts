@@ -117,7 +117,7 @@ export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueF
   for (const candidate of raw["matches"]) {
     if (!isRecord(candidate)) continue;
     const date = safeText(candidate["date"], 10);
-    const parsedDate = date && /^\\d{4}-\\d{2}-\\d{2}$/.test(date)
+    const parsedDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date)
       ? new Date(date + "T12:00:00.000Z")
       : null;
     const validDate = Boolean(parsedDate && Number.isFinite(parsedDate.getTime())
@@ -257,7 +257,7 @@ function retryAt(error: unknown, now: Date): string {
   const message = error instanceof Error ? error.message : String(error);
   const delay = /HTTP_404/.test(message)
     ? 24 * 60 * 60 * 1000
-    : /HTTP_429|HTTP_5\\d\\d|timeout|network|fetch failed/i.test(message)
+    : /HTTP_429|HTTP_5\d\d|timeout|network|fetch failed/i.test(message)
       ? 6 * 60 * 60 * 1000
       : 12 * 60 * 60 * 1000;
   return new Date(now.getTime() + delay).toISOString();
