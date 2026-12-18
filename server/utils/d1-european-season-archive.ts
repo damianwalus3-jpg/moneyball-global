@@ -525,7 +525,7 @@ export async function runD1EuropeanArchiveBatch(
         summary.errors.push(failure);
         await db.prepare(
           "UPDATE mb_european_archive_seasons SET standings_status='error',standings_next_attempt_at=?,standings_last_error_code=?,standings_last_error_detail=?,updated_at=? WHERE league_id=? AND season=?",
-        ).bind(retryAt(failure.code,now),failure.code,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+        ).bind(retryAt(failure.code,now),failure.code,failure.detail,nowIso,leagueSeason.league_id,leagueSeason.season).run();
         break;
       }
       continue;
@@ -567,7 +567,7 @@ export async function runD1EuropeanArchiveBatch(
       summary.errors.push(failure);
       await db.prepare(
         "UPDATE mb_european_archive_seasons SET status='error',next_attempt_at=?,last_error_code=?,last_error_detail=?,updated_at=? WHERE league_id=? AND season=?",
-      ).bind(retryAt(failure.code,now),failure.code,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+      ).bind(retryAt(failure.code,now),failure.code,failure.detail,nowIso,leagueSeason.league_id,leagueSeason.season).run();
       break;
     }
   }
