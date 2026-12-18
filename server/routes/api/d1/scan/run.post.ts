@@ -6,6 +6,7 @@ import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague 
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
+import { EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
@@ -107,7 +108,7 @@ async function readHistory(db:D1DatabaseBinding,owner:string):Promise<Historical
     "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
     "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
   ).bind(owner).all<Record<string,unknown>>();
-  return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"])}));
+  return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"]),source_type:"OWNER_VERIFIED"}));
 }
 async function readExistingPredictions(
   db:D1DatabaseBinding,
@@ -754,7 +755,12 @@ export default defineHandler(async(event)=>{
         message:String(historyClientError["message"]??"Nie udało się pobrać historii wszystkich drużyn."),
       }:null,
     };
-    const history=await readHistory(db,user.id);
+    const [verifiedHistory, archivedHistory] = await Promise.all([
+      readHistory(db,user.id),
+      readD1EuropeanArchiveHistory(db,matches),
+    ]);
+    const mergedHistory = mergeEuropeanArchiveHistory(verifiedHistory,archivedHistory.rows);
+    const history = mergedHistory.rows;
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
     await mirrorD1MatchesToOdds(oddsDb,matches);
@@ -856,7 +862,7 @@ export default defineHandler(async(event)=>{
     for(const match of matches){
       if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
       fixturesAnalyzed++;
-      const home=summarizeTeamForm(history,match.home_team),away=summarizeTeamForm(history,match.away_team),coverage=modelCoverage(home,away);
+      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS),coverage=modelCoverage(home,away);
       const picks=calculatePoissonPicks(home,away),available=quotes.get(match.id)??[];
       if(picks.length)fixturesWithModelPicks++;else{fixturesWithoutHistory++;if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});}
       if(available.length)fixturesWithQuotes++;else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
@@ -923,7 +929,7 @@ export default defineHandler(async(event)=>{
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
-          home_form:home,away_form:away,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
+          home_form:home,away_form:away,history_source:"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE",history_lookback_days:240,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
           odds_source:quote?String(quote.provider):null,odds_bookmaker:quote?String(quote.bookmaker):null,
           odds_captured_at:quote?String(quote.captured_at):null,odds_provider_polled_at:quote?String(quote.provider_polled_at):null,
           odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,
@@ -942,7 +948,7 @@ export default defineHandler(async(event)=>{
           pick.probability==null?"NONE":Math.min(home.matches,away.matches)>=6?"HIGH":"MEDIUM",
           verdict,
           pick.probability==null?"Model nie wyliczył prognozy z powodu braku historii.":
-            "Poisson z ostatnich zweryfikowanych wyników. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
+            "Poisson z ostatnich 10 zweryfikowanych wyników z 240-dniowego okna (w tym ze wspólnego archiwum sezonów europejskich). Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
             ". Oczekiwane gole "+pick.expected_home_goals.toFixed(2)+":"+pick.expected_away_goals.toFixed(2)+
             ". xG, strzały, potwierdzone składy i kontuzje nie były dostępne w tym skanie.",
           now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
