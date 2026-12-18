@@ -48,3 +48,15 @@ export function buildD1HistoryPage(
       : null,
   };
 }
+
+
+/** Marks whether each accepted prediction has ever been included in a coupon. */
+export function attachCouponMembership(
+  predictions: readonly Record<string, unknown>[],
+  includedPredictionIds: ReadonlySet<string>,
+): Array<Record<string, unknown>> {
+  return predictions.map((row) => ({
+    ...row,
+    included_in_coupon: includedPredictionIds.has(String(row["id"] ?? "")),
+  }));
+}
