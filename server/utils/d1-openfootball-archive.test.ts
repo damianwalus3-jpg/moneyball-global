@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseOpenFootballMatches,
   rotateOpenFootballQueue,
+  runD1OpenFootballArchiveBatch,
   type OpenFootballLeagueFile,
 } from "./d1-openfootball-archive";
 
@@ -102,4 +103,79 @@ describe("OpenFootball public archive importer", () => {
     ]);
     expect(rotateOpenFootballQueue([], null)).toEqual([]);
   });
+  it("runs a complete batch without writing archive_source to the shared catalog table", async () => {
+    const statements: string[] = [];
+    let batchCalls = 0;
+    const db = {
+      prepare(sql: string) {
+        statements.push(sql);
+        if (sql.includes("INSERT INTO mb_european_archive_catalog") && sql.includes("archive_source")) {
+          throw new Error("no such column: archive_source");
+        }
+        return {
+          bind(..._values: unknown[]) {
+            return {
+              async first<T>() {
+                if (sql.includes("SELECT last_id FROM moneyball_import_state")) return null as T;
+                if (sql.includes("SELECT status,last_synced_at,next_attempt_at,updated_at")) return null as T;
+                if (sql.includes("SELECT COUNT(*) AS count")) return { count: 0 } as T;
+                return null as T;
+              },
+              async run() {
+                return { success: true, meta: { changes: 1 } };
+              },
+            };
+          },
+        };
+      },
+      async batch(prepared: unknown[]) {
+        batchCalls += 1;
+        return prepared.map(() => ({ success: true, meta: { changes: 1 } }));
+      },
+    };
+
+    let requestedUrl = "";
+    const fetcher: typeof fetch = async (input) => {
+      requestedUrl = String(input);
+      return new Response(JSON.stringify({
+        name: "Austrian Bundesliga",
+        matches: [{
+          date: "2024-08-03",
+          team1: "Rapid Wien",
+          team2: "SK Sturm Graz",
+          score: { ft: [2, 1] },
+        }],
+      }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const summary = await runD1OpenFootballArchiveBatch(
+      { DB: db } as never,
+      new Date("2026-12-18T12:00:00.000Z"),
+      fetcher,
+      1,
+    );
+
+    expect(summary).toMatchObject({
+      ok: true,
+      files_checked: 1,
+      files_imported: 1,
+      fixtures_saved: 1,
+      errors: [],
+    });
+    expect(requestedUrl).toContain("/2024-25/at.1.json");
+    expect(batchCalls).toBe(1);
+    expect(statements.some((sql) =>
+      sql.includes("INSERT INTO mb_european_archive_catalog") && sql.includes("archive_source")
+    )).toBe(false);
+    expect(statements.some((sql) =>
+      sql.includes("INSERT INTO mb_european_archive_seasons") && sql.includes("archive_source")
+    )).toBe(true);
+    expect(statements.some((sql) =>
+      sql.includes("INSERT INTO mb_european_archive_fixtures") && sql.includes("'OpenFootball'")
+    )).toBe(true);
+  });
+
 });
