@@ -156,6 +156,9 @@ export interface D1HealthResponse {
   oddspapi_key_configured?: boolean;
   production_cutover: boolean;
   user_data_migrated: boolean;
+  migration_markers?: Record<string, string>;
+  odds_dependencies_migrated?: boolean;
+  provider_odds_migrated?: boolean;
   databases: Record<string, D1HealthDatabase>;
   automatic_results_sync?: D1HealthSyncRun | null;
   highlightly_results_sync?: D1HealthSyncRun | null;

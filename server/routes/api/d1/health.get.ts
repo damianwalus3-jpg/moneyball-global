@@ -1,6 +1,7 @@
 import { defineHandler } from "nitro";
 import { apiFootballTransportMode, isApiFootballConfigured } from "../../../utils/api-football-transport";
 import { isOddsPapiKeyConfigured } from "../../../utils/d1-oddspapi";
+import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
 import {
   getD1Environment,
   jsonResponse,
@@ -102,6 +103,28 @@ export default defineHandler(async (event) => {
   ]);
 
   const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
+
+  // These markers are only written after source-ID/count verification and a clean FK check.
+  // Read them from each database so health does not confuse "schema ready" with "data imported".
+  const [coreImport, predictionsAImport, predictionsBImport, oddsDependenciesImport, providerOddsImport] =
+    await Promise.all([
+      inspectD1ImportMarker(env.DB, "core"),
+      inspectD1ImportMarker(env.PREDICTIONS_A, "predictions_a"),
+      inspectD1ImportMarker(env.PREDICTIONS_B, "predictions_b"),
+      inspectD1ImportMarker(env.ODDS, "odds_dependencies"),
+      inspectD1ImportMarker(env.ODDS, "provider_odds"),
+    ]);
+  const userDataMigrated =
+    coreImport.complete && predictionsAImport.complete && predictionsBImport.complete;
+  const providerOddsMigrated = providerOddsImport.complete;
+  const oddsDependenciesMigrated = oddsDependenciesImport.complete;
+  const migrationMarkers = {
+    core: coreImport.status,
+    predictions_a: predictionsAImport.status,
+    predictions_b: predictionsBImport.status,
+    odds_dependencies: oddsDependenciesImport.status,
+    provider_odds: providerOddsImport.status,
+  };
   let automaticResultsSync: Record<string, unknown> | null = null;
   let highlightlyResultsSync: Record<string, unknown> | null = null;
   try {
@@ -160,8 +183,13 @@ export default defineHandler(async (event) => {
     databases,
     automatic_results_sync: automaticResultsSync,
     highlightly_results_sync: highlightlyResultsSync,
-    mode: "parallel-shards-readiness-only",
+    mode: "verified-import-parallel-cutover-pending",
+    migration_markers: migrationMarkers,
+    user_data_migrated: userDataMigrated,
+    odds_dependencies_migrated: oddsDependenciesMigrated,
+    provider_odds_migrated: providerOddsMigrated,
+    // Never infer the final production switch from migration markers alone. This requires
+    // authenticated Android E2E, owner-isolation and rollback verification plus explicit approval.
     production_cutover: false,
-    user_data_migrated: false,
   }, ready ? 200 : 503);
 });
