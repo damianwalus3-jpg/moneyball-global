@@ -6,6 +6,7 @@ import {
   chunkD1PendingResultMatchIds,
   buildD1OldestPendingCouponMatchesQuery,
   buildD1ReadyCouponReconciliationQuery,
+  buildD1CouponStructureDiagnosticsQuery,
   isReusableD1VerifiedResult,
   selectFairD1ResultDates,
   selectIndependentResultForMatch,
@@ -121,6 +122,23 @@ describe("safe reuse of persisted dual-source results", () => {
     expect(isReusableD1VerifiedResult("FootyNomad+ESPN", 2, 1.5)).toBe(false);
     expect(isReusableD1VerifiedResult("FootyNomad+ESPN", null, 1)).toBe(false);
     expect(isReusableD1VerifiedResult("UnknownFeed+ESPN", 2, 1)).toBe(false);
+  });
+});
+
+describe("aggregate active coupon settlement diagnostics", () => {
+  it("reports structure, pending legs and reconciliation readiness without exposing coupon identifiers", () => {
+    const sql = buildD1CouponStructureDiagnosticsQuery();
+    expect(sql).toContain("FROM coupons c LEFT JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id");
+    expect(sql).toContain("upper(trim(COALESCE(c.coupon_type, ''))) = 'JACKPOT'");
+    expect(sql).toContain("COUNT(cl.id) = c.target_legs");
+    expect(sql).toContain("active_coupons_without_legs");
+    expect(sql).toContain("active_coupons_with_leg_count_mismatch");
+    expect(sql).toContain("active_coupons_with_pending_legs");
+    expect(sql).toContain("active_coupons_ready_for_reconciliation");
+    expect(sql).toContain("lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play')");
+    expect(sql).not.toContain("owner_id AS");
+    expect(sql).not.toContain("SELECT c.id, c.owner_id");
+    expect(sql).not.toContain("stake");
   });
 });
 
