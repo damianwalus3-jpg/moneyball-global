@@ -68,7 +68,7 @@ export function summarizeTeamForm(
   const games: RecentTeamGame[] = [];
   const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
   const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
-    .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   for (const row of rows) {
     if (row.home_score == null || row.away_score == null) continue;
     if (row.source_type === "EUROPEAN_ARCHIVE") {
