@@ -25,6 +25,7 @@ export interface D1CouponFinanceResult {
 
 export function calculateD1CouponFinance(input: D1CouponFinanceInput): D1CouponFinanceResult {
   const count = input.legs.length;
+  const couponType = String(input.coupon_type ?? "").trim().toUpperCase();
   const normalizedStatuses = input.legs.map((leg) => String(leg.status ?? "pending").trim().toLowerCase());
   const pending = input.legs.filter((leg) => isD1PendingCouponLegStatus(leg.status)).length;
   const lost = normalizedStatuses.filter((status) => status === "lost").length;
@@ -32,7 +33,9 @@ export function calculateD1CouponFinance(input: D1CouponFinanceInput): D1CouponF
   const active = input.legs.filter((leg) => String(leg.status ?? "").trim().toLowerCase() !== "void");
   let status: D1CouponStatus;
 
-  const structureComplete = input.coupon_type === "JACKPOT"
+  // Match the case-insensitive JACKPOT rule used by the automatic repair query.
+  // Legacy target_legs is only a schema marker for JACKPOT, not its real leg count.
+  const structureComplete = couponType === "JACKPOT"
     ? count >= 1 && count <= 20
     : count === input.target_legs;
   if (!structureComplete) status = "pending";
