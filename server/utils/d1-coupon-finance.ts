@@ -1,4 +1,4 @@
-import { isD1PendingSettlementStatus } from "./d1-results-settlement";
+import { isD1PendingCouponLegStatus } from "./d1-results-settlement";
 
 export type D1CouponStatus = "pending" | "won" | "lost" | "void";
 
@@ -26,7 +26,7 @@ export interface D1CouponFinanceResult {
 export function calculateD1CouponFinance(input: D1CouponFinanceInput): D1CouponFinanceResult {
   const count = input.legs.length;
   const normalizedStatuses = input.legs.map((leg) => String(leg.status ?? "pending").trim().toLowerCase());
-  const pending = input.legs.filter((leg) => isD1PendingSettlementStatus(leg.status)).length;
+  const pending = input.legs.filter((leg) => isD1PendingCouponLegStatus(leg.status)).length;
   const lost = normalizedStatuses.filter((status) => status === "lost").length;
   const voidCount = normalizedStatuses.filter((status) => status === "void").length;
   const active = input.legs.filter((leg) => String(leg.status ?? "").trim().toLowerCase() !== "void");
