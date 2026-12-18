@@ -30,7 +30,7 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
 
   it("returns only aggregate counts, never financial records or amounts", () => {
     const sql = buildD1CouponFinanceIntegrityQuery();
-    const finalProjection = sql.slice(sql.indexOf("SELECT (SELECT COUNT(*)"));
+    const finalProjection = sql.slice(sql.indexOf("(SELECT COUNT(*)"));
     expect(finalProjection).toContain("settled_official_coupons_24h");
     expect(finalProjection).toContain("coupons_with_one_correct_return_24h");
     expect(finalProjection).not.toContain(" AS owner_id");
