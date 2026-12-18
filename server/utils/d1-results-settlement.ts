@@ -189,9 +189,9 @@ function normalizeD1SettlementSelection(
 
   if (market === "DOUBLE_CHANCE") {
     if (["1X", "X2", "12"].includes(token)) return token;
-    if (["1/X", "1-X", "HOME_DRAW", "DRAW_HOME", "HOME_OR_DRAW", "1_OR_X"].includes(token)) return "1X";
-    if (["X/2", "X-2", "DRAW_AWAY", "AWAY_DRAW", "DRAW_OR_AWAY", "X_OR_2"].includes(token)) return "X2";
-    if (["1/2", "1-2", "HOME_AWAY", "AWAY_HOME", "HOME_OR_AWAY", "1_OR_2"].includes(token)) return "12";
+    if (["1/X", "1_X", "HOME_DRAW", "DRAW_HOME", "HOME_OR_DRAW", "1_OR_X"].includes(token)) return "1X";
+    if (["X/2", "X_2", "DRAW_AWAY", "AWAY_DRAW", "DRAW_OR_AWAY", "X_OR_2"].includes(token)) return "X2";
+    if (["1/2", "1_2", "HOME_AWAY", "AWAY_HOME", "HOME_OR_AWAY", "1_OR_2"].includes(token)) return "12";
     return null;
   }
 
