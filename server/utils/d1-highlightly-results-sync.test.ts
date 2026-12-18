@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchHighlightly, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, parseHighlightlyMatches } from "./d1-highlightly-results-sync";
+import { fetchHighlightly, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, parseHighlightlyMatches, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
 
 const match = {
   external_id: "123",
@@ -173,6 +173,44 @@ describe("Highlightly result parser", () => {
   });
 });
 
+
+describe("Highlightly coupon-date priority", () => {
+  it("uses the oldest active coupon date in alternating priority slots", () => {
+    const dates = ["2026-12-18", "2026-12-16", "2026-12-17"];
+    const couponDates = ["2026-12-17"];
+
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 0)).toBe("2026-12-17");
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 1)).toBe("2026-12-16");
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 2)).toBe("2026-12-17");
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 3)).toBe("2026-12-18");
+  });
+
+  it("rotates oldest-first through coupon dates while retaining background coverage", () => {
+    const dates = ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"];
+    const couponDates = ["2026-12-18", "2026-12-16"];
+
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 0)).toBe("2026-12-18");
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 1)).toBe("2026-12-17");
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 2)).toBe("2026-12-16");
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 3)).toBe("2026-12-19");
+  });
+
+  it("rotates available dates oldest-first when there are no eligible coupon dates", () => {
+    const dates = ["2026-12-18", "2026-12-16", "2026-12-17"];
+    expect(selectD1HighlightlyResultDate(dates, [], 0)).toBe("2026-12-16");
+    expect(selectD1HighlightlyResultDate(dates, [], 1)).toBe("2026-12-17");
+    expect(selectD1HighlightlyResultDate(dates, [], 2)).toBe("2026-12-18");
+    expect(selectD1HighlightlyResultDate(dates, [], 3)).toBe("2026-12-16");
+  });
+
+  it("ignores duplicate, invalid and out-of-batch coupon dates and handles empty batches", () => {
+    const dates = ["2026-12-17", "2026-12-17", "invalid"];
+    const couponDates = ["2026-12-19", "invalid", "2026-12-17", "2026-12-17"];
+
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 0)).toBe("2026-12-17");
+    expect(selectD1HighlightlyResultDate([], ["2026-12-17"], 0)).toBeNull();
+  });
+});
 
 describe("Highlightly match pagination", () => {
   function page(offset: number, totalCount: number, count: number) {

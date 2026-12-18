@@ -4,7 +4,7 @@ import {
   normalizePublicResultTeam,
   type PublicScoreFixture,
 } from "./d1-results-public-feeds";
-import { getD1MatchesByPendingIds, getD1PendingResultMatchIds, getStores, processMatchResult, type D1DueMatch } from "./d1-automatic-results-sync";
+import { buildD1OldestPendingCouponMatchesQuery, getD1MatchesByPendingIds, getD1PendingResultMatchIds, getStores, processMatchResult, type D1DueMatch } from "./d1-automatic-results-sync";
 import { assertD1BatchSucceeded, getRotatingBatchOffset, type D1ResultMatchIdentity } from "./d1-results-settlement";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
@@ -126,6 +126,36 @@ export interface HighlightlyTeamPairSample {
   team_pair_similarity?: number;
 }
 
+
+export function selectD1HighlightlyResultDate(
+  dates: string[],
+  couponDates: string[],
+  rotationSlot: number,
+): string | null {
+  const availableDates = [...new Set(dates
+    .map((date) => String(date).trim())
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))]
+    .sort((a, b) => a.localeCompare(b));
+  if (availableDates.length === 0) return null;
+
+  const available = new Set(availableDates);
+  // SQL supplies coupon dates in oldest-coupon order. Preserve that order,
+  // while dropping duplicates and dates outside the current eligible batch.
+  const priorityDates = [...new Set(couponDates
+    .map((date) => String(date).trim())
+    .filter((date) => available.has(date)))];
+  const slot = Number.isFinite(rotationSlot) ? Math.max(0, Math.trunc(rotationSlot)) : 0;
+  if (priorityDates.length === 0) return availableDates[slot % availableDates.length] ?? null;
+
+  const backgroundDates = availableDates.filter((date) => !priorityDates.includes(date));
+  if (backgroundDates.length === 0) return priorityDates[slot % priorityDates.length] ?? null;
+
+  // Half of Highlightly's existing 30-minute request slots are reserved for
+  // coupon dates; the other half preserve coverage of the remaining dates.
+  const cycle = Math.floor(slot / 2);
+  if (slot % 2 === 0) return priorityDates[cycle % priorityDates.length] ?? null;
+  return backgroundDates[cycle % backgroundDates.length] ?? null;
+}
 
 /** Parse provider events and explain where exact D1 fixture matching fails. */
 export function inspectHighlightlyMatches(
@@ -430,6 +460,11 @@ export async function runD1HighlightlyResultsSync(
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
   const stores = getStores(env);
   const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
+  const oldestCouponQuery = buildD1OldestPendingCouponMatchesQuery(400);
+  const oldestCouponRows = await db.prepare(oldestCouponQuery.sql)
+    .bind(...oldestCouponQuery.bindings).all<{ match_id: string }>();
+  const oldestCouponMatchIds = (oldestCouponRows.results ?? [])
+    .map((row) => row.match_id).filter(Boolean);
   const duePredicate =
     "source = 'API-Football' AND external_id GLOB '[0-9]*' " +
     "AND kickoff_at <= ? AND kickoff_at >= ? " +
@@ -463,6 +498,13 @@ export async function runD1HighlightlyResultsSync(
   const due = scoped.eligible;
   if (!due.length) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
 
+  const dueById = new Map(due.map((match) => [match.id, match]));
+  const priorityCouponDates = [...new Set(oldestCouponMatchIds.flatMap((id) => {
+    const match = dueById.get(id);
+    const date = match ? brusselsDay(match.kickoff_at) : null;
+    return date ? [date] : [];
+  }))];
+
   const byDate = new Map<string, DueMatch[]>();
   for (const match of due) {
     const date = brusselsDay(match.kickoff_at);
@@ -471,10 +513,13 @@ export async function runD1HighlightlyResultsSync(
     list.push(match);
     byDate.set(date, list);
   }
-  const dates = [...byDate.keys()].sort().reverse();
+  const dates = [...byDate.keys()].sort();
   if (!dates.length) return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
   // At most two pages per 30-minute run keeps the 100/day free tier within 96 requests/day.
-  const date = dates[rotationSlot % dates.length]!
+  // Reserve alternating slots for the oldest active coupon dates so newer fixtures
+  // cannot continuously outrank a saved coupon that still needs a result.
+  const date = selectD1HighlightlyResultDate(dates, priorityCouponDates, rotationSlot);
+  if (!date) return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
   const matches = byDate.get(date) ?? [];
   const summary: HighlightlySyncSummary = {
     ok: true, due_matches: due.length, provider_dates_requested: 1,
