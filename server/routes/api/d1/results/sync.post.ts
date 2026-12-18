@@ -33,6 +33,33 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "RESULT_SYNC_ALREADY_RUNNING" }, 409);
     }
 
+    // Reuse a very recent completed run rather than hitting the free result
+    // feeds again when the coupons page is opened or refreshed repeatedly.
+    const recent = await db.prepare(
+      "SELECT id, completed_at, status, summary FROM moneyball_result_sync_runs " +
+      "WHERE completed_at IS NOT NULL AND status IN ('success','partial','blocked') " +
+      "ORDER BY scheduled_at DESC LIMIT 1",
+    ).first<{ id: string; completed_at: string; status: string; summary: string | null }>();
+    const recentCompletedAt = Date.parse(String(recent?.completed_at ?? ""));
+    if (recent && Number.isFinite(recentCompletedAt) && started.getTime() - recentCompletedAt < 5 * 60 * 1000) {
+      let recentSummary: D1ResultSyncSummary = { ok: recent.status !== "blocked" };
+      try {
+        const parsed: unknown = JSON.parse(String(recent.summary ?? "{}"));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          recentSummary = parsed as D1ResultSyncSummary;
+        }
+      } catch {
+        // Keep the minimal safe summary when an older run has malformed diagnostics.
+      }
+      return jsonResponse({
+        ok: true,
+        run_id: recent.id,
+        status: recent.status,
+        summary: recentSummary,
+        reused_recent_run: true,
+      });
+    }
+
     const startRecord = await db.prepare(
       "INSERT INTO moneyball_result_sync_runs " +
       "(id, scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
