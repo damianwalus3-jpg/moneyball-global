@@ -1,19 +1,31 @@
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
-type OpenFootballLeagueFile = { path: string; country: string; league: string; season: number; current: boolean };
+export interface OpenFootballLeagueFile {
+  path: string;
+  country: string;
+  league: string;
+  season: number;
+  current: boolean;
+}
 
 const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
-  ...["at.1","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1","tr.1"].map((code) => ({
+  ...["at.1","at.2","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1","tr.1"].map((code) => ({
     path: "2024-25/" + code + ".json", country: countryForCode(code), league: leagueForCode(code), season: 2024, current: false,
   })),
-  ...["at.1","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1","tr.1"].map((code) => ({
+  ...["at.1","at.2","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1","tr.1"].map((code) => ({
     path: "2025-26/" + code + ".json", country: countryForCode(code), league: leagueForCode(code), season: 2025, current: false,
   })),
   ...["de.1","en.1","en.2","es.1","fr.1","it.1","nl.1","pt.1"].map((code) => ({
     path: "2026-27/" + code + ".json", country: countryForCode(code), league: leagueForCode(code), season: 2026, current: true,
   })),
 ];
+
+const OPENFOOTBALL_IMPORT_DATASET = "openfootball_archive_v1";
+const OPENFOOTBALL_RAW_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master/";
+const MAX_FILES_PER_RUN = 3;
+const CURRENT_SEASON_REFRESH_MS = 24 * 60 * 60 * 1000;
+const STALE_RUNNING_MS = 60 * 60 * 1000;
 
 function countryForCode(code: string): string {
   const key = code.split(".")[0];
@@ -28,7 +40,8 @@ function countryForCode(code: string): string {
 function leagueForCode(code: string): string {
   const [country, tier] = code.split(".");
   const names: Record<string,string> = {
-    "at.1": "Austrian Bundesliga", "be.1": "Belgian Pro League",
+    "at.1": "Austrian Bundesliga", "at.2": "2. Liga",
+    "be.1": "Belgian Pro League",
     "de.1": "Bundesliga", "de.2": "2. Bundesliga",
     "en.1": "Premier League", "en.2": "Championship", "en.3": "League One", "en.4": "League Two",
     "es.1": "La Liga", "es.2": "Segunda División", "fr.1": "Ligue 1", "fr.2": "Ligue 2",
@@ -56,14 +69,14 @@ function safeScorePair(value: unknown): [number, number] | null {
   return [home, away];
 }
 
-/** Stable negative IDs keep public-source records separate from API-Football fixture/league IDs. */
+/** Stable negative safe-integer IDs isolate this source from positive API-Football IDs. */
 function stableNegativeId(value: string): number {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(value)) {
+    hash ^= BigInt(byte);
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
   }
-  const id = (hash >>> 0) & 0x7fffffff;
+  const id = Number(hash & BigInt(Number.MAX_SAFE_INTEGER));
   return -(id || 1);
 }
 
@@ -93,42 +106,86 @@ export interface OpenFootballArchiveFixture {
   venue_name: null;
   venue_city: null;
   referee: null;
+  source: "OpenFootball";
 }
 
 export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueFile): OpenFootballArchiveFixture[] {
   if (!isRecord(raw) || !Array.isArray(raw["matches"])) return [];
   const leagueId = stableNegativeId(file.path);
   const output = new Map<number, OpenFootballArchiveFixture>();
+
   for (const candidate of raw["matches"]) {
     if (!isRecord(candidate)) continue;
     const date = safeText(candidate["date"], 10);
+    const parsedDate = date && /^\\d{4}-\\d{2}-\\d{2}$/.test(date)
+      ? new Date(date + "T12:00:00.000Z")
+      : null;
+    const validDate = Boolean(parsedDate && Number.isFinite(parsedDate.getTime())
+      && parsedDate.toISOString().slice(0, 10) === date);
     const home = safeText(candidate["team1"]);
     const away = safeText(candidate["team2"]);
     const score = isRecord(candidate["score"]) ? candidate["score"] : {};
     const fulltime = safeScorePair(score["ft"]);
     const halftime = safeScorePair(score["ht"]);
-    if (!date || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + "T12:00:00.000Z")) || new Date(date + "T12:00:00.000Z").toISOString().slice(0, 10) !== date ||
-        !home || !away || home === away || !fulltime ||
-        isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) || isWomensTeam(home + " " + away + " " + file.league)) continue;
+
+    if (!validDate || !date || !home || !away || home === away || !fulltime
+      || isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away)
+      || isWomensTeam(home + " " + away + " " + file.league)) continue;
+
     const fixtureId = stableNegativeId(file.path + "|" + date + "|" + home.toLocaleLowerCase() + "|" + away.toLocaleLowerCase());
     const round = safeText(candidate["round"], 120);
     output.set(fixtureId, {
-      fixture_id: fixtureId, league_id: leagueId, season: file.season,
-      // OpenFootball supplies local kickoff times without a timezone. Noon UTC preserves the match date
-      // for chronological training without inventing a timezone or pretending to know the kickoff instant.
-      kickoff_at: date + "T12:00:00.000Z", status_short: "FT", status_long: "Match Finished",
-      elapsed: null, round, home_team_id: null, home_team: home, away_team_id: null, away_team: away,
-      home_score: fulltime[0], away_score: fulltime[1],
-      halftime_home: halftime?.[0] ?? null, halftime_away: halftime?.[1] ?? null,
-      fulltime_home: fulltime[0], fulltime_away: fulltime[1],
-      extratime_home: null, extratime_away: null, penalty_home: null, penalty_away: null,
-      venue_name: null, venue_city: null, referee: null,
+      fixture_id: fixtureId,
+      league_id: leagueId,
+      season: file.season,
+      // OpenFootball exposes the match date but not a trustworthy timezone/kickoff instant.
+      // End-of-day UTC is deliberately conservative: same-day results cannot leak into an earlier kickoff.
+      kickoff_at: date + "T23:59:59.999Z",
+      status_short: "FT",
+      status_long: "Match Finished",
+      elapsed: null,
+      round,
+      home_team_id: null,
+      home_team: home,
+      away_team_id: null,
+      away_team: away,
+      home_score: fulltime[0],
+      away_score: fulltime[1],
+      halftime_home: halftime?.[0] ?? null,
+      halftime_away: halftime?.[1] ?? null,
+      fulltime_home: fulltime[0],
+      fulltime_away: fulltime[1],
+      extratime_home: null,
+      extratime_away: null,
+      penalty_home: null,
+      penalty_away: null,
+      venue_name: null,
+      venue_city: null,
+      referee: null,
+      source: "OpenFootball",
     });
   }
+
   return [...output.values()];
 }
 
-async function saveOpenFootballFixtures(db: D1DatabaseBinding, rows: OpenFootballArchiveFixture[], fetchedAt: string): Promise<void> {
+/** Resume immediately after the last stored path and wrap around without restarting at file 1. */
+export function rotateOpenFootballQueue(
+  files: OpenFootballLeagueFile[],
+  lastProcessedPath: string | null,
+): OpenFootballLeagueFile[] {
+  if (files.length === 0) return [];
+  const lastIndex = lastProcessedPath ? files.findIndex((file) => file.path === lastProcessedPath) : -1;
+  const start = lastIndex < 0 ? 0 : (lastIndex + 1) % files.length;
+  return [...files.slice(start), ...files.slice(0, start)];
+}
+
+async function saveOpenFootballFixtures(
+  db: D1DatabaseBinding,
+  rows: OpenFootballArchiveFixture[],
+  fetchedAt: string,
+): Promise<void> {
+  if (rows.length === 0) return;
   const statements = rows.map((row) => db.prepare(
     "INSERT INTO mb_european_archive_fixtures " +
     "(fixture_id,league_id,season,kickoff_at,status_short,status_long,elapsed,round,home_team_id,home_team,away_team_id,away_team,home_score,away_score,halftime_home,halftime_away,fulltime_home,fulltime_away,extratime_home,extratime_away,penalty_home,penalty_away,venue_name,venue_city,referee,source,fetched_at) " +
@@ -144,10 +201,78 @@ async function saveOpenFootballFixtures(db: D1DatabaseBinding, rows: OpenFootbal
     row.halftime_home,row.halftime_away,row.fulltime_home,row.fulltime_away,row.extratime_home,row.extratime_away,
     row.penalty_home,row.penalty_away,row.venue_name,row.venue_city,row.referee,fetchedAt,
   ));
+
   for (let offset = 0; offset < statements.length; offset += 40) {
     const results = await db.batch(statements.slice(offset, offset + 40));
     if (results.some((result) => !result.success)) throw new Error("OPENFOOTBALL_D1_BATCH_FAILED");
   }
+}
+
+async function ensureSeasonParents(db: D1DatabaseBinding, season: number, nowIso: string): Promise<void> {
+  // The catalogue row stays queued for API-Football's independent provider catalogue job.
+  // Never mark that shared row complete merely because one OpenFootball season file was fetched.
+  await db.prepare(
+    "INSERT INTO mb_european_archive_catalog " +
+    "(season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
+    "VALUES (?,'queued',1,0,0,0,NULL,NULL,NULL,?,?) ON CONFLICT(season) DO NOTHING",
+  ).bind(season, nowIso, nowIso).run();
+}
+
+async function markSeasonRunning(
+  db: D1DatabaseBinding,
+  file: OpenFootballLeagueFile,
+  leagueId: number,
+  nowIso: string,
+): Promise<void> {
+  await ensureSeasonParents(db, file.season, nowIso);
+  await db.prepare(
+    "INSERT INTO mb_european_archive_seasons " +
+    "(league_id,season,league_name,country,country_code,season_start,season_end,is_current,fixtures_coverage,standings_coverage,standings_status,standings_synced_at,standings_next_attempt_at,standings_last_error_code,status,next_page,pages_total,fixtures_count,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
+    "VALUES (?,?,?,?,NULL,?,?,?,1,0,'unsupported',NULL,NULL,NULL,'running',1,1,0,NULL,NULL,NULL,?,?) " +
+    "ON CONFLICT(league_id,season) DO UPDATE SET league_name=excluded.league_name,country=excluded.country," +
+    "season_start=excluded.season_start,season_end=excluded.season_end,is_current=excluded.is_current," +
+    "fixtures_coverage=1,standings_coverage=0,standings_status='unsupported',status='running'," +
+    "next_attempt_at=NULL,last_error_code=NULL,updated_at=excluded.updated_at",
+  ).bind(
+    leagueId,file.season,file.league,file.country,
+    file.season + "-07-01",(file.season + 1) + "-06-30",file.current ? 1 : 0,nowIso,nowIso,
+  ).run();
+}
+
+async function saveImportCursor(
+  db: D1DatabaseBinding,
+  lastProcessedPath: string,
+  expectedFiles: number,
+  nowIso: string,
+): Promise<void> {
+  await db.prepare(
+    "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
+    "VALUES (?,?,0,?,'active',?) " +
+    "ON CONFLICT(dataset) DO UPDATE SET last_id=excluded.last_id,expected_rows=excluded.expected_rows," +
+    "status='active',updated_at=excluded.updated_at",
+  ).bind(OPENFOOTBALL_IMPORT_DATASET,lastProcessedPath,expectedFiles,nowIso).run();
+}
+
+function retryAt(error: unknown, now: Date): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const delay = /HTTP_404/.test(message)
+    ? 24 * 60 * 60 * 1000
+    : /HTTP_429|HTTP_5\\d\\d|timeout|network|fetch failed/i.test(message)
+      ? 6 * 60 * 60 * 1000
+      : 12 * 60 * 60 * 1000;
+  return new Date(now.getTime() + delay).toISOString();
+}
+
+function currentEuropeanSeasonStart(now: Date): number {
+  const month = Number(new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Brussels",
+    month: "numeric",
+  }).format(now));
+  const year = Number(new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Brussels",
+    year: "numeric",
+  }).format(now));
+  return month >= 7 ? year : year - 1;
 }
 
 export interface OpenFootballArchiveBatchSummary {
@@ -160,71 +285,108 @@ export interface OpenFootballArchiveBatchSummary {
 }
 
 /**
- * Imports a small number of public JSON season files per scheduled run.
- * This path does not use API-Football, a proxy, a secret, or the user's network.
+ * Imports up to three public JSON season files per scheduled run.
+ * This path uses direct HTTPS from Cloudflare Workers: no API key, proxy, or user network.
  */
-export async function runD1OpenFootballArchiveBatch(rawEnv: unknown, now = new Date()): Promise<OpenFootballArchiveBatchSummary> {
+export async function runD1OpenFootballArchiveBatch(
+  rawEnv: unknown,
+  now = new Date(),
+  fetcher: typeof fetch = fetch,
+  maxFiles = MAX_FILES_PER_RUN,
+): Promise<OpenFootballArchiveBatchSummary> {
   const env = rawEnv as D1WorkerEnv;
   const db = env.DB;
   if (!db) throw new Error("OPENFOOTBALL_D1_UNAVAILABLE");
-  const summary: OpenFootballArchiveBatchSummary = { ok: true, files_checked: 0, files_imported: 0, fixtures_saved: 0, skipped: 0, errors: [] };
-  const nowIso = now.toISOString();
-  const currentSeasonStart = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-  const batchFiles = OPENFOOTBALL_FILES.filter((file) => !file.current || file.season === currentSeasonStart).slice(0, 3);
 
-  for (const file of batchFiles) {
+  const summary: OpenFootballArchiveBatchSummary = {
+    ok: true,
+    files_checked: 0,
+    files_imported: 0,
+    fixtures_saved: 0,
+    skipped: 0,
+    errors: [],
+  };
+  const nowIso = now.toISOString();
+  const seasonStart = currentEuropeanSeasonStart(now);
+  const eligibleFiles = OPENFOOTBALL_FILES.filter((file) => !file.current || file.season === seasonStart);
+  const cursor = await db.prepare(
+    "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+  ).bind(OPENFOOTBALL_IMPORT_DATASET).first<{ last_id: string | null }>();
+  const orderedFiles = rotateOpenFootballQueue(eligibleFiles, cursor?.last_id ?? null);
+  const requestLimit = Number.isFinite(maxFiles) ? Math.max(0, Math.min(10, Math.trunc(maxFiles))) : MAX_FILES_PER_RUN;
+
+  for (const file of orderedFiles) {
+    if (summary.files_imported + summary.errors.length >= requestLimit) break;
     summary.files_checked += 1;
+
     const leagueId = stableNegativeId(file.path);
     const existing = await db.prepare(
-      "SELECT status,last_synced_at FROM mb_european_archive_seasons WHERE league_id=? AND season=? LIMIT 1",
-    ).bind(leagueId, file.season).first<{ status: string; last_synced_at: string | null }>();
+      "SELECT status,last_synced_at,next_attempt_at,updated_at FROM mb_european_archive_seasons WHERE league_id=? AND season=? LIMIT 1",
+    ).bind(leagueId, file.season).first<{
+      status: string;
+      last_synced_at: string | null;
+      next_attempt_at: string | null;
+      updated_at: string | null;
+    }>();
+
     const lastSynced = Date.parse(String(existing?.last_synced_at ?? ""));
-    const isFresh = existing?.status === "complete" && Number.isFinite(lastSynced) &&
-      (!file.current || now.getTime() - lastSynced < 24 * 60 * 60 * 1000);
-    if (isFresh) { summary.skipped += 1; continue; }
+    const isFresh = existing?.status === "complete"
+      && Number.isFinite(lastSynced)
+      && (!file.current || now.getTime() - lastSynced < CURRENT_SEASON_REFRESH_MS);
+    const retryTime = Date.parse(String(existing?.next_attempt_at ?? ""));
+    const retryDeferred = existing?.status === "error" && Number.isFinite(retryTime) && retryTime > now.getTime();
+    const runningSince = Date.parse(String(existing?.updated_at ?? ""));
+    const activeRun = existing?.status === "running" && Number.isFinite(runningSince)
+      && now.getTime() - runningSince < STALE_RUNNING_MS;
+
+    if (isFresh || retryDeferred || activeRun) {
+      summary.skipped += 1;
+      await saveImportCursor(db, file.path, eligibleFiles.length, nowIso);
+      continue;
+    }
 
     try {
-      const response = await fetch("https://raw.githubusercontent.com/openfootball/football.json/master/" + file.path, {
-        headers: { "Accept": "application/json", "User-Agent": "Moneyball-Global/1.0" },
+      await markSeasonRunning(db, file, leagueId, nowIso);
+      const response = await fetcher(OPENFOOTBALL_RAW_BASE + file.path, {
+        headers: {
+          "Accept": "application/json",
+          "User-Agent": "Moneyball-Global/2.0 (OpenFootball public historical archive)",
+        },
         signal: AbortSignal.timeout(20_000),
       });
       if (!response.ok) throw new Error("HTTP_" + response.status);
-      const raw: unknown = await response.json();
+
+      const raw: unknown = await response.json().catch(() => null);
       const matches = isRecord(raw) && Array.isArray(raw["matches"]) ? raw["matches"] : null;
       if (!matches || matches.length === 0) throw new Error("INVALID_OR_EMPTY_SEASON_FILE");
+
       const rows = parseOpenFootballMatches(raw, file);
-      if (rows.length === 0) throw new Error("NO_VALID_COMPLETED_MATCHES");
-
-      await db.prepare(
-        "INSERT INTO mb_european_archive_catalog (season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
-        "VALUES (?,'complete',1,1,1,1,?,NULL,NULL,?,?) ON CONFLICT(season) DO NOTHING",
-      ).bind(file.season, nowIso, nowIso, nowIso).run();
-
-      await db.prepare(
-        "INSERT INTO mb_european_archive_seasons " +
-        "(league_id,season,league_name,country,country_code,season_start,season_end,is_current,fixtures_coverage,standings_coverage,standings_status,standings_synced_at,standings_next_attempt_at,standings_last_error_code,status,next_page,pages_total,fixtures_count,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
-        "VALUES (?,?,?,?,?,?,?, ?,1,0,'unsupported',NULL,NULL,NULL,'complete',1,1,0,NULL,NULL,NULL,?,?) " +
-        "ON CONFLICT(league_id,season) DO UPDATE SET league_name=excluded.league_name,country=excluded.country," +
-        "country_code=excluded.country_code,season_start=excluded.season_start,season_end=excluded.season_end,is_current=excluded.is_current," +
-        "fixtures_coverage=1,standings_coverage=0,standings_status='unsupported',status='running',updated_at=excluded.updated_at",
-      ).bind(
-        leagueId,file.season,file.league,file.country,file.path.startsWith("2024") ? "2024" : file.path.startsWith("2025") ? "2025" : "2026",
-        file.season + "-07-01",(file.season + 1) + "-06-30",file.current ? 1 : 0,nowIso,nowIso,
-      ).run();
-
       await saveOpenFootballFixtures(db, rows, nowIso);
+      const existingCount = rows.length > 0
+        ? rows.length
+        : Number((await db.prepare(
+          "SELECT COUNT(*) AS count FROM mb_european_archive_fixtures WHERE league_id=? AND season=? AND source='OpenFootball'",
+        ).bind(leagueId,file.season).first<{ count: number }>())?.count ?? 0);
+
       await db.prepare(
-        "UPDATE mb_european_archive_seasons SET status='complete',fixtures_count=?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,updated_at=? WHERE league_id=? AND season=?",
-      ).bind(rows.length,nowIso,nowIso,leagueId,file.season).run();
+        "UPDATE mb_european_archive_seasons SET status='complete',fixtures_count=?,last_synced_at=?," +
+        "next_attempt_at=NULL,last_error_code=NULL,last_error_detail=NULL,updated_at=? WHERE league_id=? AND season=?",
+      ).bind(existingCount,nowIso,nowIso,leagueId,file.season).run();
+
       summary.files_imported += 1;
       summary.fixtures_saved += rows.length;
     } catch (error) {
       summary.ok = false;
-      summary.errors.push(file.path + ": " + (error instanceof Error ? error.message.slice(0, 120) : "IMPORT_FAILED"));
+      const message = error instanceof Error ? error.message.slice(0, 240) : "IMPORT_FAILED";
+      summary.errors.push(file.path + ": " + message);
       await db.prepare(
-        "UPDATE mb_european_archive_seasons SET status='error',last_error_code='OPENFOOTBALL_IMPORT_FAILED',updated_at=? WHERE league_id=? AND season=?",
-      ).bind(nowIso,leagueId,file.season).run().catch(() => undefined);
+        "UPDATE mb_european_archive_seasons SET status='error',next_attempt_at=?," +
+        "last_error_code='OPENFOOTBALL_IMPORT_FAILED',last_error_detail=?,updated_at=? WHERE league_id=? AND season=?",
+      ).bind(retryAt(error,now),message.slice(0, 500),nowIso,leagueId,file.season).run().catch(() => undefined);
     }
+
+    await saveImportCursor(db, file.path, eligibleFiles.length, nowIso);
   }
+
   return summary;
 }
