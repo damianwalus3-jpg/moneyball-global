@@ -159,6 +159,7 @@ export function inspectHighlightlyMatches(
   };
 
   const output: HighlightlyScoreMatch[] = [];
+  const outputFixtureIds = new Set<string>();
   const sameTeams = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch) =>
     normalizePublicResultTeam(candidate.home_team) === normalizePublicResultTeam(feed.home_team) &&
     normalizePublicResultTeam(candidate.away_team) === normalizePublicResultTeam(feed.away_team);
@@ -187,13 +188,17 @@ export function inspectHighlightlyMatches(
     }
     const selected = kickoffMatches[0]!;
     const duplicateD1Matches = candidates.filter((other) =>
+      (!candidate.owner_id || !other.owner_id || candidate.owner_id === other.owner_id) &&
       sameTeams(other, selected) && withinKickoffWindow(other, selected)
     );
     if (duplicateD1Matches.length !== 1) {
       diagnostics.candidate_ambiguous_matches += 1;
       continue;
     }
-    output.push(selected);
+    if (!outputFixtureIds.has(selected.fixture_id)) {
+      output.push(selected);
+      outputFixtureIds.add(selected.fixture_id);
+    }
   }
 
   diagnostics.matched_fixtures = output.length;
@@ -497,6 +502,7 @@ export async function runD1HighlightlyResultsSync(
     summary.matched_fixtures = observationStatements.length;
     for (const match of matches) {
       const matchRows = matches.filter((candidate) =>
+        candidate.owner_id === match.owner_id &&
         normalizePublicResultTeam(candidate.home_team) === normalizePublicResultTeam(match.home_team) &&
         normalizePublicResultTeam(candidate.away_team) === normalizePublicResultTeam(match.away_team) &&
         Math.abs(Date.parse(candidate.kickoff_at) - Date.parse(match.kickoff_at)) <= 6 * 60 * 60 * 1000,
