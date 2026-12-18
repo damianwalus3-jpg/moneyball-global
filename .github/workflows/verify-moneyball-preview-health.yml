@@ -137,12 +137,17 @@ jobs:
           token="$(openssl rand -hex 32)"
           echo "::add-mask::$token"
           echo "PREVIEW_IMPORT_TOKEN=$token" >> "$GITHUB_ENV"
-          printf '%s' "$token" | bunx wrangler preview secret put PREVIEW_IMPORT_TOKEN --name feature/openfootball-free-archive-import --config wrangler.jsonc
-          echo "One-time secret configured only on the Moneyball Preview."
+          output="$(printf '%s' "$token" | bunx wrangler preview secret put PREVIEW_IMPORT_TOKEN --name feature/openfootball-free-archive-import --config wrangler.jsonc 2>&1)"
+          echo "$output"
+          preview_url="$(printf '%s\n' "$output" | sed -nE 's#.*(https://[a-zA-Z0-9-]+-moneyball-global\\.workers\\.dev).*#\\1#p' | tail -n 1)"
+          if [[ -z "$preview_url" ]]; then
+            echo "FAIL: Wrangler did not return the refreshed Preview URL."
+            exit 1
+          fi
+          echo "PREVIEW_URL=$preview_url" >> "$GITHUB_ENV"
+          echo "One-time secret configured only on the Moneyball Preview deployment: $preview_url"
 
       - name: Run one-file OpenFootball import on isolated staging D1
-        env:
-          PREVIEW_URL: ${{ steps.preview.outputs.url }}
         shell: bash
         run: |
           set -euo pipefail
@@ -224,5 +229,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bunx wrangler preview secret delete PREVIEW_IMPORT_TOKEN --name feature/openfootball-free-archive-import --config wrangler.jsonc --force || true
+          bunx wrangler preview secret delete PREVIEW_IMPORT_TOKEN --name feature/openfootball-free-archive-import --config wrangler.jsonc --skip-confirmation || true
           echo "Preview-only import secret cleanup attempted."
