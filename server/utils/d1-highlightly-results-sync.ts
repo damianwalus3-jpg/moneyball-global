@@ -105,7 +105,7 @@ export function getHighlightlyDiagnosticTeamSimilarity(left: unknown, right: unk
   const normalizedRight = normalizePublicResultTeam(right);
   if (!normalizedLeft || !normalizedRight) return 0;
   if (normalizedLeft === normalizedRight) return 1;
-  if (normalizedLeft.replace(/\\s+/g, "") === normalizedRight.replace(/\\s+/g, "")) return 1;
+  if (normalizedLeft.replace(/\s+/g, "") === normalizedRight.replace(/\\s+/g, "")) return 1;
   const leftTokens = new Set(normalizedLeft.split(" "));
   const rightTokens = new Set(normalizedRight.split(" "));
   const shared = [...leftTokens].filter((token) => rightTokens.has(token)).length;
