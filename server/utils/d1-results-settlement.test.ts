@@ -9,6 +9,7 @@ import {
   resolveD1PredictionSettlementStatus,
   getD1MatchTerminalStatus,
   assertD1BatchSucceeded,
+  isD1PendingSettlementStatus,
   D1_PENDING_RESULT_LOOKBACK_MS,
   getD1PendingResultCutoffIso,
 } from "./d1-results-settlement";
@@ -108,6 +109,16 @@ describe("D1 prediction settlement", () => {
 describe("retry-safe D1 prediction settlement", () => {
   const result = { home: 2, away: 1 };
 
+  it("treats pending, open and in-play records as unsettled", () => {
+    expect(isD1PendingSettlementStatus("pending")).toBe(true);
+    expect(isD1PendingSettlementStatus("OPEN")).toBe(true);
+    expect(isD1PendingSettlementStatus("in_play")).toBe(true);
+    expect(isD1PendingSettlementStatus("in play")).toBe(true);
+    expect(isD1PendingSettlementStatus(null)).toBe(true);
+    expect(isD1PendingSettlementStatus("won")).toBe(false);
+    expect(isD1PendingSettlementStatus("lost")).toBe(false);
+  });
+
   it("reuses previously settled outcomes so a retry can finish pending coupon legs", () => {
     expect(resolveD1PredictionSettlementStatus("won", "1X2", "1", result, null)).toBe("won");
     expect(resolveD1PredictionSettlementStatus("lost", "1X2", "1", result, null)).toBe("lost");
@@ -120,7 +131,9 @@ describe("retry-safe D1 prediction settlement", () => {
 
   it("calculates outcomes only for pending predictions", () => {
     expect(resolveD1PredictionSettlementStatus("pending", "1X2", "1", result, null)).toBe("won");
-    expect(resolveD1PredictionSettlementStatus("pending", "1X2", "2", result, null)).toBe("lost");
+    expect(resolveD1PredictionSettlementStatus("open", "1X2", "1", result, null)).toBe("won");
+    expect(resolveD1PredictionSettlementStatus("in_play", "1X2", "2", result, null)).toBe("lost");
+    expect(resolveD1PredictionSettlementStatus(null, "1X2", "1", result, null)).toBe("won");
     expect(resolveD1PredictionSettlementStatus("pending", "1X2", "1", null, "Confirmed cancellation")).toBe("void");
     expect(resolveD1PredictionSettlementStatus("pending", "1X2", "1", null, null)).toBeNull();
     expect(resolveD1PredictionSettlementStatus("unknown", "1X2", "1", result, null)).toBeNull();
