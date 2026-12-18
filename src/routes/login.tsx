@@ -94,7 +94,7 @@ function Login() {
           INVALID_CREDENTIALS: "Nieprawidłowy e-mail lub hasło.",
           INVALID_PASSWORD: "Hasło musi mieć od 12 do 128 znaków.",
           OWNER_ALREADY_ACTIVATED: "Konto ma już ustawione hasło. Zaloguj się albo użyj odzyskiwania hasła.",
-          PASSWORD_SETUP_REQUIRED: "To konto wymaga jednorazowej aktywacji. Użyj klucza Cloudflare i ustaw nowe hasło.",
+          PASSWORD_SETUP_REQUIRED: "Użyj kodu z drugiego telefonu, aby dodać tę sesję bez zmiany hasła.",
           PASSWORD_RESET_FAILED: "Nie udało się bezpiecznie zmienić hasła. Spróbuj ponownie.",
           OWNER_RATE_LIMIT_UNAVAILABLE: "Nie działa zabezpieczenie prób logowania. Problem jest po stronie bazy D1.",
           TOO_MANY_SETUP_ATTEMPTS: "Za dużo prób. Odczekaj 10 minut.",
