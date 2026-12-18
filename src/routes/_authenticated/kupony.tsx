@@ -13,7 +13,7 @@ import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { formatCouponSelection, getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
-import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey, type CouponDateFilter } from "@/lib/coupon-date-filter";
+import { filterCouponsByBrusselsDay, type CouponDateFilter } from "@/lib/coupon-date-filter";
 import { brusselsDayKey } from "@/lib/time";
 export const Route=createFileRoute("/_authenticated/kupony")({
  head:()=>({meta:[{title:"Kupony — MONEYBALL GLOBAL 2.0"}]}),
