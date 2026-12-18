@@ -127,7 +127,7 @@ function Bankroll() {
             const v = signedAmount(t);
             const cn_ = couponName(t.coupon_id);
             return (
-              <div key={t.id} className="surface-card flex items-center gap-3 p-3 sm:p-4">
+              <div key={t.id} className="surface-card transaction-row flex items-center gap-3 p-3 sm:p-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{TX_LABELS[t.transaction_type] ?? t.transaction_type}</span><span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{t.transaction_type === "return" ? "Automatyczna wypłata" : t.transaction_type === "stake" ? "Stawka" : "Rejestr"}</span></div>
                   <div className="truncate text-xs text-muted-foreground">

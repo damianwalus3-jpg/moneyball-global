@@ -405,14 +405,14 @@ function Mecze(){
    {matches.map(match=>{
     const rows=byMatch.get(String(match["id"]))??[];
     const verifiedResult=getVerifiedD1MatchResult(match);
-    return <article key={String(match["id"])} className="surface-card p-4">
+    return <article key={String(match["id"])} data-status={String(match["status"] ?? "").toLowerCase()} className="surface-card match-card p-4">
      <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="text-xs text-muted-foreground">{when(match["kickoff_at"])} · {matchStatus(match["status"])}</div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
      {verifiedResult&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-muted/40 p-3"><Badge variant="success">WYNIK POTWIERDZONY</Badge><strong className="num text-2xl tabular-nums">{verifiedResult.homeScore}:{verifiedResult.awayScore}</strong><span className="text-xs text-muted-foreground">{verifiedResult.source?"Źródło: "+verifiedResult.source:"Źródło: potwierdzone"}{verifiedResult.finishedAt?" · "+when(verifiedResult.finishedAt):""}</span></div>}
      {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
        const odds=num(p["odds"]),ev=num(cov["ev_percent"]),prob=num(p["probability"]),gross=odds==null?null:Math.round(5*odds*100)/100,chosen=p["verdict"]==="WYBRANY";
-       return <div key={String(p["id"])} className="rounded-lg border border-border p-3">
+       return <div key={String(p["id"])} className="match-prediction-card">
         <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={chosen?"success":"destructive"}>{chosen?"ZATWIERDZONY":"ODRZUCONY"}</Badge></div>
         {cov["odds_locked"]===true&&<div className="mt-1 text-xs text-success">Kurs zablokowany: {val(cov["odds_bookmaker"])} · {when(cov["odds_captured_at"])}</div>}
         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">

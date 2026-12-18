@@ -153,7 +153,7 @@ function Wyniki() {
       <div className="surface-card p-3"><div className="text-xs text-muted-foreground">Wyniki potwierdzone</div><div className="num text-xl font-bold text-success">{verified}/{summary?.matches_count ?? 0}</div></div>
       <div className="surface-card p-3"><div className="text-xs text-muted-foreground">Do uzupełnienia</div><div className="num text-xl font-bold text-warning">{needsResult}</div></div>
     </div>
-    <div className="mb-4 flex flex-wrap gap-2">
+    <div className="filter-toolbar mb-4">
       {([["all","Wszystkie"],["final","FINAL"],["rejected","Odrzucone"],["jackpot","JACKPOT"]] as [Filter,string][]).map(([key,label])=><Button key={key} size="sm" variant={filter===key?"default":"outline"} onClick={()=>setFilter(key)}>{label}</Button>)}
       <div className="relative min-w-0 flex-1"><Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground"/><Input className="pl-8" placeholder="Szukaj meczu lub ligi…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
     </div>
@@ -167,7 +167,7 @@ function Wyniki() {
       : rows.length === 0 ? <EmptyState icon={CheckCircle2} title="Brak meczów z typami w tym okresie" description="Historia pozostaje zapisana w bazie. Ta lista pokazuje ostatnie 72 godziny i najbliższe 24 godziny."/> :
       <div className="grid gap-6">{Array.from(grouped.entries()).map(([day,items])=><section key={day}>
         <div className="mb-2 flex items-center justify-between border-b border-border pb-2"><div className="font-semibold">{day === brusselsDayKey(new Date()) ? "Dzisiaj" : "Historia · " + day}</div><Badge variant="muted">{items.length} meczów</Badge></div>
-        <div className="grid gap-2">{items.map(({match,result,picks})=><article key={match.id} className="surface-card p-3 sm:p-4">
+        <div className="grid gap-2">{items.map(({match,result,picks})=><article key={match.id} data-status={String(match.status ?? "").toLowerCase()} className="surface-card match-card p-3 sm:p-4">
           <div className="flex items-start gap-3">
             <div className="w-14 shrink-0"><div className="num text-sm font-bold">{fmtTime(match.kickoff_at)}</div><div className="text-xs text-muted-foreground">{day.slice(5)}</div></div>
             <div className="min-w-0 flex-1"><div className="font-semibold leading-snug">{matchLabel(match)}</div><div className="mt-1 text-xs text-muted-foreground">{match.competition ?? match.league ?? "—"}</div></div>

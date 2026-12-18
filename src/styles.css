@@ -272,3 +272,244 @@
     min-width: 0;
   }
 }
+
+
+/* MONEYBALL UI finish — shared surfaces, match cards and mobile analytics. */
+@layer base {
+  html { scroll-behavior: smooth; }
+  body { min-width: 320px; text-rendering: optimizeLegibility; }
+  button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
+  button:not(:disabled) { transition: transform 140ms ease, filter 140ms ease, background-color 140ms ease, border-color 140ms ease; }
+  button:not(:disabled):active { transform: translateY(1px) scale(0.985); }
+  input, textarea, select { color-scheme: dark; }
+  ::placeholder { opacity: 0.72; }
+}
+
+@layer components {
+  .surface-card {
+    border-color: color-mix(in oklab, var(--border) 84%, white 16%);
+    border-radius: calc(var(--radius) + 6px);
+    background-color: var(--card);
+    background-image: linear-gradient(150deg, color-mix(in oklab, var(--surface-raised) 42%, transparent), transparent 62%);
+    box-shadow: 0 1px 0 color-mix(in oklab, white 5%, transparent) inset, 0 14px 34px -28px oklch(0 0 0 / 0.9);
+  }
+
+  .surface-card > h2,
+  .surface-card > div > h2,
+  .analytics-section > h2,
+  .settings-section > h2 {
+    line-height: 1.18;
+    letter-spacing: 0.015em;
+  }
+
+  .page-header {
+    align-items: flex-end;
+  }
+
+  .page-header__actions {
+    flex-shrink: 0;
+  }
+
+  .metric-card {
+    min-height: 7.5rem;
+    border-color: color-mix(in oklab, var(--border) 88%, white 12%);
+  }
+
+  .metric-card[data-tone="primary"] {
+    border-color: color-mix(in oklab, var(--primary) 36%, var(--border));
+  }
+
+  .prediction-card {
+    position: relative;
+    overflow: hidden;
+    border-left-width: 3px;
+    border-left-color: color-mix(in oklab, var(--border) 75%, transparent);
+  }
+
+  .prediction-card[data-verdict="WYBRANY"] {
+    border-left-color: var(--primary);
+  }
+
+  .prediction-card[data-verdict="ODRZUCONY"] {
+    border-left-color: color-mix(in oklab, var(--warning) 58%, var(--border));
+  }
+
+  .prediction-pick {
+    background-image: linear-gradient(105deg, color-mix(in oklab, var(--primary) 11%, transparent), color-mix(in oklab, var(--primary) 3%, transparent));
+    border-color: color-mix(in oklab, var(--primary) 35%, var(--border));
+  }
+
+  .prediction-metric {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    background: color-mix(in oklab, var(--surface) 78%, transparent);
+    padding: 0.55rem 0.7rem;
+  }
+
+  .prediction-metric > span {
+    color: var(--muted-foreground);
+    font-size: 0.68rem;
+    line-height: 1.2;
+  }
+
+  .prediction-metric > strong {
+    font-family: var(--font-mono);
+    font-size: 0.92rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .prediction-metric > small {
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 0.62rem;
+    line-height: 1.25;
+  }
+
+  .match-card {
+    position: relative;
+    overflow: hidden;
+    border-left-width: 3px;
+    border-left-color: color-mix(in oklab, var(--border) 72%, transparent);
+  }
+
+  .match-card[data-status="live"],
+  .match-card[data-status="1h"],
+  .match-card[data-status="2h"],
+  .match-card[data-status="inplay"] {
+    border-left-color: var(--warning);
+  }
+
+  .match-card[data-status="finished"],
+  .match-card[data-status="ft"] {
+    border-left-color: color-mix(in oklab, var(--success) 72%, var(--border));
+  }
+
+  .match-prediction-card {
+    border: 1px solid var(--border);
+    border-radius: 0.9rem;
+    background: color-mix(in oklab, var(--surface) 72%, transparent);
+    padding: 0.85rem;
+  }
+
+  .transaction-row {
+    border-color: color-mix(in oklab, var(--border) 88%, white 12%);
+    background-image: linear-gradient(100deg, color-mix(in oklab, var(--surface-raised) 28%, transparent), transparent 68%);
+  }
+
+  .history-coupon-card,
+  .analytics-group-card,
+  .settings-section,
+  .tracker-section {
+    border-radius: calc(var(--radius) + 5px);
+  }
+
+  .settings-section > h2,
+  .tracker-section h2,
+  .analytics-section > h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .settings-section > h2::before,
+  .tracker-section > h2::before,
+  .analytics-section > h2::before {
+    content: "";
+    width: 0.25rem;
+    height: 1.15rem;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: var(--primary);
+    opacity: 0.85;
+  }
+
+  .filter-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .filter-toolbar > input,
+  .filter-toolbar > div:has(> input) {
+    min-width: min(100%, 14rem);
+  }
+
+  .empty-state {
+    border-radius: calc(var(--radius) + 8px);
+    background: linear-gradient(145deg, color-mix(in oklab, var(--surface-raised) 42%, transparent), transparent 70%);
+  }
+
+  .page-loader {
+    min-height: 38vh;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]),
+  main textarea,
+  main select {
+    border-radius: 0.75rem;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]):focus-visible,
+  main textarea:focus-visible,
+  main select:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 18%, transparent);
+    border-color: color-mix(in oklab, var(--primary) 62%, var(--border));
+  }
+
+  main table thead th {
+    background: color-mix(in oklab, var(--surface-raised) 72%, transparent);
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  main table tbody tr:hover {
+    background: color-mix(in oklab, var(--primary) 4%, transparent);
+  }
+
+  @media (max-width: 640px) {
+    .metric-card {
+      min-height: 6.9rem;
+      padding: 0.85rem;
+    }
+
+    .prediction-card {
+      gap: 0.65rem;
+      padding: 0.8rem;
+    }
+
+    .match-card {
+      padding: 0.9rem;
+    }
+
+    .filter-toolbar {
+      gap: 0.4rem;
+    }
+
+    .page-header__actions {
+      width: 100%;
+    }
+
+    .page-header__actions > * {
+      flex: 1 1 auto;
+    }
+
+    .surface-card .num {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    button:not(:disabled) { transition: none; }
+  }
+}

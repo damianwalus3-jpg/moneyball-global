@@ -190,7 +190,7 @@ function Ustawienia() {
     <div className="grid gap-6">
       <PageHeader title="Ustawienia" eyebrow="Cloudflare D1 · dane · aplikacja" />
 
-      <section className="surface-card grid gap-3 p-4">
+      <section className="surface-card settings-section grid gap-3 p-4 sm:p-5">
         <h2 className="text-xl font-semibold uppercase">Połączenie z bazą</h2>
         <div className="text-sm text-muted-foreground">
           <div>Backend: <b className="text-foreground">Cloudflare D1</b></div>
@@ -206,7 +206,7 @@ function Ustawienia() {
         </Field>
       </section>
 
-      <section className="surface-card grid gap-3 p-4">
+      <section className="surface-card settings-section grid gap-3 p-4 sm:p-5">
         <h2 className="text-xl font-semibold uppercase">Drugie urządzenie</h2>
         <p className="text-sm text-muted-foreground">
           Na tym telefonie, na którym Moneyball jest już otwarty, wygeneruj jednorazowy kod.
@@ -234,7 +234,7 @@ function Ustawienia() {
         </p>
       </section>
 
-      <section className="surface-card grid gap-3 p-4">
+      <section className="surface-card settings-section grid gap-3 p-4 sm:p-5">
         <div>
           <h2 className="text-xl font-semibold uppercase">Diagnostyka Cloudflare D1</h2>
           <p className="text-sm text-muted-foreground">Kontrola gotowości czterech baz, migracji schematu i mechanizmu sesji. Diagnostyka jest tylko do odczytu.</p>
@@ -329,7 +329,7 @@ function Ustawienia() {
         )}
       </section>
 
-      <section className="surface-card grid gap-3 p-4">
+      <section className="surface-card settings-section grid gap-3 p-4 sm:p-5">
         <h2 className="text-xl font-semibold uppercase">Kopia zapasowa i import/eksport</h2>
         <div className="flex flex-wrap gap-2">
           <Button onClick={exportJsonBackup} disabled={restore.isPending}>
@@ -349,7 +349,7 @@ function Ustawienia() {
         </div>
       </section>
 
-      <section className="surface-card grid gap-3 p-4">
+      <section className="surface-card settings-section grid gap-3 p-4 sm:p-5">
         <h2 className="text-xl font-semibold uppercase">Aplikacja na telefonie</h2>
         {standalone ? (
           <p className="text-sm text-muted-foreground">Aplikacja działa z ekranu głównego.</p>

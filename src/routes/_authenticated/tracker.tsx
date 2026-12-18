@@ -194,7 +194,7 @@ function TrackerPage() {
         </div>
       </section>
 
-      <section className="surface-card p-4">
+      <section className="surface-card tracker-section p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-xl font-bold uppercase">Rejestr kategorii</h2>
@@ -369,7 +369,7 @@ function TrackerPage() {
         </div>
       </section>
 
-      <section className="surface-card p-4">
+      <section className="surface-card tracker-section p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-xl font-bold uppercase">Klasyfikacja historii · USER / MODEL / PAPER</h2>
