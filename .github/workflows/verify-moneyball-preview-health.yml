@@ -8,6 +8,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: moneyball-preview-d1
+  cancel-in-progress: false
   issues: read
   pull-requests: read
 
