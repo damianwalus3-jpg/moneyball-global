@@ -164,7 +164,7 @@ function parseArchiveHistoryRow(value: Record<string, unknown>): HistoricalMatch
   const awayScore = Number(rawAwayScore);
   const kickoffMs = kickoffAt ? Date.parse(kickoffAt) : Number.NaN;
 
-  if (!Number.isSafeInteger(fixtureId) || fixtureId <= 0 ||
+  if (!Number.isSafeInteger(fixtureId) || fixtureId === 0 ||
       !homeTeam || !awayTeam || homeTeam === awayTeam ||
       !competition || !kickoffAt || !Number.isFinite(kickoffMs) ||
       !["FT", "AET", "PEN"].includes(status) ||
@@ -245,8 +245,13 @@ function sameArchivedFixture(left: HistoricalMatchRow, right: HistoricalMatchRow
   // and a close kickoff are enough to identify the same scheduled fixture.
   const leftKickoff = Date.parse(String(left.kickoff_at ?? ""));
   const rightKickoff = Date.parse(String(right.kickoff_at ?? ""));
-  return Number.isFinite(leftKickoff) && Number.isFinite(rightKickoff) &&
-    Math.abs(leftKickoff - rightKickoff) <= 4 * 60 * 60 * 1000;
+  if (!Number.isFinite(leftKickoff) || !Number.isFinite(rightKickoff)) return false;
+  // Public date-only records use midnight UTC; an exact-kickoff provider may use
+  // another hour on the same date. Same ordered teams and domestic country on
+  // one UTC date therefore identify the same fixture across these source formats.
+  const leftDay = new Date(leftKickoff).toISOString().slice(0, 10);
+  const rightDay = new Date(rightKickoff).toISOString().slice(0, 10);
+  return leftDay === rightDay || Math.abs(leftKickoff - rightKickoff) <= 4 * 60 * 60 * 1000;
 }
 
 function utcDayKey(value: string | null): string | null {
