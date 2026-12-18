@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, History, RefreshCw, Search, XCircle, Trophy, Ticket } from "lucide-react";
+import { CheckCircle2, History, RefreshCw, Search, XCircle, Trophy, Ticket, Target } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
