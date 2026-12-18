@@ -465,6 +465,7 @@ export interface D1EuropeanArchiveStatus {
     season: number;
     league_seasons: number;
     complete: number;
+    standings_complete: number;
     pending: number;
     errors: number;
     unsupported: number;
