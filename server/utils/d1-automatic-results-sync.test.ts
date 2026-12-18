@@ -84,6 +84,11 @@ describe("active coupon settlement retry selection", () => {
       "match-1",
       "match-2",
     ]);
+    expect(() => buildD1MatchesByPendingIdsQuery(
+      Array.from({ length: 41 }, (_, index) => "match-" + index),
+      "2026-12-18T06:00:00.000Z",
+      "2026-06-21T06:00:00.000Z",
+    )).toThrow("safe D1 bind-variable batch size");
   });
 
   it("enqueues every leg while its parent coupon remains active, including already-settled legs", () => {
