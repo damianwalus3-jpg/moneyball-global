@@ -651,7 +651,7 @@ export function validateCoupon(
   if (legs.some((leg) => usedMatchIds.has(leg.match_id)))
     errors.push("Mecz jest już użyty w innym kuponie tej partii.");
   if (requireOdds && legs.some((leg) => leg.odds == null || !Number.isFinite(Number(leg.odds)) || Number(leg.odds) <= 1))
-    errors.push("Kupon MAIN/MEGA/EXTRA wymaga potwierdzonego kursu większego niż 1,00 dla każdego zdarzenia.");
+    errors.push("Kupon MAIN/MEGA/JACKPOT wymaga potwierdzonego kursu większego niż 1,00 dla każdego zdarzenia.");
   return errors;
 }
 
