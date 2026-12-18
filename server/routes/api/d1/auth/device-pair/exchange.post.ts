@@ -3,7 +3,6 @@ import {
   allowAuthAttempt,
   createSession,
   getD1Environment,
-  hashPassword,
   jsonResponse,
   parseJson,
   sha256,
