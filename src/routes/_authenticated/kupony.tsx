@@ -178,8 +178,9 @@ function Kupony(){
   <section className="mb-6">
    <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-display text-xl font-bold tracking-wide">Zapisane kupony</h2><p className="mt-1 text-xs text-muted-foreground">Kupony według dnia utworzenia · czas belgijski.</p></div></div>
    <div className="mb-2 flex flex-wrap items-center gap-2">
+    <Button size="sm" variant={couponDateFilter==="today"?"default":"outline"} onClick={()=>setCouponDateFilter("today")}>Dzisiaj · {dateLabel(todayKey)} · {todayCoupons.length}</Button>
+    <Button size="sm" variant={couponDateFilter==="all"?"default":"outline"} onClick={()=>setCouponDateFilter("all")}>Wszystkie dni · {coupons.length}</Button>
     <Button size="sm" variant="outline" asChild><Link to="/kupony-wczoraj">Kupony z wczoraj · {filterCouponsByBrusselsDay(coupons,"yesterday",dateFilterNow).length}</Link></Button>
-   </div>
    </div>
    <div className="mb-4 flex flex-wrap gap-2">
     <Button size="sm" variant={couponFilter==="all"?"default":"outline"} onClick={()=>setCouponFilter("all")}>Wszystkie · {dateFilteredCoupons.length}</Button>
