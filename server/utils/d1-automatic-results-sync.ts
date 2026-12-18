@@ -227,8 +227,9 @@ export function buildD1MatchesByPendingIdsQuery(
   nowIso: string,
   fromIso: string,
 ): { sql: string; bindings: string[] } {
-  const uniqueIds = chunkD1PendingResultMatchIds(ids).flat();
+  const uniqueIds = [...new Set(ids.map((id) => String(id).trim()).filter(Boolean))];
   if (!uniqueIds.length) throw new Error("At least one pending match ID is required.");
+  if (uniqueIds.length > 40) throw new Error("Pending match ID query exceeds the safe D1 bind-variable batch size.");
   return {
     sql:
       "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender " +
@@ -264,7 +265,6 @@ export async function getD1MatchesByPendingIds(
 ): Promise<D1DueMatch[]> {
   const matches = new Map<string, D1DueMatch>();
   for (const chunk of chunkD1PendingResultMatchIds(ids)) {
-    const placeholders = chunk.map(() => "?").join(",");
     const query = buildD1MatchesByPendingIdsQuery(chunk, nowIso, fromIso);
     const result = await db.prepare(query.sql).bind(...query.bindings).all<D1DueMatch>();
     for (const row of result.results ?? []) matches.set(row.id, row);
