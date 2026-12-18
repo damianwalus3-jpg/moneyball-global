@@ -269,7 +269,17 @@ function Kupony(){
      const currentOddsByMatch=new Map(parseCouponCurrentOddsEvidence(c.notes).map(item=>[item.match_id,item]));
      const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds??null})));
      return <article key={c.id} className="surface-card coupon-ticket-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2"><strong className="text-base leading-6">{c.name}</strong><Badge variant={c.status==="won"?"success":c.status==="lost"?"destructive":isActiveCouponStatus(c.status)?"secondary":"outline"}>{statusLabel(c.status)}</Badge></div>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+       <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+         <strong className="text-base leading-6">{c.name}</strong>
+         {totals.combinedOdds!=null
+           ?<span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary"><span className="uppercase tracking-[0.12em]">AKO</span><span className="num text-sm">{fmtOdds(totals.combinedOdds)}</span></span>
+           :<span className="inline-flex shrink-0 items-center rounded-full border border-warning/25 bg-warning/5 px-2.5 py-1 text-[11px] font-semibold text-warning">AKO niedostępne</span>}
+        </div>
+       </div>
+       <Badge variant={c.status==="won"?"success":c.status==="lost"?"destructive":isActiveCouponStatus(c.status)?"secondary":"outline"}>{statusLabel(c.status)}</Badge>
+      </div>
       <div className="mt-1 text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pl-BE")} · {couponTypeLabel(c.coupon_type)} · {couponLegs.length} zdarzenia</div>
       <div className="mt-3 grid gap-2">
        {couponLegs.map((l,index)=>{
@@ -305,7 +315,7 @@ function Kupony(){
       </div>
       <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 sm:grid-cols-3">
        <div><div className="eyebrow">Stawka</div><div className="num text-lg font-bold">{fmtMoney(totals.stake)}</div></div>
-       <div><div className="eyebrow">Kurs łączny</div><div className="num text-lg font-bold">{fmtOdds(totals.combinedOdds)}</div></div>
+       <div><div className="eyebrow">Kurs AKO</div><div className="num text-lg font-bold">{fmtOdds(totals.combinedOdds)}</div></div>
        <div><div className="eyebrow">Zwrot brutto</div><div className="num text-lg font-bold">{fmtMoney(totals.grossReturn)}</div></div>
       </div>
       {totals.netProfit!=null&&<div className="mt-1 text-xs text-muted-foreground">Zysk netto po odjęciu stawki: <strong className="text-foreground">{fmtMoney(totals.netProfit)}</strong>.</div>}
