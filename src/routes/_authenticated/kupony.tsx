@@ -11,6 +11,7 @@ import { d1CouponPageDataQuery } from "@/lib/queries";
 import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, hasMinimumCouponExpectedValue } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { formatCouponSelection, getCouponDisplayTotals } from "@/lib/coupon-display";
+import type { Prediction } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey, type CouponDateFilter } from "@/lib/coupon-date-filter";
 import { brusselsDayKey } from "@/lib/time";
