@@ -19,7 +19,7 @@ export interface PublicScoreFixture {
   away_team: string;
   home_score: number | null;
   away_score: number | null;
-  source: "FootyNomad" | "ESPN" | "Highlightly";
+  source: "FootyNomad" | "ESPN" | "Highlightly" | "TheSportsDB" | "OpenLigaDB";
   external_match_id: string;
 }
 
@@ -164,13 +164,34 @@ export function parseEspnResults(payload: unknown, league: string): PublicScoreF
   return output;
 }
 
+const PUBLIC_RESULT_TEAM_ALIASES: Record<string, string> = {
+  "oh leuven": "oud heverlee leuven",
+  "st truiden": "sint truiden",
+  "sint truidense": "sint truiden",
+  "st gilloise": "union st gilloise",
+  "union sg": "union st gilloise",
+};
+
+function normalizePublicResultTeam(value: unknown): string {
+  const normalized = normalizeResultTeam(value);
+  return PUBLIC_RESULT_TEAM_ALIASES[normalized] ?? normalized;
+}
+
 function exactFeedMatch(match: D1ResultMatchIdentity, feed: PublicScoreFixture): boolean {
-  if (normalizeResultTeam(match.home_team) !== normalizeResultTeam(feed.home_team)) return false;
-  if (normalizeResultTeam(match.away_team) !== normalizeResultTeam(feed.away_team)) return false;
+  if (normalizePublicResultTeam(match.home_team) !== normalizePublicResultTeam(feed.home_team)) return false;
+  if (normalizePublicResultTeam(match.away_team) !== normalizePublicResultTeam(feed.away_team)) return false;
   if (brusselsDay(match.kickoff_at) !== brusselsDay(feed.kickoff_at)) return false;
   const matchTime = Date.parse(String(match.kickoff_at ?? ""));
   const feedTime = Date.parse(String(feed.kickoff_at ?? ""));
   return Number.isFinite(matchTime) && Number.isFinite(feedTime) && Math.abs(matchTime - feedTime) <= 6 * 60 * 60 * 1000;
+}
+
+/** Return only observations that identify the exact Moneyball fixture. */
+export function getExactPublicFixtures(
+  match: D1ResultMatchIdentity,
+  fixtures: PublicScoreFixture[],
+): PublicScoreFixture[] {
+  return fixtures.filter((fixture) => exactFeedMatch(match, fixture));
 }
 
 export type ConfirmedPublicResult =

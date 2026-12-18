@@ -36,6 +36,13 @@ function resultConfirmationReasonLabel(reason: string): string {
     FOOTYNOMAD_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący mecz w FootyNomad",
     ESPN_MATCH_MISSING: "brak meczu w ESPN",
     ESPN_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący mecz w ESPN",
+    OPENLIGADB_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący mecz w OpenLigaDB",
+    OPENLIGADB_NOT_CONFIRMED: "OpenLigaDB nie potwierdził końcowego wyniku",
+    THESPORTSDB_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący mecz w TheSportsDB",
+    THESPORTSDB_MATCH_MISSING: "brak dokładnego meczu w TheSportsDB",
+    THESPORTSDB_NOT_CONFIRMED: "TheSportsDB nie potwierdził końcowego wyniku",
+    THESPORTSDB_REQUEST_FAILED: "błąd połączenia z TheSportsDB",
+    THESPORTSDB_QUERY_LIMIT_REACHED: "limit dodatkowych zapytań TheSportsDB w tym przebiegu",
     STATUS_MISMATCH: "różny status meczu w obu źródłach",
     VOID_STATUS_MISMATCH: "różny status przełożenia/anulowania",
     NOT_FINAL: "co najmniej jedno źródło nie potwierdziło końcowego statusu",
@@ -84,12 +91,14 @@ function Wyniki() {
       <section className="surface-card mb-4 grid gap-3 p-4" aria-live="polite">
         <div>
           <h2 className="font-semibold">Diagnostyka ostatniej synchronizacji</h2>
-          <p className="text-xs text-muted-foreground">Wynik jest zapisywany wyłącznie po jednoznacznym dopasowaniu meczu oraz zgodnym statusie i rezultacie w FootyNomad i ESPN.</p>
+          <p className="text-xs text-muted-foreground">Wynik jest zapisywany dopiero po zgodnym potwierdzeniu przez dwa niezależne źródła. Gdy FootyNomad lub ESPN nie ma meczu, system może użyć TheSportsDB albo OpenLigaDB; konflikt źródeł zawsze blokuje rozliczenie.</p>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div><div className="text-xs text-muted-foreground">FootyNomad · dopasowania</div><div className="num text-lg font-bold">{syncReport.footynomad_fixture_candidates ?? "—"}</div></div>
+          <div><div className="text-xs text-muted-foreground">FootyNomad · mecze</div><div className="num text-lg font-bold">{syncReport.footynomad_fixture_candidates ?? "—"}</div></div>
           <div><div className="text-xs text-muted-foreground">ESPN · ligi sprawdzone</div><div className="num text-lg font-bold">{syncReport.espn_leagues_queried ?? "—"}</div></div>
-          <div><div className="text-xs text-muted-foreground">ESPN · mecze zwrócone</div><div className="num text-lg font-bold">{syncReport.espn_fixtures_received ?? "—"}</div></div>
+          <div><div className="text-xs text-muted-foreground">ESPN · mecze</div><div className="num text-lg font-bold">{syncReport.espn_fixtures_received ?? "—"}</div></div>
+          <div><div className="text-xs text-muted-foreground">TheSportsDB · zapytania / mecze</div><div className="num text-lg font-bold">{syncReport.the_sports_db_queries ?? 0} / {syncReport.the_sports_db_fixtures_received ?? 0}</div></div>
+          <div><div className="text-xs text-muted-foreground">OpenLigaDB · ligi / mecze</div><div className="num text-lg font-bold">{syncReport.openligadb_leagues_queried?.length ?? 0} / {syncReport.openligadb_fixtures_received ?? 0}</div></div>
           <div><div className="text-xs text-muted-foreground">Rozgrywki bez mapowania ESPN</div><div className="num text-lg font-bold">{syncReport.unmapped_competitions ?? "—"}</div></div>
         </div>
         {syncReport.espn_leagues_requested?.length ? (
@@ -110,10 +119,12 @@ function Wyniki() {
           <span className="rounded-full border border-border px-3 py-1.5">Mecze kwalifikowane do sprawdzenia: {syncReport.due_matches ?? "—"}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Poza zakresem w tej partii: {syncReport.out_of_scope_matches ?? "—"}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Daty źródeł: {syncReport.provider_dates_requested ?? "—"}</span>
-          <span className="rounded-full border border-border px-3 py-1.5">Pobrane daty FootyNomad/ESPN: {syncReport.public_feed_dates_requested ?? "—"}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">Daty sprawdzone w źródłach: {syncReport.public_feed_dates_requested ?? "—"}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Kandydaci sprawdzeni: {syncReport.d1_match_candidates_checked ?? "—"}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Niejednoznaczne mecze D1: {syncReport.ambiguous_d1_match_candidates ?? "—"}</span>
-          <span className="rounded-full border border-border px-3 py-1.5">Potwierdzenia: {syncReport.dual_source_confirmations ?? 0}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">Potwierdzenia ogółem: {syncReport.dual_source_confirmations ?? 0}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">OpenLigaDB potwierdził: {syncReport.openligadb_confirmations ?? 0}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">TheSportsDB potwierdził: {syncReport.the_sports_db_confirmations ?? 0}</span>
         </div>
         {Object.keys(syncReport.unconfirmed_reasons ?? {}).length > 0 && (
           <div className="grid gap-1 text-sm">

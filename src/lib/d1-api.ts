@@ -362,6 +362,12 @@ export interface D1ResultsSyncSummary {
   provider_dates_requested?: number;
   public_feed_dates_requested?: number;
   dual_source_confirmations?: number;
+  the_sports_db_queries?: number;
+  the_sports_db_fixtures_received?: number;
+  the_sports_db_confirmations?: number;
+  openligadb_leagues_queried?: string[];
+  openligadb_fixtures_received?: number;
+  openligadb_confirmations?: number;
   footynomad_fixture_candidates?: number;
   espn_leagues_queried?: number;
   espn_fixtures_received?: number;

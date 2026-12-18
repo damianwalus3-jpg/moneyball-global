@@ -13,12 +13,14 @@ Automatically check finished matches without requiring the user to keep the Andr
 ## Result-source policy
 
 1. **This is a dedicated result-settlement task, separate from the existing API-Football tasks.** API-Football remains enabled for its existing fixture, odds and other application workflows; its transport, key, relay and operational jobs are not removed or repurposed by this change.
-2. The D1 result-settlement task itself does not call API-Football and does not use its key, proxy URL or relay. Its two result feeds are FootyNomad and ESPN.
-3. For each Brussels date, fetch the FootyNomad daily results page and ESPN scoreboards for the competitions represented by due fixtures.
-4. Accept a result only when each source returns exactly one matching fixture, on the same Brussels day, with the same normalized home/away teams, kickoff within six hours, matching final/void state and identical non-negative integer score. Postponement/cancellation is accepted only when both feeds agree.
-5. Missing fixtures, ambiguous matches, incomplete scores, source disagreement, still-live/scheduled states or provider errors leave the match and coupon leg pending. No score is guessed.
-6. The result task reads only due match rows whose existing fixture records have `source = 'API-Football'`; this field is a local fixture/catalog origin filter, not an API-Football request. API-Football transport is not used to fetch results in this task.
-7. Due-match rows (maximum 400 per run), result dates (maximum four per run) and ESPN leagues (maximum eight per date) rotate on each 30-minute cron slot so larger backlogs, older dates and leagues beyond the first eight cannot be starved indefinitely.
+2. The D1 result-settlement task itself does not call API-Football and does not use its key, proxy URL or relay. The primary result feeds remain FootyNomad and ESPN.
+3. When exactly one primary feed is missing an exact fixture, the result task may use TheSportsDB or OpenLigaDB as a second independent observation. TheSportsDB is queried by exact home/away/date and its `idAPIfootball` cross-reference must equal the API-Football fixture ID stored in D1. OpenLigaDB is currently enabled for Germany's Bundesliga, 2. Bundesliga and 3. Liga, with exact normalized teams, Brussels date, kickoff within six hours and an `After90Minutes` result required.
+4. Accept a result only when two distinct sources each return exactly one matching fixture, on the same Brussels day, with the same normalized home/away teams, kickoff within six hours, matching final/void state and identical non-negative integer score. Postponement/cancellation is accepted only when both feeds agree.
+5. A third provider never overrides an existing source disagreement, duplicate/ambiguous fixture, incomplete score or non-final state. Missing fixtures, ambiguous matches, source disagreement, still-live/scheduled states or provider errors leave the match and coupon leg pending. No score is guessed.
+6. TheSportsDB free v1 event search has a one-result free endpoint limit and a published 30-requests/minute limit. Moneyball caps additional TheSportsDB queries at eight per 30-minute cron run and only queries a fixture when one primary source is missing. The OpenLigaDB adapter fetches only supported German leagues represented by due matches in the current batch.
+7. OpenMatchday is not counted as independent from ESPN where its league registry names ESPN as an upstream source. Football-Data.co.uk's public fair-use policy limits automated downloads to at most twice weekly; it is therefore not polled by the 30-minute settlement cron.
+8. The result task reads only due match rows whose existing fixture records have `source = 'API-Football'`; this field is a local fixture/catalog origin filter, not an API-Football request. API-Football transport is not used to fetch results in this task.
+9. Due-match rows (maximum 400 per run), result dates (maximum four per run) and ESPN leagues (maximum eight per date) rotate on each 30-minute cron slot so larger backlogs, older dates and leagues beyond the first eight cannot be starved indefinitely.
 
 ## Settlement and accounting
 - Verified final scores are upserted into `match_results` with `verified=1` and an explicit source label (`FootyNomad+ESPN`). API-Football's independent application workflows are not changed.
@@ -31,7 +33,7 @@ Automatically check finished matches without requiring the user to keep the Andr
 - PAPER coupons are excluded from official bankroll accounting.
 
 ## Tests and verification required
-- Unit tests cover final/void/live public provider statuses, exact fixture identity, valid scores, all supported prediction markets, FootyNomad parsing, ESPN parsing, exact dual-source confirmation, conflicting scores and ambiguous fixtures.
+- Unit tests cover final/void/live public provider statuses, exact fixture identity, valid scores, all supported prediction markets, FootyNomad and ESPN parsing, TheSportsDB API-Football ID cross-checks, OpenLigaDB 90-minute results, exact dual-source confirmation, conflicting scores and ambiguous fixtures.
 - CI must pass tests, typecheck, production build and Wrangler validation.
 - Production deployment must apply all four D1 migrations and pass the live `/api/d1/health` check.
 - First live cron result must be inspected through `automatic_results_sync` in the health response. A green deploy alone is not proof that any real match has been settled.
