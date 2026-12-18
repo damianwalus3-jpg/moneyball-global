@@ -300,7 +300,7 @@ export async function processMatchResult(
   match: DueMatch,
   fixture: PublicScoreFixture,
   now: string,
-  resultSource: "FootyNomad+ESPN" | "FootyNomad+Highlightly",
+  resultSource: string,
 ): Promise<{ predictions: number; coupons: number; status: string }> {
   const state = classifyPublicFixtureStatus(fixture.status_short);
   const score = state === "finished" && isScore(fixture.home_score) && isScore(fixture.away_score)
