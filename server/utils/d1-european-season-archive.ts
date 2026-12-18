@@ -461,13 +461,17 @@ export async function runD1EuropeanArchiveBatch(
         summary.api_requests++;
         const parsed=parseEuropeanArchiveLeagueSeasons(result.payload["response"],Number(catalog.season));
         await saveCatalogPage(db,Number(catalog.season),parsed,nowIso);
+        const importedCount=await db.prepare(
+          "SELECT COUNT(*) AS count FROM mb_european_archive_seasons WHERE season=?",
+        ).bind(catalog.season).first<{count:number}>();
         const paging=isRecord(result.payload["paging"])?result.payload["paging"]:{};
         const pageCurrent=Math.max(1,asInt(paging["current"])??page);
         const complete=pageCurrent>=result.pagesTotal;
         await db.prepare(
-          "UPDATE mb_european_archive_catalog SET status=?,next_page=?,pages_total=?,leagues_seen=leagues_seen+?,leagues_imported=leagues_imported+?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,updated_at=? WHERE season=?",
+          "UPDATE mb_european_archive_catalog SET status=?,next_page=?,pages_total=?,leagues_seen=leagues_seen+?,leagues_imported=?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,updated_at=? WHERE season=?",
         ).bind(complete?"complete":"queued",complete?page:pageCurrent+1,result.pagesTotal,
-          Array.isArray(result.payload["response"])?result.payload["response"].length:0,parsed.length,nowIso,nowIso,catalog.season).run();
+          Array.isArray(result.payload["response"])?result.payload["response"].length:0,
+          Number(importedCount?.count??0),nowIso,nowIso,catalog.season).run();
         summary.catalog_pages_saved++;
         summary.competitions_registered+=parsed.length;
         continue;
