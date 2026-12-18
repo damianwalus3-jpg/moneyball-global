@@ -31,6 +31,17 @@ const MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = 10;
 const GENERIC_TEAM_TOKENS = new Set([
   "the", "team", "football", "club", "city", "united", "town", "athletic", "sporting",
 ]);
+const TEAM_PREFIX_TOKENS = new Set(["fk", "ofk", "nk", "fc", "cf", "sc", "ac", "afc", "club"]);
+
+function rawTeamSearchTokens(value: string): string[] {
+  return value.toLocaleLowerCase()
+    .normalize("NFC")
+    .replace(/&/g, " and ")
+    .split(/[^\\p{L}\\p{N}]+/u)
+    .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token) && !TEAM_PREFIX_TOKENS.has(token))
+    .sort((a, b) => b.length - a.length || a.localeCompare(b))
+    .slice(0, 2);
+}
 
 function validString(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -60,11 +71,15 @@ export function buildEuropeanArchiveHistorySearchPlan(
     for (const teamName of [target.home_team, target.away_team]) {
       const normalized = normalizeTeamName(teamName);
       if (!normalized) continue;
-      const distinctive = normalized.split(" ")
+      const normalizedTokens = normalized.split(" ")
         .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token))
         .sort((a, b) => b.length - a.length || a.localeCompare(b))
         .slice(0, 2);
-      for (const token of distinctive.length ? distinctive : [normalized]) {
+      const searchVariants = new Set([
+        ...rawTeamSearchTokens(teamName),
+        ...(normalizedTokens.length ? normalizedTokens : [normalized]),
+      ]);
+      for (const token of searchVariants) {
         if (!token) continue;
         terms.add(token);
         entries.set(country.toLowerCase() + "|" + token, { country, term: token });
