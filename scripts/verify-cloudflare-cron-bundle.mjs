@@ -10,7 +10,7 @@ if (!existsSync(configPath)) {
 const config = JSON.parse(readFileSync(configPath, "utf8"));
 const crons = config.triggers?.crons ?? [];
 const expectedCron = "*/30 * * * *";
-const archiveCron = "5,35 * * * *";
+const archiveCron = "5 * * * *";
 if (!crons.includes(expectedCron)) {
   throw new Error("Generated Worker is missing the expected Cron Trigger " + expectedCron + "; found: " + JSON.stringify(crons));
 }
