@@ -16,7 +16,7 @@ export default definePlugin((nitroApp) => {
   console.log("[moneyball-d1-results-sync] Nitro cloudflare:scheduled hook registered");
   nitroApp.hooks.hook("cloudflare:scheduled", async (payload) => {
     const event = payload as unknown as CloudflareScheduledHookPayload;
-    if (event.controller.cron === "5,35 * * * *") {
+    if (event.controller.cron === "5 * * * *") {
       const summary = await runD1EuropeanArchiveBatch(event.env);
       console.log("[moneyball-european-season-archive]", JSON.stringify(summary));
       return;
