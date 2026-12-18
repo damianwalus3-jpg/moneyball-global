@@ -1,4 +1,4 @@
-import { isEligibleApiFootballDomesticSeniorLeague, isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition } from "./domestic-league-scope.ts";
+import { isEligibleApiFootballDomesticSeniorLeague, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition } from "./domestic-league-scope.ts";
 
 Deno.test("raw source inventory includes senior men's domestic leagues at every tier", () => {
   const accepted: Array<[string,string]> = [
@@ -86,6 +86,39 @@ Deno.test("API-Football League type accepts every geographic-European domestic t
   for (const [country,competition,type] of rejected) {
     if (isEligibleApiFootballDomesticSeniorLeague(country,competition,type)) {
       throw new Error(`Unexpected API-Football competition: ${country} / ${competition} / ${type}`);
+    }
+  }
+});
+
+
+Deno.test("API-Football senior competition scope is geographic-Europe plus explicit UEFA", () => {
+  const accepted: Array<[string,string,string]> = [
+    ["Lithuania","UEFA Europa Conference League","Cup"],
+    ["World","UEFA Champions League","Cup"],
+    ["World","UEFA Europa League","Cup"],
+    ["World","UEFA Nations League","League"],
+    ["England","FA Cup","Cup"],
+    ["Belgium","Jupiler Pro League","League"],
+  ];
+  for (const [country,competition,type] of accepted) {
+    if (!isEligibleApiFootballSeniorCompetition(country,competition,type)) {
+      throw new Error("Expected eligible European/UEFA fixture: " + country + " / " + competition);
+    }
+  }
+
+  const rejected: Array<[string,string,string]> = [
+    ["Azerbaijan","Premyer Liqa","League"],
+    ["Israel","Ligat Winner","League"],
+    ["Bahrain","Super Cup","Cup"],
+    ["World","UAE-Qatar Super Cup","Cup"],
+    ["World","Asian Champions League","Cup"],
+    ["World","UEFA Youth League","League"],
+    ["World","UEFA Women's Champions League","Cup"],
+    ["USA","Major League Soccer","League"],
+  ];
+  for (const [country,competition,type] of rejected) {
+    if (isEligibleApiFootballSeniorCompetition(country,competition,type)) {
+      throw new Error("Unexpected out-of-scope fixture: " + country + " / " + competition);
     }
   }
 });
