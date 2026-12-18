@@ -150,6 +150,9 @@ export default defineHandler(async (event) => {
 
     const allMatchIds = [...new Set([
       ...todayMatchIds,
+      // Saved coupon legs carry a canonical match fallback even when an old
+      // linked prediction row has already disappeared from the main/shard data.
+      ...legs.map((leg) => String(leg["match_id"] ?? "")),
       ...[...allPredictionRows.values()].map((row) => String(row["match_id"] ?? "")),
     ].filter(Boolean))];
 
