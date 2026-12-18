@@ -69,12 +69,17 @@ export function summarizeTeamForm(
   const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
   const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const expectedCountry = normalizeCountry(targetCountry);
+  const isGenericTargetCountry = ["world", "international", "europe", "uefa", "unknown"].includes(expectedCountry);
   for (const row of rows) {
     if (row.home_score == null || row.away_score == null) continue;
+    const rowCountry = normalizeCountry(row.country);
     if (row.source_type === "EUROPEAN_ARCHIVE") {
-      const rowCountry = normalizeCountry(row.country);
-      const expectedCountry = normalizeCountry(targetCountry);
-      if (!rowCountry || !expectedCountry || rowCountry !== expectedCountry) continue;
+      if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
+    } else if (rowCountry && expectedCountry && !isGenericTargetCountry && rowCountry !== expectedCountry) {
+      // If the domestic country is known, do not mix the same-named club from
+      // another country. Legacy verified rows without a country stay usable.
+      continue;
     }
     const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
     if (!Number.isFinite(kickoffMs)) continue;
