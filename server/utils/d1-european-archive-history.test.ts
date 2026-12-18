@@ -166,7 +166,7 @@ describe("shared European archive history integration", () => {
     expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:502")).toBe(true);
   });
 
-  it("does not deduplicate the same teams when score or kickoff materially differs", () => {
+  it("deduplicates a score representation difference but retains a distinct later fixture", () => {
     const primary: HistoricalMatchRow = {
       id: "verified-1",
       home_team: "Arsenal",
@@ -190,7 +190,9 @@ describe("shared European archive history integration", () => {
       },
     ];
     const merged = mergeEuropeanArchiveHistory([primary], archive);
-    expect(merged.archive_rows_added).toBe(2);
-    expect(merged.duplicate_archive_rows_ignored).toBe(0);
+    expect(merged.archive_rows_added).toBe(1);
+    expect(merged.duplicate_archive_rows_ignored).toBe(1);
+    expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:2")).toBe(true);
+    expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:1")).toBe(false);
   });
 });
