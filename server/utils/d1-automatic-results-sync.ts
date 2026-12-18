@@ -402,19 +402,20 @@ export function selectD1FreshHighlightlyObservation(
   const matchKickoff = Date.parse(match.kickoff_at);
   if (!Number.isFinite(matchKickoff)) return null;
 
-  const eligible = observations.filter((row) => {
-    if (row.owner_id !== match.owner_id || row.match_id !== match.id || !row.highlightly_match_id) return false;
-    const observedAt = Date.parse(row.observed_at);
-    const observationKickoff = Date.parse(row.kickoff_at);
-    if (!Number.isFinite(observedAt) || observedAt < cutoffMs || observedAt > nowMs) return false;
-    if (!Number.isFinite(observationKickoff) || brusselsDay(row.kickoff_at) !== brusselsDay(match.kickoff_at)) return false;
-    return Math.abs(observationKickoff - matchKickoff) <= 6 * 60 * 60 * 1000;
-  }).sort((a, b) => {
-    const delta = Date.parse(b.observed_at) - Date.parse(a.observed_at);
-    return delta || b.highlightly_match_id.localeCompare(a.highlightly_match_id);
-  });
-  const selected = eligible[0];
-  if (!selected) return null;
+  const latest = observations
+    .filter((row) => row.owner_id === match.owner_id && row.match_id === match.id && Boolean(row.highlightly_match_id))
+    .sort((a, b) => {
+      const delta = Date.parse(b.observed_at) - Date.parse(a.observed_at);
+      return delta || b.highlightly_match_id.localeCompare(a.highlightly_match_id);
+    })[0];
+  if (!latest) return null;
+
+  const observedAt = Date.parse(latest.observed_at);
+  const observationKickoff = Date.parse(latest.kickoff_at);
+  if (!Number.isFinite(observedAt) || observedAt < cutoffMs || observedAt > nowMs) return null;
+  if (!Number.isFinite(observationKickoff) || brusselsDay(latest.kickoff_at) !== brusselsDay(match.kickoff_at)) return null;
+  if (Math.abs(observationKickoff - matchKickoff) > 6 * 60 * 60 * 1000) return null;
+  const selected = latest;
 
   return {
     source: "Highlightly",
