@@ -37,8 +37,11 @@ Use the shared Cloudflare D1 European season archive as an additional read-only 
 - `server/routes/api/d1/scan/run.post.ts` — live D1 scan integration and diagnostics.
 - `src/lib/d1-api.ts`, `src/routes/_authenticated/mecze.tsx` — typed and visible scan diagnostics.
 
-## Verification state
-- Work is on branch `feature/connect-european-archive-to-d1-predictions`.
-- Pull request and CI validation are pending.
-- No production deploy is claimed.
-- No coupon, bankroll, odds or prediction history rows have been modified by this code change.
+## Verification and production deployment
+- PR #288 merged to `main` on 2026-12-18.
+- Production merge commit: `098d635bbf3c782d47814e48a8589c60cc58d7ca`.
+- Full Moneyball CI: SUCCESS (run 50292426750).
+- Cloudflare Worker deployment: SUCCESS (run 50292426701).
+- Production health check: 4/4 D1 databases ready; each database has 11/11 migrations and no missing tables.
+- Public Worker login page and `/api/d1/health` were checked after deployment. The owner-authenticated archive/backtest endpoints require an active session; actual archive use by a signed-in scan must be confirmed from its scan report.
+- This change did not write or mutate coupon, bankroll, odds or prediction history rows. The archive is queried read-only by the scan.

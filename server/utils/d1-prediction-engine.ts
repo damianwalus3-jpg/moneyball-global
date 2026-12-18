@@ -13,6 +13,7 @@ export interface HistoricalMatchRow {
 }
 
 export interface RecentTeamGame {
+  source_match_id?: string;
   date: string;
   opponent: string;
   venue: "HOME" | "AWAY";
@@ -92,6 +93,7 @@ export function summarizeTeamForm(
     const goalsFor = isHome ? row.home_score : row.away_score;
     const goalsAgainst = isHome ? row.away_score : row.home_score;
     games.push({
+      source_match_id: row.id,
       date: row.kickoff_at ?? "",
       opponent: isHome ? row.away_team : row.home_team,
       venue: isHome ? "HOME" : "AWAY",

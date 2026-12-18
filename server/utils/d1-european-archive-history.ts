@@ -43,6 +43,38 @@ function rawTeamSearchTokens(value: string): string[] {
     .slice(0, 2);
 }
 
+function originalCaseTeamSearchTokens(value: string): string[] {
+  return value.normalize("NFC")
+    .replace(/&/g, " and ")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((token) => token.length >= 3 &&
+      !GENERIC_TEAM_TOKENS.has(token.toLocaleLowerCase()) &&
+      !TEAM_PREFIX_TOKENS.has(token.toLocaleLowerCase()))
+    .sort((a, b) => b.length - a.length || a.localeCompare(b))
+    .slice(0, 2);
+}
+
+export function buildEuropeanArchiveTeamSearchVariants(value: string): string[][] {
+  const normalized = normalizeTeamName(value);
+  if (!normalized) return [];
+  const normalizedTokens = normalized.split(" ")
+    .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token) && !TEAM_PREFIX_TOKENS.has(token))
+    .sort((a, b) => b.length - a.length || a.localeCompare(b))
+    .slice(0, 2);
+  const baseVariants = [
+    originalCaseTeamSearchTokens(value),
+    rawTeamSearchTokens(value),
+    normalizedTokens,
+  ].filter((tokens) => tokens.length > 0);
+  const unique = new Map<string, string[]>();
+  for (const tokens of baseVariants) {
+    unique.set(tokens.join("|"), tokens);
+    const upperTokens = tokens.map((token) => token.toLocaleUpperCase());
+    unique.set(upperTokens.join("|"), upperTokens);
+  }
+  return [...unique.values()];
+}
+
 function validString(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim();
@@ -69,17 +101,7 @@ export function buildEuropeanArchiveHistorySearchPlan(
     countries.add(country);
 
     for (const teamName of [target.home_team, target.away_team]) {
-      const normalized = normalizeTeamName(teamName);
-      if (!normalized) continue;
-      const normalizedTokens = normalized.split(" ")
-        .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token))
-        .sort((a, b) => b.length - a.length || a.localeCompare(b))
-        .slice(0, 2);
-      const searchVariants = new Set([
-        ...rawTeamSearchTokens(teamName),
-        ...(normalizedTokens.length ? normalizedTokens : [normalized]),
-      ]);
-      for (const token of searchVariants) {
+      for (const token of new Set(buildEuropeanArchiveTeamSearchVariants(teamName).flat())) {
         if (!token) continue;
         terms.add(token);
         entries.set(country.toLowerCase() + "|" + token, { country, term: token });
@@ -108,8 +130,10 @@ function archiveHistorySql(countryCount: number): string {
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
       "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
         "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
-        "AND (instr(lower(f.home_team),json_extract(search_entry.value,'$.term'))>0 " +
-        "OR instr(lower(f.away_team),json_extract(search_entry.value,'$.term'))>0))" +
+        "AND (instr(lower(f.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(f.home_team,json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(f.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0))" +
     "), appearances AS (" +
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
       "fulltime_home,fulltime_away,home_team AS tracked_team FROM eligible " +

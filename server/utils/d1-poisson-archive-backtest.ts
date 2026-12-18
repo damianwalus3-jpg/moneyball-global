@@ -1,0 +1,552 @@
+import type { D1DatabaseBinding } from "./d1-auth";
+import {
+  EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS,
+  buildEuropeanArchiveTeamSearchVariants,
+  mergeEuropeanArchiveHistory,
+} from "./d1-european-archive-history";
+import {
+  calculatePoissonPicks,
+  modelCoverage,
+  summarizeTeamForm,
+  type HistoricalMatchRow,
+} from "./d1-prediction-engine";
+
+export const EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS = 180;
+export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
+export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE = 8;
+const MIN_HISTORY_MATCHES_PER_TEAM = 4;
+const MAX_ARCHIVE_MATCHES_PER_TEAM = 10;
+
+export interface EuropeanArchiveBacktestTarget {
+  fixture_id: number;
+  league_id: number;
+  competition: string;
+  country: string;
+  kickoff_at: string;
+  home_team: string;
+  away_team: string;
+  home_score: number;
+  away_score: number;
+}
+
+export interface EuropeanArchiveBacktestMetrics {
+  predictions: number;
+  coverage_percent: number;
+  accuracy_percent: number | null;
+  brier_score: number | null;
+  log_loss: number | null;
+  calibration_error: number | null;
+}
+
+export interface EuropeanArchiveBacktestResponse {
+  status: "completed" | "insufficient_data";
+  generated_at: string;
+  window_days: number;
+  history_lookback_days: number;
+  archive_fixtures_available: number;
+  archive_results_available: number;
+  target_fixtures: number;
+  targets_with_archive_history: number;
+  archive_history_links: number;
+  archive_history_matches_used: number;
+  baseline: EuropeanArchiveBacktestMetrics;
+  with_archive: EuropeanArchiveBacktestMetrics;
+  paired: {
+    fixtures: number;
+    baseline: EuropeanArchiveBacktestMetrics;
+    with_archive: EuropeanArchiveBacktestMetrics;
+    accuracy_change_percentage_points: number | null;
+    brier_improvement: number | null;
+    log_loss_improvement: number | null;
+    calibration_error_improvement: number | null;
+  };
+  reliability: "small_sample" | "moderate_sample" | "large_sample";
+  notes: string[];
+}
+
+interface ScoredPrediction {
+  fixture_id: number;
+  archive_matches_used: number;
+  actual: "1" | "X" | "2";
+  predicted: "1" | "X" | "2";
+  probabilities: Record<"1" | "X" | "2", number>;
+}
+
+function safeInteger(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const numeric = Number(value);
+  return Number.isSafeInteger(numeric) ? numeric : null;
+}
+
+function safeText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim();
+  return normalized ? normalized : null;
+}
+
+function actualOutcome(homeScore: number, awayScore: number): "1" | "X" | "2" {
+  return homeScore > awayScore ? "1" : homeScore === awayScore ? "X" : "2";
+}
+
+function scorePrediction(
+  fixtureId: number,
+  target: EuropeanArchiveBacktestTarget,
+  history: HistoricalMatchRow[],
+): ScoredPrediction | null {
+  const home = summarizeTeamForm(
+    history,
+    target.home_team,
+    target.kickoff_at,
+    EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
+    target.country,
+  );
+  const away = summarizeTeamForm(
+    history,
+    target.away_team,
+    target.kickoff_at,
+    EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
+    target.country,
+  );
+  const coverage = modelCoverage(home, away);
+  if (home.matches < MIN_HISTORY_MATCHES_PER_TEAM ||
+      away.matches < MIN_HISTORY_MATCHES_PER_TEAM ||
+      coverage < 55) return null;
+
+  const picks = calculatePoissonPicks(home, away);
+  const probabilities: Record<"1" | "X" | "2", number> = { "1": 0, X: 0, "2": 0 };
+  for (const pick of picks) {
+    if (pick.market === "1X2" && (pick.selection === "1" || pick.selection === "X" || pick.selection === "2")) {
+      probabilities[pick.selection] = pick.probability / 100;
+    }
+  }
+  const total = probabilities["1"] + probabilities.X + probabilities["2"];
+  if (!Number.isFinite(total) || total <= 0) return null;
+  probabilities["1"] /= total;
+  probabilities.X /= total;
+  probabilities["2"] /= total;
+  const predicted = (["1", "X", "2"] as ("1" | "X" | "2")[])
+    .sort((left, right) => probabilities[right] - probabilities[left])[0];
+  if (!predicted) return null;
+  const archiveMatchesUsed = new Set(
+    [...home.last10, ...away.last10]
+      .filter((game) => game.source_type === "EUROPEAN_ARCHIVE")
+      .map((game) => game.source_match_id)
+      .filter((id): id is string => Boolean(id)),
+  ).size;
+
+  return {
+    fixture_id: fixtureId,
+    archive_matches_used: archiveMatchesUsed,
+    actual: actualOutcome(target.home_score, target.away_score),
+    predicted,
+    probabilities,
+  };
+}
+
+function metricsFor(
+  rows: ScoredPrediction[],
+  totalTargets: number,
+): EuropeanArchiveBacktestMetrics {
+  if (!rows.length) {
+    return {
+      predictions: 0,
+      coverage_percent: 0,
+      accuracy_percent: null,
+      brier_score: null,
+      log_loss: null,
+      calibration_error: null,
+    };
+  }
+  let correct = 0;
+  let brierTotal = 0;
+  let logLossTotal = 0;
+  const bins = Array.from({ length: 10 }, () => ({ count: 0, confidence: 0, correct: 0 }));
+
+  for (const row of rows) {
+    const hit = row.predicted === row.actual;
+    if (hit) correct += 1;
+    const classes = ["1", "X", "2"] as const;
+    for (const outcome of classes) {
+      const expected = row.actual === outcome ? 1 : 0;
+      brierTotal += (row.probabilities[outcome] - expected) ** 2;
+    }
+    logLossTotal += -Math.log(Math.max(0.000001, Math.min(1, row.probabilities[row.actual])));
+    const confidence = row.probabilities[row.predicted];
+    const binIndex = Math.min(9, Math.floor(confidence * 10));
+    const bin = bins[binIndex];
+    if (bin) {
+      bin.count += 1;
+      bin.confidence += confidence;
+      bin.correct += hit ? 1 : 0;
+    }
+  }
+
+  const calibrationError = bins.reduce((total, bin) => {
+    if (!bin.count) return total;
+    return total + (bin.count / rows.length) *
+      Math.abs((bin.confidence / bin.count) - (bin.correct / bin.count));
+  }, 0);
+
+  return {
+    predictions: rows.length,
+    coverage_percent: totalTargets ? Math.round((rows.length / totalTargets) * 1000) / 10 : 0,
+    accuracy_percent: Math.round((correct / rows.length) * 1000) / 10,
+    brier_score: Math.round((brierTotal / rows.length) * 10000) / 10000,
+    log_loss: Math.round((logLossTotal / rows.length) * 10000) / 10000,
+    calibration_error: Math.round(calibrationError * 10000) / 10000,
+  };
+}
+
+function parseTarget(value: Record<string, unknown>): EuropeanArchiveBacktestTarget | null {
+  const fixtureId = safeInteger(value["fixture_id"]);
+  const leagueId = safeInteger(value["league_id"]);
+  const competition = safeText(value["competition"]);
+  const country = safeText(value["country"]);
+  const kickoffAt = safeText(value["kickoff_at"]);
+  const homeTeam = safeText(value["home_team"]);
+  const awayTeam = safeText(value["away_team"]);
+  const homeScore = safeInteger(value["fulltime_home"]);
+  const awayScore = safeInteger(value["fulltime_away"]);
+  if (fixtureId == null || fixtureId <= 0 || leagueId == null || leagueId <= 0 ||
+      !competition || !country || !kickoffAt || !Number.isFinite(Date.parse(kickoffAt)) ||
+      !homeTeam || !awayTeam || homeTeam === awayTeam ||
+      homeScore == null || homeScore < 0 || awayScore == null || awayScore < 0) return null;
+  return {
+    fixture_id: fixtureId,
+    league_id: leagueId,
+    competition,
+    country,
+    kickoff_at: new Date(kickoffAt).toISOString(),
+    home_team: homeTeam,
+    away_team: awayTeam,
+    home_score: homeScore,
+    away_score: awayScore,
+  };
+}
+
+function normalizeCountry(value: string): string {
+  return value.normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function archiveRowsByTarget(
+  values: Array<Record<string, unknown>>,
+  targets: Map<number, { kickoff_at: string; country: string }>,
+): Map<number, HistoricalMatchRow[]> {
+  const result = new Map<number, HistoricalMatchRow[]>();
+  const seen = new Map<number, Set<number>>();
+  for (const value of values) {
+    const targetId = safeInteger(value["target_fixture_id"]);
+    const fixtureId = safeInteger(value["fixture_id"]);
+    const homeTeam = safeText(value["home_team"]);
+    const awayTeam = safeText(value["away_team"]);
+    const competition = safeText(value["competition"]);
+    const country = safeText(value["country"]);
+    const kickoffAt = safeText(value["kickoff_at"]);
+    const status = String(value["status_short"] ?? "").trim().toUpperCase();
+    const homeScore = safeInteger(value["fulltime_home"]);
+    const awayScore = safeInteger(value["fulltime_away"]);
+    if (targetId == null || fixtureId == null || !homeTeam || !awayTeam ||
+        !competition || !country || !kickoffAt || !Number.isFinite(Date.parse(kickoffAt)) ||
+        !["FT", "AET", "PEN"].includes(status) ||
+        homeScore == null || homeScore < 0 || awayScore == null || awayScore < 0) continue;
+
+    const target = targets.get(targetId);
+    if (!target) continue;
+    const targetKickoff = Date.parse(target.kickoff_at);
+    const archiveKickoff = Date.parse(kickoffAt);
+    if (!Number.isFinite(targetKickoff) || archiveKickoff >= targetKickoff ||
+        archiveKickoff < targetKickoff - EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000 ||
+        normalizeCountry(country) !== normalizeCountry(target.country)) continue;
+
+    const ids = seen.get(targetId) ?? new Set<number>();
+    if (ids.has(fixtureId)) continue;
+    ids.add(fixtureId);
+    seen.set(targetId, ids);
+    const rows = result.get(targetId) ?? [];
+    rows.push({
+      id: "EUROPEAN_ARCHIVE:" + fixtureId,
+      home_team: homeTeam,
+      away_team: awayTeam,
+      competition,
+      country,
+      kickoff_at: new Date(kickoffAt).toISOString(),
+      home_score: homeScore,
+      away_score: awayScore,
+      source_type: "EUROPEAN_ARCHIVE",
+    });
+    result.set(targetId, rows);
+  }
+  return result;
+}
+
+function eligibleArchiveHistoryForTarget(
+  target: EuropeanArchiveBacktestTarget,
+  rows: HistoricalMatchRow[],
+): HistoricalMatchRow[] {
+  const cutoff = Date.parse(target.kickoff_at);
+  if (!Number.isFinite(cutoff)) return [];
+  const lowerBound = cutoff - EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
+  const expectedCountry = normalizeCountry(target.country);
+  const seen = new Set<string>();
+  const eligible: HistoricalMatchRow[] = [];
+  for (const row of rows) {
+    if (row.source_type !== "EUROPEAN_ARCHIVE" || !row.id ||
+        row.home_score == null || row.away_score == null ||
+        !Number.isSafeInteger(row.home_score) || !Number.isSafeInteger(row.away_score) ||
+        row.home_score < 0 || row.away_score < 0 ||
+        !row.home_team || !row.away_team) continue;
+    const kickoff = Date.parse(String(row.kickoff_at ?? ""));
+    if (!Number.isFinite(kickoff) || kickoff >= cutoff || kickoff < lowerBound) continue;
+    if (!row.country || normalizeCountry(row.country) !== expectedCountry) continue;
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    eligible.push(row);
+  }
+  return eligible;
+}
+
+export function evaluateChronologicalEuropeanArchiveBacktest(args: {
+  targets: EuropeanArchiveBacktestTarget[];
+  ownerHistory: HistoricalMatchRow[];
+  archiveHistory: Map<number, HistoricalMatchRow[]>;
+  archiveFixturesAvailable?: number;
+  archiveResultsAvailable?: number;
+  generatedAt?: string;
+}): EuropeanArchiveBacktestResponse {
+  const targets = [...args.targets].sort((a, b) =>
+    Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
+  const baselineRows: ScoredPrediction[] = [];
+  const archiveRows: ScoredPrediction[] = [];
+  let targetsWithArchiveHistory = 0;
+  let archiveHistoryLinks = 0;
+  let archiveHistoryMatchesUsed = 0;
+
+  for (const target of targets) {
+    const targetArchive = eligibleArchiveHistoryForTarget(
+      target,
+      args.archiveHistory.get(target.fixture_id) ?? [],
+    );
+    if (targetArchive.length) targetsWithArchiveHistory += 1;
+    archiveHistoryLinks += targetArchive.length;
+    const baseline = scorePrediction(target.fixture_id, target, args.ownerHistory);
+    if (baseline) baselineRows.push(baseline);
+
+    const merged = mergeEuropeanArchiveHistory(args.ownerHistory, targetArchive);
+    const augmented = scorePrediction(target.fixture_id, target, merged.rows);
+    if (augmented) {
+      archiveRows.push(augmented);
+      archiveHistoryMatchesUsed += augmented.archive_matches_used;
+    }
+  }
+
+  const baselineByFixture = new Map(baselineRows.map((row) => [row.fixture_id, row]));
+  const archiveByFixture = new Map(archiveRows.map((row) => [row.fixture_id, row]));
+  const pairedBaseline: ScoredPrediction[] = [];
+  const pairedArchive: ScoredPrediction[] = [];
+  for (const target of targets) {
+    const baseline = baselineByFixture.get(target.fixture_id);
+    const augmented = archiveByFixture.get(target.fixture_id);
+    if (!baseline || !augmented) continue;
+    pairedBaseline.push(baseline);
+    pairedArchive.push(augmented);
+  }
+
+  const baselineMetrics = metricsFor(baselineRows, targets.length);
+  const archiveMetrics = metricsFor(archiveRows, targets.length);
+  const pairedBaselineMetrics = metricsFor(pairedBaseline, pairedBaseline.length);
+  const pairedArchiveMetrics = metricsFor(pairedArchive, pairedArchive.length);
+  const enoughTargets = targets.length >= 30;
+  const hasPairedPredictions = pairedBaseline.length > 0;
+  const notes = [
+    "Test walk-forward: mecze są oceniane chronologicznie, a historia każdego meczu jest odcinana na jego godzinie rozpoczęcia.",
+    "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
+    "Obie wersje stosują minimum 4 wcześniejsze mecze na drużynę, okno 240 dni i ten sam wzór Poissona.",
+    "Brier, log loss i błąd kalibracji są lepsze, gdy są niższe. Dokładność jest lepsza, gdy jest wyższa.",
+    "To test prawdopodobieństw 1X2. Bez historycznych kursów nie wyliczamy ROI ani rentowności EV.",
+  ];
+  if (!enoughTargets) notes.push("Próba zawiera mniej niż 30 meczów; wyniki są orientacyjne i nie uzasadniają jeszcze zmiany progów.");
+  if (!hasPairedPredictions) notes.push("Brak wspólnych meczów, dla których obie wersje miały wystarczającą historię. Bez parowanej próby nie można uczciwie ocenić wpływu archiwum.");
+  if ((args.archiveFixturesAvailable ?? 0) === 0 || (args.archiveResultsAvailable ?? 0) === 0) {
+    notes.push("Wspólne archiwum nie zawiera jeszcze kompletnych wyników. Najpierw trzeba dokończyć import archiwum.");
+  } else if (archiveHistoryLinks === 0) {
+    notes.push("W próbie nie znaleziono wcześniejszych meczów archiwalnych dla badanych drużyn. Sprawdź zakres i pokrycie importu.");
+  } else if (archiveHistoryMatchesUsed === 0) {
+    notes.push("Odczytano kandydatów z archiwum, ale po kontroli kraju, nazw, dat i duplikatów żadna archiwalna próbka nie weszła do 10 ostatnich wyników modelu.");
+  }
+
+  const status = targets.length > 0 && archiveHistoryLinks > 0 && archiveHistoryMatchesUsed > 0
+    ? "completed"
+    : "insufficient_data";
+  const delta = (left: number | null, right: number | null): number | null =>
+    left == null || right == null ? null : Math.round((right - left) * 1000) / 1000;
+
+  return {
+    status,
+    generated_at: args.generatedAt ?? new Date().toISOString(),
+    window_days: EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS,
+    history_lookback_days: EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS,
+    archive_fixtures_available: args.archiveFixturesAvailable ?? 0,
+    archive_results_available: args.archiveResultsAvailable ?? 0,
+    target_fixtures: targets.length,
+    targets_with_archive_history: targetsWithArchiveHistory,
+    archive_history_links: archiveHistoryLinks,
+    archive_history_matches_used: archiveHistoryMatchesUsed,
+    baseline: baselineMetrics,
+    with_archive: archiveMetrics,
+    paired: {
+      fixtures: pairedBaseline.length,
+      baseline: pairedBaselineMetrics,
+      with_archive: pairedArchiveMetrics,
+      accuracy_change_percentage_points: delta(pairedBaselineMetrics.accuracy_percent, pairedArchiveMetrics.accuracy_percent),
+      brier_improvement: delta(pairedArchiveMetrics.brier_score, pairedBaselineMetrics.brier_score),
+      log_loss_improvement: delta(pairedArchiveMetrics.log_loss, pairedBaselineMetrics.log_loss),
+      calibration_error_improvement: delta(pairedArchiveMetrics.calibration_error, pairedBaselineMetrics.calibration_error),
+    },
+    reliability: pairedBaseline.length >= 100 ? "large_sample" : pairedBaseline.length >= 30 ? "moderate_sample" : "small_sample",
+    notes,
+  };
+}
+
+function backtestArchiveHistorySql(): string {
+  return (
+    "WITH target_rows AS (" +
+      "SELECT CAST(json_extract(value,'$.fixture_id') AS INTEGER) AS target_fixture_id," +
+      "json_extract(value,'$.kickoff_at') AS target_kickoff_at," +
+      "json_extract(value,'$.country') AS target_country " +
+      "FROM json_each(?)" +
+    "), search_rows AS (" +
+      "SELECT CAST(json_extract(value,'$.target_fixture_id') AS INTEGER) AS target_fixture_id," +
+      "json_extract(value,'$.target_team') AS target_team," +
+      "json_extract(value,'$.country') AS country," +
+      "json_extract(value,'$.tokens') AS tokens " +
+      "FROM json_each(?)" +
+    "), matched AS (" +
+      "SELECT DISTINCT s.target_fixture_id,s.target_team,f.fixture_id,f.league_id,f.season," +
+      "ls.league_name AS competition,ls.country,f.kickoff_at,f.status_short,f.home_team,f.away_team," +
+      "f.fulltime_home,f.fulltime_away " +
+      "FROM target_rows t " +
+      "INNER JOIN search_rows s ON s.target_fixture_id=t.target_fixture_id " +
+      "INNER JOIN mb_european_archive_seasons ls ON lower(ls.country)=lower(t.target_country) " +
+      "INNER JOIN mb_european_archive_fixtures f ON f.league_id=ls.league_id AND f.season=ls.season " +
+      "WHERE lower(s.country)=lower(t.target_country) " +
+      "AND julianday(f.kickoff_at)>=julianday(t.target_kickoff_at)-(" + EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS + ") " +
+      "AND julianday(f.kickoff_at)<julianday(t.target_kickoff_at) " +
+      "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+      "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
+      "AND ((SELECT COUNT(*) FROM json_each(s.tokens) token WHERE instr(lower(f.home_team),lower(token.value))>0 OR instr(f.home_team,token.value)>0)=json_array_length(s.tokens) " +
+      "OR (SELECT COUNT(*) FROM json_each(s.tokens) token WHERE instr(lower(f.away_team),lower(token.value))>0 OR instr(f.away_team,token.value)>0)=json_array_length(s.tokens))" +
+    "), ranked AS (" +
+      "SELECT *,ROW_NUMBER() OVER (PARTITION BY target_fixture_id,target_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
+      "FROM matched" +
+    ") " +
+    "SELECT DISTINCT target_fixture_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
+      "home_team,away_team,fulltime_home,fulltime_away " +
+    "FROM ranked WHERE team_rank<=" + MAX_ARCHIVE_MATCHES_PER_TEAM + " " +
+    "ORDER BY target_fixture_id,kickoff_at DESC,fixture_id DESC"
+  );
+}
+
+export async function runD1EuropeanArchiveBacktest(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  now = new Date(),
+): Promise<EuropeanArchiveBacktestResponse> {
+  const generatedAt = now.toISOString();
+  const windowStart = new Date(now.getTime() - EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const windowEnd = generatedAt;
+  const [archiveCounts, targetsResult, ownerHistoryResult] = await Promise.all([
+    db.prepare(
+      "SELECT COUNT(*) AS fixtures_count," +
+      "SUM(CASE WHEN fulltime_home IS NOT NULL AND fulltime_away IS NOT NULL AND UPPER(TRIM(status_short)) IN ('FT','AET','PEN') THEN 1 ELSE 0 END) AS results_count " +
+      "FROM mb_european_archive_fixtures",
+    ).first<Record<string, unknown>>(),
+    db.prepare(
+      "WITH eligible AS (" +
+        "SELECT f.fixture_id,f.league_id,ls.league_name AS competition,ls.country,f.kickoff_at," +
+        "f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
+        "FROM mb_european_archive_fixtures f " +
+        "INNER JOIN mb_european_archive_seasons ls ON ls.league_id=f.league_id AND ls.season=f.season " +
+        "WHERE f.season>=2024 AND f.kickoff_at>=? AND f.kickoff_at<? " +
+        "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+        "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL" +
+      "), ranked AS (" +
+        "SELECT *,ROW_NUMBER() OVER (PARTITION BY league_id ORDER BY kickoff_at DESC,fixture_id DESC) AS league_rank FROM eligible" +
+      ") " +
+      "SELECT fixture_id,league_id,competition,country,kickoff_at,home_team,away_team,fulltime_home,fulltime_away " +
+      "FROM ranked WHERE league_rank<=" + EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE + " " +
+      "ORDER BY kickoff_at DESC,fixture_id DESC LIMIT " + EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES,
+    ).bind(windowStart, windowEnd).all<Record<string, unknown>>(),
+    db.prepare(
+      "SELECT m.id,m.home_team,m.away_team,m.competition,m.country," +
+      "COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
+      "FROM match_results r " +
+      "INNER JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
+      "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+      "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000",
+    ).bind(ownerId).all<Record<string, unknown>>(),
+  ]);
+
+  const targets = (targetsResult.results ?? [])
+    .map(parseTarget)
+    .filter((target): target is EuropeanArchiveBacktestTarget => target !== null)
+    .sort((a, b) => Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
+  const ownerHistory: HistoricalMatchRow[] = (ownerHistoryResult.results ?? [])
+    .map((value) => ({
+      id: String(value["id"] ?? ""),
+      home_team: String(value["home_team"] ?? ""),
+      away_team: String(value["away_team"] ?? ""),
+      competition: safeText(value["competition"]),
+      country: safeText(value["country"]),
+      kickoff_at: safeText(value["kickoff_at"]),
+      home_score: safeInteger(value["home_score"]),
+      away_score: safeInteger(value["away_score"]),
+      source_type: "OWNER_VERIFIED" as const,
+    }))
+    .filter((row) => row.id && row.home_team && row.away_team && row.kickoff_at &&
+      Number.isFinite(Date.parse(row.kickoff_at)) && row.home_score != null && row.away_score != null);
+
+  const searchEntries: Array<{ target_fixture_id: number; target_team: string; country: string; tokens: string[] }> = [];
+  for (const target of targets) {
+    for (const team of [target.home_team, target.away_team]) {
+      for (const tokens of buildEuropeanArchiveTeamSearchVariants(team)) {
+        searchEntries.push({
+          target_fixture_id: target.fixture_id,
+          target_team: team,
+          country: target.country,
+          tokens,
+        });
+      }
+    }
+  }
+
+  let archiveHistory = new Map<number, HistoricalMatchRow[]>();
+  if (targets.length && searchEntries.length) {
+    const archiveHistoryResult = await db.prepare(backtestArchiveHistorySql())
+      .bind(JSON.stringify(targets.map((target) => ({
+        fixture_id: target.fixture_id,
+        kickoff_at: target.kickoff_at,
+        country: target.country,
+      }))), JSON.stringify(searchEntries))
+      .all<Record<string, unknown>>();
+    const targetMetadata = new Map(targets.map((target) => [target.fixture_id, {
+      kickoff_at: target.kickoff_at,
+      country: target.country,
+    }]));
+    archiveHistory = archiveRowsByTarget(archiveHistoryResult.results ?? [], targetMetadata);
+  }
+
+  const archiveFixturesAvailable = Number(archiveCounts?.["fixtures_count"] ?? 0);
+  const archiveResultsAvailable = Number(archiveCounts?.["results_count"] ?? 0);
+  return evaluateChronologicalEuropeanArchiveBacktest({
+    targets,
+    ownerHistory,
+    archiveHistory,
+    archiveFixturesAvailable: Number.isFinite(archiveFixturesAvailable) ? archiveFixturesAvailable : 0,
+    archiveResultsAvailable: Number.isFinite(archiveResultsAvailable) ? archiveResultsAvailable : 0,
+    generatedAt,
+  });
+}

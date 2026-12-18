@@ -1,0 +1,243 @@
+import { describe, expect, it } from "vitest";
+import type { D1DatabaseBinding } from "./d1-auth";
+import {
+  evaluateChronologicalEuropeanArchiveBacktest,
+  runD1EuropeanArchiveBacktest,
+  type EuropeanArchiveBacktestTarget,
+} from "./d1-poisson-archive-backtest";
+import type { HistoricalMatchRow } from "./d1-prediction-engine";
+
+const TARGET: EuropeanArchiveBacktestTarget = {
+  fixture_id: 9001,
+  league_id: 39,
+  competition: "Premier League",
+  country: "England",
+  kickoff_at: "2026-12-10T20:00:00.000Z",
+  home_team: "Arsenal",
+  away_team: "Chelsea",
+  home_score: 2,
+  away_score: 0,
+};
+
+function ownerHistory(): HistoricalMatchRow[] {
+  return [
+    { id: "a1", home_team: "Arsenal", away_team: "Everton", country: "England", kickoff_at: "2026-12-01T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "a2", home_team: "Arsenal", away_team: "Fulham", country: "England", kickoff_at: "2026-11-25T18:00:00.000Z", home_score: 3, away_score: 1, source_type: "OWNER_VERIFIED" },
+    { id: "a3", home_team: "Tottenham", away_team: "Arsenal", country: "England", kickoff_at: "2026-11-18T18:00:00.000Z", home_score: 1, away_score: 2, source_type: "OWNER_VERIFIED" },
+    { id: "a4", home_team: "Arsenal", away_team: "West Ham", country: "England", kickoff_at: "2026-11-11T18:00:00.000Z", home_score: 2, away_score: 1, source_type: "OWNER_VERIFIED" },
+    { id: "c1", home_team: "Liverpool", away_team: "Chelsea", country: "England", kickoff_at: "2026-12-02T18:00:00.000Z", home_score: 1, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "c2", home_team: "Chelsea", away_team: "Newcastle", country: "England", kickoff_at: "2026-11-24T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "c3", home_team: "Brighton", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-17T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "OWNER_VERIFIED" },
+    { id: "c4", home_team: "Chelsea", away_team: "Aston Villa", country: "England", kickoff_at: "2026-11-10T18:00:00.000Z", home_score: 1, away_score: 0, source_type: "OWNER_VERIFIED" },
+    // This later result must never be allowed into a 10 December forecast.
+    { id: "future", home_team: "Arsenal", away_team: "Manchester City", country: "England", kickoff_at: "2026-12-11T18:00:00.000Z", home_score: 0, away_score: 5, source_type: "OWNER_VERIFIED" },
+  ];
+}
+
+function archiveHistory(): HistoricalMatchRow[] {
+  return [
+    { id: "EUROPEAN_ARCHIVE:101", home_team: "Arsenal", away_team: "Bournemouth", country: "England", kickoff_at: "2026-12-05T18:00:00.000Z", home_score: 3, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:102", home_team: "Brentford", away_team: "Arsenal", country: "England", kickoff_at: "2026-11-29T18:00:00.000Z", home_score: 0, away_score: 2, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:103", home_team: "Arsenal", away_team: "Crystal Palace", country: "England", kickoff_at: "2026-11-22T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:104", home_team: "Wolves", away_team: "Arsenal", country: "England", kickoff_at: "2026-11-15T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:105", home_team: "Chelsea", away_team: "Burnley", country: "England", kickoff_at: "2026-12-04T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:106", home_team: "Leicester", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-28T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:107", home_team: "Chelsea", away_team: "Ipswich", country: "England", kickoff_at: "2026-11-21T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:108", home_team: "Nottingham Forest", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-14T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
+    // A prior head-to-head fixture appears in both teams' form but is counted once.
+    { id: "EUROPEAN_ARCHIVE:110", home_team: "Arsenal", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-07T18:00:00.000Z", home_score: 1, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
+    // Same fixture as the target must be removed by the strict kickoff cutoff.
+    { id: "EUROPEAN_ARCHIVE:9001", home_team: "Arsenal", away_team: "Chelsea", country: "England", kickoff_at: TARGET.kickoff_at, home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
+    // Same-named clubs from another country must not affect either team.
+    { id: "EUROPEAN_ARCHIVE:109", home_team: "Arsenal", away_team: "Valencia", country: "Spain", kickoff_at: "2026-12-06T18:00:00.000Z", home_score: 0, away_score: 5, source_type: "EUROPEAN_ARCHIVE" },
+  ];
+}
+
+describe("chronological European archive Poisson backtest", () => {
+  it("compares baseline and archive-augmented forecasts on the exact same chronological fixtures", () => {
+    const target = { ...TARGET };
+    const result = evaluateChronologicalEuropeanArchiveBacktest({
+      targets: [target],
+      ownerHistory: ownerHistory(),
+      archiveHistory: new Map([[target.fixture_id, archiveHistory()]]),
+      archiveFixturesAvailable: 1000,
+      archiveResultsAvailable: 850,
+      generatedAt: "2026-12-18T12:00:00.000Z",
+    });
+
+    expect(result.status).toBe("completed");
+    expect(result.target_fixtures).toBe(1);
+    expect(result.archive_history_matches_used).toBe(9);
+    expect(result.baseline.predictions).toBe(1);
+    expect(result.with_archive.predictions).toBe(1);
+    expect(result.paired.fixtures).toBe(1);
+    expect(result.targets_with_archive_history).toBe(1);
+    expect(result.archive_history_links).toBe(9);
+    expect(result.archive_history_matches_used).toBe(9);
+    expect(result.paired.baseline.brier_score).not.toBeNull();
+    expect(result.paired.with_archive.log_loss).not.toBeNull();
+    expect(result.notes.some((note) => note.includes("chronologicznie"))).toBe(true);
+    expect(result.reliability).toBe("small_sample");
+  });
+
+  it("can show increased coverage even when there is no baseline prediction to pair", () => {
+    const target = { ...TARGET };
+    const archive = archiveHistory().filter((row) => row.id !== "EUROPEAN_ARCHIVE:9001");
+    const result = evaluateChronologicalEuropeanArchiveBacktest({
+      targets: [target],
+      ownerHistory: [],
+      archiveHistory: new Map([[target.fixture_id, archive]]),
+      archiveFixturesAvailable: 1000,
+      archiveResultsAvailable: 850,
+    });
+
+    expect(result.status).toBe("completed");
+    expect(result.baseline.predictions).toBe(0);
+    expect(result.with_archive.predictions).toBe(1);
+    expect(result.paired.fixtures).toBe(0);
+    expect(result.archive_history_matches_used).toBe(9);
+    expect(result.paired.accuracy_change_percentage_points).toBeNull();
+    expect(result.notes.some((note) => note.includes("Brak wspólnych meczów"))).toBe(true);
+  });
+
+  it("does not claim a completed archive backtest when no archive history matched any target", () => {
+    const result = evaluateChronologicalEuropeanArchiveBacktest({
+      targets: [{ ...TARGET }],
+      ownerHistory: ownerHistory(),
+      archiveHistory: new Map(),
+      archiveFixturesAvailable: 1000,
+      archiveResultsAvailable: 850,
+    });
+
+    expect(result.status).toBe("insufficient_data");
+    expect(result.targets_with_archive_history).toBe(0);
+    expect(result.archive_history_matches_used).toBe(0);
+    expect(result.baseline.predictions).toBe(1);
+    expect(result.with_archive.predictions).toBe(1);
+    expect(result.notes.some((note) => note.includes("nie znaleziono wcześniejszych meczów"))).toBe(true);
+  });
+
+  it("rejects incomplete archive target scores instead of treating null as zero", async () => {
+    const db = {
+      prepare(sql: string) {
+        return {
+          async first<T>() {
+            return { fixtures_count: 100, results_count: 70 } as T;
+          },
+          bind() {
+            return {
+              async first<T>() {
+                return { fixtures_count: 100, results_count: 70 } as T;
+              },
+              async all<T>() {
+                if (sql.includes("WITH eligible AS")) {
+                  return { results: [{
+                    fixture_id: 44,
+                    league_id: 39,
+                    competition: "Premier League",
+                    country: "England",
+                    kickoff_at: "2026-12-10T20:00:00.000Z",
+                    home_team: "Arsenal",
+                    away_team: "Chelsea",
+                    fulltime_home: null,
+                    fulltime_away: 0,
+                  }] as T[] };
+                }
+                return { results: [] as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+    const result = await runD1EuropeanArchiveBacktest(db, "owner-1", new Date("2026-12-18T12:00:00.000Z"));
+    expect(result.target_fixtures).toBe(0);
+    expect(result.status).toBe("insufficient_data");
+  });
+
+  it("queries a bounded chronological sample and at most ten prior archive matches per country/team/target", async () => {
+    const sqlStatements: string[] = [];
+    const bindingsBySql = new Map<string, unknown[]>();
+    const db = {
+      prepare(sql: string) {
+        sqlStatements.push(sql);
+        return {
+          async first<T>() {
+            if (sql.includes("COUNT(*) AS fixtures_count")) {
+              return { fixtures_count: 1000, results_count: 850 } as T;
+            }
+            return null;
+          },
+          bind(...values: unknown[]) {
+            bindingsBySql.set(sql, values);
+            return {
+              async first<T>() {
+                if (sql.includes("COUNT(*) AS fixtures_count")) {
+                  return { fixtures_count: 1000, results_count: 850 } as T;
+                }
+                return null;
+              },
+              async all<T>() {
+                if (sql.includes("WITH eligible AS")) {
+                  return { results: [{
+                    fixture_id: TARGET.fixture_id,
+                    league_id: TARGET.league_id,
+                    competition: TARGET.competition,
+                    country: TARGET.country,
+                    kickoff_at: TARGET.kickoff_at,
+                    home_team: TARGET.home_team,
+                    away_team: TARGET.away_team,
+                    fulltime_home: TARGET.home_score,
+                    fulltime_away: TARGET.away_score,
+                  }] as T[] };
+                }
+                if (sql.includes("FROM match_results")) return { results: [] as T[] };
+                if (sql.includes("WITH target_rows AS")) {
+                  return { results: archiveHistory().filter((row) => row.source_type === "EUROPEAN_ARCHIVE").map((row, index) => ({
+                    target_fixture_id: TARGET.fixture_id,
+                    fixture_id: 1000 + index,
+                    league_id: TARGET.league_id,
+                    season: 2026,
+                    competition: TARGET.competition,
+                    country: row.country ?? TARGET.country,
+                    kickoff_at: row.kickoff_at,
+                    status_short: "FT",
+                    home_team: row.home_team,
+                    away_team: row.away_team,
+                    fulltime_home: row.home_score,
+                    fulltime_away: row.away_score,
+                  })) as T[] };
+                }
+                return { results: [] as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await runD1EuropeanArchiveBacktest(db, "owner-1", new Date("2026-12-18T12:00:00.000Z"));
+    const targetSql = sqlStatements.find((sql) => sql.includes("WITH eligible AS")) ?? "";
+    const historySql = sqlStatements.find((sql) => sql.includes("WITH target_rows AS")) ?? "";
+    const targetBinds = bindingsBySql.get(targetSql) ?? [];
+    const historyBinds = bindingsBySql.get(historySql) ?? [];
+    const searchEntries = JSON.parse(String(historyBinds[1])) as Array<{ target_fixture_id: number; target_team: string; country: string; tokens: string[] }>;
+
+    expect(result.window_days).toBe(180);
+    expect(result.history_lookback_days).toBe(240);
+    expect(result.target_fixtures).toBe(1);
+    expect(targetSql).toContain("ROW_NUMBER() OVER (PARTITION BY league_id");
+    expect(targetSql).toContain("league_rank<=8");
+    expect(targetSql).toContain("LIMIT 200");
+    expect(historySql).toContain("json_each(?)");
+    expect(historySql).toContain("julianday(f.kickoff_at)<julianday(t.target_kickoff_at)");
+    expect(historySql).toContain("ROW_NUMBER() OVER (PARTITION BY target_fixture_id,target_team");
+    expect(historySql).toContain("team_rank<=10");
+    expect(historySql).toContain("IN ('FT','AET','PEN')");
+    expect(historySql).toContain("lower(s.country)=lower(t.target_country)");
+    expect(historySql).toContain("instr(f.home_team,token.value)>0");
+    expect(String(targetBinds[0])).toBe("2026-06-21T12:00:00.000Z");
+    expect(searchEntries.some((entry) => entry.target_fixture_id === TARGET.fixture_id && entry.target_team === "Arsenal" && entry.country === "England")).toBe(true);
+    expect(searchEntries.every((entry) => entry.tokens.length > 0)).toBe(true);
+  });
+});
