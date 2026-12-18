@@ -525,6 +525,12 @@ jobs:
               summary.write(f"- Paired fixtures: {int(paired.get('fixtures') or 0)} (not a quality benchmark; staging has no owner history)\n")
           PY
 
+      - name: Allow Cloudflare D1 read window to settle
+        shell: bash
+        run: |
+          echo "Waiting 15 seconds after the archive-to-Poisson probe to avoid the D1 10-second resource window."
+          sleep 15
+
       - name: Run synthetic limited-history paired archive benchmark on Preview
         env:
           PREVIEW_URL: ${{ env.PREVIEW_URL }}
