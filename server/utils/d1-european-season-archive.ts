@@ -415,11 +415,11 @@ async function refreshDueCurrentSeasons(db: D1DatabaseBinding, now: Date): Promi
   const cutoff = new Date(now.getTime() - CURRENT_SEASON_REFRESH_MS).toISOString();
   await db.prepare(
     "UPDATE mb_european_archive_seasons SET status='queued',next_page=1,pages_total=0,next_attempt_at=NULL,last_error_code=NULL,updated_at=? " +
-    "WHERE is_current=1 AND status='complete' AND (last_synced_at IS NULL OR last_synced_at<=?)",
+    "WHERE archive_source='API-Football' AND is_current=1 AND status='complete' AND (last_synced_at IS NULL OR last_synced_at<=?)",
   ).bind(now.toISOString(),cutoff).run();
   await db.prepare(
     "UPDATE mb_european_archive_seasons SET standings_status='queued',standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? " +
-    "WHERE is_current=1 AND status='complete' AND standings_coverage IS NOT 0 AND standings_status='complete' " +
+    "WHERE archive_source='API-Football' AND is_current=1 AND status='complete' AND standings_coverage IS NOT 0 AND standings_status='complete' " +
     "AND (standings_synced_at IS NULL OR standings_synced_at<=?)",
   ).bind(now.toISOString(),cutoff).run();
 }
@@ -489,14 +489,14 @@ export async function runD1EuropeanArchiveBatch(
 
     const seasonRow=await db.prepare(
       "SELECT league_id,season,league_name,country,country_code,season_start,season_end,is_current,fixtures_coverage,standings_coverage,next_page " +
-      "FROM mb_european_archive_seasons WHERE status IN ('queued','error') " +
+      "FROM mb_european_archive_seasons WHERE archive_source='API-Football' AND status IN ('queued','error') " +
       "AND (next_attempt_at IS NULL OR next_attempt_at<=?) AND fixtures_coverage IS NOT 0 " +
       "ORDER BY COALESCE(last_synced_at,''),season,league_id LIMIT 1",
     ).bind(nowIso).first<RecordValue>();
     if (!seasonRow) {
       const standingsRow=await db.prepare(
         "SELECT league_id,season,league_name,country,country_code,season_start,season_end,is_current,fixtures_coverage,standings_coverage " +
-        "FROM mb_european_archive_seasons WHERE status='complete' AND standings_coverage IS NOT 0 " +
+        "FROM mb_european_archive_seasons WHERE archive_source='API-Football' AND status='complete' AND standings_coverage IS NOT 0 " +
         "AND standings_status IN ('queued','error') AND (standings_next_attempt_at IS NULL OR standings_next_attempt_at<=?) " +
         "ORDER BY COALESCE(standings_synced_at,''),season,league_id LIMIT 1",
       ).bind(nowIso).first<RecordValue>();
