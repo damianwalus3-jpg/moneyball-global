@@ -117,6 +117,29 @@ describe("Highlightly result parser", () => {
       matched_fixtures: 1,
     });
   });
+
+  it("deduplicates a provider event shared by different user accounts", () => {
+    const multiTenantMatches = [
+      { ...match, owner_id: "owner-a" },
+      { ...match, owner_id: "owner-b" },
+    ];
+    const result = inspectHighlightlyMatches({
+      data: [{
+        id: 98773,
+        date: "2026-12-17T19:00:00.000Z",
+        homeTeam: { name: "Club Brugge" },
+        awayTeam: { name: "KAA Gent" },
+        state: { description: "Finished", score: { current: "2 - 1" } },
+      }],
+    }, "2026-12-17", multiTenantMatches);
+    expect(result.matches).toHaveLength(1);
+    expect(result.diagnostics).toMatchObject({
+      candidate_team_pairs_found: 2,
+      candidate_kickoff_matches: 2,
+      candidate_ambiguous_matches: 0,
+      matched_fixtures: 1,
+    });
+  });
 });
 
 
