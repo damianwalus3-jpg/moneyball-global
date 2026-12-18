@@ -173,6 +173,14 @@ function exactFeedMatch(match: D1ResultMatchIdentity, feed: PublicScoreFixture):
   return Number.isFinite(matchTime) && Number.isFinite(feedTime) && Math.abs(matchTime - feedTime) <= 6 * 60 * 60 * 1000;
 }
 
+/** Return only observations that identify the exact Moneyball fixture. */
+export function getExactPublicFixtures(
+  match: D1ResultMatchIdentity,
+  fixtures: PublicScoreFixture[],
+): PublicScoreFixture[] {
+  return fixtures.filter((fixture) => exactFeedMatch(match, fixture));
+}
+
 export type ConfirmedPublicResult =
   | { home: number; away: number; status: "finished" }
   | { home: 0; away: 0; status: "void"; void_status: "PST" | "CANC" | "ABD" };
