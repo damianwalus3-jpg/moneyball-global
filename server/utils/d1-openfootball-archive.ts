@@ -139,8 +139,8 @@ export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueF
       league_id: leagueId,
       season: file.season,
       // OpenFootball exposes the match date but not a trustworthy timezone/kickoff instant.
-      // End-of-day UTC is deliberately conservative: same-day results cannot leak into an earlier kickoff.
-      kickoff_at: date + "T23:59:59.999Z",
+      // Midnight UTC is deliberately conservative: date-only matches cannot leak into any same-day pre-match history.
+      kickoff_at: date + "T00:00:00.000Z",
       status_short: "FT",
       status_long: "Match Finished",
       elapsed: null,
