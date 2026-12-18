@@ -139,6 +139,8 @@ describe("fair result date scheduling for coupon settlement", () => {
     expect(query.sql).toContain("lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play')");
     expect(query.sql).toContain("COUNT(*) BETWEEN 1 AND 20");
     expect(query.sql).toContain("COUNT(*) = c.target_legs");
+    expect(query.sql).toContain("upper(trim(COALESCE(c.coupon_type, ''))) = 'JACKPOT'");
+    expect(query.sql).toContain("upper(trim(COALESCE(c.coupon_type, ''))) <> 'JACKPOT'");
     expect(query.sql).toContain("= 'lost' THEN 1 ELSE 0 END) > 0");
     expect(query.sql).toContain("NOT IN ('won','lost','void') THEN 1 ELSE 0 END) = 0");
     expect(query.bindings).toEqual([200]);
