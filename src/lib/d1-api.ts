@@ -460,6 +460,7 @@ export interface D1EuropeanArchiveStatus {
     leagues_imported: number;
     last_synced_at: string | null;
     last_error_code: string | null;
+    next_attempt_at: string | null;
   }>;
   seasons: Array<{
     season: number;
@@ -471,6 +472,18 @@ export interface D1EuropeanArchiveStatus {
     unsupported: number;
     fixtures_count: number;
     last_synced_at: string | null;
+  }>;
+  errors: Array<{
+    season: number;
+    league_id: number;
+    league_name: string;
+    country: string;
+    status: string;
+    last_error_code: string | null;
+    next_attempt_at: string | null;
+    standings_status: string;
+    standings_last_error_code: string | null;
+    standings_next_attempt_at: string | null;
   }>;
   totals: {
     league_seasons: number;
@@ -537,10 +550,10 @@ export async function fetchD1EuropeanArchiveStatus(): Promise<D1EuropeanArchiveS
   return result;
 }
 
-export async function startD1EuropeanArchive(): Promise<D1EuropeanArchiveStartResult> {
+export async function startD1EuropeanArchive(retryFailed = false): Promise<D1EuropeanArchiveStartResult> {
   return await d1Request<D1ApiEnvelope & D1EuropeanArchiveStartResult>(
     "/api/d1/european-archive/start",
-    { method: "POST", body: JSON.stringify({ from_season: 2024 }) },
+    { method: "POST", body: JSON.stringify({ from_season: 2024, retry_failed: retryFailed }) },
   );
 }
 

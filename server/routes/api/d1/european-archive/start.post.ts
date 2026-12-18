@@ -1,4 +1,5 @@
 import { defineHandler } from "nitro";
+import { shouldSkipArchiveRetry } from "../../../../utils/d1-european-archive-retry";
 import {
   getD1Environment,
   getSessionUser,
@@ -16,6 +17,9 @@ export default defineHandler(async (event) => {
   if (!env || !db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
   const user = await getSessionUser(db, request);
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  const requestBody: unknown = await request.clone().json().catch(() => null);
+  const retryFailed = Boolean(requestBody && typeof requestBody === "object"
+    && !Array.isArray(requestBody) && (requestBody as Record<string, unknown>)["retry_failed"] === true);
   const apiTransportReady = Boolean(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || (env.API_FOOTBALL_PROXY_URL && env.API_FOOTBALL_PROXY_TOKEN && env.API_FOOTBALL_PROXY_TOKEN.length >= 32));
   if (!apiTransportReady) return jsonResponse({ ok: false, error: "API_FOOTBALL_SERVER_TRANSPORT_NOT_CONFIGURED" }, 503);
 
@@ -35,9 +39,7 @@ export default defineHandler(async (event) => {
       const lastSynced = Date.parse(String(existing?.last_synced_at ?? ""));
       const freshComplete = existing?.status === "complete" &&
         Number.isFinite(lastSynced) && Date.now() - lastSynced < catalogMaxAge;
-      const alreadyQueued = existing?.status === "queued" || existing?.status === "running";
-      const inBackoff = existing?.status === "error" && existing.next_attempt_at && existing.next_attempt_at > now;
-      if (freshComplete || alreadyQueued || inBackoff) continue;
+      if (freshComplete || shouldSkipArchiveRetry(existing?.status, existing?.next_attempt_at, new Date(now), retryFailed)) continue;
 
       await db.prepare(
         "INSERT INTO mb_european_archive_catalog " +
@@ -49,15 +51,21 @@ export default defineHandler(async (event) => {
       queuedCatalogs += 1;
     }
 
-    // An explicit owner action may resume fixture imports that previously stopped on provider errors.
-    await db.prepare(
-      "UPDATE mb_european_archive_seasons SET status='queued',next_attempt_at=NULL,last_error_code=NULL,updated_at=? " +
-      "WHERE status='error' AND (next_attempt_at IS NULL OR next_attempt_at<=?)",
-    ).bind(now, now).run();
-    await db.prepare(
-      "UPDATE mb_european_archive_seasons SET standings_status='queued',standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? " +
-      "WHERE standings_status='error' AND (standings_next_attempt_at IS NULL OR standings_next_attempt_at<=?)",
-    ).bind(now, now).run();
+    // An explicit retry action may override the importer backoff, but normal
+    // "create/resume" clicks must respect the provider retry window.
+    const fixtureRetrySql = retryFailed
+      ? "UPDATE mb_european_archive_seasons SET status='queued',next_attempt_at=NULL,last_error_code=NULL,updated_at=? WHERE status='error'"
+      : "UPDATE mb_european_archive_seasons SET status='queued',next_attempt_at=NULL,last_error_code=NULL,updated_at=? WHERE status='error' AND (next_attempt_at IS NULL OR next_attempt_at<=?)";
+    const standingsRetrySql = retryFailed
+      ? "UPDATE mb_european_archive_seasons SET standings_status='queued',standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? WHERE standings_status='error'"
+      : "UPDATE mb_european_archive_seasons SET standings_status='queued',standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? WHERE standings_status='error' AND (standings_next_attempt_at IS NULL OR standings_next_attempt_at<=?)";
+    if (retryFailed) {
+      await db.prepare(fixtureRetrySql).bind(now).run();
+      await db.prepare(standingsRetrySql).bind(now).run();
+    } else {
+      await db.prepare(fixtureRetrySql).bind(now, now).run();
+      await db.prepare(standingsRetrySql).bind(now, now).run();
+    }
 
     const pending = await db.prepare(
       "SELECT COUNT(*) AS count FROM mb_european_archive_seasons WHERE status IN ('queued','running','partial') OR standings_status IN ('queued','error')",
@@ -69,7 +77,10 @@ export default defineHandler(async (event) => {
       range_end: currentYear,
       queued_catalogs: queuedCatalogs,
       pending_league_seasons: Number(pending?.count ?? 0),
-      message: "Katalog sezonów został dodany do kolejki. Import danych ruszy automatycznie w zadaniu cyklicznym.",
+      retry_failed_requested: retryFailed,
+      message: retryFailed
+        ? "Błędne pozycje zostały ponownie dodane do kolejki. Import ruszy w najbliższym zadaniu cyklicznym."
+        : "Katalog sezonów został dodany do kolejki. Import danych ruszy automatycznie w zadaniu cyklicznym.",
     });
   } catch {
     return jsonResponse({ ok: false, error: "EUROPEAN_ARCHIVE_QUEUE_FAILED" }, 503);
