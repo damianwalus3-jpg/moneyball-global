@@ -137,7 +137,7 @@ describe("shared European archive history integration", () => {
     expect(capturedSql).toContain("mb_european_archive_fixtures");
     expect(capturedSql).toContain("mb_european_archive_seasons");
     expect(capturedSql).toContain("json_each(?)");
-    expect(capturedSql).toContain("ROW_NUMBER() OVER (PARTITION BY tracked_team");
+    expect(capturedSql).toContain("ROW_NUMBER() OVER (PARTITION BY country,tracked_team");
     expect(capturedSql).toContain("team_rank<=10");
     expect(capturedSql).toContain("IN ('FT','AET','PEN')");
     expect(capturedSql).toContain("f.fulltime_home IS NOT NULL");
