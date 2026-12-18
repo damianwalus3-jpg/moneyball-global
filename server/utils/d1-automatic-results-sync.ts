@@ -1093,6 +1093,7 @@ export async function runD1AutomaticResultSync(
       coupon_reconciliation_sweep_examined: couponSweep.examined,
       coupon_reconciliation_sweep_settled: couponSweep.settled,
       coupon_reconciliation_sweep_errors: couponSweep.errors,
+      ...couponDiagnosticSummary,
       coupon_leg_snapshot_settlements: 0,
     };
   }
