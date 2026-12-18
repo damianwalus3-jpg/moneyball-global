@@ -37,7 +37,7 @@ function Statystyki(){
    <StatCard label="Prognozy" value={s.predictions.total} icon={Target}/><StatCard label="Zatwierdzone" value={s.predictions.approved} tone="primary"/><StatCard label="Odrzucone" value={s.predictions.rejected}/><StatCard label="Skuteczność" value={fmtPct(s.predictions.win_rate)}/>
    <StatCard label="Kupony" value={s.coupons.total}/><StatCard label="W grze" value={s.coupons.pending}/><StatCard label="Świeże kursy (6h)" value={s.fresh_quotes}/><StatCard label="Bankroll" value={s.finance.bankroll==null?"—":fmtMoney(s.finance.bankroll)}/>
   </div>
-  <section className="surface-card mt-4 p-4 sm:p-5">
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
     <div><h2 className="font-bold uppercase">Historia i skuteczność kuponów</h2><p className="mt-1 max-w-2xl text-xs text-muted-foreground">Każdy zapisany kupon liczony jest jeden raz. Skuteczność = wygrane ÷ (wygrane + przegrane). Kupony w grze, zwroty i anulowane nie zmieniają tego procentu.</p></div>
     <Button size="sm" variant="outline" asChild><Link to="/kupony">Otwórz pełną historię</Link></Button>
@@ -55,7 +55,7 @@ function Statystyki(){
       const stats=summarizeCoupons(rows);
       const typeMonthlyTrend=buildMonthlyCouponTrend(rows,6);
       const width=Math.max(0,Math.min(100,stats.winRate??0));
-      return <article key={group.type} className="rounded-xl border border-border p-4">
+      return <article key={group.type} className="surface-card analytics-group-card p-4">
        <div className="flex items-start justify-between gap-2"><div><div className="eyebrow text-primary">{group.title}</div><h3 className="mt-1 font-semibold">{group.description}</h3></div><span className="rounded-full border border-border px-2.5 py-1 text-xs font-semibold">{stats.total} kuponów</span></div>
        <div className="mt-4 flex items-end justify-between gap-2"><span className="text-sm text-muted-foreground">Skuteczność</span><strong className="num text-2xl">{fmtPct(stats.winRate)}</strong></div>
        <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={"Skuteczność "+group.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={width}><div className="h-full rounded-full bg-primary transition-[width]" style={{width:width+"%"}}/></div>
@@ -90,7 +90,7 @@ function Statystyki(){
     <p className="mt-3 text-xs text-muted-foreground">Każdy rodzaj ma własne liczniki, skuteczność, miesięczną historię trafień, ROI i bilans netto. MAIN, MEGA, EXTRA, JACKPOT i TEST są liczone niezależnie — EXTRA nie jest łączony z MEGA.</p>
    </>}
   </section>
-  <section className="surface-hero mt-4 p-4 sm:p-5">
+  <section className="surface-hero analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
     <div><div className="eyebrow text-primary">Pula kontrolna · poza kuponami</div><h2 className="mt-1 text-xl font-bold">Prognozy zatwierdzone, ale niewybrane</h2><p className="mt-1 max-w-2xl text-sm text-muted-foreground">Śledzimy wszystkie zaakceptowane przez MONEYBALL typy, które nie zostały dodane do żadnego kuponu. To niezależny pomiar jakości prognoz — nie wpływa na bankroll ani wynik kuponów.</p></div>
     <div className="rounded-xl border border-border bg-background/40 px-3 py-2 text-right"><div className="eyebrow">Skuteczność</div><div className="num text-3xl font-bold">{fmtPct(s.selection_groups.approved_unselected.win_rate)}</div><div className="text-[11px] text-muted-foreground">W / (W + P)</div></div>
@@ -117,11 +117,11 @@ function Statystyki(){
    </div>
    <p className="mt-3 text-xs text-muted-foreground">Do puli trafiają wyłącznie prognozy ze statusem WYBRANY, które nie występują w żadnym rekordzie coupon_legs. Wygrane i przegrane wymagają zweryfikowanego wyniku meczu. Typ dodany kiedykolwiek do kuponu pozostaje w grupie wybranych, także gdy kupon został później anulowany.</p>
   </section>
-  <section className="surface-card mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Porównanie grup</h2><p className="mt-1 text-xs text-muted-foreground">Wyniki prognoz w kuponach porównujemy z zatwierdzonymi typami, których nigdy nie użyto w kuponie. Odrzucone pozostają osobną grupą.</p><div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Porównanie grup</h2><p className="mt-1 text-xs text-muted-foreground">Wyniki prognoz w kuponach porównujemy z zatwierdzonymi typami, których nigdy nie użyto w kuponie. Odrzucone pozostają osobną grupą.</p><div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Wybrane do kuponów</div><div className="num text-2xl font-semibold">{s.selection_groups.selected.total}</div><div className="mt-1 text-sm">W: {s.selection_groups.selected.won} · P: {s.selection_groups.selected.lost} · Oczekujące: {s.selection_groups.selected.pending}</div><div className="mt-1 text-sm font-semibold">Skuteczność: {fmtPct(s.selection_groups.selected.win_rate)}</div></div>
    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Odrzucone, niewybrane</div><div className="num text-2xl font-semibold">{s.selection_groups.rejected_unselected.total}</div><div className="mt-1 text-sm text-muted-foreground">Osobna grupa kontrolna — nie jest mieszana z prognozami zaakceptowanymi.</div></div>
   </div></section>
-  <section className="surface-card mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Wynik finansowy</h2><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Wynik finansowy</h2><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
    <div><div className="eyebrow">Suma stawek</div><div className="num text-xl font-semibold">{fmtMoney(s.finance.total_staked)}</div></div>
    <div><div className="eyebrow">Zwroty</div><div className="num text-xl font-semibold">{fmtMoney(s.finance.total_returned)}</div></div>
    <div><div className="eyebrow">Zysk / strata netto</div><div className="num text-xl font-semibold text-muted-foreground">{fmtMoney(s.finance.net_profit)}</div></div>
