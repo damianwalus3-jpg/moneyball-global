@@ -306,6 +306,7 @@ export async function fetchOpenMatchdayResults(
   rotationSlot: number,
   maxFiles = 8,
   fetcher: typeof fetch = fetch,
+  priorityMatches: Array<D1ResultMatchIdentity & { country?: string; competition?: string }> = [],
 ): Promise<{ fixtures: PublicScoreFixture[]; competitionsQueried: string[]; errors: string[] }> {
   const errors: string[] = [];
   const groups = new Map<string, Array<D1ResultMatchIdentity & { country?: string; competition?: string }>>();
@@ -318,7 +319,19 @@ export async function fetchOpenMatchdayResults(
   }
 
   const folders = [...groups.keys()].sort();
-  const selectedFolders = rotateWindow(folders, rotationSlot, maxFiles);
+  const priorityFolders = [...new Set(priorityMatches
+    .map((match) => selectOpenMatchdayFolder(match))
+    .filter((folder): folder is string => Boolean(folder && groups.has(folder))))];
+  const remainingFolders = folders.filter((folder) => !priorityFolders.includes(folder));
+  const safeLimit = Number.isFinite(maxFiles) ? Math.max(0, Math.trunc(maxFiles)) : 8;
+  const priorityLimit = Math.min(priorityFolders.length, safeLimit);
+  // Coupon-linked competitions are considered first. If there are more priority
+  // leagues than the per-run budget, rotate within that queue so one stale coupon
+  // cannot permanently block the other competitions.
+  const selectedPriorityFolders = rotateWindow(priorityFolders, rotationSlot, priorityLimit);
+  const remainingLimit = Math.max(0, safeLimit - selectedPriorityFolders.length);
+  const selectedRemainingFolders = rotateWindow(remainingFolders, rotationSlot, remainingLimit);
+  const selectedFolders = [...selectedPriorityFolders, ...selectedRemainingFolders];
   const requests = await Promise.allSettled(selectedFolders.map(async (folder) => {
     const url = OPEN_MATCHDAY_BASE + folder + "/results_" + OPEN_MATCHDAY_SEASON + ".csv";
     const response = await fetcher(url, {
