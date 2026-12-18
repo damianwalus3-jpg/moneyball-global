@@ -72,3 +72,63 @@ export function calculateD1CouponFinance(input: D1CouponFinanceInput): D1CouponF
     payout,
   };
 }
+
+
+/**
+ * Aggregate-only audit of settled official coupons and their bankroll ledger.
+ * It deliberately returns counts, never owner IDs, coupon IDs, individual stakes,
+ * payout amounts or account balances.
+ */
+export function buildD1CouponFinanceIntegrityQuery(): string {
+  return (
+    "WITH coupon_transactions AS (" +
+    " SELECT owner_id, coupon_id, " +
+    " SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN 1 ELSE 0 END) AS return_count, " +
+    " ROUND(SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN amount ELSE 0 END), 2) AS return_amount, " +
+    " SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN 1 ELSE 0 END) AS stake_count " +
+    " FROM bankroll_transactions WHERE coupon_id IS NOT NULL GROUP BY owner_id, coupon_id" +
+    "), settled_official_coupons AS (" +
+    " SELECT c.id, c.owner_id, lower(trim(COALESCE(c.status, ''))) AS status, " +
+    " c.stake, c.potential_return, c.settled_at, " +
+    " COALESCE(t.return_count, 0) AS return_count, " +
+    " COALESCE(t.return_amount, 0) AS return_amount, " +
+    " COALESCE(t.stake_count, 0) AS stake_count " +
+    " FROM coupons c LEFT JOIN coupon_transactions t " +
+    " ON t.owner_id = c.owner_id AND t.coupon_id = c.id " +
+    " WHERE upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER' " +
+    " AND lower(trim(COALESCE(c.status, ''))) IN ('won','lost','void')" +
+    "), recent_settlements AS (" +
+    " SELECT * FROM settled_official_coupons " +
+    " WHERE julianday(settled_at) >= julianday('now', '-24 hours')" +
+    "), ledger_balances AS (" +
+    " SELECT owner_id, id, occurred_at, balance_after, " +
+    " ROUND(SUM(CASE " +
+    " WHEN lower(COALESCE(transaction_type, '')) IN ('deposit','return') THEN ABS(amount) " +
+    " WHEN lower(COALESCE(transaction_type, '')) = 'adjustment' THEN amount " +
+    " ELSE -ABS(amount) END) OVER (PARTITION BY owner_id ORDER BY occurred_at, id " +
+    " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), 2) AS expected_balance " +
+    " FROM bankroll_transactions" +
+    ") " +
+    "SELECT " +
+    " (SELECT COUNT(*) FROM recent_settlements) AS settled_official_coupons_24h, " +
+    " (SELECT COUNT(*) FROM recent_settlements WHERE " +
+    " (status = 'won' AND return_count = 1 AND potential_return IS NOT NULL " +
+    " AND ABS(return_amount - potential_return) <= 0.01) OR " +
+    " (status = 'void' AND return_count = 1 AND stake IS NOT NULL " +
+    " AND ABS(return_amount - stake) <= 0.01)) AS coupons_with_one_correct_return_24h, " +
+    " (SELECT COUNT(*) FROM recent_settlements WHERE status = 'lost' AND return_count = 0) AS lost_coupons_without_return_24h, " +
+    " (SELECT COUNT(*) FROM recent_settlements WHERE status IN ('won','void') AND " +
+    " (return_count = 0 OR (status = 'won' AND potential_return IS NULL) OR (status = 'void' AND stake IS NULL))) AS missing_required_returns_24h, " +
+    " (SELECT COUNT(*) FROM recent_settlements WHERE return_count > 1) AS duplicate_return_coupons_24h, " +
+    " (SELECT COUNT(*) FROM recent_settlements WHERE status = 'lost' AND return_count > 0) AS lost_coupons_with_return_24h, " +
+    " (SELECT COUNT(*) FROM recent_settlements WHERE status IN ('won','void') AND return_count = 1 AND " +
+    " ((status = 'won' AND (potential_return IS NULL OR ABS(return_amount - potential_return) > 0.01)) OR " +
+    " (status = 'void' AND (stake IS NULL OR ABS(return_amount - stake) > 0.01))) " +
+    " ) AS return_amount_mismatches_24h, " +
+    " (SELECT COUNT(*) FROM recent_settlements WHERE stake_count <> 1) AS stake_transaction_count_mismatches_24h, " +
+    " (SELECT COUNT(*) FROM ledger_balances WHERE julianday(occurred_at) >= julianday('now', '-24 hours') " +
+    " AND balance_after IS NOT NULL AND ABS(balance_after - expected_balance) > 0.01) AS bankroll_balance_mismatches_24h, " +
+    " (SELECT COUNT(*) FROM ledger_balances WHERE julianday(occurred_at) >= julianday('now', '-24 hours') " +
+    " AND balance_after IS NULL) AS bankroll_balance_missing_24h"
+  );
+}
