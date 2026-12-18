@@ -30,6 +30,19 @@ describe("shared European archive history integration", () => {
     expect(plan.search_terms).not.toContain("united");
   });
 
+  it("does not guess a club's domestic country for UEFA fixtures marked World", () => {
+    const plan = buildEuropeanArchiveHistorySearchPlan([
+      {
+        country: "World",
+        home_team: "Real Madrid",
+        away_team: "Manchester City",
+        kickoff_at: "2026-12-10T20:00:00.000Z",
+      },
+    ]);
+    expect(plan.countries).toEqual([]);
+    expect(plan.search_terms).toEqual([]);
+  });
+
   it("queries only completed archive fixtures and maps 90-minute scores", async () => {
     let capturedSql = "";
     let capturedBindings: unknown[] = [];
