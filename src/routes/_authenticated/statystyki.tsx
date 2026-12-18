@@ -1,12 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Target } from "lucide-react";
-import { d1CouponsQuery } from "@/lib/queries";
-import { getCouponAnalyticsType, summarizeCoupons } from "@/lib/coupon-analytics";
+import { d1CouponsQuery, liveD1StatisticsQuery } from "@/lib/queries";
+import { buildMonthlyCouponTrend, getCouponAnalyticsType, summarizeCoupons } from "@/lib/coupon-analytics";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fmtMoney, fmtPct } from "@/lib/format";
-import { liveD1StatisticsQuery } from "@/lib/queries";
 export const Route=createFileRoute("/_authenticated/statystyki")({
  head:()=>({meta:[{title:"Statystyki — MONEYBALL GLOBAL 2.0"}]}),
  loader:({context})=>context.queryClient.ensureQueryData(liveD1StatisticsQuery()),
@@ -20,6 +19,7 @@ function Statystyki(){
  const s=q.data;
  const couponRows=couponQuery.data??[];
  const couponSummary=summarizeCoupons(couponRows);
+ const monthlyTrend=buildMonthlyCouponTrend(couponRows,6);
  const couponGroups=[
   {type:"MAIN" as const,title:"MAIN",description:"Kupony pojedyncze"},
   {type:"MEGA" as const,title:"MEGA",description:"Kupony AKO"},
@@ -68,6 +68,22 @@ function Statystyki(){
      })}
     </div>
     {couponSummary.otherStatus>0&&<p className="mt-3 text-xs text-muted-foreground">Poza standardowymi statusami: {couponSummary.otherStatus} rekordów. Zostają wyłączone ze skuteczności.</p>}
+    {monthlyTrend.length>0&&<section className="mt-5 border-t border-border pt-4">
+     <div><h3 className="font-bold uppercase">Skuteczność w czasie</h3><p className="mt-1 text-xs text-muted-foreground">Ostatnie 6 miesięcy z rozliczonymi kuponami · miesiąc rozliczenia w czasie belgijskim.</p></div>
+     <div className="mt-3 space-y-3">
+      {monthlyTrend.map(month=><div key={month.key} className="grid grid-cols-[52px_1fr_auto] items-center gap-3">
+       <span className="text-xs font-semibold capitalize text-muted-foreground">{month.label}</span>
+       <div className="min-w-0">
+        <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={"Skuteczność "+month.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={month.winRate}>
+         <div className="h-full rounded-full bg-primary" style={{width:month.winRate+"%"}}/>
+        </div>
+        <div className="mt-1 text-[11px] text-muted-foreground">W: {month.won} · P: {month.lost}</div>
+       </div>
+       <strong className="num text-sm">{fmtPct(month.winRate)}</strong>
+      </div>)}
+     </div>
+    </section>}
+
     {couponRows.some(c=>getCouponAnalyticsType(c.coupon_type)==="OTHER")&&<div className="mt-3 rounded-lg border border-border p-3 text-sm"><strong>Pozostałe / historyczne typy:</strong> {summarizeCoupons(couponRows.filter(c=>getCouponAnalyticsType(c.coupon_type)==="OTHER")).total} kuponów. Nie są przypisywane do MAIN, MEGA ani JACKPOT.</div>}
    </>}
   </section>
