@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildMonthlyCouponTrend,
   couponMatchesAnalyticsFilter,
+  couponMatchesExactGroup,
   getCouponAnalyticsType,
   summarizeCoupons,
   type CouponAnalyticsRecord,
@@ -31,6 +32,17 @@ describe("coupon analytics", () => {
       lost: 1,
       winRate: 50,
     });
+  });
+
+  it("keeps every coupon type in its own exact statistics group", () => {
+    expect(couponMatchesExactGroup("MAIN", "MAIN")).toBe(true);
+    expect(couponMatchesExactGroup("MEGA", "MEGA")).toBe(true);
+    expect(couponMatchesExactGroup("EXTRA", "EXTRA")).toBe(true);
+    expect(couponMatchesExactGroup("EXTRA", "MEGA")).toBe(false);
+    expect(couponMatchesExactGroup("JACKPOT", "JACKPOT")).toBe(true);
+    expect(couponMatchesExactGroup("TEST", "TEST")).toBe(true);
+    expect(couponMatchesExactGroup("LEGACY", "OTHER")).toBe(true);
+    expect(couponMatchesExactGroup("TEST", "OTHER")).toBe(false);
   });
 
   it("groups legacy EXTRA coupons into MEGA without merging TEST", () => {
