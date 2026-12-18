@@ -30,13 +30,13 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-4 border-b border-border/70 pb-5 sm:mb-7 sm:flex-row sm:items-end sm:justify-between">
+    <div className="page-header mb-6 flex flex-col gap-4 border-b border-border/70 pb-5 sm:mb-7 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         {eyebrow && <div className="eyebrow mb-3 inline-flex w-fit items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 text-primary"><span className="inline-block size-1.5 rounded-full bg-primary shadow-[0_0_10px_var(--primary)]" />{eyebrow}</div>}
         <h1 className="font-display text-4xl font-bold leading-none tracking-wide sm:text-5xl">{title}</h1>
         {description && <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-[15px]">{description}</p>}
       </div>
-      {actions && <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end [&_button]:min-h-10">{actions}</div>}
+      {actions && <div className="page-header__actions flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end [&_button]:min-h-10">{actions}</div>}
     </div>
   );
 }
@@ -53,7 +53,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="surface-card flex flex-col items-center border-dashed px-6 py-12 text-center">
+    <div className="surface-card empty-state flex flex-col items-center border-dashed px-6 py-12 text-center">
       <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
         <Icon className="size-6" />
       </div>
@@ -80,7 +80,7 @@ export function StatCard({
   className?: string;
 }) {
   return (
-    <div className={cn(tone === "primary" ? "surface-hero" : "surface-card", "metric-card relative min-h-32 overflow-hidden p-4 sm:p-5", tone === "warning" && "border-warning/25", tone === "danger" && "border-destructive/25", className)}>
+    <div data-tone={tone} className={cn(tone === "primary" ? "surface-hero" : "surface-card", "metric-card relative min-h-32 overflow-hidden p-4 sm:p-5", tone === "warning" && "border-warning/25", tone === "danger" && "border-destructive/25", className)}>
       <div className="flex items-center justify-between gap-3">
         <span className="eyebrow leading-snug">{label}</span>
         {Icon && (
@@ -122,7 +122,7 @@ export function TypeBadge({ type }: { type: Market }) {
 
 export function PageLoader() {
   return (
-    <div className="flex min-h-[40vh] items-center justify-center text-muted-foreground">
+    <div className="page-loader flex min-h-[40vh] items-center justify-center text-muted-foreground">
       <Loader2 className="mr-2 size-5 animate-spin" /> Wczytywanie danych…
     </div>
   );
