@@ -5,7 +5,7 @@ import {
   buildD1PendingCouponMatchJoin,
   chunkD1PendingResultMatchIds,
   buildD1OldestPendingCouponMatchesQuery,
-  selectOldestD1ResultDates,
+  selectFairD1ResultDates,
 } from "./d1-automatic-results-sync";
 
 describe("D1 pending result ID batching", () => {
@@ -104,7 +104,7 @@ describe("active coupon settlement retry selection", () => {
 });
 
 
-describe("oldest-first pending coupon settlement queue", () => {
+describe("fair result date scheduling for coupon settlement", () => {
   it("prioritizes coupon-linked fixtures by original coupon creation time", () => {
     const query = buildD1OldestPendingCouponMatchesQuery(500);
     expect(query.sql).toContain("GROUP BY COALESCE(p.match_id, cl.match_id)");
@@ -113,17 +113,34 @@ describe("oldest-first pending coupon settlement queue", () => {
     expect(query.bindings).toEqual([400]);
   });
 
-  it("selects the oldest unresolved dates before newer dates without rotation", () => {
-    expect(selectOldestD1ResultDates([
-      "2026-12-18", "2026-12-17", "2026-12-16", "2026-12-15", "2026-12-14",
-    ], 4)).toEqual([
+  it("rotates the background date window so a missing old feed cannot starve newer dates", () => {
+    const dates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
+    expect(selectFairD1ResultDates(dates, [], 0, 4)).toEqual([
       "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17",
+    ]);
+    expect(selectFairD1ResultDates(dates, [], 1, 4)).toEqual([
+      "2026-12-18", "2026-12-14", "2026-12-15", "2026-12-16",
     ]);
   });
 
-  it("deduplicates dates and rejects malformed date keys", () => {
-    expect(selectOldestD1ResultDates([
+  it("reserves half the date budget for active coupons and rotates both queues", () => {
+    const dates = [
+      "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17",
+      "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21",
+    ];
+    const couponDates = ["2026-12-17", "2026-12-16", "2026-12-15", "2026-12-14"];
+    expect(selectFairD1ResultDates(dates, couponDates, 0, 4)).toEqual([
+      "2026-12-17", "2026-12-16", "2026-12-18", "2026-12-19",
+    ]);
+    expect(selectFairD1ResultDates(dates, couponDates, 1, 4)).toEqual([
+      "2026-12-15", "2026-12-14", "2026-12-20", "2026-12-21",
+    ]);
+  });
+
+  it("deduplicates dates, ignores malformed or unavailable coupon dates, and respects limits", () => {
+    expect(selectFairD1ResultDates([
       "2026-12-17", "2026-12-17", "bad", "2026-12-18",
-    ])).toEqual(["2026-12-17", "2026-12-18"]);
+    ], ["bad", "2026-12-19"], 0, 4)).toEqual(["2026-12-17", "2026-12-18"]);
+    expect(selectFairD1ResultDates(["2026-12-17"], [], 0, 0)).toEqual([]);
   });
 });
