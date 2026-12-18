@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: moneyball-preview-d1
+  cancel-in-progress: false
+
 jobs:
   inspect:
     if: github.event.pull_request.head.ref == 'feature/openfootball-free-archive-import' && github.event.pull_request.head.repo.full_name == github.repository
