@@ -31,3 +31,27 @@ describe("coupon Brussels date filter", () => {
     expect(getBrusselsYesterdayKey(new Date("2026-03-29T00:30:00.000Z"))).toBe("2026-03-28");
   });
 });
+
+
+describe("coupon navigation search", () => {
+  it("accepts each supported type and all-history date filter", async () => {
+    const { normalizeCouponNavigationSearch } = await import("./coupon-date-filter");
+    for (const couponType of ["MAIN", "MEGA", "EXTRA", "JACKPOT", "TEST", "OTHER"]) {
+      expect(normalizeCouponNavigationSearch({ couponType, couponDate: "all" })).toEqual({
+        couponType,
+        couponDate: "all",
+      });
+    }
+  });
+
+  it("keeps normal Kupony defaults when no navigation filters are supplied", async () => {
+    const { normalizeCouponNavigationSearch } = await import("./coupon-date-filter");
+    expect(normalizeCouponNavigationSearch({})).toEqual({ couponType: "ALL", couponDate: "yesterday" });
+  });
+
+  it("rejects unknown types and dates and normalizes case and whitespace", async () => {
+    const { normalizeCouponNavigationSearch } = await import("./coupon-date-filter");
+    expect(normalizeCouponNavigationSearch({ couponType: "DROP TABLE", couponDate: "future" })).toEqual({ couponType: "ALL", couponDate: "yesterday" });
+    expect(normalizeCouponNavigationSearch({ couponType: " mega ", couponDate: "today" })).toEqual({ couponType: "MEGA", couponDate: "today" });
+  });
+});
