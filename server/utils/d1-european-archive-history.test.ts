@@ -172,11 +172,13 @@ describe("shared European archive history integration", () => {
     ];
 
     const merged = mergeEuropeanArchiveHistory([verified], archive);
-    expect(merged.archive_rows_added).toBe(2);
-    expect(merged.duplicate_archive_rows_ignored).toBe(1);
-    expect(merged.rows).toHaveLength(3);
+    expect(merged.archive_rows_added).toBe(1);
+    expect(merged.duplicate_archive_rows_ignored).toBe(2);
+    expect(merged.rows).toHaveLength(2);
     expect(merged.rows[0]?.id).toBe("verified-1");
-    expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:502")).toBe(true);
+    expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:503")).toBe(true);
+    expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:501")).toBe(false);
+    expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:502")).toBe(false);
   });
 
   it("deduplicates a score representation difference but retains a distinct later fixture", () => {
