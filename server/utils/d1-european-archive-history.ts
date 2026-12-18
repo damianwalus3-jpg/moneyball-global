@@ -212,7 +212,7 @@ function sameArchivedFixture(left: HistoricalMatchRow, right: HistoricalMatchRow
   if (!teamNamesMatch(left.home_team, right.home_team) ||
       !teamNamesMatch(left.away_team, right.away_team)) return false;
   const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const leftCountry = normalizeCountry(left.country);
   const rightCountry = normalizeCountry(right.country);
   if (leftCountry && rightCountry && leftCountry !== rightCountry) return false;
