@@ -13,6 +13,7 @@ export interface EuropeanArchiveHistoryRead {
   rows: HistoricalMatchRow[];
   countries_queried: number;
   search_terms: number;
+  search_entries: Array<{ country: string; term: string }>;
   fetched_rows: number;
   lookback_days: number;
 }
@@ -44,9 +45,10 @@ function validString(value: unknown): string | null {
  */
 export function buildEuropeanArchiveHistorySearchPlan(
   targets: EuropeanArchiveHistoryTarget[],
-): { countries: string[]; search_terms: string[] } {
+): { countries: string[]; search_terms: string[]; search_entries: Array<{ country: string; term: string }> } {
   const countries = new Set<string>();
   const terms = new Set<string>();
+  const entries = new Map<string, { country: string; term: string }>();
 
   for (const target of targets) {
     const country = validString(target.country);
@@ -63,7 +65,9 @@ export function buildEuropeanArchiveHistorySearchPlan(
         .sort((a, b) => b.length - a.length || a.localeCompare(b))
         .slice(0, 2);
       for (const token of distinctive.length ? distinctive : [normalized]) {
-        if (token) terms.add(token);
+        if (!token) continue;
+        terms.add(token);
+        entries.set(country.toLowerCase() + "|" + token, { country, term: token });
       }
     }
   }
@@ -71,6 +75,7 @@ export function buildEuropeanArchiveHistorySearchPlan(
   return {
     countries: [...countries].sort((a, b) => a.localeCompare(b)),
     search_terms: [...terms].sort((a, b) => a.localeCompare(b)),
+    search_entries: [...entries.values()].sort((a, b) => a.country.localeCompare(b.country) || a.term.localeCompare(b.term)),
   };
 }
 
@@ -86,9 +91,10 @@ function archiveHistorySql(countryCount: number): string {
       "AND f.kickoff_at>=? AND f.kickoff_at<? " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
-      "AND EXISTS (SELECT 1 FROM json_each(?) AS search_term " +
-        "WHERE instr(lower(f.home_team),search_term.value)>0 " +
-        "OR instr(lower(f.away_team),search_term.value)>0)" +
+      "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
+        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
+        "AND (instr(lower(f.home_team),json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(f.away_team),json_extract(search_entry.value,'$.term'))>0))" +
     "), appearances AS (" +
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
       "fulltime_home,fulltime_away,home_team AS tracked_team FROM eligible " +
@@ -135,6 +141,7 @@ function parseArchiveHistoryRow(value: Record<string, unknown>): HistoricalMatch
     home_team: homeTeam,
     away_team: awayTeam,
     competition,
+    country: validString(value["country"]),
     kickoff_at: new Date(kickoffMs).toISOString(),
     home_score: homeScore,
     away_score: awayScore,
@@ -156,10 +163,11 @@ export async function readD1EuropeanArchiveHistory(
     rows: [],
     countries_queried: plan.countries.length,
     search_terms: plan.search_terms.length,
+    search_entries: plan.search_entries,
     fetched_rows: 0,
     lookback_days: EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS,
   };
-  if (!plan.countries.length || !plan.search_terms.length) return empty;
+  if (!plan.countries.length || !plan.search_entries.length) return empty;
 
   const kickoffs = targets
     .map((target) => Date.parse(String(target.kickoff_at ?? "")))
@@ -171,7 +179,7 @@ export async function readD1EuropeanArchiveHistory(
   const from = new Date(earliestKickoff - EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS).toISOString();
   const before = new Date(latestKickoff).toISOString();
   const statement = db.prepare(archiveHistorySql(plan.countries.length))
-    .bind(...plan.countries, from, before, JSON.stringify(plan.search_terms));
+    .bind(...plan.countries, from, before, JSON.stringify(plan.search_entries));
   const result = await statement.all<Record<string, unknown>>();
   const rawRows = result.results ?? [];
   const rows = rawRows
