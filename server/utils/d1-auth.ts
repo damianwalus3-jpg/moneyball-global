@@ -147,6 +147,19 @@ export function randomToken(byteLength = 32): string {
   return toBase64(bytes).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
+/** Generate an unbiased eight-digit, human-enterable device-pairing code. */
+export function randomDevicePairingCode(): string {
+  const range = 100_000_000;
+  const acceptedUpperBound = Math.floor(0x1_0000_0000 / range) * range;
+  const bytes = new Uint32Array(1);
+  let value = acceptedUpperBound;
+  while (value >= acceptedUpperBound) {
+    crypto.getRandomValues(bytes);
+    value = bytes[0] ?? acceptedUpperBound;
+  }
+  return String(value % range).padStart(8, "0");
+}
+
 const PASSWORD_HASH_ITERATIONS = 120_000;
 
 function randomSaltHex(byteLength = 16): string {
