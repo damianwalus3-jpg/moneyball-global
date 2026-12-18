@@ -68,8 +68,8 @@ describe("European league season archive parsing", () => {
         },
         league: { id: 78, season: 2024, name: "Bundesliga", country: "Germany", round: "Regular Season - 1" },
         teams: {
-          home: { id: 10, name: "Team A" },
-          away: { id: 11, name: "Team B" },
+          home: { id: 10, name: "Bayern Munich" },
+          away: { id: 11, name: "Borussia Dortmund" },
         },
         goals: { home: 2, away: 1 },
         score: { halftime: { home: 1, away: 0 }, fulltime: { home: 2, away: 1 } },
@@ -77,7 +77,7 @@ describe("European league season archive parsing", () => {
       {
         fixture: { id: 12346, date: "2024-08-24T18:30:00+00:00", status: { short: "FT" } },
         league: { id: 78, season: 2024, name: "Bundesliga", country: "Germany" },
-        teams: { home: { name: "Team A U19" }, away: { name: "Team B U19" } },
+        teams: { home: { name: "Bayern Munich U19" }, away: { name: "Borussia Dortmund U19" } },
         goals: { home: 1, away: 0 },
       },
     ], leagueSeason);
@@ -88,8 +88,8 @@ describe("European league season archive parsing", () => {
       league_id: 78,
       season: 2024,
       status_short: "FT",
-      home_team: "Team A",
-      away_team: "Team B",
+      home_team: "Bayern Munich",
+      away_team: "Borussia Dortmund",
       home_score: 2,
       away_score: 1,
       halftime_home: 1,
@@ -132,7 +132,7 @@ describe("European league season archive parsing", () => {
           standings: [[
             {
               rank: 1,
-              team: { id: 10, name: "Team A" },
+              team: { id: 10, name: "Bayern Munich" },
               points: 76,
               goalsDiff: 45,
               group: "Regular Season",
@@ -146,7 +146,7 @@ describe("European league season archive parsing", () => {
             },
             {
               rank: 2,
-              team: { id: 11, name: "Team B U19" },
+              team: { id: 11, name: "Borussia Dortmund U19" },
               points: 60,
               goalsDiff: 20,
               all: { played: 34, win: 18, draw: 6, lose: 10, goals: { for: 60, against: 40 } },
@@ -162,7 +162,7 @@ describe("European league season archive parsing", () => {
       group_name: "Regular Season",
       rank: 1,
       team_id: 10,
-      team_name: "Team A",
+      team_name: "Bayern Munich",
       points: 76,
       goals_diff: 45,
       played: 34,
