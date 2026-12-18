@@ -109,3 +109,39 @@ Latest application-code head: `eb4406b2683755d36c9ed1883365b64102de9afb`.
 - The one-time Preview import token was removed successfully.
 - Staging provisioning run `50374214651` and capacity inspection run `50374214822`: SUCCESS. Production data migration run `50374214654`: SKIPPED.
 - PR #293 remains OPEN / DRAFT. No production migration, production archive import or cutover occurred.
+
+
+## Synthetic paired archive ablation and latest complete validation — 2026-12-18
+
+Latest fully validated head: `34e3bc5e7ca639caf98354366671609fc779d8c8`.
+
+The Preview workflow now runs a second, read-only paired benchmark that constructs a **synthetic limited-history baseline** from at most four prior public archive results per target team, then compares it against the fuller shared archive on the same chronological target fixtures. This does not read actual owner history, does not write database rows and does not change the live prediction pipeline.
+
+Latest benchmark response from Preview run `50378764367`, job `155425965180`:
+- 64 chronological target fixtures were evaluated.
+- 61 fixtures had valid predictions from both variants; paired sample = 61.
+- Limited-history baseline (up to 4 previous games/team): accuracy 42.6%, Brier 0.6563, log loss 1.0925, calibration error 0.1377.
+- Full archive variant: accuracy 49.2%, Brier 0.6286, log loss 1.053, calibration error 0.0487.
+- Paired deltas: accuracy +6.6 percentage points; Brier improvement 0.028; log-loss improvement 0.040; calibration-error improvement 0.089.
+- Reliability label: `moderate_sample` (61 paired targets).
+
+Interpretation: this is an encouraging controlled **synthetic public-archive ablation** showing that fuller history improved these four offline metrics on this 61-match sample. It is not proof of account-level improvement or profitability. No historical bookmaker odds are available, so ROI/EV cannot be assessed. The sample is still modest and must not trigger automatic threshold, stake or coupon-strategy changes.
+
+The workflow initially hit Cloudflare D1 error 7429 when the ordinary archive backtest and the synthetic paired benchmark executed within the same 10-second resource window. Added a 15-second settling step before the second read. The subsequent complete Preview run passed end-to-end, including token deletion.
+
+Latest CI / staging runs on head `34e3bc5e7ca639caf98354366671609fc779d8c8`:
+- Moneyball CI run `50378764426`, job `155425162857`: SUCCESS — 68 test files, 571 tests, Supabase Edge checks, D1 utility validation, TypeScript, build, generated Cron verification and Wrangler Worker dry-run.
+- Preview staging verification run `50378764367`, job `155425965180`: SUCCESS — Preview health, one-file import, 194-row idempotency replay, full archive, standard Poisson probe, 15-second D1 read-window pause, synthetic paired benchmark and one-time token cleanup.
+- Preview provisioning run `50378764350`, latest retried job `155425980595`: SUCCESS — four staging databases retained at 13/13 migrations; already-current schema skipped redundant DDL.
+- D1 capacity inspection run `50378764383`, job `155425162973`: SUCCESS.
+- Production data migration run `50378764338`: SKIPPED.
+- Cloudflare Preview deployment for the validated head was reported `Deployed`; the workflow successfully resolved the current commit's Preview URL and health endpoint returned HTTP 200.
+
+## Release status after synthetic benchmark
+
+- PR #293 remains OPEN / DRAFT; do not merge until the remaining live application check is complete.
+- The shared archive and the archive-to-Poisson path are verified in isolated Preview.
+- The paired benchmark gate now has an initial synthetic public-data comparison; a user-history paired evaluation is still separate and has not been run.
+- Manual sign-in and shared-archive visibility on both Android devices have not been independently tested in this environment.
+- Production D1 migration 0013, production archive import, production cron opt-in and cutover remain untouched.
+- The production scheduled importer remains disabled by default; only the exact Worker variable `OPENFOOTBALL_ARCHIVE_ENABLED=true` opts it in outside Preview.
