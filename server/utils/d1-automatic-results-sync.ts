@@ -7,6 +7,7 @@ import {
   assertD1BatchSucceeded,
   getD1PendingResultCutoffIso,
   isD1PendingSettlementStatus,
+  isD1PendingCouponLegStatus,
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
@@ -68,6 +69,7 @@ const MAX_DUE_MATCHES = 400;
 const MAX_DATE_REQUESTS_PER_RUN = 4;
 const MAX_ESPN_LEAGUES_PER_DATE = 8;
 const MAX_THESPORTSDB_QUERIES_PER_RUN = 8;
+const MAX_COUPON_RECONCILIATION_SWEEP = 200;
 // Pending fixtures remain eligible for the full current season; batches stay bounded and rotate.
 
 function brusselsDay(value: string | Date): string {
@@ -286,6 +288,34 @@ export function buildD1OldestPendingCouponMatchesQuery(limit = 400): { sql: stri
 }
 
 /**
+ * Return active coupons whose existing leg outcomes are already sufficient
+ * to settle them. No provider data is fetched or inferred by this repair pass:
+ * it only reconciles explicit, previously persisted won/lost/void leg states.
+ */
+export function buildD1ReadyCouponReconciliationQuery(
+  limit = MAX_COUPON_RECONCILIATION_SWEEP,
+): { sql: string; bindings: number[] } {
+  const safeLimit = Number.isFinite(limit)
+    ? Math.max(1, Math.min(MAX_COUPON_RECONCILIATION_SWEEP, Math.trunc(limit)))
+    : MAX_COUPON_RECONCILIATION_SWEEP;
+  const normalizedStatus =
+    "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
+  return {
+    sql:
+      "SELECT c.id, c.owner_id FROM coupons c " +
+      "INNER JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id " +
+      "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+      "GROUP BY c.id, c.owner_id, c.coupon_type, c.target_legs, c.created_at " +
+      "HAVING ((upper(COALESCE(c.coupon_type, '')) = 'JACKPOT' AND COUNT(*) BETWEEN 1 AND 20) " +
+      "OR (upper(COALESCE(c.coupon_type, '')) <> 'JACKPOT' AND COUNT(*) = c.target_legs)) " +
+      "AND (SUM(CASE WHEN " + normalizedStatus + " = 'lost' THEN 1 ELSE 0 END) > 0 " +
+      "OR SUM(CASE WHEN " + normalizedStatus + " NOT IN ('won','lost','void') THEN 1 ELSE 0 END) = 0) " +
+      "ORDER BY c.created_at ASC, c.id ASC LIMIT ?",
+    bindings: [safeLimit],
+  };
+}
+
+/**
  * Select result dates fairly: reserve half the request budget for dates with
  * active coupons, then rotate both coupon and background queues. This prevents
  * one old date with a missing provider event from starving every newer date.
@@ -475,6 +505,29 @@ async function reconcileD1Coupon(
   if (finance.status === "pending") return "pending";
 
   const official = (coupon.source_class ?? "UNCLASSIFIED") !== "PAPER";
+
+async function reconcileD1ReadyCoupons(
+  db: D1DatabaseBinding,
+  now: string,
+): Promise<{ examined: number; settled: number; errors: number }> {
+  const query = buildD1ReadyCouponReconciliationQuery();
+  const rows = await db.prepare(query.sql).bind(...query.bindings)
+    .all<{ id: string; owner_id: string }>();
+  let examined = 0;
+  let settled = 0;
+  let errors = 0;
+  for (const coupon of rows.results ?? []) {
+    examined += 1;
+    try {
+      const status = await reconcileD1Coupon(db, coupon.owner_id, coupon.id, now);
+      if (status === "won" || status === "lost" || status === "void") settled += 1;
+    } catch (error) {
+      errors += 1;
+      console.error("[moneyball-d1-coupon-sweep]", error instanceof Error ? error.message : "reconciliation_failed");
+    }
+  }
+  return { examined, settled, errors };
+}
   const statements = [
     db.prepare(
       "UPDATE coupons SET status = ?, combined_odds = COALESCE(?, combined_odds), " +
@@ -618,7 +671,7 @@ export async function processMatchResult(
   const couponLegRows = [...couponLegRowsById.values()];
   const couponLegsFound = couponLegRows.length;
   const pendingCouponLegsBefore = couponLegRows.filter((leg) =>
-    isD1PendingSettlementStatus(leg.status)
+    isD1PendingCouponLegStatus(leg.status)
   ).length;
   const affectedCoupons = new Set<string>();
   const legStatements = [];
@@ -626,12 +679,12 @@ export async function processMatchResult(
     // Include every linked coupon, not only pending legs. A prior cron may have
     // updated some legs before another batch failed and skipped coupon reconciliation.
     affectedCoupons.add(leg.coupon_id);
-    if (!isD1PendingSettlementStatus(leg.status)) continue;
+    if (!isD1PendingCouponLegStatus(leg.status)) continue;
     const status = isVoid ? "void" : outcomes.get(leg.prediction_id);
     if (!status) continue;
     legStatements.push(db.prepare(
       "UPDATE coupon_legs SET status = ?, result_status = ? WHERE id = ? AND owner_id = ? " +
-      "AND lower(COALESCE(status, 'pending')) IN ('pending','open','in_play')",
+      "AND lower(replace(replace(COALESCE(status, 'pending'), ' ', '_'), '-', '_')) NOT IN ('won','lost','void')",
     ).bind(status, status, leg.id, match.owner_id));
   }
   for (let offset = 0; offset < legStatements.length; offset += 40) {
@@ -712,6 +765,9 @@ export interface D1ResultSyncSummary {
   coupon_legs_found?: number;
   pending_coupon_legs_seen?: number;
   coupons_examined?: number;
+  coupon_reconciliation_sweep_examined?: number;
+  coupon_reconciliation_sweep_settled?: number;
+  coupon_reconciliation_sweep_errors?: number;
   provider_errors?: string[];
 }
 
@@ -726,6 +782,9 @@ export async function runD1AutomaticResultSync(
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
   const fromIso = getD1PendingResultCutoffIso(now);
   const stores = getStores(env);
+  // Repair coupons whose persisted leg outcomes are already final, even when
+  // their source matches no longer need to be fetched by the result providers.
+  const couponSweep = await reconcileD1ReadyCoupons(db, nowIso);
   const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
   // Keep the oldest coupon-linked fixture IDs separately so their competition
   // CSVs are fetched before general background leagues.
@@ -764,7 +823,14 @@ export async function runD1AutomaticResultSync(
     a.kickoff_at.localeCompare(b.kickoff_at) || a.id.localeCompare(b.id)
   );
   if (candidates.length === 0) {
-    return { ok: true, reason: "NO_DUE_API_FOOTBALL_MATCHES", due_matches: 0 };
+    return {
+      ok: true,
+      reason: "NO_DUE_API_FOOTBALL_MATCHES",
+      due_matches: 0,
+      coupon_reconciliation_sweep_examined: couponSweep.examined,
+      coupon_reconciliation_sweep_settled: couponSweep.settled,
+      coupon_reconciliation_sweep_errors: couponSweep.errors,
+    };
   }
   const scoped = partitionD1ResultMatches(candidates);
   const due = scoped.eligible;
@@ -779,6 +845,9 @@ export async function runD1AutomaticResultSync(
       reason: candidates.length ? "NO_DUE_EUROPEAN_DOMESTIC_MATCHES_IN_ROTATED_BATCH" : "NO_DUE_API_FOOTBALL_MATCHES_IN_ROTATED_BATCH",
       due_matches: 0,
       out_of_scope_matches: scoped.excluded.length,
+      coupon_reconciliation_sweep_examined: couponSweep.examined,
+      coupon_reconciliation_sweep_settled: couponSweep.settled,
+      coupon_reconciliation_sweep_errors: couponSweep.errors,
     };
   }
 
@@ -844,6 +913,9 @@ export async function runD1AutomaticResultSync(
     coupon_legs_found: 0,
     pending_coupon_legs_seen: 0,
     coupons_examined: 0,
+    coupon_reconciliation_sweep_examined: couponSweep.examined,
+    coupon_reconciliation_sweep_settled: couponSweep.settled,
+    coupon_reconciliation_sweep_errors: couponSweep.errors,
     provider_errors: [],
   };
 
