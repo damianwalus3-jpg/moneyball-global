@@ -90,9 +90,9 @@ export function normalizeD1CouponLeg(
   const normalizedStoredMarket = storedMarket === "DC" || storedMarket === "DOUBLE_CHANCE"
     ? "DOUBLE_CHANCE"
     : storedMarket === "GOALS" || storedMarket === "1X2" ? storedMarket : null;
-  const market = ["1X2", "DOUBLE_CHANCE", "GOALS"].includes(linkedMarket)
-    ? linkedMarket
-    : normalizedStoredMarket;
+  const normalizedLinkedMarket = ["1X2", "DOUBLE_CHANCE", "GOALS"].includes(linkedMarket)
+    ? linkedMarket as "1X2" | "DOUBLE_CHANCE" | "GOALS"
+    : null;
   const storedPick = typeof value["pick"] === "string" && value["pick"].trim() && value["pick"].trim() !== "—"
     ? value["pick"]
     : null;
@@ -100,6 +100,24 @@ export function normalizeD1CouponLeg(
     prediction.selection.trim() && prediction.selection.trim() !== "—"
       ? prediction.selection
       : null;
+  const storedPairValid = Boolean(
+    normalizedStoredMarket && storedPick &&
+    isValidPick(normalizedStoredMarket as "1X2" | "DOUBLE_CHANCE" | "GOALS", storedPick)
+  );
+  const linkedPairValid = Boolean(
+    normalizedLinkedMarket && linkedPick &&
+    isValidPick(normalizedLinkedMarket, linkedPick)
+  );
+  // The snapshot is the exact market/pick accepted into this coupon. Prefer it
+  // over a later-mutated or partially imported prediction record.
+  const market = storedPairValid
+    ? normalizedStoredMarket
+    : linkedPairValid ? normalizedLinkedMarket
+      : normalizedStoredMarket ?? normalizedLinkedMarket;
+  const pick = storedPairValid
+    ? storedPick
+    : linkedPairValid ? linkedPick
+      : storedPick ?? linkedPick ?? "—";
   const storedMatchId = typeof value["match_id"] === "string" && value["match_id"].trim()
     ? value["match_id"]
     : null;
@@ -108,12 +126,12 @@ export function normalizeD1CouponLeg(
     odds: value["odds"] == null
       ? (prediction?.odds ?? null)
       : Number(value["odds"]),
-    // The linked prediction is the canonical match foreign key. Imported leg
-    // match_id values may be stale, so use the prediction before the snapshot.
     match_id: prediction?.match_id ?? storedMatchId,
     prediction_type: market === "DOUBLE_CHANCE" ? "DC" : market ?? value["prediction_type"],
-    pick: linkedPick ?? storedPick ?? "—",
-    probability: prediction?.probability ?? (value["probability"] == null ? null : Number(value["probability"])),
+    pick,
+    probability: value["probability"] == null
+      ? (prediction?.probability ?? null)
+      : Number(value["probability"]),
     result_status: String(value["result_status"] ?? value["status"] ?? "pending"),
   } as unknown as CouponLeg;
 }
