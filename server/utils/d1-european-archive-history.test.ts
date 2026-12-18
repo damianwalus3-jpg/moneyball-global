@@ -211,6 +211,33 @@ describe("shared European archive history integration", () => {
     expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:502")).toBe(false);
   });
 
+  it("does not deduplicate identical club names across different countries", () => {
+    const verified: HistoricalMatchRow = {
+      id: "verified-england",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      country: "England",
+      kickoff_at: "2026-12-09T18:00:00.000Z",
+      home_score: 2,
+      away_score: 0,
+      source_type: "OWNER_VERIFIED",
+    };
+    const archive: HistoricalMatchRow[] = [{
+      id: "EUROPEAN_ARCHIVE:spain",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      country: "Spain",
+      kickoff_at: "2026-12-09T18:03:00.000Z",
+      home_score: 2,
+      away_score: 0,
+      source_type: "EUROPEAN_ARCHIVE",
+    }];
+    const merged = mergeEuropeanArchiveHistory([verified], archive);
+    expect(merged.archive_rows_added).toBe(1);
+    expect(merged.duplicate_archive_rows_ignored).toBe(0);
+    expect(merged.rows).toHaveLength(2);
+  });
+
   it("deduplicates a score representation difference but retains a distinct later fixture", () => {
     const primary: HistoricalMatchRow = {
       id: "verified-1",
