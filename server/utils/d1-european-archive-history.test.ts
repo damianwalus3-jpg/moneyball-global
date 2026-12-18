@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import type { D1DatabaseBinding } from "./d1-auth";
+import {
+  buildEuropeanArchiveHistorySearchPlan,
+  mergeEuropeanArchiveHistory,
+  readD1EuropeanArchiveHistory,
+} from "./d1-european-archive-history";
+import type { HistoricalMatchRow } from "./d1-prediction-engine";
+
+describe("shared European archive history integration", () => {
+  it("builds a focused country/team search and retains distinctive alias tokens", () => {
+    const plan = buildEuropeanArchiveHistorySearchPlan([
+      {
+        country: "Belgium",
+        home_team: "FK Metalac GM",
+        away_team: "Loznica",
+        kickoff_at: "2026-12-10T18:00:00.000Z",
+      },
+      {
+        country: "Belgium",
+        home_team: "Arsenal FC",
+        away_team: "Chelsea",
+        kickoff_at: "2026-12-10T20:00:00.000Z",
+      },
+    ]);
+
+    expect(plan.countries).toEqual(["Belgium"]);
+    expect(plan.search_terms).toEqual(expect.arrayContaining(["arsenal", "chelsea", "loznica", "metalac"]));
+    expect(new Set(plan.search_terms).size).toBe(plan.search_terms.length);
+    expect(plan.search_terms).not.toContain("united");
+  });
+
+  it("queries only completed archive fixtures and maps 90-minute scores", async () => {
+    let capturedSql = "";
+    let capturedBindings: unknown[] = [];
+    const fixtureRows = [
+      {
+        fixture_id: 501,
+        league_id: 39,
+        season: 2026,
+        competition: "Premier League",
+        country: "England",
+        kickoff_at: "2026-12-09T19:00:00.000Z",
+        status_short: "FT",
+        home_team: "Arsenal",
+        away_team: "Chelsea",
+        fulltime_home: 2,
+        fulltime_away: 1,
+      },
+      {
+        fixture_id: 502,
+        league_id: 39,
+        season: 2026,
+        competition: "Premier League",
+        country: "England",
+        kickoff_at: "2026-12-08T19:00:00.000Z",
+        status_short: "NS",
+        home_team: "Arsenal",
+        away_team: "Liverpool",
+        fulltime_home: 1,
+        fulltime_away: 0,
+      },
+      {
+        fixture_id: 503,
+        league_id: 39,
+        season: 2026,
+        competition: "Premier League",
+        country: "England",
+        kickoff_at: "2026-12-07T19:00:00.000Z",
+        status_short: "FT",
+        home_team: "Manchester City",
+        away_team: "Arsenal",
+        fulltime_home: null,
+        fulltime_away: null,
+      },
+    ];
+    const db = {
+      prepare(sql: string) {
+        capturedSql = sql;
+        return {
+          bind(...values: unknown[]) {
+            capturedBindings = values;
+            return {
+              async all<T>() {
+                return { results: fixtureRows as T[], success: true };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readD1EuropeanArchiveHistory(db, [{
+      country: "England",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+    }]);
+
+    expect(capturedSql).toContain("mb_european_archive_fixtures");
+    expect(capturedSql).toContain("mb_european_archive_seasons");
+    expect(capturedSql).toContain("json_each(?)");
+    expect(capturedSql).toContain("ROW_NUMBER() OVER (PARTITION BY tracked_team");
+    expect(capturedSql).toContain("team_rank<=10");
+    expect(capturedSql).toContain("IN ('FT','AET','PEN')");
+    expect(capturedSql).toContain("f.fulltime_home IS NOT NULL");
+    expect(capturedBindings[0]).toBe("England");
+    expect(JSON.parse(String(capturedBindings[3]))).toEqual(expect.arrayContaining(["arsenal", "chelsea"]));
+    expect(result.fetched_rows).toBe(3);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      id: "EUROPEAN_ARCHIVE:501",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      home_score: 2,
+      away_score: 1,
+      source_type: "EUROPEAN_ARCHIVE",
+    });
+  });
+
+  it("keeps an existing verified result when the same fixture is in the shared archive", () => {
+    const verified: HistoricalMatchRow = {
+      id: "verified-1",
+      home_team: "Metalac GM",
+      away_team: "FK Loznica",
+      kickoff_at: "2026-12-09T18:00:00.000Z",
+      home_score: 2,
+      away_score: 0,
+      source_type: "OWNER_VERIFIED",
+    };
+    const archive: HistoricalMatchRow[] = [
+      {
+        id: "EUROPEAN_ARCHIVE:501",
+        home_team: "Metalac Gornji Milanovac",
+        away_team: "Loznica",
+        kickoff_at: "2026-12-09T18:03:00.000Z",
+        home_score: 2,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "EUROPEAN_ARCHIVE:502",
+        home_team: "Metalac Gornji Milanovac",
+        away_team: "Loznica",
+        kickoff_at: "2026-12-09T18:03:00.000Z",
+        home_score: 1,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "EUROPEAN_ARCHIVE:503",
+        home_team: "Arsenal",
+        away_team: "Chelsea",
+        kickoff_at: "2026-12-09T19:00:00.000Z",
+        home_score: 3,
+        away_score: 1,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+    ];
+
+    const merged = mergeEuropeanArchiveHistory([verified], archive);
+    expect(merged.archive_rows_added).toBe(2);
+    expect(merged.duplicate_archive_rows_ignored).toBe(1);
+    expect(merged.rows).toHaveLength(3);
+    expect(merged.rows[0]?.id).toBe("verified-1");
+    expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:502")).toBe(true);
+  });
+
+  it("does not deduplicate the same teams when score or kickoff materially differs", () => {
+    const primary: HistoricalMatchRow = {
+      id: "verified-1",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      kickoff_at: "2026-12-09T18:00:00.000Z",
+      home_score: 2,
+      away_score: 0,
+    };
+    const archive = [
+      {
+        ...primary,
+        id: "EUROPEAN_ARCHIVE:1",
+        home_score: 1,
+        source_type: "EUROPEAN_ARCHIVE" as const,
+      },
+      {
+        ...primary,
+        id: "EUROPEAN_ARCHIVE:2",
+        kickoff_at: "2026-12-10T18:00:00.000Z",
+        source_type: "EUROPEAN_ARCHIVE" as const,
+      },
+    ];
+    const merged = mergeEuropeanArchiveHistory([primary], archive);
+    expect(merged.archive_rows_added).toBe(2);
+    expect(merged.duplicate_archive_rows_ignored).toBe(0);
+  });
+});
