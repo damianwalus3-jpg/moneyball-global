@@ -100,6 +100,7 @@ export default defineHandler(async (event) => {
       "moneyball_result_sync_runs", "moneyball_highlightly_sync_runs", "moneyball_highlightly_observations",
       "moneyball_device_pairing_codes", "mb_european_archive_catalog",
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
+      "mb_european_archive_standings",
     ]),
     inspectDatabase(env.PREDICTIONS_A, "moneyball-predictions-a-db", [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
