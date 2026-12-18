@@ -6,7 +6,8 @@ Use the shared Cloudflare D1 European season archive as an additional read-only 
 
 ## Runtime integration
 - The main scan now reads the current user's verified `match_results` and the shared `mb_european_archive_fixtures` archive in parallel.
-- The archive read is scoped to countries and distinctive team-name tokens present in the current scan. It does not read the entire European archive.
+- The archive read is scoped to country/team search pairs present in the current scan. Both native-script and normalized transliterated team tokens are tried; the full European archive is never loaded.
+- SQL ranks the latest ten appearances per country/team pair. The model additionally checks that every archive row country matches the target domestic fixture country, so same-named clubs from other countries cannot contaminate the form. Known-country owner-verified rows from a different country are also excluded. For fixtures labelled World/UEFA, archive rows are not guessed; existing verified user history remains usable.
 - SQL ranks appearances by archived team and retrieves at most the latest 10 eligible fixtures per archived team.
 - The archive is queried only for a 240-day window ending before the latest target kickoff; each team's model summary additionally applies its own strict kickoff cutoff and the same 240-day maximum age.
 - Only completed API-Football fixtures with `FT`, `AET` or `PEN` status and complete `score.fulltime` (regulation-time) scores are admitted. No unfinished fixtures, missing scores, penalty-shoot-out totals or extra-time totals are used.
