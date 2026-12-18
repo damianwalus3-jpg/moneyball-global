@@ -43,6 +43,22 @@ function rawTeamSearchTokens(value: string): string[] {
     .slice(0, 2);
 }
 
+export function buildEuropeanArchiveTeamSearchVariants(value: string): string[][] {
+  const normalized = normalizeTeamName(value);
+  if (!normalized) return [];
+  const normalizedTokens = normalized.split(" ")
+    .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token) && !TEAM_PREFIX_TOKENS.has(token))
+    .sort((a, b) => b.length - a.length || a.localeCompare(b))
+    .slice(0, 2);
+  const variants = [
+    rawTeamSearchTokens(value),
+    normalizedTokens.length ? normalizedTokens : [normalized],
+  ].filter((tokens) => tokens.length > 0);
+  const unique = new Map<string, string[]>();
+  for (const tokens of variants) unique.set(tokens.join("|"), tokens);
+  return [...unique.values()];
+}
+
 function validString(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim();
@@ -69,17 +85,7 @@ export function buildEuropeanArchiveHistorySearchPlan(
     countries.add(country);
 
     for (const teamName of [target.home_team, target.away_team]) {
-      const normalized = normalizeTeamName(teamName);
-      if (!normalized) continue;
-      const normalizedTokens = normalized.split(" ")
-        .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token))
-        .sort((a, b) => b.length - a.length || a.localeCompare(b))
-        .slice(0, 2);
-      const searchVariants = new Set([
-        ...rawTeamSearchTokens(teamName),
-        ...(normalizedTokens.length ? normalizedTokens : [normalized]),
-      ]);
-      for (const token of searchVariants) {
+      for (const token of new Set(buildEuropeanArchiveTeamSearchVariants(teamName).flat())) {
         if (!token) continue;
         terms.add(token);
         entries.set(country.toLowerCase() + "|" + token, { country, term: token });
