@@ -43,6 +43,17 @@ function rawTeamSearchTokens(value: string): string[] {
     .slice(0, 2);
 }
 
+function originalCaseTeamSearchTokens(value: string): string[] {
+  return value.normalize("NFC")
+    .replace(/&/g, " and ")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((token) => token.length >= 3 &&
+      !GENERIC_TEAM_TOKENS.has(token.toLocaleLowerCase()) &&
+      !TEAM_PREFIX_TOKENS.has(token.toLocaleLowerCase()))
+    .sort((a, b) => b.length - a.length || a.localeCompare(b))
+    .slice(0, 2);
+}
+
 export function buildEuropeanArchiveTeamSearchVariants(value: string): string[][] {
   const normalized = normalizeTeamName(value);
   if (!normalized) return [];
@@ -51,6 +62,7 @@ export function buildEuropeanArchiveTeamSearchVariants(value: string): string[][
     .sort((a, b) => b.length - a.length || a.localeCompare(b))
     .slice(0, 2);
   const baseVariants = [
+    originalCaseTeamSearchTokens(value),
     rawTeamSearchTokens(value),
     normalizedTokens,
   ].filter((tokens) => tokens.length > 0);
@@ -118,8 +130,10 @@ function archiveHistorySql(countryCount: number): string {
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
       "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
         "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
-        "AND (instr(lower(f.home_team),json_extract(search_entry.value,'$.term'))>0 " +
-        "OR instr(lower(f.away_team),json_extract(search_entry.value,'$.term'))>0))" +
+        "AND (instr(lower(f.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(f.home_team,json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(f.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0))" +
     "), appearances AS (" +
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
       "fulltime_home,fulltime_away,home_team AS tracked_team FROM eligible " +
