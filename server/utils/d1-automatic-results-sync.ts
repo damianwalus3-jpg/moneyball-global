@@ -1644,7 +1644,8 @@ export async function runD1AutomaticResultSync(
                 additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
               }
             }
-          } else if (storedHighlightlyResults.has(match.id)) {
+          }
+        } else if (storedHighlightlyResults.has(match.id)) {
             // Both FootyNomad and ESPN may be missing the exact fixture. In that
             // case, pair the saved Highlightly observation with one exact
             // independent alternate (OpenLigaDB, OpenMatchday, then TheSportsDB).
@@ -1703,7 +1704,6 @@ export async function runD1AutomaticResultSync(
             } else {
               additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
             }
-          }
         }
       }
 
