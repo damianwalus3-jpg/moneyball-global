@@ -469,8 +469,8 @@ export function buildD1PendingCouponHighlightlyDiagnosticsQuery(): string {
   const normalizedStatus =
     "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
   const linkedMatchId = "COALESCE(p.match_id, cl.match_id)";
-  const finalHighlightlyStatus = "upper(COALESCE(ho.status_short, '')) IN ('FT','AET','PEN','AWD','WO')";
-  const recentObservation = "ho.observed_at >= datetime('now', '-12 hours')";
+  const finalHighlightlyStatus = "upper(COALESCE(highlightly_status, '')) IN ('FT','AET','PEN','AWD','WO')";
+  const recentObservation = "highlightly_observed_at >= datetime('now', '-12 hours')";
   return (
     "WITH pending_coupon_legs AS (" +
     " SELECT 1 AS leg_marker, " + linkedMatchId + " AS linked_match_id, " +
