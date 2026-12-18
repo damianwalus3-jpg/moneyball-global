@@ -43,6 +43,7 @@ Date: 2026-12-18 (Europe/Brussels)
 - GitHub Actions workflow runs for the feature head were not returned by the Actions API. The only commit status returned was Vercel failure `build-rate-limit`; this is not a successful CI result and does not prove a Cloudflare production deploy.
 - Local isolated strict TypeScript compilation of the prediction control-pool helper passed.
 - Six isolated control-pool assertions passed: accepted-only filtering, verified-result win-rate denominator, no-settlement state, defensive subtraction, per-market breakdown and separate void accounting.
+- The actual D1 aggregate and per-market SQL shapes were also executed against a local SQLite fixture containing accepted, rejected, pending, verified win/loss and void rows; the accepted-unselected counts and market breakdown matched the expected results.
 - The earlier coupon analytics checks remain as recorded below; full application Vitest / TypeScript / build and authenticated mobile checks are still unverified.
 - Full application Vitest / TypeScript / build and authenticated mobile checks remain unverified. Do not merge or claim production deployment until the repository CI and Cloudflare Worker deployment are confirmed.
 - The older temporary PR #249 was closed without merging; use PR #250 only.
