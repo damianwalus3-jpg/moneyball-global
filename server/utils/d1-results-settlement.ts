@@ -15,6 +15,8 @@ export interface D1ResultMatchIdentity {
   kickoff_at: string | null;
   home_team: string;
   away_team: string;
+  /** Optional owner scope prevents another user's identical fixture being treated as a duplicate. */
+  owner_id?: string;
 }
 
 /** Keep pending results eligible for the full current football season. */

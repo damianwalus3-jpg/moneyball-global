@@ -166,6 +166,52 @@ export function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1Databas
   });
 }
 
+/**
+ * Return match IDs that still need settlement work. Read pending predictions from
+ * every prediction shard and pending coupon legs from the primary D1 database.
+ * The bounded rotating pages keep retries fair without repeatedly polling
+ * already-settled historical fixtures.
+ */
+export async function getD1PendingResultMatchIds(
+  db: D1DatabaseBinding,
+  stores: Array<{ name: string; db: D1DatabaseBinding }>,
+  rotationSlot: number,
+  pageSize = 200,
+): Promise<string[]> {
+  const ids = new Set<string>();
+  for (const store of stores) {
+    const count = await store.db.prepare(
+      "SELECT COUNT(DISTINCT match_id) AS count FROM predictions " +
+      "WHERE lower(COALESCE(settlement_status, 'pending')) = 'pending' AND match_id IS NOT NULL",
+    ).first<{ count: number }>();
+    const total = Number(count?.count ?? 0);
+    if (total <= 0) continue;
+    const offset = getRotatingBatchOffset(total, rotationSlot, pageSize);
+    const rows = await store.db.prepare(
+      "SELECT DISTINCT match_id FROM predictions " +
+      "WHERE lower(COALESCE(settlement_status, 'pending')) = 'pending' AND match_id IS NOT NULL " +
+      "ORDER BY match_id LIMIT ? OFFSET ?",
+    ).bind(pageSize, offset).all<{ match_id: string }>();
+    for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
+  }
+
+  const couponCount = await db.prepare(
+    "SELECT COUNT(DISTINCT match_id) AS count FROM coupon_legs " +
+    "WHERE lower(COALESCE(status, 'pending')) = 'pending' AND match_id IS NOT NULL",
+  ).first<{ count: number }>();
+  const totalCouponMatches = Number(couponCount?.count ?? 0);
+  if (totalCouponMatches > 0) {
+    const offset = getRotatingBatchOffset(totalCouponMatches, rotationSlot, pageSize);
+    const rows = await db.prepare(
+      "SELECT DISTINCT match_id FROM coupon_legs " +
+      "WHERE lower(COALESCE(status, 'pending')) = 'pending' AND match_id IS NOT NULL " +
+      "ORDER BY match_id LIMIT ? OFFSET ?",
+    ).bind(pageSize, offset).all<{ match_id: string }>();
+    for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
+  }
+  return [...ids];
+}
+
 async function updatePredictionsForMatch(
   stores: Array<{ name: string; db: D1DatabaseBinding }>,
   match: DueMatch,
@@ -444,11 +490,23 @@ export async function runD1AutomaticResultSync(
   // Cron runs every 30 minutes; this stable slot rotates both date and league batches.
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
   const fromIso = getD1PendingResultCutoffIso(now);
+  const stores = getStores(env);
+  const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
+  const pendingMatchClause = pendingMatchIds.length
+    ? " OR id IN (" + pendingMatchIds.map(() => "?").join(",") + ")"
+    : "";
+  // Retry finished fixtures with no verified result. Void fixtures are retried
+  // only while a prediction or coupon leg is still pending.
+  const duePredicate =
+    "source = 'API-Football' AND external_id GLOB '[0-9]*' " +
+    "AND kickoff_at <= ? AND kickoff_at >= ? AND (" +
+    "(lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (" +
+    "SELECT 1 FROM match_results mr WHERE mr.owner_id = matches.owner_id " +
+    "AND mr.match_id = matches.id AND mr.verified = 1))" +
+    pendingMatchClause + ")";
   const dueCountResult = await db.prepare(
-    "SELECT COUNT(*) AS count FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
-    "AND kickoff_at <= ? AND kickoff_at >= ? " +
-    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned')",
-  ).bind(nowIso, fromIso).first<{ count: number }>();
+    "SELECT COUNT(*) AS count FROM matches WHERE " + duePredicate,
+  ).bind(nowIso, fromIso, ...pendingMatchIds).first<{ count: number }>();
   const totalDueMatches = Number(dueCountResult?.count ?? 0);
   if (totalDueMatches <= 0) {
     return { ok: true, reason: "NO_DUE_API_FOOTBALL_MATCHES", due_matches: 0 };
@@ -456,11 +514,9 @@ export async function runD1AutomaticResultSync(
   const dueOffset = getRotatingBatchOffset(totalDueMatches, rotationSlot, MAX_DUE_MATCHES);
   const dueResult = await db.prepare(
     "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
-    "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
-    "AND kickoff_at <= ? AND kickoff_at >= ? " +
-    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned') " +
-    "ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
-  ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>();
+    "FROM matches WHERE " + duePredicate +
+    " ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
+  ).bind(nowIso, fromIso, ...pendingMatchIds, MAX_DUE_MATCHES, dueOffset).all<DueMatch>();
   const candidates = dueResult.results ?? [];
   const scoped = partitionD1ResultMatches(candidates);
   const due = scoped.eligible;
@@ -485,7 +541,6 @@ export async function runD1AutomaticResultSync(
     rotationSlot,
     MAX_DATE_REQUESTS_PER_RUN,
   );
-  const stores = getStores(env);
   const summary: D1ResultSyncSummary = {
     ok: true,
     due_matches: due.length,
@@ -556,6 +611,7 @@ export async function runD1AutomaticResultSync(
       const normalizedAway = normalizeResultTeam(match.away_team);
       const matchKickoff = Date.parse(match.kickoff_at);
       const duplicateD1Matches = matches.filter((candidate) =>
+        candidate.owner_id === match.owner_id &&
         normalizeResultTeam(candidate.home_team) === normalizedHome &&
         normalizeResultTeam(candidate.away_team) === normalizedAway &&
         Number.isFinite(matchKickoff) &&

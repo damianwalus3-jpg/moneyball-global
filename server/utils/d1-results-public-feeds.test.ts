@@ -46,6 +46,16 @@ describe("independent public score feeds", () => {
     expect(results[0]).toMatchObject({ source: "FootyNomad", status_short: "FT", home_score: 2, away_score: 1 });
   });
 
+  it("does not treat identical fixtures owned by different users as ambiguous", () => {
+    const multiTenantMatches = [
+      { ...match, owner_id: "owner-a" },
+      { ...match, owner_id: "owner-b" },
+    ];
+    const results = parseFootyNomadResultsForMatches(footyHtml, "2026-12-17", multiTenantMatches);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ home_team: "Club Brugge", away_team: "KAA Gent" });
+  });
+
   it("rejects duplicate and non-final FootyNomad rows", () => {
     const duplicate = [
       '<a class="ticket ticket-ft" href="/fixture/998"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">2</span><span class="ticket-as">1</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>',

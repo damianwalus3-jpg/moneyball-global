@@ -1,10 +1,11 @@
 import {
   classifyPublicFixtureStatus,
   parseFootyNomadResultsForMatches,
+  normalizePublicResultTeam,
   type PublicScoreFixture,
 } from "./d1-results-public-feeds";
-import { getStores, processMatchResult } from "./d1-automatic-results-sync";
-import { assertD1BatchSucceeded, getRotatingBatchOffset, normalizeResultTeam, type D1ResultMatchIdentity } from "./d1-results-settlement";
+import { getD1PendingResultMatchIds, getStores, processMatchResult } from "./d1-automatic-results-sync";
+import { assertD1BatchSucceeded, getRotatingBatchOffset, type D1ResultMatchIdentity } from "./d1-results-settlement";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
@@ -158,9 +159,10 @@ export function inspectHighlightlyMatches(
   };
 
   const output: HighlightlyScoreMatch[] = [];
+  const outputFixtureIds = new Set<string>();
   const sameTeams = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch) =>
-    normalizeResultTeam(candidate.home_team) === normalizeResultTeam(feed.home_team) &&
-    normalizeResultTeam(candidate.away_team) === normalizeResultTeam(feed.away_team);
+    normalizePublicResultTeam(candidate.home_team) === normalizePublicResultTeam(feed.home_team) &&
+    normalizePublicResultTeam(candidate.away_team) === normalizePublicResultTeam(feed.away_team);
   const withinKickoffWindow = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch) => {
     const a = Date.parse(String(candidate.kickoff_at ?? ""));
     const b = Date.parse(String(feed.kickoff_at ?? ""));
@@ -186,13 +188,17 @@ export function inspectHighlightlyMatches(
     }
     const selected = kickoffMatches[0]!;
     const duplicateD1Matches = candidates.filter((other) =>
+      (!candidate.owner_id || !other.owner_id || candidate.owner_id === other.owner_id) &&
       sameTeams(other, selected) && withinKickoffWindow(other, selected)
     );
     if (duplicateD1Matches.length !== 1) {
       diagnostics.candidate_ambiguous_matches += 1;
       continue;
     }
-    output.push(selected);
+    if (!outputFixtureIds.has(selected.fixture_id)) {
+      output.push(selected);
+      outputFixtureIds.add(selected.fixture_id);
+    }
   }
 
   diagnostics.matched_fixtures = output.length;
@@ -213,8 +219,8 @@ function confirmIndependentPair(
   highlightly: HighlightlyScoreMatch[],
 ): PublicScoreFixture | null {
   const exact = (fixture: { home_team: string; away_team: string; kickoff_at: string | null }): boolean => {
-    if (normalizeResultTeam(match.home_team) !== normalizeResultTeam(fixture.home_team)) return false;
-    if (normalizeResultTeam(match.away_team) !== normalizeResultTeam(fixture.away_team)) return false;
+    if (normalizePublicResultTeam(match.home_team) !== normalizePublicResultTeam(fixture.home_team)) return false;
+    if (normalizePublicResultTeam(match.away_team) !== normalizePublicResultTeam(fixture.away_team)) return false;
     const a = Date.parse(match.kickoff_at);
     const b = Date.parse(String(fixture.kickoff_at ?? ""));
     return brusselsDay(match.kickoff_at) === brusselsDay(fixture.kickoff_at) &&
@@ -397,21 +403,29 @@ export async function runD1HighlightlyResultsSync(
   const nowIso = now.toISOString();
   const fromIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
+  const stores = getStores(env);
+  const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
+  const pendingMatchClause = pendingMatchIds.length
+    ? " OR id IN (" + pendingMatchIds.map(() => "?").join(",") + ")"
+    : "";
+  const duePredicate =
+    "source = 'API-Football' AND external_id GLOB '[0-9]*' " +
+    "AND kickoff_at <= ? AND kickoff_at >= ? AND (" +
+    "(lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (" +
+    "SELECT 1 FROM match_results mr WHERE mr.owner_id = matches.owner_id " +
+    "AND mr.match_id = matches.id AND mr.verified = 1))" +
+    pendingMatchClause + ")";
   const dueCount = await db.prepare(
-    "SELECT COUNT(*) AS count FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
-    "AND kickoff_at <= ? AND kickoff_at >= ? " +
-    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned')",
-  ).bind(nowIso, fromIso).first<{ count: number }>();
+    "SELECT COUNT(*) AS count FROM matches WHERE " + duePredicate,
+  ).bind(nowIso, fromIso, ...pendingMatchIds).first<{ count: number }>();
   const totalDue = Number(dueCount?.count ?? 0);
   if (totalDue <= 0) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
   const dueOffset = getRotatingBatchOffset(totalDue, rotationSlot, 400);
   const rows = await db.prepare(
     "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
-    "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
-    "AND kickoff_at <= ? AND kickoff_at >= ? " +
-    "AND lower(status) NOT IN ('finished','postponed','cancelled','abandoned') " +
-    "ORDER BY kickoff_at DESC, id ASC LIMIT 400 OFFSET ?",
-  ).bind(nowIso, fromIso, dueOffset).all<DueMatch>();
+    "FROM matches WHERE " + duePredicate +
+    " ORDER BY kickoff_at DESC, id ASC LIMIT 400 OFFSET ?",
+  ).bind(nowIso, fromIso, ...pendingMatchIds, dueOffset).all<DueMatch>();
   const scoped = partitionD1ResultMatches(rows.results ?? []);
   const due = scoped.eligible;
   if (!due.length) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
@@ -461,8 +475,8 @@ export async function runD1HighlightlyResultsSync(
     const observationStatements = [];
     for (const match of matches) {
       const exactObservations = highlightly.filter((fixture) =>
-        normalizeResultTeam(match.home_team) === normalizeResultTeam(fixture.home_team) &&
-        normalizeResultTeam(match.away_team) === normalizeResultTeam(fixture.away_team) &&
+        normalizePublicResultTeam(match.home_team) === normalizePublicResultTeam(fixture.home_team) &&
+        normalizePublicResultTeam(match.away_team) === normalizePublicResultTeam(fixture.away_team) &&
         brusselsDay(match.kickoff_at) === brusselsDay(fixture.kickoff_at) &&
         Math.abs(Date.parse(match.kickoff_at) - Date.parse(String(fixture.kickoff_at ?? ""))) <= 6 * 60 * 60 * 1000,
       );
@@ -486,11 +500,11 @@ export async function runD1HighlightlyResultsSync(
       assertD1BatchSucceeded(batch, "Highlightly observation persistence");
     }
     summary.matched_fixtures = observationStatements.length;
-    const stores = getStores(env);
     for (const match of matches) {
       const matchRows = matches.filter((candidate) =>
-        normalizeResultTeam(candidate.home_team) === normalizeResultTeam(match.home_team) &&
-        normalizeResultTeam(candidate.away_team) === normalizeResultTeam(match.away_team) &&
+        candidate.owner_id === match.owner_id &&
+        normalizePublicResultTeam(candidate.home_team) === normalizePublicResultTeam(match.home_team) &&
+        normalizePublicResultTeam(candidate.away_team) === normalizePublicResultTeam(match.away_team) &&
         Math.abs(Date.parse(candidate.kickoff_at) - Date.parse(match.kickoff_at)) <= 6 * 60 * 60 * 1000,
       );
       if (matchRows.length !== 1) continue;

@@ -94,6 +94,52 @@ describe("Highlightly result parser", () => {
   it("does not accept an invalid envelope", () => {
     expect(parseHighlightlyMatches({ matches: [] }, "2026-12-17", [match])).toEqual([]);
   });
+
+  it("uses the same verified club aliases as FootyNomad when matching Highlightly", () => {
+    const aliasMatch = {
+      ...match,
+      home_team: "OH Leuven",
+      away_team: "Sint-Truiden",
+    };
+    const result = inspectHighlightlyMatches({
+      data: [{
+        id: 98772,
+        date: "2026-12-17T19:00:00.000Z",
+        homeTeam: { name: "Oud-Heverlee Leuven" },
+        awayTeam: { name: "St Truiden" },
+        state: { description: "Finished", score: { current: "1 - 0" } },
+      }],
+    }, "2026-12-17", [aliasMatch]);
+    expect(result.matches).toHaveLength(1);
+    expect(result.diagnostics).toMatchObject({
+      candidate_team_pairs_found: 1,
+      candidate_kickoff_matches: 1,
+      matched_fixtures: 1,
+    });
+  });
+
+  it("deduplicates a provider event shared by different user accounts", () => {
+    const multiTenantMatches = [
+      { ...match, owner_id: "owner-a" },
+      { ...match, owner_id: "owner-b" },
+    ];
+    const result = inspectHighlightlyMatches({
+      data: [{
+        id: 98773,
+        date: "2026-12-17T19:00:00.000Z",
+        homeTeam: { name: "Club Brugge" },
+        awayTeam: { name: "KAA Gent" },
+        state: { description: "Finished", score: { current: "2 - 1" } },
+      }],
+    }, "2026-12-17", multiTenantMatches);
+    expect(result.matches).toHaveLength(1);
+    expect(result.diagnostics).toMatchObject({
+      candidate_team_pairs_found: 2,
+      candidate_kickoff_matches: 2,
+      candidate_ambiguous_matches: 0,
+      matched_fixtures: 1,
+    });
+  });
 });
 
 
