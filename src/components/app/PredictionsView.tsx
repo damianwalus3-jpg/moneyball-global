@@ -169,11 +169,11 @@ export function PredictionsView({ market }: { market: Market }) {
         <StatCard label="Oczekujące" value={stats?.pending_count ?? 0} />
         <StatCard label="Wszystkie" value={stats?.total_count ?? 0} />
       </div>
-      <div className="mb-2 flex flex-wrap gap-2">
+      <div className="filter-toolbar mb-2 flex flex-wrap gap-2">
         <Button size="sm" variant={modelScope === "current" ? "default" : "outline"} onClick={() => setModelScope("current")}>Aktywny model</Button>
         <Button size="sm" variant={modelScope === "all" ? "default" : "outline"} onClick={() => setModelScope("all")}>Wszystkie wersje</Button>
       </div>
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="filter-toolbar mb-4 flex flex-wrap gap-2">
         {(["all", "WYBRANY", "ODRZUCONY"] as const).map((verdict) => (
           <Button key={verdict} size="sm" variant={verdictFilter === verdict ? "default" : "outline"} onClick={() => setVerdictFilter(verdict)}>
             {verdict === "all" ? "Wszystkie" : verdict}
@@ -211,13 +211,13 @@ export function PredictionsView({ market }: { market: Market }) {
               : null;
             const fairSelectionOdds = fairSelectionProbability != null && fairSelectionProbability > 0 ? 1 / fairSelectionProbability : null;
             return (
-              <div key={prediction.id} className="surface-card grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-3 p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+              <div key={prediction.id} className="surface-card prediction-card grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-3 p-3.5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:p-4">
                 <div className="num flex size-12 items-center justify-center rounded-lg bg-primary/10 text-lg font-semibold text-primary">
                   {prediction.selection}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{matchLabel(match)}</div>
-                  <div className="mt-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2">
+                  <div className="selected-market-card mt-2 rounded-xl border px-3 py-3">
                     <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary">Wybrany typ · {MARKET_LABELS[prediction.market]}</div>
                     <div className="mt-0.5 text-base font-extrabold leading-snug text-foreground sm:text-lg">{prediction.selection === "—" ? "—" : PICK_LABELS[prediction.selection]}</div>
                   </div>
@@ -248,7 +248,7 @@ export function PredictionsView({ market }: { market: Market }) {
                   </div>
                 </div>
                 {expandedId === prediction.id && (
-                  <div className="col-span-2 grid gap-3 rounded-lg border border-border bg-muted/20 p-3 text-sm sm:grid-cols-2">
+                  <div className="col-span-2 grid gap-3 rounded-xl border border-border bg-muted/20 p-3.5 text-sm sm:grid-cols-2 sm:p-4">
                     <div className="min-w-0">
                       <div className="eyebrow mb-1">Dlaczego taki typ?</div>
                       <p className="whitespace-pre-wrap break-words">{prediction.rationale || "Silnik nie zapisał szczegółowego uzasadnienia dla tej prognozy."}</p>
