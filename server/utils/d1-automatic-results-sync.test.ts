@@ -6,6 +6,7 @@ import {
   chunkD1PendingResultMatchIds,
   buildD1OldestPendingCouponMatchesQuery,
   selectFairD1ResultDates,
+  selectIndependentResultForMatch,
 } from "./d1-automatic-results-sync";
 
 describe("D1 pending result ID batching", () => {
@@ -142,5 +143,74 @@ describe("fair result date scheduling for coupon settlement", () => {
       "2026-12-17", "2026-12-17", "bad", "2026-12-18",
     ], ["bad", "2026-12-19"], 0, 4)).toEqual(["2026-12-17", "2026-12-18"]);
     expect(selectFairD1ResultDates(["2026-12-17"], [], 0, 0)).toEqual([]);
+  });
+});
+
+
+describe("API-Football independent source selection", () => {
+  const match = {
+    external_id: "1558707",
+    kickoff_at: "2026-12-17T19:00:00.000Z",
+    home_team: "Club Brugge",
+    away_team: "KAA Gent",
+  };
+
+  function openMatchdayFixture(
+    source: "OpenMatchday-fixturedl" | "OpenMatchday-soccerway" | "OpenMatchday-fd.co.uk",
+    homeScore = 2,
+    awayScore = 1,
+  ) {
+    return {
+      source,
+      fixture_id: source,
+      external_match_id: source,
+      status_short: "FT",
+      kickoff_at: match.kickoff_at,
+      home_team: match.home_team,
+      away_team: match.away_team,
+      home_score: homeScore,
+      away_score: awayScore,
+    } as const;
+  }
+
+  it("accepts multiple independent OpenMatchday rows when all upstreams agree", () => {
+    const fixtures = [
+      openMatchdayFixture("OpenMatchday-fixturedl"),
+      openMatchdayFixture("OpenMatchday-soccerway"),
+      openMatchdayFixture("OpenMatchday-fd.co.uk"),
+    ];
+    const selected = selectIndependentResultForMatch(match, fixtures, true);
+    expect(selected.failure).toBeNull();
+    expect(selected.fixture).toMatchObject({
+      source: "OpenMatchday-fixturedl",
+      status_short: "FT",
+      home_score: 2,
+      away_score: 1,
+    });
+  });
+
+  it("rejects conflicting OpenMatchday upstream scores", () => {
+    const selected = selectIndependentResultForMatch(match, [
+      openMatchdayFixture("OpenMatchday-fixturedl"),
+      openMatchdayFixture("OpenMatchday-soccerway", 3, 1),
+    ], true);
+    expect(selected).toEqual({ fixture: null, failure: "OPENMATCHDAY_SOURCE_CONFLICT" });
+  });
+
+  it("rejects duplicate OpenMatchday rows from the same upstream", () => {
+    const selected = selectIndependentResultForMatch(match, [
+      openMatchdayFixture("OpenMatchday-fixturedl"),
+      { ...openMatchdayFixture("OpenMatchday-fixturedl"), fixture_id: "duplicate" },
+    ], true);
+    expect(selected).toEqual({ fixture: null, failure: "OPENMATCHDAY_MATCH_NOT_UNIQUE" });
+  });
+
+  it("keeps duplicate rows from non-aggregated providers ambiguous", () => {
+    const fixture = {
+      ...openMatchdayFixture("OpenMatchday-fixturedl"),
+      source: "ESPN" as const,
+    };
+    const selected = selectIndependentResultForMatch(match, [fixture, fixture]);
+    expect(selected).toEqual({ fixture: null, failure: "INDEPENDENT_RESULT_MATCH_NOT_UNIQUE" });
   });
 });
