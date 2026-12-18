@@ -1,4 +1,5 @@
 import { defineHandler } from "nitro";
+import { isD1PendingSettlementStatus } from "../../../../utils/d1-results-settlement";
 import {
   getD1Environment,
   getSessionUser,
@@ -56,15 +57,15 @@ export default defineHandler(async (event) => {
         idempotent_replay: true,
       });
     }
-    if (coupon.status !== "pending") {
+    if (!isD1PendingSettlementStatus(coupon.status)) {
       return jsonResponse({ ok: false, error: "ONLY_PENDING_COUPONS_CAN_BE_CANCELLED" }, 409);
     }
 
     const now = new Date().toISOString();
     const results = await db.batch([
       db.prepare(
-        "UPDATE coupons SET status = 'cancelled', settled_at = ? WHERE id = ? AND owner_id = ? AND status = 'pending'",
-      ).bind(now, couponId, user.id),
+        "UPDATE coupons SET status = 'cancelled', settled_at = ? WHERE id = ? AND owner_id = ? AND status = ?",
+      ).bind(now, couponId, user.id, coupon.status),
       db.prepare(
         "UPDATE coupon_legs SET status = 'void', result_status = 'void' " +
           "WHERE owner_id = ? AND coupon_id = ? AND status <> 'void' " +
