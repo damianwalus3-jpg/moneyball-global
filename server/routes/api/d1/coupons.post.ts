@@ -23,6 +23,8 @@ import {
   isKickoffToday,
 } from "../../../../src/lib/domain";
 import type { Match } from "../../../../src/lib/types";
+import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
+import { selectFreshCurrentCouponQuote } from "../../../utils/d1-current-coupon-odds";
 
 interface D1PredictionRow extends Record<string, unknown> {
   id: string;
@@ -104,6 +106,45 @@ function insertPredictionMirror(db: D1DatabaseBinding, prediction: D1PredictionR
     PREDICTION_COLUMNS.join(",") + ") VALUES (" +
     PREDICTION_COLUMNS.map(() => "?").join(",") + ")";
   return db.prepare(sql).bind(...values);
+}
+
+interface AcceptedCouponQuote {
+  odds: number;
+  provider: string;
+  bookmaker: string;
+  capturedAt: string;
+}
+
+async function findCurrentProviderCouponQuote(
+  oddsDb: D1DatabaseBinding | undefined,
+  ownerId: string,
+  prediction: Pick<D1PredictionRow, "match_id" | "market" | "selection">,
+  nowMs: number,
+): Promise<AcceptedCouponQuote | null> {
+  if (!oddsDb) return null;
+  const result = await oddsDb.prepare(
+    "SELECT id, match_id, provider, bookmaker, odds, suspended, phase, price_timestamp, provider_polled_at, captured_at, mapped_market, mapped_selection " +
+      "FROM provider_odds WHERE owner_id = ? AND match_id = ? " +
+      "AND upper(trim(COALESCE(mapped_market, ''))) = ? " +
+      "AND upper(trim(COALESCE(mapped_selection, ''))) = ? " +
+      "AND captured_at >= ? AND captured_at <= ? " +
+      "ORDER BY captured_at DESC, id DESC LIMIT 100",
+  ).bind(
+    ownerId,
+    prediction.match_id,
+    prediction.market.trim().toUpperCase(),
+    prediction.selection.trim().toUpperCase(),
+    new Date(nowMs - 6 * 60 * 60 * 1000).toISOString(),
+    new Date(nowMs).toISOString(),
+  ).all<Record<string, unknown>>();
+  const quote = selectFreshCurrentCouponQuote(result.results ?? [], nowMs);
+  if (!quote) return null;
+  return {
+    odds: Number(quote["odds"]),
+    provider: String(quote["provider"] ?? ""),
+    bookmaker: String(quote["bookmaker"] ?? ""),
+    capturedAt: String(quote["captured_at"] ?? ""),
+  };
 }
 
 export default defineHandler(async (event) => {
@@ -196,15 +237,13 @@ export default defineHandler(async (event) => {
 
     const matchById = new Map(matches.map((match) => [match.id, match]));
     const nowMs = Date.now();
+    const currentQuoteByPredictionId = new Map<string, AcceptedCouponQuote>();
     const usedMatchIds = new Set<string>();
     for (const predictionId of predictionIds) {
       const prediction = predictionById.get(predictionId)!;
       const match = matchById.get(prediction.match_id);
       if (!isEligibleCouponPrediction(prediction as never)) {
         return jsonResponse({ ok: false, error: "PREDICTION_NOT_ELIGIBLE", prediction_id: predictionId }, 409);
-      }
-      if (!hasMinimumCouponExpectedValue(prediction as never)) {
-        return jsonResponse({ ok: false, error: "EXPECTED_VALUE_TOO_LOW", prediction_id: predictionId }, 409);
       }
       const kickoffMs = match?.kickoff_at ? Date.parse(match.kickoff_at) : NaN;
       const matchStatus = String(match?.status ?? "").toLowerCase();
@@ -231,9 +270,43 @@ export default defineHandler(async (event) => {
           match_reason: matchReason,
         }, 409);
       }
-      if (!hasFreshConfirmedOdds(prediction as never, nowMs)) {
-        return jsonResponse({ ok: false, error: "ODDS_NOT_FRESH_OR_NOT_CONFIRMED", prediction_id: predictionId }, 409);
+
+      // Keep the immutable prediction quote as historical evidence. A new coupon
+      // must independently use a quote captured within the six-hour live window.
+      const coverage = prediction.data_coverage && typeof prediction.data_coverage === "object"
+        ? prediction.data_coverage as Record<string, unknown>
+        : null;
+      const isManualSource = String(coverage?.["odds_source"] ?? "").trim().toLowerCase() === "manual";
+      const manualQuoteIsCurrent = isManualSource
+        && hasFreshConfirmedOdds(prediction as never, nowMs)
+        && !!coverage
+        && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs);
+      const currentQuote: AcceptedCouponQuote | null = manualQuoteIsCurrent && coverage
+        ? {
+            odds: Number(prediction.odds),
+            provider: "manual",
+            bookmaker: String(coverage["odds_bookmaker"] ?? ""),
+            capturedAt: String(coverage["odds_captured_at"] ?? ""),
+          }
+        : await findCurrentProviderCouponQuote(env?.ODDS, user.id, prediction, nowMs);
+      if (!currentQuote) {
+        return jsonResponse({
+          ok: false,
+          error: "ODDS_NOT_CURRENT",
+          prediction_id: predictionId,
+          message: "Nie znaleziono świeżego, potwierdzonego kursu dla tego samego meczu i rynku. Zachowany kurs historyczny nie wystarcza do nowego kuponu.",
+        }, 409);
       }
+      if (!hasMinimumCouponExpectedValue({ ...prediction, odds: currentQuote.odds } as never)) {
+        return jsonResponse({
+          ok: false,
+          error: "EXPECTED_VALUE_TOO_LOW",
+          prediction_id: predictionId,
+          message: "Aktualny kurs nie zapewnia minimalnej wartości oczekiwanej +3%.",
+        }, 409);
+      }
+      currentQuoteByPredictionId.set(predictionId, currentQuote);
+
       if (usedMatchIds.has(prediction.match_id)) {
         return jsonResponse({ ok: false, error: "MATCH_REPEATED_IN_COUPON_BATCH", match_id: prediction.match_id }, 409);
       }
@@ -245,16 +318,54 @@ export default defineHandler(async (event) => {
     const baseTime = Date.now();
     for (const [couponIndex, ids] of input.coupons.entries()) {
       const selected = ids.map((id) => predictionById.get(id)!);
-      const odds = calculateCouponOdds(selected.map((prediction) => Number(prediction.odds)));
+      const selectedWithQuotes = selected.map((prediction) => ({
+        prediction,
+        quote: currentQuoteByPredictionId.get(prediction.id)!,
+      }));
+      if (selectedWithQuotes.some((item) => !item.quote)) {
+        return jsonResponse({ ok: false, error: "ODDS_NOT_CURRENT" }, 409);
+      }
+      const odds = calculateCouponOdds(selectedWithQuotes.map((item) => item.quote.odds));
+      if (input.options.couponType === "JACKPOT" && odds != null && (odds < 2.8 || odds > 3.0)) {
+        const excluded = odds < 2.8
+          ? selectedWithQuotes.reduce((best, item) => item.quote.odds < best.quote.odds ? item : best)
+          : selectedWithQuotes.reduce((best, item) => item.quote.odds > best.quote.odds ? item : best);
+        return jsonResponse({
+          ok: false,
+          error: "JACKPOT_ODDS_OUT_OF_RANGE",
+          prediction_id: excluded.prediction.id,
+          message: "Po zastosowaniu aktualnych kursów łączny kurs JACKPOT musi mieścić się w zakresie 2,80–3,00.",
+        }, 409);
+      }
       const potentialReturn = calculateCouponPotentialReturn(input.options.stake, odds);
       const couponId = crypto.randomUUID();
       const couponName = input.options.namePrefix + " #" + (couponIndex + 1);
       const createdAt = new Date(baseTime + couponIndex).toISOString();
       couponIds.push(couponId);
 
-      // Coupon legs reference predictions in the operational DB. Copy the
-      // authoritative selected prediction from its A/B archive into the main
-      // DB in the same transaction before creating its dependent leg.
+      const quoteEvidence = selectedWithQuotes.map(({ prediction, quote }) => {
+        const match = matchById.get(prediction.match_id);
+        const fixture = match
+          ? String(match.home_team ?? "") + " – " + String(match.away_team ?? "")
+          : prediction.match_id;
+        return fixture + ": " + quote.odds.toFixed(2) + " (" + quote.provider + " / " +
+          quote.bookmaker + "; " + quote.capturedAt + ")";
+      }).join(" | ");
+      const quoteEvidenceSnapshot = selectedWithQuotes.map(({ prediction, quote }) => ({
+        match_id: prediction.match_id,
+        odds: quote.odds,
+        provider: quote.provider,
+        bookmaker: quote.bookmaker,
+        captured_at: quote.capturedAt,
+      }));
+      const couponNotes = [
+        input.options.notes?.trim() ?? "",
+        "Kursy potwierdzone przy zapisie kuponu: " + quoteEvidence,
+        "CURRENT_ODDS_SNAPSHOT_V1:" + JSON.stringify(quoteEvidenceSnapshot),
+      ].filter(Boolean).join(" | ");
+
+      // Prediction rows keep their immutable historical odds. The coupon legs
+      // store the actual fresh prices used for the combined odds and payout.
       for (const prediction of selected) {
         statements.push(insertPredictionMirror(db, prediction));
       }
@@ -276,12 +387,13 @@ export default defineHandler(async (event) => {
         input.options.stake,
         potentialReturn,
         createdAt,
-        input.options.notes ?? null,
+        couponNotes,
         odds,
         selected.reduce((total, prediction) => total * (Number(prediction.probability) / 100), 1) * 100,
       ));
 
-      for (const [legIndex, prediction] of selected.entries()) {
+      for (const [legIndex, item] of selectedWithQuotes.entries()) {
+        const { prediction, quote } = item;
         statements.push(db.prepare(
           "INSERT INTO coupon_legs " +
             "(id, owner_id, coupon_id, prediction_id, leg_number, odds, status, created_at, match_id, prediction_type, pick, probability, result_status) " +
@@ -292,7 +404,7 @@ export default defineHandler(async (event) => {
           couponId,
           prediction.id,
           legIndex + 1,
-          Number(prediction.odds),
+          quote.odds,
           createdAt,
           prediction.match_id,
           prediction.market,

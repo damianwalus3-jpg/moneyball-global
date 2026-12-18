@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCouponSelection, getCouponDisplayTotals } from "./coupon-display";
+import { formatCouponSelection, getCouponDisplayTotals, parseCouponCurrentOddsEvidence } from "./coupon-display";
 import type { Coupon } from "./types";
 
 const coupon = (overrides: Partial<Coupon> = {}) => ({
@@ -77,5 +77,36 @@ describe("coupon selected type labels", () => {
     expect(formatCouponSelection("1X2", "1")).toBe("1 · wynik 1X2");
     expect(formatCouponSelection("GOALS", "OVER_2.5")).toBe("Over 2.5");
     expect(formatCouponSelection("GOALS", "BTTS_YES")).toBe("Obie strzelą: TAK");
+  });
+});
+
+
+describe("coupon current-odds evidence", () => {
+  it("reads the stored coupon price source separately from the prediction snapshot", () => {
+    const notes = "Automatyczny pakiet | CURRENT_ODDS_SNAPSHOT_V1:" + JSON.stringify([
+      {
+        match_id: "match-1",
+        odds: 1.92,
+        provider: "API-Football",
+        bookmaker: "Bet365",
+        captured_at: "2026-12-18T09:55:00.000Z",
+      },
+    ]);
+    expect(parseCouponCurrentOddsEvidence(notes)).toEqual([{
+      match_id: "match-1",
+      odds: 1.92,
+      provider: "API-Football",
+      bookmaker: "Bet365",
+      captured_at: "2026-12-18T09:55:00.000Z",
+    }]);
+  });
+
+  it("ignores legacy notes and malformed or incomplete evidence", () => {
+    expect(parseCouponCurrentOddsEvidence("old coupon notes")).toEqual([]);
+    expect(parseCouponCurrentOddsEvidence("CURRENT_ODDS_SNAPSHOT_V1:not-json")).toEqual([]);
+    expect(parseCouponCurrentOddsEvidence("CURRENT_ODDS_SNAPSHOT_V1:" + JSON.stringify([
+      { match_id: "missing-bookmaker", odds: 1.9, provider: "API-Football", captured_at: "2026-12-18T09:55:00.000Z" },
+      { match_id: "invalid-price", odds: 1, provider: "API-Football", bookmaker: "Bet365", captured_at: "2026-12-18T09:55:00.000Z" },
+    ]))).toEqual([]);
   });
 });
