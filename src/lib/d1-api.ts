@@ -495,6 +495,40 @@ export interface D1EuropeanArchiveStartResult {
   message: string;
 }
 
+export interface D1EuropeanArchiveBacktestMetrics {
+  predictions: number;
+  coverage_percent: number;
+  accuracy_percent: number | null;
+  brier_score: number | null;
+  log_loss: number | null;
+  calibration_error: number | null;
+}
+
+export interface D1EuropeanArchiveBacktestResult {
+  status: "completed" | "insufficient_data";
+  generated_at: string;
+  window_days: number;
+  history_lookback_days: number;
+  archive_fixtures_available: number;
+  archive_results_available: number;
+  target_fixtures: number;
+  targets_with_archive_history: number;
+  archive_history_links: number;
+  baseline: D1EuropeanArchiveBacktestMetrics;
+  with_archive: D1EuropeanArchiveBacktestMetrics;
+  paired: {
+    fixtures: number;
+    baseline: D1EuropeanArchiveBacktestMetrics;
+    with_archive: D1EuropeanArchiveBacktestMetrics;
+    accuracy_change_percentage_points: number | null;
+    brier_improvement: number | null;
+    log_loss_improvement: number | null;
+    calibration_error_improvement: number | null;
+  };
+  reliability: "small_sample" | "moderate_sample" | "large_sample";
+  notes: string[];
+}
+
 export async function fetchD1EuropeanArchiveStatus(): Promise<D1EuropeanArchiveStatus> {
   const result = await d1Request<D1ApiEnvelope & D1EuropeanArchiveStatus>(
     "/api/d1/european-archive/status",
@@ -506,6 +540,13 @@ export async function startD1EuropeanArchive(): Promise<D1EuropeanArchiveStartRe
   return await d1Request<D1ApiEnvelope & D1EuropeanArchiveStartResult>(
     "/api/d1/european-archive/start",
     { method: "POST", body: JSON.stringify({ from_season: 2024 }) },
+  );
+}
+
+export async function runD1EuropeanArchiveBacktest(): Promise<D1EuropeanArchiveBacktestResult> {
+  return await d1Request<D1ApiEnvelope & D1EuropeanArchiveBacktestResult>(
+    "/api/d1/backtest/european-archive",
+    { method: "POST", body: JSON.stringify({}) },
   );
 }
 
