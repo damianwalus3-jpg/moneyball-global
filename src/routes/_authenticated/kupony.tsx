@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Ticket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -44,13 +44,13 @@ function Kupony(){
  const [name,setName]=useState("MONEYBALL"),now=Date.now();
  const [syncReport,setSyncReport]=useState<D1ResultsSyncSummary|null>(null);
  const autoSyncStarted=useRef(false);
- const invalidateCouponViews=async()=>{
+ const invalidateCouponViews=useCallback(async()=>{
   await Promise.all([
    client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
    client.invalidateQueries({queryKey:["d1-dashboard"]}),
    client.invalidateQueries({queryKey:["live-d1-statistics"]}),
   ]);
- };
+ },[client]);
  useEffect(()=>{
   if(autoSyncStarted.current)return;
   autoSyncStarted.current=true;
@@ -60,8 +60,16 @@ function Kupony(){
    try{
     const health=await fetchD1Health();
     const lastRun=health.automatic_results_sync;
-    const lastCompleted=Date.parse(String(lastRun?.completed_at??lastRun?.scheduled_at??""));
-    const isFresh=Number.isFinite(lastCompleted)&&Date.now()-lastCompleted<20*60_000;
+    let lastSummary: Record<string,unknown> = {};
+    try{
+     const parsed:unknown=JSON.parse(String(lastRun?.summary??"{}"));
+     if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))lastSummary=parsed as Record<string,unknown>;
+    }catch{/* Old or incomplete run summaries must trigger the new safe settlement pass. */}
+    const hasCurrentSettlementDiagnostics=
+     typeof lastSummary["coupon_reconciliation_sweep_examined"]==="number"&&
+     typeof lastSummary["coupon_leg_snapshot_settlements"]==="number";
+    const lastCompleted=Date.parse(String(lastRun?.completed_at??""));
+    const isFresh=hasCurrentSettlementDiagnostics&&Number.isFinite(lastCompleted)&&Date.now()-lastCompleted<20*60_000;
     if(isFresh)return;
     const response=await runD1ResultsSync();
     setSyncReport(response.summary);
@@ -71,7 +79,7 @@ function Kupony(){
     console.warn("Automatyczna synchronizacja kuponów nie powiodła się.",error);
    }
   })();
- },[client]);
+ },[invalidateCouponViews]);
  const refreshResults=useAction(async()=>{
   const response=await runD1ResultsSync();
   setSyncReport(response.summary);
