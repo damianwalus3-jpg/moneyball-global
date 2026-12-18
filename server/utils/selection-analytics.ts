@@ -21,6 +21,7 @@ export interface ApprovedMarketAggregate {
   pending: number;
   won: number;
   lost: number;
+  void: number;
 }
 
 export interface ApprovedUnselectedMarketStatistics extends ApprovedUnselectedStatistics {
