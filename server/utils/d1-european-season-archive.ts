@@ -384,6 +384,29 @@ async function saveFixturePage(
   }
 }
 
+async function saveStandingsPage(
+  db: D1DatabaseBinding,
+  standings: EuropeanArchiveStanding[],
+  fetchedAt: string,
+): Promise<void> {
+  const statements = standings.map((row) => db.prepare(
+    "INSERT INTO mb_european_archive_standings " +
+    "(league_id,season,group_name,rank,team_id,team_name,points,goals_diff,played,wins,draws,loses,goals_for,goals_against,form,description,updated_at,fetched_at) " +
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
+    "ON CONFLICT(league_id,season,group_name,team_id) DO UPDATE SET " +
+    "rank=excluded.rank,team_name=excluded.team_name,points=excluded.points,goals_diff=excluded.goals_diff," +
+    "played=excluded.played,wins=excluded.wins,draws=excluded.draws,loses=excluded.loses," +
+    "goals_for=excluded.goals_for,goals_against=excluded.goals_against,form=excluded.form," +
+    "description=excluded.description,updated_at=excluded.updated_at,fetched_at=excluded.fetched_at",
+  ).bind(
+    row.league_id,row.season,row.group_name,row.rank,row.team_id,row.team_name,row.points,row.goals_diff,
+    row.played,row.wins,row.draws,row.loses,row.goals_for,row.goals_against,row.form,row.description,row.updated_at,fetchedAt,
+  ));
+  for (let offset=0;offset<statements.length;offset+=50) {
+    assertBatchSuccess(await db.batch(statements.slice(offset,offset+50)));
+  }
+}
+
 async function refreshDueCurrentSeasons(db: D1DatabaseBinding, now: Date): Promise<void> {
   const cutoff = new Date(now.getTime() - CURRENT_SEASON_REFRESH_MS).toISOString();
   await db.prepare(
