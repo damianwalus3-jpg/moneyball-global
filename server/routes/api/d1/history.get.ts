@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../utils/d1-auth";
-import { buildD1HistoryPage, type D1HistoryCursor } from "../../../utils/d1-history-page";
+import { attachCouponMembership, buildD1HistoryPage, type D1HistoryCursor } from "../../../utils/d1-history-page";
 
 const HISTORY_COLUMNS = "id,match_id,model_version,market,selection,probability,confidence,verdict,rationale,created_at,odds,settlement_status,verified,data_source,data_coverage,rejection_reason,result_status,settled_at,stake,potential_return,profit_loss";
 
@@ -73,8 +73,21 @@ export default defineHandler(async (event) => {
       matches.push(...(result.results ?? []));
     }
 
+    // A pick remains "selected" if it ever appeared in a coupon leg, even when
+    // that coupon was later cancelled. This matches the global Statistics page.
+    const predictionIds = [...new Set(page.predictions.map((row) => String(row["id"] ?? "")).filter(Boolean))];
+    const includedPredictionIds = new Set<string>();
+    for (let offset = 0; offset < predictionIds.length; offset += 80) {
+      const chunk = predictionIds.slice(offset, offset + 80);
+      const placeholders = chunk.map(() => "?").join(",");
+      const result = await db.prepare(
+        "SELECT DISTINCT prediction_id FROM coupon_legs WHERE owner_id = ? AND prediction_id IN (" + placeholders + ")",
+      ).bind(user.id, ...chunk).all<{ prediction_id: string }>();
+      for (const row of result.results ?? []) includedPredictionIds.add(String(row.prediction_id));
+    }
+
     const byId = new Map(matches.map((match) => [String(match["id"]), match]));
-    const predictions = page.predictions.map((row) => ({
+    const predictions = attachCouponMembership(page.predictions, includedPredictionIds).map((row) => ({
       ...row,
       match: byId.get(String(row["match_id"])) ?? null,
       data_coverage: parseCoverage(row["data_coverage"]),
