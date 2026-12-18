@@ -69,7 +69,7 @@ function Statystyki(){
     </div>
     {couponSummary.otherStatus>0&&<p className="mt-3 text-xs text-muted-foreground">Poza standardowymi statusami: {couponSummary.otherStatus} rekordów. Zostają wyłączone ze skuteczności.</p>}
     {monthlyTrend.length>0&&<section className="mt-5 border-t border-border pt-4">
-     <div><h3 className="font-bold uppercase">Skuteczność w czasie</h3><p className="mt-1 text-xs text-muted-foreground">Ostatnie 6 miesięcy z rozliczonymi kuponami · miesiąc rozliczenia w czasie belgijskim.</p></div>
+     <div><h3 className="font-bold uppercase">Skuteczność w czasie</h3><p className="mt-1 text-xs text-muted-foreground">Ostatnie 6 miesięcy z rozliczonymi kuponami · czas belgijski; starszy rekord bez daty rozliczenia używa daty utworzenia.</p></div>
      <div className="mt-3 space-y-3">
       {monthlyTrend.map(month=><div key={month.key} className="grid grid-cols-[52px_1fr_auto] items-center gap-3">
        <span className="text-xs font-semibold capitalize text-muted-foreground">{month.label}</span>
