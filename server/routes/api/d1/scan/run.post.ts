@@ -108,7 +108,7 @@ async function readHistory(db:D1DatabaseBinding,owner:string):Promise<Historical
     "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
     "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
   ).bind(owner).all<Record<string,unknown>>();
-  return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"]),source_type:"OWNER_VERIFIED"}));
+  return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"]),source_type:"OWNER_VERIFIED" as const}));
 }
 async function readExistingPredictions(
   db:D1DatabaseBinding,
