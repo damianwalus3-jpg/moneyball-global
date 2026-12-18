@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { confirmPublicResult } from "./d1-results-public-feeds";
 import {
   openLigaDbSeason,
   parseOpenLigaDbResults,
@@ -56,6 +57,34 @@ describe("TheSportsDB free v1 result adapter", () => {
     expect(parseTheSportsDbResult({ event: [{ ...base, idAPIfootball: "999" }] }, belgianMatch)).toEqual([]);
     expect(parseTheSportsDbResult({ event: [{ ...base, strHomeTeam: "Oud-Heverlee Leuven", strAwayTeam: "Antwerp" }] }, belgianMatch)).toEqual([]);
     expect(parseTheSportsDbResult({ event: [{ ...base, strTimestamp: "2026-12-19T10:00:00" }] }, belgianMatch)).toEqual([]);
+  });
+
+  it("confirms the API-Football ID cross-linked full team name against Moneyball's OH Leuven alias", () => {
+    const sportsDb = parseTheSportsDbResult({ event: [{
+      idEvent: "2496822",
+      idAPIfootball: "1558707",
+      strSport: "Soccer",
+      strTimestamp: "2026-12-18T19:45:00",
+      strHomeTeam: "Antwerp",
+      strAwayTeam: "Oud-Heverlee Leuven",
+      intHomeScore: "2",
+      intAwayScore: "1",
+      strStatus: "FT",
+    }] }, belgianMatch);
+    const footy = [{
+      source: "FootyNomad" as const,
+      external_match_id: "footy-1",
+      fixture_id: "footy-1",
+      status_short: "FT",
+      kickoff_at: belgianMatch.kickoff_at,
+      home_team: "Antwerp",
+      away_team: "OH Leuven",
+      home_score: 2,
+      away_score: 1,
+    }];
+    expect(sportsDb).toHaveLength(1);
+    expect(confirmPublicResult(belgianMatch, footy, sportsDb))
+      .toEqual({ home: 2, away: 1, status: "finished" });
   });
 
   it("keeps scheduled or live events non-final even if the API includes score fields", () => {
