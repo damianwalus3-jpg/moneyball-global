@@ -28,7 +28,7 @@ export default defineHandler(async (event) => {
     let queuedCatalogs = 0;
     for (let season = FIRST_SEASON; season <= currentYear; season += 1) {
       const existing = await db.prepare(
-        "SELECT status,last_synced_at FROM mb_european_archive_catalog WHERE season=? LIMIT 1",
+        "SELECT status,last_synced_at,next_attempt_at FROM mb_european_archive_catalog WHERE season=? LIMIT 1",
       ).bind(season).first<{ status: string; last_synced_at: string | null }>();
       const lastSynced = Date.parse(String(existing?.last_synced_at ?? ""));
       const freshComplete = existing?.status === "complete" &&
