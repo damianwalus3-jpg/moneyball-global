@@ -83,9 +83,11 @@ describe("OpenFootball public archive importer", () => {
     const first = parseOpenFootballMatches(raw, file)[0];
     const repeated = parseOpenFootballMatches(raw, file)[0];
     const otherLeague = parseOpenFootballMatches(raw, makeFile("2025-26/be.2.json"))[0];
+    const sameLeagueOtherSeason = parseOpenFootballMatches(raw, makeFile("2024-25/be.1.json"))[0];
     expect(first?.fixture_id).toBe(repeated?.fixture_id);
     expect(first?.fixture_id).not.toBe(otherLeague?.fixture_id);
     expect(first?.league_id).not.toBe(otherLeague?.league_id);
+    expect(first?.league_id).toBe(sameLeagueOtherSeason?.league_id);
   });
 
   it("rotates the persistent file queue without starving later seasons", () => {
