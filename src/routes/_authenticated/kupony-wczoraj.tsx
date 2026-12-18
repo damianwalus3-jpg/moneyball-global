@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { d1CouponPageDataQuery } from "@/lib/queries";
 import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey } from "@/lib/coupon-date-filter";
-import { brusselsDayKey } from "@/lib/time";
 import { fmtMoney, fmtOdds, matchLabel } from "@/lib/format";
 import { formatCouponSelection, getCouponDisplayTotals } from "@/lib/coupon-display";
 import { Link } from "@tanstack/react-router";
@@ -17,8 +16,6 @@ export const Route = createFileRoute("/_authenticated/kupony-wczoraj")({
   pendingComponent: PageLoader,
   component: YesterdayCoupons,
 });
-
-type R = Record<string, unknown>;
 function active(status: string) {
   return ["pending", "open", "in_play"].includes(String(status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_"));
 }
@@ -40,7 +37,7 @@ function YesterdayCoupons() {
   const shown = yesterday.filter(c => filter === "all" || (filter === "pending" ? active(c.status) : ["won", "lost", "void", "cancelled"].includes(c.status)));
   const won = yesterday.filter(c => c.status === "won").length;
   const lost = yesterday.filter(c => c.status === "lost").length;
-  const label = brusselsDayKey(now) === yesterdayKey ? yesterdayKey : yesterdayKey.split("-").reverse().join(".");
+  const label = yesterdayKey.split("-").reverse().join(".");
   return <div>
     <PageHeader eyebrow="Archiwum dzienne · czas belgijski" title="Kupony z wczoraj" description={`Osobne miejsce na kupony utworzone ${label}. Zachowujemy zapisane typy, kursy, wyniki i historię rozliczeń.`} actions={<Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw className={query.isFetching ? "animate-spin" : ""}/> Odśwież</Button>}/>
     <div className="mb-4 flex flex-wrap gap-2"><Button variant="outline" asChild><Link to="/kupony"><Ticket/> Wróć do kuponów</Link></Button></div>
