@@ -318,10 +318,11 @@ function Mecze(){
    </div>
    {archiveQuery.isPending?<p className="mt-3 text-xs text-muted-foreground">Odczytuję stan archiwum…</p>:archiveQuery.isError?<div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-destructive"><span>Nie udało się odczytać archiwum.</span><Button variant="outline" size="sm" onClick={()=>void archiveQuery.refetch()}>Spróbuj ponownie</Button></div>:archiveQuery.data&&(
     <>
-     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-6">
       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Sezony lig</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.league_seasons}</div></div>
       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Kompletne</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.complete}</div></div>
-      <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Pozycje w tabelach</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.standings_count.toLocaleString("pl-BE")}</div></div>
+      <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Tabele gotowe</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.standings_complete}</div></div>
+       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Pozycje w tabelach</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.standings_count.toLocaleString("pl-BE")}</div></div>
        <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Mecze zapisane</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.fixtures_count.toLocaleString("pl-BE")}</div></div>
       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Wyniki z golami</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.results_count.toLocaleString("pl-BE")}</div></div>
      </div>
