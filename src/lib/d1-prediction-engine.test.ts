@@ -86,4 +86,56 @@ describe("D1 Poisson prediction engine", () => {
     expect(summarizeTeamForm(aliasRows, "FK Loznica").matches).toBe(2);
     expect(summarizeTeamForm(aliasRows, "United").matches).toBe(0);
   });
+
+  it("uses only matches before the analysed kickoff and within the configured lookback", () => {
+    const cutoffRows: HistoricalMatchRow[] = [
+      {
+        id: "before-kickoff",
+        home_team: "Arsenal",
+        away_team: "Chelsea",
+        kickoff_at: "2026-12-10T09:00:00.000Z",
+        home_score: 2,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "at-kickoff",
+        home_team: "Liverpool",
+        away_team: "Arsenal",
+        kickoff_at: "2026-12-10T12:00:00.000Z",
+        home_score: 1,
+        away_score: 1,
+        source_type: "OWNER_VERIFIED",
+      },
+      {
+        id: "after-kickoff",
+        home_team: "Arsenal",
+        away_team: "Tottenham",
+        kickoff_at: "2026-12-10T13:00:00.000Z",
+        home_score: 3,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "outside-lookback",
+        home_team: "Chelsea",
+        away_team: "Arsenal",
+        kickoff_at: "2026-11-01T10:00:00.000Z",
+        home_score: 0,
+        away_score: 1,
+        source_type: "OWNER_VERIFIED",
+      },
+    ];
+
+    const form = summarizeTeamForm(
+      cutoffRows,
+      "Arsenal",
+      "2026-12-10T12:00:00.000Z",
+      30 * 24 * 60 * 60 * 1000,
+    );
+    expect(form.matches).toBe(1);
+    expect(form.archive_matches).toBe(1);
+    expect(form.owner_verified_matches).toBe(0);
+    expect(form.last10[0]?.date).toBe("2026-12-10T09:00:00.000Z");
+  });
 });
