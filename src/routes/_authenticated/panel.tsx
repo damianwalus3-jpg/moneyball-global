@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, Ticket, Wallet, Target, RefreshCw, AlertTriangle, History } from "lucide-react";
+import { CalendarDays, Ticket, Target, RefreshCw, AlertTriangle, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, StatCard } from "@/components/app/ui-bits";
