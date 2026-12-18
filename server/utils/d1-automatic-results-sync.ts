@@ -8,6 +8,7 @@ import {
   getD1PendingResultCutoffIso,
   isD1PendingSettlementStatus,
   isD1PendingCouponLegStatus,
+  type D1ResultMatchIdentity,
 } from "./d1-results-settlement";
 import { calculateD1CouponFinance } from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
@@ -166,6 +167,27 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
     unmappedCompetitionLabels: unmappedCompetitions,
   };
 }
+/**
+ * Resolve one independent observation for an exact match.
+ *
+ * OpenMatchday intentionally combines multiple independent upstream rows. It
+ * is not ambiguous when each upstream contributes one row and all agree.
+ * Other providers remain strict: duplicate exact fixture rows are rejected.
+ */
+export function selectIndependentResultForMatch(
+  match: D1ResultMatchIdentity,
+  fixtures: PublicScoreFixture[],
+  allowOpenMatchdayConsensus = false,
+): { fixture: PublicScoreFixture | null; failure: string | null } {
+  const exact = getExactPublicFixtures(match, fixtures);
+  if (allowOpenMatchdayConsensus) return selectOpenMatchdayObservation(exact);
+  if (exact.length === 0) return { fixture: null, failure: null };
+  if (exact.length !== 1) {
+    return { fixture: null, failure: "INDEPENDENT_RESULT_MATCH_NOT_UNIQUE" };
+  }
+  return { fixture: exact[0]!, failure: null };
+}
+
 export function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1DatabaseBinding }> {
   return PREDICTION_STORES.flatMap((name) => {
     const db = env[name];
@@ -1024,20 +1046,25 @@ export async function runD1AutomaticResultSync(
           openMatchday.fixtures,
         ];
         for (const feed of independentFeeds) {
-          const exactIndependent = getExactPublicFixtures(match, feed);
-          if (exactIndependent.length === 0) continue;
-          if (exactIndependent.length > 1) {
-            additionalFailure = "INDEPENDENT_RESULT_MATCH_NOT_UNIQUE";
+          const selectedIndependent = selectIndependentResultForMatch(
+            match,
+            feed,
+            feed === openMatchday.fixtures,
+          );
+          if (selectedIndependent.failure) {
+            additionalFailure = selectedIndependent.failure;
             break;
           }
+          const independentFixture = selectedIndependent.fixture;
+          if (!independentFixture) continue;
           const independentIsTerminal = ["finished", "void"].includes(
-            classifyPublicFixtureStatus(exactIndependent[0]!.status_short),
+            classifyPublicFixtureStatus(independentFixture.status_short),
           );
           if (!apiIsTerminal || !independentIsTerminal) continue;
-          const apiConfirmation = confirmPublicResult(match, exactApiFixtures, exactIndependent);
+          const apiConfirmation = confirmPublicResult(match, exactApiFixtures, [independentFixture]);
           if (apiConfirmation) {
             confirmed = apiConfirmation;
-            confirmedBy = "API-Football+" + exactIndependent[0]!.source;
+            confirmedBy = "API-Football+" + independentFixture.source;
             summary.api_football_confirmations = Number(summary.api_football_confirmations ?? 0) + 1;
             break;
           }
