@@ -32,8 +32,10 @@ function profitFor(p: Prediction): number | null {
 }
 function resultConfirmationReasonLabel(reason: string): string {
   const labels: Record<string, string> = {
-    FOOTYNOMAD_MATCH_NOT_UNIQUE: "brak jednoznacznego meczu w FootyNomad",
-    ESPN_MATCH_NOT_UNIQUE: "brak jednoznacznego meczu w ESPN",
+    FOOTYNOMAD_MATCH_MISSING: "brak meczu w FootyNomad",
+    FOOTYNOMAD_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący mecz w FootyNomad",
+    ESPN_MATCH_MISSING: "brak meczu w ESPN",
+    ESPN_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący mecz w ESPN",
     STATUS_MISMATCH: "różny status meczu w obu źródłach",
     VOID_STATUS_MISMATCH: "różny status przełożenia/anulowania",
     NOT_FINAL: "co najmniej jedno źródło nie potwierdziło końcowego statusu",
