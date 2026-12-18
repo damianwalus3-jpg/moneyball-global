@@ -42,8 +42,9 @@ describe("OpenFootball public archive importer", () => {
       halftime_home: 1,
       halftime_away: 0,
       source: "OpenFootball",
-      kickoff_at: "2025-07-25T00:00:00.000Z",
+      kickoff_at: "2025-07-25T23:59:59.999Z",
     });
+    expect(Date.parse(rows[0]!.kickoff_at)).toBeGreaterThan(Date.parse("2025-07-25T23:00:00.000Z"));
     expect(rows[0]?.fixture_id).toBeLessThan(0);
     expect(rows[0]?.league_id).toBeLessThan(0);
   });
