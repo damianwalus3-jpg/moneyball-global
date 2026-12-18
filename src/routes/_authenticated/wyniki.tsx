@@ -43,6 +43,8 @@ function resultConfirmationReasonLabel(reason: string): string {
     THESPORTSDB_NOT_CONFIRMED: "TheSportsDB nie potwierdził końcowego wyniku",
     THESPORTSDB_REQUEST_FAILED: "błąd połączenia z TheSportsDB",
     THESPORTSDB_QUERY_LIMIT_REACHED: "limit dodatkowych zapytań TheSportsDB w tym przebiegu",
+    OPENMATCHDAY_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący rekord Open Matchday",
+    OPENMATCHDAY_NOT_CONFIRMED: "Open Matchday nie potwierdził końcowego wyniku",
     STATUS_MISMATCH: "różny status meczu w obu źródłach",
     VOID_STATUS_MISMATCH: "różny status przełożenia/anulowania",
     NOT_FINAL: "co najmniej jedno źródło nie potwierdziło końcowego statusu",
@@ -99,6 +101,7 @@ function Wyniki() {
           <div><div className="text-xs text-muted-foreground">ESPN · mecze</div><div className="num text-lg font-bold">{syncReport.espn_fixtures_received ?? "—"}</div></div>
           <div><div className="text-xs text-muted-foreground">TheSportsDB · zapytania / mecze</div><div className="num text-lg font-bold">{syncReport.the_sports_db_queries ?? 0} / {syncReport.the_sports_db_fixtures_received ?? 0}</div></div>
           <div><div className="text-xs text-muted-foreground">OpenLigaDB · ligi / mecze</div><div className="num text-lg font-bold">{syncReport.openligadb_leagues_queried?.length ?? 0} / {syncReport.openligadb_fixtures_received ?? 0}</div></div>
+          <div><div className="text-xs text-muted-foreground">Open Matchday · ligi / mecze</div><div className="num text-lg font-bold">{syncReport.openmatchday_competitions_queried?.length ?? 0} / {syncReport.openmatchday_fixtures_received ?? 0}</div></div>
           <div><div className="text-xs text-muted-foreground">Rozgrywki bez mapowania ESPN</div><div className="num text-lg font-bold">{syncReport.unmapped_competitions ?? "—"}</div></div>
         </div>
         {syncReport.espn_leagues_requested?.length ? (
@@ -124,6 +127,7 @@ function Wyniki() {
           <span className="rounded-full border border-border px-3 py-1.5">Niejednoznaczne mecze D1: {syncReport.ambiguous_d1_match_candidates ?? "—"}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Potwierdzenia ogółem: {syncReport.dual_source_confirmations ?? 0}</span>
           <span className="rounded-full border border-border px-3 py-1.5">OpenLigaDB potwierdził: {syncReport.openligadb_confirmations ?? 0}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">Open Matchday potwierdził: {syncReport.openmatchday_confirmations ?? 0}</span>
           <span className="rounded-full border border-border px-3 py-1.5">TheSportsDB potwierdził: {syncReport.the_sports_db_confirmations ?? 0}</span>
         </div>
         {Object.keys(syncReport.unconfirmed_reasons ?? {}).length > 0 && (
@@ -134,6 +138,9 @@ function Wyniki() {
             ))}
           </div>
         )}
+        <p className="text-xs text-muted-foreground">
+          Źródło zbiorcze: <a className="underline" href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noreferrer">Open Matchday</a> (dane odświeżane raz dziennie; używane tylko rekordy fixturedl, soccerway i fd.co.uk, bez kopii ESPN/OpenLigaDB; użytek niekomercyjny).
+        </p>
         {(syncReport.provider_errors?.length ?? 0) > 0 && (
           <div className="text-xs text-warning">Uwagi źródeł i mapowania: {syncReport.provider_errors?.length}. Szczegóły zapisano w audycie synchronizacji.</div>
         )}
