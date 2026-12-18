@@ -616,6 +616,7 @@ export async function processMatchResult(
   predictionsFound: number;
   pendingPredictionsBefore: number;
   unsupportedPendingPredictions: number;
+  unsupportedMarketSelections: Record<string, number>;
   couponLegsFound: number;
   pendingCouponLegsBefore: number;
   couponsExamined: number;
@@ -625,8 +626,8 @@ export async function processMatchResult(
     ? { home: fixture.home_score, away: fixture.away_score }
     : null;
   const isVoid = state === "void";
-  if (state !== "finished" && !isVoid) return { predictions: 0, coupons: 0, status: state, predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponsExamined: 0 };
-  if (state === "finished" && !score) return { predictions: 0, coupons: 0, status: "finished_without_verified_score", predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponsExamined: 0 };
+  if (state !== "finished" && !isVoid) return { predictions: 0, coupons: 0, status: state, predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponsExamined: 0 };
+  if (state === "finished" && !score) return { predictions: 0, coupons: 0, status: "finished_without_verified_score", predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponsExamined: 0 };
 
   if (score) {
     const resultId = crypto.randomUUID();
@@ -729,6 +730,7 @@ export async function processMatchResult(
     predictionsFound: predictionSettlement.found,
     pendingPredictionsBefore: predictionSettlement.pendingBefore,
     unsupportedPendingPredictions: predictionSettlement.unsupportedPending,
+    unsupportedMarketSelections: predictionSettlement.unsupportedMarketSelections,
     couponLegsFound,
     pendingCouponLegsBefore,
     couponsExamined: affectedCoupons.size,
