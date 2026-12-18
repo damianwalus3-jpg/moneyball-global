@@ -19,7 +19,7 @@ export default defineHandler(async (event) => {
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
   const requestBody: unknown = await request.clone().json().catch(() => null);
   const retryFailed = Boolean(requestBody && typeof requestBody === "object"
-    && !Array.isArray(requestBody) && (requestBody as Record<string, unknown>).retry_failed === true);
+    && !Array.isArray(requestBody) && (requestBody as Record<string, unknown>)["retry_failed"] === true);
   const apiTransportReady = Boolean(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || (env.API_FOOTBALL_PROXY_URL && env.API_FOOTBALL_PROXY_TOKEN && env.API_FOOTBALL_PROXY_TOKEN.length >= 32));
   if (!apiTransportReady) return jsonResponse({ ok: false, error: "API_FOOTBALL_SERVER_TRANSPORT_NOT_CONFIGURED" }, 503);
 
