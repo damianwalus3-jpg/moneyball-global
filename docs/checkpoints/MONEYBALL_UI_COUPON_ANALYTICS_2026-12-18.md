@@ -5,10 +5,11 @@ Date: 2026-12-18 (Europe/Brussels)
 ## Current change
 - Repository: `damianwalus3-jpg/moneyball-global`
 - Production branch: `main`
-- Feature branch: `ui/coupon-analytics-history-20261218-v2`
-- Pull request: https://github.com/damianwalus3-jpg/moneyball-global/pull/250
-- Checkpoint commit: `f8c4e68f6f4c8b5d4e6ed5130d3aac00463dc37b`
-- Feature branch is based on latest main commit `3fc4127d9579cc637830dd918fe58d4490a0e504`; compare reports ahead 8, behind 0.
+- Feature branch: `ui/coupon-analytics-history-20261218-v3`
+- Pull request: https://github.com/damianwalus3-jpg/moneyball-global/pull/251
+- Checkpoint commit: pending final checkpoint update.
+- Feature branch is based on latest main commit `0b85a98eff2e9f22ff5b9fc6914ca44ffc5f85e7`; compare reports ahead 10, behind 0.
+- Latest API-Football HTTP 429/shared-egress diagnostic improvements from main are preserved.
 
 ## UI and prediction control-pool work implemented on the feature branch
 1. Main dashboard now prioritizes saved coupon totals, decisive settlements, accuracy and active coupons. Daily match / forecast counts and bankroll remain visible in a compact secondary row.
