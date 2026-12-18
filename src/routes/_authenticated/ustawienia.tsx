@@ -63,6 +63,9 @@ function Ustawienia() {
   const [installable, setInstallable] = useState(false);
   const [standalone, setStandalone] = useState(false);
   const [csvTable, setCsvTable] = useState<TableName>("matches");
+  const [pairingCode, setPairingCode] = useState("");
+  const [pairingExpiresAt, setPairingExpiresAt] = useState("");
+  const [pairingBusy, setPairingBusy] = useState(false);
   const automaticResultSummary = parseHealthSummary(report?.automatic_results_sync?.summary);
   const highlightlyResultSummary = parseHealthSummary(report?.highlightly_results_sync?.summary);
 
@@ -72,6 +75,51 @@ function Ustawienia() {
     setInstallable(canInstall());
     return subscribeInstall(() => setInstallable(canInstall()));
   }, []);
+
+  async function generatePairingCode() {
+    setPairingBusy(true);
+    setPairingCode("");
+    setPairingExpiresAt("");
+    try {
+      const response = await fetch("/api/d1/auth/device-pair/create", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const result = await response.json() as {
+        ok?: boolean;
+        code?: string;
+        expiresAt?: string;
+        error?: string;
+      };
+      if (!response.ok || !result.ok || !result.code || !result.expiresAt) {
+        const messages: Record<string, string> = {
+          UNAUTHENTICATED: "Sesja wygasła. Zaloguj się ponownie na tym telefonie.",
+          TOO_MANY_DEVICE_PAIR_CREATE_ATTEMPTS: "Wygenerowano już kilka kodów. Spróbuj ponownie za 10 minut.",
+          DEVICE_PAIRING_CREATE_FAILED: "Nie udało się wygenerować kodu. Spróbuj ponownie.",
+        };
+        throw new Error(messages[result.error ?? ""] ?? result.error ?? "Nie udało się wygenerować kodu.");
+      }
+      setPairingCode(result.code);
+      setPairingExpiresAt(result.expiresAt);
+      toast.success("Kod parowania gotowy. Jest ważny przez 5 minut.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Błąd tworzenia kodu parowania.");
+    } finally {
+      setPairingBusy(false);
+    }
+  }
+
+  async function copyPairingCode() {
+    if (!pairingCode) return;
+    try {
+      await navigator.clipboard.writeText(pairingCode);
+      toast.success("Kod skopiowany.");
+    } catch {
+      toast.error("Nie udało się skopiować kodu. Przepisz go z ekranu.");
+    }
+  }
 
   async function check() {
     setChecking(true);
@@ -156,6 +204,34 @@ function Ustawienia() {
             savePrefs({ currency: event.target.value.trim() });
           }} />
         </Field>
+      </section>
+
+      <section className="surface-card grid gap-3 p-4">
+        <h2 className="text-xl font-semibold uppercase">Drugie urządzenie</h2>
+        <p className="text-sm text-muted-foreground">
+          Na tym telefonie, na którym Moneyball jest już otwarty, wygeneruj jednorazowy kod.
+          Na drugim telefonie wybierz „Mam kod z drugiego telefonu” na ekranie logowania i wpisz ten sam e-mail oraz kod.
+          Kod działa przez 5 minut, może być użyty tylko raz, a każdy nowy kod unieważnia poprzedni.
+        </p>
+        <Button className="w-fit" onClick={generatePairingCode} disabled={pairingBusy}>
+          <Smartphone /> {pairingBusy ? "Generowanie…" : "Wygeneruj kod dla drugiego telefonu"}
+        </Button>
+        {pairingCode && (
+          <div className="grid gap-2 rounded-lg border border-primary/40 p-3">
+            <div className="text-xs font-semibold uppercase text-muted-foreground">Jednorazowy kod parowania</div>
+            <div className="num text-3xl font-bold tracking-[0.2em]" aria-live="polite">{pairingCode}</div>
+            <div className="text-xs text-muted-foreground">
+              Ważny do {new Date(pairingExpiresAt).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}.
+              Po wykorzystaniu lub wygaśnięciu wygeneruj nowy.
+            </div>
+            <Button type="button" variant="outline" className="w-fit" onClick={copyPairingCode}>
+              Kopiuj kod
+            </Button>
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Kod nie zmienia hasła ani nie wylogowuje tego telefonu. Zapisany jest wyłącznie skrót kodu; sam kod jest pokazany tylko tutaj.
+        </p>
       </section>
 
       <section className="surface-card grid gap-3 p-4">
