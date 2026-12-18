@@ -30,6 +30,7 @@ export interface D1WorkerEnv {
   MONEYBALL_OWNER_SETUP_CODE?: string;
   APP_ENV?: string;
   PREVIEW_IMPORT_TOKEN?: string;
+  OPENFOOTBALL_ARCHIVE_ENABLED?: string;
   API_FOOTBALL_KEY?: string;
   API_FOOTBALL_API_KEY?: string;
   API_FOOTBALL_PROXY_URL?: string;
