@@ -1,4 +1,4 @@
-export type MoneyballNewCouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
+export type MoneyballNewCouponType = "MAIN" | "MEGA" | "JACKPOT";
 
 export interface MoneyballCouponCreateRequest {
   request_id: string;
