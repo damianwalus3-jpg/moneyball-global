@@ -39,6 +39,7 @@ const REQUIRED_MIGRATIONS = [
   "0010_d1_device_pairing.sql",
   "0011_european_season_archive.sql",
   "0012_european_archive_error_details.sql",
+  "0013_european_archive_source_isolation.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -52,7 +53,7 @@ async function inspectDatabase(
 
   try {
     const migrationResult = await db.prepare(
-      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(...REQUIRED_MIGRATIONS).first<{ count: number }>();
 
     const tableResult = await db.prepare(
