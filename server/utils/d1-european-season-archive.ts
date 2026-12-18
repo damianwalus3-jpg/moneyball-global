@@ -413,6 +413,11 @@ async function refreshDueCurrentSeasons(db: D1DatabaseBinding, now: Date): Promi
     "UPDATE mb_european_archive_seasons SET status='queued',next_page=1,pages_total=0,next_attempt_at=NULL,last_error_code=NULL,updated_at=? " +
     "WHERE is_current=1 AND status='complete' AND (last_synced_at IS NULL OR last_synced_at<=?)",
   ).bind(now.toISOString(),cutoff).run();
+  await db.prepare(
+    "UPDATE mb_european_archive_seasons SET standings_status='queued',standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? " +
+    "WHERE is_current=1 AND status='complete' AND standings_coverage IS NOT 0 AND standings_status='complete' " +
+    "AND (standings_synced_at IS NULL OR standings_synced_at<=?)",
+  ).bind(now.toISOString(),cutoff).run();
 }
 
 export async function runD1EuropeanArchiveBatch(
@@ -478,7 +483,43 @@ export async function runD1EuropeanArchiveBatch(
       "AND (next_attempt_at IS NULL OR next_attempt_at<=?) AND fixtures_coverage IS NOT 0 " +
       "ORDER BY COALESCE(last_synced_at,''),season,league_id LIMIT 1",
     ).bind(nowIso).first<RecordValue>();
-    if (!seasonRow) break;
+    if (!seasonRow) {
+      const standingsRow=await db.prepare(
+        "SELECT league_id,season,league_name,country,country_code,season_start,season_end,is_current,fixtures_coverage,standings_coverage " +
+        "FROM mb_european_archive_seasons WHERE status='complete' AND standings_coverage IS NOT 0 " +
+        "AND standings_status IN ('queued','error') AND (standings_next_attempt_at IS NULL OR standings_next_attempt_at<=?) " +
+        "ORDER BY COALESCE(standings_synced_at,''),season,league_id LIMIT 1",
+      ).bind(nowIso).first<RecordValue>();
+      if (!standingsRow) break;
+      const leagueSeason:EuropeanArchiveLeagueSeason={
+        league_id:Number(standingsRow["league_id"]),season:Number(standingsRow["season"]),
+        league_name:String(standingsRow["league_name"]),country:String(standingsRow["country"]),
+        country_code:asString(standingsRow["country_code"],8),season_start:asString(standingsRow["season_start"],20),
+        season_end:asString(standingsRow["season_end"],20),is_current:Number(standingsRow["is_current"])===1,
+        fixtures_coverage:standingsRow["fixtures_coverage"]==null?null:Number(standingsRow["fixtures_coverage"])===1,
+        standings_coverage:standingsRow["standings_coverage"]==null?null:Number(standingsRow["standings_coverage"])===1,
+      };
+      try {
+        if (lastRequestAt) await new Promise<void>((resolve)=>setTimeout(resolve,API_REQUEST_GAP_MS));
+        lastRequestAt=Date.now();
+        const result=await requestApiFootball(env,"/standings?league="+leagueSeason.league_id+"&season="+leagueSeason.season);
+        summary.api_requests++;
+        const parsed=parseEuropeanArchiveStandings(result.payload["response"],leagueSeason);
+        if (parsed.length) await saveStandingsPage(db,parsed,nowIso);
+        await db.prepare(
+          "UPDATE mb_european_archive_seasons SET standings_status='complete',standings_synced_at=?,standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? WHERE league_id=? AND season=?",
+        ).bind(nowIso,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+      } catch (error) {
+        const failure=apiFailure(error);
+        summary.ok=false;
+        summary.errors.push(failure);
+        await db.prepare(
+          "UPDATE mb_european_archive_seasons SET standings_status='error',standings_next_attempt_at=?,standings_last_error_code=?,updated_at=? WHERE league_id=? AND season=?",
+        ).bind(retryAt(failure.code,now),failure.code,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+        break;
+      }
+      continue;
+    }
 
     const leagueSeason:EuropeanArchiveLeagueSeason={
       league_id:Number(seasonRow["league_id"]),season:Number(seasonRow["season"]),
