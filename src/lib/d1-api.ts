@@ -361,6 +361,12 @@ export interface D1ResultsSyncSummary {
   out_of_scope_matches?: number;
   provider_dates_requested?: number;
   public_feed_dates_requested?: number;
+  api_football_configured?: boolean;
+  api_football_requests?: number;
+  api_football_fixtures_received?: number;
+  api_football_confirmations?: number;
+  api_football_remaining_per_minute?: number | null;
+  api_football_remaining_daily?: number | null;
   dual_source_confirmations?: number;
   the_sports_db_queries?: number;
   the_sports_db_fixtures_received?: number;
