@@ -67,7 +67,7 @@ export async function fetchD1ApiFootballResults(
   env: D1WorkerEnv,
   date: string,
 ): Promise<D1ApiFootballDateResult> {
-  const apiKey = (env.API_FOOTBALL_API_KEY ?? env.API_FOOTBALL_KEY ?? "").trim();
+  const apiKey = (env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim() || "");
   const proxyUrl = env.API_FOOTBALL_PROXY_URL?.trim();
   const proxyToken = env.API_FOOTBALL_PROXY_TOKEN?.trim();
   const configured = Boolean(apiKey || (proxyUrl && proxyToken));
