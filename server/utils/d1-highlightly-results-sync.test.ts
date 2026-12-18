@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchHighlightly, inspectHighlightlyMatches, parseHighlightlyMatches } from "./d1-highlightly-results-sync";
+import { fetchHighlightly, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, parseHighlightlyMatches } from "./d1-highlightly-results-sync";
 
 const match = {
   external_id: "123",
@@ -118,8 +118,7 @@ describe("Highlightly result parser", () => {
     });
   });
 
-  it("scores diagnostic name similarity without relaxing fixture acceptance", async () => {
-    const { getHighlightlyDiagnosticTeamSimilarity } = await import("./d1-highlightly-results-sync");
+  it("scores diagnostic name similarity without relaxing fixture acceptance", () => {
     expect(getHighlightlyDiagnosticTeamSimilarity("Crewe", "Crewe Alexandra")).toBe(0.5);
     expect(getHighlightlyDiagnosticTeamSimilarity("Ham-Kam", "HamKam")).toBe(1);
     expect(getHighlightlyDiagnosticTeamSimilarity("Salford City", "Real Madrid")).toBe(0);
