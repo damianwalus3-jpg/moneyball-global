@@ -28,5 +28,9 @@ Date: 2026-12-18 (Europe/Brussels)
 
 ## Validation status
 - Added unit tests for fresh-quote selection, D1 integer suspension normalization, timestamp completeness, stale/future prices, fair-market rejection and bookmaker-independent newest-price selection.
-- Full repository CI, Cloudflare deployment and authenticated Android verification are pending PR checks and deployment.
+- PR #280: https://github.com/damianwalus3-jpg/moneyball-global/pull/280 — open, not merged; production main remains unchanged.
+- Functional code head `dbe0da79d17b4c509aeb7a7afedef6b038a4a71a` passed Moneyball CI run `50266439739`: SUCCESS.
+- Verified in that run: 62/62 Vitest files, 526/526 tests, all Deno checks, Supabase Edge Function type-check, TypeScript, production build, generated Cron verification and Wrangler Worker binding dry-run.
+- The checkpoint-only documentation update is separate from the verified functional code head.
+- Cloudflare production deployment and authenticated Android coupon creation are still pending; no claim of production verification is made.
 - Do not mark production behavior verified until CI, Worker deployment and one authenticated Android coupon creation are confirmed.
