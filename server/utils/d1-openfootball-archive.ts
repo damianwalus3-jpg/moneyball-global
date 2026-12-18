@@ -4,7 +4,7 @@ import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 type OpenFootballLeagueFile = { path: string; country: string; league: string; season: number; current: boolean };
 
 const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
-  ...["be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1","tr.1"].map((code) => ({
+  ...["at.1","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1","tr.1"].map((code) => ({
     path: "2024-25/" + code + ".json", country: countryForCode(code), league: leagueForCode(code), season: 2024, current: false,
   })),
   ...["at.1","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1","tr.1"].map((code) => ({
@@ -107,7 +107,7 @@ export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueF
     const score = isRecord(candidate["score"]) ? candidate["score"] : {};
     const fulltime = safeScorePair(score["ft"]);
     const halftime = safeScorePair(score["ht"]);
-    if (!date || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + "T12:00:00.000Z")) ||
+    if (!date || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || new Date(date + "T12:00:00.000Z").toISOString().slice(0, 10) !== date ||
         !home || !away || home === away || !fulltime ||
         isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) || isWomensTeam(home + " " + away + " " + file.league)) continue;
     const fixtureId = stableNegativeId(file.path + "|" + date + "|" + home.toLocaleLowerCase() + "|" + away.toLocaleLowerCase());
