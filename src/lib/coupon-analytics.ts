@@ -1,9 +1,10 @@
-import type { Coupon } from "./types";
-
-export type CouponAnalyticsRecord = Pick<
-  Coupon,
-  "id" | "coupon_type" | "status" | "stake" | "potential_return"
->;
+export interface CouponAnalyticsRecord {
+  id: string;
+  coupon_type: string | null;
+  status: string;
+  stake: number | null;
+  potential_return: number | null;
+}
 
 export type CouponAnalyticsType = "MAIN" | "MEGA" | "JACKPOT" | "OTHER";
 export type CouponAnalyticsFilter = "ALL" | CouponAnalyticsType;
