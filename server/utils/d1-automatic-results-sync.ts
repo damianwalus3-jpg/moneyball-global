@@ -17,6 +17,7 @@ import { confirmPublicResult } from "./d1-results-public-feeds";
 import { fetchOpenLigaDbResults, fetchTheSportsDbResult } from "./d1-results-additional-feeds";
 import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-results-open-matchday";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
+import { fetchD1ApiFootballResults, getExactD1ApiFootballFixture } from "./d1-results-api-football";
 
 export interface D1DueMatch {
   id: string;
@@ -628,6 +629,12 @@ export interface D1ResultSyncSummary {
   out_of_scope_matches?: number;
   result_sources?: string[];
   public_feed_dates_requested?: number;
+  api_football_configured?: boolean;
+  api_football_requests?: number;
+  api_football_fixtures_received?: number;
+  api_football_confirmations?: number;
+  api_football_remaining_per_minute?: number | null;
+  api_football_remaining_daily?: number | null;
   dual_source_confirmations?: number;
   the_sports_db_queries?: number;
   the_sports_db_fixtures_received?: number;
@@ -733,8 +740,14 @@ export async function runD1AutomaticResultSync(
     due_matches: due.length,
     out_of_scope_matches: scoped.excluded.length,
     provider_dates_requested: 0,
-    result_sources: ["FootyNomad", "ESPN", "TheSportsDB", "OpenLigaDB", "OpenMatchday"],
+    result_sources: ["API-Football", "FootyNomad", "ESPN", "TheSportsDB", "OpenLigaDB", "OpenMatchday"],
     public_feed_dates_requested: 0,
+    api_football_configured: Boolean((env.API_FOOTBALL_API_KEY ?? env.API_FOOTBALL_KEY ?? "").trim() || (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim())),
+    api_football_requests: 0,
+    api_football_fixtures_received: 0,
+    api_football_confirmations: 0,
+    api_football_remaining_per_minute: null,
+    api_football_remaining_daily: null,
     dual_source_confirmations: 0,
     the_sports_db_queries: 0,
     the_sports_db_fixtures_received: 0,
@@ -780,6 +793,15 @@ export async function runD1AutomaticResultSync(
   let theSportsDbQueriesRemaining = MAX_THESPORTSDB_QUERIES_PER_RUN;
   for (const date of dates) {
     const matches = byDate.get(date) ?? [];
+    // Paid API-Football Pro is the preferred result feed. One date-scoped call
+    // covers the whole batch; a separate independent feed must still confirm
+    // the exact immutable fixture ID, teams, kickoff and final score.
+    const apiFootball = await fetchD1ApiFootballResults(env, date);
+    summary.api_football_requests = Number(summary.api_football_requests ?? 0) + (apiFootball.configured ? 1 : 0);
+    summary.api_football_fixtures_received = Number(summary.api_football_fixtures_received ?? 0) + apiFootball.fixtures.length;
+    summary.api_football_remaining_per_minute = apiFootball.remaining_per_minute;
+    summary.api_football_remaining_daily = apiFootball.remaining_daily;
+    if (apiFootball.error) summary.provider_errors!.push("API-Football " + date + ": " + apiFootball.error);
     const publicFeeds = await fetchPublicFeedsForDate(date, matches, rotationSlot);
     summary.public_feed_dates_requested = Number(summary.public_feed_dates_requested) + 1;
     summary.provider_dates_requested = Number(summary.provider_dates_requested) + 1;
@@ -816,14 +838,52 @@ export async function runD1AutomaticResultSync(
       }
       summary.d1_match_candidates_checked = Number(summary.d1_match_candidates_checked) + 1;
       const check = checkPublicResultConfirmation(match, publicFeeds.footyNomad, publicFeeds.espn);
-      let confirmed = check.result;
+      const exactApiFixtures = getExactD1ApiFootballFixture(match, apiFootball.fixtures);
+      let confirmed = null as ReturnType<typeof confirmPublicResult>;
       let confirmedBy = "FootyNomad+ESPN";
+      let additionalFailure: string | null = null;
+
+      // Prefer the paid API-Football observation, but never trust a single
+      // provider alone. Confirm it against a second independent source.
+      if (exactApiFixtures.length > 1) {
+        additionalFailure = "API_FOOTBALL_MATCH_NOT_UNIQUE";
+      } else if (exactApiFixtures.length === 1) {
+        const independentFeeds = [
+          publicFeeds.footyNomad,
+          publicFeeds.espn,
+          publicFeeds.openLigaDb.fixtures,
+          openMatchday.fixtures,
+        ];
+        for (const feed of independentFeeds) {
+          const exactIndependent = getExactPublicFixtures(match, feed);
+          if (exactIndependent.length === 0) continue;
+          if (exactIndependent.length > 1) {
+            additionalFailure = "INDEPENDENT_RESULT_MATCH_NOT_UNIQUE";
+            break;
+          }
+          const apiConfirmation = confirmPublicResult(match, exactApiFixtures, exactIndependent);
+          if (apiConfirmation) {
+            confirmed = apiConfirmation;
+            confirmedBy = "API-Football+" + exactIndependent[0]!.source;
+            summary.api_football_confirmations = Number(summary.api_football_confirmations ?? 0) + 1;
+            break;
+          }
+          // A second source found the same fixture but disagreed or was not final:
+          // do not silently override that conflict with a different pair.
+          additionalFailure = "API_FOOTBALL_INDEPENDENT_SCORE_OR_STATUS_MISMATCH";
+          break;
+        }
+      }
+
+      if (!confirmed && !additionalFailure) {
+        confirmed = check.result;
+        confirmedBy = "FootyNomad+ESPN";
+      }
 
       // Only use a third provider when exactly one of the original feeds is missing.
       // An existing disagreement, ambiguous fixture or incomplete final score is never
       // overridden by a third source.
-      let additionalFailure: string | null = null;
-      if (!confirmed && (check.failure === "FOOTYNOMAD_MATCH_MISSING" || check.failure === "ESPN_MATCH_MISSING")) {
+      if (!confirmed && !additionalFailure && (check.failure === "FOOTYNOMAD_MATCH_MISSING" || check.failure === "ESPN_MATCH_MISSING")) {
         const primary = check.failure === "FOOTYNOMAD_MATCH_MISSING"
           ? publicFeeds.espn
           : publicFeeds.footyNomad;
