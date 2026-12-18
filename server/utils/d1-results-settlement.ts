@@ -17,6 +17,13 @@ export interface D1ResultMatchIdentity {
   away_team: string;
 }
 
+/** Keep pending results eligible for the full current football season. */
+export const D1_PENDING_RESULT_LOOKBACK_MS = 180 * 24 * 60 * 60 * 1000;
+
+export function getD1PendingResultCutoffIso(now: Date): string {
+  return new Date(now.getTime() - D1_PENDING_RESULT_LOOKBACK_MS).toISOString();
+}
+
 export function classifyApiFootballFixtureStatus(status: unknown): ApiFootballFixtureStatus {
   const value = String(status ?? "").trim().toUpperCase();
   if (["FT", "AET", "PEN", "AWD", "WO"].includes(value)) return "finished";
