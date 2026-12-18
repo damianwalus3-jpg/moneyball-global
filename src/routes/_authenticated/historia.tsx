@@ -9,6 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fetchD1Coupons, fetchD1History, type D1HistoryCursor } from "@/lib/d1-api";
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { liveD1StatisticsQuery } from "@/lib/queries";
+import { isCouponInCleanHistory } from "@/lib/coupon-history-policy";
 
 type R = Record<string, unknown>;
 type HistoryFilter = "all" | "approved" | "rejected";
@@ -109,7 +110,12 @@ function Historia() {
       ].some((value) => String(value ?? "").toLocaleLowerCase("pl").includes(term));
     });
   }, [controlRows, controlFilter, search]);
-  const couponRows = (couponQuery.data ?? []) as unknown as R[];
+  const couponRows = ((couponQuery.data ?? []) as unknown as R[]).filter((coupon) =>
+    isCouponInCleanHistory({
+      created_at: typeof coupon["created_at"] === "string" ? coupon["created_at"] : null,
+      coupon_type: typeof coupon["coupon_type"] === "string" ? coupon["coupon_type"] : null,
+    }),
+  );
   const settledCoupons = couponRows.filter((coupon) => ["won", "lost", "void"].includes(String(coupon["status"] ?? "").toLowerCase()));
   const wonCoupons = settledCoupons.filter((coupon) => coupon["status"] === "won").length;
   const lostCoupons = settledCoupons.filter((coupon) => coupon["status"] === "lost").length;
@@ -157,7 +163,7 @@ function Historia() {
       <PageHeader
         eyebrow="Archiwum kuponów i prognoz"
         title="Historia"
-        description="Rozliczone kupony są oddzielone od dziennika decyzji modelu."
+        description="Archiwum kuponów od 17.12.2026. Starsze kupony oraz EXTRA i INNE nie są wyświetlane."
         actions={<Button variant="outline" onClick={() => { void q.refetch(); void couponQuery.refetch(); void statisticsQuery.refetch(); }} disabled={q.isFetching || couponQuery.isFetching || statisticsQuery.isFetching}><RefreshCw className={q.isFetching || couponQuery.isFetching || statisticsQuery.isFetching ? "animate-spin" : ""} /> Odśwież</Button>}
       />
 
