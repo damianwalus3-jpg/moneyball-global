@@ -140,10 +140,10 @@ async function findCurrentProviderCouponQuote(
   const quote = selectFreshCurrentCouponQuote(result.results ?? [], nowMs);
   if (!quote) return null;
   return {
-    odds: Number(quote.odds),
-    provider: String(quote.provider ?? ""),
-    bookmaker: String(quote.bookmaker ?? ""),
-    capturedAt: String(quote.captured_at ?? ""),
+    odds: Number(quote["odds"]),
+    provider: String(quote["provider"] ?? ""),
+    bookmaker: String(quote["bookmaker"] ?? ""),
+    capturedAt: String(quote["captured_at"] ?? ""),
   };
 }
 
