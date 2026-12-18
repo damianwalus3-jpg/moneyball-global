@@ -23,3 +23,28 @@ export function filterCouponsByBrusselsDay<T extends { created_at: string }>(
     return Number.isFinite(createdAt.getTime()) && brusselsDayKey(createdAt) === targetDay;
   });
 }
+
+
+export type CouponNavigationTypeFilter = "ALL" | "MAIN" | "MEGA" | "EXTRA" | "JACKPOT" | "TEST" | "OTHER";
+
+export interface CouponNavigationSearch {
+  couponType: CouponNavigationTypeFilter;
+  couponDate: CouponDateFilter;
+}
+
+/** Validate deep links from statistics without changing the regular Kupony defaults. */
+export function normalizeCouponNavigationSearch(value: Record<string, unknown>): CouponNavigationSearch {
+  const allowedTypes: readonly CouponNavigationTypeFilter[] = [
+    "ALL", "MAIN", "MEGA", "EXTRA", "JACKPOT", "TEST", "OTHER",
+  ];
+  const requestedType = String(value["couponType"] ?? "").trim().toUpperCase();
+  const requestedDate = value["couponDate"];
+  return {
+    couponType: allowedTypes.includes(requestedType as CouponNavigationTypeFilter)
+      ? requestedType as CouponNavigationTypeFilter
+      : "ALL",
+    couponDate: requestedDate === "all" || requestedDate === "today" || requestedDate === "yesterday"
+      ? requestedDate
+      : "yesterday",
+  };
+}
