@@ -66,6 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const isActive = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
   const moreActive = !MOBILE_MAIN.some(isActive);
+  const activeNavigation = NAV.find((item) => isActive(item.to));
 
   return (
     <div className="min-h-screen lg:pl-64">
@@ -98,9 +99,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border/80 bg-background/90 px-4 py-3 shadow-sm backdrop-blur-xl lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/80 bg-background/92 px-3.5 py-3 shadow-sm backdrop-blur-2xl lg:hidden">
         <Brand compact />
-        <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-2.5 py-1.5 text-[10px] font-semibold tracking-wide text-muted-foreground"><span className="size-1.5 rounded-full bg-primary" /> EUROPA · CET</span>
+        <div className="min-w-0 flex-1 pl-2">
+          <div className="truncate text-xs font-semibold text-foreground">{activeNavigation?.label ?? "Centrum"}</div>
+          <div className="eyebrow mt-0.5 text-[9px] tracking-[0.13em] text-muted-foreground">MONEYBALL · EUROPE</div>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/20 bg-primary/5 px-2 py-1.5 text-[9px] font-bold tracking-wide text-primary"><span className="size-1.5 rounded-full bg-primary" /> CET</span>
       </header>
 
       <main className="mx-auto w-full max-w-[1440px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">{children}</main>
