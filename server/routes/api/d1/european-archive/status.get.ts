@@ -41,7 +41,7 @@ export default defineHandler(async (event) => {
     return jsonResponse({
       ok: true,
       range_start: 2024,
-      range_end: new Date().getUTCFullYear(),
+      range_end: Number(new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Brussels", year: "numeric" }).format(new Date())),
       catalog: catalog.results ?? [],
       seasons: seasons.results ?? [],
       totals: {
