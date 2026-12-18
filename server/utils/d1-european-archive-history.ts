@@ -52,7 +52,7 @@ export function buildEuropeanArchiveTeamSearchVariants(value: string): string[][
     .slice(0, 2);
   const baseVariants = [
     rawTeamSearchTokens(value),
-    normalizedTokens.length ? normalizedTokens : [normalized],
+    normalizedTokens,
   ].filter((tokens) => tokens.length > 0);
   const unique = new Map<string, string[]>();
   for (const tokens of baseVariants) {
