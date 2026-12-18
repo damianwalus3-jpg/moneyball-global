@@ -969,7 +969,7 @@ export async function processMatchResult(
     stores,
     match,
     score,
-    isVoid ? "Status potwierdzony przez FootyNomad i ESPN: " + fixture.status_short : null,
+    isVoid ? "Status potwierdzony przez " + resultSource + ": " + fixture.status_short : null,
     now,
   );
   const outcomes = predictionSettlement.outcomes;
