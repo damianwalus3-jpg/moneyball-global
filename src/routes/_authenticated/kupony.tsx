@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { cancelD1Coupon, createD1CouponBatch, fetchD1Health, runD1ResultsSync, type D1ResultsSyncSummary } from "@/lib/d1-api";
 import { d1CouponPageDataQuery, d1LatestScanRunQuery } from "@/lib/queries";
-import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, hasMinimumCouponExpectedValue, buildCouponBatch, buildSingleCouponBatch, buildJackpotCoupon, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
+import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, hasMinimumCouponExpectedValue, buildCouponBatch, buildSingleCouponBatch, buildJackpotCoupon, buildAutomaticCouponPackage, dailyCouponRequestId, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { formatCouponSelection, getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
@@ -114,6 +114,44 @@ function Kupony(){
   onSuccess:async(r)=>{toast.success("Zapisano "+r.created+" kupon(ów) po 5 €.");saveRequestId.current=null;setPreview([]);await client.invalidateQueries({queryKey:["d1-coupon-page-data"]});await client.invalidateQueries({queryKey:["d1-dashboard"]});await client.invalidateQueries({queryKey:["live-d1-statistics"]});},
   onError:(e:Error)=>toast.error(e.message)
  });
+ const saveAutomaticPackage=useMutation({
+  mutationFn:async(automaticPackage:{main:Prediction[][];mega:Prediction[][];jackpot:Prediction[]})=>{
+   const dateKey=brusselsDayKey(new Date());
+   const common={scanRunId:scan.data?.id??null,stake:5 as const};
+   // Separate type requests are idempotent per Brussels day. If a network
+   // failure interrupts the sequence, retrying safely replays completed groups.
+   const main=await createD1CouponBatch(automaticPackage.main,{
+    ...common,requestId:dailyCouponRequestId(dateKey,"MAIN"),namePrefix:"MONEYBALL AUTO MAIN",
+    couponType:"MAIN",targetLegs:1,notes:"Automatyczny pakiet dzienny · MAIN",
+   });
+   const mega=await createD1CouponBatch(automaticPackage.mega,{
+    ...common,requestId:dailyCouponRequestId(dateKey,"MEGA"),namePrefix:"MONEYBALL AUTO MEGA",
+    couponType:"MEGA",targetLegs:3,notes:"Automatyczny pakiet dzienny · MEGA",
+   });
+   const jackpot=await createD1CouponBatch([automaticPackage.jackpot],{
+    ...common,requestId:dailyCouponRequestId(dateKey,"JACKPOT"),namePrefix:"MONEYBALL AUTO JACKPOT",
+    couponType:"JACKPOT",targetLegs:3,
+    notes:"Automatyczny pakiet dzienny · AKO "+automaticPackage.jackpot.reduce((total,p)=>total*Number(p.odds),1).toFixed(2),
+   });
+   return {created:main.created+mega.created+jackpot.created,replayed:[main,mega,jackpot].filter((result)=>result.idempotentReplay).length};
+  },
+  onSuccess:async()=>{
+   toast.success("Automatyczny pakiet zapisany: 3 MAIN, 2 MEGA i 1 JACKPOT · stawki łącznie 30 €.");
+   await invalidateCouponViews();
+  },
+  onError:async(error:Error)=>{
+   toast.error("Nie udało się dokończyć zapisu pakietu. Ponów próbę — zapisane grupy zostaną odtworzone bez duplikatów. "+error.message);
+   await invalidateCouponViews();
+  },
+ });
+ function generateAutomaticPackage(){
+  const selected=buildAutomaticCouponPackage(uniqueCandidates);
+  if(!selected){
+   toast.info("Brak wystarczającej liczby mocnych typów z aktualnymi kursami, aby ułożyć pełny pakiet 3 MAIN + 2 MEGA + 1 JACKPOT. Nie obniżono kryteriów.");
+   return;
+  }
+  saveAutomaticPackage.mutate(selected);
+ }
  const cancel=useMutation({
   mutationFn:cancelD1Coupon,
   onSuccess:async()=>{toast.success("Kupon anulowany, historia zachowana.");await client.invalidateQueries({queryKey:["d1-coupon-page-data"]});await client.invalidateQueries({queryKey:["d1-dashboard"]});},
@@ -182,7 +220,23 @@ function Kupony(){
   </section>}
   <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4"><StatCard label="Kupony zapisane" value={coupons.length}/><StatCard label="W grze" value={open.length}/><StatCard label="Wygrane" value={won}/><StatCard label="Przegrane" value={lost}/></div>
   <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3"><StatCard label="Wypłaty brutto" value={fmtMoney(grossPaid)}/><StatCard label="Straty ze stawek" value={fmtMoney(lostAmount)}/><StatCard label="Bilans netto" value={fmtMoney(netBalance)}/></div>
-  <section className="surface-card mb-5 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold uppercase">Generator kuponu</h2><Badge variant="outline">STAŁA STAWKA 5 €</Badge></div>
+  <section className="surface-card mb-5 border border-primary/30 p-4">
+   <div className="flex flex-wrap items-center justify-between gap-2">
+    <div><h2 className="font-bold uppercase">Automatyczny pakiet dzienny</h2><p className="mt-1 text-sm text-muted-foreground">Moneyball sam wybiera najlepsze zatwierdzone mecze i zapisuje komplet kuponów.</p></div>
+    <Badge variant="outline">6 KUPONÓW · 30 €</Badge>
+   </div>
+   <div className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+    <div className="rounded-lg border border-border p-3"><strong>3 × MAIN</strong><div className="text-muted-foreground">Po jednym meczu</div></div>
+    <div className="rounded-lg border border-border p-3"><strong>2 × MEGA</strong><div className="text-muted-foreground">Po trzy różne mecze</div></div>
+    <div className="rounded-lg border border-border p-3"><strong>1 × JACKPOT</strong><div className="text-muted-foreground">AKO 2,80–3,00</div></div>
+   </div>
+   <div className="mt-3 text-sm text-muted-foreground">Kandydaci spełniający kryteria: <strong className="text-foreground">{uniqueCandidates.length}</strong>. Jeden mecz może wystąpić tylko raz w całym pakiecie. Każdy kupon ma wirtualną stawkę 5 €.</div>
+   <Button className="mt-3 w-full sm:w-auto" onClick={generateAutomaticPackage} disabled={saveAutomaticPackage.isPending||uniqueCandidates.length<10}>
+    {saveAutomaticPackage.isPending?"Wybieram i zapisuję pakiet…":"Automatycznie wybierz i zapisz 6 kuponów"}
+   </Button>
+   <p className="mt-2 text-xs text-muted-foreground">Jeśli nie ma kompletu odpowiednio dobrych typów albo Jackpot nie mieści się w wymaganym kursie, pakiet nie zostanie utworzony. To wyłącznie zapis wirtualnych kuponów.</p>
+  </section>
+  <section className="surface-card mb-5 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold uppercase">Generator ręczny (opcjonalny)</h2><Badge variant="outline">STAŁA STAWKA 5 €</Badge></div>
    <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant={couponMode==="MAIN"?"default":"outline"} onClick={()=>{setCouponMode("MAIN");setPreview([]);saveRequestId.current=null;}}>MAIN · 1 mecz</Button><Button size="sm" variant={couponMode==="MEGA"?"default":"outline"} onClick={()=>{setCouponMode("MEGA");setPreview([]);saveRequestId.current=null;}}>MEGA · 3 mecze</Button><Button size="sm" variant={couponMode==="JACKPOT"?"default":"outline"} onClick={()=>{setCouponMode("JACKPOT");setPreview([]);saveRequestId.current=null;}}>JACKPOT · AKO 2.80–3.00</Button></div>
    <label className="mt-3 block text-xs text-muted-foreground">Nazwa kuponu</label><input value={name} onChange={e=>setName(e.target.value)} className="mt-1 h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm"/>
    <div className="mt-3 text-sm text-muted-foreground">Dostępne zatwierdzone typy z kursem: <strong className="text-foreground">{uniqueCandidates.length}</strong>. Mecze użyte w kuponach pozostających w grze są pomijane.</div>
