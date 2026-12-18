@@ -1,4 +1,4 @@
-import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "./geographic-europe.ts";
+import { isGeographicEuropeCountry } from "./geographic-europe.ts";
 
 const normalizeCompetition = (value: unknown) =>
   String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -81,8 +81,12 @@ export function isEligibleApiFootballSeniorCompetition(
   const label = normalizeCompetition(competition);
   const type = normalizeCompetition(leagueType);
   if (!label || !["league", "cup"].includes(type)) return false;
-  const continental = /\b(?:uefa|champions league|europa league|conference league|super cup|nations league|european championship|euro qualifiers)\b/.test(label);
-  if (!isEuropeanFootballCountry(country) && !continental) return false;
+  // Domestic competitions must be in geographic Europe (UN M49), not merely
+  // a UEFA-member association. A continental exception is allowed only when
+  // the competition label explicitly identifies UEFA; generic "Super Cup"
+  // labels from Asia/Middle East must never broaden the production scope.
+  const explicitUefaCompetition = /\buefa\b/.test(label);
+  if (!isGeographicEuropeCountry(country) && !explicitUefaCompetition) return false;
   if (/\b(?:women|womens|woman|female|frauen|feminine|femminile|femenina|femenino|ladies|girls|youth|academy|reserve|reserves|development|u(?:15|16|17|18|19|20|21|23)|under ?(?:15|16|17|18|19|20|21|23))\b/.test(label)) return false;
   return true;
 }
