@@ -332,12 +332,16 @@ async function saveCatalogPage(
 ): Promise<void> {
   const statements = rows.map((row) => db.prepare(
     "INSERT INTO mb_european_archive_seasons " +
-    "(league_id,season,league_name,country,country_code,season_start,season_end,is_current,fixtures_coverage,standings_coverage,status,next_page,pages_total,fixtures_count,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
-    "VALUES (?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,NULL,NULL,?,?) " +
+    "(league_id,season,league_name,country,country_code,season_start,season_end,is_current,fixtures_coverage,standings_coverage,standings_status,standings_synced_at,standings_next_attempt_at,standings_last_error_code,status,next_page,pages_total,fixtures_count,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,NULL,NULL,?,?) " +
     "ON CONFLICT(league_id,season) DO UPDATE SET " +
     "league_name=excluded.league_name,country=excluded.country,country_code=excluded.country_code," +
     "season_start=excluded.season_start,season_end=excluded.season_end,is_current=excluded.is_current," +
     "fixtures_coverage=excluded.fixtures_coverage,standings_coverage=excluded.standings_coverage," +
+    "standings_status=CASE WHEN excluded.standings_coverage=0 THEN 'unsupported' " +
+    "WHEN mb_european_archive_seasons.standings_status='complete' THEN 'complete' ELSE 'queued' END," +
+    "standings_synced_at=CASE WHEN mb_european_archive_seasons.standings_status='complete' THEN mb_european_archive_seasons.standings_synced_at ELSE NULL END," +
+    "standings_next_attempt_at=NULL,standings_last_error_code=NULL," +
     "status=CASE WHEN mb_european_archive_seasons.status='complete' THEN 'complete' " +
     "WHEN excluded.fixtures_coverage=0 THEN 'unsupported' ELSE 'queued' END," +
     "next_attempt_at=NULL,last_error_code=NULL,updated_at=excluded.updated_at",
@@ -345,6 +349,7 @@ async function saveCatalogPage(
     row.league_id,row.season,row.league_name,row.country,row.country_code,row.season_start,row.season_end,
     row.is_current?1:0,row.fixtures_coverage==null?null:row.fixtures_coverage?1:0,
     row.standings_coverage==null?null:row.standings_coverage?1:0,
+    row.standings_coverage===false?"unsupported":"queued",
     row.fixtures_coverage===false?"unsupported":"queued",nowIso,nowIso,
   ));
   for (let offset=0;offset<statements.length;offset+=50) {
