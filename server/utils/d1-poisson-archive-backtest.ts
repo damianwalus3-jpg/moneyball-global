@@ -315,9 +315,15 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   ];
   if (!enoughTargets) notes.push("Próba zawiera mniej niż 30 meczów; wyniki są orientacyjne i nie uzasadniają jeszcze zmiany progów.");
   if (!hasPairedPredictions) notes.push("Brak wspólnych meczów, dla których obie wersje miały wystarczającą historię. Bez parowanej próby nie można uczciwie ocenić wpływu archiwum.");
-  if ((args.archiveFixturesAvailable ?? 0) === 0) notes.push("Wspólne archiwum nie zawiera jeszcze meczów. Najpierw trzeba dokończyć import archiwum.");
+  if ((args.archiveFixturesAvailable ?? 0) === 0 || (args.archiveResultsAvailable ?? 0) === 0) {
+    notes.push("Wspólne archiwum nie zawiera jeszcze kompletnych wyników. Najpierw trzeba dokończyć import archiwum.");
+  } else if (archiveHistoryLinks === 0) {
+    notes.push("W próbie nie znaleziono wcześniejszych meczów archiwalnych dla badanych drużyn. Sprawdź zakres i pokrycie importu.");
+  }
 
-  const status = targets.length > 0 && archiveRows.length > 0 ? "completed" : "insufficient_data";
+  const status = targets.length > 0 && archiveHistoryLinks > 0 && archiveRows.length > 0
+    ? "completed"
+    : "insufficient_data";
   const delta = (left: number | null, right: number | null): number | null =>
     left == null || right == null ? null : Math.round((right - left) * 1000) / 1000;
 
@@ -337,10 +343,10 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
       fixtures: pairedBaseline.length,
       baseline: pairedBaselineMetrics,
       with_archive: pairedArchiveMetrics,
-      accuracy_change_percentage_points: delta(pairedArchiveMetrics.accuracy_percent, pairedBaselineMetrics.accuracy_percent),
-      brier_improvement: delta(pairedBaselineMetrics.brier_score, pairedArchiveMetrics.brier_score),
-      log_loss_improvement: delta(pairedBaselineMetrics.log_loss, pairedArchiveMetrics.log_loss),
-      calibration_error_improvement: delta(pairedBaselineMetrics.calibration_error, pairedArchiveMetrics.calibration_error),
+      accuracy_change_percentage_points: delta(pairedBaselineMetrics.accuracy_percent, pairedArchiveMetrics.accuracy_percent),
+      brier_improvement: delta(pairedArchiveMetrics.brier_score, pairedBaselineMetrics.brier_score),
+      log_loss_improvement: delta(pairedArchiveMetrics.log_loss, pairedBaselineMetrics.log_loss),
+      calibration_error_improvement: delta(pairedArchiveMetrics.calibration_error, pairedBaselineMetrics.calibration_error),
     },
     reliability: pairedBaseline.length >= 100 ? "large_sample" : pairedBaseline.length >= 30 ? "moderate_sample" : "small_sample",
     notes,
