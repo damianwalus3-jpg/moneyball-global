@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { constantTimeEqual, hashPassword, randomToken, sha256, verifyPassword } from "../../server/utils/d1-auth";
+import { constantTimeEqual, hashPassword, randomDevicePairingCode, randomToken, sha256, verifyPassword } from "../../server/utils/d1-auth";
 
 describe("D1 access-key authentication primitives", () => {
   afterEach(() => {
@@ -11,6 +11,25 @@ describe("D1 access-key authentication primitives", () => {
     expect(constantTimeEqual("a-long-secret-access-key", "a-long-secret-access-key")).toBe(true);
     expect(constantTimeEqual("a-long-secret-access-key", "a-long-secret-access-kex")).toBe(false);
     expect(constantTimeEqual("short", "a-long-secret-access-key")).toBe(false);
+  });
+
+  it("generates eight-digit pairing codes, preserving leading zeroes", () => {
+    vi.stubGlobal("crypto", {
+      ...webcrypto,
+      getRandomValues: (array: Uint32Array) => {
+        array[0] = 42;
+        return array;
+      },
+    } as unknown as Crypto);
+
+    expect(randomDevicePairingCode()).toBe("00000042");
+  });
+
+  it("generates numeric pairing codes with exactly eight digits", () => {
+    vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
+    for (let index = 0; index < 100; index += 1) {
+      expect(randomDevicePairingCode()).toMatch(/^\\d{8}$/);
+    }
   });
 
   it("creates stable SHA-256 digests and random session tokens", async () => {
