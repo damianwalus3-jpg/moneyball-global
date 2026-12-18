@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, Ticket, Target, RefreshCw, AlertTriangle, History } from "lucide-react";
+import { CalendarDays, Ticket, Target, RefreshCw, AlertTriangle, History, BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, StatCard } from "@/components/app/ui-bits";
@@ -136,6 +136,7 @@ function Panel() {
           <div className="flex flex-wrap gap-2">
             <Button asChild><Link to="/mecze"><CalendarDays /> Przejdź do meczów</Link></Button>
             <Button variant="outline" asChild><Link to="/kupony"><Ticket /> Moje kupony</Link></Button>
+            <Button variant="outline" asChild><Link to="/statystyki"><BarChart3 /> Statystyki</Link></Button>
           </div>
         </div>
         {data?.day && <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
