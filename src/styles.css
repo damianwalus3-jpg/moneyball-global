@@ -272,3 +272,216 @@
     min-width: 0;
   }
 }
+
+
+/* MONEYBALL finishing pass — consistent, mobile-first product surfaces. */
+@layer base {
+  body {
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  main {
+    min-width: 0;
+    scroll-padding-bottom: 6rem;
+  }
+
+  main :is(button, a, input, select, textarea) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  main :is(input, select, textarea):focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--ring) 82%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  main .surface-card:not(.surface-hero):not(.coupon-ticket-card) {
+    border-color: color-mix(in oklab, var(--border) 84%, var(--info) 16%);
+    background-image: linear-gradient(
+      145deg,
+      color-mix(in oklab, var(--surface-raised) 26%, transparent),
+      transparent 58%
+    );
+  }
+
+  .match-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: calc(var(--radius) + 2px);
+  }
+
+  .match-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: color-mix(in oklab, var(--info) 65%, transparent);
+    opacity: 0.85;
+    pointer-events: none;
+  }
+
+  .match-card[data-live="true"]::before {
+    background: var(--warning);
+    box-shadow: 0 0 16px color-mix(in oklab, var(--warning) 45%, transparent);
+  }
+
+  .match-card[data-finished="true"]::before {
+    background: var(--success);
+  }
+
+  .market-pick-card {
+    border-radius: var(--radius-lg);
+    background: color-mix(in oklab, var(--surface-raised) 72%, transparent);
+    transition: border-color 160ms ease, background-color 160ms ease;
+  }
+
+  .prediction-card {
+    border-radius: calc(var(--radius) + 2px);
+    transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  }
+
+  .selected-market-card {
+    background: linear-gradient(
+      125deg,
+      color-mix(in oklab, var(--primary) 10%, var(--card)),
+      color-mix(in oklab, var(--surface-raised) 55%, var(--card))
+    );
+    border-color: color-mix(in oklab, var(--primary) 36%, var(--border));
+  }
+
+  .transaction-row {
+    border-left: 3px solid var(--border);
+    border-radius: var(--radius-xl);
+  }
+
+  .transaction-row[data-direction="in"] {
+    border-left-color: color-mix(in oklab, var(--success) 72%, var(--border));
+  }
+
+  .transaction-row[data-direction="out"] {
+    border-left-color: color-mix(in oklab, var(--destructive) 72%, var(--border));
+  }
+
+  .history-coupon-card,
+  .history-pick-card,
+  .result-match-card {
+    border-radius: calc(var(--radius) + 2px);
+  }
+
+  .stats-group-card {
+    background-image: linear-gradient(
+      145deg,
+      color-mix(in oklab, var(--surface-raised) 38%, transparent),
+      transparent 70%
+    );
+  }
+
+  .tracker-module-card {
+    min-height: 7.5rem;
+    background-image: linear-gradient(
+      145deg,
+      color-mix(in oklab, var(--surface-raised) 45%, transparent),
+      transparent 72%
+    );
+  }
+
+  .settings-disclosure {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: color-mix(in oklab, var(--card) 88%, transparent);
+  }
+
+  .settings-disclosure > summary {
+    display: flex;
+    min-height: 3.25rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    cursor: pointer;
+    list-style: none;
+    font-weight: 600;
+  }
+
+  .settings-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .settings-disclosure > summary::after {
+    content: "+";
+    display: inline-flex;
+    width: 1.65rem;
+    height: 1.65rem;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 0.55rem;
+    color: var(--primary);
+    font-size: 1.1rem;
+    line-height: 1;
+  }
+
+  .settings-disclosure[open] > summary::after {
+    content: "−";
+  }
+
+  .filter-toolbar {
+    min-width: 0;
+    align-items: center;
+  }
+
+  .filter-toolbar > button {
+    flex: 0 0 auto;
+  }
+
+  .data-caption {
+    color: var(--muted-foreground);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .prediction-card:hover,
+    .tracker-module-card:hover {
+      transform: translateY(-1px);
+      border-color: color-mix(in oklab, var(--primary) 34%, var(--border));
+    }
+
+    .market-pick-card:hover {
+      border-color: color-mix(in oklab, var(--primary) 28%, var(--border));
+    }
+  }
+
+  @media (max-width: 639px) {
+    main .filter-toolbar {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 0.35rem;
+      scrollbar-width: none;
+      overscroll-behavior-x: contain;
+    }
+
+    main .filter-toolbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    main .surface-card {
+      border-radius: 1rem;
+    }
+
+    .transaction-row {
+      align-items: flex-start;
+    }
+
+    .settings-disclosure > summary {
+      font-size: 0.9rem;
+    }
+  }
+}
