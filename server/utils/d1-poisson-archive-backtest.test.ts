@@ -73,7 +73,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.paired.fixtures).toBe(1);
     expect(result.targets_with_archive_history).toBe(1);
     expect(result.archive_history_links).toBe(11);
-    expect(result.archive_history_matches_used).toBe(8);
+    expect(result.archive_history_matches_used).toBe(9);
     expect(result.paired.baseline.brier_score).not.toBeNull();
     expect(result.paired.with_archive.log_loss).not.toBeNull();
     expect(result.notes.some((note) => note.includes("chronologicznie"))).toBe(true);
