@@ -395,12 +395,12 @@ export function buildD1CouponReconciliationReadinessQuery(): string {
     ") " +
     "SELECT coupon_type, target_legs, COUNT(*) AS active_coupons, " +
     " SUM(CASE WHEN ((upper(trim(coupon_type)) = 'JACKPOT' AND actual_legs BETWEEN 1 AND 20) " +
-    " OR (upper(trim(coupon_type)) <> 'JACKPOT' AND actual_legs = target_legs)) THEN 1 ELSE 0 END) AS structurally_complete_coupons, " +
+    " OR (upper(trim(coupon_type)) <> 'JACKPOT' AND actual_legs >= 1 AND actual_legs = target_legs)) THEN 1 ELSE 0 END) AS structurally_complete_coupons, " +
     " SUM(CASE WHEN pending_legs > 0 THEN 1 ELSE 0 END) AS coupons_with_pending_legs, " +
     " SUM(CASE WHEN lost_legs > 0 THEN 1 ELSE 0 END) AS coupons_with_lost_legs, " +
     " SUM(CASE WHEN pending_legs = 0 THEN 1 ELSE 0 END) AS coupons_with_all_legs_terminal, " +
     " SUM(CASE WHEN ((upper(trim(coupon_type)) = 'JACKPOT' AND actual_legs BETWEEN 1 AND 20) " +
-    " OR (upper(trim(coupon_type)) <> 'JACKPOT' AND actual_legs = target_legs)) " +
+    " OR (upper(trim(coupon_type)) <> 'JACKPOT' AND actual_legs >= 1 AND actual_legs = target_legs)) " +
     " AND (lost_legs > 0 OR pending_legs = 0) THEN 1 ELSE 0 END) AS ready_for_reconciliation " +
     "FROM active_coupon_state GROUP BY coupon_type, target_legs ORDER BY coupon_type, target_legs"
   );
