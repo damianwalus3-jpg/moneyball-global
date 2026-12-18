@@ -13,6 +13,8 @@ import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { formatCouponSelection, getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
+import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey, type CouponDateFilter } from "@/lib/coupon-date-filter";
+import { brusselsDayKey } from "@/lib/time";
 export const Route=createFileRoute("/_authenticated/kupony")({
  head:()=>({meta:[{title:"Kupony — MONEYBALL GLOBAL 2.0"}]}),
  // Coupon data loads inside React Query so a temporary D1/API failure
@@ -35,6 +37,7 @@ function Kupony(){
  const resultByMatchId=useMemo(()=>new Map(results.map(r=>[r.match_id,r])),[results]);
  const [couponMode,setCouponMode]=useState<"MAIN"|"MEGA"|"JACKPOT">("MEGA"),[preview,setPreview]=useState<Prediction[][]>([]);
  const [couponFilter,setCouponFilter]=useState<"all"|"pending"|"settled">("all");
+ const [couponDateFilter,setCouponDateFilter]=useState<CouponDateFilter>("yesterday");
  const saveRequestId=useRef<string|null>(null);
  const [name,setName]=useState("MONEYBALL"),now=Date.now();
  const [syncReport,setSyncReport]=useState<D1ResultsSyncSummary|null>(null);
@@ -92,7 +95,15 @@ function Kupony(){
  const netWon=settledWon.reduce((sum,c)=>sum+Math.max(0,Number(c.potential_return??0))-Math.max(0,Number(c.stake??5)),0);
  const lostAmount=settledLost.reduce((sum,c)=>sum+Math.max(0,Number(c.stake??5)),0);
  const netBalance=netWon-lostAmount;
- const listedCoupons=[...coupons].filter(c=>couponFilter==="all"||(couponFilter==="pending"?isActiveCouponStatus(c.status):["won","lost","void","cancelled"].includes(c.status))).sort((a,b)=>Number(isActiveCouponStatus(b.status))-Number(isActiveCouponStatus(a.status))||b.created_at.localeCompare(a.created_at));
+ const dateFilterNow=new Date(now);
+ const todayKey=brusselsDayKey(dateFilterNow),yesterdayKey=getBrusselsYesterdayKey(dateFilterNow);
+ const todayCoupons=filterCouponsByBrusselsDay(coupons,"today",dateFilterNow);
+ const yesterdayCoupons=filterCouponsByBrusselsDay(coupons,"yesterday",dateFilterNow);
+ const dateFilteredCoupons=filterCouponsByBrusselsDay(coupons,couponDateFilter,dateFilterNow);
+ const dateFilteredOpen=dateFilteredCoupons.filter(c=>isActiveCouponStatus(c.status));
+ const dateFilteredSettled=dateFilteredCoupons.filter(c=>["won","lost","void","cancelled"].includes(c.status));
+ const dateLabel=(key:string)=>{const [,month,day]=key.split("-");return day+"."+month;};
+ const listedCoupons=[...dateFilteredCoupons].filter(c=>couponFilter==="all"||(couponFilter==="pending"?isActiveCouponStatus(c.status):["won","lost","void","cancelled"].includes(c.status))).sort((a,b)=>Number(isActiveCouponStatus(b.status))-Number(isActiveCouponStatus(a.status))||b.created_at.localeCompare(a.created_at));
  return <div>
   <PageHeader eyebrow="Portfel kuponów · automatyczne rozliczenia" title="Kupony" description="Przejrzysty podgląd kuponów MAIN, MEGA i JACKPOT. Każda pozycja zachowuje zatwierdzone typy, zamrożone kursy i historię rozliczenia." actions={<Button size="sm" variant="outline" onClick={()=>refreshResults.mutate({})} disabled={refreshResults.isPending}><RefreshCw className={refreshResults.isPending?"animate-spin":""}/>{refreshResults.isPending?"Rozliczam…":"Rozlicz teraz"}</Button>}/>
   {syncReport&&<section className="surface-card mb-4 p-3" aria-live="polite">
@@ -165,8 +176,18 @@ function Kupony(){
    </div>}
   </section>
   <section className="mb-6">
-   <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-display text-xl font-bold tracking-wide">Zapisane kupony</h2><p className="mt-1 text-xs text-muted-foreground">Aktywne pozycje i pełna historia rozliczeń.</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant={couponFilter==="all"?"default":"outline"} onClick={()=>setCouponFilter("all")}>Wszystkie · {coupons.length}</Button><Button size="sm" variant={couponFilter==="pending"?"default":"outline"} onClick={()=>setCouponFilter("pending")}>W grze · {open.length}</Button><Button size="sm" variant={couponFilter==="settled"?"default":"outline"} onClick={()=>setCouponFilter("settled")}>Rozliczone · {coupons.length-open.length}</Button></div></div>
-   {query.isPending?<PageLoader/>:query.isError?<div className="surface-card p-4 text-sm text-destructive">Nie udało się odczytać kuponów z D1. {query.error.message}</div>:coupons.length===0?<EmptyState icon={Ticket} title="Brak kuponów" description="Zatwierdzone typy pojawią się w generatorze po skanie."/>:listedCoupons.length===0?<div className="surface-card p-5 text-sm text-muted-foreground">Brak kuponów w wybranym widoku. Zmień filtr, aby zobaczyć pozostałe pozycje.</div>:<div className="grid gap-3">
+   <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-display text-xl font-bold tracking-wide">Zapisane kupony</h2><p className="mt-1 text-xs text-muted-foreground">Kupony według dnia utworzenia · czas belgijski.</p></div></div>
+   <div className="mb-2 flex flex-wrap gap-2">
+    <Button size="sm" variant={couponDateFilter==="yesterday"?"default":"outline"} onClick={()=>setCouponDateFilter("yesterday")}>Wczoraj · {dateLabel(yesterdayKey)} · {yesterdayCoupons.length}</Button>
+    <Button size="sm" variant={couponDateFilter==="today"?"default":"outline"} onClick={()=>setCouponDateFilter("today")}>Dzisiaj · {dateLabel(todayKey)} · {todayCoupons.length}</Button>
+    <Button size="sm" variant={couponDateFilter==="all"?"default":"outline"} onClick={()=>setCouponDateFilter("all")}>Wszystkie dni · {coupons.length}</Button>
+   </div>
+   <div className="mb-4 flex flex-wrap gap-2">
+    <Button size="sm" variant={couponFilter==="all"?"default":"outline"} onClick={()=>setCouponFilter("all")}>Wszystkie · {dateFilteredCoupons.length}</Button>
+    <Button size="sm" variant={couponFilter==="pending"?"default":"outline"} onClick={()=>setCouponFilter("pending")}>W grze · {dateFilteredOpen.length}</Button>
+    <Button size="sm" variant={couponFilter==="settled"?"default":"outline"} onClick={()=>setCouponFilter("settled")}>Rozliczone · {dateFilteredSettled.length}</Button>
+   </div>
+   {query.isPending?<PageLoader/>:query.isError?<div className="surface-card p-4 text-sm text-destructive">Nie udało się odczytać kuponów z D1. {query.error.message}</div>:coupons.length===0?<EmptyState icon={Ticket} title="Brak kuponów" description="Zatwierdzone typy pojawią się w generatorze po skanie."/>:dateFilteredCoupons.length===0?<div className="surface-card p-5 text-sm text-muted-foreground">{couponDateFilter==="yesterday"?"Nie ma jeszcze kuponów utworzonych wczoraj. Wybierz „Wszystkie dni”, aby zobaczyć pełną historię.":couponDateFilter==="today"?"Nie utworzono jeszcze kuponów dzisiaj. Wybierz „Wszystkie dni”, aby zobaczyć historię.":"Brak kuponów."}</div>:listedCoupons.length===0?<div className="surface-card p-5 text-sm text-muted-foreground">Brak kuponów w wybranym statusie dla tego dnia. Zmień filtr statusu, aby zobaczyć pozostałe pozycje.</div>:<div className="grid gap-3">
     {listedCoupons.map(c=>{
      const couponLegs=legs.filter(l=>l.coupon_id===c.id).sort((a,b)=>a.leg_number-b.leg_number);
      const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds??null})));
