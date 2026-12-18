@@ -75,7 +75,7 @@ describe("shared European archive history integration", () => {
     let capturedBindings: unknown[] = [];
     const fixtureRows = [
       {
-        fixture_id: 501,
+        fixture_id: -501,
         league_id: 39,
         season: 2026,
         competition: "Premier League",
@@ -155,7 +155,7 @@ describe("shared European archive history integration", () => {
     expect(result.fetched_rows).toBe(3);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
-      id: "EUROPEAN_ARCHIVE:501",
+      id: "EUROPEAN_ARCHIVE:-501",
       home_team: "Arsenal",
       away_team: "Chelsea",
       country: "England",
@@ -177,7 +177,7 @@ describe("shared European archive history integration", () => {
     };
     const archive: HistoricalMatchRow[] = [
       {
-        id: "EUROPEAN_ARCHIVE:501",
+        id: "EUROPEAN_ARCHIVE:-501",
         home_team: "Metalac Gornji Milanovac",
         away_team: "Loznica",
         kickoff_at: "2026-12-09T18:03:00.000Z",
@@ -211,7 +211,7 @@ describe("shared European archive history integration", () => {
     expect(merged.rows).toHaveLength(2);
     expect(merged.rows[0]?.id).toBe("verified-1");
     expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:503")).toBe(true);
-    expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:501")).toBe(false);
+    expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:-501")).toBe(false);
     expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:502")).toBe(false);
   });
 
@@ -270,5 +270,33 @@ describe("shared European archive history integration", () => {
     expect(merged.duplicate_archive_rows_ignored).toBe(1);
     expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:2")).toBe(true);
     expect(merged.rows.some((row) => row.id === "EUROPEAN_ARCHIVE:1")).toBe(false);
+  });
+
+  it("deduplicates date-only OpenFootball rows against exact-kickoff provider rows on the same UTC date", () => {
+    const verified: HistoricalMatchRow = {
+      id: "verified-2025-07-25",
+      home_team: "Club Brugge",
+      away_team: "KAA Gent",
+      country: "Belgium",
+      kickoff_at: "2025-07-25T18:45:00.000Z",
+      home_score: 2,
+      away_score: 1,
+      source_type: "OWNER_VERIFIED",
+    };
+    const openFootball: HistoricalMatchRow = {
+      id: "EUROPEAN_ARCHIVE:-123456",
+      home_team: "Club Brugge",
+      away_team: "KAA Gent",
+      country: "Belgium",
+      kickoff_at: "2025-07-25T00:00:00.000Z",
+      home_score: 2,
+      away_score: 1,
+      source_type: "EUROPEAN_ARCHIVE",
+    };
+    const merged = mergeEuropeanArchiveHistory([verified], [openFootball]);
+    expect(merged.archive_rows_added).toBe(0);
+    expect(merged.duplicate_archive_rows_ignored).toBe(1);
+    expect(merged.rows).toHaveLength(1);
+    expect(merged.rows[0]?.id).toBe("verified-2025-07-25");
   });
 });
