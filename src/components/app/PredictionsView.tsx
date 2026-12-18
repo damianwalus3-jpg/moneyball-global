@@ -211,13 +211,13 @@ export function PredictionsView({ market }: { market: Market }) {
               : null;
             const fairSelectionOdds = fairSelectionProbability != null && fairSelectionProbability > 0 ? 1 / fairSelectionProbability : null;
             return (
-              <div key={prediction.id} className="surface-card grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-3 p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-                <div className="num flex size-12 items-center justify-center rounded-lg bg-primary/10 text-lg font-semibold text-primary">
+              <div key={prediction.id} data-verdict={prediction.verdict} data-market={prediction.market} className="surface-card prediction-card grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-3 p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+                <div className="num flex size-12 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-lg font-bold text-primary shadow-[0_0_24px_-12px_var(--primary)]">
                   {prediction.selection}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{matchLabel(match)}</div>
-                  <div className="mt-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2">
+                  <div className="prediction-pick mt-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-3">
                     <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary">Wybrany typ · {MARKET_LABELS[prediction.market]}</div>
                     <div className="mt-0.5 text-base font-extrabold leading-snug text-foreground sm:text-lg">{prediction.selection === "—" ? "—" : PICK_LABELS[prediction.selection]}</div>
                   </div>
@@ -231,20 +231,28 @@ export function PredictionsView({ market }: { market: Market }) {
                   {prediction.rationale && <div className="text-xs text-muted-foreground">Uzasadnienie: {prediction.rationale}</div>}
                   {prediction.note && !prediction.note.trim().startsWith("{") && <div className="text-xs text-muted-foreground">{prediction.note}</div>}
                 </div>
-                <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 sm:col-span-1 sm:justify-end sm:border-0 sm:pt-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="num text-sm font-semibold">{fmtPct(prediction.probability)}</span>
-                    <span className="num text-xs text-muted-foreground">kurs {fmtOdds(prediction.odds)}{referenceBookmaker && ` · ${referenceBookmaker}`}{implied != null && ` · imp. ${fmtPct(implied)}`}</span>
-                    <button onClick={() => toggle.mutate(prediction)} title="Przełącz werdykt"><SelectionBadge status={prediction.verdict} /></button>
-                    <SettlementBadge status={prediction.settlement_status} />
-                    {prediction.verified && <span className="text-xs text-success">zweryfikowano</span>}
+                <div className="col-span-2 grid min-w-0 gap-3 border-t border-border pt-3 sm:col-span-1 sm:row-span-2 sm:content-start sm:justify-items-end sm:border-0 sm:pt-0">
+                  <div className="grid w-full grid-cols-2 gap-2 sm:min-w-44 sm:grid-cols-1">
+                    <div className="prediction-metric"><span>Szansa modelu</span><strong>{fmtPct(prediction.probability)}</strong></div>
+                    <div className="prediction-metric">
+                      <div className="min-w-0"><span>Kurs bukmachera</span><small className="truncate">{referenceBookmaker || "Źródło kursu zapisane w prognozie"}</small></div>
+                      <strong>{fmtOdds(prediction.odds)}</strong>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <Button variant="outline" size="sm" onClick={() => setExpandedId(expandedId === prediction.id ? null : prediction.id)}>
-                      {expandedId === prediction.id ? <ChevronUp /> : <ChevronDown />} Szczegóły
-                    </Button>
-                    <Button variant="ghost" size="icon" aria-label="Edytuj" title={!couponLegsReady ? "Sprawdzanie powiązań kuponów" : couponLegs.some((leg) => leg.prediction_id === prediction.id) ? "Prognoza jest użyta w kuponie" : "Edytuj"} disabled={!couponLegsReady || couponLegs.some((leg) => leg.prediction_id === prediction.id)} onClick={() => { setEditing(prediction); setOpen(true); }}><Pencil /></Button>
-                    {couponLegsReady && !couponLegs.some((leg) => leg.prediction_id === prediction.id) && <ConfirmDelete onConfirm={() => remove.mutate(prediction.id)} />}
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button onClick={() => toggle.mutate(prediction)} title="Przełącz werdykt"><SelectionBadge status={prediction.verdict} /></button>
+                      <SettlementBadge status={prediction.settlement_status} />
+                      {implied != null && <span className="num text-[10px] text-muted-foreground">Imp. {fmtPct(implied)}</span>}
+                      {prediction.verified && <span className="text-xs text-success">Zweryfikowano</span>}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button variant="outline" size="sm" onClick={() => setExpandedId(expandedId === prediction.id ? null : prediction.id)}>
+                        {expandedId === prediction.id ? <ChevronUp /> : <ChevronDown />} Szczegóły
+                      </Button>
+                      <Button variant="ghost" size="icon" aria-label="Edytuj" title={!couponLegsReady ? "Sprawdzanie powiązań kuponów" : couponLegs.some((leg) => leg.prediction_id === prediction.id) ? "Prognoza jest użyta w kuponie" : "Edytuj"} disabled={!couponLegsReady || couponLegs.some((leg) => leg.prediction_id === prediction.id)} onClick={() => { setEditing(prediction); setOpen(true); }}><Pencil /></Button>
+                      {couponLegsReady && !couponLegs.some((leg) => leg.prediction_id === prediction.id) && <ConfirmDelete onConfirm={() => remove.mutate(prediction.id)} />}
+                    </div>
                   </div>
                 </div>
                 {expandedId === prediction.id && (
