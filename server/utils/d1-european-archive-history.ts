@@ -50,12 +50,16 @@ export function buildEuropeanArchiveTeamSearchVariants(value: string): string[][
     .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token) && !TEAM_PREFIX_TOKENS.has(token))
     .sort((a, b) => b.length - a.length || a.localeCompare(b))
     .slice(0, 2);
-  const variants = [
+  const baseVariants = [
     rawTeamSearchTokens(value),
     normalizedTokens.length ? normalizedTokens : [normalized],
   ].filter((tokens) => tokens.length > 0);
   const unique = new Map<string, string[]>();
-  for (const tokens of variants) unique.set(tokens.join("|"), tokens);
+  for (const tokens of baseVariants) {
+    unique.set(tokens.join("|"), tokens);
+    const upperTokens = tokens.map((token) => token.toLocaleUpperCase());
+    unique.set(upperTokens.join("|"), upperTokens);
+  }
   return [...unique.values()];
 }
 
