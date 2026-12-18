@@ -1,0 +1,275 @@
+import type { D1DatabaseBinding } from "./d1-auth";
+import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
+import type { HistoricalMatchRow } from "./d1-prediction-engine";
+
+export interface EuropeanArchiveHistoryTarget {
+  country: string | null;
+  home_team: string;
+  away_team: string;
+  kickoff_at: string | null;
+}
+
+export interface EuropeanArchiveHistoryRead {
+  rows: HistoricalMatchRow[];
+  countries_queried: number;
+  search_terms: number;
+  search_entries: Array<{ country: string; term: string }>;
+  fetched_rows: number;
+  lookback_days: number;
+}
+
+export interface EuropeanArchiveHistoryMerge {
+  rows: HistoricalMatchRow[];
+  archive_rows_added: number;
+  duplicate_archive_rows_ignored: number;
+}
+
+export const EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS = 240;
+export const EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS =
+  EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
+const MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = 10;
+const GENERIC_TEAM_TOKENS = new Set([
+  "the", "team", "football", "club", "city", "united", "town", "athletic", "sporting",
+]);
+const TEAM_PREFIX_TOKENS = new Set(["fk", "ofk", "nk", "fc", "cf", "sc", "ac", "afc", "club"]);
+
+function rawTeamSearchTokens(value: string): string[] {
+  return value.toLocaleLowerCase()
+    .normalize("NFC")
+    .replace(/&/g, " and ")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token) && !TEAM_PREFIX_TOKENS.has(token))
+    .sort((a, b) => b.length - a.length || a.localeCompare(b))
+    .slice(0, 2);
+}
+
+function validString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim();
+  return normalized ? normalized : null;
+}
+
+/**
+ * Search terms are deliberately broad enough to find conservative aliases
+ * (e.g. "Metalac GM" -> "Metalac Gornji Milanovac"). The final team match is
+ * always rechecked with teamNamesMatch before a row can influence a forecast.
+ */
+export function buildEuropeanArchiveHistorySearchPlan(
+  targets: EuropeanArchiveHistoryTarget[],
+): { countries: string[]; search_terms: string[]; search_entries: Array<{ country: string; term: string }> } {
+  const countries = new Set<string>();
+  const terms = new Set<string>();
+  const entries = new Map<string, { country: string; term: string }>();
+
+  for (const target of targets) {
+    const country = validString(target.country);
+    // Do not guess the domestic country of UEFA/international fixtures marked
+    // "World". Searching every country could confuse same-named clubs.
+    if (!country || ["world", "international", "europe", "uefa", "unknown"].includes(country.toLowerCase())) continue;
+    countries.add(country);
+
+    for (const teamName of [target.home_team, target.away_team]) {
+      const normalized = normalizeTeamName(teamName);
+      if (!normalized) continue;
+      const normalizedTokens = normalized.split(" ")
+        .filter((token) => token.length >= 3 && !GENERIC_TEAM_TOKENS.has(token))
+        .sort((a, b) => b.length - a.length || a.localeCompare(b))
+        .slice(0, 2);
+      const searchVariants = new Set([
+        ...rawTeamSearchTokens(teamName),
+        ...(normalizedTokens.length ? normalizedTokens : [normalized]),
+      ]);
+      for (const token of searchVariants) {
+        if (!token) continue;
+        terms.add(token);
+        entries.set(country.toLowerCase() + "|" + token, { country, term: token });
+      }
+    }
+  }
+
+  return {
+    countries: [...countries].sort((a, b) => a.localeCompare(b)),
+    search_terms: [...terms].sort((a, b) => a.localeCompare(b)),
+    search_entries: [...entries.values()].sort((a, b) => a.country.localeCompare(b.country) || a.term.localeCompare(b.term)),
+  };
+}
+
+function archiveHistorySql(countryCount: number): string {
+  const countryPlaceholders = Array.from({ length: countryCount }, () => "?").join(",");
+  return (
+    "WITH eligible AS (" +
+      "SELECT f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
+      "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
+      "FROM mb_european_archive_fixtures f " +
+      "INNER JOIN mb_european_archive_seasons s ON s.league_id=f.league_id AND s.season=f.season " +
+      "WHERE s.season>=2024 AND s.country IN (" + countryPlaceholders + ") " +
+      "AND f.kickoff_at>=? AND f.kickoff_at<? " +
+      "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+      "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
+      "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
+        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
+        "AND (instr(lower(f.home_team),json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(f.away_team),json_extract(search_entry.value,'$.term'))>0))" +
+    "), appearances AS (" +
+      "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
+      "fulltime_home,fulltime_away,home_team AS tracked_team FROM eligible " +
+      "UNION ALL " +
+      "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
+      "fulltime_home,fulltime_away,away_team AS tracked_team FROM eligible" +
+    "), ranked AS (" +
+      "SELECT *,ROW_NUMBER() OVER (PARTITION BY country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
+      "FROM appearances" +
+    ") " +
+    "SELECT DISTINCT fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
+      "home_team,away_team,fulltime_home,fulltime_away " +
+    "FROM ranked WHERE team_rank<=" + MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM + " " +
+    "ORDER BY kickoff_at DESC,fixture_id DESC"
+  );
+}
+
+function parseArchiveHistoryRow(value: Record<string, unknown>): HistoricalMatchRow | null {
+  const fixtureId = Number(value["fixture_id"]);
+  const homeTeam = validString(value["home_team"]);
+  const awayTeam = validString(value["away_team"]);
+  const competition = validString(value["competition"]);
+  const kickoffAt = validString(value["kickoff_at"]);
+  const status = String(value["status_short"] ?? "").trim().toUpperCase();
+  const rawHomeScore = value["fulltime_home"];
+  const rawAwayScore = value["fulltime_away"];
+  const homeScore = Number(rawHomeScore);
+  const awayScore = Number(rawAwayScore);
+  const kickoffMs = kickoffAt ? Date.parse(kickoffAt) : Number.NaN;
+
+  if (!Number.isSafeInteger(fixtureId) || fixtureId <= 0 ||
+      !homeTeam || !awayTeam || homeTeam === awayTeam ||
+      !competition || !kickoffAt || !Number.isFinite(kickoffMs) ||
+      !["FT", "AET", "PEN"].includes(status) ||
+      rawHomeScore == null || rawHomeScore === "" ||
+      rawAwayScore == null || rawAwayScore === "" ||
+      !Number.isSafeInteger(homeScore) || homeScore < 0 ||
+      !Number.isSafeInteger(awayScore) || awayScore < 0) {
+    return null;
+  }
+
+  return {
+    id: "EUROPEAN_ARCHIVE:" + fixtureId,
+    home_team: homeTeam,
+    away_team: awayTeam,
+    competition,
+    country: validString(value["country"]),
+    kickoff_at: new Date(kickoffMs).toISOString(),
+    home_score: homeScore,
+    away_score: awayScore,
+    source_type: "EUROPEAN_ARCHIVE",
+  };
+}
+
+/**
+ * Reads only the most recent ten provider-verified games per relevant archived
+ * team, limited to the countries and teams in the current scan. It never uses
+ * goals from unfinished fixtures or scores after extra time/penalty shoot-outs.
+ */
+export async function readD1EuropeanArchiveHistory(
+  db: D1DatabaseBinding,
+  targets: EuropeanArchiveHistoryTarget[],
+): Promise<EuropeanArchiveHistoryRead> {
+  const plan = buildEuropeanArchiveHistorySearchPlan(targets);
+  const empty: EuropeanArchiveHistoryRead = {
+    rows: [],
+    countries_queried: plan.countries.length,
+    search_terms: plan.search_terms.length,
+    search_entries: plan.search_entries,
+    fetched_rows: 0,
+    lookback_days: EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS,
+  };
+  if (!plan.countries.length || !plan.search_entries.length) return empty;
+
+  const kickoffs = targets
+    .map((target) => Date.parse(String(target.kickoff_at ?? "")))
+    .filter((value) => Number.isFinite(value));
+  if (!kickoffs.length) return empty;
+
+  const earliestKickoff = Math.min(...kickoffs);
+  const latestKickoff = Math.max(...kickoffs);
+  const from = new Date(earliestKickoff - EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS).toISOString();
+  const before = new Date(latestKickoff).toISOString();
+  const statement = db.prepare(archiveHistorySql(plan.countries.length))
+    .bind(...plan.countries, from, before, JSON.stringify(plan.search_entries));
+  const result = await statement.all<Record<string, unknown>>();
+  const rawRows = result.results ?? [];
+  const rows = rawRows
+    .map(parseArchiveHistoryRow)
+    .filter((row): row is HistoricalMatchRow => row !== null);
+
+  return {
+    ...empty,
+    rows,
+    fetched_rows: rawRows.length,
+  };
+}
+
+function sameArchivedFixture(left: HistoricalMatchRow, right: HistoricalMatchRow): boolean {
+  if (!teamNamesMatch(left.home_team, right.home_team) ||
+      !teamNamesMatch(left.away_team, right.away_team)) return false;
+  const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const leftCountry = normalizeCountry(left.country);
+  const rightCountry = normalizeCountry(right.country);
+  if (leftCountry && rightCountry && leftCountry !== rightCountry) return false;
+  // A local history feed may store the regulation-time score while another
+  // source stores a different post-extra-time representation. Ordered teams
+  // and a close kickoff are enough to identify the same scheduled fixture.
+  const leftKickoff = Date.parse(String(left.kickoff_at ?? ""));
+  const rightKickoff = Date.parse(String(right.kickoff_at ?? ""));
+  return Number.isFinite(leftKickoff) && Number.isFinite(rightKickoff) &&
+    Math.abs(leftKickoff - rightKickoff) <= 4 * 60 * 60 * 1000;
+}
+
+function utcDayKey(value: string | null): string | null {
+  const timestamp = Date.parse(String(value ?? ""));
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : null;
+}
+
+function shiftUtcDay(day: string, offset: number): string {
+  const timestamp = Date.parse(day + "T00:00:00.000Z");
+  return new Date(timestamp + offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * Existing user-verified results take precedence over a duplicate global archive
+ * row. Matching uses ordered teams, equal regulation-time score and near kickoff.
+ */
+export function mergeEuropeanArchiveHistory(
+  verifiedRows: HistoricalMatchRow[],
+  archiveRows: HistoricalMatchRow[],
+): EuropeanArchiveHistoryMerge {
+  const rows = [...verifiedRows];
+  const byDay = new Map<string, HistoricalMatchRow[]>();
+  const addToIndex = (row: HistoricalMatchRow): void => {
+    const day = utcDayKey(row.kickoff_at);
+    if (!day) return;
+    const entries = byDay.get(day) ?? [];
+    entries.push(row);
+    byDay.set(day, entries);
+  };
+  for (const row of verifiedRows) addToIndex(row);
+
+  let archiveRowsAdded = 0;
+  let duplicateArchiveRowsIgnored = 0;
+  for (const archiveRow of archiveRows) {
+    const day = utcDayKey(archiveRow.kickoff_at);
+    const neighboringDays = day
+      ? [shiftUtcDay(day, -1), day, shiftUtcDay(day, 1)]
+      : [];
+    const possibleDuplicates = neighboringDays.flatMap((key) => byDay.get(key) ?? []);
+    if (possibleDuplicates.some((row) => sameArchivedFixture(row, archiveRow))) {
+      duplicateArchiveRowsIgnored += 1;
+      continue;
+    }
+    rows.push(archiveRow);
+    addToIndex(archiveRow);
+    archiveRowsAdded += 1;
+  }
+
+  return { rows, archive_rows_added: archiveRowsAdded, duplicate_archive_rows_ignored: duplicateArchiveRowsIgnored };
+}

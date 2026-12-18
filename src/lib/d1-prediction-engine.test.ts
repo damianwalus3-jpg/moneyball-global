@@ -86,4 +86,98 @@ describe("D1 Poisson prediction engine", () => {
     expect(summarizeTeamForm(aliasRows, "FK Loznica").matches).toBe(2);
     expect(summarizeTeamForm(aliasRows, "United").matches).toBe(0);
   });
+
+  it("does not mix archive form from another country when club names are identical", () => {
+    const rows: HistoricalMatchRow[] = [
+      {
+        id: "eng-arsenal",
+        home_team: "Arsenal",
+        away_team: "Chelsea",
+        country: "England",
+        kickoff_at: "2026-12-09T18:00:00.000Z",
+        home_score: 2,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "spa-arsenal",
+        home_team: "Arsenal",
+        away_team: "Valencia",
+        country: "Spain",
+        kickoff_at: "2026-12-09T17:00:00.000Z",
+        home_score: 0,
+        away_score: 4,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "verified-spa-arsenal",
+        home_team: "Arsenal",
+        away_team: "Real Madrid",
+        country: "Spain",
+        kickoff_at: "2026-12-08T17:00:00.000Z",
+        home_score: 0,
+        away_score: 3,
+        source_type: "OWNER_VERIFIED",
+      },
+    ];
+    const form = summarizeTeamForm(rows, "Arsenal", "2026-12-10T18:00:00.000Z", 240 * 24 * 60 * 60 * 1000, "England");
+    expect(form.matches).toBe(1);
+    expect(form.archive_matches).toBe(1);
+    expect(form.goals_for).toBe(2);
+  });
+
+  it("uses only matches before the analysed kickoff and within the configured lookback", () => {
+    const cutoffRows: HistoricalMatchRow[] = [
+      {
+        id: "before-kickoff",
+        home_team: "Arsenal",
+        away_team: "Chelsea",
+        country: "England",
+        kickoff_at: "2026-12-10T09:00:00.000Z",
+        home_score: 2,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "at-kickoff",
+        home_team: "Liverpool",
+        away_team: "Arsenal",
+        kickoff_at: "2026-12-10T12:00:00.000Z",
+        home_score: 1,
+        away_score: 1,
+        source_type: "OWNER_VERIFIED",
+      },
+      {
+        id: "after-kickoff",
+        home_team: "Arsenal",
+        away_team: "Tottenham",
+        country: "England",
+        kickoff_at: "2026-12-10T13:00:00.000Z",
+        home_score: 3,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "outside-lookback",
+        home_team: "Chelsea",
+        away_team: "Arsenal",
+        kickoff_at: "2026-11-01T10:00:00.000Z",
+        home_score: 0,
+        away_score: 1,
+        source_type: "OWNER_VERIFIED",
+      },
+    ];
+
+    const form = summarizeTeamForm(
+      cutoffRows,
+      "Arsenal",
+      "2026-12-10T12:00:00.000Z",
+      30 * 24 * 60 * 60 * 1000,
+      "England",
+    );
+    expect(form.matches).toBe(1);
+    expect(form.archive_matches).toBe(1);
+    expect(form.owner_verified_matches).toBe(0);
+    expect(form.last10[0]?.date).toBe("2026-12-10T09:00:00.000Z");
+  });
 });

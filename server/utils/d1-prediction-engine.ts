@@ -5,9 +5,11 @@ export interface HistoricalMatchRow {
   home_team: string;
   away_team: string;
   competition?: string | null;
+  country?: string | null;
   kickoff_at: string | null;
   home_score: number | null;
   away_score: number | null;
+  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE";
 }
 
 export interface RecentTeamGame {
@@ -17,6 +19,7 @@ export interface RecentTeamGame {
   goals_for: number;
   goals_against: number;
   result: "W" | "D" | "L";
+  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE";
 }
 
 export interface TeamFormSummary {
@@ -31,6 +34,8 @@ export interface TeamFormSummary {
   avg_goals_against: number | null;
   home_matches: number;
   away_matches: number;
+  archive_matches: number;
+  owner_verified_matches: number;
   avg_home_goals_for: number | null;
   avg_home_goals_against: number | null;
   avg_away_goals_for: number | null;
@@ -53,10 +58,34 @@ function average(values: number[]): number | null {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 }
 
-export function summarizeTeamForm(rows: HistoricalMatchRow[], team: string): TeamFormSummary {
+export function summarizeTeamForm(
+  rows: HistoricalMatchRow[],
+  team: string,
+  asOf?: string | number,
+  maxAgeMs?: number,
+  targetCountry?: string | null,
+): TeamFormSummary {
   const games: RecentTeamGame[] = [];
+  const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
+  const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const expectedCountry = normalizeCountry(targetCountry);
+  const isGenericTargetCountry = ["world", "international", "europe", "uefa", "unknown"].includes(expectedCountry);
   for (const row of rows) {
     if (row.home_score == null || row.away_score == null) continue;
+    const rowCountry = normalizeCountry(row.country);
+    if (row.source_type === "EUROPEAN_ARCHIVE") {
+      if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
+    } else if (rowCountry && expectedCountry && !isGenericTargetCountry && rowCountry !== expectedCountry) {
+      // If the domestic country is known, do not mix the same-named club from
+      // another country. Legacy verified rows without a country stay usable.
+      continue;
+    }
+    const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
+    if (!Number.isFinite(kickoffMs)) continue;
+    if (asOfMs != null && (!Number.isFinite(asOfMs) || kickoffMs >= asOfMs)) continue;
+    if (asOfMs != null && maxAgeMs != null &&
+        (!Number.isFinite(maxAgeMs) || maxAgeMs < 0 || asOfMs - kickoffMs > maxAgeMs)) continue;
     const isHome = teamNamesMatch(row.home_team, team);
     const isAway = teamNamesMatch(row.away_team, team);
     if (!isHome && !isAway) continue;
@@ -69,6 +98,7 @@ export function summarizeTeamForm(rows: HistoricalMatchRow[], team: string): Tea
       goals_for: goalsFor,
       goals_against: goalsAgainst,
       result: goalsFor > goalsAgainst ? "W" : goalsFor === goalsAgainst ? "D" : "L",
+      ...(row.source_type ? { source_type: row.source_type } : {}),
     });
   }
   games.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
@@ -94,6 +124,8 @@ export function summarizeTeamForm(rows: HistoricalMatchRow[], team: string): Tea
     avg_goals_against: average(goalsAgainst),
     home_matches: homeGames.length,
     away_matches: awayGames.length,
+    archive_matches: recent.filter((game) => game.source_type === "EUROPEAN_ARCHIVE").length,
+    owner_verified_matches: recent.filter((game) => game.source_type !== "EUROPEAN_ARCHIVE").length,
     avg_home_goals_for: average(homeFor),
     avg_home_goals_against: average(homeAgainst),
     avg_away_goals_for: average(awayFor),
