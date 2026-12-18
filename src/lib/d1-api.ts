@@ -2,7 +2,7 @@ import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, Dashb
 import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
-export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
+export type D1CouponType = "MAIN" | "MEGA" | "JACKPOT";
 
 export interface D1CouponWriteOptions {
   requestId: string;
@@ -26,6 +26,18 @@ export interface D1CouponCancelResult {
   refund: number;
   balance: number | null;
   idempotentReplay: boolean;
+}
+
+export interface D1CouponHistoryCleanupResult {
+  history_start: string;
+  deleted_coupons: number;
+  before_start: number;
+  extra: number;
+  other: number;
+  deleted_coupon_legs: number;
+  bankroll_transactions_detached: number;
+  bankroll_amounts_changed: boolean;
+  predictions_and_match_results_deleted: boolean;
 }
 
 export interface D1CouponReconcileResult {
@@ -467,7 +479,7 @@ export async function createD1CouponBatch(
   if (!batches.length) throw new Error("Brak kuponów do zapisania.");
   if (options.stake !== 5) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 €.");
   if ((options.targetLegs === 1 && options.couponType !== "MAIN") ||
-      (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "EXTRA" && options.couponType !== "JACKPOT")) {
+      (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "JACKPOT")) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
 
@@ -516,6 +528,14 @@ export async function cancelD1Coupon(couponId: string): Promise<D1CouponCancelRe
     idempotentReplay: result.idempotent_replay === true,
   };
 }
+
+export async function cleanD1CouponHistory(): Promise<D1CouponHistoryCleanupResult> {
+  return await d1Request<D1ApiEnvelope & D1CouponHistoryCleanupResult>("/api/d1/coupons/cleanup", {
+    method: "POST",
+    body: JSON.stringify({ confirmation: "CLEAR_COUPON_HISTORY_FROM_2026_12_17" }),
+  });
+}
+
 
 export async function reconcileD1Coupon(couponId: string): Promise<D1CouponReconcileResult> {
   const result = await d1Request<D1ApiEnvelope & {
