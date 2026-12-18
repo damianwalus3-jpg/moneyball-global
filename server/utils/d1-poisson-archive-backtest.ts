@@ -356,7 +356,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   targets: EuropeanArchiveBacktestTarget[];
   ownerHistory: HistoricalMatchRow[];
   archiveHistory: Map<number, HistoricalMatchRow[]>;
-  baselineHistoryByTarget?: Map<number, HistoricalMatchRow[]>;
+  baselineHistoryByTarget?: Map<number, HistoricalMatchRow[]> | undefined;
   baselineMode?: "owner_verified" | "synthetic_limited_archive";
   archiveFixturesAvailable?: number;
   archiveResultsAvailable?: number;
