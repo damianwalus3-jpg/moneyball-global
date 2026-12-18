@@ -30,9 +30,14 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
 
   it("returns only aggregate counts, never financial records or amounts", () => {
     const sql = buildD1CouponFinanceIntegrityQuery();
-    const finalSelect = sql.slice(sql.lastIndexOf("SELECT "));
-    expect(finalSelect).toContain("settled_official_coupons_24h");
-    expect(finalSelect).toContain("coupons_with_one_correct_return_24h");
-    expect(finalSelect).not.toMatch(/\\b(owner_id|coupon_id|balance_after|return_amount|potential_return|stake)\\b/);
+    const finalProjection = sql.slice(sql.indexOf("SELECT (SELECT COUNT(*)"));
+    expect(finalProjection).toContain("settled_official_coupons_24h");
+    expect(finalProjection).toContain("coupons_with_one_correct_return_24h");
+    expect(finalProjection).not.toContain(" AS owner_id");
+    expect(finalProjection).not.toContain(" AS coupon_id");
+    expect(finalProjection).not.toContain(" AS balance_after");
+    expect(finalProjection).not.toContain(" AS return_amount");
+    expect(finalProjection).not.toContain(" AS potential_return");
+    expect(finalProjection).not.toContain(" AS stake");
   });
 });
