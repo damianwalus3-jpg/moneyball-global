@@ -19,7 +19,7 @@ export interface PublicScoreFixture {
   away_team: string;
   home_score: number | null;
   away_score: number | null;
-  source: "FootyNomad" | "ESPN" | "Highlightly" | "TheSportsDB" | "OpenLigaDB";
+  source: "FootyNomad" | "ESPN" | "Highlightly" | "TheSportsDB" | "OpenLigaDB" | "OpenMatchday-fixturedl" | "OpenMatchday-soccerway" | "OpenMatchday-fd.co.uk";
   external_match_id: string;
 }
 
