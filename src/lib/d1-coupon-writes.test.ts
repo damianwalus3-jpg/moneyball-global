@@ -137,6 +137,19 @@ describe("D1 coupon finance reconciliation", () => {
     })).toMatchObject({ status: "lost", payout: null });
   });
 
+  it("calculates the confirmed €5 single Under 3.5 win at odds 1.48", () => {
+    expect(calculateD1CouponFinance({
+      stake: 5,
+      target_legs: 1,
+      legs: [{ status: "won", odds: 1.48 }],
+    })).toMatchObject({
+      status: "won",
+      odds: 1.48,
+      potential_return: 7.4,
+      payout: 7.4,
+    });
+  });
+
   it("calculates a won three-leg payout from active frozen leg odds", () => {
     expect(calculateD1CouponFinance({
       stake: 4,
