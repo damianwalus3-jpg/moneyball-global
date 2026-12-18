@@ -126,3 +126,13 @@ Add a free historical-results source that can run directly from the existing Clo
 5. Run the read-only chronological Poisson backtest and inspect sample size, calibration and paired metrics before claiming prediction improvement.
 6. Only then consider moving PR #293 out of draft and deploying production.
 
+
+
+### Full season-file inventory and Cloudflare Preview isolation
+- Verified every configured historical file path for seasons 2024/25 and 2025/26: **38/38 files returned valid JSON with a matches array; no missing paths (404)**.
+- The eight configured 2026/27 files were also fetched and parsed successfully.
+- The Preview's HTTP 503 is consistent with the current Wrangler configuration: `"previews": {}` defines no Preview D1 bindings. Cloudflare Previews do not inherit production bindings/settings; D1 must be explicitly bound under `previews.d1_databases`.
+- Do **not** solve this by putting production `database_id` values into the Preview block: previews using the same D1 database ID share rows and schema changes with production.
+- Cloudflare also documents that Cron Triggers do not invoke a Preview's `scheduled()` handler. Scheduled importer behavior must be validated by the unit/integration harness or a documented Preview-specific workaround, not by waiting for a Preview Cron.
+- Safest next step is to provision isolated staging D1 resources and bind only those IDs in `previews.d1_databases`. No staging database was created and no production D1 binding was changed during this work.
+
