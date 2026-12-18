@@ -48,6 +48,7 @@ export interface EuropeanArchiveBacktestResponse {
   target_fixtures: number;
   targets_with_archive_history: number;
   archive_history_links: number;
+  archive_history_matches_used: number;
   baseline: EuropeanArchiveBacktestMetrics;
   with_archive: EuropeanArchiveBacktestMetrics;
   paired: {
@@ -65,6 +66,7 @@ export interface EuropeanArchiveBacktestResponse {
 
 interface ScoredPrediction {
   fixture_id: number;
+  archive_matches_used: number;
   actual: "1" | "X" | "2";
   predicted: "1" | "X" | "2";
   probabilities: Record<"1" | "X" | "2", number>;
@@ -132,6 +134,7 @@ function scorePrediction(
 
   return {
     fixture_id: fixtureId,
+    archive_matches_used: home.archive_matches + away.archive_matches,
     actual: actualOutcome(target.home_score, target.away_score),
     predicted,
     probabilities,
@@ -275,6 +278,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   const archiveRows: ScoredPrediction[] = [];
   let targetsWithArchiveHistory = 0;
   let archiveHistoryLinks = 0;
+  let archiveHistoryMatchesUsed = 0;
 
   for (const target of targets) {
     const targetArchive = args.archiveHistory.get(target.fixture_id) ?? [];
@@ -285,7 +289,10 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
 
     const merged = mergeEuropeanArchiveHistory(args.ownerHistory, targetArchive);
     const augmented = scorePrediction(target.fixture_id, target, merged.rows);
-    if (augmented) archiveRows.push(augmented);
+    if (augmented) {
+      archiveRows.push(augmented);
+      archiveHistoryMatchesUsed += augmented.archive_matches_used;
+    }
   }
 
   const baselineByFixture = new Map(baselineRows.map((row) => [row.fixture_id, row]));
@@ -319,9 +326,11 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     notes.push("Wspólne archiwum nie zawiera jeszcze kompletnych wyników. Najpierw trzeba dokończyć import archiwum.");
   } else if (archiveHistoryLinks === 0) {
     notes.push("W próbie nie znaleziono wcześniejszych meczów archiwalnych dla badanych drużyn. Sprawdź zakres i pokrycie importu.");
+  } else if (archiveHistoryMatchesUsed === 0) {
+    notes.push("Odczytano kandydatów z archiwum, ale po kontroli kraju, nazw, dat i duplikatów żadna archiwalna próbka nie weszła do 10 ostatnich wyników modelu.");
   }
 
-  const status = targets.length > 0 && archiveHistoryLinks > 0 && archiveRows.length > 0
+  const status = targets.length > 0 && archiveHistoryLinks > 0 && archiveHistoryMatchesUsed > 0
     ? "completed"
     : "insufficient_data";
   const delta = (left: number | null, right: number | null): number | null =>
@@ -337,6 +346,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     target_fixtures: targets.length,
     targets_with_archive_history: targetsWithArchiveHistory,
     archive_history_links: archiveHistoryLinks,
+    archive_history_matches_used: archiveHistoryMatchesUsed,
     baseline: baselineMetrics,
     with_archive: archiveMetrics,
     paired: {
