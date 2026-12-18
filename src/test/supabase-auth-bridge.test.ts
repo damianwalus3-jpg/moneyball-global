@@ -18,7 +18,7 @@ describe("Supabase Auth bridge identity verification", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://gzklgeklcukrclgwbsmbsp.supabase.co/auth/v1/user");
+    expect(url).toBe("https://gzgeklcukrclgwbsmbsp.supabase.co/auth/v1/user");
     expect(new Headers(options.headers).get("Authorization")).toBe("Bearer valid-access-token-value");
     expect(new Headers(options.headers).get("apikey")).toBe(
       "sb_publishable_YdT4Nm50NkbmjKnoQE8bNQ_aGeqzG3S",
