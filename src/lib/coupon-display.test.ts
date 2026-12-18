@@ -64,6 +64,36 @@ describe("coupon display totals", () => {
       netProfit: null,
     });
   });
+
+  it("shows the single saved MAIN price as its AKO", () => {
+    expect(getCouponDisplayTotals(coupon({
+      coupon_type: "MAIN",
+      target_legs: 1,
+    }), [
+      { odds: 1.68 },
+    ])).toMatchObject({
+      combinedOdds: 1.68,
+      grossReturn: 8.4,
+      netProfit: 3.4,
+    });
+  });
+
+  it("calculates JACKPOT AKO from every saved leg, including variable leg counts", () => {
+    expect(getCouponDisplayTotals(coupon({
+      coupon_type: "JACKPOT",
+      target_legs: 3,
+    }), [
+      { odds: 1.25 },
+      { odds: 1.4 },
+      { odds: 1.6 },
+      { odds: 1.3 },
+    ])).toMatchObject({
+      combinedOdds: 3.64,
+      grossReturn: 18.2,
+      netProfit: 13.2,
+    });
+  });
+
 });
 
 
