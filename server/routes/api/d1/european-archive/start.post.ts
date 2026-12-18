@@ -14,6 +14,8 @@ export default defineHandler(async (event) => {
   const env = getD1Environment(request);
   const db = env?.DB;
   if (!db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
+  const apiTransportReady = Boolean(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || (env.API_FOOTBALL_PROXY_URL && env.API_FOOTBALL_PROXY_TOKEN && env.API_FOOTBALL_PROXY_TOKEN.length >= 32));
+  if (!apiTransportReady) return jsonResponse({ ok: false, error: "API_FOOTBALL_SERVER_TRANSPORT_NOT_CONFIGURED" }, 503);
   const user = await getSessionUser(db, request);
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
@@ -51,6 +53,10 @@ export default defineHandler(async (event) => {
     await db.prepare(
       "UPDATE mb_european_archive_seasons SET status='queued',next_attempt_at=NULL,last_error_code=NULL,updated_at=? " +
       "WHERE status='error' AND (next_attempt_at IS NULL OR next_attempt_at<=?)",
+    ).bind(now, now).run();
+    await db.prepare(
+      "UPDATE mb_european_archive_seasons SET standings_status='queued',standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? " +
+      "WHERE standings_status='error' AND (standings_next_attempt_at IS NULL OR standings_next_attempt_at<=?)",
     ).bind(now, now).run();
 
     const pending = await db.prepare(
