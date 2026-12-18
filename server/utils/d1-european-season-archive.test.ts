@@ -12,7 +12,7 @@ describe("European league season archive parsing", () => {
         league: { id: 78, name: "Bundesliga", type: "League" },
         country: { name: "Germany", code: "DE" },
         seasons: [
-          { year: 2024, start: "2024-08-23", end: "2025-05-17", current: false, coverage: { fixtures: true, standings: true } },
+          { year: 2024, start: "2024-08-23", end: "2025-05-17", current: false, coverage: { fixtures: { events: true, lineups: false }, standings: true } },
           { year: 2025, start: "2025-08-22", end: "2026-05-16", current: false, coverage: { fixtures: true, standings: true } },
         ],
       },
