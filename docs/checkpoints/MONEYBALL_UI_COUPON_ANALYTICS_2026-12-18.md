@@ -7,8 +7,8 @@ Date: 2026-12-18 (Europe/Brussels)
 - Production branch: `main`
 - Feature branch: `ui/coupon-analytics-history-20261218-v2`
 - Pull request: https://github.com/damianwalus3-jpg/moneyball-global/pull/250
-- Feature head at checkpoint creation: `be688a1d2dbd64a75293ac5a3aa0230607e56813`
-- Feature branch is based on latest main commit `3fc4127d9579cc637830dd918fe58d4490a0e504`; compare reports ahead 5, behind 0 before the final two UI-only follow-up commits.
+- Checkpoint commit: `f8c4e68f6f4c8b5d4e6ed5130d3aac00463dc37b`
+- Feature branch is based on latest main commit `3fc4127d9579cc637830dd918fe58d4490a0e504`; compare reports ahead 8, behind 0.
 
 ## UI work implemented on the feature branch
 1. Main dashboard now prioritizes saved coupon totals, decisive settlements, accuracy and active coupons. Daily match / forecast counts and bankroll remain visible in a compact secondary row.
