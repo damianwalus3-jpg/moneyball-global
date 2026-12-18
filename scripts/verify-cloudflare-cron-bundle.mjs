@@ -57,6 +57,7 @@ for (const marker of [
   "runD1EuropeanArchiveBatch",
   "moneyball-openfootball-archive",
   "runD1OpenFootballArchiveBatch",
+  "isOpenFootballArchiveCronEnabled",
   "HIGHLIGHTLY_API_KEY",
   "FootyNomad",
   "ESPN",
