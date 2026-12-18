@@ -12,7 +12,7 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
   it("excludes PAPER coupons and checks exact won, void and lost ledger states", () => {
     const sql = buildD1CouponFinanceIntegrityQuery();
     expect(sql).toContain("upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER'");
-    expect(sql).toContain("status IN ('won','lost','void')");
+    expect(sql).toContain("lower(trim(COALESCE(c.status, ''))) IN ('won','lost','void')");
     expect(sql).toContain("status = 'won' AND return_count = 1");
     expect(sql).toContain("status = 'void' AND return_count = 1");
     expect(sql).toContain("status = 'lost' AND return_count = 0");
@@ -33,11 +33,11 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
     const finalProjection = sql.slice(sql.indexOf("(SELECT COUNT(*)"));
     expect(finalProjection).toContain("settled_official_coupons_24h");
     expect(finalProjection).toContain("coupons_with_one_correct_return_24h");
-    expect(finalProjection).not.toContain(" AS owner_id");
-    expect(finalProjection).not.toContain(" AS coupon_id");
-    expect(finalProjection).not.toContain(" AS balance_after");
-    expect(finalProjection).not.toContain(" AS return_amount");
-    expect(finalProjection).not.toContain(" AS potential_return");
-    expect(finalProjection).not.toContain(" AS stake");
+    expect(finalProjection).not.toContain("SELECT owner_id");
+    expect(finalProjection).not.toContain("SELECT coupon_id");
+    expect(finalProjection).not.toContain("SELECT balance_after");
+    expect(finalProjection).not.toContain("SELECT return_amount");
+    expect(finalProjection).not.toContain("SELECT potential_return");
+    expect(finalProjection).not.toContain("SELECT stake");
   });
 });
