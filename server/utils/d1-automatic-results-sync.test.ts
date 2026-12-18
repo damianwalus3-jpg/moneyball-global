@@ -351,6 +351,19 @@ describe("stored Highlightly plus alternate independent-source confirmation", ()
     ]).failure).toBe("INDEPENDENT_RESULT_NOT_FINAL");
   });
 
+  it("uses TheSportsDB only after earlier alternate feeds return no exact fixture", () => {
+    const selected = confirmD1StoredHighlightlyWithAlternates(match, highlightly, [
+      { fixtures: [] },
+      { fixtures: [], allowOpenMatchdayConsensus: true },
+      { fixtures: [alternate("TheSportsDB")] },
+    ]);
+    expect(selected).toEqual({
+      result: { home: 2, away: 1, status: "finished" },
+      confirmedBy: "TheSportsDB+Highlightly",
+      failure: null,
+    });
+  });
+
   it("never confirms without a stored Highlightly observation", () => {
     expect(confirmD1StoredHighlightlyWithAlternates(match, null, [
       { fixtures: [alternate("OpenLigaDB")] },
