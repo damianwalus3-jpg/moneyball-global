@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import {
+  fetchOpenMatchdayResults,
+  parseOpenMatchdayResultsCsv,
+  selectOpenMatchdayFolder,
+} from "./d1-results-open-matchday";
+import { confirmPublicResult } from "./d1-results-public-feeds";
+
+const belgianMatch = {
+  external_id: "1558707",
+  kickoff_at: "2026-12-17T19:00:00.000Z",
+  home_team: "Club Brugge",
+  away_team: "KAA Gent",
+  country: "Belgium",
+  competition: "Pro League",
+};
+
+const csv = [
+  "gw,date,time,home,away,ft_home,ft_away,ft_result,ht_home,ht_away,ht_result,home_shots,away_shots,home_target,away_target,home_fouls,away_fouls,home_corners,away_corners,home_corners_1h,away_corners_1h,home_corners_2h,away_corners_2h,home_yellow,away_yellow,home_red,away_red,goal_minutes,source",
+  '1,2026-12-17,20:00,Club Brugge,KAA Gent,2,1,H,1,0,H,20,9,8,3,6,10,6,1,,,,,1,1,0,0,"15,23",fixturedl',
+  "1,2026-12-17,20:00,Club Brugge,KAA Gent,3,1,H,,,,,,,,,,,,,,,,,,,,,espn",
+  "1,2026-12-17,20:00,Club Brugge,KAA Gent,2,1,H,,,,,,,,,,,,,,,,,,,,,openligadb",
+  "1,2026-12-17,20:00,Club Brugge,KAA Gent,2,1,H,,,,,,,,,,,,,,,,,,,,,soccerway",
+].join("\n");
+
+describe("OpenMatchday source-aware result CSV", () => {
+  it("maps Moneyball European domestic competitions to the exact 2026/27 CSV folders", () => {
+    expect(selectOpenMatchdayFolder(belgianMatch)).toBe("BEL_1_pro-league");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "England", competition: "Premier League" }))
+      .toBe("ENG_1_premier-league");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Germany", competition: "2. Bundesliga" }))
+      .toBe("GER_2_2-bundesliga");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Scotland", competition: "Premiership" }))
+      .toBe("SCO_1_premiership");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Belgium", competition: "Unknown League" }))
+      .toBeNull();
+  });
+
+  it("accepts only independent fixturedl, soccerway and football-data.co.uk rows", () => {
+    const fixtures = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league");
+    expect(fixtures).toHaveLength(2);
+    expect(fixtures.map((fixture) => fixture.source)).toEqual([
+      "OpenMatchday-fixturedl",
+      "OpenMatchday-soccerway",
+    ]);
+    expect(fixtures[0]).toMatchObject({
+      status_short: "FT",
+      kickoff_at: "2026-12-17T19:00:00.000Z",
+      home_team: "Club Brugge",
+      away_team: "KAA Gent",
+      home_score: 2,
+      away_score: 1,
+    });
+  });
+
+  it("does not count ESPN or OpenLigaDB rows as independent copies", () => {
+    const filtered = [
+      "gw,date,time,home,away,ft_home,ft_away,source",
+      "1,2026-12-17,20:00,Club Brugge,KAA Gent,2,1,espn",
+      "1,2026-12-17,20:00,Club Brugge,KAA Gent,2,1,openligadb",
+    ].join("\n");
+    expect(parseOpenMatchdayResultsCsv(filtered, [belgianMatch], "BEL_1_pro-league")).toEqual([]);
+  });
+
+  it("uses the documented fixed CET-1 source time and parses quoted CSV fields", () => {
+    expect(parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league")[0]?.kickoff_at)
+      .toBe("2026-12-17T19:00:00.000Z");
+    expect(() => parseOpenMatchdayResultsCsv(
+      "date,time,home,away,ft_home,ft_away,source\nnot-a-date,25:00,A,B,1,0,fixturedl",
+      [{ ...belgianMatch, home_team: "A", away_team: "B" }],
+      "BEL_1_pro-league",
+    )).not.toThrow();
+  });
+
+  it("requires the same exact fixture and result as the independent primary provider", () => {
+    const independent = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league");
+    const primary = [{
+      source: "FootyNomad" as const,
+      external_match_id: "footy-1",
+      fixture_id: "footy-1",
+      status_short: "FT",
+      kickoff_at: belgianMatch.kickoff_at,
+      home_team: "Club Brugge",
+      away_team: "KAA Gent",
+      home_score: 2,
+      away_score: 1,
+    }];
+    expect(confirmPublicResult(belgianMatch, primary, independent))
+      .toEqual({ home: 2, away: 1, status: "finished" });
+    expect(confirmPublicResult(belgianMatch, primary, independent.map((fixture) => ({
+      ...fixture,
+      home_score: 3,
+    })))).toBeNull();
+  });
+
+  it("rotates and caps league downloads at eight CSV files per cron run", async () => {
+    const countries = [
+      ["England", "Premier League"], ["Spain", "La Liga"], ["Germany", "Bundesliga"],
+      ["Italy", "Serie A"], ["France", "Ligue 1"], ["Belgium", "Pro League"],
+      ["Netherlands", "Eredivisie"], ["Portugal", "Primeira Liga"], ["Scotland", "Premiership"],
+      ["Norway", "Eliteserien"],
+    ];
+    const matches = countries.map(([country, competition], index) => ({
+      ...belgianMatch,
+      external_id: String(1000 + index),
+      country,
+      competition,
+      home_team: "Home " + index,
+      away_team: "Away " + index,
+    }));
+    const urls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      urls.push(String(input));
+      return new Response("date,time,home,away,ft_home,ft_away,source\n", { status: 200 });
+    };
+    const result = await fetchOpenMatchdayResults(matches, 0, 8, mockFetch);
+    expect(urls).toHaveLength(8);
+    expect(result.competitionsQueried).toHaveLength(8);
+    expect(result.errors).toEqual([]);
+  });
+});
