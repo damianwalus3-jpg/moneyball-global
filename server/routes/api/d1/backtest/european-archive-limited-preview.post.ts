@@ -38,7 +38,13 @@ export default defineHandler(async (event) => {
       { baselineMode: "synthetic_limited_archive" },
     );
     return jsonResponse({ ok: true, ...result });
-  } catch {
-    return jsonResponse({ ok: false, error: "EUROPEAN_ARCHIVE_LIMITED_PREVIEW_BACKTEST_FAILED" }, 500);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message.slice(0, 240) : "UNKNOWN_ERROR";
+    console.error("[moneyball-preview-synthetic-archive-backtest]", detail);
+    return jsonResponse({
+      ok: false,
+      error: "EUROPEAN_ARCHIVE_LIMITED_PREVIEW_BACKTEST_FAILED",
+      error_detail: detail,
+    }, 500);
   }
 });
