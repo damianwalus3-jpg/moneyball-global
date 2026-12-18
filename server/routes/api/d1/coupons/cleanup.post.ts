@@ -1,7 +1,7 @@
 import { defineHandler } from "nitro";
 import {
   COUPON_HISTORY_START_UTC,
-} from "../../../../src/lib/coupon-history-policy";
+} from "../../../../../src/lib/coupon-history-policy";
 import {
   getD1Environment,
   getSessionUser,
@@ -71,7 +71,7 @@ export default defineHandler(async (event) => {
       extra: asCount(preview["extra"]),
       other: asCount(preview["other"]),
       deleted_coupon_legs: asCount(preview["coupon_legs"]),
-      ledger_transactions_preserved: transactionsDetached,
+      bankroll_transactions_detached: transactionsDetached,
       bankroll_amounts_changed: false,
       predictions_and_match_results_deleted: false,
     });
