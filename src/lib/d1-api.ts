@@ -531,6 +531,39 @@ export interface D1MatchPage {
  latest_scan:Record<string,unknown>|null;
  api_football_configured:boolean;
 }
+export interface D1ScanImportResult {
+  scan_id: string;
+  new_matches: number;
+  reused_matches: number;
+  new_predictions: number;
+  source: "Cloudflare D1";
+}
+
+export async function importD1Scan(
+  parsed: import("./scan-import").ParsedScan,
+  source: string,
+): Promise<{ newMatches: number; reusedMatches: number; predictions: number }> {
+  if (parsed.errors.length) throw new Error("Popraw błędy w pliku przed importem.");
+  const cleanSource = source.trim();
+  if (!cleanSource) throw new Error("Podaj źródło skanu.");
+  const result = await d1Request<D1ApiEnvelope & D1ScanImportResult>(
+    "/api/d1/scan/import",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        source: cleanSource,
+        matches: parsed.matches,
+        predictions: parsed.predictions,
+      }),
+    },
+  );
+  return {
+    newMatches: Number(result.new_matches ?? 0),
+    reusedMatches: Number(result.reused_matches ?? 0),
+    predictions: Number(result.new_predictions ?? 0),
+  };
+}
+
 export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
  fresh_bookmaker_quotes?:number;fresh_belgian_quotes:number;api_football_odds_imported:number;api_football_status:string;

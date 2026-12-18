@@ -1,22 +1,16 @@
 import { Download, FileUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/app/ui-bits";
 import { downloadFile, parseCsv } from "@/lib/backup";
-import { tableQuery } from "@/lib/legacy-queries";
 import { useAction } from "@/lib/use-action";
 import { parseScanRows, SCAN_TEMPLATE_CSV, type ParsedScan } from "@/lib/scan-import";
-import { importScan } from "@/lib/scan-import-service";
+import { importD1Scan } from "@/lib/d1-api";
 
 export function ScanImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  // This dialog is mounted on the Matches page even while closed. Do not load
-  // the complete match archive until the user actually opens the import flow.
-  const matchesQuery = useQuery({ ...tableQuery("matches"), enabled: open });
-  const matches = matchesQuery.data ?? [];
   const [text, setText] = useState("");
   const [source, setSource] = useState("CSV import");
 
@@ -43,10 +37,9 @@ export function ScanImportDialog({ open, onOpenChange }: { open: boolean; onOpen
   const run = useAction(
     async () => {
       if (!parsed) throw new Error("Wklej lub wczytaj poprawny CSV.");
-      if (matchesQuery.isPending || matchesQuery.isError) throw new Error("Lista meczów nie została poprawnie załadowana. Zamknij i otwórz import ponownie.");
       if (parsed.errors.length) throw new Error("Popraw błędy w wierszach przed importem.");
       if (!source.trim()) throw new Error("Podaj źródło importu.");
-      return importScan(parsed, matches, source);
+      return importD1Scan(parsed, source);
     },
     {
       success: (result) => `Import zakończony: ${result.newMatches} nowych meczów, ${result.reusedMatches} istniejących, ${result.predictions} nowych prognoz.`,
@@ -70,7 +63,7 @@ export function ScanImportDialog({ open, onOpenChange }: { open: boolean; onOpen
         </DialogHeader>
         <div className="grid gap-3">
           <p className="text-sm text-muted-foreground">
-            Import używa wyłącznie kanonicznych nagłówków. Istniejące mecze i prognozy są pomijane, nigdy nadpisywane.
+            Import trafia do Cloudflare D1. Istniejące mecze i prognozy są rozpoznawane po ich kluczach i pomijane, nigdy nadpisywane.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => downloadFile("moneyball-scan-template.csv", SCAN_TEMPLATE_CSV, "text/csv")}>
@@ -95,8 +88,6 @@ export function ScanImportDialog({ open, onOpenChange }: { open: boolean; onOpen
               className="font-mono text-xs"
             />
           </Field>
-          {matchesQuery.isFetching && <p className="text-sm text-muted-foreground">Ładowanie istniejących meczów potrzebnych do bezpiecznej deduplikacji importu…</p>}
-          {matchesQuery.isError && <p className="text-sm text-destructive">Nie udało się pobrać istniejących meczów. Import jest zablokowany, aby nie tworzyć duplikatów.</p>}
           {parseError && <p className="text-sm text-destructive">{parseError}</p>}
           {parsed && (
             <div className="rounded-lg border border-border p-3 text-sm">
@@ -120,7 +111,7 @@ export function ScanImportDialog({ open, onOpenChange }: { open: boolean; onOpen
         </div>
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Anuluj</Button>
-          <Button onClick={() => run.mutate(undefined)} disabled={!parsed || parsed.errors.length > 0 || run.isPending || matchesQuery.isPending || matchesQuery.isError}>
+          <Button onClick={() => run.mutate(undefined)} disabled={!parsed || parsed.errors.length > 0 || run.isPending}>
             {run.isPending ? "Importowanie…" : "Importuj skan"}
           </Button>
         </DialogFooter>
