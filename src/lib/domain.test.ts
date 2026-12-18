@@ -133,8 +133,11 @@ describe("automatic six-coupon package", () => {
 
   it("rejects candidates with invalid prices or probabilities", () => {
     const candidates = packageCandidates().map((pick) => ({ ...pick }));
-    candidates[9].odds = 1;
-    candidates[10].probability = 65;
+    const tenth = candidates[9];
+    const eleventh = candidates[10];
+    if (!tenth || !eleventh) throw new Error("Missing package test fixtures.");
+    tenth.odds = 1;
+    eleventh.probability = 65;
     expect(buildAutomaticCouponPackage(candidates)).toBeNull();
   });
 });
