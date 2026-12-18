@@ -513,3 +513,49 @@
     button:not(:disabled) { transition: none; }
   }
 }
+
+
+/* Expandable local provider settings — keep operational controls out of the way. */
+@layer components {
+  .settings-disclosure {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 4px);
+    background: color-mix(in oklab, var(--card) 90%, transparent);
+    box-shadow: 0 1px 0 color-mix(in oklab, white 4%, transparent) inset;
+  }
+
+  .settings-disclosure > summary {
+    display: flex;
+    min-height: 3.35rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.8rem 1rem;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .settings-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .settings-disclosure > summary::after {
+    content: "+";
+    display: inline-flex;
+    width: 1.7rem;
+    height: 1.7rem;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    color: var(--primary);
+    font-size: 1.1rem;
+    line-height: 1;
+  }
+
+  .settings-disclosure[open] > summary::after {
+    content: "−";
+  }
+}
