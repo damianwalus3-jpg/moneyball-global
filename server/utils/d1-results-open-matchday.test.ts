@@ -21,6 +21,7 @@ const csv = [
   "1,2026-12-17,20:00,Club Brugge,KAA Gent,3,1,H,,,,,,,,,,,,,,,,,,,,,espn",
   "1,2026-12-17,20:00,Club Brugge,KAA Gent,2,1,H,,,,,,,,,,,,,,,,,,,,,openligadb",
   "1,2026-12-17,20:00,Club Brugge,KAA Gent,2,1,H,,,,,,,,,,,,,,,,,,,,,soccerway",
+  "1,2026-12-17,20:00,Club Brugge,KAA Gent,2,1,H,,,,,,,,,,,,,,,,,,,,,fd.co.uk",
 ].join("\n");
 
 describe("OpenMatchday source-aware result CSV", () => {
@@ -38,10 +39,11 @@ describe("OpenMatchday source-aware result CSV", () => {
 
   it("accepts only independent fixturedl, soccerway and football-data.co.uk rows", () => {
     const fixtures = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league");
-    expect(fixtures).toHaveLength(2);
+    expect(fixtures).toHaveLength(3);
     expect(fixtures.map((fixture) => fixture.source)).toEqual([
       "OpenMatchday-fixturedl",
       "OpenMatchday-soccerway",
+      "OpenMatchday-fd.co.uk",
     ]);
     expect(fixtures[0]).toMatchObject({
       status_short: "FT",
