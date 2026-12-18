@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ticket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -47,6 +47,7 @@ function Kupony(){
  const uniqueCandidates=[...uniqueByMatch.values()],coupon=preview[0]??[];
  const rejectedToday=predictions.filter(p=>isActivePredictionVersion(p.model_version)&&p.verdict==="ODRZUCONY"&&p.settlement_status==="pending"&&isKickoffToday(matchById.get(p.match_id)?.kickoff_at,now)).sort((a,b)=>Number(b.probability??0)-Number(a.probability??0));
  const combinedOdds=coupon.reduce((total,p)=>total*Number(p.odds),1),potentialReturn=Math.round(5*combinedOdds*100)/100;
+ const autoCreatedForScan=useRef<string|null>(null);
  const save=useMutation({
   mutationFn:()=>{
    const requestId=saveRequestId.current;
@@ -56,6 +57,40 @@ function Kupony(){
   onSuccess:async(r)=>{toast.success("Zapisano "+r.created+" kupon(ów) po 5 €.");saveRequestId.current=null;setPreview([]);await client.invalidateQueries({queryKey:["d1-coupon-page-data"]});await client.invalidateQueries({queryKey:["d1-dashboard"]});await client.invalidateQueries({queryKey:["live-d1-statistics"]});},
   onError:(e:Error)=>toast.error(e.message)
  });
+ useEffect(()=>{
+  const scanRun=scan.data;
+  if(query.isPending||query.isError||!scanRun?.id||scanRun.status!=="completed")return;
+  const scanDate=String(scanRun.scan_date??"").slice(0,10);
+  const todayKey=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  if(scanDate!==todayKey||autoCreatedForScan.current===scanRun.id)return;
+  autoCreatedForScan.current=scanRun.id;
+  const todayCoupons=coupons.filter(c=>new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(c.created_at))===todayKey);
+  const alreadyMain=todayCoupons.some(c=>c.coupon_type==="MAIN");
+  const alreadyMega=todayCoupons.some(c=>c.coupon_type==="MEGA");
+  const run=async()=>{
+   let created=0;
+   try{
+    const used=new Set(legs.filter(l=>coupons.some(c=>c.id===l.coupon_id&&c.status==="pending")).map(l=>l.match_id).filter((x):x is string=>!!x));
+    const pool=uniqueCandidates.filter(p=>!used.has(p.match_id));
+    if(!alreadyMain&&pool.length>=1){
+     const main=buildSingleCouponBatch(pool,1);
+     if(main.length){const out=await createD1CouponBatch(main,{requestId:crypto.randomUUID(),namePrefix:"MONEYBALL MAIN",couponType:"MAIN",scanRunId:scanRun.id,stake:5,targetLegs:1});created+=out.created;main[0].forEach(p=>used.add(p.match_id));}
+    }
+    if(!alreadyMega){
+     const megaPool=pool.filter(p=>!used.has(p.match_id));
+     const mega=buildCouponBatch(megaPool,1);
+     if(mega.length&&mega[0].length===3){const out=await createD1CouponBatch(mega,{requestId:crypto.randomUUID(),namePrefix:"MONEYBALL MEGA",couponType:"MEGA",scanRunId:scanRun.id,stake:5,targetLegs:3});created+=out.created;}
+    }
+    if(created>0){
+     toast.success("Automatycznie zapisano "+created+" kupon(y) po skanie: MAIN i/lub MEGA.");
+     await Promise.all([client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),client.invalidateQueries({queryKey:["d1-dashboard"]}),client.invalidateQueries({queryKey:["live-d1-statistics"]})]);
+    }else if(!alreadyMain||!alreadyMega){
+     toast.info("Skan zakończony. Brak wystarczającej liczby typów z aktualnym kursem do utworzenia wszystkich kuponów; kryteria pozostały bez zmian.");
+    }
+   }catch(error){toast.error(error instanceof Error?error.message:"Automatyczne tworzenie kuponów nie powiodło się.");}
+  };
+  void run();
+ },[scan.data,query.isPending,query.isError,coupons,legs,uniqueCandidates,client]);
  const cancel=useMutation({
   mutationFn:cancelD1Coupon,
   onSuccess:async()=>{toast.success("Kupon anulowany, historia zachowana.");await client.invalidateQueries({queryKey:["d1-coupon-page-data"]});await client.invalidateQueries({queryKey:["d1-dashboard"]});},
