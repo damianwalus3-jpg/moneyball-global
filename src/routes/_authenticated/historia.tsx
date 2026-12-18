@@ -8,10 +8,12 @@ import { Input } from "@/components/ui/input";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fetchD1Coupons, fetchD1History, type D1HistoryCursor } from "@/lib/d1-api";
 import { fmtOdds, fmtPct } from "@/lib/format";
+import { liveD1StatisticsQuery } from "@/lib/queries";
 
 type R = Record<string, unknown>;
 type HistoryFilter = "all" | "approved" | "rejected";
 type CouponHistoryFilter = "all" | "won" | "lost" | "void";
+type ControlFilter = "all" | "pending" | "won" | "lost" | "void" | "unverified";
 function couponStatusLabel(status: unknown) {
   const key = String(status ?? "").toLowerCase();
   if (key === "won") return "WYGRANY";
@@ -23,6 +25,19 @@ function couponStatusLabel(status: unknown) {
 function couponTypeLabel(type: unknown) {
   const key = String(type ?? "").toUpperCase();
   return key === "EXTRA" ? "EXTRA" : key || "INNY";
+}
+function predictionSettlementStatus(row: R): ControlFilter {
+  const status = String(row["settlement_status"] ?? "pending").toLowerCase();
+  const verified = row["verified"] === true || Number(row["verified"]) === 1;
+  if ((status === "won" || status === "lost") && !verified) return "unverified";
+  return status === "won" || status === "lost" || status === "void" ? status : "pending";
+}
+function predictionSettlementLabel(status: ControlFilter) {
+  if (status === "won") return "WYGRANY";
+  if (status === "lost") return "PRZEGRANY";
+  if (status === "void") return "ZWROT";
+  if (status === "unverified") return "NIEPOTWIERDZONY";
+  return "OCZEKUJE";
 }
 
 export const Route = createFileRoute("/_authenticated/historia")({
@@ -45,10 +60,18 @@ function dateLabel(value: unknown) {
 function Historia() {
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [couponFilter, setCouponFilter] = useState<CouponHistoryFilter>("all");
+  const [controlFilter, setControlFilter] = useState<ControlFilter>("all");
   const [search, setSearch] = useState("");
   const couponQuery = useQuery({
     queryKey: ["d1-coupons"],
     queryFn: fetchD1Coupons,
+    staleTime: 20_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: 60_000,
+  });
+  const statisticsQuery = useQuery({
+    ...liveD1StatisticsQuery(),
     staleTime: 20_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
@@ -69,6 +92,23 @@ function Historia() {
   const rows = (q.data?.pages.flatMap((page) => page.predictions) ?? []) as R[];
   const approved = rows.filter((row) => row["verdict"] === "WYBRANY").length;
   const rejected = rows.length - approved;
+  const controlRows = rows.filter((row) => row["verdict"] === "WYBRANY" && row["included_in_coupon"] !== true);
+  const controlMarketRows = (statisticsQuery.data?.markets ?? [])
+    .filter((market) => (market.approved_unselected?.total ?? 0) > 0)
+    .sort((left, right) => (right.approved_unselected?.total ?? 0) - (left.approved_unselected?.total ?? 0));
+  const filteredControlRows = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase("pl");
+    return controlRows.filter((row) => {
+      const status = predictionSettlementStatus(row);
+      if (controlFilter !== "all" && status !== controlFilter) return false;
+      if (!term) return true;
+      const match = row["match"] && typeof row["match"] === "object" ? row["match"] as R : {};
+      return [
+        match["home_team"], match["away_team"], match["competition"],
+        row["market"], row["selection"],
+      ].some((value) => String(value ?? "").toLocaleLowerCase("pl").includes(term));
+    });
+  }, [controlRows, controlFilter, search]);
   const couponRows = (couponQuery.data ?? []) as unknown as R[];
   const settledCoupons = couponRows.filter((coupon) => ["won", "lost", "void"].includes(String(coupon["status"] ?? "").toLowerCase()));
   const wonCoupons = settledCoupons.filter((coupon) => coupon["status"] === "won").length;
@@ -118,7 +158,7 @@ function Historia() {
         eyebrow="Archiwum kuponów i prognoz"
         title="Historia"
         description="Rozliczone kupony są oddzielone od dziennika decyzji modelu."
-        actions={<Button variant="outline" onClick={() => void q.refetch()} disabled={q.isFetching}><RefreshCw className={q.isFetching ? "animate-spin" : ""} /> Odśwież</Button>}
+        actions={<Button variant="outline" onClick={() => { void q.refetch(); void couponQuery.refetch(); void statisticsQuery.refetch(); }} disabled={q.isFetching || couponQuery.isFetching || statisticsQuery.isFetching}><RefreshCw className={q.isFetching || couponQuery.isFetching || statisticsQuery.isFetching ? "animate-spin" : ""} /> Odśwież</Button>}
       />
 
       <section className="surface-card mb-5 p-4 sm:p-5">
@@ -202,6 +242,113 @@ function Historia() {
         )}
       </section>
 
+      <section className="surface-card mb-5 p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="eyebrow text-primary">Pula kontrolna · poza kuponami</div>
+            <h2 className="mt-1 flex items-center gap-2 text-lg font-bold"><Target className="size-5" /> Zatwierdzone typy, których nie wybraliśmy</h2>
+            <p className="mt-1 max-w-3xl text-xs text-muted-foreground">To prognozy zaakceptowane przez algorytm, które nigdy nie zostały dodane do żadnego kuponu. Aplikacja śledzi ich wyniki osobno. Nie są to zagrane kupony i nie wpływają na bankroll. Typ dodany kiedykolwiek do kuponu pozostaje w grupie wybranej, także po anulowaniu kuponu.</p>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void statisticsQuery.refetch()} disabled={statisticsQuery.isFetching}>
+            <RefreshCw className={statisticsQuery.isFetching ? "animate-spin" : ""} /> Odśwież statystyki
+          </Button>
+        </div>
+        {statisticsQuery.isPending ? (
+          <p className="mt-4 text-sm text-muted-foreground">Ładowanie wyników puli kontrolnej…</p>
+        ) : statisticsQuery.isError || !statisticsQuery.data ? (
+          <p role="alert" className="mt-4 text-sm text-destructive">Nie udało się pobrać globalnych statystyk niewybranych typów. {statisticsQuery.error instanceof Error ? statisticsQuery.error.message : ""}</p>
+        ) : (() => {
+          const control = statisticsQuery.data.selection_groups.approved_unselected;
+          return (
+            <>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <StatCard label="Zatwierdzone poza kuponami" value={control.total} />
+                <StatCard label="Wygrane" value={control.won} tone="primary" icon={Trophy} />
+                <StatCard label="Przegrane" value={control.lost} tone="warning" icon={XCircle} />
+                <StatCard label="Oczekujące" value={control.pending} />
+                <StatCard label="Skuteczność" value={fmtPct(control.win_rate)} />
+              </div>
+              {control.void > 0 && <p className="mt-2 text-xs text-muted-foreground">Zwroty: {control.void} · wyłączone z mianownika skuteczności.</p>}
+              <div className="mt-4">
+                <h3 className="mb-2 text-sm font-bold">Skuteczność według rynku</h3>
+                {controlMarketRows.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Brak zatwierdzonych typów poza kuponami.</p>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {controlMarketRows.map((market) => {
+                      const stats = market.approved_unselected!;
+                      return (
+                        <div key={market.market} className="rounded-lg border border-border p-3">
+                          <div className="font-semibold">{market.market}</div>
+                          <div className="mt-1 text-xs text-muted-foreground">W: {stats.won} · P: {stats.lost} · Oczekujące: {stats.pending} · Zwroty: {stats.void}</div>
+                          <div className="mt-2 flex items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{stats.total} typów</span><strong className="num">{fmtPct(stats.win_rate)}</strong></div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          );
+        })()}
+        <div className="mt-5 border-t border-border pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold">Lista niewybranych typów · wczytane strony: {controlRows.length}</h3>
+            <span className="text-xs text-muted-foreground">Wyniki W/P tylko po weryfikacji</span>
+          </div>
+          <div className="mt-3 relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Szukaj drużyny, ligi lub rynku…" className="pl-9" />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {([
+              ["all", "Wszystkie", controlRows.length],
+              ["pending", "Oczekują", controlRows.filter((row) => predictionSettlementStatus(row) === "pending").length],
+              ["won", "Wygrane", controlRows.filter((row) => predictionSettlementStatus(row) === "won").length],
+              ["lost", "Przegrane", controlRows.filter((row) => predictionSettlementStatus(row) === "lost").length],
+              ["void", "Zwroty", controlRows.filter((row) => predictionSettlementStatus(row) === "void").length],
+              ["unverified", "Niepotwierdzone", controlRows.filter((row) => predictionSettlementStatus(row) === "unverified").length],
+            ] as const).map(([key, label, count]) => (
+              <Button key={key} size="sm" variant={controlFilter === key ? "default" : "outline"} onClick={() => setControlFilter(key)}>{label} · {count}</Button>
+            ))}
+          </div>
+          {filteredControlRows.length === 0 ? (
+            <div className="mt-4 rounded-lg border border-dashed border-border p-5 text-center text-sm text-muted-foreground">
+              Brak niewybranych typów na aktualnie wczytanych stronach w tej kategorii.
+            </div>
+          ) : (
+            <div className="mt-4 grid gap-2">
+              {filteredControlRows.map((row) => {
+                const match = row["match"] && typeof row["match"] === "object" ? row["match"] as R : {};
+                const coverage = row["data_coverage"] && typeof row["data_coverage"] === "object" ? row["data_coverage"] as R : {};
+                const status = predictionSettlementStatus(row);
+                const badgeVariant = status === "won" ? "success" : status === "lost" ? "destructive" : "secondary";
+                return (
+                  <article key={val(row["id"])} className="rounded-lg border border-border p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs text-muted-foreground">{val(match["competition"])} · zatwierdzono {dateLabel(row["created_at"])}</div>
+                        <div className="mt-1 font-semibold">{val(match["home_team"])} vs {val(match["away_team"])}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">{dateLabel(match["kickoff_at"])}</div>
+                      </div>
+                      <Badge variant={badgeVariant}>{predictionSettlementLabel(status)}</Badge>
+                    </div>
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Rynek</div><div className="mt-1 text-sm font-semibold">{val(row["market"])}</div></div>
+                      <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Wybrany typ</div><div className="mt-1 text-sm font-semibold">{val(row["selection"])}</div></div>
+                      <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Prawdopodobieństwo</div><div className="num mt-1 text-sm font-semibold">{fmtPct(row["probability"] == null ? null : Number(row["probability"]))}</div></div>
+                      <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Kurs / EV</div><div className="num mt-1 text-sm font-semibold">{fmtOdds(row["odds"] == null ? null : Number(row["odds"]))} / {val(coverage["ev_percent"])}%</div></div>
+                    </div>
+                    <div className="mt-2 text-xs text-muted-foreground">{status === "won" || status === "lost" ? "Wynik rozliczony i zweryfikowany." : status === "void" ? "Typ zwrócony; nie wpływa na skuteczność." : status === "unverified" ? "Wynik czeka na niezależne potwierdzenie." : "Oczekuje na zakończenie meczu i weryfikację wyniku."}</div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+          <p className="mt-3 text-xs text-muted-foreground">Statystyki powyżej obejmują całą bazę. Lista pokazuje aktualnie wczytane strony Historii; starsze pozycje są dostępne przez przycisk „Wczytaj starsze decyzje” poniżej.</p>
+        </div>
+      </section>
+
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <StatCard label="Wczytane decyzje" value={rows.length} icon={History} />
         <StatCard label="Zatwierdzone" value={approved} tone="primary" icon={CheckCircle2} />
@@ -210,10 +357,6 @@ function Historia() {
 
       <h2 className="mb-3 flex items-center gap-2 text-lg font-bold"><History className="size-5" /> Dziennik prognoz</h2>
       <section className="surface-card mb-4 p-3 sm:p-4">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Szukaj drużyny, ligi lub typu…" className="pl-9" />
-        </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant={filter === "all" ? "default" : "outline"} onClick={() => setFilter("all")}>Wszystkie · {rows.length}</Button>
           <Button size="sm" variant={filter === "approved" ? "default" : "outline"} onClick={() => setFilter("approved")}>Zatwierdzone · {approved}</Button>
