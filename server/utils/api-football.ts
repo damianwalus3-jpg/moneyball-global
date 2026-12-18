@@ -101,7 +101,7 @@ export async function fetchApiFootball(
   pathAndQuery: string,
   timeoutMs = 20_000,
 ): Promise<Response> {
-  if (!/^\/(?:status|odds|fixtures)(?:\?.*)?$/.test(pathAndQuery)) {
+  if (!/^\/(?:status|odds|fixtures|leagues|standings)(?:\?.*)?$/.test(pathAndQuery)) {
     throw new Error("Unsupported API-Football endpoint.");
   }
 

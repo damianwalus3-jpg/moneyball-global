@@ -447,6 +447,68 @@ export async function runD1ResultsSync(): Promise<{
   return result;
 }
 
+export interface D1EuropeanArchiveStatus {
+  ok: boolean;
+  range_start: number;
+  range_end: number;
+  catalog: Array<{
+    season: number;
+    status: string;
+    next_page: number;
+    pages_total: number;
+    leagues_seen: number;
+    leagues_imported: number;
+    last_synced_at: string | null;
+    last_error_code: string | null;
+  }>;
+  seasons: Array<{
+    season: number;
+    league_seasons: number;
+    complete: number;
+    standings_complete: number;
+    pending: number;
+    errors: number;
+    unsupported: number;
+    fixtures_count: number;
+    last_synced_at: string | null;
+  }>;
+  totals: {
+    league_seasons: number;
+    complete: number;
+    standings_complete: number;
+    pending: number;
+    errors: number;
+    unsupported: number;
+    fixtures_count: number;
+    standings_count: number;
+    results_count: number;
+    last_saved_at: string | null;
+  };
+}
+
+export interface D1EuropeanArchiveStartResult {
+  ok: boolean;
+  range_start: number;
+  range_end: number;
+  queued_catalogs: number;
+  pending_league_seasons: number;
+  message: string;
+}
+
+export async function fetchD1EuropeanArchiveStatus(): Promise<D1EuropeanArchiveStatus> {
+  const result = await d1Request<D1ApiEnvelope & D1EuropeanArchiveStatus>(
+    "/api/d1/european-archive/status",
+  );
+  return result;
+}
+
+export async function startD1EuropeanArchive(): Promise<D1EuropeanArchiveStartResult> {
+  return await d1Request<D1ApiEnvelope & D1EuropeanArchiveStartResult>(
+    "/api/d1/european-archive/start",
+    { method: "POST", body: JSON.stringify({ from_season: 2024 }) },
+  );
+}
+
 export async function fetchD1CouponPageData(): Promise<CouponPageData> {
   const result = await d1Request<D1ApiEnvelope & { data: CouponPageData }>(
     "/api/d1/coupon-page-data",

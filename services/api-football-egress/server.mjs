@@ -16,15 +16,51 @@ function constantTimeEqual(left, right) {
 
 function allowedTarget(url) {
   if (url.pathname === "/v1/status") return url.search === "" ? "/status" : null;
-  if (url.pathname === "/v1/fixtures") {
-    const allowed = new Set(["date", "timezone"]);
+
+  if (url.pathname === "/v1/leagues") {
+    const allowed = new Set(["season", "page"]);
     for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
-    const date = url.searchParams.get("date") || "";
+    const season = Number(url.searchParams.get("season") || "");
+    const page = Number(url.searchParams.get("page") || "1");
+    const currentYear = new Date().getUTCFullYear();
+    if (!Number.isInteger(season) || season < 2024 || season > currentYear + 1) return null;
+    if (!Number.isInteger(page) || page < 1 || page > 100) return null;
+    return "/leagues" + url.search;
+  }
+
+  if (url.pathname === "/v1/standings") {
+    const allowed = new Set(["league", "season"]);
+    for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
+    const league = Number(url.searchParams.get("league") || "");
+    const season = Number(url.searchParams.get("season") || "");
+    const currentYear = new Date().getUTCFullYear();
+    if (!Number.isSafeInteger(league) || league < 1) return null;
+    if (!Number.isInteger(season) || season < 2024 || season > currentYear + 1) return null;
+    return "/standings" + url.search;
+  }
+
+  if (url.pathname === "/v1/fixtures") {
     const timezone = url.searchParams.get("timezone") || "";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
     if (timezone !== "Europe/Brussels") return null;
+    if (url.searchParams.has("date")) {
+      const allowed = new Set(["date", "timezone"]);
+      for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
+      const date = url.searchParams.get("date") || "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+      return "/fixtures" + url.search;
+    }
+    const allowed = new Set(["league", "season", "page", "timezone"]);
+    for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
+    const league = Number(url.searchParams.get("league") || "");
+    const season = Number(url.searchParams.get("season") || "");
+    const page = Number(url.searchParams.get("page") || "1");
+    const currentYear = new Date().getUTCFullYear();
+    if (!Number.isSafeInteger(league) || league < 1) return null;
+    if (!Number.isInteger(season) || season < 2024 || season > currentYear + 1) return null;
+    if (!Number.isInteger(page) || page < 1 || page > 100) return null;
     return "/fixtures" + url.search;
   }
+
   if (url.pathname !== "/v1/odds") return null;
   const allowed = new Set(["date", "timezone", "page"]);
   for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
@@ -36,7 +72,6 @@ function allowedTarget(url) {
   if (!Number.isInteger(page) || page < 1 || page > 10) return null;
   return "/odds" + url.search;
 }
-
 function json(status, value, headers = {}) {
   return new Response(JSON.stringify(value), {
     status,
