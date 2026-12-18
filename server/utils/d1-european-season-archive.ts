@@ -440,15 +440,17 @@ export async function runD1EuropeanArchiveBatch(
 
   await refreshDueCurrentSeasons(db,now);
   let lastRequestAt=0;
+  let catalogRequests=0;
   for (let requestNumber=0;requestNumber<MAX_API_REQUESTS_PER_RUN;requestNumber++) {
     const nowIso=now.toISOString();
-    const catalog=await db.prepare(
+    const catalog=catalogRequests<1?await db.prepare(
       "SELECT season,next_page FROM mb_european_archive_catalog " +
       "WHERE status IN ('queued','error') AND (next_attempt_at IS NULL OR next_attempt_at<=?) " +
       "ORDER BY season ASC LIMIT 1",
-    ).bind(nowIso).first<{season:number;next_page:number}>();
+    ).bind(nowIso).first<{season:number;next_page:number}>():null;
 
     if (catalog) {
+      catalogRequests++;
       try {
         if (lastRequestAt) await new Promise<void>((resolve)=>setTimeout(resolve,API_REQUEST_GAP_MS));
         lastRequestAt=Date.now();
