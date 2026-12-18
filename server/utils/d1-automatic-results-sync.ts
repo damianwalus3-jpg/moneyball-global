@@ -384,14 +384,15 @@ export function buildD1ReadyCouponReconciliationQuery(
     : MAX_COUPON_RECONCILIATION_SWEEP;
   const normalizedStatus =
     "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
+  const normalizedCouponType = "upper(trim(COALESCE(c.coupon_type, '')))";
   return {
     sql:
       "SELECT c.id, c.owner_id FROM coupons c " +
       "INNER JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id " +
       "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
       "GROUP BY c.id, c.owner_id, c.coupon_type, c.target_legs, c.created_at " +
-      "HAVING ((upper(COALESCE(c.coupon_type, '')) = 'JACKPOT' AND COUNT(*) BETWEEN 1 AND 20) " +
-      "OR (upper(COALESCE(c.coupon_type, '')) <> 'JACKPOT' AND COUNT(*) = c.target_legs)) " +
+      "HAVING ((" + normalizedCouponType + " = 'JACKPOT' AND COUNT(*) BETWEEN 1 AND 20) " +
+      "OR (" + normalizedCouponType + " <> 'JACKPOT' AND COUNT(*) = c.target_legs)) " +
       "AND (SUM(CASE WHEN " + normalizedStatus + " = 'lost' THEN 1 ELSE 0 END) > 0 " +
       "OR SUM(CASE WHEN " + normalizedStatus + " NOT IN ('won','lost','void') THEN 1 ELSE 0 END) = 0) " +
       "ORDER BY c.created_at ASC, c.id ASC LIMIT ?",
