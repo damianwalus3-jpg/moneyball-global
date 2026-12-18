@@ -127,6 +127,19 @@ jobs:
           print("PASS: Cloudflare Preview is using the four isolated staging D1 databases.")
           PY
 
+      - name: Reset only OpenFootball staging rows before deterministic import
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "DELETE FROM mb_european_archive_fixtures WHERE source='OpenFootball'"
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "DELETE FROM mb_european_archive_standings WHERE (league_id,season) IN (SELECT league_id,season FROM mb_european_archive_seasons WHERE archive_source='OpenFootball')"
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "DELETE FROM mb_european_archive_seasons WHERE archive_source='OpenFootball'"
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "DELETE FROM moneyball_import_state WHERE dataset='openfootball_archive_v1'"
+          echo "Removed only prior OpenFootball staging rows; API-Football rows and all production data remain untouched."
+
       - name: Prepare deterministic first OpenFootball fixture file
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -414,15 +427,15 @@ jobs:
           unique_count = int(find_value(fixture_payload, "unique_fixture_count") or 0)
           result_count = int(find_value(fixture_payload, "completed_result_count") or 0)
 
-          if total != 44 or complete != 44 or errors != 0 or years != 3:
+          if total != 46 or complete != 46 or errors != 0 or years != 3:
               raise SystemExit(
-                  f"FAIL archive coverage: expected 44 complete league-seasons over 3 years and no errors; got total={total}, complete={complete}, errors={errors}, years={years}"
+                  f"FAIL archive coverage: expected 46 complete league-seasons over 3 years and no errors; got total={total}, complete={complete}, errors={errors}, years={years}"
               )
           if fixture_count <= 1000 or unique_count != fixture_count or result_count != fixture_count:
               raise SystemExit(
                   f"FAIL fixture integrity: expected >1000 unique completed fixtures; got total={fixture_count}, unique={unique_count}, completed={result_count}"
               )
-          print(f"PASS full archive: {complete}/44 league-seasons complete across {years} seasons.")
+          print(f"PASS full archive: {complete}/46 league-seasons complete across {years} seasons.")
           print(f"PASS fixture integrity: {fixture_count} unique fixtures; all have validated full-time results.")
           PY
 
