@@ -1,16 +1,29 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { CheckCircle2, History, RefreshCw, Search, XCircle } from "lucide-react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { CheckCircle2, History, RefreshCw, Search, XCircle, Trophy, Ticket } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
-import { fetchD1History, type D1HistoryCursor } from "@/lib/d1-api";
+import { fetchD1Coupons, fetchD1History, type D1HistoryCursor } from "@/lib/d1-api";
 import { fmtOdds, fmtPct } from "@/lib/format";
 
 type R = Record<string, unknown>;
 type HistoryFilter = "all" | "approved" | "rejected";
+type CouponHistoryFilter = "all" | "won" | "lost" | "void";
+function couponStatusLabel(status: unknown) {
+  const key = String(status ?? "").toLowerCase();
+  if (key === "won") return "WYGRANY";
+  if (key === "lost") return "PRZEGRANY";
+  if (key === "void") return "ZWROT";
+  if (key === "cancelled" || key === "canceled") return "ANULOWANY";
+  return "OCZEKUJĄCY";
+}
+function couponTypeLabel(type: unknown) {
+  const key = String(type ?? "").toUpperCase();
+  return key === "EXTRA" ? "EXTRA" : key || "INNY";
+}
 
 export const Route = createFileRoute("/_authenticated/historia")({
   head: () => ({ meta: [{ title: "Historia — MONEYBALL GLOBAL 2.0" }] }),
@@ -31,7 +44,16 @@ function dateLabel(value: unknown) {
 
 function Historia() {
   const [filter, setFilter] = useState<HistoryFilter>("all");
+  const [couponFilter, setCouponFilter] = useState<CouponHistoryFilter>("all");
   const [search, setSearch] = useState("");
+  const couponQuery = useQuery({
+    queryKey: ["d1-coupons"],
+    queryFn: fetchD1Coupons,
+    staleTime: 20_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: 60_000,
+  });
   const q = useInfiniteQuery({
     queryKey: ["d1-history"],
     queryFn: ({ pageParam }) => fetchD1History(100, pageParam),
@@ -47,6 +69,23 @@ function Historia() {
   const rows = (q.data?.pages.flatMap((page) => page.predictions) ?? []) as R[];
   const approved = rows.filter((row) => row["verdict"] === "WYBRANY").length;
   const rejected = rows.length - approved;
+  const couponRows = (couponQuery.data ?? []) as unknown as R[];
+  const settledCoupons = couponRows.filter((coupon) => ["won", "lost", "void"].includes(String(coupon["status"] ?? "").toLowerCase()));
+  const wonCoupons = settledCoupons.filter((coupon) => coupon["status"] === "won").length;
+  const lostCoupons = settledCoupons.filter((coupon) => coupon["status"] === "lost").length;
+  const filteredCoupons = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase("pl");
+    return settledCoupons.filter((coupon) => {
+      const status = String(coupon["status"] ?? "").toLowerCase();
+      if (couponFilter !== "all" && status !== couponFilter) return false;
+      if (!term) return true;
+      const legs = Array.isArray(coupon["legs"]) ? coupon["legs"] as R[] : [];
+      return [
+        coupon["name"], coupon["coupon_type"],
+        ...legs.flatMap((leg) => [leg["home_team"], leg["away_team"], leg["competition"], leg["market"], leg["selection"], leg["pick"]]),
+      ].some((value) => String(value ?? "").toLocaleLowerCase("pl").includes(term));
+    });
+  }, [settledCoupons, couponFilter, search]);
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("pl");
     return rows.filter((row) => {
@@ -76,11 +115,92 @@ function Historia() {
   return (
     <div>
       <PageHeader
-        eyebrow="Dziennik decyzji modelu"
+        eyebrow="Archiwum kuponów i prognoz"
         title="Historia"
-        description="Każda zatwierdzona i odrzucona prognoza wraz z meczem, prawdopodobieństwem, kursem i uzasadnieniem."
+        description="Rozliczone kupony są oddzielone od dziennika decyzji modelu."
         actions={<Button variant="outline" onClick={() => void q.refetch()} disabled={q.isFetching}><RefreshCw className={q.isFetching ? "animate-spin" : ""} /> Odśwież</Button>}
       />
+
+      <section className="surface-card mb-5 p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="eyebrow text-primary">Archiwum rozliczeń</div>
+            <h2 className="mt-1 flex items-center gap-2 text-lg font-bold"><Ticket className="size-5" /> Kupony rozliczone</h2>
+            <p className="mt-1 text-xs text-muted-foreground">Tutaj trafiają kupony zakończone jako wygrane, przegrane lub zwrócone. Oczekujące pozostają w zakładce Kupony.</p>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void couponQuery.refetch()} disabled={couponQuery.isFetching}>
+            <RefreshCw className={couponQuery.isFetching ? "animate-spin" : ""} /> Odśwież kupony
+          </Button>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <StatCard label="Rozliczone" value={settledCoupons.length} icon={Ticket} />
+          <StatCard label="Wygrane" value={wonCoupons} tone="primary" icon={Trophy} />
+          <StatCard label="Przegrane" value={lostCoupons} tone="warning" icon={XCircle} />
+          <StatCard label="Skuteczność" value={settledCoupons.length ? fmtPct(wonCoupons / (wonCoupons + lostCoupons) * 100) : "—"} />
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {([
+            ["all", "Wszystkie", settledCoupons.length],
+            ["won", "Wygrane", wonCoupons],
+            ["lost", "Przegrane", lostCoupons],
+            ["void", "Zwroty", settledCoupons.filter((coupon) => coupon["status"] === "void").length],
+          ] as const).map(([key, label, count]) => (
+            <Button key={key} size="sm" variant={couponFilter === key ? "default" : "outline"} onClick={() => setCouponFilter(key)}>{label} · {count}</Button>
+          ))}
+        </div>
+        {couponQuery.isPending ? (
+          <p className="mt-4 text-sm text-muted-foreground">Ładowanie rozliczonych kuponów…</p>
+        ) : couponQuery.isError ? (
+          <div role="alert" className="mt-4 text-sm text-destructive">Nie udało się pobrać kuponów: {couponQuery.error instanceof Error ? couponQuery.error.message : "błąd D1"} <Button size="sm" variant="outline" onClick={() => void couponQuery.refetch()}>Ponów</Button></div>
+        ) : filteredCoupons.length === 0 ? (
+          <div className="mt-4 rounded-lg border border-dashed border-border p-5 text-center text-sm text-muted-foreground">
+            Brak kuponów w tej kategorii. Gdy system rozliczy kupon, pojawi się tutaj automatycznie.
+          </div>
+        ) : (
+          <div className="mt-4 grid gap-3">
+            {filteredCoupons.map((coupon) => {
+              const status = String(coupon["status"] ?? "").toLowerCase();
+              const legs = Array.isArray(coupon["legs"]) ? coupon["legs"] as R[] : [];
+              const stake = coupon["stake"] == null ? null : Number(coupon["stake"]);
+              const odds = coupon["combined_odds"] == null ? null : Number(coupon["combined_odds"]);
+              const payout = coupon["potential_return"] == null ? null : Number(coupon["potential_return"]);
+              const profit = payout == null || stake == null ? null : status === "won" ? payout - stake : status === "lost" ? -stake : 0;
+              return (
+                <article key={val(coupon["id"])} className="rounded-xl border border-border p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="eyebrow">{couponTypeLabel(coupon["coupon_type"])} · utworzony {dateLabel(coupon["created_at"])}</div>
+                      <h3 className="mt-1 font-semibold">{val(coupon["name"], "Kupon")}</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">Rozliczono: {dateLabel(coupon["settled_at"])}</p>
+                    </div>
+                    <Badge variant={status === "won" ? "success" : status === "lost" ? "destructive" : "secondary"}>{couponStatusLabel(status)}</Badge>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="rounded-lg bg-muted/30 p-3"><div className="eyebrow">Kurs AKO</div><div className="num mt-1 font-semibold">{fmtOdds(odds)}</div></div>
+                    <div className="rounded-lg bg-muted/30 p-3"><div className="eyebrow">Stawka</div><div className="num mt-1 font-semibold">{stake == null ? "—" : stake.toFixed(2) + " €"}</div></div>
+                    <div className="rounded-lg bg-muted/30 p-3"><div className="eyebrow">Zwrot</div><div className="num mt-1 font-semibold">{payout == null ? "—" : payout.toFixed(2) + " €"}</div></div>
+                    <div className="rounded-lg bg-muted/30 p-3"><div className="eyebrow">Bilans kuponu</div><div className={`num mt-1 font-semibold ${profit != null && profit > 0 ? "text-success" : profit != null && profit < 0 ? "text-destructive" : ""}`}>{profit == null ? "—" : (profit > 0 ? "+" : "") + profit.toFixed(2) + " €"}</div></div>
+                  </div>
+                  {legs.length > 0 && <div className="mt-3 divide-y divide-border rounded-lg border border-border">
+                    {legs.map((leg, index) => {
+                      const legStatus = String(leg["status"] ?? "").toLowerCase();
+                      const scoreKnown = leg["home_score"] != null && leg["away_score"] != null && (leg["result_verified"] === true || Number(leg["result_verified"]) === 1);
+                      return <div key={val(leg["id"], String(index))} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold">{val(leg["home_team"])} vs {val(leg["away_team"])}</div>
+                          <div className="mt-1 text-xs text-muted-foreground">{val(leg["competition"])} · {val(leg["market"], val(leg["prediction_type"]))}: {val(leg["selection"], val(leg["pick"]))} · kurs {fmtOdds(leg["odds"])}</div>
+                          {scoreKnown && <div className="mt-1 text-xs font-semibold">Wynik: {leg["home_score"]}:{leg["away_score"]} · źródła: {val(leg["result_source"])}</div>}
+                        </div>
+                        <Badge variant={legStatus === "won" ? "success" : legStatus === "lost" ? "destructive" : "secondary"}>{couponStatusLabel(legStatus)}</Badge>
+                      </div>;
+                    })}
+                  </div>}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <StatCard label="Wczytane decyzje" value={rows.length} icon={History} />
@@ -88,6 +208,7 @@ function Historia() {
         <StatCard label="Odrzucone" value={rejected} tone="warning" icon={XCircle} />
       </div>
 
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-bold"><History className="size-5" /> Dziennik prognoz</h2>
       <section className="surface-card mb-4 p-3 sm:p-4">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
