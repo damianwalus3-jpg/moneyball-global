@@ -13,10 +13,11 @@ import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { formatCouponSelection, getCouponDisplayTotals, parseCouponCurrentOddsEvidence } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
-import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey, type CouponDateFilter } from "@/lib/coupon-date-filter";
+import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey, normalizeCouponNavigationSearch, type CouponDateFilter } from "@/lib/coupon-date-filter";
 import { brusselsDayKey } from "@/lib/time";
 import { couponMatchesExactGroup, type CouponAnalyticsGroup } from "@/lib/coupon-analytics";
 export const Route=createFileRoute("/_authenticated/kupony")({
+ validateSearch:(search:Record<string,unknown>)=>normalizeCouponNavigationSearch(search),
  head:()=>({meta:[{title:"Kupony — MONEYBALL GLOBAL 2.0"}]}),
  // Coupon data loads inside React Query so a temporary D1/API failure
  // renders an inline retry state instead of the global route error screen.
@@ -39,17 +40,24 @@ function predictionCoverage(value:unknown):Record<string,unknown>{
  return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 }
 function Kupony(){
+ const routeSearch=Route.useSearch();
  const client=useQueryClient(),query=useQuery({...d1CouponPageDataQuery(),staleTime:20_000,refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:60_000});
  const matches=query.data?.matches??[],predictions=query.data?.predictions??[],coupons=query.data?.coupons??[],legs=query.data?.legs??[],results=query.data?.results??[];
  const matchById=useMemo(()=>new Map(matches.map(m=>[m.id,m])),[matches]);
  const predictionById=useMemo(()=>new Map(predictions.map(p=>[p.id,p])),[predictions]);
  const resultByMatchId=useMemo(()=>new Map(results.map(r=>[r.match_id,r])),[results]);
  const [couponFilter,setCouponFilter]=useState<"all"|"pending"|"settled"|"won"|"lost">("all");
- const [couponDateFilter,setCouponDateFilter]=useState<CouponDateFilter>("yesterday");
- const [couponTypeFilter,setCouponTypeFilter]=useState<"ALL"|CouponAnalyticsGroup>("ALL");
+ const [couponDateFilter,setCouponDateFilter]=useState<CouponDateFilter>(routeSearch.couponDate);
+ const [couponTypeFilter,setCouponTypeFilter]=useState<"ALL"|CouponAnalyticsGroup>(routeSearch.couponType);
  const now=Date.now();
  const [syncReport,setSyncReport]=useState<D1ResultsSyncSummary|null>(null);
  const autoSyncStarted=useRef(false);
+ const didScrollToCouponList=useRef(false);
+ useEffect(()=>{
+  if(routeSearch.couponType==="ALL"||!query.data||didScrollToCouponList.current)return;
+  didScrollToCouponList.current=true;
+  document.getElementById("coupon-list")?.scrollIntoView({behavior:"smooth",block:"start"});
+ },[query.data,routeSearch.couponType]);
  const showCouponOverview=(filter:typeof couponFilter)=>{
   setCouponFilter(filter);
   setCouponDateFilter("all");
