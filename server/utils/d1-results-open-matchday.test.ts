@@ -158,6 +158,7 @@ describe("OpenMatchday source-aware result CSV", () => {
   });
 });
 
+describe("OpenMatchday coupon priority", () => {
   it("fetches coupon-linked competition CSVs before rotating background competitions", async () => {
     const countries: Array<[string, string]> = [
       ["England", "Premier League"], ["Spain", "La Liga"], ["Germany", "Bundesliga"],
@@ -217,7 +218,7 @@ describe("OpenMatchday source-aware result CSV", () => {
     expect(first.competitionsQueried).not.toContain(ninthFolder);
     expect(second.competitionsQueried).toContain(ninthFolder);
   });
-
+});
 
 describe("UEFA Conference League coupon result confirmation", () => {
   it("matches the real Kauno Žalgiris 0-3 Freiburg result by teams and kickoff across independent feeds", () => {
