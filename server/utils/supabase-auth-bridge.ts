@@ -32,10 +32,10 @@ export async function verifySupabaseAccessToken(
     const value: unknown = await response.json();
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const user = value as Record<string, unknown>;
-    if (typeof user.id !== "string" || typeof user.email !== "string") return null;
-    if (!user.id || !/^\S+@\S+\.\S+$/.test(user.email)) return null;
+    if (typeof user["id"] !== "string" || typeof user["email"] !== "string") return null;
+    if (!user["id"] || !/^\S+@\S+\.\S+$/.test(user["email"])) return null;
 
-    return { id: user.id, email: user.email };
+    return { id: user["id"], email: user["email"] };
   } catch {
     return null;
   }
