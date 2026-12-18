@@ -139,6 +139,24 @@ describe("retry-safe D1 prediction settlement", () => {
     expect(resolveD1PredictionSettlementStatus("pending", "1X2", "1", null, null)).toBeNull();
     expect(resolveD1PredictionSettlementStatus("unknown", "1X2", "1", result, null)).toBeNull();
   });
+
+  it("resolves legacy formats from prediction_type and pick without guessing ambiguous selections", () => {
+    expect(resolveD1PredictionSettlementStatus(
+      "pending", "legacy-market", "—", result, null, "1X2", "HOME",
+    )).toBe("won");
+    expect(resolveD1PredictionSettlementStatus(
+      "pending", "1X2", "—", result, null, "DC", "HOME - DRAW",
+    )).toBe("won");
+    expect(resolveD1PredictionSettlementStatus(
+      "pending", "GOALS", "OVER 2.5", result, null,
+    )).toBe("won");
+    expect(resolveD1PredictionSettlementStatus(
+      "pending", "BTTS", "YES", result, null,
+    )).toBe("won");
+    expect(resolveD1PredictionSettlementStatus(
+      "pending", "GOALS", "YES", result, null,
+    )).toBeNull();
+  });
 });
 
 describe("D1 terminal match status mapping", () => {
