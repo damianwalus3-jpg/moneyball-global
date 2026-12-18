@@ -10,10 +10,10 @@ export interface OpenFootballLeagueFile {
 }
 
 const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
-  ...["at.1","at.2","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1","tr.1"].map((code) => ({
+  ...["at.1","at.2","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1"].map((code) => ({
     path: "2024-25/" + code + ".json", country: countryForCode(code), league: leagueForCode(code), season: 2024, current: false,
   })),
-  ...["at.1","at.2","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1","tr.1"].map((code) => ({
+  ...["at.1","at.2","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1"].map((code) => ({
     path: "2025-26/" + code + ".json", country: countryForCode(code), league: leagueForCode(code), season: 2025, current: false,
   })),
   ...["de.1","en.1","en.2","es.1","fr.1","it.1","nl.1","pt.1"].map((code) => ({
@@ -32,7 +32,7 @@ function countryForCode(code: string): string {
   const countries: Record<string,string> = {
     at: "Austria", be: "Belgium", de: "Germany", en: "England", es: "Spain",
     fr: "France", gr: "Greece", it: "Italy", nl: "Netherlands", pt: "Portugal",
-    sco: "Scotland", tr: "Türkiye",
+    sco: "Scotland",
   };
   return countries[key] ?? "Unknown";
 }
@@ -46,7 +46,7 @@ function leagueForCode(code: string): string {
     "en.1": "Premier League", "en.2": "Championship", "en.3": "League One", "en.4": "League Two",
     "es.1": "La Liga", "es.2": "Segunda División", "fr.1": "Ligue 1", "fr.2": "Ligue 2",
     "gr.1": "Super League Greece", "it.1": "Serie A", "it.2": "Serie B",
-    "nl.1": "Eredivisie", "pt.1": "Primeira Liga", "sco.1": "Scottish Premiership", "tr.1": "Süper Lig",
+    "nl.1": "Eredivisie", "pt.1": "Primeira Liga", "sco.1": "Scottish Premiership",
   };
   return names[country + "." + tier] ?? (country + "." + tier);
 }
@@ -138,9 +138,9 @@ export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueF
       fixture_id: fixtureId,
       league_id: leagueId,
       season: file.season,
-      // OpenFootball exposes the match date but not a trustworthy timezone/kickoff instant.
-      // Midnight UTC is deliberately conservative: date-only matches cannot leak into any same-day pre-match history.
-      kickoff_at: date + "T00:00:00.000Z",
+      // The source date is usable, but its local kickoff time has no reliable timezone contract.
+      // End-of-day UTC prevents any same-day result from entering a pre-match history cutoff.
+      kickoff_at: date + "T23:59:59.999Z",
       status_short: "FT",
       status_long: "Match Finished",
       elapsed: null,
