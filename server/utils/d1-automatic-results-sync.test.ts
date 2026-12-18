@@ -4,6 +4,8 @@ import {
   buildD1MatchesByPendingIdsQuery,
   buildD1PendingCouponMatchJoin,
   chunkD1PendingResultMatchIds,
+  buildD1OldestPendingCouponMatchesQuery,
+  selectOldestD1ResultDates,
 } from "./d1-automatic-results-sync";
 
 describe("D1 pending result ID batching", () => {
@@ -98,5 +100,30 @@ describe("active coupon settlement retry selection", () => {
     expect(sql).toContain("lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play')");
     expect(sql).toContain("COALESCE(p.match_id, cl.match_id)");
     expect(sql).not.toContain("cl.status");
+  });
+});
+
+
+describe("oldest-first pending coupon settlement queue", () => {
+  it("prioritizes coupon-linked fixtures by original coupon creation time", () => {
+    const query = buildD1OldestPendingCouponMatchesQuery(500);
+    expect(query.sql).toContain("GROUP BY COALESCE(p.match_id, cl.match_id)");
+    expect(query.sql).toContain("ORDER BY MIN(c.created_at) ASC, match_id ASC LIMIT ?");
+    expect(query.sql).toContain("lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play')");
+    expect(query.bindings).toEqual([400]);
+  });
+
+  it("selects the oldest unresolved dates before newer dates without rotation", () => {
+    expect(selectOldestD1ResultDates([
+      "2026-12-18", "2026-12-17", "2026-12-16", "2026-12-15", "2026-12-14",
+    ], 4)).toEqual([
+      "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17",
+    ]);
+  });
+
+  it("deduplicates dates and rejects malformed date keys", () => {
+    expect(selectOldestD1ResultDates([
+      "2026-12-17", "2026-12-17", "bad", "2026-12-18",
+    ])).toEqual(["2026-12-17", "2026-12-18"]);
   });
 });

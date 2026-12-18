@@ -272,6 +272,26 @@ export async function getD1MatchesByPendingIds(
   return [...matches.values()];
 }
 
+export function buildD1OldestPendingCouponMatchesQuery(limit = 400): { sql: string; bindings: number[] } {
+  const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(400, Math.trunc(limit))) : 400;
+  return {
+    sql:
+      "SELECT COALESCE(p.match_id, cl.match_id) AS match_id" +
+      buildD1PendingCouponMatchJoin() +
+      " GROUP BY COALESCE(p.match_id, cl.match_id) " +
+      "ORDER BY MIN(c.created_at) ASC, match_id ASC LIMIT ?",
+    bindings: [safeLimit],
+  };
+}
+
+/** Select the oldest unresolved match dates first so a backlog cannot starve yesterday's coupons. */
+export function selectOldestD1ResultDates(dates: string[], limit = MAX_DATE_REQUESTS_PER_RUN): string[] {
+  const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : MAX_DATE_REQUESTS_PER_RUN;
+  return [...new Set(dates.map((date) => String(date).trim()).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))]
+    .sort((a, b) => a.localeCompare(b))
+    .slice(0, safeLimit);
+}
+
 export async function getD1PendingResultMatchIds(
   db: D1DatabaseBinding,
   stores: Array<{ name: string; db: D1DatabaseBinding }>,
@@ -303,11 +323,10 @@ export async function getD1PendingResultMatchIds(
   ).first<{ count: number }>();
   const totalCouponMatches = Number(couponCount?.count ?? 0);
   if (totalCouponMatches > 0) {
-    const offset = getRotatingBatchOffset(totalCouponMatches, rotationSlot, pageSize);
-    const rows = await db.prepare(
-      "SELECT DISTINCT COALESCE(p.match_id, cl.match_id) AS match_id" + couponMatchJoin +
-      " ORDER BY match_id LIMIT ? OFFSET ?",
-    ).bind(pageSize, offset).all<{ match_id: string }>();
+    // Coupon-linked matches are queued oldest-first, not rotated. A large live
+    // backlog must never keep yesterday's saved coupons waiting indefinitely.
+    const query = buildD1OldestPendingCouponMatchesQuery(Math.max(pageSize, 400));
+    const rows = await db.prepare(query.sql).bind(...query.bindings).all<{ match_id: string }>();
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
   return [...ids];
@@ -705,11 +724,10 @@ export async function runD1AutomaticResultSync(
     list.push(match);
     byDate.set(date, list);
   }
-  const dates = rotateWindow(
-    [...byDate.keys()].sort().reverse(),
-    rotationSlot,
-    MAX_DATE_REQUESTS_PER_RUN,
-  );
+  // Always drain the oldest unresolved match dates first. The previous
+  // rotating newest-first window could repeatedly postpone a date with pending
+  // coupons, even though its matches had been finished for many hours.
+  const dates = selectOldestD1ResultDates([...byDate.keys()], MAX_DATE_REQUESTS_PER_RUN);
   const summary: D1ResultSyncSummary = {
     ok: true,
     due_matches: due.length,
