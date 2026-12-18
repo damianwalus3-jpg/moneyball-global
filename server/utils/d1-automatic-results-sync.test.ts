@@ -84,7 +84,7 @@ describe("active coupon settlement readiness diagnostics", () => {
     expect(sql).toContain("coupons_with_lost_legs");
     expect(sql).toContain("ready_for_reconciliation");
     expect(sql).toContain("upper(trim(coupon_type)) = 'JACKPOT'");
-    expect(sql).toContain("actual_legs = target_legs");
+    expect(sql).toContain("actual_legs >= 1 AND actual_legs = target_legs");
     expect(sql).not.toContain("owner_id AS");
     expect(sql).not.toContain("stake");
   });
