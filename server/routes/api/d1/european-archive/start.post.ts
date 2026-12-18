@@ -46,7 +46,7 @@ export default defineHandler(async (event) => {
         "(season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
         "VALUES (?,'queued',1,0,0,0,NULL,NULL,NULL,?,?) " +
         "ON CONFLICT(season) DO UPDATE SET status='queued',next_page=1,pages_total=0," +
-        "leagues_seen=0,leagues_imported=0,last_synced_at=NULL,next_attempt_at=NULL,last_error_code=NULL,updated_at=excluded.updated_at",
+        "leagues_seen=0,leagues_imported=0,last_synced_at=NULL,next_attempt_at=NULL,last_error_code=NULL,last_error_detail=NULL,updated_at=excluded.updated_at",
       ).bind(season, now, now).run();
       queuedCatalogs += 1;
     }
@@ -54,10 +54,10 @@ export default defineHandler(async (event) => {
     // An explicit retry action may override the importer backoff, but normal
     // "create/resume" clicks must respect the provider retry window.
     const fixtureRetrySql = retryFailed
-      ? "UPDATE mb_european_archive_seasons SET status='queued',next_attempt_at=NULL,last_error_code=NULL,updated_at=? WHERE status='error'"
+      ? "UPDATE mb_european_archive_seasons SET status='queued',next_attempt_at=NULL,last_error_code=NULL,last_error_detail=NULL,updated_at=? WHERE status='error'"
       : "UPDATE mb_european_archive_seasons SET status='queued',next_attempt_at=NULL,last_error_code=NULL,updated_at=? WHERE status='error' AND (next_attempt_at IS NULL OR next_attempt_at<=?)";
     const standingsRetrySql = retryFailed
-      ? "UPDATE mb_european_archive_seasons SET standings_status='queued',standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? WHERE standings_status='error'"
+      ? "UPDATE mb_european_archive_seasons SET standings_status='queued',standings_next_attempt_at=NULL,standings_last_error_code=NULL,standings_last_error_detail=NULL,updated_at=? WHERE standings_status='error'"
       : "UPDATE mb_european_archive_seasons SET standings_status='queued',standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? WHERE standings_status='error' AND (standings_next_attempt_at IS NULL OR standings_next_attempt_at<=?)";
     if (retryFailed) {
       await db.prepare(fixtureRetrySql).bind(now).run();
