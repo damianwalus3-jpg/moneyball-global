@@ -175,7 +175,7 @@ describe("OpenMatchday coupon priority", () => {
     const urls: string[] = [];
     const mockFetch: typeof fetch = async (input) => {
       urls.push(String(input));
-      return new Response("date,time,home,away,ft_home,ft_away,source\\n", { status: 200 });
+      return new Response("date,time,home,away,ft_home,ft_away,source\n", { status: 200 });
     };
 
     const result = await fetchOpenMatchdayResults(
@@ -207,7 +207,7 @@ describe("OpenMatchday coupon priority", () => {
       away_team: "Overflow Away " + index,
     }));
     const mockFetch: typeof fetch = async () =>
-      new Response("date,time,home,away,ft_home,ft_away,source\\n", { status: 200 });
+      new Response("date,time,home,away,ft_home,ft_away,source\n", { status: 200 });
 
     const first = await fetchOpenMatchdayResults(matches, 0, 8, mockFetch, matches);
     const ninthFolder = "ITA_1_serie-a";
