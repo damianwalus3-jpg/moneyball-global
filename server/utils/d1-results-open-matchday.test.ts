@@ -36,6 +36,18 @@ describe("OpenMatchday source-aware result CSV", () => {
       .toBe("SCO_1_premiership");
     expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Belgium", competition: "Unknown League" }))
       .toBeNull();
+    expect(selectOpenMatchdayFolder({
+      ...belgianMatch,
+      country: "Lithuania",
+      competition: "UEFA Europa Conference League",
+      home_team: "Kauno Žalgiris",
+      away_team: "SC Freiburg",
+    })).toBe("UEFA_1_conference-league");
+    expect(selectOpenMatchdayFolder({
+      ...belgianMatch,
+      country: "World",
+      competition: "UEFA Europa Conference League",
+    })).toBe("UEFA_1_conference-league");
   });
 
   it("accepts only independent fixturedl, soccerway and football-data.co.uk rows", () => {
