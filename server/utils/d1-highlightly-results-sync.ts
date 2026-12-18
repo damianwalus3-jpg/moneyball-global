@@ -378,6 +378,12 @@ export interface HighlightlySyncSummary {
   void_fixtures?: number;
   predictions_settled?: number;
   coupons_settled?: number;
+  predictions_found?: number;
+  pending_predictions_seen?: number;
+  unsupported_pending_predictions?: number;
+  coupon_legs_found?: number;
+  pending_coupon_legs_seen?: number;
+  coupons_examined?: number;
   provider_errors?: string[];
 }
 
@@ -474,7 +480,9 @@ export async function runD1HighlightlyResultsSync(
     ok: true, due_matches: due.length, provider_dates_requested: 1,
     provider_pages_fetched: 0, provider_matches_available: 0,
     matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
-    predictions_settled: 0, coupons_settled: 0, provider_errors: [],
+    predictions_settled: 0, coupons_settled: 0,
+    predictions_found: 0, pending_predictions_seen: 0, unsupported_pending_predictions: 0,
+    coupon_legs_found: 0, pending_coupon_legs_seen: 0, coupons_examined: 0, provider_errors: [],
   };
   try {
     const [feedResponse, highlightlyResponse] = await Promise.all([
@@ -595,6 +603,12 @@ export async function runD1HighlightlyResultsSync(
       if (processed.status === "void") summary.void_fixtures = Number(summary.void_fixtures) + 1;
       summary.predictions_settled = Number(summary.predictions_settled) + processed.predictions;
       summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
+      summary.predictions_found = Number(summary.predictions_found) + processed.predictionsFound;
+      summary.pending_predictions_seen = Number(summary.pending_predictions_seen) + processed.pendingPredictionsBefore;
+      summary.unsupported_pending_predictions = Number(summary.unsupported_pending_predictions) + processed.unsupportedPendingPredictions;
+      summary.coupon_legs_found = Number(summary.coupon_legs_found) + processed.couponLegsFound;
+      summary.pending_coupon_legs_seen = Number(summary.pending_coupon_legs_seen) + processed.pendingCouponLegsBefore;
+      summary.coupons_examined = Number(summary.coupons_examined) + processed.couponsExamined;
     }
   } catch (error) {
     summary.ok = false;
