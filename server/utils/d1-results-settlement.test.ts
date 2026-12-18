@@ -9,7 +9,17 @@ import {
   resolveD1PredictionSettlementStatus,
   getD1MatchTerminalStatus,
   assertD1BatchSucceeded,
+  D1_PENDING_RESULT_LOOKBACK_MS,
+  getD1PendingResultCutoffIso,
 } from "./d1-results-settlement";
+
+describe("pending result retry window", () => {
+  it("keeps the whole current season eligible for late independent results", () => {
+    const now = new Date("2026-12-18T12:00:00.000Z");
+    expect(D1_PENDING_RESULT_LOOKBACK_MS).toBe(180 * 24 * 60 * 60 * 1000);
+    expect(getD1PendingResultCutoffIso(now)).toBe("2026-06-21T12:00:00.000Z");
+  });
+});
 
 describe("API-Football result status", () => {
   it.each(["FT", "AET", "PEN"])("%s is a final result", (status) => {
