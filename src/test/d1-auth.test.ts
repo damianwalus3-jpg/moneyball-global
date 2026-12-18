@@ -15,7 +15,6 @@ describe("D1 access-key authentication primitives", () => {
 
   it("generates eight-digit pairing codes, preserving leading zeroes", () => {
     vi.stubGlobal("crypto", {
-      ...webcrypto,
       getRandomValues: (array: Uint32Array) => {
         array[0] = 42;
         return array;
