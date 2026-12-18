@@ -17,26 +17,26 @@ function safeScore(value: unknown): number | null {
 
 export function parseD1ApiFootballFixtures(payload: unknown, date: string): PublicScoreFixture[] {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
-  const response = (payload as Record<string, unknown>).response;
+  const response = (payload as Record<string, unknown>)['response'];
   if (!Array.isArray(response)) return [];
   const fixtures: PublicScoreFixture[] = [];
   const seen = new Set<string>();
   for (const raw of response) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
     const item = raw as Record<string, unknown>;
-    const fixture = item.fixture as Record<string, unknown> | undefined;
-    const status = fixture?.status as Record<string, unknown> | undefined;
-    const teams = item.teams as Record<string, unknown> | undefined;
-    const goals = item.goals as Record<string, unknown> | undefined;
-    const id = String(fixture?.id ?? "").trim();
-    const home = String((teams?.home as Record<string, unknown> | undefined)?.name ?? "").trim();
-    const away = String((teams?.away as Record<string, unknown> | undefined)?.name ?? "").trim();
-    const kickoff = String(fixture?.date ?? "");
-    const statusShort = String(status?.short ?? "NS").trim().toUpperCase();
+    const fixture = item['fixture'] as Record<string, unknown> | undefined;
+    const status = fixture?.['status'] as Record<string, unknown> | undefined;
+    const teams = item['teams'] as Record<string, unknown> | undefined;
+    const goals = item['goals'] as Record<string, unknown> | undefined;
+    const id = String(fixture?.['id'] ?? "").trim();
+    const home = String((teams?.['home'] as Record<string, unknown> | undefined)?.['name'] ?? "").trim();
+    const away = String((teams?.['away'] as Record<string, unknown> | undefined)?.['name'] ?? "").trim();
+    const kickoff = String(fixture?.['date'] ?? "");
+    const statusShort = String(status?.['short'] ?? "NS").trim().toUpperCase();
     if (!/^\d+$/.test(id) || Number(id) <= 0 || seen.has(id) || !home || !away || !kickoff || brusselsDay(kickoff) !== date) continue;
     const terminal = ["FT", "AET", "PEN", "AWD", "WO"].includes(statusShort);
-    const homeScore = terminal ? safeScore(goals?.home) : null;
-    const awayScore = terminal ? safeScore(goals?.away) : null;
+    const homeScore = terminal ? safeScore(goals?.['home']) : null;
+    const awayScore = terminal ? safeScore(goals?.['away']) : null;
     if (terminal && (homeScore == null || awayScore == null)) continue;
     seen.add(id);
     fixtures.push({
@@ -85,14 +85,14 @@ export async function fetchD1ApiFootballResults(
     const body = payload && typeof payload === "object" && !Array.isArray(payload)
       ? payload as Record<string, unknown>
       : {};
-    const errors = body.errors;
+    const errors = body['errors'];
     const hasErrors = Array.isArray(errors) ? errors.length > 0
       : Boolean(errors && typeof errors === "object" && Object.keys(errors).length > 0);
     if (!response.ok || hasErrors) {
       const failure = classifyApiFootballFailure(response.status, errors);
       return { fixtures: [], error: failure.code, configured: true, http_status: response.status, remaining_per_minute: remainingPerMinute, remaining_daily: remainingDaily };
     }
-    if (!Array.isArray(body.response)) {
+    if (!Array.isArray(body['response'])) {
       return { fixtures: [], error: "INVALID_RESPONSE", configured: true, http_status: response.status, remaining_per_minute: remainingPerMinute, remaining_daily: remainingDaily };
     }
     return {
