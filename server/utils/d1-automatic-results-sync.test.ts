@@ -95,7 +95,7 @@ describe("active coupon settlement readiness diagnostics", () => {
     expect(sql).toContain("pick");
     expect(sql).toContain("COUNT(*) AS legs");
     expect(sql).toContain("NOT IN ('won','lost','void')");
-    expect(sql).toContain("GROUP BY prediction_type, pick, status");
+    expect(sql).toContain("GROUP BY cl.prediction_type, cl.pick, lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))");
     expect(sql).toContain("LIMIT 20");
     expect(sql).not.toContain("owner_id AS");
     expect(sql).not.toContain("coupon_id AS");
