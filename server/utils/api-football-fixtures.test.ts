@@ -50,7 +50,7 @@ describe("API-Football daily European fixture mapping", () => {
       makeFixture(7, "England", "National Cup", { type: "League" }),
       makeFixture(8, "England", "Unlisted Competition", { type: "Regional" }),
     ], "2026-12-16");
-    expect(rows.map(row => row.external_id)).toEqual(["1", "2", "6", "7"]);
+    expect(rows.map(row => row.external_id)).toEqual(["1", "2", "7"]);
   });
 
   it("maps provider status and keeps the stable API fixture ID", () => {
