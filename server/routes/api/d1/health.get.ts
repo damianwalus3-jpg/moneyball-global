@@ -6,6 +6,7 @@ import {
   buildD1CouponReconciliationReadinessQuery,
   buildD1PendingCouponLegSelectionDiagnosticsQuery,
   buildD1PendingCouponLegMatchDiagnosticsQuery,
+  buildD1PendingCouponHighlightlyDiagnosticsQuery,
 } from "../../../utils/d1-automatic-results-sync";
 import {
   getD1Environment,
@@ -155,20 +156,24 @@ export default defineHandler(async (event) => {
   let couponReconciliationReadiness: Record<string, unknown>[] | null = null;
   let pendingCouponLegSelections: Record<string, unknown>[] | null = null;
   let pendingCouponLegMatchDiagnostics: Record<string, unknown>[] | null = null;
+  let pendingCouponLegHighlightlyDiagnostics: Record<string, unknown>[] | null = null;
   try {
-    const [readiness, pendingSelections, matchDiagnostics] = await Promise.all([
+    const [readiness, pendingSelections, matchDiagnostics, highlightlyDiagnostics] = await Promise.all([
       env.DB?.prepare(buildD1CouponReconciliationReadinessQuery()).all<Record<string, unknown>>(),
       env.DB?.prepare(buildD1PendingCouponLegSelectionDiagnosticsQuery()).all<Record<string, unknown>>(),
       env.DB?.prepare(buildD1PendingCouponLegMatchDiagnosticsQuery()).all<Record<string, unknown>>(),
+      env.DB?.prepare(buildD1PendingCouponHighlightlyDiagnosticsQuery()).all<Record<string, unknown>>(),
     ]);
     couponReconciliationReadiness = readiness?.results ?? [];
     pendingCouponLegSelections = pendingSelections?.results ?? [];
     pendingCouponLegMatchDiagnostics = matchDiagnostics?.results ?? [];
+    pendingCouponLegHighlightlyDiagnostics = highlightlyDiagnostics?.results ?? [];
   } catch {
     // Health remains available when the optional, read-only coupon diagnostics fail.
     couponReconciliationReadiness = null;
     pendingCouponLegSelections = null;
     pendingCouponLegMatchDiagnostics = null;
+    pendingCouponLegHighlightlyDiagnostics = null;
   }
 
   const schemaReady = Object.values(databases).every((database) => database.ready === true);
@@ -213,6 +218,7 @@ export default defineHandler(async (event) => {
     coupon_reconciliation_readiness: couponReconciliationReadiness,
     pending_coupon_leg_selections: pendingCouponLegSelections,
     pending_coupon_leg_match_diagnostics: pendingCouponLegMatchDiagnostics,
+    pending_coupon_leg_highlightly_diagnostics: pendingCouponLegHighlightlyDiagnostics,
     mode: "verified-import-parallel-cutover-pending",
     migration_markers: migrationMarkers,
     user_data_migrated: userDataMigrated,

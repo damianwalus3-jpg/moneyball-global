@@ -460,6 +460,48 @@ export function buildD1PendingCouponLegMatchDiagnosticsQuery(): string {
   );
 }
 
+/**
+ * Distinguish past-kickoff coupon legs that have a fresh Highlightly final
+ * observation from legs that have not yet been observed by that independent feed.
+ * The query is aggregate-only and never returns match/coupon/user identifiers.
+ */
+export function buildD1PendingCouponHighlightlyDiagnosticsQuery(): string {
+  const normalizedStatus =
+    "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
+  const linkedMatchId = "COALESCE(p.match_id, cl.match_id)";
+  const finalHighlightlyStatus = "upper(COALESCE(highlightly_status, '')) IN ('FT','AET','PEN','AWD','WO')";
+  const recentObservation = "highlightly_observed_at >= datetime('now', '-12 hours')";
+  return (
+    "WITH pending_coupon_legs AS (" +
+    " SELECT 1 AS leg_marker, " + linkedMatchId + " AS linked_match_id, " +
+    " m.kickoff_at, m.status AS match_status, mr.match_id AS verified_result_match_id, " +
+    " ho.status_short AS highlightly_status, ho.home_score AS highlightly_home_score, " +
+    " ho.away_score AS highlightly_away_score, ho.observed_at AS highlightly_observed_at " +
+    " FROM coupon_legs cl INNER JOIN coupons c ON c.id = cl.coupon_id AND c.owner_id = cl.owner_id " +
+    " LEFT JOIN predictions p ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
+    " LEFT JOIN matches m ON m.id = " + linkedMatchId + " AND m.owner_id = cl.owner_id " +
+    " LEFT JOIN match_results mr ON mr.match_id = " + linkedMatchId +
+    " AND mr.owner_id = cl.owner_id AND mr.verified = 1 " +
+    " LEFT JOIN moneyball_highlightly_observations ho ON ho.id = (" +
+    " SELECT ho2.id FROM moneyball_highlightly_observations ho2 " +
+    " WHERE ho2.owner_id = cl.owner_id AND ho2.match_id = " + linkedMatchId +
+    " ORDER BY ho2.observed_at DESC, ho2.id DESC LIMIT 1) " +
+    " WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+    " AND " + normalizedStatus + " NOT IN ('won','lost','void')" +
+    ") " +
+    "SELECT CASE " +
+    " WHEN verified_result_match_id IS NOT NULL THEN 'VERIFIED_RESULT_EXISTS' " +
+    " WHEN julianday(kickoff_at) > julianday('now') THEN 'NOT_YET_KICKED_OFF' " +
+    " WHEN highlightly_observed_at IS NULL OR NOT (" + recentObservation + ") THEN 'NO_RECENT_HIGHLIGHTLY_OBSERVATION' " +
+    " WHEN " + finalHighlightlyStatus + " AND (highlightly_home_score IS NULL OR highlightly_away_score IS NULL) THEN 'HIGHLIGHTLY_FINAL_SCORE_INCOMPLETE' " +
+    " WHEN " + finalHighlightlyStatus + " THEN 'HIGHLIGHTLY_FINAL_AWAITING_SECOND_SOURCE' " +
+    " ELSE 'HIGHLIGHTLY_OBSERVATION_NOT_FINAL' END AS blocker, COUNT(*) AS legs " +
+    "FROM pending_coupon_legs " +
+    "WHERE linked_match_id IS NOT NULL AND julianday(kickoff_at) <= julianday('now') " +
+    "GROUP BY blocker ORDER BY legs DESC"
+  );
+}
+
 export function buildD1ReadyCouponReconciliationQuery(
   limit = MAX_COUPON_RECONCILIATION_SWEEP,
 ): { sql: string; bindings: number[] } {
