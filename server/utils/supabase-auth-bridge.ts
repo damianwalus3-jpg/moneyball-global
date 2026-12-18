@@ -1,4 +1,4 @@
-const SUPABASE_AUTH_URL = "https://gzklgeklcukrclgwbsmbsp.supabase.co";
+const SUPABASE_AUTH_URL = "https://gzgeklcukrclgwbsmbsp.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_YdT4Nm50NkbmjKnoQE8bNQ_aGeqzG3S";
 
 export interface SupabaseAuthIdentity {
