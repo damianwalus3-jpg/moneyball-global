@@ -139,7 +139,7 @@ jobs:
           echo "PREVIEW_IMPORT_TOKEN=$token" >> "$GITHUB_ENV"
           output="$(printf '%s' "$token" | bunx wrangler preview secret put PREVIEW_IMPORT_TOKEN --name feature/openfootball-free-archive-import --config wrangler.jsonc 2>&1)"
           echo "$output"
-          preview_url="$(printf '%s\n' "$output" | sed -nE 's#.*(https://[a-zA-Z0-9-]+-moneyball-global\\.workers\\.dev).*#\\1#p' | tail -n 1)"
+          preview_url="$(printf '%s\n' "$output" | sed -nE 's#.*(https://[a-zA-Z0-9-]+-moneyball-global[.][a-zA-Z0-9-]+[.]workers[.]dev).*#\1#p' | tail -n 1)"
           if [[ -z "$preview_url" ]]; then
             echo "FAIL: Wrangler did not return the refreshed Preview URL."
             exit 1
