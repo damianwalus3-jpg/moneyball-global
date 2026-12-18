@@ -32,7 +32,7 @@ export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCoupo
 /** Separate idempotency namespace for the expanded six-coupon daily package. */
 export function dailyCouponPackageRequestId(dateKey: string, couponType: AutomaticCouponType): string {
   const compactDate = dateKey.replace(/-/g, "");
-  if (!/^\\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
+  if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
   const suffix = couponType === "MAIN" ? "1001" : couponType === "MEGA" ? "1002" : "1003";
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
