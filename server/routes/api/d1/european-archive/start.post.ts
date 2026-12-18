@@ -13,11 +13,11 @@ export default defineHandler(async (event) => {
   if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
   const env = getD1Environment(request);
   const db = env?.DB;
-  if (!db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
-  const apiTransportReady = Boolean(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || (env.API_FOOTBALL_PROXY_URL && env.API_FOOTBALL_PROXY_TOKEN && env.API_FOOTBALL_PROXY_TOKEN.length >= 32));
-  if (!apiTransportReady) return jsonResponse({ ok: false, error: "API_FOOTBALL_SERVER_TRANSPORT_NOT_CONFIGURED" }, 503);
+  if (!env || !db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
   const user = await getSessionUser(db, request);
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  const apiTransportReady = Boolean(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || (env.API_FOOTBALL_PROXY_URL && env.API_FOOTBALL_PROXY_TOKEN && env.API_FOOTBALL_PROXY_TOKEN.length >= 32));
+  if (!apiTransportReady) return jsonResponse({ ok: false, error: "API_FOOTBALL_SERVER_TRANSPORT_NOT_CONFIGURED" }, 503);
 
   const currentYear = Number(new Intl.DateTimeFormat("en-US", {
     timeZone: "Europe/Brussels",
@@ -60,7 +60,7 @@ export default defineHandler(async (event) => {
     ).bind(now, now).run();
 
     const pending = await db.prepare(
-      "SELECT COUNT(*) AS count FROM mb_european_archive_seasons WHERE status IN ('queued','running','partial')",
+      "SELECT COUNT(*) AS count FROM mb_european_archive_seasons WHERE status IN ('queued','running','partial') OR standings_status IN ('queued','error')",
     ).first<{ count: number }>();
 
     return jsonResponse({
