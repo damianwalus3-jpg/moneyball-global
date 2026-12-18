@@ -3,9 +3,9 @@ import {
   allowAuthAttempt,
   getD1Environment,
   getSessionUser,
+  hashDevicePairingCode,
   jsonResponse,
   randomDevicePairingCode,
-  sha256,
   validOrigin,
 } from "../../../../../utils/d1-auth";
 
@@ -34,7 +34,7 @@ export default defineHandler(async (event) => {
     const now = new Date();
     const createdAt = now.toISOString();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
-    const codeHash = await sha256("moneyball-device-pair|" + user.id + "|" + code);
+    const codeHash = await hashDevicePairingCode(user.id, code);
 
     // Keep only one live code per owner. The new row and previous-code invalidation
     // are committed together; the plaintext code is returned once and never stored.
