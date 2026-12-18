@@ -44,6 +44,8 @@ function archiveHistory(): HistoricalMatchRow[] {
     { id: "EUROPEAN_ARCHIVE:106", home_team: "Leicester", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-28T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
     { id: "EUROPEAN_ARCHIVE:107", home_team: "Chelsea", away_team: "Ipswich", country: "England", kickoff_at: "2026-11-21T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
     { id: "EUROPEAN_ARCHIVE:108", home_team: "Nottingham Forest", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-14T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
+    // A prior head-to-head fixture appears in both teams' form but is counted once.
+    { id: "EUROPEAN_ARCHIVE:110", home_team: "Arsenal", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-07T18:00:00.000Z", home_score: 1, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
     // Same fixture as the target must be removed by the strict kickoff cutoff.
     { id: "EUROPEAN_ARCHIVE:9001", home_team: "Arsenal", away_team: "Chelsea", country: "England", kickoff_at: TARGET.kickoff_at, home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
     // Same-named clubs from another country must not affect either team.
@@ -65,12 +67,12 @@ describe("chronological European archive Poisson backtest", () => {
 
     expect(result.status).toBe("completed");
     expect(result.target_fixtures).toBe(1);
-    expect(result.archive_history_matches_used).toBe(8);
+    expect(result.archive_history_matches_used).toBe(9);
     expect(result.baseline.predictions).toBe(1);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.paired.fixtures).toBe(1);
     expect(result.targets_with_archive_history).toBe(1);
-    expect(result.archive_history_links).toBe(10);
+    expect(result.archive_history_links).toBe(11);
     expect(result.archive_history_matches_used).toBe(8);
     expect(result.paired.baseline.brier_score).not.toBeNull();
     expect(result.paired.with_archive.log_loss).not.toBeNull();
@@ -113,6 +115,41 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.baseline.predictions).toBe(1);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.notes.some((note) => note.includes("nie znaleziono wcześniejszych meczów"))).toBe(true);
+  });
+
+  it("rejects incomplete archive target scores instead of treating null as zero", async () => {
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind() {
+            return {
+              async first<T>() {
+                return { fixtures_count: 100, results_count: 70 } as T;
+              },
+              async all<T>() {
+                if (sql.includes("WITH eligible AS")) {
+                  return [{
+                    fixture_id: 44,
+                    league_id: 39,
+                    competition: "Premier League",
+                    country: "England",
+                    kickoff_at: "2026-12-10T20:00:00.000Z",
+                    home_team: "Arsenal",
+                    away_team: "Chelsea",
+                    fulltime_home: null,
+                    fulltime_away: 0,
+                  }] as T[];
+                }
+                return [] as T[];
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+    const result = await runD1EuropeanArchiveBacktest(db, "owner-1", new Date("2026-12-18T12:00:00.000Z"));
+    expect(result.target_fixtures).toBe(0);
+    expect(result.status).toBe("insufficient_data");
   });
 
   it("queries a bounded chronological sample and at most ten prior archive matches per country/team/target", async () => {
