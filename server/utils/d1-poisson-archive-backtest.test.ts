@@ -65,11 +65,13 @@ describe("chronological European archive Poisson backtest", () => {
 
     expect(result.status).toBe("completed");
     expect(result.target_fixtures).toBe(1);
+    expect(result.archive_history_matches_used).toBe(8);
     expect(result.baseline.predictions).toBe(1);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.paired.fixtures).toBe(1);
     expect(result.targets_with_archive_history).toBe(1);
     expect(result.archive_history_links).toBe(10);
+    expect(result.archive_history_matches_used).toBe(8);
     expect(result.paired.baseline.brier_score).not.toBeNull();
     expect(result.paired.with_archive.log_loss).not.toBeNull();
     expect(result.notes.some((note) => note.includes("chronologicznie"))).toBe(true);
@@ -91,6 +93,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.baseline.predictions).toBe(0);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.paired.fixtures).toBe(0);
+    expect(result.archive_history_matches_used).toBe(8);
     expect(result.paired.accuracy_change_percentage_points).toBeNull();
     expect(result.notes.some((note) => note.includes("Brak wspólnych meczów"))).toBe(true);
   });
@@ -106,6 +109,7 @@ describe("chronological European archive Poisson backtest", () => {
 
     expect(result.status).toBe("insufficient_data");
     expect(result.targets_with_archive_history).toBe(0);
+    expect(result.archive_history_matches_used).toBe(0);
     expect(result.baseline.predictions).toBe(1);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.notes.some((note) => note.includes("nie znaleziono wcześniejszych meczów"))).toBe(true);
