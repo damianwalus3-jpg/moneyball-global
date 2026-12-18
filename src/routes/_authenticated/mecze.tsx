@@ -308,7 +308,7 @@ function Mecze(){
      <div className="min-w-0">
       <div className="eyebrow text-primary">Pamięć długoterminowa · wspólna baza D1</div>
       <h2 className="mt-1 font-bold">Archiwum sezonów lig europejskich</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Sezony od 2024 roku · ligi krajowe seniorów mężczyzn · wszystkie poziomy dostępne w API-Football. Terminarze i wyniki zapisujemy na stałe; tabele ligowe będziemy wyliczać z zapisanych wyników.</p>
+      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Sezony od 2024 roku · ligi krajowe seniorów mężczyzn · wszystkie poziomy dostępne w API-Football. Zapisujemy terminarze, zweryfikowane wyniki i historyczne tabele ligowe, jeżeli dostawca je udostępnia.</p>
      </div>
     </div>
     <Button size="sm" onClick={()=>archiveStart.mutate()} disabled={archiveStart.isPending}>
@@ -318,10 +318,11 @@ function Mecze(){
    </div>
    {archiveQuery.isPending?<p className="mt-3 text-xs text-muted-foreground">Odczytuję stan archiwum…</p>:archiveQuery.isError?<div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-destructive"><span>Nie udało się odczytać archiwum.</span><Button variant="outline" size="sm" onClick={()=>void archiveQuery.refetch()}>Spróbuj ponownie</Button></div>:archiveQuery.data&&(
     <>
-     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Sezony lig</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.league_seasons}</div></div>
       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Kompletne</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.complete}</div></div>
-      <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Mecze zapisane</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.fixtures_count.toLocaleString("pl-BE")}</div></div>
+      <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Pozycje w tabelach</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.standings_count.toLocaleString("pl-BE")}</div></div>
+       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Mecze zapisane</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.fixtures_count.toLocaleString("pl-BE")}</div></div>
       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Wyniki z golami</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.results_count.toLocaleString("pl-BE")}</div></div>
      </div>
      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
