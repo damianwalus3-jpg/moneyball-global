@@ -81,3 +81,48 @@ Add a free historical-results source that can run directly from the existing Clo
 3. Deploy the existing Worker only after code validation passes.
 4. Sign in on both Android phones and verify archive status, cursor progression, imported row counts and same-day historical cutoff.
 5. Run the read-only chronological Poisson backtest and inspect sample size/metrics before making any claim that forecast quality improved.
+
+
+## Addendum — verification update (2026-12-18)
+
+### Latest code state
+- PR #293 remains **draft**, open, and not merged.
+- Latest head: `4d8f1a8dc19f73e572d00da3f115e6173ac851e4`.
+- Branch is 38 commits ahead of `main`, 0 behind at this checkpoint.
+- Cloudflare reports the latest branch preview as deployed for the above commit. The production Worker and production D1 were not modified by the PR.
+
+### Bugs found and fixed after the initial green build
+- Fixed `ensureSeasonParents`: the shared `mb_european_archive_catalog` table has no `archive_source` column. The provider marker now applies only to `mb_european_archive_seasons`.
+- Added an integration-style scheduled-batch test that fails if the catalog insert tries to write `archive_source`, and verifies a complete fake D1 import path.
+- Date-only results are now timestamped at `23:59:59.999Z`, not midnight. This prevents a match result with no trustworthy kickoff instant from entering any same-day pre-match history.
+- Removed the Türkiye file from the import list to keep the catalogue consistent with the app's strict geographic-Europe scope.
+
+### Latest automated verification
+- Moneyball CI run #2484: **SUCCESS**.
+- Vitest: **68 test files, 566 tests passed, 0 failed**.
+- Supabase Edge Function checks: PASS.
+- TypeScript: PASS.
+- Production build: PASS.
+- Generated Cron bundle verification: PASS, including `35 * * * *` OpenFootball handler.
+- Wrangler Cloudflare Worker bindings dry-run: PASS.
+- Vercel's daily deployment limit still blocks Vercel previews, but the project's Cloudflare PR preview deployment succeeded.
+
+### Real public-source checks
+- Inspected the real OpenFootball `2024-25/at.1.json` payload; its `matches`, ISO date, team names and `score.ft/score.ht` structures match the parser assumptions.
+- Fetched all eight selected 2026/27 files (Germany, England tiers 1–2, Spain, France, Italy, Netherlands, Portugal): all were available and valid JSON.
+- These eight current-season files contained 2,916 match entries, of which 441 already had complete full-time score pairs at the time checked. This is a raw-source snapshot, not an imported D1 count.
+
+### Preview/runtime limitation
+- The deployed PR preview's public `/api/d1/health` endpoint returned HTTP 503 on read-only GET.
+- The response body was not available from the fetch result, so the exact reason (preview binding availability vs. schema readiness) is **not yet confirmed**.
+- No migration 0013 was applied to production and no OpenFootball file was imported into production D1. Do not treat preview deployment as proof of production readiness.
+- A separate preview D1 database/binding or a controlled post-merge migration and health check is still required before enabling the importer against live data.
+
+### Remaining release gates
+1. Establish an isolated preview D1 binding (or document why the preview cannot be isolated) before testing any write path against a live database.
+2. Verify migration 0013 against all four D1 databases and health response 13/13, with no missing tables.
+3. Run a small controlled import and verify row counts, source tags, cursor advancement, idempotency and same-day backtest exclusion.
+4. Sign in on both Android phones and confirm the same archive totals are visible.
+5. Run the read-only chronological Poisson backtest and inspect sample size, calibration and paired metrics before claiming prediction improvement.
+6. Only then consider moving PR #293 out of draft and deploying production.
+
