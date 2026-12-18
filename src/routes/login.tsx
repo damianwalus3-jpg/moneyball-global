@@ -99,6 +99,10 @@ function Login() {
           OWNER_RATE_LIMIT_UNAVAILABLE: "Nie działa zabezpieczenie prób logowania. Problem jest po stronie bazy D1.",
           TOO_MANY_SETUP_ATTEMPTS: "Za dużo prób. Odczekaj 10 minut.",
           TOO_MANY_LOGIN_ATTEMPTS: "Za dużo prób logowania. Odczekaj 10 minut.",
+          INVALID_PAIRING_DETAILS: "Wpisz poprawny e-mail i ośmiocyfrowy kod.",
+          INVALID_OR_EXPIRED_PAIRING_CODE: "Kod jest nieprawidłowy, wykorzystany albo wygasł. Wygeneruj nowy na pierwszym telefonie.",
+          TOO_MANY_DEVICE_PAIR_ATTEMPTS: "Za dużo prób parowania. Odczekaj 10 minut.",
+          DEVICE_PAIRING_UNAVAILABLE: "Parowanie jest chwilowo niedostępne. Wygeneruj nowy kod i spróbuj ponownie.",
           AUTHENTICATION_UNAVAILABLE: "Usługa logowania jest chwilowo niedostępna.",
         };
         throw new Error(messages[result.error ?? ""] ?? result.error ?? "Nie udało się uzyskać dostępu.");
@@ -111,21 +115,29 @@ function Login() {
     }
   }
 
-  const setupMode = mode !== "login";
-  const canSubmit = email.trim().length > 0 &&
-    password.length >= 12 && password.length <= 128 &&
-    (!setupMode || (setupCode.length >= 24 && confirmPassword === password));
+  const setupMode = mode === "activate" || mode === "reset";
+  const pairMode = mode === "pair";
+  const canSubmit = email.trim().length > 0 && (
+    pairMode
+      ? /^\d{8}$/.test(pairingCode)
+      : password.length >= 12 && password.length <= 128 &&
+        (!setupMode || (setupCode.length >= 24 && confirmPassword === password))
+  );
 
   const title = mode === "activate"
     ? "Aktywuj dostęp"
     : mode === "reset"
       ? "Odzyskaj dostęp"
-      : "Otwórz Moneyball";
+      : pairMode
+        ? "Połącz drugie urządzenie"
+        : "Otwórz Moneyball";
   const description = mode === "activate"
     ? "Klucz z Cloudflare służy wyłącznie do jednorazowej aktywacji. Ustaw własne hasło do codziennego logowania."
     : mode === "reset"
       ? "Użyj zachowanego klucza odzyskiwania, aby ustawić nowe hasło. Poprzednie sesje zostaną wygaszone."
-      : "Zaloguj się swoim hasłem. Klucz Cloudflare nie jest potrzebny do zwykłego logowania.";
+      : pairMode
+        ? "Na pierwszym telefonie wygeneruj jednorazowy kod w Ustawieniach. Wpisz tutaj ten sam e-mail i ośmiocyfrowy kod."
+        : "Zaloguj się swoim hasłem. Klucz Cloudflare nie jest potrzebny do zwykłego logowania.";
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
