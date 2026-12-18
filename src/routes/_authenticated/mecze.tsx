@@ -42,6 +42,14 @@ function pick(market:string,value:string){
  if(market==="DOUBLE_CHANCE")return ({"1X":"1X · gospodarze lub remis","X2":"X2 · remis lub goście","12":"12 · bez remisu"} as Record<string,string>)[value]??value;
  return ({BTTS_YES:"Obie strzelą · TAK",BTTS_NO:"Obie strzelą · NIE","OVER_1.5":"Powyżej 1,5 gola","UNDER_1.5":"Poniżej 1,5 gola","OVER_2.5":"Powyżej 2,5 gola","UNDER_2.5":"Poniżej 2,5 gola","OVER_3.5":"Powyżej 3,5 gola","UNDER_3.5":"Poniżej 3,5 gola"} as Record<string,string>)[value]??value;
 }
+function matchStatusVariant(v:unknown):"success"|"warning"|"danger"|"secondary"|"outline"{
+ const key=String(v??"").toLowerCase();
+ if(["live","inplay","in_progress","1h","2h","ht","et","p"].includes(key))return "danger";
+ if(["ft","finished","aet","pen"].includes(key))return "success";
+ if(["postponed","cancelled","abandoned","suspended","interrupted"].includes(key))return "warning";
+ if(["ns","not_started","scheduled","tbd"].includes(key))return "secondary";
+ return "outline";
+}
 function form(value:unknown){
  const x=value&&typeof value==="object"?value as R:{};
  return String(x["wins"]??0)+"W · "+String(x["draws"]??0)+"R · "+String(x["losses"]??0)+"P";
@@ -219,18 +227,24 @@ function Mecze(){
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
    description="Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."
    actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuationPending&&historyContinuationPending?"Kontynuuj historię i kursy":oddsContinuationPending?"Kontynuuj pobieranie kursów":historyContinuationPending?"Dokończ historię drużyn":"Uruchom skan"}</Button>}/>
-  <div className="surface-card mb-4 space-y-3 p-3">
-   <div>
-    <div className="font-semibold text-sm">Klucz API-Football · zapis lokalny</div>
-    <p className="mt-1 text-xs text-muted-foreground">Klucz służy do pobrania terminarza i kursów wszystkich dostępnych bukmacherów z API-Football oraz odczytu statusu pakietu. Jest zapisany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL.</p>
+  <details className="settings-disclosure mb-4" open={!apiKeySaved}>
+   <summary>
+    <span className="min-w-0">
+     <span className="block text-sm">API-Football · klucz zapisany lokalnie</span>
+     <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{apiKeySaved?"Klucz jest zapisany na tym urządzeniu":"Wymagany do pobrania terminarza i kursów"}</span>
+    </span>
+    <Badge variant={apiKeySaved?"success":"warning"}>{apiKeySaved?"ZAPISANY":"WYMAGANY"}</Badge>
+   </summary>
+   <div className="space-y-3 border-t border-border p-3 sm:p-4">
+    <p className="text-xs leading-5 text-muted-foreground">Klucz służy do pobrania terminarza i dostępnych kursów z API-Football. Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
+    <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
+    <div className="flex flex-wrap items-center gap-2">
+     <Button size="sm" onClick={saveKey} disabled={!apiKeyInput.trim()}>Zapisz na tym urządzeniu</Button>
+     <Button size="sm" variant="outline" onClick={removeKey} disabled={!apiKeySaved&&!apiKeyInput}>Usuń klucz</Button>
+     <span className="text-xs text-muted-foreground">{apiKeySaved?"Klucz zapisany lokalnie":"Klucz nie jest jeszcze zapisany"}</span>
+    </div>
    </div>
-   <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
-   <div className="flex flex-wrap items-center gap-2">
-    <Button size="sm" onClick={saveKey} disabled={!apiKeyInput.trim()}>Zapisz na tym urządzeniu</Button>
-    <Button size="sm" variant="outline" onClick={removeKey} disabled={!apiKeySaved&&!apiKeyInput}>Usuń klucz</Button>
-    <span className="text-xs text-muted-foreground">{apiKeySaved?"Klucz zapisany lokalnie":"Klucz nie jest jeszcze zapisany"}</span>
-   </div>
-  </div>
+  </details>
   <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
    <StatCard label="Mecze dzisiaj" value={matches.length} icon={CalendarDays}/>
    <StatCard label="Na żywo" value={liveMatches} tone={liveMatches>0?"warning":"default"}/>
@@ -358,17 +372,20 @@ function Mecze(){
    {matches.map(match=>{
     const rows=byMatch.get(String(match["id"]))??[];
     const verifiedResult=getVerifiedD1MatchResult(match);
-    return <article key={String(match["id"])} className="surface-card p-4">
-     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="text-xs text-muted-foreground">{when(match["kickoff_at"])} · {matchStatus(match["status"])}</div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
-     {verifiedResult&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-muted/40 p-3"><Badge variant="success">WYNIK POTWIERDZONY</Badge><strong className="num text-2xl tabular-nums">{verifiedResult.homeScore}:{verifiedResult.awayScore}</strong><span className="text-xs text-muted-foreground">{verifiedResult.source?"Źródło: "+verifiedResult.source:"Źródło: potwierdzone"}{verifiedResult.finishedAt?" · "+when(verifiedResult.finishedAt):""}</span></div>}
+    const statusKey=String(match["status"]??"").toLowerCase();
+    const isLive=["live","inplay","in_progress","1h","2h","ht","et","p"].includes(statusKey);
+    const isFinished=["ft","finished","aet","pen"].includes(statusKey);
+    return <article key={String(match["id"])} className="surface-card match-card p-4 sm:p-5" data-live={isLive} data-finished={isFinished}>
+     <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0 flex-1"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold leading-snug sm:text-xl">{val(match["home_team"])} <span className="text-muted-foreground">—</span> {val(match["away_team"])}</h2><div className="mt-2 flex flex-wrap items-center gap-2"><span className="num text-xs text-muted-foreground">{when(match["kickoff_at"])}</span><Badge variant={matchStatusVariant(match["status"])}>{matchStatus(match["status"])}</Badge></div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
+     {verifiedResult&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-success/30 bg-success/5 p-3"><Badge variant="success">WYNIK POTWIERDZONY</Badge><strong className="num text-2xl tabular-nums">{verifiedResult.homeScore}:{verifiedResult.awayScore}</strong><span className="text-xs text-muted-foreground">{verifiedResult.source?"Źródło: "+verifiedResult.source:"Źródło: potwierdzone"}{verifiedResult.finishedAt?" · "+when(verifiedResult.finishedAt):""}</span></div>}
      {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
        const odds=num(p["odds"]),ev=num(cov["ev_percent"]),prob=num(p["probability"]),gross=odds==null?null:Math.round(5*odds*100)/100,chosen=p["verdict"]==="WYBRANY";
-       return <div key={String(p["id"])} className="rounded-lg border border-border p-3">
+       return <div key={String(p["id"])} className="market-pick-card border border-border/80 p-3 sm:p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={chosen?"success":"destructive"}>{chosen?"ZATWIERDZONY":"ODRZUCONY"}</Badge></div>
         {cov["odds_locked"]===true&&<div className="mt-1 text-xs text-success">Kurs zablokowany: {val(cov["odds_bookmaker"])} · {when(cov["odds_captured_at"])}</div>}
-        <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
          <div><span className="text-muted-foreground">Model</span><div className="num font-semibold">{fmtPct(prob)}</div></div>
          <div><span className="text-muted-foreground">Kurs</span><div className="num font-semibold">{fmtOdds(odds)}</div></div>
          <div><span className="text-muted-foreground">EV</span><div className="num font-semibold">{ev==null?"—":(ev>0?"+":"")+ev.toFixed(2)+"%"}</div></div>
