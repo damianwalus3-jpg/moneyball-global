@@ -95,7 +95,7 @@ export function safeApiFootballErrorDetail(errors: unknown, httpStatus: number |
   const append = (value: unknown, key = "") => {
     if (parts.join(" ").length >= 300) return;
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      const text = String(value).replace(/[\\r\\n\\t]+/g, " ").trim();
+      const text = String(value).replace(/[\r\n\t]+/g, " ").trim();
       if (text) parts.push((key ? key + ": " : "") + text);
       return;
     }
@@ -116,10 +116,10 @@ export function safeApiFootballErrorDetail(errors: unknown, httpStatus: number |
   append(errors);
   let detail = parts.join("; ");
   detail = detail
-    .replace(/(bearer\\s+)[a-z0-9._~+\\/-]+/gi, "$1[redacted]")
-    .replace(/((?:api[-_ ]?key|token|authorization|secret|password)\\s*[:=]\\s*)[^;, ]+/gi, "$1[redacted]")
-    .replace(/\\b[a-f0-9]{32,}\\b/gi, "[redacted]")
-    .replace(/\\s+/g, " ")
+    .replace(/(bearer\s+)[a-z0-9._~+\/-]+/gi, "$1[redacted]")
+    .replace(/((?:api[-_ ]?key|token|authorization|secret|password)\s*[:=]\s*)[^;, ]+/gi, "$1[redacted]")
+    .replace(/\b[a-f0-9]{32,}\b/gi, "[redacted]")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, 240);
   if (!detail) detail = "Provider returned an error without a readable message.";
