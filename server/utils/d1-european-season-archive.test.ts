@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import {
+  parseEuropeanArchiveLeagueSeasons,
+  parseEuropeanArchiveFixtures,
+} from "./d1-european-season-archive";
+
+describe("European league season archive parsing", () => {
+  it("keeps European domestic senior leagues and preserves every advertised season", () => {
+    const rows = parseEuropeanArchiveLeagueSeasons([
+      {
+        league: { id: 78, name: "Bundesliga", type: "League" },
+        country: { name: "Germany", code: "DE" },
+        seasons: [
+          { year: 2024, start: "2024-08-23", end: "2025-05-17", current: false, coverage: { fixtures: true, standings: true } },
+          { year: 2025, start: "2025-08-22", end: "2026-05-16", current: false, coverage: { fixtures: true, standings: true } },
+        ],
+      },
+      {
+        league: { id: 1, name: "DFB Pokal", type: "Cup" },
+        country: { name: "Germany", code: "DE" },
+        seasons: [{ year: 2024, coverage: { fixtures: true } }],
+      },
+      {
+        league: { id: 2, name: "Bundesliga Women", type: "League" },
+        country: { name: "Germany", code: "DE" },
+        seasons: [{ year: 2024, coverage: { fixtures: true } }],
+      },
+      {
+        league: { id: 3, name: "MLS", type: "League" },
+        country: { name: "United States", code: "US" },
+        seasons: [{ year: 2024, coverage: { fixtures: true } }],
+      },
+    ], 2024);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      league_id: 78,
+      season: 2024,
+      league_name: "Bundesliga",
+      country: "Germany",
+      fixtures_coverage: true,
+      standings_coverage: true,
+    });
+  });
+
+  it("stores fixture identities, scores and match metadata without importing excluded teams", () => {
+    const leagueSeason = {
+      league_id: 78,
+      season: 2024,
+      league_name: "Bundesliga",
+      country: "Germany",
+      country_code: "DE",
+      season_start: "2024-08-23",
+      season_end: "2025-05-17",
+      is_current: false,
+      fixtures_coverage: true,
+      standings_coverage: true,
+    };
+    const fixtures = parseEuropeanArchiveFixtures([
+      {
+        fixture: {
+          id: 12345,
+          date: "2024-08-23T18:30:00+00:00",
+          referee: "Referee Name",
+          venue: { name: "Stadium", city: "Berlin" },
+          status: { short: "FT", long: "Match Finished", elapsed: 90 },
+        },
+        league: { id: 78, season: 2024, name: "Bundesliga", country: "Germany", round: "Regular Season - 1" },
+        teams: {
+          home: { id: 10, name: "Team A" },
+          away: { id: 11, name: "Team B" },
+        },
+        goals: { home: 2, away: 1 },
+        score: { halftime: { home: 1, away: 0 }, fulltime: { home: 2, away: 1 } },
+      },
+      {
+        fixture: { id: 12346, date: "2024-08-24T18:30:00+00:00", status: { short: "FT" } },
+        league: { id: 78, season: 2024, name: "Bundesliga", country: "Germany" },
+        teams: { home: { name: "Team A U19" }, away: { name: "Team B U19" } },
+        goals: { home: 1, away: 0 },
+      },
+    ], leagueSeason);
+
+    expect(fixtures).toHaveLength(1);
+    expect(fixtures[0]).toMatchObject({
+      fixture_id: 12345,
+      league_id: 78,
+      season: 2024,
+      status_short: "FT",
+      home_team: "Team A",
+      away_team: "Team B",
+      home_score: 2,
+      away_score: 1,
+      halftime_home: 1,
+      halftime_away: 0,
+      venue_name: "Stadium",
+      referee: "Referee Name",
+    });
+    expect(fixtures[0].kickoff_at).toBe("2024-08-23T18:30:00.000Z");
+  });
+
+  it("keeps unknown coverage separate from a confirmed unsupported season", () => {
+    const rows = parseEuropeanArchiveLeagueSeasons([
+      {
+        league: { id: 135, name: "2. Bundesliga", type: "League" },
+        country: { name: "Germany", code: "DE" },
+        seasons: [{ year: 2024, coverage: { fixtures: false, standings: false } }],
+      },
+    ], 2024);
+    expect(rows[0]?.fixtures_coverage).toBe(false);
+  });
+});
