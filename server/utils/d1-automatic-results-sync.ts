@@ -217,6 +217,44 @@ export function buildD1CouponLegLookupQueries(
   }));
 }
 
+/**
+ * Build the canonical match lookup for a still-active prediction/coupon.
+ * API-Football-History is written by the historical importer using the same
+ * provider's numeric fixture IDs; it must not be discarded by the retry path.
+ */
+export function buildD1MatchesByPendingIdsQuery(
+  ids: string[],
+  nowIso: string,
+  fromIso: string,
+): { sql: string; bindings: string[] } {
+  const uniqueIds = chunkD1PendingResultMatchIds(ids).flat();
+  if (!uniqueIds.length) throw new Error("At least one pending match ID is required.");
+  return {
+    sql:
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender " +
+      "FROM matches WHERE lower(source) IN ('api-football','api-football-history') " +
+      "AND external_id GLOB '[0-9]*' AND kickoff_at <= ? AND kickoff_at >= ? " +
+      "AND id IN (" + uniqueIds.map(() => "?").join(",") + ")",
+    bindings: [nowIso, fromIso, ...uniqueIds],
+  };
+}
+
+/**
+ * Active coupon reconciliation must enqueue every leg of the coupon, not only
+ * legs whose own status is pending. A partial write can leave a leg won/lost
+ * while the parent coupon is still active; replay then needs that match ID to
+ * reconcile the coupon finance safely.
+ */
+export function buildD1PendingCouponMatchJoin(): string {
+  return (
+    " FROM coupon_legs cl INNER JOIN coupons c " +
+    "ON c.id = cl.coupon_id AND c.owner_id = cl.owner_id " +
+    "LEFT JOIN predictions p ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
+    "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+    "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL"
+  );
+}
+
 /** Load pending fixtures in small independent queries instead of one large IN clause. */
 export async function getD1MatchesByPendingIds(
   db: D1DatabaseBinding,
@@ -227,11 +265,8 @@ export async function getD1MatchesByPendingIds(
   const matches = new Map<string, D1DueMatch>();
   for (const chunk of chunkD1PendingResultMatchIds(ids)) {
     const placeholders = chunk.map(() => "?").join(",");
-    const result = await db.prepare(
-      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender " +
-      "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
-      "AND kickoff_at <= ? AND kickoff_at >= ? AND id IN (" + placeholders + ")",
-    ).bind(nowIso, fromIso, ...chunk).all<D1DueMatch>();
+    const query = buildD1MatchesByPendingIdsQuery(chunk, nowIso, fromIso);
+    const result = await db.prepare(query.sql).bind(...query.bindings).all<D1DueMatch>();
     for (const row of result.results ?? []) matches.set(row.id, row);
   }
   return [...matches.values()];
@@ -262,11 +297,7 @@ export async function getD1PendingResultMatchIds(
 
   // Resolve the canonical fixture through the linked prediction first. Imported or
   // historical coupon legs can carry a stale match_id while prediction_id remains valid.
-  const couponMatchJoin =
-    " FROM coupon_legs cl LEFT JOIN predictions p " +
-    "ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
-    "WHERE lower(COALESCE(cl.status, 'pending')) IN ('pending','open','in_play') " +
-    "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL";
+  const couponMatchJoin = buildD1PendingCouponMatchJoin();
   const couponCount = await db.prepare(
     "SELECT COUNT(DISTINCT COALESCE(p.match_id, cl.match_id)) AS count" + couponMatchJoin,
   ).first<{ count: number }>();
