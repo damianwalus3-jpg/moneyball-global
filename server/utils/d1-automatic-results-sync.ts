@@ -42,6 +42,8 @@ interface PendingPrediction {
   match_id: string;
   market: string;
   selection: string;
+  prediction_type: string | null;
+  pick: string | null;
   odds: number | null;
   stake: number | null;
   settlement_status: string | null;
@@ -212,7 +214,7 @@ export function buildD1CouponLegLookupQueries(
   const pages = chunks.length ? chunks : [[]];
   return pages.map((ids) => ({
     sql:
-      "SELECT id, coupon_id, prediction_id, status FROM coupon_legs " +
+      "SELECT id, coupon_id, prediction_id, status, prediction_type, pick FROM coupon_legs " +
       "WHERE owner_id = ? AND (match_id = ?" +
       (ids.length ? " OR prediction_id IN (" + ids.map(() => "?").join(",") + ")" : "") +
       ")",
@@ -431,7 +433,7 @@ async function updatePredictionsForMatch(
   const unsupportedMarketSelections: Record<string, number> = {};
   for (const store of stores) {
     const rows = await store.db.prepare(
-      "SELECT id, owner_id, match_id, market, selection, odds, stake, settlement_status FROM predictions " +
+      "SELECT id, owner_id, match_id, market, selection, prediction_type, pick, odds, stake, settlement_status FROM predictions " +
       "WHERE owner_id = ? AND match_id = ?",
     ).bind(match.owner_id, match.id).all<PendingPrediction>();
     const predictionRows = rows.results ?? [];
@@ -447,6 +449,8 @@ async function updatePredictionsForMatch(
         prediction.selection,
         result,
         voidReason,
+        prediction.prediction_type,
+        prediction.pick,
       );
       if (!status) {
         if (isPending) {
@@ -619,6 +623,7 @@ export async function processMatchResult(
   unsupportedMarketSelections: Record<string, number>;
   couponLegsFound: number;
   pendingCouponLegsBefore: number;
+  couponLegSnapshotSettlements: number;
   couponsExamined: number;
 }> {
   const state = classifyPublicFixtureStatus(fixture.status_short);
@@ -626,8 +631,8 @@ export async function processMatchResult(
     ? { home: fixture.home_score, away: fixture.away_score }
     : null;
   const isVoid = state === "void";
-  if (state !== "finished" && !isVoid) return { predictions: 0, coupons: 0, status: state, predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponsExamined: 0 };
-  if (state === "finished" && !score) return { predictions: 0, coupons: 0, status: "finished_without_verified_score", predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponsExamined: 0 };
+  if (state !== "finished" && !isVoid) return { predictions: 0, coupons: 0, status: state, predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
+  if (state === "finished" && !score) return { predictions: 0, coupons: 0, status: "finished_without_verified_score", predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
 
   if (score) {
     const resultId = crypto.randomUUID();
@@ -676,6 +681,8 @@ export async function processMatchResult(
     coupon_id: string;
     prediction_id: string;
     status: string;
+    prediction_type: string | null;
+    pick: string | null;
   }>();
   for (const lookup of buildD1CouponLegLookupQueries(
     match.owner_id,
@@ -683,7 +690,14 @@ export async function processMatchResult(
     predictionSettlement.predictionIds,
   )) {
     const page = await db.prepare(lookup.sql).bind(...lookup.bindings)
-      .all<{ id: string; coupon_id: string; prediction_id: string; status: string }>();
+      .all<{
+        id: string;
+        coupon_id: string;
+        prediction_id: string;
+        status: string;
+        prediction_type: string | null;
+        pick: string | null;
+      }>();
     for (const leg of page.results ?? []) couponLegRowsById.set(leg.id, leg);
   }
   const couponLegRows = [...couponLegRowsById.values()];
@@ -693,13 +707,27 @@ export async function processMatchResult(
   ).length;
   const affectedCoupons = new Set<string>();
   const legStatements = [];
+  let couponLegSnapshotSettlements = 0;
   for (const leg of couponLegRows) {
     // Include every linked coupon, not only pending legs. A prior cron may have
     // updated some legs before another batch failed and skipped coupon reconciliation.
     affectedCoupons.add(leg.coupon_id);
     if (!isD1PendingCouponLegStatus(leg.status)) continue;
-    const status = isVoid ? "void" : outcomes.get(leg.prediction_id);
+    const predictionOutcome = outcomes.get(leg.prediction_id);
+    // Older/imported coupon legs keep their own market + pick snapshot. Use it
+    // only when the linked prediction cannot resolve this result.
+    const snapshotOutcome = predictionOutcome ? null : resolveD1PredictionSettlementStatus(
+      "pending",
+      null,
+      null,
+      score,
+      null,
+      leg.prediction_type,
+      leg.pick,
+    );
+    const status = isVoid ? "void" : predictionOutcome ?? snapshotOutcome;
     if (!status) continue;
+    if (!predictionOutcome && snapshotOutcome) couponLegSnapshotSettlements += 1;
     legStatements.push(db.prepare(
       "UPDATE coupon_legs SET status = ?, result_status = ? WHERE id = ? AND owner_id = ? " +
       "AND lower(replace(replace(COALESCE(status, 'pending'), ' ', '_'), '-', '_')) NOT IN ('won','lost','void')",
@@ -733,6 +761,7 @@ export async function processMatchResult(
     unsupportedMarketSelections: predictionSettlement.unsupportedMarketSelections,
     couponLegsFound,
     pendingCouponLegsBefore,
+    couponLegSnapshotSettlements,
     couponsExamined: affectedCoupons.size,
   };
 }
@@ -784,6 +813,7 @@ export interface D1ResultSyncSummary {
   unsupported_pending_market_selections?: Record<string, number>;
   coupon_legs_found?: number;
   pending_coupon_legs_seen?: number;
+  coupon_leg_snapshot_settlements?: number;
   coupons_examined?: number;
   coupon_reconciliation_sweep_examined?: number;
   coupon_reconciliation_sweep_settled?: number;
@@ -933,6 +963,7 @@ export async function runD1AutomaticResultSync(
     unsupported_pending_market_selections: {},
     coupon_legs_found: 0,
     pending_coupon_legs_seen: 0,
+    coupon_leg_snapshot_settlements: 0,
     coupons_examined: 0,
     coupon_reconciliation_sweep_examined: couponSweep.examined,
     coupon_reconciliation_sweep_settled: couponSweep.settled,
@@ -1168,6 +1199,7 @@ export async function runD1AutomaticResultSync(
       summary.unsupported_pending_market_selections = unsupportedSelections;
       summary.coupon_legs_found = Number(summary.coupon_legs_found) + processed.couponLegsFound;
       summary.pending_coupon_legs_seen = Number(summary.pending_coupon_legs_seen) + processed.pendingCouponLegsBefore;
+      summary.coupon_leg_snapshot_settlements = Number(summary.coupon_leg_snapshot_settlements) + processed.couponLegSnapshotSettlements;
       summary.coupons_examined = Number(summary.coupons_examined) + processed.couponsExamined;
     }
   }
