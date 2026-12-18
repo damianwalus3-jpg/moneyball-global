@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildD1CouponLegLookupQueries,
+  buildD1MatchesByPendingIdsQuery,
+  buildD1PendingCouponMatchJoin,
   chunkD1PendingResultMatchIds,
 } from "./d1-automatic-results-sync";
 
@@ -61,5 +63,40 @@ describe("D1 coupon-leg lookup by authoritative prediction link", () => {
       sql: "SELECT id, coupon_id, prediction_id, status FROM coupon_legs WHERE owner_id = ? AND (match_id = ?)",
       bindings: ["owner-1", "canonical-match"],
     }]);
+  });
+});
+
+
+describe("active coupon settlement retry selection", () => {
+  it("loads both current and historical API-Football fixture source aliases", () => {
+    const query = buildD1MatchesByPendingIdsQuery(
+      ["match-1", "match-2"],
+      "2026-12-18T06:00:00.000Z",
+      "2026-06-21T06:00:00.000Z",
+    );
+    expect(query.sql).toContain("lower(source) IN ('api-football','api-football-history')");
+    expect(query.sql).toContain("external_id GLOB '[0-9]*'");
+    expect(query.sql).toContain("id IN (?,?)");
+    expect(query.sql).not.toContain("NOT EXISTS");
+    expect(query.bindings).toEqual([
+      "2026-12-18T06:00:00.000Z",
+      "2026-06-21T06:00:00.000Z",
+      "match-1",
+      "match-2",
+    ]);
+    expect(() => buildD1MatchesByPendingIdsQuery(
+      Array.from({ length: 41 }, (_, index) => "match-" + index),
+      "2026-12-18T06:00:00.000Z",
+      "2026-06-21T06:00:00.000Z",
+    )).toThrow("safe D1 bind-variable batch size");
+  });
+
+  it("enqueues every leg while its parent coupon remains active, including already-settled legs", () => {
+    const sql = buildD1PendingCouponMatchJoin();
+    expect(sql).toContain("INNER JOIN coupons c");
+    expect(sql).toContain("c.id = cl.coupon_id AND c.owner_id = cl.owner_id");
+    expect(sql).toContain("lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play')");
+    expect(sql).toContain("COALESCE(p.match_id, cl.match_id)");
+    expect(sql).not.toContain("cl.status");
   });
 });
