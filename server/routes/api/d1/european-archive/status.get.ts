@@ -47,6 +47,7 @@ export default defineHandler(async (event) => {
       totals: {
         league_seasons: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["league_seasons"] ?? 0), 0),
         complete: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["complete"] ?? 0), 0),
+        standings_complete: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["standings_complete"] ?? 0), 0),
         pending: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["pending"] ?? 0), 0),
         errors: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["errors"] ?? 0), 0),
         unsupported: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["unsupported"] ?? 0), 0),
