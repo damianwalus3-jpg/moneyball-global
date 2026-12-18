@@ -109,9 +109,15 @@ export interface OpenFootballArchiveFixture {
   source: "OpenFootball";
 }
 
+function openFootballLeagueId(path: string): number {
+  const filename = path.split("/").pop() ?? path;
+  const leagueCode = filename.replace(/\.json$/i, "");
+  return stableNegativeId("openfootball-league|" + leagueCode);
+}
+
 export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueFile): OpenFootballArchiveFixture[] {
   if (!isRecord(raw) || !Array.isArray(raw["matches"])) return [];
-  const leagueId = stableNegativeId(file.path);
+  const leagueId = openFootballLeagueId(file.path);
   const output = new Map<number, OpenFootballArchiveFixture>();
 
   for (const candidate of raw["matches"]) {
@@ -319,7 +325,7 @@ export async function runD1OpenFootballArchiveBatch(
     if (summary.files_imported + summary.errors.length >= requestLimit) break;
     summary.files_checked += 1;
 
-    const leagueId = stableNegativeId(file.path);
+    const leagueId = openFootballLeagueId(file.path);
     const existing = await db.prepare(
       "SELECT status,last_synced_at,next_attempt_at,updated_at FROM mb_european_archive_seasons WHERE league_id=? AND season=? LIMIT 1",
     ).bind(leagueId, file.season).first<{
