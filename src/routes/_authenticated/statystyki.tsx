@@ -22,9 +22,12 @@ function Statystyki(){
  const monthlyTrend=buildMonthlyCouponTrend(couponRows,6);
  const controlMarketRows=s.markets.filter(m=>(m.approved_unselected?.total??0)>0).sort((a,b)=>(b.approved_unselected?.total??0)-(a.approved_unselected?.total??0));
  const couponGroups=[
-  {type:"MAIN" as const,title:"MAIN",description:"Kupony pojedyncze"},
-  {type:"MEGA" as const,title:"MEGA",description:"Kupony AKO"},
-  {type:"JACKPOT" as const,title:"JACKPOT",description:"Kupony wysokiego AKO"},
+  {type:"MAIN",title:"MAIN",description:"Kupony pojedyncze"},
+  {type:"MEGA",title:"MEGA",description:"Kupony AKO"},
+  {type:"EXTRA",title:"EXTRA",description:"Kupony dodatkowe"},
+  {type:"JACKPOT",title:"JACKPOT",description:"Kupony wysokiego AKO"},
+  {type:"TEST",title:"TEST",description:"Kupony testowe"},
+  {type:"OTHER",title:"INNE",description:"Pozostałe typy historyczne"},
  ];
  return <div><PageHeader eyebrow="Wyniki decyzji i finanse" title="Statystyki" description="Skuteczność prognoz, jakość decyzji i wynik finansowy w oparciu o zapisane oraz zweryfikowane dane." actions={<Button variant="outline" onClick={()=>void q.refetch()} disabled={q.isFetching}>Odśwież</Button>}/>
   <section className="surface-hero mb-4 flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
@@ -47,9 +50,12 @@ function Statystyki(){
      <div className="rounded-xl border border-border p-3"><div className="eyebrow">Skuteczność kuponów</div><div className="num mt-1 text-2xl font-bold">{fmtPct(couponSummary.winRate)}</div></div>
      <div className="rounded-xl border border-border p-3"><div className="eyebrow">Oczekujące</div><div className="num mt-1 text-2xl font-bold">{couponSummary.pending}</div></div>
     </div>
-    <div className="mt-4 grid gap-3 md:grid-cols-3">
+    <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
      {couponGroups.map(group=>{
-      const rows=couponRows.filter(c=>getCouponAnalyticsType(c.coupon_type)===group.type);
+      const rows=couponRows.filter(c=>{
+       const raw=String(c.coupon_type??"").trim().toUpperCase();
+       return group.type==="OTHER" ? !["MAIN","MEGA","EXTRA","JACKPOT","TEST"].includes(raw) : raw===group.type;
+      });
       const stats=summarizeCoupons(rows);
       const width=Math.max(0,Math.min(100,stats.winRate??0));
       return <article key={group.type} className="rounded-xl border border-border p-4">
@@ -85,7 +91,7 @@ function Statystyki(){
      </div>
     </section>}
 
-    {couponRows.some(c=>getCouponAnalyticsType(c.coupon_type)==="OTHER")&&<div className="mt-3 rounded-lg border border-border p-3 text-sm"><strong>Pozostałe / historyczne typy:</strong> {summarizeCoupons(couponRows.filter(c=>getCouponAnalyticsType(c.coupon_type)==="OTHER")).total} kuponów. Nie są przypisywane do MAIN, MEGA ani JACKPOT.</div>}
+    <p className="mt-3 text-xs text-muted-foreground">Każdy rodzaj jest liczony osobno na podstawie oryginalnego pola coupon_type. EXTRA nie jest łączony z MEGA, a kupony TEST nie wpływają na wyniki MAIN, MEGA ani JACKPOT.</p>
    </>}
   </section>
   <section className="surface-hero mt-4 p-4 sm:p-5">
