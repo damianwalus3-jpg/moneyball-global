@@ -1544,9 +1544,10 @@ export async function runD1AutomaticResultSync(
         confirmedBy = "FootyNomad+ESPN";
       }
 
-      // Only use a third provider when exactly one of the original feeds is missing.
-      // An existing disagreement, ambiguous fixture or incomplete final score is never
-      // overridden by a third source.
+      // Use alternate providers only when at least one original feed is missing.
+      // Exact-source disagreement, ambiguity or incomplete final data is never
+      // overridden by another provider. When both original feeds are missing,
+      // the separate Highlightly-plus-alternate path below still requires two sources.
       if (!confirmed && !additionalFailure && (check.failure === "FOOTYNOMAD_MATCH_MISSING" || check.failure === "ESPN_MATCH_MISSING")) {
         const primary = check.failure === "FOOTYNOMAD_MATCH_MISSING"
           ? publicFeeds.espn
