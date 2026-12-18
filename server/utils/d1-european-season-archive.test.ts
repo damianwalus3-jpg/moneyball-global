@@ -97,7 +97,7 @@ describe("European league season archive parsing", () => {
       venue_name: "Stadium",
       referee: "Referee Name",
     });
-    expect(fixtures[0].kickoff_at).toBe("2024-08-23T18:30:00.000Z");
+    expect(fixtures[0]!.kickoff_at).toBe("2024-08-23T18:30:00.000Z");
   });
 
   it("keeps unknown coverage separate from a confirmed unsupported season", () => {
