@@ -15,7 +15,7 @@ import type { Prediction } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey, type CouponDateFilter } from "@/lib/coupon-date-filter";
 import { brusselsDayKey } from "@/lib/time";
-import { couponMatchesAnalyticsFilter, type CouponAnalyticsFilter } from "@/lib/coupon-analytics";
+import { couponMatchesExactGroup, type CouponAnalyticsGroup } from "@/lib/coupon-analytics";
 export const Route=createFileRoute("/_authenticated/kupony")({
  head:()=>({meta:[{title:"Kupony — MONEYBALL GLOBAL 2.0"}]}),
  // Coupon data loads inside React Query so a temporary D1/API failure
@@ -24,6 +24,7 @@ export const Route=createFileRoute("/_authenticated/kupony")({
 });
 function isActiveCouponStatus(v:string){return ["pending","open","in_play"].includes(String(v??"").trim().toLowerCase().replace(/[ -]+/g,"_"));}
 function statusLabel(v:string){return isActiveCouponStatus(v)?"W grze":({won:"Wygrany",lost:"Przegrany",void:"Zwrot",cancelled:"Anulowany"} as Record<string,string>)[v]??v;}
+function couponTypeLabel(value:unknown){const type=String(value??"").trim().toUpperCase();return ["MAIN","MEGA","EXTRA","JACKPOT","TEST"].includes(type)?type:"INNE";}
 function couponSelection(market:unknown,selection:unknown){
  return formatCouponSelection(market,selection);
 }
@@ -39,7 +40,7 @@ function Kupony(){
  const [couponMode,setCouponMode]=useState<"MAIN"|"MEGA"|"JACKPOT">("MEGA"),[preview,setPreview]=useState<Prediction[][]>([]);
  const [couponFilter,setCouponFilter]=useState<"all"|"pending"|"settled">("all");
  const [couponDateFilter,setCouponDateFilter]=useState<CouponDateFilter>("yesterday");
- const [couponTypeFilter,setCouponTypeFilter]=useState<CouponAnalyticsFilter>("ALL");
+ const [couponTypeFilter,setCouponTypeFilter]=useState<"ALL"|CouponAnalyticsGroup>("ALL");
  const saveRequestId=useRef<string|null>(null);
  const [name,setName]=useState("MONEYBALL"),now=Date.now();
  const [syncReport,setSyncReport]=useState<D1ResultsSyncSummary|null>(null);
@@ -140,10 +141,10 @@ function Kupony(){
  const todayCoupons=filterCouponsByBrusselsDay(coupons,"today",dateFilterNow);
  const yesterdayCoupons=filterCouponsByBrusselsDay(coupons,"yesterday",dateFilterNow);
  const dateFilteredCoupons=filterCouponsByBrusselsDay(coupons,couponDateFilter,dateFilterNow);
- const dateFilteredTypeCoupons=dateFilteredCoupons.filter(c=>couponMatchesAnalyticsFilter(c.coupon_type,couponTypeFilter));
+ const dateFilteredTypeCoupons=dateFilteredCoupons.filter(c=>couponTypeFilter==="ALL"||couponMatchesExactGroup(c.coupon_type,couponTypeFilter));
  const dateFilteredOpen=dateFilteredTypeCoupons.filter(c=>isActiveCouponStatus(c.status));
  const dateFilteredSettled=dateFilteredTypeCoupons.filter(c=>["won","lost","void","cancelled"].includes(c.status));
- const countCouponType=(filter:CouponAnalyticsFilter)=>dateFilteredCoupons.filter(c=>couponMatchesAnalyticsFilter(c.coupon_type,filter)).length;
+ const countCouponType=(filter:CouponAnalyticsGroup)=>dateFilteredCoupons.filter(c=>couponMatchesExactGroup(c.coupon_type,filter)).length;
  const dateLabel=(key:string)=>{const [,month,day]=key.split("-");return day+"."+month;};
  const listedCoupons=[...dateFilteredTypeCoupons].filter(c=>couponFilter==="all"||(couponFilter==="pending"?isActiveCouponStatus(c.status):["won","lost","void","cancelled"].includes(c.status))).sort((a,b)=>Number(isActiveCouponStatus(b.status))-Number(isActiveCouponStatus(a.status))||b.created_at.localeCompare(a.created_at));
  return <div>
@@ -245,8 +246,10 @@ function Kupony(){
      <Button size="sm" variant={couponTypeFilter==="ALL"?"default":"outline"} onClick={()=>setCouponTypeFilter("ALL")}>Wszystkie · {dateFilteredCoupons.length}</Button>
      <Button size="sm" variant={couponTypeFilter==="MAIN"?"default":"outline"} onClick={()=>setCouponTypeFilter("MAIN")}>MAIN · {countCouponType("MAIN")}</Button>
      <Button size="sm" variant={couponTypeFilter==="MEGA"?"default":"outline"} onClick={()=>setCouponTypeFilter("MEGA")}>MEGA · {countCouponType("MEGA")}</Button>
+     <Button size="sm" variant={couponTypeFilter==="EXTRA"?"default":"outline"} onClick={()=>setCouponTypeFilter("EXTRA")}>EXTRA · {countCouponType("EXTRA")}</Button>
      <Button size="sm" variant={couponTypeFilter==="JACKPOT"?"default":"outline"} onClick={()=>setCouponTypeFilter("JACKPOT")}>JACKPOT · {countCouponType("JACKPOT")}</Button>
-     {countCouponType("OTHER")>0&&<Button size="sm" variant={couponTypeFilter==="OTHER"?"default":"outline"} onClick={()=>setCouponTypeFilter("OTHER")}>Pozostałe · {countCouponType("OTHER")}</Button>}
+     <Button size="sm" variant={couponTypeFilter==="TEST"?"default":"outline"} onClick={()=>setCouponTypeFilter("TEST")}>TEST · {countCouponType("TEST")}</Button>
+     <Button size="sm" variant={couponTypeFilter==="OTHER"?"default":"outline"} onClick={()=>setCouponTypeFilter("OTHER")}>INNE · {countCouponType("OTHER")}</Button>
     </div>
    </div>
    <div className="mb-4 flex flex-wrap gap-2">
@@ -260,7 +263,7 @@ function Kupony(){
      const totals=getCouponDisplayTotals(c,couponLegs.map(l=>({odds:l.odds,prediction_odds:predictionById.get(l.prediction_id)?.odds??null})));
      return <article key={c.id} className="surface-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2"><strong className="text-base leading-6">{c.name}</strong><Badge variant={c.status==="won"?"success":c.status==="lost"?"destructive":isActiveCouponStatus(c.status)?"secondary":"outline"}>{statusLabel(c.status)}</Badge></div>
-      <div className="mt-1 text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pl-BE")} · {c.coupon_type==="EXTRA"?"MEGA":c.coupon_type} · {couponLegs.length} zdarzenia</div>
+      <div className="mt-1 text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pl-BE")} · {couponTypeLabel(c.coupon_type)} · {couponLegs.length} zdarzenia</div>
       <div className="mt-3 grid gap-2">
        {couponLegs.map((l,index)=>{
         const prediction=predictionById.get(l.prediction_id),coverage=predictionCoverage(prediction?.data_coverage);
