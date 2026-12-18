@@ -150,10 +150,10 @@ function Panel() {
       </div>}
       {data && <>
         <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatCard label="Kupony w historii" value={couponQuery.isLoading ? "…" : allStats.total} icon={Ticket} />
-          <StatCard label="Rozliczone (W + P)" value={couponQuery.isLoading ? "…" : allStats.settled} icon={History} />
-          <StatCard label="Skuteczność kuponów" value={couponQuery.isLoading ? "…" : fmtPct(allStats.winRate)} icon={Target} />
-          <StatCard label="W grze" value={couponQuery.isLoading ? "…" : allStats.active} icon={CalendarDays} />
+          <StatCard label="Kupony w historii" value={couponQuery.isLoading ? "…" : couponQuery.isError ? "—" : allStats.total} icon={Ticket} />
+          <StatCard label="Rozliczone (W + P)" value={couponQuery.isLoading ? "…" : couponQuery.isError ? "—" : allStats.settled} icon={History} />
+          <StatCard label="Skuteczność kuponów" value={couponQuery.isLoading ? "…" : couponQuery.isError ? "—" : fmtPct(allStats.winRate)} icon={Target} />
+          <StatCard label="W grze" value={couponQuery.isLoading ? "…" : couponQuery.isError ? "—" : allStats.active} icon={CalendarDays} />
         </div>
         <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border px-3 py-2 text-xs text-muted-foreground">
           <span>Dzisiaj: <strong className="text-foreground">{data.matches_today}</strong> meczów</span>
@@ -228,7 +228,7 @@ function Panel() {
 
         <section className="surface-card mb-4 p-4">
           <div className="flex items-center justify-between gap-2"><div><div className="eyebrow text-primary">Archiwum</div><h2 className="mt-1 text-lg font-bold">Ostatnie rozliczone kupony</h2></div><History className="size-5 text-muted-foreground" /></div>
-          {completed.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Nie ma jeszcze rozliczonych kuponów w historii.</p> : <div className="mt-3 divide-y divide-border">
+          {couponQuery.isError ? <p className="mt-3 text-sm text-destructive">Nie udało się odczytać historii rozliczeń. Spróbuj odświeżyć panel.</p> : completed.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Nie ma jeszcze rozliczonych kuponów w historii.</p> : <div className="mt-3 divide-y divide-border">
             {completed.map(c => {
               const net = couponNet(c);
               return <div key={c.id} className="flex items-center justify-between gap-3 py-3">
