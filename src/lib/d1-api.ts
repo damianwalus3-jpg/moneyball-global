@@ -2,7 +2,7 @@ import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, Dashb
 import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
-export type D1CouponType = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT";
+export type D1CouponType = "MAIN" | "MEGA" | "JACKPOT";
 
 export interface D1CouponWriteOptions {
   requestId: string;
