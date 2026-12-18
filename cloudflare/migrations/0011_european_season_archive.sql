@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS mb_european_archive_seasons (
   is_current INTEGER NOT NULL DEFAULT 0 CHECK (is_current IN (0,1)),
   fixtures_coverage INTEGER CHECK (fixtures_coverage IN (0,1) OR fixtures_coverage IS NULL),
   standings_coverage INTEGER CHECK (standings_coverage IN (0,1) OR standings_coverage IS NULL),
+  standings_status TEXT NOT NULL DEFAULT 'queued' CHECK (standings_status IN ('queued','complete','error','unsupported')),
+  standings_synced_at TEXT,
+  standings_next_attempt_at TEXT,
+  standings_last_error_code TEXT,
   status TEXT NOT NULL DEFAULT 'queued'
     CHECK (status IN ('queued','running','complete','partial','error','unsupported')),
   next_page INTEGER NOT NULL DEFAULT 1 CHECK (next_page >= 1),
@@ -83,3 +87,29 @@ CREATE INDEX IF NOT EXISTS mb_european_archive_fixtures_season_date_idx
   ON mb_european_archive_fixtures(season, kickoff_at);
 CREATE INDEX IF NOT EXISTS mb_european_archive_fixtures_teams_idx
   ON mb_european_archive_fixtures(home_team, away_team, kickoff_at);
+
+CREATE TABLE IF NOT EXISTS mb_european_archive_standings (
+  league_id INTEGER NOT NULL,
+  season INTEGER NOT NULL,
+  group_name TEXT NOT NULL DEFAULT '',
+  rank INTEGER NOT NULL,
+  team_id INTEGER NOT NULL,
+  team_name TEXT NOT NULL,
+  points INTEGER,
+  goals_diff INTEGER,
+  played INTEGER,
+  wins INTEGER,
+  draws INTEGER,
+  loses INTEGER,
+  goals_for INTEGER,
+  goals_against INTEGER,
+  form TEXT,
+  description TEXT,
+  updated_at TEXT,
+  fetched_at TEXT NOT NULL,
+  FOREIGN KEY (league_id, season)
+    REFERENCES mb_european_archive_seasons(league_id, season) ON DELETE CASCADE,
+  PRIMARY KEY (league_id, season, group_name, team_id)
+);
+CREATE INDEX IF NOT EXISTS mb_european_archive_standings_rank_idx
+  ON mb_european_archive_standings(league_id, season, group_name, rank);
