@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, StatCard } from "@/components/app/ui-bits";
 import { fmtMoney } from "@/lib/format";
+import { formatCouponSelection } from "@/lib/coupon-display";
 
 type Dashboard = {
   ok: boolean;
@@ -26,6 +27,10 @@ type CouponLeg = {
   competition?: string | null;
   market?: string | null;
   selection?: string | null;
+  home_score?: number | null;
+  away_score?: number | null;
+  result_verified?: boolean | number | null;
+  result_source?: string | null;
 };
 type Coupon = {
   id: string;
@@ -112,8 +117,8 @@ export const Route = createFileRoute("/_authenticated/panel")({
 
 function Panel() {
   const [expandedType, setExpandedType] = useState<string | null>(null);
-  const dashboard = useQuery({ queryKey: ["d1-dashboard"], queryFn: loadDashboard, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 15 * 60_000, staleTime: 60_000 });
-  const couponQuery = useQuery({ queryKey: ["d1-dashboard-coupons"], queryFn: loadCoupons, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 15 * 60_000, staleTime: 60_000 });
+  const dashboard = useQuery({ queryKey: ["d1-dashboard"], queryFn: loadDashboard, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
+  const couponQuery = useQuery({ queryKey: ["d1-dashboard-coupons"], queryFn: loadCoupons, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
   const data = dashboard.data;
   const coupons = couponQuery.data?.coupons ?? [];
   const allStats = groupStats(coupons);
@@ -149,7 +154,7 @@ function Panel() {
         </div>
         {data?.day && <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
           <span>Dzień operacyjny: <strong className="text-foreground">{data.day}</strong></span>
-          <span className="inline-flex items-center gap-1.5"><RefreshCw className="size-3" /> Automatyczne odświeżanie co 15 minut</span>
+          <span className="inline-flex items-center gap-1.5"><RefreshCw className="size-3" /> Automatyczne odświeżanie co minutę</span>
         </div>}
       </section>
       {dashboard.isLoading && <div className="surface-card p-5 text-sm text-muted-foreground">Ładowanie panelu z Cloudflare D1…</div>}
@@ -208,6 +213,12 @@ function Panel() {
                       {c.legs.slice().sort((a,b) => a.leg_number - b.leg_number).map((leg,index) => <div key={leg.id} className="rounded-md bg-muted/40 p-2 text-xs">
                         <div className="flex items-center justify-between gap-2"><span className="font-medium">{leg.home_team || "Drużyna"} – {leg.away_team || "Drużyna"}</span><span className="shrink-0 text-muted-foreground">{leg.odds == null ? "—" : Number(leg.odds).toFixed(2)}</span></div>
                         <div className="mt-1 text-muted-foreground">{leg.competition || "Rozgrywki"} · {statusLabel(leg.status)}</div>
+                        {leg.market && leg.selection && <div className="mt-1 font-semibold">{formatCouponSelection(leg.market, leg.selection)}</div>}
+                        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                          <span>{leg.home_score != null && leg.away_score != null
+                            ? "Wynik: " + leg.home_score + ":" + leg.away_score + " · " + (leg.result_verified === true || Number(leg.result_verified) === 1 ? "potwierdzony" : "niepotwierdzony")
+                            : "Wynik: oczekuje na potwierdzenie"}</span>
+                        </div>
                       </div>)}
                     </div>}
                     <div className={`mt-2 text-right text-sm font-bold ${couponNet(c) > 0 ? "text-primary" : couponNet(c) < 0 ? "text-destructive" : "text-muted-foreground"}`}>Wynik netto: {couponNet(c) > 0 ? "+" : ""}{fmtMoney(couponNet(c))}</div>

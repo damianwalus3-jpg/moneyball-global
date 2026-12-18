@@ -27,9 +27,10 @@ function predictionCoverage(value:unknown):Record<string,unknown>{
 }
 function Kupony(){
  const client=useQueryClient(),query=useQuery({...d1CouponPageDataQuery(),staleTime:20_000,refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:60_000}),scan=useQuery({...d1LatestScanRunQuery(),staleTime:30_000,refetchOnWindowFocus:true,refetchInterval:5*60_000});
- const matches=query.data?.matches??[],predictions=query.data?.predictions??[],coupons=query.data?.coupons??[],legs=query.data?.legs??[];
+ const matches=query.data?.matches??[],predictions=query.data?.predictions??[],coupons=query.data?.coupons??[],legs=query.data?.legs??[],results=query.data?.results??[];
  const matchById=useMemo(()=>new Map(matches.map(m=>[m.id,m])),[matches]);
  const predictionById=useMemo(()=>new Map(predictions.map(p=>[p.id,p])),[predictions]);
+ const resultByMatchId=useMemo(()=>new Map(results.map(r=>[r.match_id,r])),[results]);
  const [couponMode,setCouponMode]=useState<"MAIN"|"MEGA"|"JACKPOT">("MEGA"),[preview,setPreview]=useState<Prediction[][]>([]);
  const [couponFilter,setCouponFilter]=useState<"all"|"pending"|"settled">("all");
  const saveRequestId=useRef<string|null>(null);
@@ -153,11 +154,19 @@ function Kupony(){
         const prediction=predictionById.get(l.prediction_id),coverage=predictionCoverage(prediction?.data_coverage);
         const price=l.odds??prediction?.odds??null,locked=coverage["odds_locked"]===true;
         const selection=l.pick??prediction?.selection??"—";
+        // Prediction.match_id is the authoritative fixture link for legacy legs.
+        const matchId=prediction?.match_id??l.match_id??"";
+        const matchResult=resultByMatchId.get(matchId);
+        const hasScore=matchResult?.home_score!=null&&matchResult?.away_score!=null;
         return <div key={l.id} className="rounded-lg border border-border p-3">
          <div className="flex items-center justify-between gap-2"><span className="eyebrow">ZDARZENIE {index+1}</span>{locked&&<Badge variant="success">KURS ZABLOKOWANY</Badge>}</div>
-         <div className="mt-1 font-semibold">{matchLabel(matchById.get(l.match_id??prediction?.match_id??""))}</div>
+         <div className="mt-1 font-semibold">{matchLabel(matchById.get(matchId))}</div>
          <div className="mt-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"><div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Wybrany typ</div><div className="mt-0.5 text-sm font-bold">{couponSelection(prediction?.market ?? (l.prediction_type === "DC" ? "DOUBLE_CHANCE" : l.prediction_type),selection)}</div></div>
          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm"><span>Kurs <strong>{fmtOdds(price)}</strong></span><span className="text-muted-foreground">{String(coverage["odds_bookmaker"]??"Kurs źródłowy zapisany w typie")}</span></div>
+         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
+          <span className={hasScore&&matchResult?.verified?"font-semibold text-success": "text-muted-foreground"}>{hasScore?("Wynik: "+matchResult!.home_score+":"+matchResult!.away_score+" · "+(matchResult!.verified?"potwierdzony":"niepotwierdzony")):"Wynik: oczekuje na potwierdzenie"}</span>
+          <span className="text-muted-foreground">Rozliczenie typu: {statusLabel(l.status)}</span>
+         </div>
         </div>;
        })}
       </div>

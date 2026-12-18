@@ -192,6 +192,28 @@ export function chunkD1PendingResultMatchIds(
   return chunks;
 }
 
+/**
+ * Find coupon legs through both canonical fixture identity and the authoritative
+ * prediction foreign key. The prediction_id path recovers imported/legacy legs
+ * whose stored match_id differs from the canonical D1 match row.
+ */
+export function buildD1CouponLegLookupQueries(
+  ownerId: string,
+  matchId: string,
+  predictionIds: string[],
+): Array<{ sql: string; bindings: string[] }> {
+  const chunks = chunkD1PendingResultMatchIds(predictionIds);
+  const pages = chunks.length ? chunks : [[]];
+  return pages.map((ids) => ({
+    sql:
+      "SELECT id, coupon_id, prediction_id, status FROM coupon_legs " +
+      "WHERE owner_id = ? AND (match_id = ?" +
+      (ids.length ? " OR prediction_id IN (" + ids.map(() => "?").join(",") + ")" : "") +
+      ")",
+    bindings: [ownerId, matchId, ...ids],
+  }));
+}
+
 /** Load pending fixtures in small independent queries instead of one large IN clause. */
 export async function getD1MatchesByPendingIds(
   db: D1DatabaseBinding,
@@ -235,17 +257,22 @@ export async function getD1PendingResultMatchIds(
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
 
+  // Resolve the canonical fixture through the linked prediction first. Imported or
+  // historical coupon legs can carry a stale match_id while prediction_id remains valid.
+  const couponMatchJoin =
+    " FROM coupon_legs cl LEFT JOIN predictions p " +
+    "ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
+    "WHERE lower(COALESCE(cl.status, 'pending')) = 'pending' " +
+    "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL";
   const couponCount = await db.prepare(
-    "SELECT COUNT(DISTINCT match_id) AS count FROM coupon_legs " +
-    "WHERE lower(COALESCE(status, 'pending')) = 'pending' AND match_id IS NOT NULL",
+    "SELECT COUNT(DISTINCT COALESCE(p.match_id, cl.match_id)) AS count" + couponMatchJoin,
   ).first<{ count: number }>();
   const totalCouponMatches = Number(couponCount?.count ?? 0);
   if (totalCouponMatches > 0) {
     const offset = getRotatingBatchOffset(totalCouponMatches, rotationSlot, pageSize);
     const rows = await db.prepare(
-      "SELECT DISTINCT match_id FROM coupon_legs " +
-      "WHERE lower(COALESCE(status, 'pending')) = 'pending' AND match_id IS NOT NULL " +
-      "ORDER BY match_id LIMIT ? OFFSET ?",
+      "SELECT DISTINCT COALESCE(p.match_id, cl.match_id) AS match_id" + couponMatchJoin +
+      " ORDER BY match_id LIMIT ? OFFSET ?",
     ).bind(pageSize, offset).all<{ match_id: string }>();
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
@@ -260,12 +287,14 @@ async function updatePredictionsForMatch(
   now: string,
 ): Promise<{
   outcomes: Map<string, "won" | "lost" | "void">;
+  predictionIds: string[];
   newlySettled: number;
   found: number;
   pendingBefore: number;
   unsupportedPending: number;
 }> {
   const outcomes = new Map<string, "won" | "lost" | "void">();
+  const predictionIds = new Set<string>();
   const newlySettledIds = new Set<string>();
   let found = 0;
   let pendingBefore = 0;
@@ -279,6 +308,7 @@ async function updatePredictionsForMatch(
     found += predictionRows.length;
     const statements = [];
     for (const prediction of predictionRows) {
+      predictionIds.add(prediction.id);
       const isPending = String(prediction.settlement_status ?? "").trim().toLowerCase() === "pending";
       if (isPending) pendingBefore += 1;
       const status = resolveD1PredictionSettlementStatus(
@@ -320,7 +350,7 @@ async function updatePredictionsForMatch(
       assertD1BatchSucceeded(results, "prediction settlement for store " + store.name + " match " + match.id);
     }
   }
-  return { outcomes, newlySettled: newlySettledIds.size, found, pendingBefore, unsupportedPending };
+  return { outcomes, predictionIds: [...predictionIds], newlySettled: newlySettledIds.size, found, pendingBefore, unsupportedPending };
 }
 
 async function reconcileD1Coupon(
@@ -469,10 +499,25 @@ export async function processMatchResult(
   );
   const outcomes = predictionSettlement.outcomes;
 
-  const legRows = await db.prepare(
-    "SELECT id, coupon_id, prediction_id, status FROM coupon_legs WHERE owner_id = ? AND match_id = ?",
-  ).bind(match.owner_id, match.id).all<{ id: string; coupon_id: string; prediction_id: string; status: string }>();
-  const couponLegRows = legRows.results ?? [];
+  // Coupon legs are operationally linked to a prediction ID. Search by both
+  // match_id and every prediction ID found across the main/A/B stores. This
+  // prevents a stale imported match_id from hiding a real coupon leg forever.
+  const couponLegRowsById = new Map<string, {
+    id: string;
+    coupon_id: string;
+    prediction_id: string;
+    status: string;
+  }>();
+  for (const lookup of buildD1CouponLegLookupQueries(
+    match.owner_id,
+    match.id,
+    predictionSettlement.predictionIds,
+  )) {
+    const page = await db.prepare(lookup.sql).bind(...lookup.bindings)
+      .all<{ id: string; coupon_id: string; prediction_id: string; status: string }>();
+    for (const leg of page.results ?? []) couponLegRowsById.set(leg.id, leg);
+  }
+  const couponLegRows = [...couponLegRowsById.values()];
   const couponLegsFound = couponLegRows.length;
   const pendingCouponLegsBefore = couponLegRows.filter((leg) =>
     String(leg.status ?? "").trim().toLowerCase() === "pending"
