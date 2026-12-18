@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
-  fetchD1CouponPageData,\n  fetchD1EuropeanArchiveStatus,
+  fetchD1CouponPageData,
+  fetchD1EuropeanArchiveStatus,
   fetchD1LatestScanRun,
   fetchD1MatchPage,
   fetchD1Statistics,
