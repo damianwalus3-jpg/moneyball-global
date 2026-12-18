@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isOpenFootballArchiveCronEnabled,
   parseOpenFootballMatches,
   rotateOpenFootballQueue,
   runD1OpenFootballArchiveBatch,
@@ -20,6 +21,21 @@ const makeFile = (path: string): OpenFootballLeagueFile => ({
 });
 
 describe("OpenFootball public archive importer", () => {
+  it("allows the scheduled importer in isolated Preview without a production opt-in", () => {
+    expect(isOpenFootballArchiveCronEnabled({ APP_ENV: "preview" })).toBe(true);
+  });
+
+  it("keeps the production scheduled importer disabled unless explicitly enabled", () => {
+    expect(isOpenFootballArchiveCronEnabled({ APP_ENV: "production" })).toBe(false);
+    expect(isOpenFootballArchiveCronEnabled({})).toBe(false);
+    expect(isOpenFootballArchiveCronEnabled(undefined)).toBe(false);
+  });
+
+  it("enables production scheduled imports only for the literal true flag", () => {
+    expect(isOpenFootballArchiveCronEnabled({ APP_ENV: "production", OPENFOOTBALL_ARCHIVE_ENABLED: "true" })).toBe(true);
+    expect(isOpenFootballArchiveCronEnabled({ APP_ENV: "production", OPENFOOTBALL_ARCHIVE_ENABLED: "1" })).toBe(false);
+    expect(isOpenFootballArchiveCronEnabled({ APP_ENV: "production", OPENFOOTBALL_ARCHIVE_ENABLED: "TRUE" })).toBe(false);
+  });
   it("parses completed senior fixtures and preserves full-time and half-time scores", () => {
     const rows = parseOpenFootballMatches({
       name: "Belgium First Division A 2025/26",
