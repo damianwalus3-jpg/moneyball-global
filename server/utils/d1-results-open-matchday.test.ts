@@ -96,7 +96,7 @@ describe("OpenMatchday source-aware result CSV", () => {
   });
 
   it("rotates and caps league downloads at eight CSV files per cron run", async () => {
-    const countries = [
+    const countries: Array<[string, string]> = [
       ["England", "Premier League"], ["Spain", "La Liga"], ["Germany", "Bundesliga"],
       ["Italy", "Serie A"], ["France", "Ligue 1"], ["Belgium", "Pro League"],
       ["Netherlands", "Eredivisie"], ["Portugal", "Primeira Liga"], ["Scotland", "Premiership"],
