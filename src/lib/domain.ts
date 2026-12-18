@@ -282,7 +282,11 @@ export function isEligibleEuropeanMatch(match: Pick<Match, "country" | "competit
   if (isWomensTeamName(match.home_team) || isWomensTeamName(match.away_team)) return false;
   if (isExcludedSeniorTeamName(match.home_team) || isExcludedSeniorTeamName(match.away_team)) return false;
   if (String(match.source ?? "").trim().toLowerCase() === "openmatchday") return isOpenMatchdayLeagueMatch(match);
-  if (String(match.source ?? "").trim().toLowerCase() === "api-football") {
+  const source = String(match.source ?? "").trim().toLowerCase().replace(/[_ ]+/g, "-");
+  // Historical results imported from the same API-Football provider keep a
+  // distinct source label. They must use the exact same senior-European/UEFA
+  // scope or active Conference League coupon legs can never be retried.
+  if (source === "api-football" || source === "api-football-history") {
     const competition = String(match.competition ?? match.league ?? "");
     const type = /\\b(?:cup|copa|pokal|coppa|coupe|taça|puchar|kupa)\\b/i.test(competition) ? "cup" : "league";
     return isEligibleApiFootballSeniorCompetition(match.country, competition, type);
