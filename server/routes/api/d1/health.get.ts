@@ -3,6 +3,10 @@ import { apiFootballTransportMode, isApiFootballConfigured } from "../../../util
 import { isOddsPapiKeyConfigured } from "../../../utils/d1-oddspapi";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
 import {
+  buildD1CouponReconciliationReadinessQuery,
+  buildD1PendingCouponLegSelectionDiagnosticsQuery,
+} from "../../../utils/d1-automatic-results-sync";
+import {
   getD1Environment,
   jsonResponse,
   randomToken,
@@ -70,7 +74,8 @@ async function inspectDatabase(
 
 /**
  * Read-only readiness check for all four free-plan D1 databases.
- * No owner data or row counts are exposed by this endpoint.
+ * Coupon diagnostics expose aggregate type/selection counts only—never owner IDs,
+ * coupon IDs, individual stakes or bank balances.
  */
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -146,6 +151,21 @@ export default defineHandler(async (event) => {
   } catch {
     highlightlyResultsSync = null;
   }
+  let couponReconciliationReadiness: Record<string, unknown>[] | null = null;
+  let pendingCouponLegSelections: Record<string, unknown>[] | null = null;
+  try {
+    const [readiness, pendingSelections] = await Promise.all([
+      env.DB?.prepare(buildD1CouponReconciliationReadinessQuery()).all<Record<string, unknown>>(),
+      env.DB?.prepare(buildD1PendingCouponLegSelectionDiagnosticsQuery()).all<Record<string, unknown>>(),
+    ]);
+    couponReconciliationReadiness = readiness?.results ?? [];
+    pendingCouponLegSelections = pendingSelections?.results ?? [];
+  } catch {
+    // Health remains available when the optional, read-only coupon diagnostics fail.
+    couponReconciliationReadiness = null;
+    pendingCouponLegSelections = null;
+  }
+
   const schemaReady = Object.values(databases).every((database) => database.ready === true);
 
   // Exercise the SHA-256 and random-token primitives used by login throttling and sessions.
@@ -185,6 +205,8 @@ export default defineHandler(async (event) => {
     databases,
     automatic_results_sync: automaticResultsSync,
     highlightly_results_sync: highlightlyResultsSync,
+    coupon_reconciliation_readiness: couponReconciliationReadiness,
+    pending_coupon_leg_selections: pendingCouponLegSelections,
     mode: "verified-import-parallel-cutover-pending",
     migration_markers: migrationMarkers,
     user_data_migrated: userDataMigrated,
