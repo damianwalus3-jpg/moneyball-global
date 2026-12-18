@@ -136,7 +136,7 @@ function Historia() {
           <StatCard label="Rozliczone" value={settledCoupons.length} icon={Ticket} />
           <StatCard label="Wygrane" value={wonCoupons} tone="primary" icon={Trophy} />
           <StatCard label="Przegrane" value={lostCoupons} tone="warning" icon={XCircle} />
-          <StatCard label="Skuteczność" value={settledCoupons.length ? fmtPct(wonCoupons / (wonCoupons + lostCoupons) * 100) : "—"} />
+          <StatCard label="Skuteczność" value={wonCoupons + lostCoupons > 0 ? fmtPct(wonCoupons / (wonCoupons + lostCoupons) * 100) : "—"} />
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           {([
