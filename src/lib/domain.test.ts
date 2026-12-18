@@ -834,7 +834,7 @@ describe("coupon builder", () => {
   });
   it("rejects missing or invalid odds for non-test coupon batches", () => {
     const noOdds = [prediction("a", "m1", 90, { odds: null }), prediction("b", "m2", 90), prediction("c", "m3", 90)];
-    expect(validateBatch([noOdds], 3, true)).toContain("Kupon 1: Kupon MAIN/MEGA/EXTRA wymaga potwierdzonego kursu większego niż 1,00 dla każdego zdarzenia.");
+    expect(validateBatch([noOdds], 3, true)).toContain("Kupon 1: Kupon MAIN/MEGA/JACKPOT wymaga potwierdzonego kursu większego niż 1,00 dla każdego zdarzenia.");
     expect(validateBatch([noOdds], 3, false)).toEqual([]);
     expect(validateBatch([[prediction("a", "m1", 90, { odds: 1 }), prediction("b", "m2", 90), prediction("c", "m3", 90)]], 3, true).length).toBe(1);
   });
@@ -843,7 +843,7 @@ describe("coupon builder", () => {
     expect(validateCoupon([single], new Set(), 1, true)).toEqual([]);
     expect(validateCoupon([single], new Set(), 3, true)).toContain("Kupon musi mieć dokładnie 3 zdarzenia.");
     expect(validateCoupon([prediction("no-odds", "m2", 90, { odds: null })], new Set(), 1, true))
-      .toContain("Kupon MAIN/MEGA/EXTRA wymaga potwierdzonego kursu większego niż 1,00 dla każdego zdarzenia.");
+      .toContain("Kupon MAIN/MEGA/JACKPOT wymaga potwierdzonego kursu większego niż 1,00 dla każdego zdarzenia.");
   });
   it("rejects incomplete coupons, duplicate matches, low probability and batch reuse", () => {
     expect(validateCoupon([prediction("a", "m1", 90), prediction("b", "m2", 90)])).toContain("Kupon musi mieć dokładnie 3 zdarzenia.");

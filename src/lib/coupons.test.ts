@@ -21,10 +21,11 @@ describe("coupon finance source classification", () => {
 });
 
 describe("new coupon type and leg-count guard", () => {
-  it("keeps MAIN singles separate from three-leg MEGA/EXTRA AKO coupons", () => {
+  it("allows MAIN singles and MEGA AKO coupons but blocks new EXTRA coupons", () => {
     expect(() => validateNewCouponType("MAIN", 1)).not.toThrow();
     expect(() => validateNewCouponType("MEGA", 3)).not.toThrow();
-    expect(() => validateNewCouponType("EXTRA", 3)).not.toThrow();
+    expect(() => validateNewCouponType("JACKPOT", 3)).not.toThrow();
+    expect(() => validateNewCouponType("EXTRA", 3)).toThrow(/MEGA or JACKPOT/);
     expect(() => validateNewCouponType("MAIN", 3)).toThrow();
     expect(() => validateNewCouponType("MEGA", 1)).toThrow();
   });

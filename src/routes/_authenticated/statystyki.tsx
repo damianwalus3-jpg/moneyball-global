@@ -6,6 +6,7 @@ import { buildMonthlyCouponTrend, couponMatchesExactGroup, summarizeCoupons } fr
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fmtMoney, fmtPct } from "@/lib/format";
+import { isCouponInCleanHistory } from "@/lib/coupon-history-policy";
 export const Route=createFileRoute("/_authenticated/statystyki")({
  head:()=>({meta:[{title:"Statystyki — MONEYBALL GLOBAL 2.0"}]}),
  loader:({context})=>context.queryClient.ensureQueryData(liveD1StatisticsQuery()),
@@ -17,16 +18,14 @@ function Statystyki(){
  if(q.isPending)return <PageLoader/>;
  if(q.isError||!q.data)return <div className="surface-card p-4 text-sm text-destructive">Błąd odczytu statystyk D1: {q.error?.message} <Button size="sm" variant="outline" onClick={()=>void q.refetch()}>Odśwież</Button></div>;
  const s=q.data;
- const couponRows=couponQuery.data??[];
+ const couponRows=(couponQuery.data??[]).filter(c=>isCouponInCleanHistory({created_at:c.created_at,coupon_type:c.coupon_type}));
  const couponSummary=summarizeCoupons(couponRows);
  const controlMarketRows=s.markets.filter(m=>(m.approved_unselected?.total??0)>0).sort((a,b)=>(b.approved_unselected?.total??0)-(a.approved_unselected?.total??0));
  const couponGroups=[
   {type:"MAIN",title:"MAIN",description:"Kupony pojedyncze"},
   {type:"MEGA",title:"MEGA",description:"Kupony AKO"},
-  {type:"EXTRA",title:"EXTRA",description:"Kupony dodatkowe"},
   {type:"JACKPOT",title:"JACKPOT",description:"Kupony wysokiego AKO"},
   {type:"TEST",title:"TEST",description:"Kupony testowe"},
-  {type:"OTHER",title:"INNE",description:"Pozostałe typy historyczne"},
  ] as const;
  return <div><PageHeader eyebrow="Wyniki decyzji i finanse" title="Statystyki" description="Skuteczność prognoz, jakość decyzji i wynik finansowy w oparciu o zapisane oraz zweryfikowane dane." actions={<Button variant="outline" onClick={()=>void q.refetch()} disabled={q.isFetching}>Odśwież</Button>}/>
   <section className="surface-hero mb-4 flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
@@ -51,7 +50,7 @@ function Statystyki(){
     </div>
     <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
      {couponGroups.map(group=>{
-      const rows=couponRows.filter(c=>couponMatchesExactGroup(c.coupon_type,group.type as "MAIN"|"MEGA"|"EXTRA"|"JACKPOT"|"TEST"|"OTHER"));
+      const rows=couponRows.filter(c=>couponMatchesExactGroup(c.coupon_type,group.type as "MAIN"|"MEGA"|"JACKPOT"|"TEST"));
       const stats=summarizeCoupons(rows);
       const typeMonthlyTrend=buildMonthlyCouponTrend(rows,6);
       const width=Math.max(0,Math.min(100,stats.winRate??0));
@@ -87,7 +86,7 @@ function Statystyki(){
     {couponSummary.otherStatus>0&&<p className="mt-3 text-xs text-muted-foreground">Poza standardowymi statusami: {couponSummary.otherStatus} rekordów. Zostają wyłączone ze skuteczności.</p>}
 
 
-    <p className="mt-3 text-xs text-muted-foreground">Każdy rodzaj ma własne liczniki, skuteczność, miesięczną historię trafień, ROI i bilans netto. MAIN, MEGA, EXTRA, JACKPOT i TEST są liczone niezależnie — EXTRA nie jest łączony z MEGA.</p>
+    <p className="mt-3 text-xs text-muted-foreground">Historia kuponów w tym zestawieniu obejmuje wyłącznie MAIN, MEGA, JACKPOT i TEST utworzone od 17 grudnia 2026 r. Analizy prognoz pozostają osobnym obszarem.</p>
    </>}
   </section>
   <section className="surface-hero analytics-section mt-4 p-4 sm:p-5">

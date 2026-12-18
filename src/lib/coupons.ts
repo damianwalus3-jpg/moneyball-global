@@ -13,7 +13,7 @@ export function getCouponSourceClass(couponType: CouponType): SourceClass {
 export function validateNewCouponType(couponType: CouponType, targetLegs: 1 | 3): void {
   if (couponType === "TEST") throw new Error("New TEST coupons are disabled in the production MAIN.");
   if (targetLegs === 1 && couponType !== "MAIN") throw new Error("A single pick must be saved as a MAIN coupon.");
-  if (targetLegs === 3 && couponType !== "MEGA" && couponType !== "EXTRA") throw new Error("An AKO coupon must use MEGA or EXTRA.");
+  if (targetLegs === 3 && couponType !== "MEGA" && couponType !== "JACKPOT") throw new Error("An AKO coupon must use MEGA or JACKPOT.");
 }
 
 export function shouldRecordCouponStake(couponType: CouponType, recordStake?: boolean): boolean {
@@ -67,7 +67,7 @@ export async function saveCouponBatch(coupons: Prediction[][], options: SaveBatc
   const errors = validateBatch(coupons, targetLegs, true);
   if (errors.length) throw new Error(errors.join(" "));
   if (coupons.some((coupon) => coupon.some((prediction) => !hasFreshConfirmedOdds(prediction, nowMs))))
-    throw new Error("Kupon MAIN/MEGA/EXTRA wymaga rzeczywistego kursu wypłaty z potwierdzonego źródła, bukmachera, statusu prematch i czasu maksymalnie 6 godzin.");
+    throw new Error("Kupon MAIN/MEGA/JACKPOT wymaga rzeczywistego kursu wypłaty z potwierdzonego źródła, bukmachera, statusu prematch i czasu maksymalnie 6 godzin.");
   const stake = FIXED_STAKE_EUR;
   const createdCoupons: string[] = [];
   const createdLegs: string[] = [];
