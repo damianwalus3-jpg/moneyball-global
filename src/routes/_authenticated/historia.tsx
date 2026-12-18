@@ -24,8 +24,8 @@ function couponStatusLabel(status: unknown) {
   return "OCZEKUJĄCY";
 }
 function couponTypeLabel(type: unknown) {
-  const key = String(type ?? "").toUpperCase();
-  return key === "EXTRA" ? "EXTRA" : key || "INNY";
+  const key = String(type ?? "").trim().toUpperCase();
+  return ["MAIN", "MEGA", "JACKPOT", "TEST"].includes(key) ? key : "—";
 }
 function predictionSettlementStatus(row: R): ControlFilter {
   const status = String(row["settlement_status"] ?? "pending").toLowerCase();
