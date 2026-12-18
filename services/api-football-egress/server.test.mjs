@@ -32,6 +32,7 @@ describe("dedicated API-Football egress relay", () => {
     expect((await handler(request("/v1/odds?date=2026-12-16&timezone=Europe%2FBrussels&page=1&foo=bar"))).status).toBe(400);
     expect((await handler(request("/v1/leagues?season=2026&page=1&foo=bar"))).status).toBe(400);
     expect((await handler(request("/v1/fixtures?league=39&season=2026&timezone=Europe%2FBrussels&page=101"))).status).toBe(400);
+    expect((await handler(request("/v1/standings?league=39&season=2026&foo=bar"))).status).toBe(400);
     expect(calls).toBe(0);
   });
 
@@ -63,6 +64,19 @@ describe("dedicated API-Football egress relay", () => {
       "https://v3.football.api-sports.io/leagues?season=2026&page=2",
       "https://v3.football.api-sports.io/fixtures?league=39&season=2026&page=3&timezone=Europe%2FBrussels",
     ]);
+  });
+
+  it("allows historical league standings lookups", async () => {
+    let upstreamUrl = "";
+    const handler = createHandler({
+      env,
+      fetchImpl: async (url) => {
+        upstreamUrl = String(url);
+        return new Response(JSON.stringify({ response: [] }), { status: 200 });
+      },
+    });
+    expect((await handler(request("/v1/standings?league=39&season=2024"))).status).toBe(200);
+    expect(upstreamUrl).toBe("https://v3.football.api-sports.io/standings?league=39&season=2024");
   });
 
   it("forwards the provider key only upstream and relays safe quota headers", async () => {
