@@ -484,6 +484,7 @@ export interface D1EuropeanArchiveStatus {
     country: string;
     status: string;
     last_error_code: string | null;
+    last_error_detail: string | null;
     next_attempt_at: string | null;
     standings_status: string;
     standings_last_error_code: string | null;
