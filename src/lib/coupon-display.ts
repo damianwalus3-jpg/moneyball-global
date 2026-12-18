@@ -11,6 +11,40 @@ export interface CouponDisplayTotals {
   netProfit: number | null;
 }
 
+export interface CouponCurrentOddsEvidence {
+  match_id: string;
+  odds: number;
+  provider: string;
+  bookmaker: string;
+  captured_at: string;
+}
+
+/** Read the explicit quote snapshot saved with a coupon, not the prediction's historical quote. */
+export function parseCouponCurrentOddsEvidence(notes: unknown): CouponCurrentOddsEvidence[] {
+  if (typeof notes !== "string") return [];
+  const marker = "CURRENT_ODDS_SNAPSHOT_V1:";
+  const markerIndex = notes.lastIndexOf(marker);
+  if (markerIndex < 0) return [];
+  try {
+    const value: unknown = JSON.parse(notes.slice(markerIndex + marker.length).trim());
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((item): CouponCurrentOddsEvidence[] => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+      const row = item as Record<string, unknown>;
+      const matchId = String(row["match_id"] ?? "").trim();
+      const odds = Number(row["odds"]);
+      const provider = String(row["provider"] ?? "").trim();
+      const bookmaker = String(row["bookmaker"] ?? "").trim();
+      const capturedAt = String(row["captured_at"] ?? "").trim();
+      if (!matchId || !Number.isFinite(odds) || odds <= 1 || !provider || !bookmaker ||
+          !Number.isFinite(Date.parse(capturedAt))) return [];
+      return [{ match_id: matchId, odds, provider, bookmaker, captured_at: capturedAt }];
+    });
+  } catch {
+    return [];
+  }
+}
+
 /** Format the persisted coupon leg market and pick for a compact, unambiguous card label. */
 export function formatCouponSelection(market: unknown, selection: unknown): string {
   const marketKey = String(market ?? "").trim().toUpperCase();
