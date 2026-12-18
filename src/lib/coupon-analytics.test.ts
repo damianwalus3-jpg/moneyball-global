@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildMonthlyCouponTrend,
   couponMatchesAnalyticsFilter,
   getCouponAnalyticsType,
   summarizeCoupons,
@@ -89,4 +90,18 @@ describe("coupon analytics", () => {
       roi: null,
     });
   });
+  it("builds a unique monthly hit-rate history using Brussels settlement dates", () => {
+    const rows = [
+      { ...coupon("1", "MAIN", "won"), created_at: "2026-10-31T23:30:00Z", settled_at: "2026-11-01T00:30:00+01:00" },
+      { ...coupon("2", "MAIN", "lost"), created_at: "2026-11-10T12:00:00Z", settled_at: "2026-11-10T12:00:00+01:00" },
+      { ...coupon("2", "MAIN", "lost"), created_at: "2026-11-10T12:00:00Z", settled_at: "2026-11-10T12:00:00+01:00" },
+      { ...coupon("3", "MAIN", "pending"), created_at: "2026-11-12T12:00:00+01:00" },
+      { ...coupon("4", "MAIN", "won"), created_at: "2026-12-01T12:00:00+01:00" },
+    ];
+    expect(buildMonthlyCouponTrend(rows)).toMatchObject([
+      { key: "2026-11", won: 1, lost: 1, settled: 2, winRate: 50 },
+      { key: "2026-12", won: 1, lost: 0, settled: 1, winRate: 100 },
+    ]);
+  });
+
 });
