@@ -1,4 +1,5 @@
 import { defineHandler } from "nitro";
+import { shouldSkipArchiveRetry } from "../../../../utils/d1-european-archive-retry";
 import {
   getD1Environment,
   getSessionUser,
@@ -38,9 +39,7 @@ export default defineHandler(async (event) => {
       const lastSynced = Date.parse(String(existing?.last_synced_at ?? ""));
       const freshComplete = existing?.status === "complete" &&
         Number.isFinite(lastSynced) && Date.now() - lastSynced < catalogMaxAge;
-      const alreadyQueued = existing?.status === "queued" || existing?.status === "running";
-      const inBackoff = existing?.status === "error" && existing.next_attempt_at && existing.next_attempt_at > now;
-      if (freshComplete || alreadyQueued || (inBackoff && !retryFailed)) continue;
+      if (freshComplete || shouldSkipArchiveRetry(existing?.status, existing?.next_attempt_at, new Date(now), retryFailed)) continue;
 
       await db.prepare(
         "INSERT INTO mb_european_archive_catalog " +
