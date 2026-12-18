@@ -305,10 +305,22 @@ export function isReusableD1VerifiedResult(
   homeScore: unknown,
   awayScore: unknown,
 ): boolean {
+  const allowedSources = new Set([
+    "api-football",
+    "footynomad",
+    "espn",
+    "highlightly",
+    "thesportsdb",
+    "openligadb",
+    "openmatchday-fixturedl",
+    "openmatchday-soccerway",
+    "openmatchday-fd.co.uk",
+  ]);
   const sources = String(source ?? "").split("+").map((value) => value.trim().toLowerCase()).filter(Boolean);
   const home = Number(homeScore);
   const away = Number(awayScore);
   return sources.length === 2 &&
+    sources.every((provider) => allowedSources.has(provider)) &&
     sources[0] !== sources[1] &&
     Number.isInteger(home) && home >= 0 &&
     Number.isInteger(away) && away >= 0;
@@ -950,6 +962,7 @@ export async function runD1AutomaticResultSync(
       coupon_reconciliation_sweep_examined: couponSweep.examined,
       coupon_reconciliation_sweep_settled: couponSweep.settled,
       coupon_reconciliation_sweep_errors: couponSweep.errors,
+      coupon_leg_snapshot_settlements: 0,
     };
   }
   const scoped = partitionD1ResultMatches(candidates);
@@ -963,6 +976,7 @@ export async function runD1AutomaticResultSync(
       coupon_reconciliation_sweep_examined: couponSweep.examined,
       coupon_reconciliation_sweep_settled: couponSweep.settled,
       coupon_reconciliation_sweep_errors: couponSweep.errors,
+      coupon_leg_snapshot_settlements: 0,
     };
   }
 
