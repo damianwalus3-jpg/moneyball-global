@@ -93,6 +93,7 @@ describe("D1 prediction settlement", () => {
     expect(calculateD1PredictionSettlement("DC","12",1,1)).toBe("lost");
   });
   it("settles all supported goal markets", () => {
+    expect(calculateD1PredictionSettlement("GOALS","UNDER_3.5",0,3)).toBe("won");
     expect(calculateD1PredictionSettlement("GOALS","BTTS_YES",1,1)).toBe("won");
     expect(calculateD1PredictionSettlement("GOALS","BTTS_NO",0,2)).toBe("won");
     expect(calculateD1PredictionSettlement("GOALS","OVER_2.5",2,1)).toBe("won");
