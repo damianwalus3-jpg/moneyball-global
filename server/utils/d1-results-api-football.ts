@@ -92,6 +92,9 @@ export async function fetchD1ApiFootballResults(
       const failure = classifyApiFootballFailure(response.status, errors);
       return { fixtures: [], error: failure.code, configured: true, http_status: response.status, remaining_per_minute: remainingPerMinute, remaining_daily: remainingDaily };
     }
+    if (!Array.isArray(body.response)) {
+      return { fixtures: [], error: "INVALID_RESPONSE", configured: true, http_status: response.status, remaining_per_minute: remainingPerMinute, remaining_daily: remainingDaily };
+    }
     return {
       fixtures: parseD1ApiFootballFixtures(payload, date),
       error: null,
