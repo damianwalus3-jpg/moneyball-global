@@ -36,7 +36,8 @@ export default defineHandler(async (event) => {
           "SUM(CASE WHEN created_at < ? THEN 1 ELSE 0 END) AS before_start, " +
           "SUM(CASE WHEN UPPER(TRIM(COALESCE(coupon_type, ''))) = 'EXTRA' THEN 1 ELSE 0 END) AS extra, " +
           "SUM(CASE WHEN UPPER(TRIM(COALESCE(coupon_type, ''))) NOT IN ('MAIN', 'MEGA', 'EXTRA', 'JACKPOT', 'TEST') THEN 1 ELSE 0 END) AS other, " +
-          "SUM((SELECT COUNT(*) FROM coupon_legs l WHERE l.owner_id = c.owner_id AND l.coupon_id = c.id)) AS coupon_legs " +
+          "SUM((SELECT COUNT(*) FROM coupon_legs l WHERE l.owner_id = c.owner_id AND l.coupon_id = c.id)) AS coupon_legs, " +
+          "SUM((SELECT COUNT(*) FROM moneyball_jackpot_entries j WHERE j.owner_id = c.owner_id AND j.coupon_id = c.id)) AS jackpot_entries " +
           "FROM coupons c WHERE c.owner_id = ? AND " + DELETE_FILTER,
       ).bind(COUPON_HISTORY_START_UTC, user.id, COUPON_HISTORY_START_UTC),
       db.prepare(
@@ -46,11 +47,16 @@ export default defineHandler(async (event) => {
           ")",
       ).bind(user.id, user.id, COUPON_HISTORY_START_UTC),
       db.prepare(
+        "DELETE FROM moneyball_jackpot_entries WHERE owner_id = ? AND coupon_id IN (" +
+          "SELECT id FROM coupons WHERE owner_id = ? AND " + DELETE_FILTER +
+          ")",
+      ).bind(user.id, user.id, COUPON_HISTORY_START_UTC),
+      db.prepare(
         "DELETE FROM coupons WHERE owner_id = ? AND " + DELETE_FILTER,
       ).bind(user.id, COUPON_HISTORY_START_UTC),
     ]);
 
-    if (results.length !== 3 || results.some((result) => !result.success)) {
+    if (results.length !== 4 || results.some((result) => !result.success)) {
       return jsonResponse({ ok: false, error: "COUPON_HISTORY_CLEANUP_FAILED" }, 503);
     }
 
@@ -59,11 +65,12 @@ export default defineHandler(async (event) => {
     return jsonResponse({
       ok: true,
       history_start: "2026-12-17T00:00:00+01:00",
-      deleted_coupons: asCount(results[2]?.meta?.changes),
+      deleted_coupons: asCount(results[3]?.meta?.changes),
       before_start: asCount(preview["before_start"]),
       extra: asCount(preview["extra"]),
       other: asCount(preview["other"]),
       deleted_coupon_legs: asCount(preview["coupon_legs"]),
+      jackpot_entries_deleted: asCount(results[2]?.meta?.changes),
       bankroll_transactions_detached: asCount(results[1]?.meta?.changes),
       bankroll_amounts_changed: false,
       predictions_and_match_results_deleted: false,
