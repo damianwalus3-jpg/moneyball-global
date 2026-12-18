@@ -29,6 +29,7 @@ export interface D1WorkerEnv {
   ODDS?: D1DatabaseBinding;
   MONEYBALL_OWNER_SETUP_CODE?: string;
   API_FOOTBALL_KEY?: string;
+  API_FOOTBALL_API_KEY?: string;
   API_FOOTBALL_PROXY_URL?: string;
   API_FOOTBALL_PROXY_TOKEN?: string;
   ODDSPAPI_API_KEY?: string;
