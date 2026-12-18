@@ -113,6 +113,18 @@ describe("D1 coupon finance reconciliation", () => {
     })).toMatchObject({ status: "pending", payout: null, pending_legs: 1 });
   });
 
+  it("keeps legacy open and in-play legs pending until a confirmed result settles them", () => {
+    expect(calculateD1CouponFinance({
+      stake: 5,
+      target_legs: 3,
+      legs: [
+        { status: "won", odds: 1.5 },
+        { status: "open", odds: 1.8 },
+        { status: "in_play", odds: 1.6 },
+      ],
+    })).toMatchObject({ status: "pending", pending_legs: 2, payout: null });
+  });
+
   it("marks the coupon lost as soon as any leg is lost", () => {
     expect(calculateD1CouponFinance({
       stake: 4,
