@@ -508,8 +508,8 @@ export async function runD1EuropeanArchiveBatch(
         const parsed=parseEuropeanArchiveStandings(result.payload["response"],leagueSeason);
         if (parsed.length) await saveStandingsPage(db,parsed,nowIso);
         await db.prepare(
-          "UPDATE mb_european_archive_seasons SET standings_status='complete',standings_synced_at=?,standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? WHERE league_id=? AND season=?",
-        ).bind(nowIso,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+          "UPDATE mb_european_archive_seasons SET standings_status=?,standings_synced_at=?,standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? WHERE league_id=? AND season=?",
+        ).bind(parsed.length>0?"complete":"unsupported",nowIso,nowIso,leagueSeason.league_id,leagueSeason.season).run();
       } catch (error) {
         const failure=apiFailure(error);
         summary.ok=false;
