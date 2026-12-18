@@ -27,7 +27,9 @@ export function partitionD1ResultMatches<
       country: typeof match.country === "string" ? match.country : null,
       competition: typeof match.competition === "string" ? match.competition : null,
       league: typeof match.league === "string" ? match.league : null,
-      gender: typeof match.gender === "string" ? match.gender : null,
+      gender: typeof match.gender === "string"
+        ? match.gender as "men" | "women" | "mixed" | "unknown"
+        : null,
       home_team: String(match.home_team ?? ""),
       away_team: String(match.away_team ?? ""),
       source: typeof match.source === "string" ? match.source : "",
