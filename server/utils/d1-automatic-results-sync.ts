@@ -424,6 +424,42 @@ export function buildD1PendingCouponLegSelectionDiagnosticsQuery(): string {
   );
 }
 
+/**
+ * Classify unresolved coupon legs by their result-pipeline blocker. Returns only
+ * aggregate counts—never teams, match IDs, owners, coupon IDs or selections.
+ */
+export function buildD1PendingCouponLegMatchDiagnosticsQuery(): string {
+  const normalizedStatus =
+    "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
+  const linkedMatchId = "COALESCE(p.match_id, cl.match_id)";
+  return (
+    "WITH pending_coupon_legs AS (" +
+    " SELECT cl.id, " + linkedMatchId + " AS linked_match_id, " +
+    " m.id AS found_match_id, m.source AS match_source, m.external_id, " +
+    " m.kickoff_at, m.status AS match_status, mr.match_id AS verified_result_match_id " +
+    " FROM coupon_legs cl INNER JOIN coupons c ON c.id = cl.coupon_id AND c.owner_id = cl.owner_id " +
+    " LEFT JOIN predictions p ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
+    " LEFT JOIN matches m ON m.id = " + linkedMatchId + " AND m.owner_id = cl.owner_id " +
+    " LEFT JOIN match_results mr ON mr.match_id = " + linkedMatchId +
+    " AND mr.owner_id = cl.owner_id AND mr.verified = 1 " +
+    " WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+    " AND " + normalizedStatus + " NOT IN ('won','lost','void')" +
+    ") " +
+    "SELECT CASE " +
+    " WHEN linked_match_id IS NULL THEN 'MISSING_MATCH_ID' " +
+    " WHEN found_match_id IS NULL THEN 'MATCH_ROW_MISSING' " +
+    " WHEN lower(COALESCE(match_source, '')) NOT IN ('api-football','api-football-history') THEN 'UNSUPPORTED_MATCH_SOURCE' " +
+    " WHEN COALESCE(external_id, '') NOT GLOB '[0-9]*' THEN 'INVALID_PROVIDER_FIXTURE_ID' " +
+    " WHEN julianday(kickoff_at) IS NULL THEN 'INVALID_KICKOFF' " +
+    " WHEN julianday(kickoff_at) < julianday('now', '-180 days') THEN 'OUTSIDE_LOOKBACK' " +
+    " WHEN verified_result_match_id IS NOT NULL THEN 'VERIFIED_RESULT_EXISTS' " +
+    " WHEN lower(COALESCE(match_status, '')) IN ('finished','postponed','cancelled','abandoned') THEN 'TERMINAL_MATCH_WITHOUT_VERIFIED_RESULT' " +
+    " WHEN julianday(kickoff_at) <= julianday('now') THEN 'PAST_KICKOFF_AWAITING_VERIFIED_RESULT' " +
+    " ELSE 'NOT_YET_KICKED_OFF' END AS blocker, COUNT(*) AS legs " +
+    "FROM pending_coupon_legs GROUP BY blocker ORDER BY legs DESC"
+  );
+}
+
 export function buildD1ReadyCouponReconciliationQuery(
   limit = MAX_COUPON_RECONCILIATION_SWEEP,
 ): { sql: string; bindings: number[] } {
