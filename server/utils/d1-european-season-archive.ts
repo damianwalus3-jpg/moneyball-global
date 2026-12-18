@@ -437,7 +437,7 @@ export async function runD1EuropeanArchiveBatch(
   if (!db) throw new Error("EUROPEAN_ARCHIVE_D1_UNAVAILABLE");
   if (!(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || (env.API_FOOTBALL_PROXY_URL && env.API_FOOTBALL_PROXY_TOKEN && env.API_FOOTBALL_PROXY_TOKEN.length >= 32))) {
     summary.ok=false;
-    summary.errors.push({code:"API_KEY_MISSING",message:"Brak klucza API-Football w ustawieniach serwera.",http_status:null});
+    summary.errors.push({code:"API_KEY_MISSING",message:"Brak klucza API-Football w ustawieniach serwera.",http_status:null,detail:null});
     return summary;
   }
 
