@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
+  buildSyntheticLimitedArchiveBaseline,
   evaluateChronologicalEuropeanArchiveBacktest,
   runD1EuropeanArchiveBacktest,
   type EuropeanArchiveBacktestTarget,
@@ -54,6 +55,54 @@ function archiveHistory(): HistoricalMatchRow[] {
 }
 
 describe("chronological European archive Poisson backtest", () => {
+  it("builds a per-target synthetic baseline with no look-ahead and at most four matches per team", () => {
+    const target = { ...TARGET };
+    const baseline = buildSyntheticLimitedArchiveBaseline(
+      [target],
+      new Map([[target.fixture_id, archiveHistory()]]),
+      4,
+    );
+    const rows = baseline.get(target.fixture_id) ?? [];
+    const homeAppearances = rows.filter((row) =>
+      row.home_team === target.home_team || row.away_team === target.home_team
+    ).length;
+    const awayAppearances = rows.filter((row) =>
+      row.home_team === target.away_team || row.away_team === target.away_team
+    ).length;
+
+    expect(rows).toHaveLength(8);
+    expect(homeAppearances).toBe(4);
+    expect(awayAppearances).toBe(4);
+    expect(rows.every((row) => row.source_type === "OWNER_VERIFIED")).toBe(true);
+    expect(rows.every((row) => Date.parse(row.kickoff_at ?? "") < Date.parse(target.kickoff_at))).toBe(true);
+    expect(rows.some((row) => row.id === "EUROPEAN_ARCHIVE:9001")).toBe(false);
+    expect(rows.some((row) => row.id === "EUROPEAN_ARCHIVE:109")).toBe(false);
+  });
+
+  it("produces a paired synthetic limited-history versus full-archive comparison", () => {
+    const target = { ...TARGET };
+    const archive = new Map([[target.fixture_id, archiveHistory()]]);
+    const baselineHistoryByTarget = buildSyntheticLimitedArchiveBaseline([target], archive, 4);
+    const result = evaluateChronologicalEuropeanArchiveBacktest({
+      targets: [target],
+      ownerHistory: [],
+      archiveHistory: archive,
+      baselineHistoryByTarget,
+      baselineMode: "synthetic_limited_archive",
+      archiveFixturesAvailable: 1000,
+      archiveResultsAvailable: 850,
+    });
+
+    expect(result.baseline_mode).toBe("synthetic_limited_archive");
+    expect(result.baseline.predictions).toBe(1);
+    expect(result.with_archive.predictions).toBe(1);
+    expect(result.paired.fixtures).toBe(1);
+    expect(result.paired.baseline.brier_score).not.toBeNull();
+    expect(result.paired.with_archive.log_loss).not.toBeNull();
+    expect(result.notes.some((note) => note.includes("kontrolowana symulacja"))).toBe(true);
+    expect(result.notes.some((note) => note.includes("a nie historia konta użytkownika"))).toBe(true);
+  });
+
   it("compares baseline and archive-augmented forecasts on the exact same chronological fixtures", () => {
     const target = { ...TARGET };
     const result = evaluateChronologicalEuropeanArchiveBacktest({
