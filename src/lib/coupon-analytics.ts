@@ -95,8 +95,8 @@ export function summarizeCoupons(
       continue;
     }
 
-    totalStaked += stake;
-    netProfit += coupon.status === "won" ? payout! - stake : -stake;
+    totalStaked += stake!;
+    netProfit += coupon.status === "won" ? payout! - stake! : -stake!;
   }
 
   const financeComplete = settled > 0 && financialRecordsMissing === 0;
