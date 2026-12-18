@@ -127,6 +127,17 @@ jobs:
           print("PASS: Cloudflare Preview is using the four isolated staging D1 databases.")
           PY
 
+      - name: Prepare deterministic first OpenFootball fixture file
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "UPDATE moneyball_import_state SET last_id='2026-27/pt.1.json',updated_at=datetime('now') WHERE dataset='openfootball_archive_v1'"
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "UPDATE mb_european_archive_seasons SET status='error',next_attempt_at=NULL,last_error_code='STAGING_REPLAY',updated_at=datetime('now') WHERE season=2024 AND league_name='Austrian Bundesliga' AND archive_source='OpenFootball'"
+          echo "Staging queue positioned immediately before 2024-25/at.1.json; other staged rows are preserved."
+
       - name: Create one-time Preview import secret
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -190,9 +201,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          fixtures="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS openfootball_fixtures FROM mb_european_archive_fixtures WHERE source='OpenFootball'" --json)"
-          seasons="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS complete_openfootball_seasons FROM mb_european_archive_seasons WHERE archive_source='OpenFootball' AND status='complete'" --json)"
-          cursor="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS cursor_rows FROM moneyball_import_state WHERE dataset='openfootball_archive_v1' AND last_id IS NOT NULL" --json)"
+          fixtures="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS openfootball_fixtures FROM mb_european_archive_fixtures WHERE source='OpenFootball' AND season=2024 AND league_id=(SELECT league_id FROM mb_european_archive_seasons WHERE season=2024 AND league_name='Austrian Bundesliga' AND archive_source='OpenFootball' LIMIT 1)" --json)"
+          seasons="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS complete_openfootball_seasons FROM mb_european_archive_seasons WHERE archive_source='OpenFootball' AND status='complete' AND season=2024 AND league_name='Austrian Bundesliga'" --json)"
+          cursor="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS cursor_rows FROM moneyball_import_state WHERE dataset='openfootball_archive_v1' AND last_id='2024-25/at.1.json'" --json)"
           python3 - "$fixtures" "$seasons" "$cursor" <<'PY'
           import json, sys
 
@@ -214,9 +225,9 @@ jobs:
           fixture_count = int(find_value(json.loads(sys.argv[1]), "openfootball_fixtures") or 0)
           season_count = int(find_value(json.loads(sys.argv[2]), "complete_openfootball_seasons") or 0)
           cursor_count = int(find_value(json.loads(sys.argv[3]), "cursor_rows") or 0)
-          if fixture_count <= 0 or season_count != 1 or cursor_count != 1:
+          if fixture_count != 194 or season_count != 1 or cursor_count != 1:
               raise SystemExit(
-                  f"FAIL: staging D1 integrity check: fixtures={fixture_count}, seasons={season_count}, cursor={cursor_count}"
+                  f"FAIL: expected 194 fixtures for Austrian Bundesliga 2024/25, one complete season and cursor at the first file; got fixtures={fixture_count}, seasons={season_count}, cursor={cursor_count}"
               )
           print(f"PASS staging D1: {fixture_count} OpenFootball fixtures, {season_count} complete season, {cursor_count} durable cursor.")
           PY
@@ -270,8 +281,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          fixtures="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS openfootball_fixtures FROM mb_european_archive_fixtures WHERE source='OpenFootball'" --json)"
-          complete_seasons="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS complete_openfootball_seasons FROM mb_european_archive_seasons WHERE archive_source='OpenFootball' AND status='complete'" --json)"
+          fixtures="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS openfootball_fixtures FROM mb_european_archive_fixtures WHERE source='OpenFootball' AND season=2024 AND league_id=(SELECT league_id FROM mb_european_archive_seasons WHERE season=2024 AND league_name='Austrian Bundesliga' AND archive_source='OpenFootball' LIMIT 1)" --json)"
+          complete_seasons="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS complete_openfootball_seasons FROM mb_european_archive_seasons WHERE archive_source='OpenFootball' AND status='complete' AND season=2024 AND league_name='Austrian Bundesliga'" --json)"
           cursor="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS cursor_rows FROM moneyball_import_state WHERE dataset='openfootball_archive_v1' AND last_id='2024-25/at.1.json'" --json)"
           python3 - "$fixtures" "$complete_seasons" "$cursor" <<'PY'
           import json, sys
@@ -296,7 +307,7 @@ jobs:
           cursor_count = int(find_value(json.loads(sys.argv[3]), "cursor_rows") or 0)
           if fixture_count != 194 or season_count != 1 or cursor_count != 1:
               raise SystemExit(
-                  f"FAIL idempotency: expected 194 unique fixtures, 1 complete season and 1 advanced cursor; got fixtures={fixture_count}, seasons={season_count}, cursor={cursor_count}"
+                  f"FAIL idempotency: expected 194 unique fixtures for Austrian Bundesliga 2024/25, 1 complete season and 1 advanced cursor; got fixtures={fixture_count}, seasons={season_count}, cursor={cursor_count}"
               )
           print("PASS idempotency: 194 unique OpenFootball fixture rows after two full imports; no duplicates; season complete; durable cursor advanced.")
           PY
