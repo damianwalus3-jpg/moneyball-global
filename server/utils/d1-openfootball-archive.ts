@@ -213,7 +213,7 @@ async function ensureSeasonParents(db: D1DatabaseBinding, season: number, nowIso
   // Never mark that shared row complete merely because one OpenFootball season file was fetched.
   await db.prepare(
     "INSERT INTO mb_european_archive_catalog " +
-    "(season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at,archive_source) " +
+    "(season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
     "VALUES (?,'queued',1,0,0,0,NULL,NULL,NULL,?,?) ON CONFLICT(season) DO NOTHING",
   ).bind(season, nowIso, nowIso).run();
 }
