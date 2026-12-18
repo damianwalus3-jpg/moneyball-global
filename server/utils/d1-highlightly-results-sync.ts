@@ -160,8 +160,8 @@ export function inspectHighlightlyMatches(
 
   const output: HighlightlyScoreMatch[] = [];
   const sameTeams = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch) =>
-    normalizePublicResultTeam(candidate.home_team) === normalizeResultTeam(feed.home_team) &&
-    normalizeResultTeam(candidate.away_team) === normalizeResultTeam(feed.away_team);
+    normalizePublicResultTeam(candidate.home_team) === normalizePublicResultTeam(feed.home_team) &&
+    normalizePublicResultTeam(candidate.away_team) === normalizePublicResultTeam(feed.away_team);
   const withinKickoffWindow = (candidate: D1ResultMatchIdentity, feed: HighlightlyScoreMatch) => {
     const a = Date.parse(String(candidate.kickoff_at ?? ""));
     const b = Date.parse(String(feed.kickoff_at ?? ""));
@@ -214,8 +214,8 @@ function confirmIndependentPair(
   highlightly: HighlightlyScoreMatch[],
 ): PublicScoreFixture | null {
   const exact = (fixture: { home_team: string; away_team: string; kickoff_at: string | null }): boolean => {
-    if (normalizeResultTeam(match.home_team) !== normalizeResultTeam(fixture.home_team)) return false;
-    if (normalizeResultTeam(match.away_team) !== normalizeResultTeam(fixture.away_team)) return false;
+    if (normalizePublicResultTeam(match.home_team) !== normalizePublicResultTeam(fixture.home_team)) return false;
+    if (normalizePublicResultTeam(match.away_team) !== normalizePublicResultTeam(fixture.away_team)) return false;
     const a = Date.parse(match.kickoff_at);
     const b = Date.parse(String(fixture.kickoff_at ?? ""));
     return brusselsDay(match.kickoff_at) === brusselsDay(fixture.kickoff_at) &&
@@ -470,8 +470,8 @@ export async function runD1HighlightlyResultsSync(
     const observationStatements = [];
     for (const match of matches) {
       const exactObservations = highlightly.filter((fixture) =>
-        normalizeResultTeam(match.home_team) === normalizeResultTeam(fixture.home_team) &&
-        normalizeResultTeam(match.away_team) === normalizeResultTeam(fixture.away_team) &&
+        normalizePublicResultTeam(match.home_team) === normalizePublicResultTeam(fixture.home_team) &&
+        normalizePublicResultTeam(match.away_team) === normalizePublicResultTeam(fixture.away_team) &&
         brusselsDay(match.kickoff_at) === brusselsDay(fixture.kickoff_at) &&
         Math.abs(Date.parse(match.kickoff_at) - Date.parse(String(fixture.kickoff_at ?? ""))) <= 6 * 60 * 60 * 1000,
       );
@@ -497,8 +497,8 @@ export async function runD1HighlightlyResultsSync(
     summary.matched_fixtures = observationStatements.length;
     for (const match of matches) {
       const matchRows = matches.filter((candidate) =>
-        normalizeResultTeam(candidate.home_team) === normalizeResultTeam(match.home_team) &&
-        normalizeResultTeam(candidate.away_team) === normalizeResultTeam(match.away_team) &&
+        normalizePublicResultTeam(candidate.home_team) === normalizePublicResultTeam(match.home_team) &&
+        normalizePublicResultTeam(candidate.away_team) === normalizePublicResultTeam(match.away_team) &&
         Math.abs(Date.parse(candidate.kickoff_at) - Date.parse(match.kickoff_at)) <= 6 * 60 * 60 * 1000,
       );
       if (matchRows.length !== 1) continue;
