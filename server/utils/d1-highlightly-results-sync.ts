@@ -145,10 +145,10 @@ export function selectD1HighlightlyResultDate(
     .map((date) => String(date).trim())
     .filter((date) => available.has(date)))];
   const slot = Number.isFinite(rotationSlot) ? Math.max(0, Math.trunc(rotationSlot)) : 0;
-  if (priorityDates.length === 0) return availableDates[slot % availableDates.length];
+  if (priorityDates.length === 0) return availableDates[slot % availableDates.length] ?? null;
 
   const backgroundDates = availableDates.filter((date) => !priorityDates.includes(date));
-  if (backgroundDates.length === 0) return priorityDates[slot % priorityDates.length];
+  if (backgroundDates.length === 0) return priorityDates[slot % priorityDates.length] ?? null;
 
   // Half of Highlightly's existing 30-minute request slots are reserved for
   // coupon dates; the other half preserve coverage of the remaining dates.
