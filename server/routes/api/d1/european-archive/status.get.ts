@@ -14,7 +14,7 @@ export default defineHandler(async (event) => {
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
   try {
-    const [catalog, seasons, fixtures, standings, failures] = await Promise.all([
+    const [catalog, seasons, fixtures, standings, failures, catalogCounts] = await Promise.all([
       db.prepare(
         "SELECT season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,last_error_code,next_attempt_at " +
         "FROM mb_european_archive_catalog ORDER BY season DESC",
@@ -44,6 +44,12 @@ export default defineHandler(async (event) => {
         "WHERE status='error' OR standings_status='error' " +
         "ORDER BY season DESC,country,league_name LIMIT 30",
       ).all<Record<string, unknown>>(),
+      db.prepare(
+        "SELECT SUM(CASE WHEN status IN ('queued','running') THEN 1 ELSE 0 END) AS pending," +
+        "SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS errors," +
+        "SUM(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS complete " +
+        "FROM mb_european_archive_catalog",
+      ).first<Record<string, unknown>>(),
     ]);
     return jsonResponse({
       ok: true,
@@ -56,8 +62,13 @@ export default defineHandler(async (event) => {
         league_seasons: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["league_seasons"] ?? 0), 0),
         complete: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["complete"] ?? 0), 0),
         standings_complete: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["standings_complete"] ?? 0), 0),
-        pending: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["pending"] ?? 0), 0),
-        errors: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["errors"] ?? 0), 0),
+        catalog_pending: Number(catalogCounts?.["pending"] ?? 0),
+        catalog_errors: Number(catalogCounts?.["errors"] ?? 0),
+        catalog_complete: Number(catalogCounts?.["complete"] ?? 0),
+        pending: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["pending"] ?? 0), 0) +
+          Number(catalogCounts?.["pending"] ?? 0),
+        errors: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["errors"] ?? 0), 0) +
+          Number(catalogCounts?.["errors"] ?? 0),
         unsupported: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["unsupported"] ?? 0), 0),
         fixtures_count: Number(fixtures?.["fixtures_count"] ?? 0),
         standings_count: Number(standings?.["standings_count"] ?? 0),

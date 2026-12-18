@@ -366,8 +366,8 @@ function Mecze(){
      </div>
      <div className="mt-3 grid gap-2 sm:grid-cols-3">
       {archiveQuery.data.catalog.map(item=><div key={item.season} className="rounded-lg bg-muted/40 px-3 py-2 text-xs">
-       <div className="flex items-center justify-between gap-2"><strong>Sezon {item.season}</strong><Badge variant={item.status==="complete"?"success":item.status==="error"?"destructive":"secondary"}>{item.status==="complete"?"Katalog gotowy":item.status==="error"?"Błąd katalogu":"Wczytywanie katalogu"}</Badge></div>
-       <div className="mt-1 text-muted-foreground">Strony: {item.pages_total?Math.min(item.next_page,item.pages_total)+"/"+item.pages_total:"—"} · ligi zarejestrowane: {item.leagues_imported}</div>
+       <div className="flex items-center justify-between gap-2"><strong>Sezon {item.season}</strong><Badge variant={item.status==="complete"?"success":item.status==="error"?"destructive":item.status==="running"?"default":"secondary"}>{item.status==="complete"?"Katalog gotowy":item.status==="error"?"Błąd katalogu":item.status==="running"?"Pobieranie katalogu":"Oczekuje w kolejce"}</Badge></div>
+       <div className="mt-1 text-muted-foreground">Strony: {item.pages_total?Math.min(item.next_page,item.pages_total)+"/"+item.pages_total:item.status==="queued"?"oczekuje na start":"—"} · ligi zarejestrowane: {item.leagues_imported}</div>
        {item.last_error_code&&<p className="mt-2 text-[11px] leading-5 text-destructive">Przyczyna: {archiveErrorLabel(item.last_error_code)} {item.next_attempt_at? "· kolejna próba: "+when(item.next_attempt_at):""}</p>}
       </div>)}
      </div>
