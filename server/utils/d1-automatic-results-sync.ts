@@ -376,6 +376,98 @@ async function getD1ReusableStoredResults(
   return output;
 }
 
+interface StoredD1HighlightlyObservation {
+  owner_id: string;
+  match_id: string;
+  highlightly_match_id: string;
+  status_short: string;
+  home_score: number | null;
+  away_score: number | null;
+  kickoff_at: string;
+  observed_at: string;
+}
+
+/**
+ * Select the latest fresh Highlightly observation already linked to this exact
+ * D1 match by the strict Highlightly parser. The stored match_id/owner_id link
+ * is authoritative; kickoff is rechecked before it is used for confirmation.
+ */
+export function selectD1FreshHighlightlyObservation(
+  match: DueMatch,
+  observations: StoredD1HighlightlyObservation[],
+  now = new Date(),
+): PublicScoreFixture | null {
+  const nowMs = now.getTime();
+  const cutoffMs = nowMs - 12 * 60 * 60 * 1000;
+  const matchKickoff = Date.parse(match.kickoff_at);
+  if (!Number.isFinite(matchKickoff)) return null;
+
+  const eligible = observations.filter((row) => {
+    if (row.owner_id !== match.owner_id || row.match_id !== match.id || !row.highlightly_match_id) return false;
+    const observedAt = Date.parse(row.observed_at);
+    const observationKickoff = Date.parse(row.kickoff_at);
+    if (!Number.isFinite(observedAt) || observedAt < cutoffMs || observedAt > nowMs) return false;
+    if (!Number.isFinite(observationKickoff) || brusselsDay(row.kickoff_at) !== brusselsDay(match.kickoff_at)) return false;
+    return Math.abs(observationKickoff - matchKickoff) <= 6 * 60 * 60 * 1000;
+  }).sort((a, b) => {
+    const delta = Date.parse(b.observed_at) - Date.parse(a.observed_at);
+    return delta || b.highlightly_match_id.localeCompare(a.highlightly_match_id);
+  });
+  const selected = eligible[0];
+  if (!selected) return null;
+
+  return {
+    source: "Highlightly",
+    external_match_id: selected.highlightly_match_id,
+    fixture_id: selected.highlightly_match_id,
+    status_short: String(selected.status_short ?? "").trim().toUpperCase(),
+    kickoff_at: selected.kickoff_at,
+    // Observations are stored only after strict team/kickoff matching to this
+    // canonical match. Use the canonical labels; never rematch by fuzzy names.
+    home_team: match.home_team,
+    away_team: match.away_team,
+    home_score: selected.home_score == null || !isScore(Number(selected.home_score))
+      ? null
+      : Number(selected.home_score),
+    away_score: selected.away_score == null || !isScore(Number(selected.away_score))
+      ? null
+      : Number(selected.away_score),
+  };
+}
+
+async function getD1FreshHighlightlyResults(
+  db: D1DatabaseBinding,
+  matches: DueMatch[],
+  now: Date,
+): Promise<Map<string, PublicScoreFixture>> {
+  const output = new Map<string, PublicScoreFixture>();
+  const matchIds = [...new Set(matches.map((match) => match.id))];
+  const cutoff = new Date(now.getTime() - 12 * 60 * 60 * 1000).toISOString();
+  const rowsByIdentity = new Map<string, StoredD1HighlightlyObservation[]>();
+
+  for (const chunk of chunkD1PendingResultMatchIds(matchIds)) {
+    const rows = await db.prepare(
+      "SELECT owner_id, match_id, highlightly_match_id, status_short, home_score, away_score, kickoff_at, observed_at " +
+      "FROM moneyball_highlightly_observations WHERE match_id IN (" +
+      chunk.map(() => "?").join(",") + ") AND observed_at >= ? " +
+      "ORDER BY observed_at DESC, id DESC",
+    ).bind(...chunk, cutoff).all<StoredD1HighlightlyObservation>();
+    for (const row of rows.results ?? []) {
+      const key = row.owner_id + "|" + row.match_id;
+      const list = rowsByIdentity.get(key) ?? [];
+      list.push(row);
+      rowsByIdentity.set(key, list);
+    }
+  }
+
+  for (const match of matches) {
+    const observations = rowsByIdentity.get(match.owner_id + "|" + match.id) ?? [];
+    const fixture = selectD1FreshHighlightlyObservation(match, observations, now);
+    if (fixture) output.set(match.id, fixture);
+  }
+  return output;
+}
+
 /**
  * Aggregate read-only diagnostics for active coupons. Does not expose owner IDs,
  * coupon IDs, stakes or bank balances; it only reports counts by coupon type/leg target.
@@ -1027,6 +1119,8 @@ export interface D1ResultSyncSummary {
   coupon_reconciliation_sweep_examined?: number;
   coupon_reconciliation_sweep_settled?: number;
   coupon_reconciliation_sweep_errors?: number;
+  stored_highlightly_observations_found?: number;
+  stored_highlightly_confirmations?: number;
   stored_dual_source_results_reused?: number;
   provider_errors?: string[];
 }
@@ -1135,7 +1229,7 @@ export async function runD1AutomaticResultSync(
     due_matches: due.length,
     out_of_scope_matches: scoped.excluded.length,
     provider_dates_requested: 0,
-    result_sources: ["API-Football", "FootyNomad", "ESPN", "TheSportsDB", "OpenLigaDB", "OpenMatchday"],
+    result_sources: ["API-Football", "FootyNomad", "ESPN", "Highlightly", "TheSportsDB", "OpenLigaDB", "OpenMatchday"],
     public_feed_dates_requested: 0,
     api_football_configured: Boolean((env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim() || "") || (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim())),
     api_football_transport: (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim()) ? "dedicated_egress" : ((env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim()) ? "direct" : "not_configured"),
@@ -1181,6 +1275,8 @@ export async function runD1AutomaticResultSync(
     coupon_reconciliation_sweep_examined: couponSweep.examined,
     coupon_reconciliation_sweep_settled: couponSweep.settled,
     coupon_reconciliation_sweep_errors: couponSweep.errors,
+    stored_highlightly_observations_found: 0,
+    stored_highlightly_confirmations: 0,
     stored_dual_source_results_reused: 0,
     provider_errors: [],
   };
@@ -1211,6 +1307,25 @@ export async function runD1AutomaticResultSync(
   }
 
   const matchesNeedingProviderCheck = due.filter((match) => !storedReusedMatchIds.has(match.id));
+  const storedHighlightlyResults = new Map<string, PublicScoreFixture>();
+  try {
+    const loadedHighlightlyResults = await getD1FreshHighlightlyResults(
+      db,
+      matchesNeedingProviderCheck,
+      now,
+    );
+    for (const [matchId, fixture] of loadedHighlightlyResults) {
+      storedHighlightlyResults.set(matchId, fixture);
+    }
+    summary.stored_highlightly_observations_found = storedHighlightlyResults.size;
+  } catch (error) {
+    // The independently persisted feed is an optional confirmation path.
+    // Its unavailability must not block the existing strict provider checks.
+    summary.provider_errors!.push(
+      "Highlightly stored observations: " +
+      (error instanceof Error ? error.message : "read_failed"),
+    );
+  }
   const dueById = new Map(matchesNeedingProviderCheck.map((match) => [match.id, match]));
   const priorityCouponMatches = oldestCouponMatchIds.flatMap((id) => {
     const match = dueById.get(id);
@@ -1315,11 +1430,13 @@ export async function runD1AutomaticResultSync(
         const apiIsTerminal = ["FT", "AET", "PEN", "AWD", "WO", "PST", "CANC", "ABD"].includes(
           String(apiObservation.status_short).toUpperCase(),
         );
+        const storedHighlightly = storedHighlightlyResults.get(match.id);
         const independentFeeds = [
           publicFeeds.footyNomad,
           publicFeeds.espn,
           publicFeeds.openLigaDb.fixtures,
           openMatchday.fixtures,
+          storedHighlightly ? [storedHighlightly] : [],
         ];
         for (const feed of independentFeeds) {
           const selectedIndependent = selectIndependentResultForMatch(
@@ -1342,6 +1459,9 @@ export async function runD1AutomaticResultSync(
             confirmed = apiConfirmation;
             confirmedBy = "API-Football+" + independentFixture.source;
             summary.api_football_confirmations = Number(summary.api_football_confirmations ?? 0) + 1;
+            if (independentFixture.source === "Highlightly") {
+              summary.stored_highlightly_confirmations = Number(summary.stored_highlightly_confirmations ?? 0) + 1;
+            }
             break;
           }
           // Two terminal observations disagree. Never overwrite this with a
@@ -1401,8 +1521,30 @@ export async function runD1AutomaticResultSync(
               } else {
                 additionalFailure = selectedOpenMatchday.failure ?? "OPENMATCHDAY_NOT_CONFIRMED";
               }
-            } else if (theSportsDbQueriesRemaining > 0) {
-              theSportsDbQueriesRemaining -= 1;
+            } else {
+              // Highlightly observations were already matched to this canonical
+              // fixture and persisted independently. Use one only when exactly
+              // one original public feed is missing and it agrees on final state
+              // and score. Existing disagreements never reach this fallback.
+              const storedHighlightly = storedHighlightlyResults.get(match.id);
+              const highlightlyMatches = storedHighlightly
+                ? getExactPublicFixtures(match, [storedHighlightly])
+                : [];
+              if (highlightlyMatches.length > 0) {
+                const highlightlyConfirmation = confirmPublicResult(
+                  match,
+                  primaryMatches,
+                  highlightlyMatches,
+                );
+                if (highlightlyConfirmation) {
+                  confirmed = highlightlyConfirmation;
+                  confirmedBy = primaryMatches[0]!.source + "+Highlightly";
+                  summary.stored_highlightly_confirmations = Number(summary.stored_highlightly_confirmations ?? 0) + 1;
+                } else {
+                  additionalFailure = "HIGHLIGHTLY_NOT_CONFIRMED";
+                }
+              } else if (theSportsDbQueriesRemaining > 0) {
+                theSportsDbQueriesRemaining -= 1;
               summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
               try {
                 const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
@@ -1429,8 +1571,9 @@ export async function runD1AutomaticResultSync(
                   (error instanceof Error ? error.message : "request_failed"),
                 );
               }
-            } else {
-              additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
+              } else {
+                additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
+              }
             }
           }
         }
