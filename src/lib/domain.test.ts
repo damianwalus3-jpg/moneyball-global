@@ -133,8 +133,8 @@ describe("automatic six-coupon package", () => {
 
   it("rejects candidates with invalid prices or probabilities", () => {
     const candidates = packageCandidates().map((pick) => ({ ...pick }));
-    candidates[9] = { ...candidates[9], odds: 1 };
-    candidates[10] = { ...candidates[10], probability: 65 };
+    candidates[9].odds = 1;
+    candidates[10].probability = 65;
     expect(buildAutomaticCouponPackage(candidates)).toBeNull();
   });
 });
