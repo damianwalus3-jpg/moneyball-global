@@ -95,8 +95,10 @@ describe("independent public score feeds", () => {
     const footy = parseFootyNomadResultsForMatches(footyHtml, "2026-12-17", [match]);
     const espn = parseEspnResults(espnPayload, "bel.1");
 
-    expect(checkPublicResultConfirmation(match, [], espn).failure).toBe("FOOTYNOMAD_MATCH_NOT_UNIQUE");
-    expect(checkPublicResultConfirmation(match, footy, []).failure).toBe("ESPN_MATCH_NOT_UNIQUE");
+    expect(checkPublicResultConfirmation(match, [], espn).failure).toBe("FOOTYNOMAD_MATCH_MISSING");
+    expect(checkPublicResultConfirmation(match, footy, []).failure).toBe("ESPN_MATCH_MISSING");
+    expect(checkPublicResultConfirmation(match, [...footy, ...footy], espn).failure).toBe("FOOTYNOMAD_MATCH_NOT_UNIQUE");
+    expect(checkPublicResultConfirmation(match, footy, [...espn, ...espn]).failure).toBe("ESPN_MATCH_NOT_UNIQUE");
 
     const inProgressEspn = parseEspnResults({
       events: [{ ...espnPayload.events[0], status: { type: { name: "STATUS_IN_PROGRESS", completed: false } } }],

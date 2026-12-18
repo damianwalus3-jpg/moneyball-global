@@ -178,7 +178,9 @@ export type ConfirmedPublicResult =
   | { home: 0; away: 0; status: "void"; void_status: "PST" | "CANC" | "ABD" };
 
 export type PublicResultConfirmationFailure =
+  | "FOOTYNOMAD_MATCH_MISSING"
   | "FOOTYNOMAD_MATCH_NOT_UNIQUE"
+  | "ESPN_MATCH_MISSING"
   | "ESPN_MATCH_NOT_UNIQUE"
   | "STATUS_MISMATCH"
   | "VOID_STATUS_MISMATCH"
@@ -204,8 +206,10 @@ export function checkPublicResultConfirmation(
 ): PublicResultConfirmationCheck {
   const footyMatches = footyNomad.filter((feed) => exactFeedMatch(match, feed));
   const espnMatches = espn.filter((feed) => exactFeedMatch(match, feed));
-  if (footyMatches.length !== 1) return { result: null, failure: "FOOTYNOMAD_MATCH_NOT_UNIQUE" };
-  if (espnMatches.length !== 1) return { result: null, failure: "ESPN_MATCH_NOT_UNIQUE" };
+  if (footyMatches.length === 0) return { result: null, failure: "FOOTYNOMAD_MATCH_MISSING" };
+  if (footyMatches.length > 1) return { result: null, failure: "FOOTYNOMAD_MATCH_NOT_UNIQUE" };
+  if (espnMatches.length === 0) return { result: null, failure: "ESPN_MATCH_MISSING" };
+  if (espnMatches.length > 1) return { result: null, failure: "ESPN_MATCH_NOT_UNIQUE" };
   const footy = footyMatches[0];
   const scoreFeed = espnMatches[0];
   if (!footy) return { result: null, failure: "FOOTYNOMAD_MATCH_NOT_UNIQUE" };
