@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: moneyball-preview-d1
+  cancel-in-progress: false
+
 jobs:
   provision:
     if: github.event.pull_request.head.ref == 'feature/openfootball-free-archive-import' && github.event.pull_request.head.repo.full_name == github.repository
@@ -147,7 +151,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Apply additive migrations to isolated staging databases only
+      - name: Apply only missing migrations to isolated staging databases
         shell: bash
         run: |
           set -euo pipefail
@@ -156,8 +160,65 @@ jobs:
             moneyball-preview-predictions-a \
             moneyball-preview-predictions-b \
             moneyball-preview-odds; do
-            echo "Applying migrations to staging database: $database"
-            bunx wrangler d1 migrations apply "$database" --remote --config wrangler.preview-migrations.jsonc
+            echo "Checking migration ledger in staging database: $database"
+            table_json="$(bunx wrangler d1 execute "$database" --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS has_migrations_table FROM sqlite_master WHERE type='table' AND name='d1_migrations'" --json)"
+            has_table="$(python3 - "$table_json" <<'PY'
+          import json, sys
+
+          def find_value(value, key):
+              if isinstance(value, dict):
+                  if key in value:
+                      return value[key]
+                  for child in value.values():
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              elif isinstance(value, list):
+                  for child in value:
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              return None
+
+          payload = json.loads(sys.argv[1])
+          print(int(find_value(payload, "has_migrations_table") or 0))
+          PY
+            )"
+            applied=0
+            if [[ "$has_table" == "1" ]]; then
+              migration_json="$(bunx wrangler d1 execute "$database" --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS migrations_applied FROM d1_migrations WHERE name GLOB '[0-9][0-9][0-9][0-9]_*.sql'" --json)"
+              applied="$(python3 - "$migration_json" <<'PY'
+          import json, sys
+
+          def find_value(value, key):
+              if isinstance(value, dict):
+                  if key in value:
+                      return value[key]
+                  for child in value.values():
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              elif isinstance(value, list):
+                  for child in value:
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              return None
+
+          payload = json.loads(sys.argv[1])
+          print(int(find_value(payload, "migrations_applied") or 0))
+          PY
+              )"
+            fi
+            if (( applied > 13 )); then
+              echo "FAIL: $database has $applied migrations; expected exactly 13."
+              exit 1
+            elif (( applied == 13 )); then
+              echo "PASS: $database already has 13/13 migrations; skipping DDL."
+            else
+              echo "Applying missing migrations to $database (currently $applied/13)."
+              bunx wrangler d1 migrations apply "$database" --remote --config wrangler.preview-migrations.jsonc
+            fi
           done
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
