@@ -218,7 +218,6 @@ function Panel() {
                           <span>{leg.home_score != null && leg.away_score != null
                             ? "Wynik: " + leg.home_score + ":" + leg.away_score + " · " + (leg.result_verified === true || Number(leg.result_verified) === 1 ? "potwierdzony" : "niepotwierdzony")
                             : "Wynik: oczekuje na potwierdzenie"}</span>
-                          <span>{statusLabel(leg.status)}</span>
                         </div>
                       </div>)}
                     </div>}
