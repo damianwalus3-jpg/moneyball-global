@@ -280,7 +280,7 @@ function Kupony() {
                     disabled={cleanupHistory.isPending || cleanupPreview.total === 0}
                     onClick={(event) => {
                       event.preventDefault();
-                      cleanupHistory.mutate();
+                      cleanupHistory.mutate({});
                     }}
                   >
                     {cleanupHistory.isPending ? "Czyszczę…" : "Tak, usuń starą historię"}
@@ -291,7 +291,7 @@ function Kupony() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => refreshResults.mutate()}
+              onClick={() => refreshResults.mutate({})}
               disabled={refreshResults.isPending}
             >
               <RefreshCw className={refreshResults.isPending ? "animate-spin" : ""} />
