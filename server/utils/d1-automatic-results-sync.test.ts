@@ -13,7 +13,9 @@ import {
   isReusableD1VerifiedResult,
   selectFairD1ResultDates,
   selectIndependentResultForMatch,
+  selectD1FreshHighlightlyObservation,
 } from "./d1-automatic-results-sync";
+import { confirmPublicResult } from "./d1-results-public-feeds";
 
 describe("D1 pending result ID batching", () => {
   it("keeps every bound-ID query at or below 40 unique IDs", () => {
@@ -145,6 +147,107 @@ describe("pending coupon Highlightly observation diagnostics", () => {
     expect(sql).not.toContain("home_team");
     expect(sql).not.toContain("away_team");
     expect(sql).not.toContain("coupon_id AS");
+  });
+});
+
+describe("stored Highlightly confirmation for pending coupon matches", () => {
+  const match = {
+    id: "match-1",
+    owner_id: "owner-1",
+    external_id: "12345",
+    source: "API-Football",
+    home_team: "Club Brugge",
+    away_team: "KAA Gent",
+    kickoff_at: "2026-12-18T18:00:00.000Z",
+    status: "finished",
+  };
+  const now = new Date("2026-12-18T18:50:00.000Z");
+
+  const observation = (overrides: Record<string, unknown> = {}) => ({
+    owner_id: "owner-1",
+    match_id: "match-1",
+    highlightly_match_id: "hl-987",
+    status_short: "FT",
+    home_score: 2,
+    away_score: 1,
+    kickoff_at: match.kickoff_at,
+    observed_at: "2026-12-18T18:40:00.000Z",
+    ...overrides,
+  });
+
+  it("selects only the newest fresh observation linked to the exact owner and match", () => {
+    const selected = selectD1FreshHighlightlyObservation(match, [
+      observation({ highlightly_match_id: "hl-old", observed_at: "2026-12-18T17:10:00.000Z", home_score: 1 }),
+      observation({ highlightly_match_id: "hl-new", observed_at: "2026-12-18T18:40:00.000Z", home_score: 2 }),
+      observation({ owner_id: "other-owner", highlightly_match_id: "foreign-owner" }),
+      observation({ match_id: "other-match", highlightly_match_id: "foreign-match" }),
+    ], now);
+
+    expect(selected).toMatchObject({
+      source: "Highlightly",
+      fixture_id: "hl-new",
+      external_match_id: "hl-new",
+      status_short: "FT",
+      home_team: "Club Brugge",
+      away_team: "KAA Gent",
+      home_score: 2,
+      away_score: 1,
+    });
+  });
+
+  it("rejects stale, future and kickoff-mismatched observations", () => {
+    expect(selectD1FreshHighlightlyObservation(match, [
+      observation({ observed_at: "2026-12-18T06:00:00.000Z" }),
+    ], now)).toBeNull();
+
+    expect(selectD1FreshHighlightlyObservation(match, [
+      observation({ observed_at: "2026-12-18T19:00:00.000Z" }),
+    ], now)).toBeNull();
+
+    expect(selectD1FreshHighlightlyObservation(match, [
+      observation({ kickoff_at: "2026-12-18T08:00:00.000Z" }),
+    ], now)).toBeNull();
+  });
+
+  it("confirms a stored Highlightly score only when the independent primary feed agrees", () => {
+    const highlightly = selectD1FreshHighlightlyObservation(match, [observation()], now);
+    expect(highlightly).not.toBeNull();
+    const espn = [{
+      source: "ESPN",
+      fixture_id: "espn-1",
+      external_match_id: "esp.1:espn-1",
+      status_short: "FT",
+      kickoff_at: match.kickoff_at,
+      home_team: match.home_team,
+      away_team: match.away_team,
+      home_score: 2,
+      away_score: 1,
+    }];
+    expect(confirmPublicResult(match, espn, highlightly ? [highlightly] : [])).toEqual({
+      home: 2, away: 1, status: "finished",
+    });
+  });
+
+  it("does not override a score or terminal-state disagreement with Highlightly", () => {
+    const highlightly = selectD1FreshHighlightlyObservation(match, [observation()], now);
+    const conflictingScore = [{
+      source: "FootyNomad",
+      fixture_id: "fn-1",
+      external_match_id: "fn-1",
+      status_short: "FT",
+      kickoff_at: match.kickoff_at,
+      home_team: match.home_team,
+      away_team: match.away_team,
+      home_score: 3,
+      away_score: 1,
+    }];
+    const liveStatus = [{
+      ...conflictingScore[0]!,
+      status_short: "2H",
+      home_score: 2,
+    }];
+    expect(confirmPublicResult(match, conflictingScore, highlightly ? [highlightly] : [])).toBeNull();
+    expect(confirmPublicResult(match, liveStatus, highlightly ? [highlightly] : [])).toBeNull();
   });
 });
 
