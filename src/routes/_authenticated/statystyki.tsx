@@ -1,10 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Target } from "lucide-react";
+import { d1CouponsQuery, liveD1StatisticsQuery } from "@/lib/queries";
+import { buildMonthlyCouponTrend, getCouponAnalyticsType, summarizeCoupons } from "@/lib/coupon-analytics";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fmtMoney, fmtPct } from "@/lib/format";
-import { liveD1StatisticsQuery } from "@/lib/queries";
 export const Route=createFileRoute("/_authenticated/statystyki")({
  head:()=>({meta:[{title:"Statystyki — MONEYBALL GLOBAL 2.0"}]}),
  loader:({context})=>context.queryClient.ensureQueryData(liveD1StatisticsQuery()),
@@ -12,9 +13,18 @@ export const Route=createFileRoute("/_authenticated/statystyki")({
 });
 function Statystyki(){
  const q=useQuery({...liveD1StatisticsQuery(),staleTime:20_000,refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:60_000});
+ const couponQuery=useQuery({...d1CouponsQuery(),staleTime:30_000,refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:5*60_000});
  if(q.isPending)return <PageLoader/>;
  if(q.isError||!q.data)return <div className="surface-card p-4 text-sm text-destructive">Błąd odczytu statystyk D1: {q.error?.message} <Button size="sm" variant="outline" onClick={()=>void q.refetch()}>Odśwież</Button></div>;
  const s=q.data;
+ const couponRows=couponQuery.data??[];
+ const couponSummary=summarizeCoupons(couponRows);
+ const monthlyTrend=buildMonthlyCouponTrend(couponRows,6);
+ const couponGroups=[
+  {type:"MAIN" as const,title:"MAIN",description:"Kupony pojedyncze"},
+  {type:"MEGA" as const,title:"MEGA",description:"Kupony AKO"},
+  {type:"JACKPOT" as const,title:"JACKPOT",description:"Kupony wysokiego AKO"},
+ ];
  return <div><PageHeader eyebrow="Wyniki decyzji i finanse" title="Statystyki" description="Skuteczność prognoz, jakość decyzji i wynik finansowy w oparciu o zapisane oraz zweryfikowane dane." actions={<Button variant="outline" onClick={()=>void q.refetch()} disabled={q.isFetching}>Odśwież</Button>}/>
   <section className="surface-hero mb-4 flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
    <div><div className="eyebrow text-primary">Bilans finansowy</div><div className={`num mt-1 text-3xl font-bold sm:text-4xl ${s.finance.net_profit>=0?"text-success":"text-destructive"}`}>{fmtMoney(s.finance.net_profit)}</div><p className="mt-1 text-xs text-muted-foreground">Wynik netto zarejestrowany w statystykach MONEYBALL.</p></div>
@@ -24,6 +34,59 @@ function Statystyki(){
    <StatCard label="Prognozy" value={s.predictions.total} icon={Target}/><StatCard label="Zatwierdzone" value={s.predictions.approved} tone="primary"/><StatCard label="Odrzucone" value={s.predictions.rejected}/><StatCard label="Skuteczność" value={fmtPct(s.predictions.win_rate)}/>
    <StatCard label="Kupony" value={s.coupons.total}/><StatCard label="W grze" value={s.coupons.pending}/><StatCard label="Świeże kursy (6h)" value={s.fresh_quotes}/><StatCard label="Bankroll" value={s.finance.bankroll==null?"—":fmtMoney(s.finance.bankroll)}/>
   </div>
+  <section className="surface-card mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><h2 className="font-bold uppercase">Historia i skuteczność kuponów</h2><p className="mt-1 max-w-2xl text-xs text-muted-foreground">Każdy zapisany kupon liczony jest jeden raz. Skuteczność = wygrane ÷ (wygrane + przegrane). Kupony w grze, zwroty i anulowane nie zmieniają tego procentu.</p></div>
+    <Button size="sm" variant="outline" asChild><Link to="/kupony">Otwórz pełną historię</Link></Button>
+   </div>
+   {couponQuery.isPending?<p className="mt-4 text-sm text-muted-foreground">Ładowanie historii kuponów…</p>:couponQuery.isError?<div role="alert" className="mt-4 text-sm text-destructive">Nie udało się pobrać historii kuponów: {couponQuery.error instanceof Error?couponQuery.error.message:"błąd odczytu D1"} <Button className="ml-2" size="sm" variant="outline" onClick={()=>void couponQuery.refetch()}>Ponów</Button></div>:<>
+    <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+     <div className="rounded-xl border border-border p-3"><div className="eyebrow">Kupony zapisane</div><div className="num mt-1 text-2xl font-bold">{couponSummary.total}</div></div>
+     <div className="rounded-xl border border-border p-3"><div className="eyebrow">Rozliczone (W + P)</div><div className="num mt-1 text-2xl font-bold">{couponSummary.settled}</div></div>
+     <div className="rounded-xl border border-border p-3"><div className="eyebrow">Skuteczność kuponów</div><div className="num mt-1 text-2xl font-bold">{fmtPct(couponSummary.winRate)}</div></div>
+     <div className="rounded-xl border border-border p-3"><div className="eyebrow">Oczekujące</div><div className="num mt-1 text-2xl font-bold">{couponSummary.pending}</div></div>
+    </div>
+    <div className="mt-4 grid gap-3 md:grid-cols-3">
+     {couponGroups.map(group=>{
+      const rows=couponRows.filter(c=>getCouponAnalyticsType(c.coupon_type)===group.type);
+      const stats=summarizeCoupons(rows);
+      const width=Math.max(0,Math.min(100,stats.winRate??0));
+      return <article key={group.type} className="rounded-xl border border-border p-4">
+       <div className="flex items-start justify-between gap-2"><div><div className="eyebrow text-primary">{group.title}</div><h3 className="mt-1 font-semibold">{group.description}</h3></div><span className="rounded-full border border-border px-2.5 py-1 text-xs font-semibold">{stats.total} kuponów</span></div>
+       <div className="mt-4 flex items-end justify-between gap-2"><span className="text-sm text-muted-foreground">Skuteczność</span><strong className="num text-2xl">{fmtPct(stats.winRate)}</strong></div>
+       <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={"Skuteczność "+group.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={width}><div className="h-full rounded-full bg-primary transition-[width]" style={{width:width+"%"}}/></div>
+       <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+        <div><span className="text-muted-foreground">Wygrane</span><div className="num font-semibold">{stats.won}</div></div>
+        <div><span className="text-muted-foreground">Przegrane</span><div className="num font-semibold">{stats.lost}</div></div>
+        <div><span className="text-muted-foreground">W grze</span><div className="num font-semibold">{stats.pending}</div></div>
+        <div><span className="text-muted-foreground">Zwroty / anulowane</span><div className="num font-semibold">{stats.void+stats.cancelled}</div></div>
+       </div>
+       <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm"><span className="text-muted-foreground">ROI</span><strong className="num">{fmtPct(stats.roi)}</strong></div>
+       <div className="mt-1 flex items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">Bilans netto</span><strong className="num">{stats.netProfit==null?"—":fmtMoney(stats.netProfit)}</strong></div>
+       {stats.financialRecordsMissing>0&&<p className="mt-2 text-xs text-warning">Brakuje danych finansowych dla {stats.financialRecordsMissing} kuponów. ROI nie jest szacowane.</p>}
+      </article>;
+     })}
+    </div>
+    {couponSummary.otherStatus>0&&<p className="mt-3 text-xs text-muted-foreground">Poza standardowymi statusami: {couponSummary.otherStatus} rekordów. Zostają wyłączone ze skuteczności.</p>}
+    {monthlyTrend.length>0&&<section className="mt-5 border-t border-border pt-4">
+     <div><h3 className="font-bold uppercase">Skuteczność w czasie</h3><p className="mt-1 text-xs text-muted-foreground">Ostatnie 6 miesięcy z rozliczonymi kuponami · miesiąc rozliczenia w czasie belgijskim.</p></div>
+     <div className="mt-3 space-y-3">
+      {monthlyTrend.map(month=><div key={month.key} className="grid grid-cols-[52px_1fr_auto] items-center gap-3">
+       <span className="text-xs font-semibold capitalize text-muted-foreground">{month.label}</span>
+       <div className="min-w-0">
+        <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={"Skuteczność "+month.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={month.winRate}>
+         <div className="h-full rounded-full bg-primary" style={{width:month.winRate+"%"}}/>
+        </div>
+        <div className="mt-1 text-[11px] text-muted-foreground">W: {month.won} · P: {month.lost}</div>
+       </div>
+       <strong className="num text-sm">{fmtPct(month.winRate)}</strong>
+      </div>)}
+     </div>
+    </section>}
+
+    {couponRows.some(c=>getCouponAnalyticsType(c.coupon_type)==="OTHER")&&<div className="mt-3 rounded-lg border border-border p-3 text-sm"><strong>Pozostałe / historyczne typy:</strong> {summarizeCoupons(couponRows.filter(c=>getCouponAnalyticsType(c.coupon_type)==="OTHER")).total} kuponów. Nie są przypisywane do MAIN, MEGA ani JACKPOT.</div>}
+   </>}
+  </section>
   <section className="surface-card mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Skuteczność wszystkich typów</h2><p className="mt-1 text-xs text-muted-foreground">Porównanie typów wykorzystanych w kuponach z zaakceptowanymi, ale niewybranymi. Wyniki liczone wyłącznie po zweryfikowanym rozliczeniu.</p><div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Wybrane do kuponów</div><div className="num text-2xl font-semibold">{s.selection_groups.selected.total}</div><div className="mt-1 text-sm">W: {s.selection_groups.selected.won} · P: {s.selection_groups.selected.lost} · Oczekujące: {s.selection_groups.selected.pending}</div><div className="mt-1 text-sm font-semibold">Skuteczność: {fmtPct(s.selection_groups.selected.win_rate)}</div></div>
    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Zatwierdzone, niewybrane</div><div className="num text-2xl font-semibold">{s.selection_groups.approved_unselected.total}</div><div className="mt-1 text-sm">W: {s.selection_groups.approved_unselected.won} · P: {s.selection_groups.approved_unselected.lost} · Oczekujące: {s.selection_groups.approved_unselected.pending}</div><div className="mt-1 text-sm font-semibold">Skuteczność: {fmtPct(s.selection_groups.approved_unselected.win_rate)}</div></div>
