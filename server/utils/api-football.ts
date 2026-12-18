@@ -85,6 +85,47 @@ export function readRateLimitRemaining(headers: Headers): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+
+/** Extracts a short, redacted provider diagnostic suitable for shared application status. */
+export function safeApiFootballErrorDetail(errors: unknown, httpStatus: number | null): string | null {
+  if (errors == null || errors === "" || errors === false) {
+    return httpStatus == null ? null : "HTTP " + httpStatus;
+  }
+  const parts: string[] = [];
+  const append = (value: unknown, key = "") => {
+    if (parts.join(" ").length >= 300) return;
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      const text = String(value).replace(/[\r\n\t]+/g, " ").trim();
+      if (text) parts.push((key ? key + ": " : "") + text);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value.slice(0, 5)) append(item, key);
+      return;
+    }
+    if (value && typeof value === "object") {
+      for (const [name, item] of Object.entries(value as Record<string, unknown>).slice(0, 8)) {
+        if (/api.?key|token|authorization|secret|password/i.test(name)) {
+          parts.push(name + ": [redacted]");
+        } else {
+          append(item, name);
+        }
+      }
+    }
+  };
+  append(errors);
+  let detail = parts.join("; ");
+  detail = detail
+    .replace(/(bearer\s+)[a-z0-9._~+\/-]+/gi, "$1[redacted]")
+    .replace(/((?:api[-_ ]?key|token|authorization|secret|password)\s*[:=]\s*)[^;, ]+/gi, "$1[redacted]")
+    .replace(/\b[a-f0-9]{32,}\b/gi, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+  if (!detail) detail = "Provider returned an error without a readable message.";
+  return (httpStatus == null ? "" : "HTTP " + httpStatus + " — ") + detail;
+}
+
 export interface ApiFootballTransportConfig {
   apiKey: string;
   proxyUrl?: string | undefined;

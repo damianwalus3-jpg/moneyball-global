@@ -9,6 +9,7 @@ import {
   classifyApiFootballFailure,
   classifyApiFootballNetworkFailure,
   fetchApiFootball,
+  safeApiFootballErrorDetail,
 } from "./api-football";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
@@ -19,7 +20,7 @@ const RATE_LIMIT_RETRY_DELAY_MS = 12 * 60 * 60 * 1000;
 const CURRENT_SEASON_REFRESH_MS = 24 * 60 * 60 * 1000;
 
 type RecordValue = Record<string, unknown>;
-type ArchiveProviderError = { code: string; message: string; http_status: number | null };
+type ArchiveProviderError = { code: string; message: string; http_status: number | null; detail: string | null };
 
 export interface EuropeanArchiveLeagueSeason {
   league_id: number;
@@ -282,14 +283,14 @@ export function parseEuropeanArchiveStandings(
 function providerMessage(response: Response, payload: unknown): ArchiveProviderError {
   const errors = isRecord(payload) ? payload["errors"] : undefined;
   const failure = classifyApiFootballFailure(response.status, errors);
-  return { code: failure.code, message: failure.message, http_status: failure.http_status };
+  return { code: failure.code, message: failure.message, http_status: failure.http_status, detail: safeApiFootballErrorDetail(errors, response.status) };
 }
 
 function apiFailure(error: unknown): ArchiveProviderError {
   const diagnostic = (error as Error & { diagnostic?: ArchiveProviderError })?.diagnostic;
   if (diagnostic) return diagnostic;
   const failure = classifyApiFootballNetworkFailure();
-  return { code: failure.code, message: failure.message, http_status: failure.http_status };
+  return { code: failure.code, message: failure.message, http_status: failure.http_status, detail: error instanceof Error ? error.message.slice(0, 180) : "Network request failed" };
 }
 
 async function requestApiFootball(
@@ -436,7 +437,7 @@ export async function runD1EuropeanArchiveBatch(
   if (!db) throw new Error("EUROPEAN_ARCHIVE_D1_UNAVAILABLE");
   if (!(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || (env.API_FOOTBALL_PROXY_URL && env.API_FOOTBALL_PROXY_TOKEN && env.API_FOOTBALL_PROXY_TOKEN.length >= 32))) {
     summary.ok=false;
-    summary.errors.push({code:"API_KEY_MISSING",message:"Brak klucza API-Football w ustawieniach serwera.",http_status:null});
+    summary.errors.push({code:"API_KEY_MISSING",message:"Brak klucza API-Football w ustawieniach serwera.",http_status:null,detail:null});
     return summary;
   }
 
@@ -468,7 +469,7 @@ export async function runD1EuropeanArchiveBatch(
         const pageCurrent=Math.max(1,asInt(paging["current"])??page);
         const complete=pageCurrent>=result.pagesTotal;
         await db.prepare(
-          "UPDATE mb_european_archive_catalog SET status=?,next_page=?,pages_total=?,leagues_seen=leagues_seen+?,leagues_imported=?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,updated_at=? WHERE season=?",
+          "UPDATE mb_european_archive_catalog SET status=?,next_page=?,pages_total=?,leagues_seen=leagues_seen+?,leagues_imported=?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,last_error_detail=NULL,updated_at=? WHERE season=?",
         ).bind(complete?"complete":"queued",complete?page:pageCurrent+1,result.pagesTotal,
           Array.isArray(result.payload["response"])?result.payload["response"].length:0,
           Number(importedCount?.count??0),nowIso,nowIso,catalog.season).run();
@@ -480,8 +481,8 @@ export async function runD1EuropeanArchiveBatch(
         summary.ok=false;
         summary.errors.push(failure);
         await db.prepare(
-          "UPDATE mb_european_archive_catalog SET status='error',next_attempt_at=?,last_error_code=?,updated_at=? WHERE season=?",
-        ).bind(retryAt(failure.code,now),failure.code,nowIso,catalog.season).run();
+          "UPDATE mb_european_archive_catalog SET status='error',next_attempt_at=?,last_error_code=?,last_error_detail=?,updated_at=? WHERE season=?",
+        ).bind(retryAt(failure.code,now),failure.code,failure.detail,nowIso,catalog.season).run();
         break;
       }
     }
@@ -516,15 +517,15 @@ export async function runD1EuropeanArchiveBatch(
         const parsed=parseEuropeanArchiveStandings(result.payload["response"],leagueSeason);
         if (parsed.length) await saveStandingsPage(db,parsed,nowIso);
         await db.prepare(
-          "UPDATE mb_european_archive_seasons SET standings_status=?,standings_synced_at=?,standings_next_attempt_at=NULL,standings_last_error_code=NULL,updated_at=? WHERE league_id=? AND season=?",
+          "UPDATE mb_european_archive_seasons SET standings_status=?,standings_synced_at=?,standings_next_attempt_at=NULL,standings_last_error_code=NULL,standings_last_error_detail=NULL,updated_at=? WHERE league_id=? AND season=?",
         ).bind(parsed.length>0?"complete":"unsupported",nowIso,nowIso,leagueSeason.league_id,leagueSeason.season).run();
       } catch (error) {
         const failure=apiFailure(error);
         summary.ok=false;
         summary.errors.push(failure);
         await db.prepare(
-          "UPDATE mb_european_archive_seasons SET standings_status='error',standings_next_attempt_at=?,standings_last_error_code=?,updated_at=? WHERE league_id=? AND season=?",
-        ).bind(retryAt(failure.code,now),failure.code,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+          "UPDATE mb_european_archive_seasons SET standings_status='error',standings_next_attempt_at=?,standings_last_error_code=?,standings_last_error_detail=?,updated_at=? WHERE league_id=? AND season=?",
+        ).bind(retryAt(failure.code,now),failure.code,failure.detail,nowIso,leagueSeason.league_id,leagueSeason.season).run();
         break;
       }
       continue;
@@ -555,7 +556,7 @@ export async function runD1EuropeanArchiveBatch(
         "SELECT COUNT(*) AS count FROM mb_european_archive_fixtures WHERE league_id=? AND season=?",
       ).bind(leagueSeason.league_id,leagueSeason.season).first<{count:number}>();
       await db.prepare(
-        "UPDATE mb_european_archive_seasons SET status=?,next_page=?,pages_total=?,fixtures_count=?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,updated_at=? WHERE league_id=? AND season=?",
+        "UPDATE mb_european_archive_seasons SET status=?,next_page=?,pages_total=?,fixtures_count=?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,last_error_detail=NULL,updated_at=? WHERE league_id=? AND season=?",
       ).bind(complete?"complete":"queued",complete?page:pageCurrent+1,result.pagesTotal,
         Number(count?.count??0),nowIso,nowIso,leagueSeason.league_id,leagueSeason.season).run();
       summary.fixture_pages_saved++;
@@ -565,8 +566,8 @@ export async function runD1EuropeanArchiveBatch(
       summary.ok=false;
       summary.errors.push(failure);
       await db.prepare(
-        "UPDATE mb_european_archive_seasons SET status='error',next_attempt_at=?,last_error_code=?,updated_at=? WHERE league_id=? AND season=?",
-      ).bind(retryAt(failure.code,now),failure.code,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+        "UPDATE mb_european_archive_seasons SET status='error',next_attempt_at=?,last_error_code=?,last_error_detail=?,updated_at=? WHERE league_id=? AND season=?",
+      ).bind(retryAt(failure.code,now),failure.code,failure.detail,nowIso,leagueSeason.league_id,leagueSeason.season).run();
       break;
     }
   }

@@ -368,7 +368,7 @@ function Mecze(){
       {archiveQuery.data.catalog.map(item=><div key={item.season} className="rounded-lg bg-muted/40 px-3 py-2 text-xs">
        <div className="flex items-center justify-between gap-2"><strong>Sezon {item.season}</strong><Badge variant={item.status==="complete"?"success":item.status==="error"?"destructive":item.status==="running"?"default":"secondary"}>{item.status==="complete"?"Katalog gotowy":item.status==="error"?"Błąd katalogu":item.status==="running"?"Pobieranie katalogu":"Oczekuje w kolejce"}</Badge></div>
        <div className="mt-1 text-muted-foreground">Strony: {item.pages_total?Math.min(item.next_page,item.pages_total)+"/"+item.pages_total:item.status==="queued"?"oczekuje na start":"—"} · ligi zarejestrowane: {item.leagues_imported}</div>
-       {item.last_error_code&&<p className="mt-2 text-[11px] leading-5 text-destructive">Przyczyna: {archiveErrorLabel(item.last_error_code)} {item.next_attempt_at? "· kolejna próba: "+when(item.next_attempt_at):""}</p>}
+       {item.last_error_code&&<p className="mt-2 text-[11px] leading-5 text-destructive">Przyczyna: {archiveErrorLabel(item.last_error_code)}{item.last_error_detail?" · Szczegóły: "+item.last_error_detail:""} {item.next_attempt_at? "· kolejna próba: "+when(item.next_attempt_at):""}</p>}
       </div>)}
      </div>
      {archiveQuery.data.errors.length>0&&<div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
@@ -376,8 +376,8 @@ function Mecze(){
       <div className="mt-2 space-y-2">
        {archiveQuery.data.errors.map((item,index)=><div key={item.season+"-"+item.league_id+"-"+index} className="text-xs">
         <div className="font-medium">{item.season} · {item.country} · {item.league_name}</div>
-        {item.status==="error"&&<p className="text-muted-foreground">Mecze: {archiveErrorLabel(item.last_error_code)} {item.next_attempt_at?"· ponowienie: "+when(item.next_attempt_at):""}</p>}
-        {item.standings_status==="error"&&<p className="text-muted-foreground">Tabela: {archiveErrorLabel(item.standings_last_error_code)} {item.standings_next_attempt_at?"· ponowienie: "+when(item.standings_next_attempt_at):""}</p>}
+        {item.status==="error"&&<p className="text-muted-foreground">Mecze: {archiveErrorLabel(item.last_error_code)}{item.last_error_detail?" · "+item.last_error_detail:""} {item.next_attempt_at?"· ponowienie: "+when(item.next_attempt_at):""}</p>}
+        {item.standings_status==="error"&&<p className="text-muted-foreground">Tabela: {archiveErrorLabel(item.standings_last_error_code)}{item.standings_last_error_detail?" · "+item.standings_last_error_detail:""} {item.standings_next_attempt_at?"· ponowienie: "+when(item.standings_next_attempt_at):""}</p>}
        </div>)}
       </div>
      </div>}

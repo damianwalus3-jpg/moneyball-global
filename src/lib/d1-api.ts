@@ -460,6 +460,7 @@ export interface D1EuropeanArchiveStatus {
     leagues_imported: number;
     last_synced_at: string | null;
     last_error_code: string | null;
+    last_error_detail: string | null;
     next_attempt_at: string | null;
   }>;
   seasons: Array<{
@@ -483,9 +484,11 @@ export interface D1EuropeanArchiveStatus {
     country: string;
     status: string;
     last_error_code: string | null;
+    last_error_detail: string | null;
     next_attempt_at: string | null;
     standings_status: string;
     standings_last_error_code: string | null;
+    standings_last_error_detail: string | null;
     standings_next_attempt_at: string | null;
   }>;
   totals: {

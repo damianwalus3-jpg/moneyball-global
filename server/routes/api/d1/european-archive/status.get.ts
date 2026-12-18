@@ -16,7 +16,7 @@ export default defineHandler(async (event) => {
   try {
     const [catalog, seasons, fixtures, standings, failures, catalogCounts] = await Promise.all([
       db.prepare(
-        "SELECT season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,last_error_code,next_attempt_at " +
+        "SELECT season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,last_error_code,last_error_detail,next_attempt_at " +
         "FROM mb_european_archive_catalog ORDER BY season DESC",
       ).all<Record<string, unknown>>(),
       db.prepare(
@@ -38,8 +38,8 @@ export default defineHandler(async (event) => {
         "SELECT COUNT(*) AS standings_count FROM mb_european_archive_standings",
       ).first<Record<string, unknown>>(),
       db.prepare(
-        "SELECT season,league_id,league_name,country,status,last_error_code,next_attempt_at," +
-        "standings_status,standings_last_error_code,standings_next_attempt_at " +
+        "SELECT season,league_id,league_name,country,status,last_error_code,last_error_detail,next_attempt_at," +
+        "standings_status,standings_last_error_code,standings_last_error_detail,standings_next_attempt_at " +
         "FROM mb_european_archive_seasons " +
         "WHERE status='error' OR standings_status='error' " +
         "ORDER BY season DESC,country,league_name LIMIT 30",

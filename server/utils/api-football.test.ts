@@ -3,6 +3,7 @@ import {
   classifyApiFootballFailure,
   classifyApiFootballNetworkFailure,
   readRateLimitRemaining,
+  safeApiFootballErrorDetail,
 } from "./api-football";
 
 describe("API-Football safe diagnostics", () => {
@@ -43,6 +44,15 @@ describe("API-Football safe diagnostics", () => {
     const result = classifyApiFootballFailure(503, { message: "temporary outage" });
     expect(result.code).toBe("PROVIDER_UNAVAILABLE");
     expect(result.message).toContain("nie potwierdza błędu klucza");
+  });
+
+  it("extracts useful provider diagnostics while redacting secrets", () => {
+    const detail = safeApiFootballErrorDetail({ league: "Invalid season parameter", token: "sensitive-token-value" }, 200);
+    expect(detail).toContain("HTTP 200");
+    expect(detail).toContain("Invalid season parameter");
+    expect(detail).toContain("[redacted]");
+    expect(detail).not.toContain("sensitive-token-value");
+    expect(safeApiFootballErrorDetail({}, 200)).toContain("HTTP 200");
   });
 
   it("handles network failures safely", () => {
