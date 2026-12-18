@@ -223,8 +223,10 @@ export function parseOpenMatchdayResultsCsv(
     const rowAway = normalizeName(away);
     const candidateMatches = eligible.filter((match) => {
       if (normalizeName(match.home_team) !== rowHome || normalizeName(match.away_team) !== rowAway) return false;
-      if (brusselsDay(match.kickoff_at) !== brusselsDay(kickoff)) return false;
-      const matchTime = Date.parse(match.kickoff_at);
+      const matchDay = brusselsDay(String(match.kickoff_at ?? ""));
+      const rowDay = brusselsDay(kickoff);
+      if (!matchDay || !rowDay || matchDay !== rowDay) return false;
+      const matchTime = Date.parse(String(match.kickoff_at ?? ""));
       const rowTime = Date.parse(kickoff);
       return Number.isFinite(matchTime) && Number.isFinite(rowTime) &&
         Math.abs(matchTime - rowTime) <= 6 * 60 * 60 * 1000;
