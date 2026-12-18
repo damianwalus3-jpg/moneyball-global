@@ -316,6 +316,7 @@ export function isReusableD1VerifiedResult(
     "openmatchday-soccerway",
     "openmatchday-fd.co.uk",
   ]);
+  if (homeScore == null || awayScore == null || String(homeScore).trim() === "" || String(awayScore).trim() === "") return false;
   const sources = String(source ?? "").split("+").map((value) => value.trim().toLowerCase()).filter(Boolean);
   const home = Number(homeScore);
   const away = Number(awayScore);
