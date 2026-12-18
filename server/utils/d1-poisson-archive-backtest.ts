@@ -73,6 +73,7 @@ interface ScoredPrediction {
 }
 
 function safeInteger(value: unknown): number | null {
+  if (value == null || value === "") return null;
   const numeric = Number(value);
   return Number.isSafeInteger(numeric) ? numeric : null;
 }
@@ -126,10 +127,16 @@ function scorePrediction(
   const predicted = (["1", "X", "2"] as const)
     .sort((left, right) => probabilities[right] - probabilities[left])[0];
   if (!predicted) return null;
+  const archiveMatchesUsed = new Set(
+    [...home.last10, ...away.last10]
+      .filter((game) => game.source_type === "EUROPEAN_ARCHIVE")
+      .map((game) => game.source_match_id)
+      .filter((id): id is string => Boolean(id)),
+  ).size;
 
   return {
     fixture_id: fixtureId,
-    archive_matches_used: home.archive_matches + away.archive_matches,
+    archive_matches_used: archiveMatchesUsed,
     actual: actualOutcome(target.home_score, target.away_score),
     predicted,
     probabilities,
