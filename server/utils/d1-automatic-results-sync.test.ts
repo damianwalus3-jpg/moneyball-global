@@ -15,7 +15,7 @@ import {
   selectIndependentResultForMatch,
   selectD1FreshHighlightlyObservation,
 } from "./d1-automatic-results-sync";
-import { confirmPublicResult } from "./d1-results-public-feeds";
+import { confirmPublicResult, type PublicScoreFixture } from "./d1-results-public-feeds";
 
 describe("D1 pending result ID batching", () => {
   it("keeps every bound-ID query at or below 40 unique IDs", () => {
@@ -219,7 +219,7 @@ describe("stored Highlightly confirmation for pending coupon matches", () => {
   it("confirms a stored Highlightly score only when the independent primary feed agrees", () => {
     const highlightly = selectD1FreshHighlightlyObservation(match, [observation()], now);
     expect(highlightly).not.toBeNull();
-    const espn = [{
+    const espn: PublicScoreFixture[] = [{
       source: "ESPN",
       fixture_id: "espn-1",
       external_match_id: "esp.1:espn-1",
@@ -237,7 +237,7 @@ describe("stored Highlightly confirmation for pending coupon matches", () => {
 
   it("does not override a score or terminal-state disagreement with Highlightly", () => {
     const highlightly = selectD1FreshHighlightlyObservation(match, [observation()], now);
-    const conflictingScore = [{
+    const conflictingScore: PublicScoreFixture[] = [{
       source: "FootyNomad",
       fixture_id: "fn-1",
       external_match_id: "fn-1",
@@ -248,7 +248,7 @@ describe("stored Highlightly confirmation for pending coupon matches", () => {
       home_score: 3,
       away_score: 1,
     }];
-    const liveStatus = [{
+    const liveStatus: PublicScoreFixture[] = [{
       ...conflictingScore[0]!,
       status_short: "2H",
       home_score: 2,
