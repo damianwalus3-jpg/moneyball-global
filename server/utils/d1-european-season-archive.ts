@@ -34,6 +34,26 @@ export interface EuropeanArchiveLeagueSeason {
   standings_coverage: boolean | null;
 }
 
+export interface EuropeanArchiveStanding {
+  league_id: number;
+  season: number;
+  group_name: string;
+  rank: number;
+  team_id: number;
+  team_name: string;
+  points: number | null;
+  goals_diff: number | null;
+  played: number | null;
+  wins: number | null;
+  draws: number | null;
+  loses: number | null;
+  goals_for: number | null;
+  goals_against: number | null;
+  form: string | null;
+  description: string | null;
+  updated_at: string | null;
+}
+
 export interface EuropeanArchiveFixture {
   fixture_id: number;
   league_id: number;
@@ -203,6 +223,58 @@ export function parseEuropeanArchiveFixtures(
     });
   }
   return [...output.values()];
+}
+
+/** Parse historical group tables returned by API-Football's /standings endpoint. */
+export function parseEuropeanArchiveStandings(
+  raw: unknown,
+  leagueSeason: EuropeanArchiveLeagueSeason,
+): EuropeanArchiveStanding[] {
+  if (!Array.isArray(raw)) return [];
+  const output = new Map<string, EuropeanArchiveStanding>();
+  for (const candidate of raw) {
+    if (!isRecord(candidate)) continue;
+    const league = isRecord(candidate["league"]) ? candidate["league"] : {};
+    const providerLeagueId = asInt(league["id"]);
+    const providerSeason = asInt(league["season"]);
+    if ((providerLeagueId != null && providerLeagueId !== leagueSeason.league_id) ||
+        (providerSeason != null && providerSeason !== leagueSeason.season)) continue;
+    const groups = Array.isArray(league["standings"]) ? league["standings"] : [];
+    for (const group of groups) {
+      if (!Array.isArray(group)) continue;
+      for (const rawRow of group) {
+        if (!isRecord(rawRow)) continue;
+        const team = isRecord(rawRow["team"]) ? rawRow["team"] : {};
+        const all = isRecord(rawRow["all"]) ? rawRow["all"] : {};
+        const goals = isRecord(all["goals"]) ? all["goals"] : {};
+        const teamId = asInt(team["id"]);
+        const teamName = asString(team["name"], 160);
+        const rank = asInt(rawRow["rank"]);
+        if (!teamId || !teamName || !rank || isExcludedSeniorTeam(teamName) || isWomensTeam(teamName)) continue;
+        const groupName = asString(rawRow["group"], 160) ?? "";
+        output.set(groupName + ":" + teamId, {
+          league_id: leagueSeason.league_id,
+          season: leagueSeason.season,
+          group_name: groupName,
+          rank,
+          team_id: teamId,
+          team_name: teamName,
+          points: asInt(rawRow["points"]),
+          goals_diff: asInt(rawRow["goalsDiff"]),
+          played: asInt(all["played"]),
+          wins: asInt(all["win"]),
+          draws: asInt(all["draw"]),
+          loses: asInt(all["lose"]),
+          goals_for: asInt(goals["for"]),
+          goals_against: asInt(goals["against"]),
+          form: asString(rawRow["form"], 30),
+          description: asString(rawRow["description"], 180),
+          updated_at: asString(rawRow["update"], 60),
+        });
+      }
+    }
+  }
+  return [...output.values()].sort((a,b)=>a.group_name.localeCompare(b.group_name)||a.rank-b.rank);
 }
 
 function providerMessage(response: Response, payload: unknown): ArchiveProviderError {
