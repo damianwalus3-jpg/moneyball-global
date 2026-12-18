@@ -162,7 +162,8 @@ export function randomDevicePairingCode(): string {
 
 /** Hash a pairing code in an owner-specific namespace before persisting it. */
 export async function hashDevicePairingCode(userId: string, code: string): Promise<string> {
-  if (!userId || !/^\\d{8}$/.test(code)) {
+  const validDigits = code.length === 8 && [...code].every((character) => character >= "0" && character <= "9");
+  if (!userId || !validDigits) {
     throw new Error("Invalid device pairing identity or code.");
   }
   return sha256("moneyball-device-pair|" + userId + "|" + code);
