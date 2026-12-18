@@ -134,7 +134,7 @@ export function selectD1HighlightlyResultDate(
 ): string | null {
   const availableDates = [...new Set(dates
     .map((date) => String(date).trim())
-    .filter((date) => /^\\d{4}-\\d{2}-\\d{2}$/.test(date)))]
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))]
     .sort((a, b) => a.localeCompare(b));
   if (availableDates.length === 0) return null;
 
