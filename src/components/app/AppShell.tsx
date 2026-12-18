@@ -1,5 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
+  Archive,
   BarChart3,
   CalendarDays,
   History,
@@ -26,6 +27,7 @@ type NavTo =
   | "/double-chance"
   | "/prognozy-gole"
   | "/kupony"
+  | "/kupony-wczoraj"
   | "/bankroll"
   | "/historia"
   | "/wyniki"
@@ -39,6 +41,7 @@ const NAV: { to: NavTo; label: string; short: string; icon: LucideIcon }[] = [
   { to: "/double-chance", label: "Double Chance", short: "DC", icon: ShieldHalf },
   { to: "/prognozy-gole", label: "Gole / BTTS", short: "Gole", icon: Target },
   { to: "/kupony", label: "Kupony", short: "Kupony", icon: Ticket },
+  { to: "/kupony-wczoraj", label: "Kupony z wczoraj", short: "Wczoraj", icon: Archive },
   { to: "/bankroll", label: "Bankroll", short: "Portfel", icon: Wallet },
   { to: "/tracker", label: "Tracker", short: "Tracker", icon: ListOrdered },
   { to: "/wyniki", label: "Wyniki", short: "Wyniki", icon: ListOrdered },
