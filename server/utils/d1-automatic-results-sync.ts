@@ -448,11 +448,11 @@ export function buildD1PendingCouponLegMatchDiagnosticsQuery(): string {
     "SELECT CASE " +
     " WHEN linked_match_id IS NULL THEN 'MISSING_MATCH_ID' " +
     " WHEN found_match_id IS NULL THEN 'MATCH_ROW_MISSING' " +
+    " WHEN verified_result_match_id IS NOT NULL THEN 'VERIFIED_RESULT_EXISTS' " +
     " WHEN lower(COALESCE(match_source, '')) NOT IN ('api-football','api-football-history') THEN 'UNSUPPORTED_MATCH_SOURCE' " +
     " WHEN COALESCE(external_id, '') NOT GLOB '[0-9]*' THEN 'INVALID_PROVIDER_FIXTURE_ID' " +
     " WHEN julianday(kickoff_at) IS NULL THEN 'INVALID_KICKOFF' " +
     " WHEN julianday(kickoff_at) < julianday('now', '-180 days') THEN 'OUTSIDE_LOOKBACK' " +
-    " WHEN verified_result_match_id IS NOT NULL THEN 'VERIFIED_RESULT_EXISTS' " +
     " WHEN lower(COALESCE(match_status, '')) IN ('finished','postponed','cancelled','abandoned') THEN 'TERMINAL_MATCH_WITHOUT_VERIFIED_RESULT' " +
     " WHEN julianday(kickoff_at) <= julianday('now') THEN 'PAST_KICKOFF_AWAITING_VERIFIED_RESULT' " +
     " ELSE 'NOT_YET_KICKED_OFF' END AS blocker, COUNT(*) AS legs " +
