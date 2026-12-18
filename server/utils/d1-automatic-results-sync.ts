@@ -17,7 +17,7 @@ import { fetchOpenLigaDbResults, fetchTheSportsDbResult } from "./d1-results-add
 import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-results-open-matchday";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
-interface DueMatch {
+export interface D1DueMatch {
   id: string;
   owner_id: string;
   external_id: string;
@@ -29,6 +29,7 @@ interface DueMatch {
   country?: string;
   competition?: string;
 }
+type DueMatch = D1DueMatch;
 
 interface PendingPrediction {
   id: string;
@@ -172,6 +173,45 @@ export function getStores(env: D1WorkerEnv): Array<{ name: string; db: D1Databas
  * The bounded rotating pages keep retries fair without repeatedly polling
  * already-settled historical fixtures.
  */
+/**
+ * Split match IDs into small D1 bind batches. D1 has a much lower bind-variable
+ * ceiling than a large in-memory pending queue can contain.
+ */
+export function chunkD1PendingResultMatchIds(
+  ids: string[],
+  maxIdsPerQuery = 40,
+): string[][] {
+  const size = Number.isFinite(maxIdsPerQuery)
+    ? Math.max(1, Math.min(40, Math.trunc(maxIdsPerQuery)))
+    : 40;
+  const unique = [...new Set(ids.map((id) => String(id).trim()).filter(Boolean))];
+  const chunks: string[][] = [];
+  for (let offset = 0; offset < unique.length; offset += size) {
+    chunks.push(unique.slice(offset, offset + size));
+  }
+  return chunks;
+}
+
+/** Load pending fixtures in small independent queries instead of one large IN clause. */
+export async function getD1MatchesByPendingIds(
+  db: D1DatabaseBinding,
+  ids: string[],
+  nowIso: string,
+  fromIso: string,
+): Promise<D1DueMatch[]> {
+  const matches = new Map<string, D1DueMatch>();
+  for (const chunk of chunkD1PendingResultMatchIds(ids)) {
+    const placeholders = chunk.map(() => "?").join(",");
+    const result = await db.prepare(
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
+      "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
+      "AND kickoff_at <= ? AND kickoff_at >= ? AND id IN (" + placeholders + ")",
+    ).bind(nowIso, fromIso, ...chunk).all<D1DueMatch>();
+    for (const row of result.results ?? []) matches.set(row.id, row);
+  }
+  return [...matches.values()];
+}
+
 export async function getD1PendingResultMatchIds(
   db: D1DatabaseBinding,
   stores: Array<{ name: string; db: D1DatabaseBinding }>,
@@ -492,32 +532,38 @@ export async function runD1AutomaticResultSync(
   const fromIso = getD1PendingResultCutoffIso(now);
   const stores = getStores(env);
   const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
-  const pendingMatchClause = pendingMatchIds.length
-    ? " OR id IN (" + pendingMatchIds.map(() => "?").join(",") + ")"
-    : "";
-  // Retry finished fixtures with no verified result. Void fixtures are retried
-  // only while a prediction or coupon leg is still pending.
+  // Regular retry path: no verified result yet, regardless of a "finished" status.
+  // Pending predictions/coupon legs are loaded separately in <=40-ID queries so
+  // a large backlog can never exceed D1's SQL bind-variable limit.
   const duePredicate =
     "source = 'API-Football' AND external_id GLOB '[0-9]*' " +
-    "AND kickoff_at <= ? AND kickoff_at >= ? AND (" +
-    "(lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (" +
+    "AND kickoff_at <= ? AND kickoff_at >= ? " +
+    "AND lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (" +
     "SELECT 1 FROM match_results mr WHERE mr.owner_id = matches.owner_id " +
-    "AND mr.match_id = matches.id AND mr.verified = 1))" +
-    pendingMatchClause + ")";
+    "AND mr.match_id = matches.id AND mr.verified = 1)";
   const dueCountResult = await db.prepare(
     "SELECT COUNT(*) AS count FROM matches WHERE " + duePredicate,
-  ).bind(nowIso, fromIso, ...pendingMatchIds).first<{ count: number }>();
+  ).bind(nowIso, fromIso).first<{ count: number }>();
   const totalDueMatches = Number(dueCountResult?.count ?? 0);
-  if (totalDueMatches <= 0) {
+  const dueOffset = getRotatingBatchOffset(totalDueMatches, rotationSlot, MAX_DUE_MATCHES);
+  const dueResult = totalDueMatches > 0
+    ? await db.prepare(
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
+      "FROM matches WHERE " + duePredicate +
+      " ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
+    ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>()
+    : { results: [] as DueMatch[] };
+  const pendingRows = pendingMatchIds.length
+    ? await getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso)
+    : [];
+  const candidateMap = new Map<string, DueMatch>();
+  for (const row of [...(dueResult.results ?? []), ...pendingRows]) candidateMap.set(row.id, row);
+  const candidates = [...candidateMap.values()].sort((a, b) =>
+    a.kickoff_at.localeCompare(b.kickoff_at) || a.id.localeCompare(b.id)
+  );
+  if (candidates.length === 0) {
     return { ok: true, reason: "NO_DUE_API_FOOTBALL_MATCHES", due_matches: 0 };
   }
-  const dueOffset = getRotatingBatchOffset(totalDueMatches, rotationSlot, MAX_DUE_MATCHES);
-  const dueResult = await db.prepare(
-    "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
-    "FROM matches WHERE " + duePredicate +
-    " ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
-  ).bind(nowIso, fromIso, ...pendingMatchIds, MAX_DUE_MATCHES, dueOffset).all<DueMatch>();
-  const candidates = dueResult.results ?? [];
   const scoped = partitionD1ResultMatches(candidates);
   const due = scoped.eligible;
   if (!due.length) {

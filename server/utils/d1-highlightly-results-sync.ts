@@ -4,23 +4,12 @@ import {
   normalizePublicResultTeam,
   type PublicScoreFixture,
 } from "./d1-results-public-feeds";
-import { getD1PendingResultMatchIds, getStores, processMatchResult } from "./d1-automatic-results-sync";
+import { getD1MatchesByPendingIds, getD1PendingResultMatchIds, getStores, processMatchResult, type D1DueMatch } from "./d1-automatic-results-sync";
 import { assertD1BatchSucceeded, getRotatingBatchOffset, type D1ResultMatchIdentity } from "./d1-results-settlement";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
-interface DueMatch extends D1ResultMatchIdentity {
-  id: string;
-  owner_id: string;
-  external_id: string;
-  source: string;
-  home_team: string;
-  away_team: string;
-  kickoff_at: string;
-  status: string;
-  country?: string;
-  competition?: string;
-}
+type DueMatch = D1DueMatch;
 
 interface HighlightlyMatch {
   id?: string | number;
@@ -405,28 +394,36 @@ export async function runD1HighlightlyResultsSync(
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
   const stores = getStores(env);
   const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
-  const pendingMatchClause = pendingMatchIds.length
-    ? " OR id IN (" + pendingMatchIds.map(() => "?").join(",") + ")"
-    : "";
   const duePredicate =
     "source = 'API-Football' AND external_id GLOB '[0-9]*' " +
-    "AND kickoff_at <= ? AND kickoff_at >= ? AND (" +
-    "(lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (" +
+    "AND kickoff_at <= ? AND kickoff_at >= ? " +
+    "AND lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (" +
     "SELECT 1 FROM match_results mr WHERE mr.owner_id = matches.owner_id " +
-    "AND mr.match_id = matches.id AND mr.verified = 1))" +
-    pendingMatchClause + ")";
+    "AND mr.match_id = matches.id AND mr.verified = 1)";
   const dueCount = await db.prepare(
     "SELECT COUNT(*) AS count FROM matches WHERE " + duePredicate,
-  ).bind(nowIso, fromIso, ...pendingMatchIds).first<{ count: number }>();
+  ).bind(nowIso, fromIso).first<{ count: number }>();
   const totalDue = Number(dueCount?.count ?? 0);
-  if (totalDue <= 0) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
   const dueOffset = getRotatingBatchOffset(totalDue, rotationSlot, 400);
-  const rows = await db.prepare(
-    "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
-    "FROM matches WHERE " + duePredicate +
-    " ORDER BY kickoff_at DESC, id ASC LIMIT 400 OFFSET ?",
-  ).bind(nowIso, fromIso, ...pendingMatchIds, dueOffset).all<DueMatch>();
-  const scoped = partitionD1ResultMatches(rows.results ?? []);
+  const rows = totalDue > 0
+    ? await db.prepare(
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition " +
+      "FROM matches WHERE " + duePredicate +
+      " ORDER BY kickoff_at DESC, id ASC LIMIT 400 OFFSET ?",
+    ).bind(nowIso, fromIso, dueOffset).all<DueMatch>()
+    : { results: [] as DueMatch[] };
+  const pendingRows = pendingMatchIds.length
+    ? await getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso)
+    : [];
+  const candidateMap = new Map<string, DueMatch>();
+  for (const row of [...(rows.results ?? []), ...pendingRows]) candidateMap.set(row.id, row);
+  const candidates = [...candidateMap.values()].sort((a, b) =>
+    b.kickoff_at.localeCompare(a.kickoff_at) || a.id.localeCompare(b.id)
+  );
+  if (candidates.length === 0) {
+    return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
+  }
+  const scoped = partitionD1ResultMatches(candidates);
   const due = scoped.eligible;
   if (!due.length) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
 
