@@ -391,8 +391,8 @@ function backtestArchiveHistorySql(): string {
       "AND julianday(f.kickoff_at)<julianday(t.target_kickoff_at) " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
-      "AND ((SELECT COUNT(*) FROM json_each(s.tokens) token WHERE instr(lower(f.home_team),lower(token.value))>0)=json_array_length(s.tokens) " +
-      "OR (SELECT COUNT(*) FROM json_each(s.tokens) token WHERE instr(lower(f.away_team),lower(token.value))>0)=json_array_length(s.tokens))" +
+      "AND ((SELECT COUNT(*) FROM json_each(s.tokens) token WHERE instr(lower(f.home_team),lower(token.value))>0 OR instr(f.home_team,token.value)>0)=json_array_length(s.tokens) " +
+      "OR (SELECT COUNT(*) FROM json_each(s.tokens) token WHERE instr(lower(f.away_team),lower(token.value))>0 OR instr(f.away_team,token.value)>0)=json_array_length(s.tokens))" +
     "), ranked AS (" +
       "SELECT *,ROW_NUMBER() OVER (PARTITION BY target_fixture_id,target_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
       "FROM matched" +
