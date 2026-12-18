@@ -16,6 +16,7 @@ const aggregate = (
   approved_pending: pending,
   approved_won: won,
   approved_lost: lost,
+  approved_void: 0,
 });
 
 const market = (
@@ -30,6 +31,7 @@ const market = (
   pending,
   won,
   lost,
+  void: 0,
 });
 
 describe("approved but unselected prediction statistics", () => {
@@ -42,6 +44,7 @@ describe("approved but unselected prediction statistics", () => {
       pending: 3,
       won: 2,
       lost: 1,
+      void: 0,
       win_rate: 66.7,
     });
   });
@@ -92,4 +95,17 @@ describe("approved but unselected prediction statistics", () => {
       { market: "GOALS", total: 2, pending: 2, won: 0, lost: 0, win_rate: null },
     ]);
   });
+  it("reports voided picks separately without counting them as wins or losses", () => {
+    const all = { ...aggregate(4, 1, 1, 1), approved_void: 1 };
+    const selected = { ...aggregate(1, 0, 0, 1), approved_void: 0 };
+    expect(approvedUnselectedStatistics(all, selected)).toEqual({
+      total: 3,
+      pending: 1,
+      won: 1,
+      lost: 0,
+      void: 1,
+      win_rate: 100,
+    });
+  });
+
 });
