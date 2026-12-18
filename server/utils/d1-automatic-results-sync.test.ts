@@ -37,8 +37,9 @@ describe("D1 coupon-leg lookup by authoritative prediction link", () => {
       "prediction-2",
     ]);
 
-    expect(query.sql).toContain("WHERE owner_id = ? AND (match_id = ? OR prediction_id IN (?,?))");
-    expect(query.bindings).toEqual([
+    expect(query).toBeDefined();
+    expect(query!.sql).toContain("WHERE owner_id = ? AND (match_id = ? OR prediction_id IN (?,?))");
+    expect(query!.bindings).toEqual([
       "owner-1",
       "canonical-match",
       "prediction-1",
