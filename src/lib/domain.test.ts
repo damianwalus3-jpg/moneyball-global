@@ -6,6 +6,7 @@ import {
   buildCouponBatch,
   buildSingleCouponBatch,
   buildJackpotCoupon,
+  buildAutomaticCouponPackage,
   couponPayout,
   couponStatus,
   effectiveOdds,
@@ -95,6 +96,46 @@ describe("deterministic daily coupon request IDs", () => {
 
   it("rejects malformed date keys", () => {
     expect(() => dailyCouponRequestId("not-a-date", "MAIN")).toThrow();
+  });
+});
+
+describe("automatic six-coupon package", () => {
+  const packageCandidates = () => [
+    ...Array.from({ length: 9 }, (_, index) => ({
+      id: "pick-" + (index + 1),
+      match_id: "match-" + (index + 1),
+      probability: 90 - index,
+      odds: 1.2,
+    })),
+    { id: "pick-10", match_id: "match-10", probability: 70, odds: 1.7 },
+    { id: "pick-11", match_id: "match-11", probability: 69, odds: 1.7 },
+  ];
+
+  it("builds 3 single MAIN, 2 three-leg MEGA and one 2.80–3.00 JACKPOT", () => {
+    const result = buildAutomaticCouponPackage(packageCandidates());
+    expect(result).not.toBeNull();
+    expect(result?.main).toHaveLength(3);
+    expect(result?.main.every((coupon) => coupon.length === 1)).toBe(true);
+    expect(result?.mega).toHaveLength(2);
+    expect(result?.mega.every((coupon) => coupon.length === 3)).toBe(true);
+    expect(result?.jackpot.length).toBeGreaterThan(0);
+    const allLegs = [...(result?.main.flat() ?? []), ...(result?.mega.flat() ?? []), ...(result?.jackpot ?? [])];
+    expect(new Set(allLegs.map((pick) => pick.match_id)).size).toBe(allLegs.length);
+    const jackpotOdds = (result?.jackpot ?? []).reduce((total, pick) => total * Number(pick.odds), 1);
+    expect(jackpotOdds).toBeGreaterThanOrEqual(2.8);
+    expect(jackpotOdds).toBeLessThanOrEqual(3.0);
+    expect(allLegs).toHaveLength(11);
+  });
+
+  it("refuses an incomplete package instead of filling it with weaker or duplicate fixtures", () => {
+    expect(buildAutomaticCouponPackage(packageCandidates().slice(0, 9))).toBeNull();
+  });
+
+  it("rejects candidates with invalid prices or probabilities", () => {
+    const candidates = packageCandidates().map((pick) => ({ ...pick }));
+    candidates[9] = { ...candidates[9], odds: 1 };
+    candidates[10] = { ...candidates[10], probability: 65 };
+    expect(buildAutomaticCouponPackage(candidates)).toBeNull();
   });
 });
 
