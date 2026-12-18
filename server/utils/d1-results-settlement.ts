@@ -151,19 +151,117 @@ export type SettledD1PredictionStatus = "won" | "lost" | "void";
  * Existing terminal outcomes are preserved so retries can finish coupon legs
  * without recalculating or overwriting a previously settled prediction.
  */
+function normalizeD1SettlementMarket(value: unknown): "1X2" | "DOUBLE_CHANCE" | "GOALS" | null {
+  const market = String(value ?? "").trim().toUpperCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\s-]+/g, "_");
+  if (["1X2", "MATCH_WINNER", "MATCH_RESULT", "FULL_TIME_RESULT"].includes(market)) return "1X2";
+  if (["DC", "DOUBLE_CHANCE", "DOUBLECHANCE"].includes(market)) return "DOUBLE_CHANCE";
+  if ([
+    "GOALS", "BTTS", "BOTH_TEAMS_SCORE", "BOTH_TEAMS_TO_SCORE",
+    "OVER_UNDER", "GOALS_OVER_UNDER", "TOTAL_GOALS",
+  ].includes(market)) return "GOALS";
+  return null;
+}
+
+function normalizeD1SettlementSelection(
+  market: "1X2" | "DOUBLE_CHANCE" | "GOALS",
+  value: unknown,
+  originalMarket: unknown,
+): string | null {
+  const raw = String(value ?? "").trim().toUpperCase();
+  if (!raw || raw === "—" || raw === "-") return null;
+  const token = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/,/g, ".")
+    .replace(/&/g, " AND ")
+    .replace(/[\s-]+/g, "_")
+    .replace(/[^A-Z0-9._/]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "");
+
+  if (market === "1X2") {
+    if (["1", "X", "2"].includes(token)) return token;
+    if (["HOME", "HOME_WIN", "HOME_TEAM", "HOME_TEAM_WIN", "HOME_WINS", "1_HOME"].includes(token)) return "1";
+    if (["DRAW", "TIE", "LEVEL", "X_DRAW"].includes(token)) return "X";
+    if (["AWAY", "AWAY_WIN", "AWAY_TEAM", "AWAY_TEAM_WIN", "AWAY_WINS", "2_AWAY"].includes(token)) return "2";
+    return null;
+  }
+
+  if (market === "DOUBLE_CHANCE") {
+    if (["1X", "X2", "12"].includes(token)) return token;
+    if (["1/X", "1-X", "HOME_DRAW", "DRAW_HOME", "HOME_OR_DRAW", "1_OR_X"].includes(token)) return "1X";
+    if (["X/2", "X-2", "DRAW_AWAY", "AWAY_DRAW", "DRAW_OR_AWAY", "X_OR_2"].includes(token)) return "X2";
+    if (["1/2", "1-2", "HOME_AWAY", "AWAY_HOME", "HOME_OR_AWAY", "1_OR_2"].includes(token)) return "12";
+    return null;
+  }
+
+  if ([
+    "BTTS_YES", "BOTH_TEAMS_TO_SCORE_YES", "BOTH_TEAMS_SCORE_YES",
+    "BOTH_SCORE", "YES_BOTH_TEAMS",
+  ].includes(token)) return "BTTS_YES";
+  if ([
+    "BTTS_NO", "BOTH_TEAMS_TO_SCORE_NO", "BOTH_TEAMS_SCORE_NO",
+    "NOT_BOTH_SCORE", "NO_BOTH_TEAMS",
+  ].includes(token)) return "BTTS_NO";
+
+  const sourceMarket = String(originalMarket ?? "").trim().toUpperCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\s-]+/g, "_");
+  if (["BTTS", "BOTH_TEAMS_SCORE", "BOTH_TEAMS_TO_SCORE"].includes(sourceMarket)) {
+    if (["YES", "Y", "TRUE"].includes(token)) return "BTTS_YES";
+    if (["NO", "N", "FALSE"].includes(token)) return "BTTS_NO";
+  }
+
+  const goalLine = token.match(/^(OVER|UNDER)_?(1|2|3)[._]5(?:_GOALS?)?$/);
+  if (goalLine) return goalLine[1] + "_" + goalLine[2] + ".5";
+  return null;
+}
+
+/**
+ * Resolve a prediction from canonical fields and legacy aliases.
+ * Prediction type and pick are independent persisted fallbacks copied into
+ * coupon legs; try them only when the primary market/selection pair is not
+ * supported. Ambiguous selections remain pending rather than being guessed.
+ */
 export function resolveD1PredictionSettlementStatus(
   currentStatus: unknown,
   market: unknown,
   selection: unknown,
   result: { home: number; away: number } | null,
   voidReason: string | null,
+  predictionType?: unknown,
+  pick?: unknown,
 ): SettledD1PredictionStatus | null {
   const current = String(currentStatus ?? "").trim().toLowerCase();
   if (current === "won" || current === "lost" || current === "void") return current;
   if (!isD1PendingSettlementStatus(currentStatus)) return null;
   if (voidReason) return "void";
   if (!result) return null;
-  return calculateD1PredictionSettlement(market, selection, result.home, result.away);
+
+  const pairs: Array<[unknown, unknown]> = [
+    [market, selection],
+    [predictionType, pick],
+    [market, pick],
+    [predictionType, selection],
+  ];
+  for (const [marketValue, selectionValue] of pairs) {
+    const normalizedMarket = normalizeD1SettlementMarket(marketValue);
+    if (!normalizedMarket) continue;
+    const normalizedSelection = normalizeD1SettlementSelection(
+      normalizedMarket,
+      selectionValue,
+      marketValue,
+    );
+    if (!normalizedSelection) continue;
+    const status = calculateD1PredictionSettlement(
+      normalizedMarket,
+      normalizedSelection,
+      result.home,
+      result.away,
+    );
+    if (status) return status;
+  }
+  return null;
 }
 
 /** Preserve the distinct terminal state supplied by both public result feeds. */
