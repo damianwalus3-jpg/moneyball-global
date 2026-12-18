@@ -14,7 +14,7 @@ export default defineHandler(async (event) => {
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
   try {
-    const [catalog, seasons, fixtures] = await Promise.all([
+    const [catalog, seasons, fixtures, standings] = await Promise.all([
       db.prepare(
         "SELECT season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,last_error_code " +
         "FROM mb_european_archive_catalog ORDER BY season DESC",
@@ -23,7 +23,8 @@ export default defineHandler(async (event) => {
         "SELECT season,COUNT(*) AS league_seasons," +
         "SUM(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS complete," +
         "SUM(CASE WHEN status IN ('queued','running','partial') THEN 1 ELSE 0 END) AS pending," +
-        "SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS errors," +
+        "SUM(CASE WHEN status='error' OR standings_status='error' THEN 1 ELSE 0 END) AS errors," +
+        "SUM(CASE WHEN standings_status='complete' THEN 1 ELSE 0 END) AS standings_complete," +
         "SUM(CASE WHEN status='unsupported' THEN 1 ELSE 0 END) AS unsupported," +
         "SUM(fixtures_count) AS fixtures_count,MAX(last_synced_at) AS last_synced_at " +
         "FROM mb_european_archive_seasons GROUP BY season ORDER BY season DESC",
@@ -32,6 +33,9 @@ export default defineHandler(async (event) => {
         "SELECT COUNT(*) AS fixtures_count," +
         "SUM(CASE WHEN home_score IS NOT NULL AND away_score IS NOT NULL THEN 1 ELSE 0 END) AS results_count," +
         "MAX(fetched_at) AS last_saved_at FROM mb_european_archive_fixtures",
+      ).first<Record<string, unknown>>(),
+      db.prepare(
+        "SELECT COUNT(*) AS standings_count FROM mb_european_archive_standings",
       ).first<Record<string, unknown>>(),
     ]);
     return jsonResponse({
@@ -47,6 +51,7 @@ export default defineHandler(async (event) => {
         errors: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["errors"] ?? 0), 0),
         unsupported: (seasons.results ?? []).reduce((sum, row) => sum + Number(row["unsupported"] ?? 0), 0),
         fixtures_count: Number(fixtures?.["fixtures_count"] ?? 0),
+        standings_count: Number(standings?.["standings_count"] ?? 0),
         results_count: Number(fixtures?.["results_count"] ?? 0),
         last_saved_at: fixtures?.["last_saved_at"] ?? null,
       },
