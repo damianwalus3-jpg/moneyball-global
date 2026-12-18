@@ -44,6 +44,7 @@ describe("D1 coupon-leg lookup by authoritative prediction link", () => {
 
     expect(query).toBeDefined();
     expect(query!.sql).toContain("WHERE owner_id = ? AND (match_id = ? OR prediction_id IN (?,?))");
+    expect(query!.sql).toContain("prediction_type, pick");
     expect(query!.bindings).toEqual([
       "owner-1",
       "canonical-match",
@@ -63,7 +64,7 @@ describe("D1 coupon-leg lookup by authoritative prediction link", () => {
 
   it("still searches by canonical match ID when no prediction rows are found", () => {
     expect(buildD1CouponLegLookupQueries("owner-1", "canonical-match", [])).toEqual([{
-      sql: "SELECT id, coupon_id, prediction_id, status FROM coupon_legs WHERE owner_id = ? AND (match_id = ?)",
+      sql: "SELECT id, coupon_id, prediction_id, status, prediction_type, pick FROM coupon_legs WHERE owner_id = ? AND (match_id = ?)",
       bindings: ["owner-1", "canonical-match"],
     }]);
   });
