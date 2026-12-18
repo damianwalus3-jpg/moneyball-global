@@ -140,13 +140,29 @@ function Login() {
         : "Zaloguj się swoim hasłem. Klucz Cloudflare nie jest potrzebny do zwykłego logowania.";
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex justify-center"><Brand /></div>
-        <div className="surface-card p-6">
-          <div className="eyebrow text-primary">Bezpieczny dostęp D1</div>
-          <h1 className="mt-1 text-3xl font-bold uppercase">{title}</h1>
-          <p className="mt-3 text-sm text-muted-foreground">{description}</p>
+    <div className="login-shell relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-8 sm:py-12">
+      <div className="login-orbit login-orbit--one" aria-hidden="true" />
+      <div className="login-orbit login-orbit--two" aria-hidden="true" />
+      <div className="relative z-10 w-full max-w-md">
+        <div className="login-brand mb-6 flex flex-col items-center justify-center gap-3 text-center">
+          <Brand />
+          <div className="eyebrow text-muted-foreground">FOOTBALL INTELLIGENCE · EUROPE</div>
+        </div>
+        <div className="surface-card login-card p-5 sm:p-7">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="eyebrow inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 text-primary">
+              <span className="size-1.5 rounded-full bg-primary shadow-[0_0_10px_var(--primary)]" />
+              Bezpieczny dostęp D1
+            </div>
+            <span className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">MONEYBALL 2.0</span>
+          </div>
+          <h1 className="font-display text-4xl font-bold uppercase leading-none tracking-wide sm:text-5xl">{title}</h1>
+          <p className="mt-3 max-w-prose text-sm leading-6 text-muted-foreground">{description}</p>
+          <div className="login-features mt-5 grid grid-cols-3 gap-2" aria-label="Funkcje aplikacji">
+            <div><span className="login-feature-dot" /><span>Mecze i typy</span></div>
+            <div><span className="login-feature-dot" /><span>Kupony</span></div>
+            <div><span className="login-feature-dot" /><span>Rozliczenia</span></div>
+          </div>
           <form onSubmit={submit} className="mt-5 grid gap-4">
             <Field label="E-mail konta MONEYBALL" htmlFor="email">
               <Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -218,7 +234,7 @@ function Login() {
               {busy ? "Łączenie…" : mode === "activate" ? "Aktywuj konto" : mode === "reset" ? "Ustaw nowe hasło" : pairMode ? "Połącz urządzenie" : "Zaloguj i otwórz panel"}
             </Button>
           </form>
-          <div className="mt-4 grid gap-2 text-center text-sm">
+          <div className="login-links mt-5 grid gap-2 text-center text-sm">
             {mode === "activate" ? (
               <button type="button" className="text-primary underline" onClick={() => changeMode("login")}>
                 Konto już aktywowane? Zaloguj się
@@ -242,6 +258,9 @@ function Login() {
             )}
           </div>
         </div>
+        <p className="mt-4 text-center text-[11px] leading-5 text-muted-foreground">
+          Prywatny dostęp do danych konta · synchronizacja przez bezpieczną sesję D1
+        </p>
       </div>
     </div>
   );
