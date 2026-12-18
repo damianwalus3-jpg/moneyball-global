@@ -224,8 +224,17 @@ function parseTarget(value: Record<string, unknown>): EuropeanArchiveBacktestTar
   };
 }
 
+function normalizeCountry(value: string): string {
+  return value.normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .trim();
+}
+
 function archiveRowsByTarget(
   values: Array<Record<string, unknown>>,
+  targets: Map<number, { kickoff_at: string; country: string }>,
 ): Map<number, HistoricalMatchRow[]> {
   const result = new Map<number, HistoricalMatchRow[]>();
   const seen = new Map<number, Set<number>>();
@@ -244,6 +253,14 @@ function archiveRowsByTarget(
         !competition || !country || !kickoffAt || !Number.isFinite(Date.parse(kickoffAt)) ||
         !["FT", "AET", "PEN"].includes(status) ||
         homeScore == null || homeScore < 0 || awayScore == null || awayScore < 0) continue;
+
+    const target = targets.get(targetId);
+    if (!target) continue;
+    const targetKickoff = Date.parse(target.kickoff_at);
+    const archiveKickoff = Date.parse(kickoffAt);
+    if (!Number.isFinite(targetKickoff) || archiveKickoff >= targetKickoff ||
+        archiveKickoff < targetKickoff - EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000 ||
+        normalizeCountry(country) !== normalizeCountry(target.country)) continue;
 
     const ids = seen.get(targetId) ?? new Set<number>();
     if (ids.has(fixtureId)) continue;
@@ -486,7 +503,11 @@ export async function runD1EuropeanArchiveBacktest(
         country: target.country,
       }))), JSON.stringify(searchEntries))
       .all<Record<string, unknown>>();
-    archiveHistory = archiveRowsByTarget(archiveHistoryResult.results ?? []);
+    const targetMetadata = new Map(targets.map((target) => [target.fixture_id, {
+      kickoff_at: target.kickoff_at,
+      country: target.country,
+    }]));
+    archiveHistory = archiveRowsByTarget(archiveHistoryResult.results ?? [], targetMetadata);
   }
 
   const archiveFixturesAvailable = Number(archiveCounts?.["fixtures_count"] ?? 0);
