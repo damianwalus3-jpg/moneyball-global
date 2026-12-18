@@ -178,6 +178,8 @@ const PUBLIC_RESULT_TEAM_ALIASES: Record<string, string> = {
   "sint truidense": "sint truiden",
   "st gilloise": "union st gilloise",
   "union sg": "union st gilloise",
+  "kongsvinger il": "kongsvinger",
+  "hamkam": "ham kam",
 };
 
 export function normalizePublicResultTeam(value: unknown): string {

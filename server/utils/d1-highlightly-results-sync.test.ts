@@ -118,6 +118,31 @@ describe("Highlightly result parser", () => {
     });
   });
 
+  it("matches the verified Kongsvinger and HamKam provider name variants", () => {
+    const norwegianMatch = {
+      external_id: "164821",
+      kickoff_at: "2026-12-18T17:00:00.000Z",
+      home_team: "Kongsvinger",
+      away_team: "Ham-Kam",
+    };
+    const result = inspectHighlightlyMatches({
+      data: [{
+        id: 98774,
+        date: "2026-12-18T17:00:00.000Z",
+        homeTeam: { name: "Kongsvinger IL" },
+        awayTeam: { name: "HamKam" },
+        state: { description: "Finished", score: { current: "1 - 0" } },
+      }],
+    }, "2026-12-18", [norwegianMatch]);
+    expect(result.matches).toHaveLength(1);
+    expect(result.matches[0]).toMatchObject({
+      home_team: "Kongsvinger IL",
+      away_team: "HamKam",
+      home_score: 1,
+      away_score: 0,
+    });
+  });
+
   it("deduplicates a provider event shared by different user accounts", () => {
     const multiTenantMatches = [
       { ...match, owner_id: "owner-a" },
