@@ -1,0 +1,79 @@
+name: Inspect Cloudflare D1 staging capacity
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/inspect-cloudflare-d1-capacity.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: github.event.pull_request.head.ref == 'feature/openfootball-free-archive-import' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Read-only D1 inventory and free-plan quota check
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler d1 list --json > "$RUNNER_TEMP/d1-databases.json"
+          python3 - "$RUNNER_TEMP/d1-databases.json" <<'PY'
+          import json, sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+
+          if isinstance(payload, list):
+              databases = payload
+          elif isinstance(payload, dict) and isinstance(payload.get("result"), list):
+              databases = payload["result"]
+          elif isinstance(payload, dict) and isinstance(payload.get("databases"), list):
+              databases = payload["databases"]
+          else:
+              raise SystemExit("FAIL: Wrangler returned an unexpected D1 inventory structure; no changes were made.")
+
+          names = {
+              str(item.get("name", ""))
+              for item in databases
+              if isinstance(item, dict)
+          }
+          total = len(databases)
+          free_limit = 10
+          remaining = max(0, free_limit - total)
+          staging_names = [
+              "moneyball-preview-stage",
+              "moneyball-preview-main",
+              "moneyball-preview-predictions-a",
+              "moneyball-preview-predictions-b",
+              "moneyball-preview-odds",
+          ]
+          existing = sorted(name for name in staging_names if name in names)
+
+          print(f"D1 databases in account: {total}")
+          print(f"Workers Free account limit: {free_limit}")
+          print(f"Remaining database slots: {remaining}")
+          print(f"Recognized Moneyball staging databases already present: {len(existing)}")
+
+          if remaining >= 4:
+              print("RESULT: quota can accommodate four isolated staging databases.")
+          elif remaining >= 1:
+              print("RESULT: quota can accommodate one isolated staging database, but not four fully separated shards.")
+          else:
+              print("RESULT: no free D1 database slots; do not create staging databases.")
+          print("READ-ONLY: no database was created, modified, migrated, or deleted.")
+          PY
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
