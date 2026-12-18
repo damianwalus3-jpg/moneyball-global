@@ -14,7 +14,7 @@ async function aggregate(db:D1DatabaseBinding,ownerId:string,ids?:string[]):Prom
  return result;
 }
 async function aggregateApprovedByMarket(db:D1DatabaseBinding,ownerId:string,ids?:string[]):Promise<ApprovedMarketAggregate[]>{
- const base="SELECT market,COUNT(*) AS total,SUM(CASE WHEN settlement_status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS lost,SUM(CASE WHEN settlement_status='void' THEN 1 ELSE 0 END) AS void FROM predictions WHERE owner_id=? AND verdict='WYBRANY'";
+ const base="SELECT market,COUNT(*) AS total,SUM(CASE WHEN settlement_status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS lost,SUM(CASE WHEN settlement_status='void' THEN 1 ELSE 0 END) AS voided FROM predictions WHERE owner_id=? AND verdict='WYBRANY'";
  const merged=new Map<string,ApprovedMarketAggregate>();
  const collect=(rows:Array<Record<string,unknown>>|undefined)=>{
   for(const row of rows??[]){
@@ -24,7 +24,7 @@ async function aggregateApprovedByMarket(db:D1DatabaseBinding,ownerId:string,ids
    value.pending+=Number(row["pending"]??0);
    value.won+=Number(row["won"]??0);
    value.lost+=Number(row["lost"]??0);
-   value.void+=Number(row["void"]??0);
+   value.void+=Number(row["voided"]??0);
    merged.set(market,value);
   }
  };
