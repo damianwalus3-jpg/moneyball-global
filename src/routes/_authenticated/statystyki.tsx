@@ -55,10 +55,10 @@ function Statystyki(){
       const stats=summarizeCoupons(rows);
       const typeMonthlyTrend=buildMonthlyCouponTrend(rows,6);
       const width=Math.max(0,Math.min(100,stats.winRate??0));
-      return <article key={group.type} className="rounded-xl border border-border p-4">
+      return <article key={group.type} className="surface-card stats-group-card rounded-xl border border-border p-4 sm:p-5">
        <div className="flex items-start justify-between gap-2"><div><div className="eyebrow text-primary">{group.title}</div><h3 className="mt-1 font-semibold">{group.description}</h3></div><span className="rounded-full border border-border px-2.5 py-1 text-xs font-semibold">{stats.total} kuponów</span></div>
        <div className="mt-4 flex items-end justify-between gap-2"><span className="text-sm text-muted-foreground">Skuteczność</span><strong className="num text-2xl">{fmtPct(stats.winRate)}</strong></div>
-       <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={"Skuteczność "+group.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={width}><div className="h-full rounded-full bg-primary transition-[width]" style={{width:width+"%"}}/></div>
+       <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={"Skuteczność "+group.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={width}><div className="h-full rounded-full bg-primary transition-[width]" style={{width:width+"%"}}/></div>
        <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
         <div><span className="text-muted-foreground">Wygrane</span><div className="num font-semibold">{stats.won}</div></div>
         <div><span className="text-muted-foreground">Przegrane</span><div className="num font-semibold">{stats.lost}</div></div>
