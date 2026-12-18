@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Ticket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
-import { cancelD1Coupon, createD1CouponBatch, runD1ResultsSync, type D1ResultsSyncSummary } from "@/lib/d1-api";
+import { cancelD1Coupon, createD1CouponBatch, fetchD1Health, runD1ResultsSync, type D1ResultsSyncSummary } from "@/lib/d1-api";
 import { d1CouponPageDataQuery, d1LatestScanRunQuery } from "@/lib/queries";
 import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, hasMinimumCouponExpectedValue, buildCouponBatch, buildSingleCouponBatch, buildJackpotCoupon, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
@@ -43,9 +43,47 @@ function Kupony(){
  const saveRequestId=useRef<string|null>(null);
  const [name,setName]=useState("MONEYBALL"),now=Date.now();
  const [syncReport,setSyncReport]=useState<D1ResultsSyncSummary|null>(null);
+ const autoSyncStarted=useRef(false);
+ const invalidateCouponViews=useCallback(async()=>{
+  await Promise.all([
+   client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
+   client.invalidateQueries({queryKey:["d1-dashboard"]}),
+   client.invalidateQueries({queryKey:["live-d1-statistics"]}),
+  ]);
+ },[client]);
+ useEffect(()=>{
+  if(autoSyncStarted.current)return;
+  autoSyncStarted.current=true;
+  // The coupons page defaults to yesterday (Belgium time). When the last
+  // automatic run is stale, settle in the background and refresh this page.
+  void (async()=>{
+   try{
+    const health=await fetchD1Health();
+    const lastRun=health.automatic_results_sync;
+    let lastSummary: Record<string,unknown> = {};
+    try{
+     const parsed:unknown=JSON.parse(String(lastRun?.summary??"{}"));
+     if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))lastSummary=parsed as Record<string,unknown>;
+    }catch{/* Old or incomplete run summaries must trigger the new safe settlement pass. */}
+    const hasCurrentSettlementDiagnostics=
+     typeof lastSummary["coupon_reconciliation_sweep_examined"]==="number"&&
+     typeof lastSummary["coupon_leg_snapshot_settlements"]==="number";
+    const lastCompleted=Date.parse(String(lastRun?.completed_at??""));
+    const isFresh=hasCurrentSettlementDiagnostics&&Number.isFinite(lastCompleted)&&Date.now()-lastCompleted<20*60_000;
+    if(isFresh)return;
+    const response=await runD1ResultsSync();
+    setSyncReport(response.summary);
+    await invalidateCouponViews();
+   }catch(error){
+    // Keep the saved coupons visible; the manual refresh button remains available.
+    console.warn("Automatyczna synchronizacja kuponów nie powiodła się.",error);
+   }
+  })();
+ },[invalidateCouponViews]);
  const refreshResults=useAction(async()=>{
   const response=await runD1ResultsSync();
   setSyncReport(response.summary);
+  await invalidateCouponViews();
   return {...response.summary,status:response.status};
  },{
   success:r=>(r.status==="partial"?"Synchronizacja częściowa":r.status==="blocked"?"Synchronizacja zablokowana":"Synchronizacja zakończona")+
@@ -131,6 +169,9 @@ function Kupony(){
     <div><span className="text-muted-foreground">Kupony rozliczone</span><div className="num font-bold">{syncReport.coupons_settled??0}</div></div>
    </div>
    <p className="mt-2 text-xs text-muted-foreground">Wynik jest zapisywany po zgodnym potwierdzeniu przez dwa niezależne źródła. Po synchronizacji dane kuponów i portfela odświeżają się automatycznie.</p>
+   {(syncReport.coupon_leg_snapshot_settlements??0)>0&&<p className="mt-1 text-xs text-success">Rozliczone nogi z zapisanych typów kuponu: {syncReport.coupon_leg_snapshot_settlements}.</p>}
+   {(syncReport.coupon_reconciliation_sweep_settled??0)>0&&<p className="mt-1 text-xs text-success">Kupony uzgodnione z wcześniej zapisanych wyników: {syncReport.coupon_reconciliation_sweep_settled}.</p>}
+   {Object.keys(syncReport.unsupported_pending_market_selections??{}).length>0&&<details className="mt-2 text-xs text-warning"><summary className="cursor-pointer">Nierozpoznane formaty typów ({syncReport.unsupported_pending_predictions??0})</summary><ul className="mt-1 list-disc pl-5">{Object.entries(syncReport.unsupported_pending_market_selections??{}).map(([key,count])=><li key={key}>{key}: {count}</li>)}</ul></details>}
    {(syncReport.provider_errors?.length??0)>0&&<p className="mt-1 text-xs text-warning">Uwagi dostawców: {syncReport.provider_errors?.length}. Niepotwierdzone mecze pozostają oczekujące.</p>}
   </section>}
   {query.isError&&<section role="alert" className="surface-card mb-4 border border-destructive/40 p-4">

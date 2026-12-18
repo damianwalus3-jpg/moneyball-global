@@ -43,6 +43,8 @@ interface PendingPrediction {
   match_id: string;
   market: string;
   selection: string;
+  prediction_type: string | null;
+  pick: string | null;
   odds: number | null;
   stake: number | null;
   settlement_status: string | null;
@@ -234,7 +236,7 @@ export function buildD1CouponLegLookupQueries(
   const pages = chunks.length ? chunks : [[]];
   return pages.map((ids) => ({
     sql:
-      "SELECT id, coupon_id, prediction_id, status FROM coupon_legs " +
+      "SELECT id, coupon_id, prediction_id, status, prediction_type, pick FROM coupon_legs " +
       "WHERE owner_id = ? AND (match_id = ?" +
       (ids.length ? " OR prediction_id IN (" + ids.map(() => "?").join(",") + ")" : "") +
       ")",
@@ -314,6 +316,66 @@ export function buildD1OldestPendingCouponMatchesQuery(limit = 400): { sql: stri
  * to settle them. No provider data is fetched or inferred by this repair pass:
  * it only reconciles explicit, previously persisted won/lost/void leg states.
  */
+/**
+ * A persisted result may be replayed without another provider request only
+ * when its source label records two distinct source observations and the score
+ * is a valid, non-negative integer pair. Single-source history imports do not
+ * satisfy this condition.
+ */
+export function isReusableD1VerifiedResult(
+  source: unknown,
+  homeScore: unknown,
+  awayScore: unknown,
+): boolean {
+  const allowedSources = new Set([
+    "api-football",
+    "footynomad",
+    "espn",
+    "highlightly",
+    "thesportsdb",
+    "openligadb",
+    "openmatchday-fixturedl",
+    "openmatchday-soccerway",
+    "openmatchday-fd.co.uk",
+  ]);
+  if (homeScore == null || awayScore == null || String(homeScore).trim() === "" || String(awayScore).trim() === "") return false;
+  const sources = String(source ?? "").split("+").map((value) => value.trim().toLowerCase()).filter(Boolean);
+  const home = Number(homeScore);
+  const away = Number(awayScore);
+  return sources.length === 2 &&
+    sources.every((provider) => allowedSources.has(provider)) &&
+    sources[0] !== sources[1] &&
+    Number.isInteger(home) && home >= 0 &&
+    Number.isInteger(away) && away >= 0;
+}
+
+interface StoredD1VerifiedResult {
+  owner_id: string;
+  match_id: string;
+  home_score: number;
+  away_score: number;
+  source: string;
+}
+
+async function getD1ReusableStoredResults(
+  db: D1DatabaseBinding,
+  matches: DueMatch[],
+): Promise<Map<string, StoredD1VerifiedResult>> {
+  const output = new Map<string, StoredD1VerifiedResult>();
+  const matchIds = matches.map((match) => match.id);
+  for (const chunk of chunkD1PendingResultMatchIds(matchIds)) {
+    const rows = await db.prepare(
+      "SELECT owner_id, match_id, home_score, away_score, source FROM match_results " +
+      "WHERE verified = 1 AND match_id IN (" + chunk.map(() => "?").join(",") + ")",
+    ).bind(...chunk).all<StoredD1VerifiedResult>();
+    for (const row of rows.results ?? []) {
+      if (!isReusableD1VerifiedResult(row.source, row.home_score, row.away_score)) continue;
+      output.set(row.match_id, row);
+    }
+  }
+  return output;
+}
+
 export function buildD1ReadyCouponReconciliationQuery(
   limit = MAX_COUPON_RECONCILIATION_SWEEP,
 ): { sql: string; bindings: number[] } {
@@ -453,7 +515,7 @@ async function updatePredictionsForMatch(
   const unsupportedMarketSelections: Record<string, number> = {};
   for (const store of stores) {
     const rows = await store.db.prepare(
-      "SELECT id, owner_id, match_id, market, selection, odds, stake, settlement_status FROM predictions " +
+      "SELECT id, owner_id, match_id, market, selection, prediction_type, pick, odds, stake, settlement_status FROM predictions " +
       "WHERE owner_id = ? AND match_id = ?",
     ).bind(match.owner_id, match.id).all<PendingPrediction>();
     const predictionRows = rows.results ?? [];
@@ -469,6 +531,8 @@ async function updatePredictionsForMatch(
         prediction.selection,
         result,
         voidReason,
+        prediction.prediction_type,
+        prediction.pick,
       );
       if (!status) {
         if (isPending) {
@@ -641,6 +705,7 @@ export async function processMatchResult(
   unsupportedMarketSelections: Record<string, number>;
   couponLegsFound: number;
   pendingCouponLegsBefore: number;
+  couponLegSnapshotSettlements: number;
   couponsExamined: number;
 }> {
   const state = classifyPublicFixtureStatus(fixture.status_short);
@@ -648,8 +713,8 @@ export async function processMatchResult(
     ? { home: fixture.home_score, away: fixture.away_score }
     : null;
   const isVoid = state === "void";
-  if (state !== "finished" && !isVoid) return { predictions: 0, coupons: 0, status: state, predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponsExamined: 0 };
-  if (state === "finished" && !score) return { predictions: 0, coupons: 0, status: "finished_without_verified_score", predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponsExamined: 0 };
+  if (state !== "finished" && !isVoid) return { predictions: 0, coupons: 0, status: state, predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
+  if (state === "finished" && !score) return { predictions: 0, coupons: 0, status: "finished_without_verified_score", predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
 
   if (score) {
     const resultId = crypto.randomUUID();
@@ -698,6 +763,8 @@ export async function processMatchResult(
     coupon_id: string;
     prediction_id: string;
     status: string;
+    prediction_type: string | null;
+    pick: string | null;
   }>();
   for (const lookup of buildD1CouponLegLookupQueries(
     match.owner_id,
@@ -705,7 +772,14 @@ export async function processMatchResult(
     predictionSettlement.predictionIds,
   )) {
     const page = await db.prepare(lookup.sql).bind(...lookup.bindings)
-      .all<{ id: string; coupon_id: string; prediction_id: string; status: string }>();
+      .all<{
+        id: string;
+        coupon_id: string;
+        prediction_id: string;
+        status: string;
+        prediction_type: string | null;
+        pick: string | null;
+      }>();
     for (const leg of page.results ?? []) couponLegRowsById.set(leg.id, leg);
   }
   const couponLegRows = [...couponLegRowsById.values()];
@@ -715,13 +789,27 @@ export async function processMatchResult(
   ).length;
   const affectedCoupons = new Set<string>();
   const legStatements = [];
+  let couponLegSnapshotSettlements = 0;
   for (const leg of couponLegRows) {
     // Include every linked coupon, not only pending legs. A prior cron may have
     // updated some legs before another batch failed and skipped coupon reconciliation.
     affectedCoupons.add(leg.coupon_id);
     if (!isD1PendingCouponLegStatus(leg.status)) continue;
-    const status = isVoid ? "void" : outcomes.get(leg.prediction_id);
+    const predictionOutcome = outcomes.get(leg.prediction_id);
+    // Coupon leg snapshots freeze the user's accepted selection. Prefer that
+    // immutable market/pick pair even if the linked prediction was later edited.
+    const snapshotOutcome = resolveD1PredictionSettlementStatus(
+      "pending",
+      null,
+      null,
+      score,
+      null,
+      leg.prediction_type,
+      leg.pick,
+    );
+    const status = isVoid ? "void" : snapshotOutcome ?? predictionOutcome;
     if (!status) continue;
+    if (snapshotOutcome && !predictionOutcome) couponLegSnapshotSettlements += 1;
     legStatements.push(db.prepare(
       "UPDATE coupon_legs SET status = ?, result_status = ? WHERE id = ? AND owner_id = ? " +
       "AND lower(replace(replace(COALESCE(status, 'pending'), ' ', '_'), '-', '_')) NOT IN ('won','lost','void')",
@@ -755,6 +843,7 @@ export async function processMatchResult(
     unsupportedMarketSelections: predictionSettlement.unsupportedMarketSelections,
     couponLegsFound,
     pendingCouponLegsBefore,
+    couponLegSnapshotSettlements,
     couponsExamined: affectedCoupons.size,
   };
 }
@@ -806,11 +895,35 @@ export interface D1ResultSyncSummary {
   unsupported_pending_market_selections?: Record<string, number>;
   coupon_legs_found?: number;
   pending_coupon_legs_seen?: number;
+  coupon_leg_snapshot_settlements?: number;
   coupons_examined?: number;
   coupon_reconciliation_sweep_examined?: number;
   coupon_reconciliation_sweep_settled?: number;
   coupon_reconciliation_sweep_errors?: number;
+  stored_dual_source_results_reused?: number;
   provider_errors?: string[];
+}
+
+function addProcessedD1MatchSummary(
+  summary: D1ResultSyncSummary,
+  processed: Awaited<ReturnType<typeof processMatchResult>>,
+): void {
+  if (processed.status === "finished") summary.verified_results_saved = Number(summary.verified_results_saved) + 1;
+  if (processed.status === "void") summary.void_fixtures = Number(summary.void_fixtures) + 1;
+  summary.predictions_settled = Number(summary.predictions_settled) + processed.predictions;
+  summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
+  summary.predictions_found = Number(summary.predictions_found) + processed.predictionsFound;
+  summary.pending_predictions_seen = Number(summary.pending_predictions_seen) + processed.pendingPredictionsBefore;
+  summary.unsupported_pending_predictions = Number(summary.unsupported_pending_predictions) + processed.unsupportedPendingPredictions;
+  const unsupportedSelections = summary.unsupported_pending_market_selections ?? {};
+  for (const [key, count] of Object.entries(processed.unsupportedMarketSelections)) {
+    unsupportedSelections[key] = Number(unsupportedSelections[key] ?? 0) + count;
+  }
+  summary.unsupported_pending_market_selections = unsupportedSelections;
+  summary.coupon_legs_found = Number(summary.coupon_legs_found) + processed.couponLegsFound;
+  summary.pending_coupon_legs_seen = Number(summary.pending_coupon_legs_seen) + processed.pendingCouponLegsBefore;
+  summary.coupon_leg_snapshot_settlements = Number(summary.coupon_leg_snapshot_settlements) + processed.couponLegSnapshotSettlements;
+  summary.coupons_examined = Number(summary.coupons_examined) + processed.couponsExamined;
 }
 
 export async function runD1AutomaticResultSync(
@@ -872,15 +985,11 @@ export async function runD1AutomaticResultSync(
       coupon_reconciliation_sweep_examined: couponSweep.examined,
       coupon_reconciliation_sweep_settled: couponSweep.settled,
       coupon_reconciliation_sweep_errors: couponSweep.errors,
+      coupon_leg_snapshot_settlements: 0,
     };
   }
   const scoped = partitionD1ResultMatches(candidates);
   const due = scoped.eligible;
-  const dueById = new Map(due.map((match) => [match.id, match]));
-  const priorityCouponMatches = oldestCouponMatchIds.flatMap((id) => {
-    const match = dueById.get(id);
-    return match ? [match] : [];
-  });
   if (!due.length) {
     return {
       ok: true,
@@ -890,25 +999,10 @@ export async function runD1AutomaticResultSync(
       coupon_reconciliation_sweep_examined: couponSweep.examined,
       coupon_reconciliation_sweep_settled: couponSweep.settled,
       coupon_reconciliation_sweep_errors: couponSweep.errors,
+      coupon_leg_snapshot_settlements: 0,
     };
   }
 
-  const byDate = new Map<string, DueMatch[]>();
-  for (const match of due) {
-    const date = brusselsDay(match.kickoff_at);
-    const list = byDate.get(date) ?? [];
-    list.push(match);
-    byDate.set(date, list);
-  }
-  // Keep active coupon dates ahead of background dates, but rotate both queues
-  // so an unmatchable old fixture cannot permanently starve later result dates.
-  const priorityCouponDates = [...new Set(priorityCouponMatches.map((match) => brusselsDay(match.kickoff_at)))];
-  const dates = selectFairD1ResultDates(
-    [...byDate.keys()],
-    priorityCouponDates,
-    rotationSlot,
-    MAX_DATE_REQUESTS_PER_RUN,
-  );
   const summary: D1ResultSyncSummary = {
     ok: true,
     due_matches: due.length,
@@ -955,12 +1049,67 @@ export async function runD1AutomaticResultSync(
     unsupported_pending_market_selections: {},
     coupon_legs_found: 0,
     pending_coupon_legs_seen: 0,
+    coupon_leg_snapshot_settlements: 0,
     coupons_examined: 0,
     coupon_reconciliation_sweep_examined: couponSweep.examined,
     coupon_reconciliation_sweep_settled: couponSweep.settled,
     coupon_reconciliation_sweep_errors: couponSweep.errors,
+    stored_dual_source_results_reused: 0,
     provider_errors: [],
   };
+
+  // Reuse a previously persisted result only when its source label proves two
+  // distinct feeds already agreed. This completes interrupted settlements
+  // without asking flaky free feeds to reconfirm the same saved score.
+  const storedResults = await getD1ReusableStoredResults(db, due);
+  const storedReusedMatchIds = new Set<string>();
+  for (const match of due) {
+    const stored = storedResults.get(match.id);
+    if (!stored || stored.owner_id !== match.owner_id) continue;
+    const synthetic: PublicScoreFixture = {
+      source: "TheSportsDB",
+      external_match_id: "stored-dual-source:" + match.external_id,
+      fixture_id: "stored-dual-source:" + match.external_id,
+      status_short: "FT",
+      kickoff_at: match.kickoff_at,
+      home_team: match.home_team,
+      away_team: match.away_team,
+      home_score: Number(stored.home_score),
+      away_score: Number(stored.away_score),
+    };
+    const processed = await processMatchResult(db, stores, match, synthetic, nowIso, stored.source);
+    storedReusedMatchIds.add(match.id);
+    summary.stored_dual_source_results_reused = Number(summary.stored_dual_source_results_reused) + 1;
+    addProcessedD1MatchSummary(summary, processed);
+  }
+
+  const matchesNeedingProviderCheck = due.filter((match) => !storedReusedMatchIds.has(match.id));
+  const dueById = new Map(matchesNeedingProviderCheck.map((match) => [match.id, match]));
+  const priorityCouponMatches = oldestCouponMatchIds.flatMap((id) => {
+    const match = dueById.get(id);
+    return match ? [match] : [];
+  });
+  const byDate = new Map<string, DueMatch[]>();
+  for (const match of matchesNeedingProviderCheck) {
+    const date = brusselsDay(match.kickoff_at);
+    const list = byDate.get(date) ?? [];
+    list.push(match);
+    byDate.set(date, list);
+  }
+  // Keep active coupon dates ahead of background dates, but rotate both queues
+  // so an unmatchable old fixture cannot permanently starve later result dates.
+  const priorityCouponDates = [...new Set(priorityCouponMatches.map((match) => brusselsDay(match.kickoff_at)))];
+  const dates = selectFairD1ResultDates(
+    [...byDate.keys()],
+    priorityCouponDates,
+    rotationSlot,
+    MAX_DATE_REQUESTS_PER_RUN,
+  );
+  if (matchesNeedingProviderCheck.length === 0) {
+    summary.reason = "ALL_DUE_MATCHES_REPLAYED_FROM_STORED_DUAL_SOURCE_RESULTS";
+    console.log("[moneyball-d1-results-sync]", JSON.stringify(summary));
+    return summary;
+  }
 
   // OpenMatchday publishes one daily CSV per competition. Keep the bounded
   // eight-file budget, but spend it on the oldest coupon-linked competitions
@@ -1181,21 +1330,7 @@ export async function runD1AutomaticResultSync(
         away_score: confirmed.status === "finished" ? confirmed.away : null,
       };
       const processed = await processMatchResult(db, stores, match, synthetic, nowIso, confirmedBy);
-      if (processed.status === "finished") summary.verified_results_saved = Number(summary.verified_results_saved) + 1;
-      if (processed.status === "void") summary.void_fixtures = Number(summary.void_fixtures) + 1;
-      summary.predictions_settled = Number(summary.predictions_settled) + processed.predictions;
-      summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
-      summary.predictions_found = Number(summary.predictions_found) + processed.predictionsFound;
-      summary.pending_predictions_seen = Number(summary.pending_predictions_seen) + processed.pendingPredictionsBefore;
-      summary.unsupported_pending_predictions = Number(summary.unsupported_pending_predictions) + processed.unsupportedPendingPredictions;
-      const unsupportedSelections = summary.unsupported_pending_market_selections ?? {};
-      for (const [key, count] of Object.entries(processed.unsupportedMarketSelections)) {
-        unsupportedSelections[key] = Number(unsupportedSelections[key] ?? 0) + count;
-      }
-      summary.unsupported_pending_market_selections = unsupportedSelections;
-      summary.coupon_legs_found = Number(summary.coupon_legs_found) + processed.couponLegsFound;
-      summary.pending_coupon_legs_seen = Number(summary.pending_coupon_legs_seen) + processed.pendingCouponLegsBefore;
-      summary.coupons_examined = Number(summary.coupons_examined) + processed.couponsExamined;
+      addProcessedD1MatchSummary(summary, processed);
     }
   }
   console.log("[moneyball-d1-results-sync]", JSON.stringify(summary));

@@ -6,6 +6,7 @@ import {
   chunkD1PendingResultMatchIds,
   buildD1OldestPendingCouponMatchesQuery,
   buildD1ReadyCouponReconciliationQuery,
+  isReusableD1VerifiedResult,
   selectFairD1ResultDates,
   selectIndependentResultForMatch,
 } from "./d1-automatic-results-sync";
@@ -45,6 +46,7 @@ describe("D1 coupon-leg lookup by authoritative prediction link", () => {
 
     expect(query).toBeDefined();
     expect(query!.sql).toContain("WHERE owner_id = ? AND (match_id = ? OR prediction_id IN (?,?))");
+    expect(query!.sql).toContain("prediction_type, pick");
     expect(query!.bindings).toEqual([
       "owner-1",
       "canonical-match",
@@ -64,7 +66,7 @@ describe("D1 coupon-leg lookup by authoritative prediction link", () => {
 
   it("still searches by canonical match ID when no prediction rows are found", () => {
     expect(buildD1CouponLegLookupQueries("owner-1", "canonical-match", [])).toEqual([{
-      sql: "SELECT id, coupon_id, prediction_id, status FROM coupon_legs WHERE owner_id = ? AND (match_id = ?)",
+      sql: "SELECT id, coupon_id, prediction_id, status, prediction_type, pick FROM coupon_legs WHERE owner_id = ? AND (match_id = ?)",
       bindings: ["owner-1", "canonical-match"],
     }]);
   });
@@ -105,6 +107,22 @@ describe("active coupon settlement retry selection", () => {
   });
 });
 
+
+describe("safe reuse of persisted dual-source results", () => {
+  it("reuses only a valid score whose source names two distinct providers", () => {
+    expect(isReusableD1VerifiedResult("FootyNomad+ESPN", 2, 1)).toBe(true);
+    expect(isReusableD1VerifiedResult("FootyNomad+Highlightly", 0, 0)).toBe(true);
+  });
+
+  it("rejects single-source, duplicate-source and invalid-score history", () => {
+    expect(isReusableD1VerifiedResult("API-Football", 2, 1)).toBe(false);
+    expect(isReusableD1VerifiedResult("FootyNomad+FootyNomad", 2, 1)).toBe(false);
+    expect(isReusableD1VerifiedResult("FootyNomad+ESPN", -1, 1)).toBe(false);
+    expect(isReusableD1VerifiedResult("FootyNomad+ESPN", 2, 1.5)).toBe(false);
+    expect(isReusableD1VerifiedResult("FootyNomad+ESPN", null, 1)).toBe(false);
+    expect(isReusableD1VerifiedResult("UnknownFeed+ESPN", 2, 1)).toBe(false);
+  });
+});
 
 describe("fair result date scheduling for coupon settlement", () => {
   it("prioritizes coupon-linked fixtures by original coupon creation time", () => {

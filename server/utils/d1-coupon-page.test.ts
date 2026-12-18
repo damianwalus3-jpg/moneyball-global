@@ -127,6 +127,55 @@ describe("D1 coupon-page assembly", () => {
     expect(row.selection_status).toBe("WYBRANY");
   });
 
+  it("prefers saved leg market and pick when linked prediction enrichment is blank or stale", () => {
+    const normalized = normalizeD1CouponLeg({
+      id: "leg-snapshot",
+      owner_id: "owner-1",
+      coupon_id: "coupon-1",
+      prediction_id: "prediction-1",
+      leg_number: 1,
+      odds: 1.65,
+      status: "pending",
+      created_at: "2026-12-17T08:30:00.000Z",
+      match_id: "stale-match-id",
+      prediction_type: "GOALS",
+      pick: "OVER_2.5",
+      probability: 76,
+    }, {
+      ...prediction,
+      market: "—",
+      selection: "—",
+      match_id: "match-1",
+    } as never);
+    expect(normalized.prediction_type).toBe("GOALS");
+    expect(normalized.pick).toBe("OVER_2.5");
+    expect(normalized.match_id).toBe("match-1");
+  });
+
+  it("keeps the original coupon selection when a linked prediction was later changed", () => {
+    const normalized = normalizeD1CouponLeg({
+      id: "leg-frozen",
+      owner_id: "owner-1",
+      coupon_id: "coupon-1",
+      prediction_id: "prediction-1",
+      leg_number: 1,
+      odds: 1.65,
+      status: "pending",
+      created_at: "2026-12-17T08:30:00.000Z",
+      match_id: "match-1",
+      prediction_type: "GOALS",
+      pick: "OVER_2.5",
+      probability: 76,
+    }, {
+      ...prediction,
+      market: "1X2",
+      selection: "1",
+      match_id: "match-1",
+    } as never);
+    expect(normalized.prediction_type).toBe("GOALS");
+    expect(normalized.pick).toBe("OVER_2.5");
+  });
+
   it("preserves the stored market, selection and probability when a prediction row has no enrichment", () => {
     const goals = normalizeD1CouponLeg({
       id: "leg-goals",
@@ -162,6 +211,51 @@ describe("D1 coupon-page assembly", () => {
     expect(doubleChance.prediction_type).toBe("DC");
     expect(doubleChance.pick).toBe("X2");
     expect(doubleChance.probability).toBe(74);
+  });
+
+  it("keeps a self-contained saved coupon visible when its linked prediction row is missing", () => {
+    const page = buildD1CouponPageData({
+      todayMatches: [match],
+      historicalMatches: [match],
+      linkedPredictions: [],
+      todayPredictions: [],
+      coupons: [{
+        id: "coupon-snapshot",
+        owner_id: "owner-1",
+        name: "MONEYBALL #snapshot",
+        coupon_type: "MAIN",
+        status: "pending",
+        target_legs: 1,
+        combined_odds: 1.65,
+        total_odds: 1.65,
+        stake: 5,
+        potential_return: 8.25,
+        created_at: "2026-12-17T08:30:00.000Z",
+        settled_at: null,
+        source_class: "MODEL",
+      }],
+      legs: [{
+        id: "leg-snapshot",
+        owner_id: "owner-1",
+        coupon_id: "coupon-snapshot",
+        prediction_id: "archived-prediction",
+        leg_number: 1,
+        odds: 1.65,
+        status: "pending",
+        created_at: "2026-12-17T08:30:00.000Z",
+        match_id: "match-1",
+        prediction_type: "GOALS",
+        pick: "OVER_2.5",
+        probability: 76,
+      }],
+      results: [],
+    });
+
+    expect(page.coupons).toHaveLength(1);
+    expect(page.coupons[0]?.id).toBe("coupon-snapshot");
+    expect(page.legs[0]?.pick).toBe("OVER_2.5");
+    expect(page.legs[0]?.prediction_type).toBe("GOALS");
+    expect(page.legs[0]?.match_id).toBe("match-1");
   });
 
   it("does not include a coupon if a linked prediction is missing from the imported owner data", () => {

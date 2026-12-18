@@ -1,4 +1,4 @@
-import { isEligibleEuropeanMatch } from "../../src/lib/domain";
+import { isEligibleEuropeanMatch, isValidPick } from "../../src/lib/domain";
 import type {
   Coupon,
   CouponLeg,
@@ -85,28 +85,70 @@ export function normalizeD1CouponLeg(
   value: Record<string, unknown>,
   prediction?: Prediction,
 ): CouponLeg {
-  const storedMarket = String(value["prediction_type"] ?? "").toUpperCase();
-  const market = prediction?.market ?? (
-    storedMarket === "DC" || storedMarket === "DOUBLE_CHANCE" ? "DOUBLE_CHANCE" :
-    storedMarket === "GOALS" ? "GOALS" :
-    storedMarket === "1X2" ? "1X2" : null
-  );
-  const storedPick = typeof value["pick"] === "string" && value["pick"].trim()
+  const storedMarket = String(value["prediction_type"] ?? "").trim().toUpperCase();
+  const linkedMarket = String(prediction?.market ?? "").trim().toUpperCase();
+  const normalizedStoredMarket = storedMarket === "DC" || storedMarket === "DOUBLE_CHANCE"
+    ? "DOUBLE_CHANCE"
+    : storedMarket === "GOALS" || storedMarket === "1X2" ? storedMarket : null;
+  const normalizedLinkedMarket = ["1X2", "DOUBLE_CHANCE", "GOALS"].includes(linkedMarket)
+    ? linkedMarket as "1X2" | "DOUBLE_CHANCE" | "GOALS"
+    : null;
+  const storedPick = typeof value["pick"] === "string" && value["pick"].trim() && value["pick"].trim() !== "—"
     ? value["pick"]
+    : null;
+  const linkedPick = typeof prediction?.selection === "string" &&
+    prediction.selection.trim() && prediction.selection.trim() !== "—"
+      ? prediction.selection
+      : null;
+  const storedPairValid = Boolean(
+    normalizedStoredMarket && storedPick &&
+    isValidPick(normalizedStoredMarket as "1X2" | "DOUBLE_CHANCE" | "GOALS", storedPick)
+  );
+  const linkedPairValid = Boolean(
+    normalizedLinkedMarket && linkedPick &&
+    isValidPick(normalizedLinkedMarket, linkedPick)
+  );
+  // The snapshot is the exact market/pick accepted into this coupon. Prefer it
+  // over a later-mutated or partially imported prediction record.
+  const market = storedPairValid
+    ? normalizedStoredMarket
+    : linkedPairValid ? normalizedLinkedMarket
+      : normalizedStoredMarket ?? normalizedLinkedMarket;
+  const pick = storedPairValid
+    ? storedPick
+    : linkedPairValid ? linkedPick
+      : storedPick ?? linkedPick ?? "—";
+  const storedMatchId = typeof value["match_id"] === "string" && value["match_id"].trim()
+    ? value["match_id"]
     : null;
   return {
     ...value,
     odds: value["odds"] == null
       ? (prediction?.odds ?? null)
       : Number(value["odds"]),
-    match_id: typeof value["match_id"] === "string"
-      ? value["match_id"]
-      : prediction?.match_id ?? null,
-    prediction_type: market === "DOUBLE_CHANCE" ? "DC" : market === "GOALS" ? "GOALS" : market === "1X2" ? "1X2" : value["prediction_type"],
-    pick: prediction?.selection ?? storedPick ?? "—",
-    probability: prediction?.probability ?? (value["probability"] == null ? null : Number(value["probability"])),
+    match_id: prediction?.match_id ?? storedMatchId,
+    prediction_type: market === "DOUBLE_CHANCE" ? "DC" : market ?? value["prediction_type"],
+    pick,
+    probability: value["probability"] == null
+      ? (prediction?.probability ?? null)
+      : Number(value["probability"]),
     result_status: String(value["result_status"] ?? value["status"] ?? "pending"),
   } as unknown as CouponLeg;
+}
+
+function hasSelfContainedCouponLegSnapshot(leg: CouponLeg): boolean {
+  const predictionType = String(leg.prediction_type ?? "").trim().toUpperCase();
+  const market = predictionType === "DC" || predictionType === "DOUBLE_CHANCE"
+    ? "DOUBLE_CHANCE"
+    : predictionType === "1X2" || predictionType === "GOALS" ? predictionType : null;
+  return Boolean(
+    leg.match_id &&
+    market &&
+    isValidPick(market as "1X2" | "DOUBLE_CHANCE" | "GOALS", String(leg.pick ?? "")) &&
+    leg.odds != null &&
+    Number.isFinite(Number(leg.odds)) &&
+    Number(leg.odds) > 1
+  );
 }
 
 export function normalizeD1MatchResult(value: Record<string, unknown>): MatchResult {
@@ -168,7 +210,10 @@ export function buildD1CouponPageData(input: {
   for (const rawCoupon of input.coupons) {
     const coupon = normalizeD1Coupon(rawCoupon);
     const couponLegs = legsByCoupon.get(coupon.id) ?? [];
-    if (!couponLegs.length || !couponLegs.every((leg) => eligiblePredictionIds.has(leg.prediction_id))) {
+    if (!couponLegs.length || !couponLegs.every((leg) =>
+      Boolean(leg.match_id && eligibleMatchIds.has(leg.match_id)) &&
+      (eligiblePredictionIds.has(leg.prediction_id) || hasSelfContainedCouponLegSnapshot(leg))
+    )) {
       continue;
     }
 

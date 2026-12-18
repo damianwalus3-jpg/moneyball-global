@@ -411,6 +411,8 @@ export interface HighlightlySyncSummary {
   predictions_found?: number;
   pending_predictions_seen?: number;
   unsupported_pending_predictions?: number;
+  unsupported_pending_market_selections?: Record<string, number>;
+  coupon_leg_snapshot_settlements?: number;
   coupon_legs_found?: number;
   pending_coupon_legs_seen?: number;
   coupons_examined?: number;
@@ -527,6 +529,7 @@ export async function runD1HighlightlyResultsSync(
     matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
     predictions_settled: 0, coupons_settled: 0,
     predictions_found: 0, pending_predictions_seen: 0, unsupported_pending_predictions: 0,
+    unsupported_pending_market_selections: {}, coupon_leg_snapshot_settlements: 0,
     coupon_legs_found: 0, pending_coupon_legs_seen: 0, coupons_examined: 0, provider_errors: [],
   };
   try {
@@ -651,6 +654,12 @@ export async function runD1HighlightlyResultsSync(
       summary.predictions_found = Number(summary.predictions_found) + processed.predictionsFound;
       summary.pending_predictions_seen = Number(summary.pending_predictions_seen) + processed.pendingPredictionsBefore;
       summary.unsupported_pending_predictions = Number(summary.unsupported_pending_predictions) + processed.unsupportedPendingPredictions;
+      const unsupportedSelections = summary.unsupported_pending_market_selections ?? {};
+      for (const [key, count] of Object.entries(processed.unsupportedMarketSelections)) {
+        unsupportedSelections[key] = Number(unsupportedSelections[key] ?? 0) + count;
+      }
+      summary.unsupported_pending_market_selections = unsupportedSelections;
+      summary.coupon_leg_snapshot_settlements = Number(summary.coupon_leg_snapshot_settlements) + processed.couponLegSnapshotSettlements;
       summary.coupon_legs_found = Number(summary.coupon_legs_found) + processed.couponLegsFound;
       summary.pending_coupon_legs_seen = Number(summary.pending_coupon_legs_seen) + processed.pendingCouponLegsBefore;
       summary.coupons_examined = Number(summary.coupons_examined) + processed.couponsExamined;
