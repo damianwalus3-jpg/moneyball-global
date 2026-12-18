@@ -420,7 +420,7 @@ export function buildD1PendingCouponLegSelectionDiagnosticsQuery(): string {
     "FROM coupon_legs cl INNER JOIN coupons c ON c.id = cl.coupon_id AND c.owner_id = cl.owner_id " +
     "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
     "AND " + normalizedStatus + " NOT IN ('won','lost','void') " +
-    "GROUP BY prediction_type, pick, status ORDER BY legs DESC LIMIT 20"
+    "GROUP BY cl.prediction_type, cl.pick, " + normalizedStatus + " ORDER BY legs DESC LIMIT 20"
   );
 }
 
