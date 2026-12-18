@@ -107,7 +107,7 @@ export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueF
     const score = isRecord(candidate["score"]) ? candidate["score"] : {};
     const fulltime = safeScorePair(score["ft"]);
     const halftime = safeScorePair(score["ht"]);
-    if (!date || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || new Date(date + "T12:00:00.000Z").toISOString().slice(0, 10) !== date ||
+    if (!date || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + "T12:00:00.000Z")) || new Date(date + "T12:00:00.000Z").toISOString().slice(0, 10) !== date ||
         !home || !away || home === away || !fulltime ||
         isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) || isWomensTeam(home + " " + away + " " + file.league)) continue;
     const fixtureId = stableNegativeId(file.path + "|" + date + "|" + home.toLocaleLowerCase() + "|" + away.toLocaleLowerCase());
