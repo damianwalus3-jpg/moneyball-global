@@ -11,6 +11,15 @@ export interface CouponAnalyticsRecord {
 export type CouponAnalyticsType = "MAIN" | "MEGA" | "JACKPOT" | "OTHER";
 export type CouponAnalyticsFilter = "ALL" | CouponAnalyticsType;
 
+export type CouponAnalyticsGroup = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT" | "TEST" | "OTHER";
+
+/** Exact raw coupon type grouping for the dedicated per-type statistics panels. */
+export function couponMatchesExactGroup(value: unknown, group: CouponAnalyticsGroup): boolean {
+  const type = String(value ?? "").trim().toUpperCase();
+  if (group === "OTHER") return !["MAIN", "MEGA", "EXTRA", "JACKPOT", "TEST"].includes(type);
+  return type === group;
+}
+
 export interface CouponAnalyticsSummary {
   total: number;
   settled: number;
