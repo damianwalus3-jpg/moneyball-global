@@ -64,7 +64,7 @@ export function summarizeTeamForm(
   maxAgeMs?: number,
 ): TeamFormSummary {
   const games: RecentTeamGame[] = [];
-  const asOfMs = asOf == null ? null : Date.parse(String(asOf));
+  const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
   for (const row of rows) {
     if (row.home_score == null || row.away_score == null) continue;
     const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
