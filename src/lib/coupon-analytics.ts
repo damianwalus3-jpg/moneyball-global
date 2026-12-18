@@ -4,6 +4,8 @@ export interface CouponAnalyticsRecord {
   status: string;
   stake: number | null;
   potential_return: number | null;
+  created_at?: string | null;
+  settled_at?: string | null;
 }
 
 export type CouponAnalyticsType = "MAIN" | "MEGA" | "JACKPOT" | "OTHER";
@@ -115,4 +117,74 @@ export function summarizeCoupons(
     roi: financeComplete && totalStaked > 0 ? (netProfit / totalStaked) * 100 : null,
     financialRecordsMissing,
   };
+}
+
+export interface MonthlyCouponTrend {
+  key: string;
+  label: string;
+  won: number;
+  lost: number;
+  settled: number;
+  winRate: number;
+}
+
+/** Monthly results use the settlement timestamp and Brussels calendar. */
+export function buildMonthlyCouponTrend(
+  records: readonly CouponAnalyticsRecord[],
+  limit = 6,
+): MonthlyCouponTrend[] {
+  const unique = new Map<string, CouponAnalyticsRecord>();
+  for (const record of records) {
+    const id = String(record.id ?? "").trim();
+    if (id && !unique.has(id)) unique.set(id, record);
+  }
+
+  const buckets = new Map<string, { date: Date; won: number; lost: number }>();
+  const monthFormatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Brussels",
+    year: "numeric",
+    month: "2-digit",
+  });
+  const labelFormatter = new Intl.DateTimeFormat("pl-BE", {
+    timeZone: "Europe/Brussels",
+    month: "short",
+    year: "2-digit",
+  });
+
+  for (const coupon of unique.values()) {
+    const status = String(coupon.status ?? "").trim().toLowerCase();
+    if (status !== "won" && status !== "lost") continue;
+    const dateValue = coupon.settled_at || coupon.created_at;
+    if (!dateValue) continue;
+    const date = new Date(dateValue);
+    if (!Number.isFinite(date.getTime())) continue;
+    const parts = monthFormatter.formatToParts(date);
+    const year = parts.find((part) => part.type === "year")?.value;
+    const month = parts.find((part) => part.type === "month")?.value;
+    if (!year || !month) continue;
+    const key = year + "-" + month;
+    const bucket = buckets.get(key) ?? {
+      date: new Date(Date.UTC(Number(year), Number(month) - 1, 15, 12)),
+      won: 0,
+      lost: 0,
+    };
+    if (status === "won") bucket.won += 1;
+    else bucket.lost += 1;
+    buckets.set(key, bucket);
+  }
+
+  return [...buckets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-Math.max(1, limit))
+    .map(([key, bucket]) => {
+      const settled = bucket.won + bucket.lost;
+      return {
+        key,
+        label: labelFormatter.format(bucket.date),
+        won: bucket.won,
+        lost: bucket.lost,
+        settled,
+        winRate: settled > 0 ? (bucket.won / settled) * 100 : 0,
+      };
+    });
 }
