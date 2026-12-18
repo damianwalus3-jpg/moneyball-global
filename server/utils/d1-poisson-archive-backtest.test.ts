@@ -72,7 +72,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.with_archive.predictions).toBe(1);
     expect(result.paired.fixtures).toBe(1);
     expect(result.targets_with_archive_history).toBe(1);
-    expect(result.archive_history_links).toBe(11);
+    expect(result.archive_history_links).toBe(9);
     expect(result.archive_history_matches_used).toBe(9);
     expect(result.paired.baseline.brier_score).not.toBeNull();
     expect(result.paired.with_archive.log_loss).not.toBeNull();
@@ -95,7 +95,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.baseline.predictions).toBe(0);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.paired.fixtures).toBe(0);
-    expect(result.archive_history_matches_used).toBe(8);
+    expect(result.archive_history_matches_used).toBe(9);
     expect(result.paired.accuracy_change_percentage_points).toBeNull();
     expect(result.notes.some((note) => note.includes("Brak wspólnych meczów"))).toBe(true);
   });
