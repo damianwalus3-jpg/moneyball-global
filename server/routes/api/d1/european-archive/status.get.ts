@@ -27,7 +27,7 @@ export default defineHandler(async (event) => {
         "SUM(CASE WHEN standings_status='complete' THEN 1 ELSE 0 END) AS standings_complete," +
         "SUM(CASE WHEN status='unsupported' OR standings_status='unsupported' THEN 1 ELSE 0 END) AS unsupported," +
         "SUM(fixtures_count) AS fixtures_count,MAX(last_synced_at) AS last_synced_at " +
-        "FROM mb_european_archive_seasons GROUP BY season ORDER BY season DESC",
+        "FROM mb_european_archive_seasons GROUP BY season,archive_source ORDER BY season DESC,archive_source",
       ).all<Record<string, unknown>>(),
       db.prepare(
         "SELECT COUNT(*) AS fixtures_count," +
