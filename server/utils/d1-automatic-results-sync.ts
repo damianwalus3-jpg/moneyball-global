@@ -316,6 +316,67 @@ export function buildD1OldestPendingCouponMatchesQuery(limit = 400): { sql: stri
  * to settle them. No provider data is fetched or inferred by this repair pass:
  * it only reconciles explicit, previously persisted won/lost/void leg states.
  */
+export interface D1CouponStructureDiagnostics {
+  active_coupons: number;
+  active_coupons_without_legs: number;
+  active_coupons_with_leg_count_mismatch: number;
+  active_coupons_with_pending_legs: number;
+  active_coupons_with_lost_leg: number;
+  active_coupons_with_all_terminal_legs: number;
+  active_coupons_ready_for_reconciliation: number;
+}
+
+/**
+ * Explain why a parent coupon is not eligible for reconciliation without
+ * exposing coupon IDs, owners, stakes, or individual selections.
+ */
+export function buildD1CouponStructureDiagnosticsQuery(): string {
+  const normalizedCouponType = "upper(trim(COALESCE(c.coupon_type, '')))";
+  const normalizedLegStatus =
+    "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
+  const structureComplete =
+    "((" + normalizedCouponType + " = 'JACKPOT' AND COUNT(cl.id) BETWEEN 1 AND 20) " +
+    "OR (" + normalizedCouponType + " <> 'JACKPOT' AND COUNT(cl.id) = c.target_legs))";
+  return (
+    "SELECT COUNT(*) AS active_coupons, " +
+    "COALESCE(SUM(CASE WHEN actual_legs = 0 THEN 1 ELSE 0 END), 0) AS active_coupons_without_legs, " +
+    "COALESCE(SUM(CASE WHEN structure_complete = 0 THEN 1 ELSE 0 END), 0) AS active_coupons_with_leg_count_mismatch, " +
+    "COALESCE(SUM(CASE WHEN pending_legs > 0 THEN 1 ELSE 0 END), 0) AS active_coupons_with_pending_legs, " +
+    "COALESCE(SUM(CASE WHEN lost_legs > 0 THEN 1 ELSE 0 END), 0) AS active_coupons_with_lost_leg, " +
+    "COALESCE(SUM(CASE WHEN actual_legs > 0 AND pending_legs = 0 THEN 1 ELSE 0 END), 0) AS active_coupons_with_all_terminal_legs, " +
+    "COALESCE(SUM(CASE WHEN structure_complete = 1 AND actual_legs > 0 AND (lost_legs > 0 OR pending_legs = 0) THEN 1 ELSE 0 END), 0) AS active_coupons_ready_for_reconciliation " +
+    "FROM (" +
+    "SELECT c.id, COUNT(cl.id) AS actual_legs, " +
+    "SUM(CASE WHEN cl.id IS NOT NULL AND " + normalizedLegStatus + " NOT IN ('won','lost','void') THEN 1 ELSE 0 END) AS pending_legs, " +
+    "SUM(CASE WHEN cl.id IS NOT NULL AND " + normalizedLegStatus + " = 'lost' THEN 1 ELSE 0 END) AS lost_legs, " +
+    "CASE WHEN " + structureComplete + " THEN 1 ELSE 0 END AS structure_complete " +
+    "FROM coupons c LEFT JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id " +
+    "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+    "GROUP BY c.id, c.coupon_type, c.target_legs" +
+    ")"
+  );
+}
+
+export async function getD1CouponStructureDiagnostics(
+  db: D1DatabaseBinding,
+): Promise<D1CouponStructureDiagnostics> {
+  const empty: D1CouponStructureDiagnostics = {
+    active_coupons: 0,
+    active_coupons_without_legs: 0,
+    active_coupons_with_leg_count_mismatch: 0,
+    active_coupons_with_pending_legs: 0,
+    active_coupons_with_lost_leg: 0,
+    active_coupons_with_all_terminal_legs: 0,
+    active_coupons_ready_for_reconciliation: 0,
+  };
+  const row = await db.prepare(buildD1CouponStructureDiagnosticsQuery())
+    .first<D1CouponStructureDiagnostics>();
+  if (!row) return empty;
+  return Object.fromEntries(
+    Object.keys(empty).map((key) => [key, Math.max(0, Number(row[key as keyof D1CouponStructureDiagnostics] ?? 0))]),
+  ) as unknown as D1CouponStructureDiagnostics;
+}
+
 /**
  * A persisted result may be replayed without another provider request only
  * when its source label records two distinct source observations and the score
@@ -901,6 +962,14 @@ export interface D1ResultSyncSummary {
   coupon_reconciliation_sweep_examined?: number;
   coupon_reconciliation_sweep_settled?: number;
   coupon_reconciliation_sweep_errors?: number;
+  coupon_diagnostics_available?: boolean;
+  active_coupons?: number;
+  active_coupons_without_legs?: number;
+  active_coupons_with_leg_count_mismatch?: number;
+  active_coupons_with_pending_legs?: number;
+  active_coupons_with_lost_leg?: number;
+  active_coupons_with_all_terminal_legs?: number;
+  active_coupons_ready_for_reconciliation?: number;
   stored_dual_source_results_reused?: number;
   provider_errors?: string[];
 }
@@ -938,9 +1007,32 @@ export async function runD1AutomaticResultSync(
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
   const fromIso = getD1PendingResultCutoffIso(now);
   const stores = getStores(env);
+  // Capture an aggregate, privacy-safe view of active coupons before the repair
+  // pass so every run explains whether coupons are blocked by missing legs,
+  // unresolved legs, a structural count mismatch, or are ready to settle.
+  let couponDiagnostics: D1CouponStructureDiagnostics = {
+    active_coupons: 0,
+    active_coupons_without_legs: 0,
+    active_coupons_with_leg_count_mismatch: 0,
+    active_coupons_with_pending_legs: 0,
+    active_coupons_with_lost_leg: 0,
+    active_coupons_with_all_terminal_legs: 0,
+    active_coupons_ready_for_reconciliation: 0,
+  };
+  let couponDiagnosticsAvailable = true;
+  try {
+    couponDiagnostics = await getD1CouponStructureDiagnostics(db);
+  } catch (error) {
+    couponDiagnosticsAvailable = false;
+    console.error("[moneyball-d1-coupon-diagnostics]", error instanceof Error ? error.message : "diagnostics_failed");
+  }
   // Repair coupons whose persisted leg outcomes are already final, even when
   // their source matches no longer need to be fetched by the result providers.
   const couponSweep = await reconcileD1ReadyCoupons(db, nowIso);
+  const couponDiagnosticSummary = {
+    coupon_diagnostics_available: couponDiagnosticsAvailable,
+    ...couponDiagnostics,
+  };
   const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
   // Keep the oldest coupon-linked fixture IDs separately so their competition
   // CSVs are fetched before general background leagues.
@@ -986,6 +1078,7 @@ export async function runD1AutomaticResultSync(
       coupon_reconciliation_sweep_examined: couponSweep.examined,
       coupon_reconciliation_sweep_settled: couponSweep.settled,
       coupon_reconciliation_sweep_errors: couponSweep.errors,
+      ...couponDiagnosticSummary,
       coupon_leg_snapshot_settlements: 0,
     };
   }
@@ -1055,6 +1148,7 @@ export async function runD1AutomaticResultSync(
     coupon_reconciliation_sweep_examined: couponSweep.examined,
     coupon_reconciliation_sweep_settled: couponSweep.settled,
     coupon_reconciliation_sweep_errors: couponSweep.errors,
+    ...couponDiagnosticSummary,
     stored_dual_source_results_reused: 0,
     provider_errors: [],
   };
