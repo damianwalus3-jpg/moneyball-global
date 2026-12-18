@@ -334,7 +334,7 @@ function Mecze(){
      <div className="min-w-0">
       <div className="eyebrow text-primary">Pamięć długoterminowa · wspólna baza D1</div>
       <h2 className="mt-1 font-bold">Archiwum sezonów lig europejskich</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Sezony od 2024 roku · ligi krajowe seniorów mężczyzn · wszystkie poziomy dostępne w API-Football. Zapisujemy terminarze, zweryfikowane wyniki i historyczne tabele ligowe, jeżeli dostawca je udostępnia.</p>
+      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Sezony od 2024 roku · europejskie ligi krajowe seniorów mężczyzn. API-Football dostarcza katalog, wyniki i dostępne tabele; OpenFootball uzupełnia wybrane sezony bez klucza API. Każde źródło ma osobny status i identyfikację danych.</p>
      </div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -381,7 +381,7 @@ function Mecze(){
        </div>)}
       </div>
      </div>}
-     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Import działa automatycznie co godzinę, maksymalnie 4 zapytania na uruchomienie (do 96 na dobę), i nie odpytuje API przy każdym otwarciu strony. Nieudane pozycje można ponowić przyciskiem „Ponów błędne importy”. Dane są wspólne dla obu telefonów. Brak pokrycia danego sezonu w API-Football oznaczymy jawnie — nie będziemy uzupełniać go fikcyjnymi wynikami.</p>
+     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Importer API-Football działa co godzinę z limitem do 4 zapytań na uruchomienie. Niezależny importer OpenFootball pobiera maksymalnie 3 pliki na cykl co godzinę, bez klucza API, proxy i domowego internetu. Źródła zapisują się oddzielnie we wspólnej bazie D1. OpenFootball ma ograniczone pokrycie i nie dostarcza xG ani kursów; brakujących danych nie uzupełniamy fikcyjnie.</p>
     </>
    )}
   </section>
