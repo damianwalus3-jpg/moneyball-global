@@ -151,6 +151,22 @@ function Login() {
             <Field label="E-mail konta MONEYBALL" htmlFor="email">
               <Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </Field>
+            {pairMode && (
+              <Field label="Jednorazowy kod z pierwszego telefonu" htmlFor="pairingCode" hint="Kod ma 8 cyfr i działa przez 5 minut.">
+                <Input
+                  id="pairingCode"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{8}"
+                  minLength={8}
+                  maxLength={8}
+                  value={pairingCode}
+                  onChange={(e) => setPairingCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                  required
+                />
+              </Field>
+            )}
             {setupMode && (
               <Field label="Klucz z Cloudflare" htmlFor="setupCode">
                 <Input
@@ -165,6 +181,7 @@ function Login() {
                 />
               </Field>
             )}
+            {!pairMode && (
             <Field label={mode === "login" ? "Hasło konta" : "Nowe hasło (12–128 znaków)"} htmlFor="password">
               <Input
                 id="password"
@@ -177,6 +194,7 @@ function Login() {
                 required
               />
             </Field>
+            )}
             {setupMode && (
               <Field label="Powtórz nowe hasło" htmlFor="confirmPassword">
                 <Input
@@ -194,9 +212,10 @@ function Login() {
             {setupMode && confirmPassword && confirmPassword !== password && (
               <p className="text-sm text-destructive">Hasła nie są identyczne.</p>
             )}
+            {pairMode && <p className="text-xs text-muted-foreground">Parowanie doda nową sesję. Nie zmieni hasła ani nie wyloguje pierwszego telefonu.</p>}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <Button type="submit" size="lg" disabled={busy || !canSubmit}>
-              {busy ? "Łączenie…" : mode === "activate" ? "Aktywuj konto" : mode === "reset" ? "Ustaw nowe hasło" : "Zaloguj i otwórz panel"}
+              {busy ? "Łączenie…" : mode === "activate" ? "Aktywuj konto" : mode === "reset" ? "Ustaw nowe hasło" : pairMode ? "Połącz urządzenie" : "Zaloguj i otwórz panel"}
             </Button>
           </form>
           <div className="mt-4 grid gap-2 text-center text-sm">
@@ -208,6 +227,9 @@ function Login() {
               <>
                 <button type="button" className="text-primary underline" onClick={() => changeMode("activate")}>
                   Pierwsze uruchomienie? Aktywuj konto
+                </button>
+                <button type="button" className="text-primary underline" onClick={() => changeMode("pair")}>
+                  Mam kod z drugiego telefonu
                 </button>
                 <button type="button" className="text-primary underline" onClick={() => changeMode("reset")}>
                   Nie pamiętasz hasła? Odzyskaj dostęp
