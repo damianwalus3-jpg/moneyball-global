@@ -60,6 +60,14 @@ export default defineHandler(async (event) => {
     ).bind(now, owner.id, codeHash, now).first<{ user_id: string }>();
 
     if (!consumed?.user_id || consumed.user_id !== owner.id) {
+      // Failed guesses increment the active code's own counter across all source IPs.
+      // The fifth wrong attempt consumes the code; a new code must then be issued
+      // from the already-authenticated device.
+      await db.prepare(
+        "UPDATE moneyball_device_pairing_codes " +
+        "SET attempts = attempts + 1, consumed_at = CASE WHEN attempts + 1 >= 5 THEN ? ELSE consumed_at END " +
+        "WHERE user_id = ? AND consumed_at IS NULL AND expires_at > ?",
+      ).bind(now, owner.id, now).run();
       return jsonResponse({ ok: false, error: "INVALID_OR_EXPIRED_PAIRING_CODE" }, 401);
     }
 
