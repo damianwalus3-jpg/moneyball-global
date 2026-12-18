@@ -14,6 +14,9 @@ const archiveCron = "5,35 * * * *";
 if (!crons.includes(expectedCron)) {
   throw new Error("Generated Worker is missing the expected Cron Trigger " + expectedCron + "; found: " + JSON.stringify(crons));
 }
+if (!crons.includes(archiveCron)) {
+  throw new Error("Generated Worker is missing the European archive Cron Trigger " + archiveCron + "; found: " + JSON.stringify(crons));
+}
 
 const main = String(config.main ?? "");
 if (!main) throw new Error("Generated Wrangler config has no main entry");
