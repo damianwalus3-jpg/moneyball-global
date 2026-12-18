@@ -115,6 +115,7 @@ describe("pending coupon leg result-pipeline blocker diagnostics", () => {
     expect(sql).toContain("INVALID_PROVIDER_FIXTURE_ID");
     expect(sql).toContain("OUTSIDE_LOOKBACK");
     expect(sql).toContain("VERIFIED_RESULT_EXISTS");
+    expect(sql.indexOf("VERIFIED_RESULT_EXISTS")).toBeLessThan(sql.indexOf("UNSUPPORTED_MATCH_SOURCE"));
     expect(sql).toContain("TERMINAL_MATCH_WITHOUT_VERIFIED_RESULT");
     expect(sql).toContain("PAST_KICKOFF_AWAITING_VERIFIED_RESULT");
     expect(sql).toContain("NOT_YET_KICKED_OFF");
