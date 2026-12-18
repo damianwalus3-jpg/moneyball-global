@@ -1,17 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ticket, Trash2 } from "lucide-react";
+import { RefreshCw, Ticket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
-import { cancelD1Coupon, createD1CouponBatch } from "@/lib/d1-api";
+import { cancelD1Coupon, createD1CouponBatch, runD1ResultsSync, type D1ResultsSyncSummary } from "@/lib/d1-api";
 import { d1CouponPageDataQuery, d1LatestScanRunQuery } from "@/lib/queries";
 import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, hasMinimumCouponExpectedValue, buildCouponBatch, buildSingleCouponBatch, buildJackpotCoupon, JACKPOT_TARGET_ODDS, JACKPOT_MIN_ODDS, JACKPOT_MAX_ODDS } from "@/lib/domain";
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { formatCouponSelection, getCouponDisplayTotals } from "@/lib/coupon-display";
 import type { Prediction } from "@/lib/types";
+import { useAction } from "@/lib/use-action";
 export const Route=createFileRoute("/_authenticated/kupony")({
  head:()=>({meta:[{title:"Kupony — MONEYBALL GLOBAL 2.0"}]}),
  // Coupon data loads inside React Query so a temporary D1/API failure
@@ -36,6 +37,17 @@ function Kupony(){
  const [couponFilter,setCouponFilter]=useState<"all"|"pending"|"settled">("all");
  const saveRequestId=useRef<string|null>(null);
  const [name,setName]=useState("MONEYBALL"),now=Date.now();
+ const [syncReport,setSyncReport]=useState<D1ResultsSyncSummary|null>(null);
+ const refreshResults=useAction(async()=>{
+  const response=await runD1ResultsSync();
+  setSyncReport(response.summary);
+  return {...response.summary,status:response.status};
+ },{
+  success:r=>(r.status==="partial"?"Synchronizacja częściowa":r.status==="blocked"?"Synchronizacja zablokowana":"Synchronizacja zakończona")+
+   " · potwierdzone wyniki "+(r.verified_results_saved??0)+
+   " · rozliczone typy "+(r.predictions_settled??0)+
+   " · kupony "+(r.coupons_settled??0),
+ });
  const activeMatchIds=new Set(legs.filter(l=>coupons.some(c=>c.id===l.coupon_id&&isActiveCouponStatus(c.status))).map(l=>l.match_id).filter((x):x is string=>!!x));
  const candidates=predictions.filter(p=>isActivePredictionVersion(p.model_version))
   .filter(p=>isCouponCandidate(p,matchById.get(p.match_id),now))
@@ -82,7 +94,18 @@ function Kupony(){
  const netBalance=netWon-lostAmount;
  const listedCoupons=[...coupons].filter(c=>couponFilter==="all"||(couponFilter==="pending"?isActiveCouponStatus(c.status):["won","lost","void","cancelled"].includes(c.status))).sort((a,b)=>Number(isActiveCouponStatus(b.status))-Number(isActiveCouponStatus(a.status))||b.created_at.localeCompare(a.created_at));
  return <div>
-  <PageHeader eyebrow="Portfel kuponów · automatyczne rozliczenia" title="Kupony" description="Przejrzysty podgląd kuponów MAIN, MEGA i JACKPOT. Każda pozycja zachowuje zatwierdzone typy, zamrożone kursy i historię rozliczenia."/>
+  <PageHeader eyebrow="Portfel kuponów · automatyczne rozliczenia" title="Kupony" description="Przejrzysty podgląd kuponów MAIN, MEGA i JACKPOT. Każda pozycja zachowuje zatwierdzone typy, zamrożone kursy i historię rozliczenia." actions={<Button size="sm" variant="outline" onClick={()=>refreshResults.mutate({})} disabled={refreshResults.isPending}><RefreshCw className={refreshResults.isPending?"animate-spin":""}/>{refreshResults.isPending?"Rozliczam…":"Rozlicz teraz"}</Button>}/>
+  {syncReport&&<section className="surface-card mb-4 p-3" aria-live="polite">
+   <div className="font-semibold">Ostatnia synchronizacja wyników</div>
+   <div className="mt-1 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+    <div><span className="text-muted-foreground">Mecze do sprawdzenia</span><div className="num font-bold">{syncReport.due_matches??"—"}</div></div>
+    <div><span className="text-muted-foreground">Wyniki potwierdzone</span><div className="num font-bold">{syncReport.verified_results_saved??0}</div></div>
+    <div><span className="text-muted-foreground">Typy rozliczone</span><div className="num font-bold">{syncReport.predictions_settled??0}</div></div>
+    <div><span className="text-muted-foreground">Kupony rozliczone</span><div className="num font-bold">{syncReport.coupons_settled??0}</div></div>
+   </div>
+   <p className="mt-2 text-xs text-muted-foreground">Wynik jest zapisywany po zgodnym potwierdzeniu przez dwa niezależne źródła. Po synchronizacji dane kuponów i portfela odświeżają się automatycznie.</p>
+   {(syncReport.provider_errors?.length??0)>0&&<p className="mt-1 text-xs text-warning">Uwagi dostawców: {syncReport.provider_errors?.length}. Niepotwierdzone mecze pozostają oczekujące.</p>}
+  </section>}
   {query.isError&&<section role="alert" className="surface-card mb-4 border border-destructive/40 p-4">
    <div className="font-semibold text-destructive">Nie udało się pobrać danych kuponów</div>
    <p className="mt-1 text-sm text-muted-foreground">{query.error instanceof Error?query.error.message:"Wystąpił błąd połączenia z MONEYBALL D1."}</p>
