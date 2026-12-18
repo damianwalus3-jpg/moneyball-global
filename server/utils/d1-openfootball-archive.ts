@@ -213,7 +213,7 @@ async function ensureSeasonParents(db: D1DatabaseBinding, season: number, nowIso
   // Never mark that shared row complete merely because one OpenFootball season file was fetched.
   await db.prepare(
     "INSERT INTO mb_european_archive_catalog " +
-    "(season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
+    "(season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at,archive_source) " +
     "VALUES (?,'queued',1,0,0,0,NULL,NULL,NULL,?,?) ON CONFLICT(season) DO NOTHING",
   ).bind(season, nowIso, nowIso).run();
 }
@@ -228,7 +228,7 @@ async function markSeasonRunning(
   await db.prepare(
     "INSERT INTO mb_european_archive_seasons " +
     "(league_id,season,league_name,country,country_code,season_start,season_end,is_current,fixtures_coverage,standings_coverage,standings_status,standings_synced_at,standings_next_attempt_at,standings_last_error_code,status,next_page,pages_total,fixtures_count,last_synced_at,next_attempt_at,last_error_code,created_at,updated_at) " +
-    "VALUES (?,?,?,?,NULL,?,?,?,1,0,'unsupported',NULL,NULL,NULL,'running',1,1,0,NULL,NULL,NULL,?,?) " +
+    "VALUES (?,?,?,?,NULL,?,?,?,1,0,'unsupported',NULL,NULL,NULL,'running',1,1,0,NULL,NULL,NULL,?,?, 'OpenFootball') " +
     "ON CONFLICT(league_id,season) DO UPDATE SET league_name=excluded.league_name,country=excluded.country," +
     "season_start=excluded.season_start,season_end=excluded.season_end,is_current=excluded.is_current," +
     "fixtures_coverage=1,standings_coverage=0,standings_status='unsupported',status='running'," +
