@@ -5,7 +5,8 @@ import { CalendarDays, Ticket, Wallet, Target, RefreshCw, AlertTriangle, History
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, StatCard } from "@/components/app/ui-bits";
-import { fmtMoney } from "@/lib/format";
+import { fmtMoney, fmtPct } from "@/lib/format";
+import { getCouponAnalyticsType, summarizeCoupons } from "@/lib/coupon-analytics";
 import { formatCouponSelection } from "@/lib/coupon-display";
 
 type Dashboard = {
@@ -73,37 +74,22 @@ function statusVariant(status: string): "success" | "destructive" | "secondary" 
   return "outline";
 }
 function couponType(coupon: Coupon) {
-  const type = String(coupon.coupon_type ?? "").toUpperCase();
-  if (type === "EXTRA") return "MEGA";
-  return type;
+  return getCouponAnalyticsType(coupon.coupon_type);
 }
-function couponNet(coupon: Coupon) {
-  const stake = Math.max(0, Number(coupon.stake ?? 5));
-  if (coupon.status === "won") return Math.max(0, Number(coupon.potential_return ?? 0)) - stake;
+function couponNet(coupon: Coupon): number | null {
+  const stake = coupon.stake == null ? null : Number(coupon.stake);
+  if (stake == null || !Number.isFinite(stake) || stake < 0) return null;
+  if (coupon.status === "won") {
+    const payout = coupon.potential_return == null ? null : Number(coupon.potential_return);
+    return payout != null && Number.isFinite(payout) && payout >= 0 ? payout - stake : null;
+  }
   if (coupon.status === "lost") return -stake;
-  return 0;
+  if (coupon.status === "void" || coupon.status === "cancelled") return 0;
+  return null;
 }
 function groupStats(coupons: Coupon[]) {
-  const won = coupons.filter(c => c.status === "won");
-  const lost = coupons.filter(c => c.status === "lost");
-  const active = coupons.filter(c => ["pending", "open", "in_play"].includes(c.status));
-  const voided = coupons.filter(c => c.status === "void");
-  const cancelled = coupons.filter(c => c.status === "cancelled");
-  const settled = won.length + lost.length;
-  const settledStake = [...won, ...lost].reduce((sum, c) => sum + Math.max(0, Number(c.stake ?? 5)), 0);
-  const profit = [...won, ...lost].reduce((sum, c) => sum + couponNet(c), 0);
-  return {
-    total: coupons.length,
-    won: won.length,
-    lost: lost.length,
-    active: active.length,
-    voided: voided.length,
-    cancelled: cancelled.length,
-    settled,
-    profit,
-    roi: settledStake > 0 ? profit / settledStake * 100 : null,
-    winRate: settled > 0 ? won.length / settled * 100 : null,
-  };
+  const stats = summarizeCoupons(coupons);
+  return { ...stats, active: stats.pending, voided: stats.void, profit: stats.netProfit };
 }
 function dateLabel(value: string) {
   const date = new Date(value);
@@ -163,11 +149,16 @@ function Panel() {
         <div className="min-w-0 flex-1"><strong>Nie udało się otworzyć danych panelu.</strong><p className="mt-1 text-muted-foreground">{dashboard.error instanceof Error ? dashboard.error.message : "Błąd połączenia z D1."}</p><Button className="mt-3" size="sm" onClick={() => void dashboard.refetch()}>Spróbuj ponownie</Button></div>
       </div>}
       {data && <>
-        <div className="mb-4 grid grid-cols-2 gap-3">
-          <StatCard label="Mecze dzisiaj" value={data.matches_today} icon={CalendarDays} />
-          <StatCard label="Prognozy dzisiaj" value={data.predictions_today} icon={Target} />
-          <StatCard label="Kupony w grze" value={data.coupons_in_play} icon={Ticket} />
-          <StatCard label="Bankroll" value={data.bankroll == null ? "—" : fmtMoney(data.bankroll)} icon={Wallet} />
+        <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <StatCard label="Kupony w historii" value={couponQuery.isLoading ? "…" : allStats.total} icon={Ticket} />
+          <StatCard label="Rozliczone (W + P)" value={couponQuery.isLoading ? "…" : allStats.settled} icon={History} />
+          <StatCard label="Skuteczność kuponów" value={couponQuery.isLoading ? "…" : fmtPct(allStats.winRate)} icon={Target} />
+          <StatCard label="W grze" value={couponQuery.isLoading ? "…" : allStats.active} icon={CalendarDays} />
+        </div>
+        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border px-3 py-2 text-xs text-muted-foreground">
+          <span>Dzisiaj: <strong className="text-foreground">{data.matches_today}</strong> meczów</span>
+          <span>Prognozy: <strong className="text-foreground">{data.predictions_today}</strong></span>
+          <span>Bankroll: <strong className="text-foreground">{data.bankroll == null ? "—" : fmtMoney(data.bankroll)}</strong></span>
         </div>
 
         <section className="surface-card mb-4 p-4">
@@ -179,10 +170,15 @@ function Panel() {
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl border border-border p-3"><div className="eyebrow">Wygrane</div><div className="num mt-1 text-2xl font-bold">{allStats.won}</div></div>
               <div className="rounded-xl border border-border p-3"><div className="eyebrow">Przegrane</div><div className="num mt-1 text-2xl font-bold">{allStats.lost}</div></div>
-              <div className="rounded-xl border border-border p-3"><div className="eyebrow">W grze</div><div className="num mt-1 text-2xl font-bold">{allStats.active}</div></div>
-              <div className="rounded-xl border border-border p-3"><div className="eyebrow">Bilans netto</div><div className={`num mt-1 text-2xl font-bold ${allStats.profit >= 0 ? "text-primary" : "text-destructive"}`}>{allStats.profit > 0 ? "+" : ""}{fmtMoney(allStats.profit)}</div></div>
+              <div className="rounded-xl border border-border p-3"><div className="eyebrow">Zwroty / anulowane</div><div className="num mt-1 text-2xl font-bold">{allStats.void + allStats.cancelled}</div></div>
+              <div className="rounded-xl border border-border p-3"><div className="eyebrow">Skuteczność</div><div className="num mt-1 text-2xl font-bold">{fmtPct(allStats.winRate)}</div></div>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">Bilans obejmuje tylko rozliczone kupony: wygrana = wypłata brutto minus stawka, przegrana = minus stawka. Zwroty, anulowania i kupony w grze nie zawyżają zysku.</p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+              <div><div className="eyebrow">Bilans netto</div><div className={`num mt-1 text-2xl font-bold ${allStats.profit == null ? "text-muted-foreground" : allStats.profit >= 0 ? "text-primary" : "text-destructive"}`}>{allStats.profit == null ? "—" : (allStats.profit > 0 ? "+" : "") + fmtMoney(allStats.profit)}</div></div>
+              <div className="text-right"><div className="eyebrow">ROI</div><div className="num mt-1 text-2xl font-bold">{fmtPct(allStats.roi)}</div></div>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Skuteczność liczy wyłącznie wygrane i przegrane kupony. Zwroty, anulowane i oczekujące są raportowane osobno.</p>
+            {allStats.financialRecordsMissing > 0 && <p className="mt-2 text-xs text-warning">Brakuje pełnych kwot dla {allStats.financialRecordsMissing} rozliczonych kuponów. Bilans i ROI nie są szacowane.</p>}
           </>}
         </section>
 
@@ -204,7 +200,7 @@ function Panel() {
                   <div><div className="text-muted-foreground">Skuteczność</div><strong className="num text-lg">{stats.winRate == null ? "—" : stats.winRate.toFixed(1) + "%"}</strong></div>
                   <div><div className="text-muted-foreground">ROI</div><strong className="num text-lg">{stats.roi == null ? "—" : (stats.roi > 0 ? "+" : "") + stats.roi.toFixed(1) + "%"}</strong></div>
                 </div>
-                <div className="mt-3 border-t border-border pt-3"><div className="text-xs text-muted-foreground">Bilans netto</div><div className={`num text-xl font-bold ${stats.profit >= 0 ? "text-primary" : "text-destructive"}`}>{stats.profit > 0 ? "+" : ""}{fmtMoney(stats.profit)}</div></div>
+                <div className="mt-3 border-t border-border pt-3"><div className="text-xs text-muted-foreground">Bilans netto</div><div className={`num text-xl font-bold ${stats.profit == null ? "text-muted-foreground" : stats.profit >= 0 ? "text-primary" : "text-destructive"}`}>{stats.profit == null ? "—" : (stats.profit > 0 ? "+" : "") + fmtMoney(stats.profit)}</div></div>
                 {expanded && <div id={`dashboard-coupons-${group.type}`} className="mt-4 space-y-3 border-t border-border pt-3">
                   {own.length === 0 ? <p className="text-sm text-muted-foreground">Nie zapisano jeszcze kuponów tego rodzaju.</p> : own.map(c => <div key={c.id} className="rounded-lg border border-border p-3">
                     <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="break-words font-semibold">{c.name || group.title}</div><div className="mt-1 text-xs text-muted-foreground">{dateLabel(c.created_at)} · stawka {fmtMoney(Number(c.stake ?? 5))}</div></div><Badge variant={statusVariant(c.status)}>{statusLabel(c.status)}</Badge></div>
@@ -221,7 +217,7 @@ function Panel() {
                         </div>
                       </div>)}
                     </div>}
-                    <div className={`mt-2 text-right text-sm font-bold ${couponNet(c) > 0 ? "text-primary" : couponNet(c) < 0 ? "text-destructive" : "text-muted-foreground"}`}>Wynik netto: {couponNet(c) > 0 ? "+" : ""}{fmtMoney(couponNet(c))}</div>
+                    <div className={`mt-2 text-right text-sm font-bold ${couponNet(c) == null ? "text-muted-foreground" : couponNet(c)! > 0 ? "text-primary" : couponNet(c)! < 0 ? "text-destructive" : "text-muted-foreground"}`}>Wynik netto: {couponNet(c) == null ? "—" : (couponNet(c)! > 0 ? "+" : "") + fmtMoney(couponNet(c))}</div>
                   </div>)}
                   <Button size="sm" variant="outline" className="w-full" asChild><Link to="/kupony">Przejdź do pełnej listy kuponów</Link></Button>
                 </div>}
@@ -237,7 +233,7 @@ function Panel() {
               const net = couponNet(c);
               return <div key={c.id} className="flex items-center justify-between gap-3 py-3">
                 <div className="min-w-0"><div className="truncate font-semibold">{c.name || couponType(c)}</div><div className="mt-1 text-xs text-muted-foreground">{couponType(c)} · {dateLabel(c.settled_at ?? c.created_at)}</div></div>
-                <div className="shrink-0 text-right"><Badge variant={statusVariant(c.status)}>{statusLabel(c.status)}</Badge><div className={`num mt-1 text-sm font-bold ${net > 0 ? "text-primary" : net < 0 ? "text-destructive" : "text-muted-foreground"}`}>{net > 0 ? "+" : ""}{fmtMoney(net)}</div></div>
+                <div className="shrink-0 text-right"><Badge variant={statusVariant(c.status)}>{statusLabel(c.status)}</Badge><div className={`num mt-1 text-sm font-bold ${net == null ? "text-muted-foreground" : net > 0 ? "text-primary" : net < 0 ? "text-destructive" : "text-muted-foreground"}`}>{net == null ? "—" : (net > 0 ? "+" : "") + fmtMoney(net)}</div></div>
               </div>;
             })}
           </div>}
