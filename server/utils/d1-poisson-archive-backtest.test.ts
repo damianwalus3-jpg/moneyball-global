@@ -342,7 +342,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(searchEntries.every((entry) => entry.tokens.length > 0)).toBe(true);
   });
   it("splits archive history lookups into bounded sequential D1 batches", async () => {
-    const fixtures = Array.from({ length: 25 }, (_, index) => ({
+    const fixtures = Array.from({ length: 200 }, (_, index) => ({
       fixture_id: 10000 + index,
       league_id: 39 + Math.floor(index / 7),
       competition: "League " + Math.floor(index / 7),
@@ -389,8 +389,8 @@ describe("chronological European archive Poisson backtest", () => {
 
     const result = await runD1EuropeanArchiveBacktest(db, "owner-1", new Date("2026-12-18T12:00:00.000Z"));
     expect(EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE).toBe(10);
-    expect(result.target_fixtures).toBe(25);
-    expect(historyBatchSizes).toEqual([10, 10, 5]);
+    expect(result.target_fixtures).toBe(200);
+    expect(historyBatchSizes).toEqual(Array(20).fill(10));
     expect(Math.max(...historyBatchSizes)).toBeLessThanOrEqual(EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
     expect([...historyTargetIds].sort((a, b) => a - b)).toEqual(fixtures.map((row) => row.fixture_id).sort((a, b) => a - b));
     expect(result.status).toBe("insufficient_data");
