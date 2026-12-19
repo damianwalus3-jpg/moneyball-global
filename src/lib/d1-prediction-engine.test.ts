@@ -132,6 +132,24 @@ describe("D1 Poisson prediction engine", () => {
     expect(softened.filter((item) => item.market === "GOALS")).toEqual(baseline.filter((item) => item.market === "GOALS"));
   });
 
+  it("blends league Elo into 1X2 only when explicitly requested", () => {
+    const home = summarizeTeamForm(rows, "Arsenal");
+    const away = summarizeTeamForm(rows, "Chelsea");
+    const baseline = calculatePoissonPicks(home, away);
+    const blended = calculatePoissonPicks(home, away, { elo_home_expectation: 0.82, elo_blend_weight: 0.3 });
+    const zeroWeight = calculatePoissonPicks(home, away, { elo_home_expectation: 0.82, elo_blend_weight: 0 });
+    const invalid = calculatePoissonPicks(home, away, { elo_home_expectation: 1.4, elo_blend_weight: 0.3 });
+    const pick = (items: typeof baseline, market: string, selection: string) =>
+      items.find((item) => item.market === market && item.selection === selection)?.probability ?? 0;
+    expect(blended).not.toEqual(baseline);
+    expect(zeroWeight).toEqual(baseline);
+    expect(invalid).toEqual(baseline);
+    expect(pick(blended, "1X2", "X")).toBeCloseTo(pick(baseline, "1X2", "X"), 0);
+    expect(blended.filter((item) => item.market === "1X2").reduce((sum, item) => sum + item.probability, 0)).toBeCloseTo(100, 0);
+    expect(blended.filter((item) => item.market === "DOUBLE_CHANCE").reduce((sum, item) => sum + item.probability, 0)).toBeCloseTo(200, 0);
+    expect(blended.filter((item) => item.market === "GOALS")).toEqual(baseline.filter((item) => item.market === "GOALS"));
+  });
+
   it("requires sufficient history and calculates value after odds are known", () => {
     const home = summarizeTeamForm(rows.slice(0, 2), "Arsenal");
     const away = summarizeTeamForm(rows, "Chelsea");

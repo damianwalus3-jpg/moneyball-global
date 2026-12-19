@@ -1,5 +1,5 @@
 import type { D1DatabaseBinding } from "./d1-auth";
-import { teamNamesMatch } from "./api-football-team-matching";
+import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 import {
   EUROPEAN_ARCHIVE_HISTORY_START_AT,
   EUROPEAN_ARCHIVE_HISTORY_START_DATE,
@@ -113,6 +113,24 @@ export interface EuropeanArchiveHistoryDepthComparison {
     minimum_league_history_matches: number;
     candidates: Array<{
       venue_shrinkage_matches: number;
+      paired_fixtures: number;
+      metrics: EuropeanArchiveBacktestMetrics;
+      accuracy_change_percentage_points: number | null;
+      brier_improvement: number | null;
+      log_loss_improvement: number | null;
+      calibration_error_improvement: number | null;
+    }>;
+    methodology: string;
+  };
+  elo_blend_comparison?: {
+    baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
+    eligible_targets: number;
+    paired_fixtures: number;
+    k_factor: number;
+    home_advantage_points: number;
+    minimum_prior_matches_per_team: number;
+    candidates: Array<{
+      blend_weight: number;
       paired_fixtures: number;
       metrics: EuropeanArchiveBacktestMetrics;
       accuracy_change_percentage_points: number | null;
@@ -240,6 +258,93 @@ function leagueGoalBaselineForTarget(
   return { home_goals_avg: homeGoalsAvg, away_goals_avg: awayGoalsAvg, matches };
 }
 
+
+export interface ChronologicalLeagueEloSnapshot {
+  home_expectation: number;
+  home_rating: number;
+  away_rating: number;
+  home_matches: number;
+  away_matches: number;
+}
+
+const sortedArchiveHistoryCache = new WeakMap<HistoricalMatchRow[], HistoricalMatchRow[]>();
+
+function sortedArchiveHistory(rows: HistoricalMatchRow[]): HistoricalMatchRow[] {
+  const cached = sortedArchiveHistoryCache.get(rows);
+  if (cached) return cached;
+  const sorted = [...rows].sort((a, b) =>
+    Date.parse(String(a.kickoff_at ?? "")) - Date.parse(String(b.kickoff_at ?? "")) ||
+    String(a.id).localeCompare(String(b.id)));
+  sortedArchiveHistoryCache.set(rows, sorted);
+  return sorted;
+}
+
+/**
+ * Rebuild a target league's Elo ratings only from finished archive matches
+ * strictly before the target kickoff. No present-day rating snapshot is used.
+ */
+export function calculateChronologicalLeagueElo(
+  target: EuropeanArchiveBacktestTarget,
+  historyRows: HistoricalMatchRow[],
+  kFactor = 20,
+  homeAdvantagePoints = 60,
+): ChronologicalLeagueEloSnapshot | null {
+  const cutoff = Date.parse(target.kickoff_at);
+  if (!Number.isFinite(cutoff) || !Number.isSafeInteger(target.league_id) ||
+      target.league_id === 0 || !Number.isFinite(kFactor) || kFactor <= 0 ||
+      !Number.isFinite(homeAdvantagePoints) || homeAdvantagePoints < 0 || homeAdvantagePoints > 200) return null;
+  const country = normalizeCountry(target.country);
+  const targetHome = normalizeTeamName(target.home_team);
+  const targetAway = normalizeTeamName(target.away_team);
+  if (!targetHome || !targetAway || targetHome === targetAway) return null;
+
+  const teams = new Map<string, { rating: number; matches: number }>();
+  const getTeam = (name: string) => {
+    const current = teams.get(name);
+    if (current) return current;
+    const created = { rating: 1500, matches: 0 };
+    teams.set(name, created);
+    return created;
+  };
+
+  for (const row of sortedArchiveHistory(historyRows)) {
+    if (row.source_type !== "EUROPEAN_ARCHIVE" || row.league_id !== target.league_id ||
+        normalizeCountry(String(row.country ?? "")) !== country ||
+        row.home_score == null || row.away_score == null ||
+        !Number.isSafeInteger(row.home_score) || !Number.isSafeInteger(row.away_score) ||
+        row.home_score < 0 || row.away_score < 0) continue;
+    const kickoff = Date.parse(String(row.kickoff_at ?? ""));
+    if (!Number.isFinite(kickoff)) continue;
+    if (kickoff >= cutoff) break;
+    if (kickoff < Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT)) continue;
+    const homeName = normalizeTeamName(row.home_team);
+    const awayName = normalizeTeamName(row.away_team);
+    if (!homeName || !awayName || homeName === awayName) continue;
+
+    const home = getTeam(homeName);
+    const away = getTeam(awayName);
+    const expectedHome = 1 / (1 + Math.pow(10, -((home.rating + homeAdvantagePoints - away.rating) / 400)));
+    const actualHome = row.home_score > row.away_score ? 1 : row.home_score === row.away_score ? 0.5 : 0;
+    const ratingChange = kFactor * (actualHome - expectedHome);
+    home.rating += ratingChange;
+    away.rating -= ratingChange;
+    home.matches += 1;
+    away.matches += 1;
+  }
+
+  const home = teams.get(targetHome);
+  const away = teams.get(targetAway);
+  if (!home || !away || home.matches < 3 || away.matches < 3) return null;
+  const homeExpectation = 1 / (1 + Math.pow(10, -((home.rating + homeAdvantagePoints - away.rating) / 400)));
+  return {
+    home_expectation: homeExpectation,
+    home_rating: home.rating,
+    away_rating: away.rating,
+    home_matches: home.matches,
+    away_matches: away.matches,
+  };
+}
+
 function scorePrediction(
   fixtureId: number,
   target: EuropeanArchiveBacktestTarget,
@@ -360,7 +465,7 @@ function metricsFor(
 export function evaluateEuropeanArchiveHistoryDepthBacktest(
   targetsInput: EuropeanArchiveBacktestTarget[],
   archiveHistory: Map<number, HistoricalMatchRow[]>,
-  options: { includeLeagueStrength?: boolean } = {},
+  options: { includeLeagueStrength?: boolean; includeElo?: boolean } = {},
 ): EuropeanArchiveHistoryDepthComparison {
   const targets = [...targetsInput].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
@@ -375,6 +480,9 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const leagueStrengthRows = new Map<number, ScoredPrediction[]>(
     LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => [prior, []]),
   );
+  const eloBlendWeights = [0.1, 0.2, 0.3] as const;
+  const eloBlendRows = new Map<number, ScoredPrediction[]>(eloBlendWeights.map((weight) => [weight, []]));
+  let eloEligibleTargets = 0;
   let leagueStrengthEligibleTargets = 0;
   let archiveMatchesUsed10 = 0;
   let archiveMatchesUsed80 = 0;
@@ -400,6 +508,20 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
         {probability_temperature: temperature});
       if (candidate) calibrationRows.get(temperature)?.push(candidate);
+    }
+    if (options.includeElo) {
+      const eloSnapshot = calculateChronologicalLeagueElo(target, archiveHistory.get(target.fixture_id) ?? []);
+      if (eloSnapshot) {
+        eloEligibleTargets += 1;
+        for (const weight of eloBlendWeights) {
+          const candidate = scorePrediction(target.fixture_id, target, history,
+            EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, {
+              elo_home_expectation: eloSnapshot.home_expectation,
+              elo_blend_weight: weight,
+            });
+          if (candidate) eloBlendRows.get(weight)?.push(candidate);
+        }
+      }
     }
     if (options.includeLeagueStrength) {
       const leagueBaseline = leagueGoalBaselineForTarget(target, history);
@@ -518,6 +640,36 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const dixonColesBaselineByFixture = new Map<number, ScoredPrediction>();
   for (const row of dixonColesBaselineRows) dixonColesBaselineByFixture.set(row.fixture_id, row);
   const dixonColesBaselineMetrics = metricsFor([...dixonColesBaselineByFixture.values()], dixonColesBaselineByFixture.size);
+  const eloBlendCandidates = options.includeElo
+    ? eloBlendWeights.map((weight) => {
+        const candidateByFixture = new Map((eloBlendRows.get(weight) ?? []).map((row) => [row.fixture_id, row]));
+        const pairedBaselineRows: ScoredPrediction[] = [];
+        const pairedCandidateRows: ScoredPrediction[] = [];
+        for (const target of targets) {
+          const baseline = eightyByFixture.get(target.fixture_id);
+          const candidate = candidateByFixture.get(target.fixture_id);
+          if (!baseline || !candidate) continue;
+          pairedBaselineRows.push(baseline);
+          pairedCandidateRows.push(candidate);
+        }
+        const baselineMetrics = metricsFor(pairedBaselineRows, pairedBaselineRows.length);
+        const candidateMetrics = metricsFor(pairedCandidateRows, pairedCandidateRows.length);
+        return {
+          blend_weight: weight,
+          paired_fixtures: pairedCandidateRows.length,
+          metrics: candidateMetrics,
+          accuracy_change_percentage_points: delta(baselineMetrics.accuracy_percent, candidateMetrics.accuracy_percent),
+          brier_improvement: delta(candidateMetrics.brier_score, baselineMetrics.brier_score),
+          log_loss_improvement: delta(candidateMetrics.log_loss, baselineMetrics.log_loss),
+          calibration_error_improvement: delta(candidateMetrics.calibration_error, baselineMetrics.calibration_error),
+        };
+      })
+    : undefined;
+  const eloBaselineRows = options.includeElo
+    ? [...new Set(eloBlendWeights.flatMap((weight) => (eloBlendRows.get(weight) ?? []).map((row) => row.fixture_id)))]
+        .flatMap((fixtureId) => { const row = eightyByFixture.get(fixtureId); return row ? [row] : []; })
+    : [];
+  const eloBaselineMetrics = metricsFor(eloBaselineRows, eloBaselineRows.length);
   const leagueStrengthCandidates = options.includeLeagueStrength
     ? LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => {
         const candidateByFixture = new Map((leagueStrengthRows.get(prior) ?? []).map((row) => [row.fixture_id, row]));
@@ -574,6 +726,18 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       candidates: recencyCandidates,
       methodology: "Chronologiczna próba tych samych targetów i historia do 80 wyników; wagi wykładnicze z połowicznym zanikiem 180/365/730 dni i kurczenie statystyk dom/wyjazd do średniej całej drużyny. To eksperyment, nie zmiana skanera produkcyjnego.",
     },
+    ...(options.includeElo ? {
+      elo_blend_comparison: {
+        baseline_equal_weighted_80: eloBaselineMetrics,
+        eligible_targets: eloEligibleTargets,
+        paired_fixtures: eloBaselineRows.length,
+        k_factor: 20,
+        home_advantage_points: 60,
+        minimum_prior_matches_per_team: 3,
+        candidates: eloBlendCandidates ?? [],
+        methodology: "League-specific chronological Elo is rebuilt separately for each target from all verified European archive results strictly before kickoff. Ratings start at 1500 within each league from the archive start date; K=20 and home advantage=60 Elo points. A target requires at least 3 prior league matches for both teams. The Elo expectation includes half a draw; the model retains the Poisson draw probability and blends only the decisive 1/X versus 2 share at weights 0.10/0.20/0.30. Candidate selection is by development accuracy, Brier tie-break; this remains benchmark-only and is not passed by the live scanner.",
+      },
+    } : {}),
     ...(options.includeLeagueStrength ? {
       league_strength_comparison: {
         baseline_equal_weighted_80: leagueStrengthBaselineMetrics,

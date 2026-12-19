@@ -61,6 +61,10 @@ export interface PoissonModelOptions {
   dixon_coles_rho?: number;
   /** Experimental scalar temperature for 1X2 probabilities; omitted keeps the live baseline. */
   probability_temperature?: number;
+  /** Expected home score (win + half draw) from a league-specific chronological Elo rating. */
+  elo_home_expectation?: number;
+  /** Optional blend weight for chronological Elo; 0..0.5. */
+  elo_blend_weight?: number;
   /** League-average goals scored by home teams, calculated strictly before target kickoff. */
   league_home_goals_avg?: number;
   /** League-average goals scored by away teams, calculated strictly before target kickoff. */
@@ -343,6 +347,23 @@ export function calculatePoissonPicks(
     over15 /= probabilityMass;
     over25 /= probabilityMass;
     over35 /= probabilityMass;
+  }
+
+  // Optional league-Elo experiment: the historical Elo expectation includes half a draw.
+  // Retain the Poisson draw probability and use Elo only to redistribute decisive outcomes.
+  // No option means the production Poisson baseline is unchanged.
+  const eloHomeExpectation = options?.elo_home_expectation;
+  const requestedEloWeight = options?.elo_blend_weight;
+  const eloWeight = requestedEloWeight != null && Number.isFinite(requestedEloWeight) &&
+    requestedEloWeight >= 0 && requestedEloWeight <= 0.5 ? requestedEloWeight : 0;
+  if (eloWeight > 0 && eloHomeExpectation != null && Number.isFinite(eloHomeExpectation) &&
+      eloHomeExpectation >= 0 && eloHomeExpectation <= 1 && draw < 1) {
+    const decisiveMass = 1 - draw;
+    const homeDecisiveShare = Math.max(0, Math.min(1, (eloHomeExpectation - draw / 2) / decisiveMass));
+    const eloHomeWin = decisiveMass * homeDecisiveShare;
+    const eloAwayWin = decisiveMass * (1 - homeDecisiveShare);
+    homeWin = homeWin * (1 - eloWeight) + eloHomeWin * eloWeight;
+    awayWin = awayWin * (1 - eloWeight) + eloAwayWin * eloWeight;
   }
 
   // Temperature calibration is an opt-in 1X2-only experiment. T>1 softens

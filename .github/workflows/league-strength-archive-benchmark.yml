@@ -5,6 +5,7 @@ on:
     branches:
       - bench/league-strength-walk-forward-20261219
       - bench/probability-temperature-calibration-20261219
+      - bench/chronological-elo-1x2-20261219
   workflow_dispatch:
 
 permissions:
@@ -17,7 +18,7 @@ concurrency:
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -159,7 +159,7 @@ async function main(): Promise<void> {
     const historyByTarget = new Map<number, HistoricalMatchRow[]>(
       subset.map((target) => [target.fixture_id, archiveRows]),
     );
-    return evaluateEuropeanArchiveHistoryDepthBacktest(subset, historyByTarget, { includeLeagueStrength: true });
+    return evaluateEuropeanArchiveHistoryDepthBacktest(subset, historyByTarget, { includeLeagueStrength: true, includeElo: true });
   };
   const orderedTargets = [...targets].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
@@ -200,6 +200,11 @@ async function main(): Promise<void> {
         percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
         metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
       ]),
+      ...(comparison.elo_blend_comparison?.candidates ?? []).map((candidate) => [
+        "Chronological Elo blend " + candidate.blend_weight, candidate.metrics.predictions,
+        percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
+        metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
+      ]),
     ];
   };
   const markdownTable = (rows: (string | number)[][]) => [
@@ -232,6 +237,14 @@ async function main(): Promise<void> {
     .find((candidate) => candidate.temperature === developmentBestCalibration?.temperature) ?? null;
   const selectedCalibrationHoldout = holdout.probability_calibration_comparison.candidates
     .find((candidate) => candidate.temperature === developmentBestCalibration?.temperature) ?? null;
+  const developmentBestElo = development.elo_blend_comparison?.candidates
+    .slice()
+    .sort((a, b) => (b.metrics.accuracy_percent ?? -Infinity) - (a.metrics.accuracy_percent ?? -Infinity) ||
+      (a.metrics.brier_score ?? Infinity) - (b.metrics.brier_score ?? Infinity))[0] ?? null;
+  const selectedEloValidation = validation.elo_blend_comparison?.candidates
+    .find((candidate) => candidate.blend_weight === developmentBestElo?.blend_weight) ?? null;
+  const selectedEloHoldout = holdout.elo_blend_comparison?.candidates
+    .find((candidate) => candidate.blend_weight === developmentBestElo?.blend_weight) ?? null;
   const calibrationTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
     ["Temperature", "N", "Accuracy", "Brier", "Log loss", "ECE"],
     ...comparison.probability_calibration_comparison.candidates.map((candidate) => [
@@ -283,6 +296,13 @@ async function main(): Promise<void> {
       : "no matching candidate") + ".",
     "Temperature changes only the 1X2 probabilities and derived Double Chance; goal-market probabilities are held unchanged. The live scanner does not pass this option.",
     "",
+    "#### Chronological league-Elo blend",
+    "Elo uses K=20, home advantage=60 points, and only same-league results strictly before target kickoff; at least 3 prior league results per club are required.",
+    "Development-selected blend weight by highest accuracy (Brier tie-break): **" + (developmentBestElo?.blend_weight ?? "none") + "**.",
+    "Validation at selected weight: " + (selectedEloValidation ? "N " + selectedEloValidation.paired_fixtures + ", accuracy " + percentage(selectedEloValidation.metrics.accuracy_percent) + ", Brier " + metric(selectedEloValidation.metrics.brier_score) + ", log loss " + metric(selectedEloValidation.metrics.log_loss) + ", ECE " + metric(selectedEloValidation.metrics.calibration_error) : "no eligible candidate") + ".",
+    "Final holdout at selected weight: " + (selectedEloHoldout ? "N " + selectedEloHoldout.paired_fixtures + ", accuracy " + percentage(selectedEloHoldout.metrics.accuracy_percent) + ", Brier " + metric(selectedEloHoldout.metrics.brier_score) + ", log loss " + metric(selectedEloHoldout.metrics.log_loss) + ", ECE " + metric(selectedEloHoldout.metrics.calibration_error) : "no eligible candidate") + ".",
+    "Elo adjusts only the decisive 1X vs 2 split while preserving the Poisson draw rate; the live scanner does not pass this option.",
+    "",
     "Candidate rho/half-life/temperature values are fixed before the holdout. Positive Brier/log-loss improvement means lower error; accuracy alone is not sufficient for adoption.",
     "Development-selected recency half-life by lowest Brier: **" + (developmentBestRecency?.half_life_days ?? "none") + " days**.",
     "Selected candidate on validation: " + (selectedRecencyValidation
@@ -319,6 +339,8 @@ async function main(): Promise<void> {
       league_strength_comparison: development.league_strength_comparison,
       probability_calibration_candidates: development.probability_calibration_comparison.candidates,
       selected_probability_temperature: developmentBestCalibration?.temperature ?? null,
+      elo_blend_comparison: development.elo_blend_comparison,
+      selected_elo_blend_weight: developmentBestElo?.blend_weight ?? null,
       selected_recency_half_life_days: developmentBestRecency?.half_life_days ?? null,
       selected_league_shrinkage_prior: developmentBestLeagueStrength?.venue_shrinkage_matches ?? null,
     },
@@ -335,6 +357,8 @@ async function main(): Promise<void> {
       selected_league_candidate: selectedLeagueValidation,
       selected_probability_temperature_candidate: selectedCalibrationValidation,
       probability_calibration_candidates: validation.probability_calibration_comparison.candidates,
+      elo_blend_comparison: validation.elo_blend_comparison,
+      selected_elo_candidate: selectedEloValidation,
     },
     holdout: {
       targets: holdoutTargets.length,
@@ -350,6 +374,8 @@ async function main(): Promise<void> {
       selected_league_candidate: selectedLeagueHoldout,
       selected_probability_temperature_candidate: selectedCalibrationHoldout,
       probability_calibration_candidates: holdout.probability_calibration_comparison.candidates,
+      elo_blend_comparison: holdout.elo_blend_comparison,
+      selected_elo_candidate: selectedEloHoldout,
     },
     full_sample: {
       history_10: fullComparison.history_10,
@@ -357,6 +383,7 @@ async function main(): Promise<void> {
       recency_candidates: fullComparison.recency_weighting_comparison.candidates,
       league_strength_comparison: fullComparison.league_strength_comparison,
       probability_calibration_candidates: fullComparison.probability_calibration_comparison.candidates,
+      elo_blend_comparison: fullComparison.elo_blend_comparison,
       dixon_coles_baseline: fullComparison.dixon_coles_comparison.baseline_independent_poisson_80,
       dixon_coles_candidates: fullComparison.dixon_coles_comparison.candidates,
     },
