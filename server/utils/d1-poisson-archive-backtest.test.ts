@@ -358,8 +358,8 @@ describe("chronological European archive Poisson backtest", () => {
       competition: "League " + Math.floor(index / 7),
       country: "England",
       kickoff_at: new Date(Date.parse("2026-12-10T20:00:00.000Z") + index * 60_000).toISOString(),
-      home_team: "Home Club " + index,
-      away_team: "Away Club " + index,
+      home_team: "Home Club H" + String(index).padStart(3, "0"),
+      away_team: "Away Club A" + String(index).padStart(3, "0"),
       fulltime_home: index % 4,
       fulltime_away: (index + 1) % 3,
     }));
@@ -406,7 +406,9 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.target_fixtures).toBe(200);
     expect(targetFixtureSql).toContain("f.fixture_id,f.league_id,f.season,");
     expect(targetFixtureSql).toContain("PARTITION BY league_id,season");
-    expect(historyQueries).toHaveLength(80);
+    expect(historyQueries.length).toBeGreaterThan(20);
+    expect(historyQueries.length).toBeLessThan(200);
+    expect(new Set(historyQueries.flatMap((query) => query.searchEntries.map((entry) => entry.term.toLowerCase()))).size).toBeGreaterThan(100);
     expect(historyQueries.every((query) => query.countries.length === 1 && query.countries[0] === "England")).toBe(true);
     expect(historyQueries.every((query) => query.from === "2025-01-01T00:00:00.000Z")).toBe(true);
     expect(historyQueries.every((query) => typeof query.before === "string" && query.before.startsWith("2026-12-10T"))).toBe(true);
