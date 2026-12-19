@@ -215,7 +215,6 @@ export async function readD1EuropeanArchiveHistory(
     .filter((value) => Number.isFinite(value));
   if (!kickoffs.length) return empty;
 
-  const earliestKickoff = Math.min(...kickoffs);
   const latestKickoff = Math.max(...kickoffs);
   const from = EUROPEAN_ARCHIVE_HISTORY_START_AT;
   const before = new Date(latestKickoff).toISOString();
