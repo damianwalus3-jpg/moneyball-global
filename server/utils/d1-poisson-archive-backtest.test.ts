@@ -113,6 +113,94 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.dixon_coles_comparison.methodology).toContain("nie zmienia skanera produkcyjnego");
   });
 
+  it("benchmarks league-relative strength using only the target league's prior results", () => {
+    const target = { ...TARGET };
+    const kickoffMs = Date.parse(target.kickoff_at);
+    const teamRows: HistoricalMatchRow[] = [];
+    for (let index = 0; index < 8; index += 1) {
+      const kickoffAt = new Date(kickoffMs - (index + 1) * 5 * 24 * 60 * 60 * 1000).toISOString();
+      teamRows.push({
+        id: "EUROPEAN_ARCHIVE:league-arsenal-" + index,
+        league_id: target.league_id,
+        home_team: index % 2 === 0 ? target.home_team : "Arsenal Opponent " + index,
+        away_team: index % 2 === 0 ? "Arsenal Opponent " + index : target.home_team,
+        country: target.country,
+        kickoff_at: kickoffAt,
+        home_score: index % 2 === 0 ? 2 : 1,
+        away_score: index % 2 === 0 ? 0 : 1,
+        source_type: "EUROPEAN_ARCHIVE",
+      });
+      teamRows.push({
+        id: "EUROPEAN_ARCHIVE:league-chelsea-" + index,
+        league_id: target.league_id,
+        home_team: index % 2 === 0 ? "Chelsea Opponent " + index : target.away_team,
+        away_team: index % 2 === 0 ? target.away_team : "Chelsea Opponent " + index,
+        country: target.country,
+        kickoff_at: kickoffAt,
+        home_score: index % 2 === 0 ? 0 : 1,
+        away_score: index % 2 === 0 ? 2 : 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      });
+    }
+
+    const leagueRows: HistoricalMatchRow[] = Array.from({ length: 24 }, (_, index) => ({
+      id: "EUROPEAN_ARCHIVE:league-average-" + index,
+      league_id: target.league_id,
+      home_team: "League Home " + index,
+      away_team: "League Away " + index,
+      country: target.country,
+      kickoff_at: new Date(kickoffMs - (index + 10) * 24 * 60 * 60 * 1000).toISOString(),
+      home_score: 3,
+      away_score: 1,
+      source_type: "EUROPEAN_ARCHIVE",
+    }));
+    const wrongLeagueRows: HistoricalMatchRow[] = Array.from({ length: 30 }, (_, index) => ({
+      id: "EUROPEAN_ARCHIVE:wrong-league-" + index,
+      league_id: target.league_id - 1,
+      home_team: "Other Division Home " + index,
+      away_team: "Other Division Away " + index,
+      country: target.country,
+      kickoff_at: new Date(kickoffMs - (index + 40) * 24 * 60 * 60 * 1000).toISOString(),
+      home_score: 0,
+      away_score: 4,
+      source_type: "EUROPEAN_ARCHIVE",
+    }));
+    const futureLeagueRows: HistoricalMatchRow[] = Array.from({ length: 30 }, (_, index) => ({
+      id: "EUROPEAN_ARCHIVE:future-league-" + index,
+      league_id: target.league_id,
+      home_team: "Future Home " + index,
+      away_team: "Future Away " + index,
+      country: target.country,
+      kickoff_at: new Date(kickoffMs + (index + 1) * 24 * 60 * 60 * 1000).toISOString(),
+      home_score: 0,
+      away_score: 5,
+      source_type: "EUROPEAN_ARCHIVE",
+    }));
+    const cleanRows = [...teamRows, ...leagueRows];
+    const noisyRows = [...cleanRows, ...wrongLeagueRows, ...futureLeagueRows];
+    const cleanMap = new Map([[target.fixture_id, cleanRows]]);
+    const noisyMap = new Map([[target.fixture_id, noisyRows]]);
+
+    const comparison = evaluateEuropeanArchiveHistoryDepthBacktest([target], noisyMap, {
+      includeLeagueStrength: true,
+    });
+    const cleanComparison = evaluateEuropeanArchiveHistoryDepthBacktest([target], cleanMap, {
+      includeLeagueStrength: true,
+    });
+    const standardComparison = evaluateEuropeanArchiveHistoryDepthBacktest([target], noisyMap);
+
+    expect(comparison.league_strength_comparison?.eligible_targets).toBe(1);
+    expect(comparison.league_strength_comparison?.minimum_league_history_matches).toBe(20);
+    expect(comparison.league_strength_comparison?.paired_fixtures).toBe(1);
+    expect(comparison.league_strength_comparison?.candidates.map((candidate) => candidate.venue_shrinkage_matches))
+      .toEqual([4, 8, 12]);
+    expect(comparison.league_strength_comparison?.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
+    expect(comparison.league_strength_comparison?.candidates[0]?.metrics)
+      .not.toEqual(comparison.league_strength_comparison?.baseline_equal_weighted_80);
+    expect(comparison.league_strength_comparison).toEqual(cleanComparison.league_strength_comparison);
+    expect(standardComparison.league_strength_comparison).toBeUndefined();
+  });
+
   it("builds a per-target synthetic baseline with no look-ahead and at most four matches per team", () => {
     const target = { ...TARGET };
     const baseline = buildSyntheticLimitedArchiveBaseline(
