@@ -959,7 +959,7 @@ export default defineHandler(async(event)=>{
               odds_locked:true,
               odds_lock_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
               odds_locked_at:isLocked?existingCoverage["odds_locked_at"]:now,
-              odds_status:"CONFIRMED",
+              odds_status:isLocked?existingCoverage["odds_status"]:"CONFIRMED",
             };
             const storeDb=frozen.storage==="a"?env.PREDICTIONS_A:frozen.storage==="b"?env.PREDICTIONS_B:db;
             if(storeDb){
