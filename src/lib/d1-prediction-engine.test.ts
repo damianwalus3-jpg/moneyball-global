@@ -37,6 +37,35 @@ describe("D1 Poisson prediction engine", () => {
     expect(form.avg_goals_for).not.toBeNull();
   });
 
+  it("keeps the production ten-match default but supports a twenty-match research window", () => {
+    const history: HistoricalMatchRow[] = Array.from({ length: 20 }, (_, index) => {
+      const kickoff = new Date(Date.parse("2026-12-09T18:00:00.000Z") - index * 6 * 24 * 60 * 60 * 1000);
+      const isHome = index % 2 === 0;
+      return {
+        id: "archive-depth-" + index,
+        home_team: isHome ? "Arsenal" : "Opponent " + index,
+        away_team: isHome ? "Opponent " + index : "Arsenal",
+        country: "England",
+        kickoff_at: kickoff.toISOString(),
+        home_score: 2,
+        away_score: 1,
+        source_type: "EUROPEAN_ARCHIVE",
+      };
+    });
+
+    const standard = summarizeTeamForm(history, "Arsenal", "2026-12-10T20:00:00.000Z", 240 * 24 * 60 * 60 * 1000, "England");
+    const extended = summarizeTeamForm(history, "Arsenal", "2026-12-10T20:00:00.000Z", 240 * 24 * 60 * 60 * 1000, "England", 20);
+
+    expect(standard.matches).toBe(10);
+    expect(standard.archive_matches).toBe(10);
+    expect(standard.last10).toHaveLength(10);
+    expect(standard.recent_matches).toHaveLength(10);
+    expect(extended.matches).toBe(20);
+    expect(extended.archive_matches).toBe(20);
+    expect(extended.last10).toHaveLength(10);
+    expect(extended.recent_matches).toHaveLength(20);
+  });
+
   it("evaluates all 14 supported selections and preserves probability totals", () => {
     const home = summarizeTeamForm(rows, "Arsenal");
     const away = summarizeTeamForm(rows, "Chelsea");

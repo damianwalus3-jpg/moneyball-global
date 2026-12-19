@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
+  buildSyntheticLimitedArchiveBaseline,
   evaluateChronologicalEuropeanArchiveBacktest,
+  evaluateEuropeanArchiveHistoryDepthBacktest,
   runD1EuropeanArchiveBacktest,
   type EuropeanArchiveBacktestTarget,
 } from "./d1-poisson-archive-backtest";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
 
 const TARGET: EuropeanArchiveBacktestTarget = {
-  fixture_id: 9001,
-  league_id: 39,
+  fixture_id: -9001,
+  league_id: -39,
   competition: "Premier League",
   country: "England",
   kickoff_at: "2026-12-10T20:00:00.000Z",
@@ -54,6 +56,100 @@ function archiveHistory(): HistoricalMatchRow[] {
 }
 
 describe("chronological European archive Poisson backtest", () => {
+  it("compares ten versus twenty recent archive matches on identical chronological targets", () => {
+    const target = { ...TARGET };
+    const archiveRows: HistoricalMatchRow[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const kickoffAt = new Date(
+        Date.parse(target.kickoff_at) - (index + 1) * 4 * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      archiveRows.push({
+        id: "EUROPEAN_ARCHIVE:arsenal-depth-" + index,
+        home_team: index % 2 === 0 ? target.home_team : "Arsenal Opponent " + index,
+        away_team: index % 2 === 0 ? "Arsenal Opponent " + index : target.home_team,
+        country: target.country,
+        kickoff_at: kickoffAt,
+        home_score: index % 3 === 0 ? 1 : 2,
+        away_score: index % 3 === 0 ? 0 : 1,
+        source_type: "EUROPEAN_ARCHIVE",
+      });
+      archiveRows.push({
+        id: "EUROPEAN_ARCHIVE:chelsea-depth-" + index,
+        home_team: index % 2 === 0 ? target.away_team : "Chelsea Opponent " + index,
+        away_team: index % 2 === 0 ? "Chelsea Opponent " + index : target.away_team,
+        country: target.country,
+        kickoff_at: kickoffAt,
+        home_score: index % 4 === 0 ? 0 : 1,
+        away_score: index % 4 === 0 ? 2 : 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      });
+    }
+
+    const result = evaluateEuropeanArchiveHistoryDepthBacktest(
+      [target],
+      new Map([[target.fixture_id, archiveRows]]),
+    );
+
+    expect(result.target_fixtures).toBe(1);
+    expect(result.paired_fixtures).toBe(1);
+    expect(result.history_10.predictions).toBe(1);
+    expect(result.history_20.predictions).toBe(1);
+    expect(result.archive_matches_used_10).toBe(20);
+    expect(result.archive_matches_used_20).toBe(40);
+    expect(result.history_10.brier_score).not.toBeNull();
+    expect(result.history_20.log_loss).not.toBeNull();
+    expect(result.reliability).toBe("small_sample");
+    expect(result.methodology).toContain("10 vs 20");
+  });
+
+  it("builds a per-target synthetic baseline with no look-ahead and at most four matches per team", () => {
+    const target = { ...TARGET };
+    const baseline = buildSyntheticLimitedArchiveBaseline(
+      [target],
+      new Map([[target.fixture_id, archiveHistory()]]),
+      4,
+    );
+    const rows = baseline.get(target.fixture_id) ?? [];
+    const homeAppearances = rows.filter((row) =>
+      row.home_team === target.home_team || row.away_team === target.home_team
+    ).length;
+    const awayAppearances = rows.filter((row) =>
+      row.home_team === target.away_team || row.away_team === target.away_team
+    ).length;
+
+    expect(rows).toHaveLength(8);
+    expect(homeAppearances).toBe(4);
+    expect(awayAppearances).toBe(4);
+    expect(rows.every((row) => row.source_type === "OWNER_VERIFIED")).toBe(true);
+    expect(rows.every((row) => Date.parse(row.kickoff_at ?? "") < Date.parse(target.kickoff_at))).toBe(true);
+    expect(rows.some((row) => row.id === "EUROPEAN_ARCHIVE:9001")).toBe(false);
+    expect(rows.some((row) => row.id === "EUROPEAN_ARCHIVE:109")).toBe(false);
+  });
+
+  it("produces a paired synthetic limited-history versus full-archive comparison", () => {
+    const target = { ...TARGET };
+    const archive = new Map([[target.fixture_id, archiveHistory()]]);
+    const baselineHistoryByTarget = buildSyntheticLimitedArchiveBaseline([target], archive, 4);
+    const result = evaluateChronologicalEuropeanArchiveBacktest({
+      targets: [target],
+      ownerHistory: [],
+      archiveHistory: archive,
+      baselineHistoryByTarget,
+      baselineMode: "synthetic_limited_archive",
+      archiveFixturesAvailable: 1000,
+      archiveResultsAvailable: 850,
+    });
+
+    expect(result.baseline_mode).toBe("synthetic_limited_archive");
+    expect(result.baseline.predictions).toBe(1);
+    expect(result.with_archive.predictions).toBe(1);
+    expect(result.paired.fixtures).toBe(1);
+    expect(result.paired.baseline.brier_score).not.toBeNull();
+    expect(result.paired.with_archive.log_loss).not.toBeNull();
+    expect(result.notes.some((note) => note.includes("kontrolowana symulacja"))).toBe(true);
+    expect(result.notes.some((note) => note.includes("a nie historia konta użytkownika"))).toBe(true);
+  });
+
   it("compares baseline and archive-augmented forecasts on the exact same chronological fixtures", () => {
     const target = { ...TARGET };
     const result = evaluateChronologicalEuropeanArchiveBacktest({
@@ -155,7 +251,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.status).toBe("insufficient_data");
   });
 
-  it("queries a bounded chronological sample and at most ten prior archive matches per country/team/target", async () => {
+  it("queries a bounded chronological sample and at most twenty prior archive matches per country/team/target", async () => {
     const sqlStatements: string[] = [];
     const bindingsBySql = new Map<string, unknown[]>();
     const db = {
@@ -232,7 +328,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(historySql).toContain("json_each(?)");
     expect(historySql).toContain("julianday(f.kickoff_at)<julianday(t.target_kickoff_at)");
     expect(historySql).toContain("ROW_NUMBER() OVER (PARTITION BY target_fixture_id,target_team");
-    expect(historySql).toContain("team_rank<=10");
+    expect(historySql).toContain("team_rank<=20");
     expect(historySql).toContain("IN ('FT','AET','PEN')");
     expect(historySql).toContain("lower(s.country)=lower(t.target_country)");
     expect(historySql).toContain("instr(f.home_team,token.value)>0");

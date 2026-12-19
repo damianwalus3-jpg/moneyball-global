@@ -465,6 +465,7 @@ export interface D1EuropeanArchiveStatus {
   }>;
   seasons: Array<{
     season: number;
+    archive_source: "API-Football" | "OpenFootball";
     league_seasons: number;
     complete: number;
     standings_complete: number;
@@ -479,6 +480,7 @@ export interface D1EuropeanArchiveStatus {
   }>;
   errors: Array<{
     season: number;
+    archive_source: "API-Football" | "OpenFootball";
     league_id: number;
     league_name: string;
     country: string;

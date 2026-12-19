@@ -607,6 +607,9 @@ async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[
   return output;
 }
 function formLabel(form:TeamFormSummary){return form.wins+"W-"+form.draws+"D-"+form.losses+"L, gole "+form.goals_for+":"+form.goals_against+" ("+form.matches+" meczów)";}
+function formSnapshot(form:TeamFormSummary):Record<string,unknown>{
+  return Object.fromEntries(Object.entries(form).filter(([key])=>key!=="recent_matches"));
+}
 export default defineHandler(async(event)=>{
   const request=event.req as unknown as Request;
   if(!validOrigin(request))return jsonResponse({ok:false,error:"INVALID_ORIGIN"},403);
@@ -930,7 +933,7 @@ export default defineHandler(async(event)=>{
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
-          home_form:home,away_form:away,history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_lookback_days:240,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
+          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_lookback_days:240,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
           odds_source:quote?String(quote.provider):null,odds_bookmaker:quote?String(quote.bookmaker):null,
           odds_captured_at:quote?String(quote.captured_at):null,odds_provider_polled_at:quote?String(quote.provider_polled_at):null,
           odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,

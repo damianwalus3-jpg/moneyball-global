@@ -28,6 +28,9 @@ export interface D1WorkerEnv {
   PREDICTIONS_B?: D1DatabaseBinding;
   ODDS?: D1DatabaseBinding;
   MONEYBALL_OWNER_SETUP_CODE?: string;
+  APP_ENV?: string;
+  PREVIEW_IMPORT_TOKEN?: string;
+  OPENFOOTBALL_ARCHIVE_ENABLED?: string;
   API_FOOTBALL_KEY?: string;
   API_FOOTBALL_API_KEY?: string;
   API_FOOTBALL_PROXY_URL?: string;

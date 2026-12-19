@@ -43,6 +43,8 @@ export interface TeamFormSummary {
   avg_away_goals_against: number | null;
   last5: RecentTeamGame[];
   last10: RecentTeamGame[];
+  /** All matches actually included in the team's model averages. */
+  recent_matches: RecentTeamGame[];
 }
 
 export interface ModelMarketPick {
@@ -65,6 +67,7 @@ export function summarizeTeamForm(
   asOf?: string | number,
   maxAgeMs?: number,
   targetCountry?: string | null,
+  maxMatches = 10,
 ): TeamFormSummary {
   const games: RecentTeamGame[] = [];
   const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
@@ -104,7 +107,8 @@ export function summarizeTeamForm(
     });
   }
   games.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  const recent = games.slice(0, 10);
+  const safeMaxMatches = Number.isSafeInteger(maxMatches) ? Math.max(1, Math.min(50, maxMatches)) : 10;
+  const recent = games.slice(0, safeMaxMatches);
   const homeGames = recent.filter((game) => game.venue === "HOME");
   const awayGames = recent.filter((game) => game.venue === "AWAY");
   const goalsFor = recent.map((game) => game.goals_for);
@@ -133,7 +137,8 @@ export function summarizeTeamForm(
     avg_away_goals_for: average(awayFor),
     avg_away_goals_against: average(awayAgainst),
     last5: recent.slice(0, 5),
-    last10: recent,
+    last10: recent.slice(0, 10),
+    recent_matches: recent,
   };
 }
 

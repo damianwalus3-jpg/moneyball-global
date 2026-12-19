@@ -219,7 +219,7 @@ function Mecze(){
  });
  const hasArchiveErrors=Boolean(archiveQuery.data&&(
   archiveQuery.data.catalog.some(item=>item.status==="error")||
-  archiveQuery.data.errors.length>0
+  archiveQuery.data.errors.some(item=>item.archive_source==="API-Football")
  ));
  const archiveBacktest=useMutation({
   mutationFn:runD1EuropeanArchiveBacktest,
@@ -334,13 +334,13 @@ function Mecze(){
      <div className="min-w-0">
       <div className="eyebrow text-primary">Pamięć długoterminowa · wspólna baza D1</div>
       <h2 className="mt-1 font-bold">Archiwum sezonów lig europejskich</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Sezony od 2024 roku · ligi krajowe seniorów mężczyzn · wszystkie poziomy dostępne w API-Football. Zapisujemy terminarze, zweryfikowane wyniki i historyczne tabele ligowe, jeżeli dostawca je udostępnia.</p>
+      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Sezony od 2024 roku · europejskie ligi krajowe seniorów mężczyzn. API-Football dostarcza katalog, wyniki i dostępne tabele; OpenFootball uzupełnia wybrane sezony bez klucza API. Każde źródło ma osobny status i identyfikację danych.</p>
      </div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
      {hasArchiveErrors&&<Button size="sm" variant="outline" onClick={()=>archiveStart.mutate(true)} disabled={archiveStart.isPending}>
       <RefreshCw className={archiveStart.isPending?"animate-spin":""}/>
-      {archiveStart.isPending?"Ponawianie…":"Ponów błędne importy"}
+      {archiveStart.isPending?"Ponawianie…":"Ponów błędne importy API-Football"}
      </Button>}
      <Button size="sm" onClick={()=>archiveStart.mutate(false)} disabled={archiveStart.isPending}>
       <Database className={archiveStart.isPending?"animate-pulse":""}/>
@@ -357,6 +357,10 @@ function Mecze(){
        <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Pozycje w tabelach</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.standings_count.toLocaleString("pl-BE")}</div></div>
        <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Mecze zapisane</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.fixtures_count.toLocaleString("pl-BE")}</div></div>
       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Wyniki z golami</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.results_count.toLocaleString("pl-BE")}</div></div>
+     </div>
+     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+      <span>API-Football: {archiveQuery.data.seasons.filter(item=>item.archive_source==="API-Football").reduce((sum,item)=>sum+item.league_seasons,0)} lig/sezonów · {archiveQuery.data.seasons.filter(item=>item.archive_source==="API-Football").reduce((sum,item)=>sum+item.fixtures_count,0).toLocaleString("pl-BE")} meczów</span>
+      <span>OpenFootball: {archiveQuery.data.seasons.filter(item=>item.archive_source==="OpenFootball").reduce((sum,item)=>sum+item.league_seasons,0)} lig/sezonów · {archiveQuery.data.seasons.filter(item=>item.archive_source==="OpenFootball").reduce((sum,item)=>sum+item.fixtures_count,0).toLocaleString("pl-BE")} meczów</span>
      </div>
      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <span>W kolejce: {archiveQuery.data.totals.pending}</span>
@@ -381,7 +385,7 @@ function Mecze(){
        </div>)}
       </div>
      </div>}
-     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Import działa automatycznie co godzinę, maksymalnie 4 zapytania na uruchomienie (do 96 na dobę), i nie odpytuje API przy każdym otwarciu strony. Nieudane pozycje można ponowić przyciskiem „Ponów błędne importy”. Dane są wspólne dla obu telefonów. Brak pokrycia danego sezonu w API-Football oznaczymy jawnie — nie będziemy uzupełniać go fikcyjnymi wynikami.</p>
+     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Importer API-Football działa co godzinę z limitem do 4 zapytań na uruchomienie. Niezależny importer OpenFootball pobiera maksymalnie 3 pliki na cykl co godzinę, bez klucza API, proxy i domowego internetu. Źródła zapisują się oddzielnie we wspólnej bazie D1. OpenFootball ma ograniczone pokrycie i nie dostarcza xG ani kursów; brakujących danych nie uzupełniamy fikcyjnie.</p>
     </>
    )}
   </section>

@@ -1,0 +1,645 @@
+name: Verify Moneyball Cloudflare Preview D1 health
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/verify-moneyball-preview-health.yml"
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+# This workflow owns the full Preview reset, import and benchmark sequence.
+
+jobs:
+  health:
+    if: github.event.pull_request.head.ref == 'feature/openfootball-free-archive-import' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Wait for current Cloudflare Preview deployment URL
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            comments="$(curl --fail --silent --show-error \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100")"
+            preview_url="$(python3 - "$EXPECTED_HEAD_SHA" "$comments" <<'PY'
+          import base64, json, re, sys
+
+          expected = sys.argv[1]
+          comments = json.loads(sys.argv[2])
+          for comment in reversed(comments):
+              if (comment.get("user") or {}).get("login") != "cloudflare-workers-and-pages[bot]":
+                  continue
+              body = comment.get("body") or ""
+              match = re.search(r"\[cloudflare-bot-data\]: #([A-Za-z0-9+/=]+)", body)
+              if not match:
+                  continue
+              try:
+                  payload = json.loads(base64.b64decode(match.group(1)).decode("utf-8"))
+              except Exception:
+                  continue
+              for row in payload.get("rows", []):
+                  if row.get("commit_hash") == expected and row.get("status") == "Deployed":
+                      urls = row.get("deployment_urls") or []
+                      if urls:
+                          print(urls[0])
+                          raise SystemExit(0)
+          PY
+            )"
+            if [[ -n "$preview_url" ]]; then
+              echo "url=$preview_url" >> "$GITHUB_OUTPUT"
+              echo "Found current Cloudflare Preview deployment."
+              exit 0
+            fi
+            echo "Waiting for Cloudflare Preview for commit $EXPECTED_HEAD_SHA (attempt $attempt/60)."
+            sleep 10
+          done
+          echo "FAIL: no deployed Cloudflare Preview was reported for the current PR head."
+          exit 1
+
+      - name: Verify read-only D1 health endpoint
+        env:
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_file="$RUNNER_TEMP/preview-health.json"
+          status=""
+          for attempt in $(seq 1 12); do
+            status="$(curl --silent --show-error --max-time 25 \
+              --output "$response_file" --write-out '%{http_code}' \
+              "$PREVIEW_URL/api/d1/health" || true)"
+            if [[ "$status" == "200" ]]; then
+              break
+            fi
+            echo "Preview health returned HTTP ${status:-no-response} (attempt $attempt/12)."
+            sleep 5
+          done
+
+          echo "Preview URL: $PREVIEW_URL"
+          echo "Health HTTP status: $status"
+          cat "$response_file"
+
+          if [[ "$status" != "200" ]]; then
+            echo "FAIL: Preview health did not return HTTP 200."
+            exit 1
+          fi
+
+          python3 - "$response_file" <<'PY'
+          import json, sys
+
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          if payload.get("ok") is not True:
+              raise SystemExit("FAIL: health payload ok is not true")
+          if payload.get("schema_ready") is not True:
+              raise SystemExit("FAIL: schema_ready is not true")
+          if payload.get("auth_crypto_ready") is not True:
+              raise SystemExit("FAIL: auth_crypto_ready is not true")
+          expected = ("main", "predictions_a", "predictions_b", "odds")
+          expected_names = {
+              "main": "moneyball-preview-main",
+              "predictions_a": "moneyball-preview-predictions-a",
+              "predictions_b": "moneyball-preview-predictions-b",
+              "odds": "moneyball-preview-odds",
+          }
+          databases = payload.get("databases") or {}
+          for key in expected:
+              db = databases.get(key) or {}
+              if db.get("name") != expected_names[key]:
+                  raise SystemExit(f"FAIL {key}: Preview health reported the wrong database label: {db.get('name')!r}")
+              if db.get("ready") is not True:
+                  raise SystemExit(f"FAIL {key}: database not ready: {db}")
+              if db.get("migrations_applied") != 13 or db.get("migrations_required") != 13:
+                  raise SystemExit(f"FAIL {key}: expected migration 13/13: {db}")
+              if db.get("missing_tables") != []:
+                  raise SystemExit(f"FAIL {key}: missing tables: {db.get('missing_tables')}")
+              print(f"PASS {key}: ready, 13/13 migrations, no missing tables")
+          print("PASS: Cloudflare Preview is using the four isolated staging D1 databases.")
+          PY
+
+      - name: Reset only OpenFootball staging rows before deterministic import
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "DELETE FROM mb_european_archive_fixtures WHERE source='OpenFootball'"
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "DELETE FROM mb_european_archive_standings WHERE (league_id,season) IN (SELECT league_id,season FROM mb_european_archive_seasons WHERE archive_source='OpenFootball')"
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "DELETE FROM mb_european_archive_seasons WHERE archive_source='OpenFootball'"
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "DELETE FROM moneyball_import_state WHERE dataset='openfootball_archive_v1'"
+          echo "Removed only prior OpenFootball staging rows; API-Football rows and all production data remain untouched."
+
+      - name: Prepare deterministic first OpenFootball fixture file
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "UPDATE moneyball_import_state SET last_id='2026-27/pt.1.json',updated_at=datetime('now') WHERE dataset='openfootball_archive_v1'"
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "UPDATE mb_european_archive_seasons SET status='error',next_attempt_at=NULL,last_error_code='STAGING_REPLAY',updated_at=datetime('now') WHERE season=2024 AND league_name='Austrian Bundesliga' AND archive_source='OpenFootball'"
+          echo "Staging queue positioned immediately before 2024-25/at.1.json; other staged rows are preserved."
+
+      - name: Create one-time Preview import secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::$token"
+          echo "PREVIEW_IMPORT_TOKEN=$token" >> "$GITHUB_ENV"
+          output="$(printf '%s' "$token" | bunx wrangler preview secret put PREVIEW_IMPORT_TOKEN --name feature/openfootball-free-archive-import --config wrangler.jsonc 2>&1)"
+          echo "$output"
+          preview_url="$(printf '%s\n' "$output" | sed -nE 's#.*(https://[a-zA-Z0-9-]+-moneyball-global[.][a-zA-Z0-9-]+[.]workers[.]dev).*#\1#p' | tail -n 1)"
+          if [[ -z "$preview_url" ]]; then
+            echo "FAIL: Wrangler did not return the refreshed Preview URL."
+            exit 1
+          fi
+          echo "PREVIEW_URL=$preview_url" >> "$GITHUB_ENV"
+          echo "One-time secret configured only on the Moneyball Preview deployment: $preview_url"
+
+      - name: Run one-file OpenFootball import on isolated staging D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_file="$RUNNER_TEMP/openfootball-preview-import.json"
+          status="$(curl --silent --show-error --max-time 60 \
+            --request POST \
+            --header "Authorization: Bearer $PREVIEW_IMPORT_TOKEN" \
+            --header "Content-Length: 0" \
+            --output "$response_file" --write-out '%{http_code}' \
+            "$PREVIEW_URL/api/d1/european-archive/openfootball-preview")"
+          echo "Preview import HTTP status: $status"
+          cat "$response_file"
+          if [[ "$status" != "200" ]]; then
+            echo "FAIL: isolated Preview import endpoint returned HTTP $status"
+            exit 1
+          fi
+          python3 - "$response_file" <<'PY'
+          import json, sys
+
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          summary = payload.get("summary") or {}
+          if payload.get("ok") is not True or summary.get("ok") is not True:
+              raise SystemExit(f"FAIL: preview importer returned an error: {payload}")
+          if int(summary.get("files_imported", 0)) != 1:
+              raise SystemExit(f"FAIL: expected exactly one imported file: {summary}")
+          if int(summary.get("fixtures_saved", 0)) <= 0:
+              raise SystemExit(f"FAIL: no fixtures were written: {summary}")
+          if summary.get("errors"):
+              raise SystemExit(f"FAIL: importer reported errors: {summary}")
+          print(
+              "PASS: one OpenFootball file imported into isolated Preview D1; "
+              f"fixtures saved={summary['fixtures_saved']}."
+          )
+          PY
+
+      - name: Verify OpenFootball rows and cursor directly in staging D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixtures="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS openfootball_fixtures FROM mb_european_archive_fixtures WHERE source='OpenFootball' AND season=2024 AND league_id=(SELECT league_id FROM mb_european_archive_seasons WHERE season=2024 AND league_name='Austrian Bundesliga' AND archive_source='OpenFootball' LIMIT 1)" --json)"
+          seasons="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS complete_openfootball_seasons FROM mb_european_archive_seasons WHERE archive_source='OpenFootball' AND status='complete' AND season=2024 AND league_name='Austrian Bundesliga'" --json)"
+          cursor="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS cursor_rows FROM moneyball_import_state WHERE dataset='openfootball_archive_v1' AND last_id='2024-25/at.1.json'" --json)"
+          python3 - "$fixtures" "$seasons" "$cursor" <<'PY'
+          import json, sys
+
+          def find_value(value, key):
+              if isinstance(value, dict):
+                  if key in value:
+                      return value[key]
+                  for child in value.values():
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              elif isinstance(value, list):
+                  for child in value:
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              return None
+
+          fixture_count = int(find_value(json.loads(sys.argv[1]), "openfootball_fixtures") or 0)
+          season_count = int(find_value(json.loads(sys.argv[2]), "complete_openfootball_seasons") or 0)
+          cursor_count = int(find_value(json.loads(sys.argv[3]), "cursor_rows") or 0)
+          if fixture_count != 194 or season_count != 1 or cursor_count != 1:
+              raise SystemExit(
+                  f"FAIL: expected 194 fixtures for Austrian Bundesliga 2024/25, one complete season and cursor at the first file; got fixtures={fixture_count}, seasons={season_count}, cursor={cursor_count}"
+              )
+          print(f"PASS staging D1: {fixture_count} OpenFootball fixtures, {season_count} complete season, {cursor_count} durable cursor.")
+          PY
+
+      - name: Prepare the same file for an idempotency replay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "UPDATE moneyball_import_state SET last_id='2026-27/pt.1.json',updated_at=datetime('now') WHERE dataset='openfootball_archive_v1'"
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "UPDATE mb_european_archive_seasons SET status='error',next_attempt_at=NULL,last_error_code='STAGING_REPLAY',updated_at=datetime('now') WHERE season=2024 AND league_name='Austrian Bundesliga' AND archive_source='OpenFootball'"
+          echo "Staging cursor positioned before the first file; existing fixture rows are preserved for upsert testing."
+
+      - name: Replay the same OpenFootball file
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_file="$RUNNER_TEMP/openfootball-preview-replay.json"
+          status="$(curl --silent --show-error --max-time 60 \
+            --request POST \
+            --header "Authorization: Bearer $PREVIEW_IMPORT_TOKEN" \
+            --header "Content-Length: 0" \
+            --output "$response_file" --write-out '%{http_code}' \
+            "$PREVIEW_URL/api/d1/european-archive/openfootball-preview")"
+          echo "Preview replay HTTP status: $status"
+          cat "$response_file"
+          if [[ "$status" != "200" ]]; then
+            echo "FAIL: idempotency replay returned HTTP $status"
+            exit 1
+          fi
+          python3 - "$response_file" <<'PY'
+          import json, sys
+
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          summary = payload.get("summary") or {}
+          if payload.get("ok") is not True or summary.get("ok") is not True:
+              raise SystemExit(f"FAIL: replay returned an error: {payload}")
+          if int(summary.get("files_imported", 0)) != 1 or int(summary.get("fixtures_saved", 0)) != 194:
+              raise SystemExit(f"FAIL: replay did not upsert the expected 194 fixtures: {summary}")
+          if summary.get("errors"):
+              raise SystemExit(f"FAIL: replay reported errors: {summary}")
+          print("PASS: the same 194 fixtures were processed a second time.")
+          PY
+
+      - name: Verify the replay did not duplicate OpenFootball fixtures
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixtures="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS openfootball_fixtures FROM mb_european_archive_fixtures WHERE source='OpenFootball' AND season=2024 AND league_id=(SELECT league_id FROM mb_european_archive_seasons WHERE season=2024 AND league_name='Austrian Bundesliga' AND archive_source='OpenFootball' LIMIT 1)" --json)"
+          complete_seasons="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS complete_openfootball_seasons FROM mb_european_archive_seasons WHERE archive_source='OpenFootball' AND status='complete' AND season=2024 AND league_name='Austrian Bundesliga'" --json)"
+          cursor="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS cursor_rows FROM moneyball_import_state WHERE dataset='openfootball_archive_v1' AND last_id='2024-25/at.1.json'" --json)"
+          python3 - "$fixtures" "$complete_seasons" "$cursor" <<'PY'
+          import json, sys
+
+          def find_value(value, key):
+              if isinstance(value, dict):
+                  if key in value:
+                      return value[key]
+                  for child in value.values():
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              elif isinstance(value, list):
+                  for child in value:
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              return None
+
+          fixture_count = int(find_value(json.loads(sys.argv[1]), "openfootball_fixtures") or 0)
+          season_count = int(find_value(json.loads(sys.argv[2]), "complete_openfootball_seasons") or 0)
+          cursor_count = int(find_value(json.loads(sys.argv[3]), "cursor_rows") or 0)
+          if fixture_count != 194 or season_count != 1 or cursor_count != 1:
+              raise SystemExit(
+                  f"FAIL idempotency: expected 194 unique fixtures for Austrian Bundesliga 2024/25, 1 complete season and 1 advanced cursor; got fixtures={fixture_count}, seasons={season_count}, cursor={cursor_count}"
+              )
+          print("PASS idempotency: 194 unique OpenFootball fixture rows after two full imports; no duplicates; season complete; durable cursor advanced.")
+          PY
+
+
+      - name: Import the remaining selected European archive into staging D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          imported_files=0
+          imported_fixtures=0
+          queue_complete=0
+
+          for attempt in $(seq 1 50); do
+            response_file="$RUNNER_TEMP/openfootball-bulk-$attempt.json"
+            status="$(curl --silent --show-error --max-time 60 \
+              --request POST \
+              --header "Authorization: Bearer $PREVIEW_IMPORT_TOKEN" \
+              --header "Content-Length: 0" \
+              --output "$response_file" --write-out '%{http_code}' \
+              "$PREVIEW_URL/api/d1/european-archive/openfootball-preview")"
+            if [[ "$status" != "200" ]]; then
+              echo "FAIL: bulk staging import returned HTTP $status on batch $attempt."
+              cat "$response_file"
+              exit 1
+            fi
+
+            metrics="$(python3 - "$response_file" <<'PY'
+          import json, sys
+
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          summary = payload.get("summary") or {}
+          if payload.get("ok") is not True or summary.get("ok") is not True:
+              raise SystemExit(f"FAIL: staging importer returned an error: {payload}")
+          if summary.get("errors"):
+              raise SystemExit(f"FAIL: staging importer reported errors: {summary}")
+          print(
+              int(summary.get("files_imported", 0)),
+              int(summary.get("fixtures_saved", 0)),
+              int(summary.get("skipped", 0)),
+          )
+          PY
+            )"
+            read -r batch_files batch_fixtures batch_skipped <<< "$metrics"
+
+            if (( batch_files == 0 )); then
+              echo "PASS: archive queue exhausted after $attempt calls; skipped=$batch_skipped."
+              queue_complete=1
+              break
+            fi
+
+            imported_files=$((imported_files + batch_files))
+            imported_fixtures=$((imported_fixtures + batch_fixtures))
+            echo "Batch $attempt: imported_files=$batch_files fixtures_saved=$batch_fixtures skipped=$batch_skipped"
+          done
+
+          if (( queue_complete != 1 )); then
+            echo "FAIL: archive queue was not exhausted within 50 single-file calls."
+            exit 1
+          fi
+
+          echo "Imported during this run: $imported_files files, $imported_fixtures fixtures."
+          {
+            echo "## OpenFootball staging import"
+            echo
+            echo "Newly imported files: $imported_files"
+            echo "Newly saved fixture rows: $imported_fixtures"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the full European staging archive
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          seasons="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS total_seasons,SUM(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS complete_seasons,SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS error_seasons,COUNT(DISTINCT season) AS distinct_years FROM mb_european_archive_seasons WHERE archive_source='OpenFootball'" --json)"
+          fixtures="$(bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS fixture_count,COUNT(DISTINCT fixture_id) AS unique_fixture_count,SUM(CASE WHEN home_score IS NOT NULL AND away_score IS NOT NULL THEN 1 ELSE 0 END) AS completed_result_count FROM mb_european_archive_fixtures WHERE source='OpenFootball'" --json)"
+          python3 - "$seasons" "$fixtures" <<'PY'
+          import json, sys
+
+          def find_value(value, key):
+              if isinstance(value, dict):
+                  if key in value:
+                      return value[key]
+                  for child in value.values():
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              elif isinstance(value, list):
+                  for child in value:
+                      found = find_value(child, key)
+                      if found is not None:
+                          return found
+              return None
+
+          season_payload = json.loads(sys.argv[1])
+          fixture_payload = json.loads(sys.argv[2])
+          total = int(find_value(season_payload, "total_seasons") or 0)
+          complete = int(find_value(season_payload, "complete_seasons") or 0)
+          errors = int(find_value(season_payload, "error_seasons") or 0)
+          years = int(find_value(season_payload, "distinct_years") or 0)
+          fixture_count = int(find_value(fixture_payload, "fixture_count") or 0)
+          unique_count = int(find_value(fixture_payload, "unique_fixture_count") or 0)
+          result_count = int(find_value(fixture_payload, "completed_result_count") or 0)
+
+          if total != 46 or complete != 46 or errors != 0 or years != 3:
+              raise SystemExit(
+                  f"FAIL archive coverage: expected 46 complete league-seasons over 3 years and no errors; got total={total}, complete={complete}, errors={errors}, years={years}"
+              )
+          if fixture_count <= 1000 or unique_count != fixture_count or result_count != fixture_count:
+              raise SystemExit(
+                  f"FAIL fixture integrity: expected >1000 unique completed fixtures; got total={fixture_count}, unique={unique_count}, completed={result_count}"
+              )
+          print(f"PASS full archive: {complete}/46 league-seasons complete across {years} seasons.")
+          print(f"PASS fixture integrity: {fixture_count} unique fixtures; all have validated full-time results.")
+          PY
+
+      - name: Run read-only chronological Poisson archive backtest on Preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_file="$RUNNER_TEMP/archive-poisson-preview-backtest.json"
+          status="$(curl --silent --show-error --max-time 90 \
+            --request POST \
+            --header "Authorization: Bearer $PREVIEW_IMPORT_TOKEN" \
+            --header "Content-Length: 0" \
+            --output "$response_file" --write-out '%{http_code}' \
+            "$PREVIEW_URL/api/d1/backtest/european-archive-preview")"
+          echo "Preview archive backtest HTTP status: $status"
+          cat "$response_file"
+          if [[ "$status" != "200" ]]; then
+            echo "FAIL: read-only Preview archive backtest returned HTTP $status"
+            exit 1
+          fi
+
+          python3 - "$response_file" <<'PY'
+          import json, os, sys
+
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          if payload.get("ok") is not True:
+              raise SystemExit(f"FAIL: archive backtest returned an error: {payload}")
+
+          integer_fields = (
+              "archive_fixtures_available",
+              "archive_results_available",
+              "target_fixtures",
+              "archive_history_links",
+              "archive_history_matches_used",
+              "targets_with_archive_history",
+          )
+          values = {}
+          for field in integer_fields:
+              value = payload.get(field)
+              if not isinstance(value, int) or value < 0:
+                  raise SystemExit(f"FAIL: missing or invalid {field}: {value!r}")
+              values[field] = value
+
+          augmented = payload.get("with_archive") or {}
+          predictions = augmented.get("predictions")
+          if not isinstance(predictions, int) or predictions <= 0:
+              raise SystemExit(
+                  f"FAIL: the archive reader did not produce any usable Poisson predictions: {payload}"
+              )
+          if values["archive_fixtures_available"] < 11000:
+              raise SystemExit(f"FAIL: expected at least 11,000 archived fixtures: {values}")
+          if values["archive_results_available"] != values["archive_fixtures_available"]:
+              raise SystemExit(f"FAIL: not all staged fixtures have a complete result: {values}")
+          if values["target_fixtures"] <= 0 or values["archive_history_links"] <= 0:
+              raise SystemExit(f"FAIL: no chronological archive history linked to target fixtures: {values}")
+          if values["archive_history_matches_used"] <= 0 or values["targets_with_archive_history"] <= 0:
+              raise SystemExit(f"FAIL: no archived matches reached the prediction engine: {values}")
+
+          print("PASS: archive backtest endpoint read the full staging archive.")
+          print(
+              "PASS: "
+              f"{values['archive_history_links']} historical links; "
+              f"{values['archive_history_matches_used']} archive matches used; "
+              f"{predictions} archive-augmented predictions."
+          )
+          print(
+              "NOTE: paired accuracy/ROI improvement is not assessed in this empty-user staging run; "
+              "the synthetic owner has no personal verified match history."
+          )
+          paired = payload.get("paired") or {}
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## Read-only archive-to-Poisson validation\n\n")
+              summary.write(f"- Archive fixtures: {values['archive_fixtures_available']}\n")
+              summary.write(f"- Chronological history links: {values['archive_history_links']}\n")
+              summary.write(f"- Archive matches used by prediction engine: {values['archive_history_matches_used']}\n")
+              summary.write(f"- Archive-augmented predictions: {predictions}\n")
+              summary.write(f"- Paired fixtures: {int(paired.get('fixtures') or 0)} (not a quality benchmark; staging has no owner history)\n")
+          PY
+
+      - name: Allow Cloudflare D1 read window to settle
+        shell: bash
+        run: |
+          echo "Waiting 15 seconds after the archive-to-Poisson probe to avoid the D1 10-second resource window."
+          sleep 15
+
+      - name: Run synthetic limited-history paired archive benchmark on Preview
+        env:
+          PREVIEW_URL: ${{ env.PREVIEW_URL }}
+          PREVIEW_IMPORT_TOKEN: ${{ env.PREVIEW_IMPORT_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_file="$RUNNER_TEMP/archive-poisson-limited-preview-backtest.json"
+          status="$(curl --silent --show-error --max-time 90 \
+            --request POST \
+            --header "Authorization: Bearer $PREVIEW_IMPORT_TOKEN" \
+            --header "Content-Length: 0" \
+            --output "$response_file" --write-out '%{http_code}' \
+            "$PREVIEW_URL/api/d1/backtest/european-archive-limited-preview")"
+          echo "Synthetic limited-history Preview backtest HTTP status: $status"
+          cat "$response_file"
+          if [[ "$status" != "200" ]]; then
+            echo "FAIL: synthetic limited-history Preview backtest returned HTTP $status"
+            exit 1
+          fi
+
+          python3 - "$response_file" <<'PY'
+          import json, os, sys
+
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          if payload.get("ok") is not True:
+              raise SystemExit(f"FAIL: synthetic benchmark returned an error: {payload}")
+          if payload.get("baseline_mode") != "synthetic_limited_archive":
+              raise SystemExit(f"FAIL: wrong baseline mode: {payload.get('baseline_mode')!r}")
+
+          baseline = payload.get("baseline") or {}
+          augmented = payload.get("with_archive") or {}
+          paired = payload.get("paired") or {}
+          paired_count = paired.get("fixtures")
+          if not isinstance(paired_count, int) or paired_count < 30:
+              raise SystemExit(
+                  f"FAIL: expected at least 30 paired fixtures for a useful limited-history comparison; got {paired_count!r}"
+              )
+          for label, metrics in (("baseline", paired.get("baseline")), ("with_archive", paired.get("with_archive"))):
+              if not isinstance(metrics, dict) or metrics.get("predictions") != paired_count:
+                  raise SystemExit(f"FAIL: incomplete paired {label} metrics: {metrics!r}")
+              for field in ("accuracy_percent", "brier_score", "log_loss", "calibration_error"):
+                  if not isinstance(metrics.get(field), (int, float)):
+                      raise SystemExit(f"FAIL: missing paired {label}.{field}: {metrics.get(field)!r}")
+
+          depth = payload.get("history_depth_comparison") or {}
+          depth_count = depth.get("paired_fixtures")
+          if not isinstance(depth_count, int) or depth_count < 30:
+              raise SystemExit(
+                  f"FAIL: expected at least 30 paired targets for 10-vs-20 history depth; got {depth_count!r}"
+              )
+          for label, metrics in (("10-match", depth.get("history_10")), ("20-match", depth.get("history_20"))):
+              if not isinstance(metrics, dict) or metrics.get("predictions") != depth_count:
+                  raise SystemExit(f"FAIL: incomplete paired {label} depth metrics: {metrics!r}")
+              for field in ("accuracy_percent", "brier_score", "log_loss", "calibration_error"):
+                  if not isinstance(metrics.get(field), (int, float)):
+                      raise SystemExit(f"FAIL: missing paired {label}.{field}: {metrics.get(field)!r}")
+
+          notes = payload.get("notes") or []
+          if not any("kontrolowana symulacja" in str(note) for note in notes):
+              raise SystemExit("FAIL: synthetic benchmark is missing its methodology label.")
+          if not any("a nie historia konta użytkownika" in str(note) for note in notes):
+              raise SystemExit("FAIL: synthetic benchmark does not explicitly disclaim personal-account history.")
+
+          print(f"PASS paired sample: {paired_count} identical chronological target fixtures.")
+          print(f"Limited-history accuracy: {paired['baseline']['accuracy_percent']}%")
+          print(f"Full-archive accuracy: {paired['with_archive']['accuracy_percent']}%")
+          print(f"Accuracy delta (percentage points): {paired.get('accuracy_change_percentage_points')}")
+          print(f"Brier improvement: {paired.get('brier_improvement')}")
+          print(f"Log-loss improvement: {paired.get('log_loss_improvement')}")
+          print(f"Calibration-error improvement: {paired.get('calibration_error_improvement')}")
+          print("NOTE: synthetic public-archive ablation only; not user history, ROI or profitability evidence.")
+          print(f"10-match accuracy: {depth['history_10']['accuracy_percent']}%")
+          print(f"20-match accuracy: {depth['history_20']['accuracy_percent']}%")
+          print(f"10-vs-20 accuracy delta (percentage points): {depth.get('accuracy_change_percentage_points')}")
+          print(f"10-vs-20 Brier improvement: {depth.get('brier_improvement')}")
+          print(f"10-vs-20 log-loss improvement: {depth.get('log_loss_improvement')}")
+          print(f"10-vs-20 calibration-error improvement: {depth.get('calibration_error_improvement')}")
+          print(f"10-vs-20 paired sample: {depth_count}")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## Synthetic paired archive ablation (not user history)\n\n")
+              summary.write(f"- Paired chronological targets: {paired_count}\n")
+              summary.write(f"- Limited-history accuracy: {paired['baseline']['accuracy_percent']}%\n")
+              summary.write(f"- Full-archive accuracy: {paired['with_archive']['accuracy_percent']}%\n")
+              summary.write(f"- Accuracy delta (percentage points): {paired.get('accuracy_change_percentage_points')}\n")
+              summary.write(f"- Brier improvement: {paired.get('brier_improvement')}\n")
+              summary.write(f"- Log-loss improvement: {paired.get('log_loss_improvement')}\n")
+              summary.write(f"- Calibration-error improvement: {paired.get('calibration_error_improvement')}\n")
+              summary.write("- This is a controlled synthetic history ablation, not account data or ROI proof.\n")
+              summary.write("\n## 10 versus 20 recent matches (same targets)\n\n")
+              summary.write(f"- Paired targets: {depth_count}\n")
+              summary.write(f"- 10-match accuracy: {depth['history_10']['accuracy_percent']}%\n")
+              summary.write(f"- 20-match accuracy: {depth['history_20']['accuracy_percent']}%\n")
+              summary.write(f"- Accuracy delta (percentage points): {depth.get('accuracy_change_percentage_points')}\n")
+              summary.write(f"- Brier improvement: {depth.get('brier_improvement')}\n")
+              summary.write(f"- Log-loss improvement: {depth.get('log_loss_improvement')}\n")
+              summary.write(f"- Calibration-error improvement: {depth.get('calibration_error_improvement')}\n")
+              summary.write("- Synthetic public archive only; not user history or ROI evidence.\n")
+          PY
+
+      - name: Remove one-time Preview import secret
+
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler preview secret delete PREVIEW_IMPORT_TOKEN --name feature/openfootball-free-archive-import --config wrangler.jsonc --skip-confirmation || true
+          echo "Preview-only import secret cleanup attempted."
