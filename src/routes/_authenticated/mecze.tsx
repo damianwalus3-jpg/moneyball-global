@@ -302,6 +302,8 @@ function Mecze(){
  if(query.isPending)return <PageLoader/>;
  if(query.isError||!query.data)return <div className="surface-card p-5 text-sm text-destructive">Nie udało się pobrać meczów z D1. <Button variant="outline" size="sm" onClick={()=>void query.refetch()}>Spróbuj ponownie</Button></div>;
  const data=query.data,matches=data.matches as R[],predictions=data.predictions as R[];
+ const providerForecastRows=(Array.isArray(data.api_football_forecasts)?data.api_football_forecasts:[]) as R[];
+ const providerForecastByMatch=new Map(providerForecastRows.map(row=>[String(row["match_id"]??""),row]));
  const byMatch=new Map<string,R[]>();
  for(const p of predictions){const id=String(p["match_id"]??"");const rows=byMatch.get(id)??[];rows.push(p);byMatch.set(id,rows);}
  const approved=predictions.filter(x=>x["verdict"]==="WYBRANY").length,rejected=predictions.length-approved;
@@ -636,7 +638,7 @@ function Mecze(){
     </div>
     {result.api_football_prediction_stats&&<div className="mt-3 rounded-lg border border-border p-3">
      <div className="font-semibold text-sm">Niezależna prognoza API-Football Pro · tryb porównawczy</div>
-     <p className="mt-1 text-xs text-muted-foreground">Dostępne prognozy: {result.api_football_prediction_stats.forecasts_available} · mecze z kursami do sprawdzenia: {result.api_football_prediction_stats.fixtures_with_fresh_odds} · bez prognozy dostawcy: {result.api_football_prediction_stats.no_data} · nowe zapytania: {result.api_football_prediction_stats.requests_made} · z pamięci: {result.api_football_prediction_stats.cache_hits} · oczekujące: {result.api_football_prediction_stats.fixtures_pending}.</p>
+     <p className="mt-1 text-xs text-muted-foreground">Dostępne prognozy: {result.api_football_prediction_stats.forecasts_available} · mecze z kursami do sprawdzenia: {result.api_football_prediction_stats.upcoming_fixtures_considered} · bez prognozy dostawcy: {result.api_football_prediction_stats.no_data} · nowe zapytania: {result.api_football_prediction_stats.requests_made} · z pamięci: {result.api_football_prediction_stats.cache_hits} · oczekujące: {result.api_football_prediction_stats.fixtures_pending}.</p>
      <p className="mt-1 text-[11px] text-muted-foreground">Prognoza dostawcy jest zapisywana oddzielnie. Nie miesza się z prawdopodobieństwem Moneyball ani nie zmienia zatwierdzania kuponów. Służy do późniejszego porównania po zakończeniu meczów.</p>
      {result.api_football_prediction_stats.error&&<p className="mt-1 text-xs text-warning">{result.api_football_prediction_stats.error.code} · {result.api_football_prediction_stats.error.message}</p>}
     </div>}
@@ -725,7 +727,7 @@ function Mecze(){
    {matches.map(match=>{
     const rows=byMatch.get(String(match["id"]))??[];
     const verifiedResult=getVerifiedD1MatchResult(match);
-    const providerForecast=rows.map(row=>{
+    const providerForecast=providerForecastByMatch.get(String(match["id"]))??rows.map(row=>{
      const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
      return coverage["api_football_pro_forecast"]&&typeof coverage["api_football_pro_forecast"]==="object"
       ?coverage["api_football_pro_forecast"] as R:null;
@@ -735,12 +737,17 @@ function Mecze(){
      {verifiedResult&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-muted/40 p-3"><Badge variant="success">WYNIK POTWIERDZONY</Badge><strong className="num text-2xl tabular-nums">{verifiedResult.homeScore}:{verifiedResult.awayScore}</strong><span className="text-xs text-muted-foreground">{verifiedResult.source?"Źródło: "+verifiedResult.source:"Źródło: potwierdzone"}{verifiedResult.finishedAt?" · "+when(verifiedResult.finishedAt):""}</span></div>}
      {providerForecast&&<div className="mt-3 rounded-lg border border-border bg-muted/30 p-3">
       <div className="text-xs font-semibold">API-Football Pro · niezależna prognoza (nie wpływa na typ Moneyball)</div>
+      {providerForecast["status"]==="no_data"
+       ?<p className="mt-1 text-xs text-muted-foreground">Dostawca odpowiedział, ale nie udostępnił prognozy dla tego meczu.</p>
+       :<>
       <div className="mt-1 grid grid-cols-3 gap-2 text-sm">
        <div><span className="text-muted-foreground">1</span><div className="num font-semibold">{providerForecast["home_percent"]==null?"—":String(providerForecast["home_percent"])+"%"}</div></div>
        <div><span className="text-muted-foreground">X</span><div className="num font-semibold">{providerForecast["draw_percent"]==null?"—":String(providerForecast["draw_percent"])+"%"}</div></div>
        <div><span className="text-muted-foreground">2</span><div className="num font-semibold">{providerForecast["away_percent"]==null?"—":String(providerForecast["away_percent"])+"%"}</div></div>
       </div>
       {Boolean(providerForecast["winner_name"]||providerForecast["advice"])&&<p className="mt-1 text-xs text-muted-foreground">{val(providerForecast["winner_name"],"Brak wskazanego zwycięzcy")}{providerForecast["advice"]?" · "+String(providerForecast["advice"]):""}</p>}
+      </>
+      }
       <p className="mt-1 text-[10px] text-muted-foreground">Pobrano: {when(providerForecast["captured_at"])}</p>
      </div>}
      {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
