@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, hasFreshConfirmedOdds, buildAutomaticCouponPackage, buildSingleCouponBatch, buildCouponBatch, buildJackpotCoupon, hasMinimumCouponExpectedValue, dailyCouponPackageRequestId } from "@/lib/domain";
 import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, hasPendingBrowserApiFootballOdds, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
@@ -478,6 +478,48 @@ function Mecze(){
         <div className="mt-2 text-xs text-muted-foreground">Próba porównawcza: {depth.recency_weighting_comparison.paired_fixtures} meczów. Warianty nie zmieniają jeszcze prognoz na żywo; najpierw muszą wygrać chronologiczny test jakości.</div>
         <p className="mt-1 text-[11px] text-muted-foreground">{depth.recency_weighting_comparison.methodology}</p>
        </div>}
+       {depth.coupon_selection_comparison&&(()=> {
+        const comparison=depth.coupon_selection_comparison;
+        const sections=[
+         {key:"overall" as const,label:"Wszystkie rynki · maks. 1 typ na mecz"},
+         {key:"1X2" as const,label:"Rynek 1X2"},
+         {key:"DOUBLE_CHANCE" as const,label:"Double Chance"},
+         {key:"GOALS" as const,label:"Rynki goli"},
+        ];
+        const getMetrics=(value:D1CouponSelectionMetrics,key:typeof sections[number]["key"])=>
+         key==="overall"?value.overall:value.markets[key];
+        const rows=[
+         {label:"Równa waga · 80",metrics:comparison.baseline},
+         ...comparison.candidates.map(candidate=>({
+          label:"Świeżość · "+candidate.half_life_days+" dni",
+          metrics:candidate.metrics,
+         })),
+        ];
+        return <div className="mt-3 rounded-lg border border-primary/20 p-3">
+         <div className="font-semibold text-sm">Test typów kwalifikujących się do kuponu</div>
+         <p className="mt-1 text-xs text-muted-foreground">Ścisły próg P &gt; {comparison.threshold_probability_percent}%. Ten sam zestaw {comparison.paired_fixtures} meczów dla modelu bazowego i każdego wariantu. W głównym wyniku bierzemy najwyższy kwalifikujący się typ z danego meczu; niżej są też osobne rynki.</p>
+         {sections.map(section=><div key={section.key} className="mt-3">
+          <div className="mb-1 text-xs font-semibold">{section.label}</div>
+          <div className="overflow-x-auto">
+           <div className="min-w-[590px]">
+            <div className="grid grid-cols-[1.35fr_.55fr_.55fr_.8fr_.75fr_.65fr_.7fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+             <div>Model</div><div>Typy</div><div>Wygrane</div><div>Trafność</div><div>Pokrycie</div><div>Śr. P</div><div>Brier</div>
+            </div>
+            {rows.map(row=>{
+             const value=getMetrics(row.metrics,section.key);
+             return <div key={row.label} className="grid grid-cols-[1.35fr_.55fr_.55fr_.8fr_.75fr_.65fr_.7fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+              <div>{row.label}</div><div className="num">{value.eligible_picks}</div><div className="num">{value.wins}</div>
+              <div className="num font-semibold">{percent(value.hit_rate_percent)}</div><div className="num">{percent(value.coverage_percent)}</div>
+              <div className="num">{percent(value.mean_probability_percent)}</div><div className="num">{metric(value.brier_score)}</div>
+             </div>;
+            })}
+           </div>
+          </div>
+         </div>)}
+         <p className="mt-2 text-[11px] text-muted-foreground">{comparison.methodology}</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">Ograniczenie: archiwum nie zawiera historycznych kursów bukmacherskich, więc test nie odtwarza EV ≥ +3%, świeżości kursów, finalnych zestawów kuponów ani ROI. Mierzy skuteczność prawdopodobieństw w puli typów, nie gwarantuje wygranej.</p>
+        </div>;
+       })()}
        {depth.dixon_coles_comparison&&<div className="mt-3 rounded-lg border border-border p-3">
         <div className="font-semibold text-sm">Test korekty niskich wyników Dixon–Coles</div>
         <p className="mt-1 text-xs text-muted-foreground">Te same mecze i ta sama historia 80 spotkań. Zmieniany jest tylko parametr zależności niskich wyników 0:0, 1:0, 0:1 i 1:1. To eksperyment, nie aktywny model live.</p>
