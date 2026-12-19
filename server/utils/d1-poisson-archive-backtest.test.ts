@@ -56,7 +56,7 @@ function archiveHistory(): HistoricalMatchRow[] {
 }
 
 describe("chronological European archive Poisson backtest", () => {
-  it("compares ten versus twenty recent archive matches on identical chronological targets", () => {
+  it("compares ten versus up to eighty 2025+ archive matches on identical chronological targets", () => {
     const target = { ...TARGET };
     const archiveRows: HistoricalMatchRow[] = [];
     for (let index = 0; index < 80; index += 1) {
