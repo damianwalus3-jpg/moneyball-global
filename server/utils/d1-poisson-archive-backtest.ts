@@ -1,5 +1,5 @@
 import type { D1DatabaseBinding } from "./d1-auth";
-import { teamNamesMatch } from "./api-football-team-matching";
+import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 import {
   EUROPEAN_ARCHIVE_HISTORY_START_AT,
   EUROPEAN_ARCHIVE_HISTORY_START_DATE,
@@ -22,6 +22,7 @@ export const EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE = 10;
 const MIN_HISTORY_MATCHES_PER_TEAM = 4;
 // Keep up to 80 chronological results per team, starting with 2025-01-01.
 const MAX_ARCHIVE_MATCHES_PER_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
+const MAX_ARCHIVE_TEAM_NAME_VARIANTS_PER_TEAM = 4;
 
 export interface EuropeanArchiveBacktestTarget {
   fixture_id: number;
@@ -621,27 +622,79 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   };
 }
 
-function backtestArchiveCandidatesSql(countryCount: number): string {
+function backtestArchiveTeamCatalogueSql(countryCount: number): string {
   const countryPlaceholders = Array.from({ length: countryCount }, () => "?").join(",");
   return (
+    "WITH selected_leagues AS (" +
+      "SELECT league_id,season,country FROM mb_european_archive_seasons INDEXED BY mb_european_archive_seasons_country_league_idx " +
+      "WHERE season>=2024 AND country IN (" + countryPlaceholders + ")" +
+    ") " +
+    "SELECT country,team_name FROM (" +
+      "SELECT sl.country,f.home_team AS team_name " +
+      "FROM selected_leagues sl " +
+      "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
+      "WHERE f.league_id=sl.league_id AND f.season=sl.season " +
+        "AND f.kickoff_at>=? AND f.kickoff_at<? " +
+        "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+        "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
+      "UNION " +
+      "SELECT sl.country,f.away_team AS team_name " +
+      "FROM selected_leagues sl " +
+      "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
+      "WHERE f.league_id=sl.league_id AND f.season=sl.season " +
+        "AND f.kickoff_at>=? AND f.kickoff_at<? " +
+        "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+        "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL" +
+    ") WHERE team_name IS NOT NULL AND trim(team_name)<>'' " +
+    "ORDER BY lower(country),lower(team_name) LIMIT 20000"
+  );
+}
+
+function matchedArchiveTeamNames(
+  targets: EuropeanArchiveBacktestTarget[],
+  catalogue: Map<string, string[]>,
+): string[] {
+  const matched = new Set<string>();
+  for (const target of targets) {
+    const country = normalizeCountry(target.country);
+    const candidates = catalogue.get(country) ?? [];
+    for (const targetTeam of [target.home_team, target.away_team]) {
+      const expected = normalizeTeamName(targetTeam);
+      const names = candidates
+        .filter((name) => teamNamesMatch(name, targetTeam))
+        .sort((left, right) => {
+          const leftExact = normalizeTeamName(left) === expected ? 1 : 0;
+          const rightExact = normalizeTeamName(right) === expected ? 1 : 0;
+          if (leftExact !== rightExact) return rightExact - leftExact;
+          return Math.abs(left.length - targetTeam.length) - Math.abs(right.length - targetTeam.length) ||
+            left.localeCompare(right);
+        })
+        .slice(0, MAX_ARCHIVE_TEAM_NAME_VARIANTS_PER_TEAM);
+      for (const name of names) matched.add(name);
+    }
+  }
+  return [...matched].sort((left, right) => left.localeCompare(right));
+}
+
+function backtestArchiveCandidatesSql(): string {
+  return (
+    "WITH team_names AS (SELECT DISTINCT value AS team_name FROM json_each(?)), " +
+      "countries AS (SELECT DISTINCT value AS country FROM json_each(?)), " +
+      "candidate_ids AS (" +
+        "SELECT fixture_id FROM mb_european_archive_fixtures INDEXED BY mb_european_archive_fixtures_home_team_kickoff_idx " +
+        "WHERE home_team IN (SELECT team_name FROM team_names) AND kickoff_at>=? AND kickoff_at<? " +
+        "UNION " +
+        "SELECT fixture_id FROM mb_european_archive_fixtures INDEXED BY mb_european_archive_fixtures_away_team_kickoff_idx " +
+        "WHERE away_team IN (SELECT team_name FROM team_names) AND kickoff_at>=? AND kickoff_at<?" +
+      ") " +
     "SELECT f.fixture_id,f.league_id,f.season,ls.league_name AS competition,ls.country," +
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
-    // Drive the join from the small country/season catalogue and force the
-    // existing (league_id, season, kickoff_at) fixture index. This prevents
-    // each backtest batch from scanning the entire shared fixture table.
-    "FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx " +
-    "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
-    "WHERE ls.season>=2024 AND ls.country IN (" + countryPlaceholders + ") " +
-      "AND f.league_id=ls.league_id AND f.season=ls.season " +
-      "AND f.kickoff_at>=? AND f.kickoff_at<? " +
+    "FROM candidate_ids c " +
+    "INNER JOIN mb_european_archive_fixtures f ON f.fixture_id=c.fixture_id " +
+    "INNER JOIN mb_european_archive_seasons ls ON ls.league_id=f.league_id AND ls.season=f.season " +
+    "WHERE f.season>=2024 AND ls.country IN (SELECT country FROM countries) " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
-      "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
-        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(ls.country) " +
-        "AND (instr(lower(f.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
-          "OR instr(f.home_team,json_extract(search_entry.value,'$.term'))>0 " +
-          "OR instr(lower(f.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
-          "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0)) " +
     "ORDER BY f.kickoff_at DESC,f.fixture_id DESC LIMIT 10000"
   );
 }
