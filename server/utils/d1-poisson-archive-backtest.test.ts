@@ -3,6 +3,7 @@ import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildSyntheticLimitedArchiveBaseline,
   evaluateChronologicalEuropeanArchiveBacktest,
+  calculateChronologicalLeagueElo,
   evaluateEuropeanArchiveHistoryDepthBacktest,
   EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE,
   runD1EuropeanArchiveBacktest,
@@ -57,6 +58,50 @@ function archiveHistory(): HistoricalMatchRow[] {
 }
 
 describe("chronological European archive Poisson backtest", () => {
+  it("rebuilds same-league Elo only from results strictly before kickoff", () => {
+    const history = [
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: "EUROPEAN_ARCHIVE:elo-home-" + index,
+        league_id: TARGET.league_id,
+        country: TARGET.country,
+        home_team: "Arsenal", away_team: "Opponent " + index,
+        kickoff_at: new Date(Date.parse(TARGET.kickoff_at) - (index + 2) * 86400000).toISOString(),
+        home_score: 3, away_score: 0, source_type: "EUROPEAN_ARCHIVE" as const,
+      })),
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: "EUROPEAN_ARCHIVE:elo-away-" + index,
+        league_id: TARGET.league_id,
+        country: TARGET.country,
+        home_team: "Opponent A" + index, away_team: "Chelsea",
+        kickoff_at: new Date(Date.parse(TARGET.kickoff_at) - (index + 10) * 86400000).toISOString(),
+        home_score: 0, away_score: 2, source_type: "EUROPEAN_ARCHIVE" as const,
+      })),
+      { id: "EUROPEAN_ARCHIVE:elo-future", league_id: TARGET.league_id, country: TARGET.country,
+        home_team: "Chelsea", away_team: "Arsenal", kickoff_at: new Date(Date.parse(TARGET.kickoff_at) + 86400000).toISOString(),
+        home_score: 0, away_score: 9, source_type: "EUROPEAN_ARCHIVE" as const },
+      { id: "EUROPEAN_ARCHIVE:elo-other-league", league_id: TARGET.league_id + 1, country: TARGET.country,
+        home_team: "Chelsea", away_team: "Arsenal", kickoff_at: new Date(Date.parse(TARGET.kickoff_at) - 86400000).toISOString(),
+        home_score: 0, away_score: 10, source_type: "EUROPEAN_ARCHIVE" as const },
+    ];
+    const snapshot = calculateChronologicalLeagueElo(TARGET, history);
+    const withoutFutureAndOtherLeague = calculateChronologicalLeagueElo(TARGET, history.slice(0, 10));
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.home_matches).toBe(5);
+    expect(snapshot?.away_matches).toBe(5);
+    expect(snapshot?.home_expectation).toBeCloseTo(withoutFutureAndOtherLeague?.home_expectation ?? 0, 12);
+    expect(snapshot?.home_rating).toBeGreaterThan(snapshot?.away_rating ?? 0);
+  });
+
+  it("compares ELO blend candidates on the same eligible chronological fixtures", () => {
+    const history = archiveHistory().map((row) => ({ ...row, league_id: TARGET.league_id }));
+    const result = evaluateEuropeanArchiveHistoryDepthBacktest([TARGET], new Map([[TARGET.fixture_id, history]]), { includeElo: true });
+    expect(result.elo_blend_comparison?.eligible_targets).toBe(1);
+    expect(result.elo_blend_comparison?.paired_fixtures).toBe(1);
+    expect(result.elo_blend_comparison?.candidates.map((candidate) => candidate.blend_weight)).toEqual([0.1, 0.2, 0.3]);
+    expect(result.elo_blend_comparison?.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
+    expect(result.elo_blend_comparison?.methodology).toContain("strictly before kickoff");
+  });
+
   it("compares ten versus up to eighty 2025+ archive matches on identical chronological targets", () => {
     const target = { ...TARGET };
     const archiveRows: HistoricalMatchRow[] = [];
