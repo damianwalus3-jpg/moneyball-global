@@ -62,6 +62,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Run read-only production SQL smoke tests for archive backtest
+        run: bunx wrangler d1 execute moneyball-global-db --remote --file=scripts/d1/archive-backtest-readonly-diagnostics.sql --json
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify all four production D1 databases and thirteen migrations
         shell: bash
         run: |

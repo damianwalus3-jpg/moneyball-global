@@ -396,4 +396,31 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.status).toBe("insufficient_data");
   });
 
+  it("reports the exact failing initial D1 stage and nested SQLite cause", async () => {
+    const d1Failure = Object.assign(new Error("D1_ERROR"), {
+      cause: new Error("SQLITE_ERROR: no such column: archive_missing_column"),
+    });
+    const db = {
+      prepare(sql: string) {
+        return {
+          async first<T>() {
+            if (sql.includes("COUNT(*) AS fixtures_count")) throw d1Failure;
+            return null;
+          },
+          bind() {
+            return {
+              async all<T>() {
+                return { results: [] as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    await expect(
+      runD1EuropeanArchiveBacktest(db, "owner-1", new Date("2026-12-18T12:00:00.000Z")),
+    ).rejects.toThrow("EUROPEAN_ARCHIVE_STAGE_FAILED:archive_counts:D1_ERROR | SQLITE_ERROR: no such column: archive_missing_column");
+  });
+
 });

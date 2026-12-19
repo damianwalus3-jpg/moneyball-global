@@ -109,6 +109,37 @@ function safeText(value: unknown): string | null {
   return normalized ? normalized : null;
 }
 
+function describeD1Failure(error: unknown): string {
+  const messages: string[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current != null && !seen.has(current); depth += 1) {
+    seen.add(current);
+    if (current instanceof Error) {
+      if (current.message) messages.push(current.message);
+      current = (current as Error & { cause?: unknown }).cause;
+      continue;
+    }
+    if (typeof current === "object") {
+      const value = current as { message?: unknown; cause?: unknown };
+      if (typeof value.message === "string" && value.message) messages.push(value.message);
+      current = value.cause;
+      continue;
+    }
+    if (typeof current === "string" && current) messages.push(current);
+    break;
+  }
+  return messages.length ? [...new Set(messages)].join(" | ").slice(0, 1200) : String(error).slice(0, 1200);
+}
+
+async function runD1BacktestStage<T>(stage: string, operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    throw new Error("EUROPEAN_ARCHIVE_STAGE_FAILED:" + stage + ":" + describeD1Failure(error));
+  }
+}
+
 function actualOutcome(homeScore: number, awayScore: number): "1" | "X" | "2" {
   return homeScore > awayScore ? "1" : homeScore === awayScore ? "X" : "2";
 }
@@ -617,39 +648,40 @@ export async function runD1EuropeanArchiveBacktest(
     : 0;
   const windowStart = EUROPEAN_ARCHIVE_HISTORY_START_AT;
   const windowEnd = generatedAt;
-  const [archiveCounts, targetsResult, ownerHistoryResult] = await Promise.all([
-    db.prepare(
-      "SELECT COUNT(*) AS fixtures_count," +
-      "SUM(CASE WHEN fulltime_home IS NOT NULL AND fulltime_away IS NOT NULL AND UPPER(TRIM(status_short)) IN ('FT','AET','PEN') THEN 1 ELSE 0 END) AS results_count " +
-      "FROM mb_european_archive_fixtures",
-    ).first<Record<string, unknown>>(),
-    db.prepare(
-      "WITH eligible AS (" +
-        "SELECT f.fixture_id,f.league_id,ls.league_name AS competition,ls.country,f.kickoff_at," +
-        "f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
-        "FROM mb_european_archive_fixtures f " +
-        "INNER JOIN mb_european_archive_seasons ls ON ls.league_id=f.league_id AND ls.season=f.season " +
-        "WHERE f.season>=2024 AND f.kickoff_at>=? AND f.kickoff_at<? " +
-        "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
-        "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL" +
-      "), ranked AS (" +
-        "SELECT *,ROW_NUMBER() OVER (PARTITION BY league_id,season ORDER BY kickoff_at DESC,fixture_id DESC) AS league_rank FROM eligible" +
-      ") " +
-      "SELECT fixture_id,league_id,competition,country,kickoff_at,home_team,away_team,fulltime_home,fulltime_away " +
-      "FROM ranked WHERE league_rank<=" + EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON + " " +
-      "ORDER BY kickoff_at DESC,fixture_id DESC LIMIT " + EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES,
-    ).bind(windowStart, windowEnd).all<Record<string, unknown>>(),
-    options.baselineMode === "synthetic_limited_archive"
-      ? Promise.resolve({ results: [] as Record<string, unknown>[] })
-      : db.prepare(
-        "SELECT m.id,m.home_team,m.away_team,m.competition,m.country," +
-        "COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
-        "FROM match_results r " +
-        "INNER JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
-        "WHERE r.owner_id=? AND COALESCE(r.finished_at,m.kickoff_at)>=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
-        "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000",
-      ).bind(ownerId, EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string, unknown>>(),
-  ]);
+  // Keep the setup reads sequential: D1 serializes work per database, and
+  // a sequential path avoids competing reads while preserving a precise stage
+  // label for the first failing query.
+  const archiveCounts = await runD1BacktestStage("archive_counts", () => db.prepare(
+    "SELECT COUNT(*) AS fixtures_count," +
+    "SUM(CASE WHEN fulltime_home IS NOT NULL AND fulltime_away IS NOT NULL AND UPPER(TRIM(status_short)) IN ('FT','AET','PEN') THEN 1 ELSE 0 END) AS results_count " +
+    "FROM mb_european_archive_fixtures",
+  ).first<Record<string, unknown>>());
+  const targetsResult = await runD1BacktestStage("target_fixtures", () => db.prepare(
+    "WITH eligible AS (" +
+      "SELECT f.fixture_id,f.league_id,ls.league_name AS competition,ls.country,f.kickoff_at," +
+      "f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
+      "FROM mb_european_archive_fixtures f " +
+      "INNER JOIN mb_european_archive_seasons ls ON ls.league_id=f.league_id AND ls.season=f.season " +
+      "WHERE f.season>=2024 AND f.kickoff_at>=? AND f.kickoff_at<? " +
+      "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+      "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL" +
+    "), ranked AS (" +
+      "SELECT *,ROW_NUMBER() OVER (PARTITION BY league_id,season ORDER BY kickoff_at DESC,fixture_id DESC) AS league_rank FROM eligible" +
+    ") " +
+    "SELECT fixture_id,league_id,competition,country,kickoff_at,home_team,away_team,fulltime_home,fulltime_away " +
+    "FROM ranked WHERE league_rank<=" + EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON + " " +
+    "ORDER BY kickoff_at DESC,fixture_id DESC LIMIT " + EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES,
+  ).bind(windowStart, windowEnd).all<Record<string, unknown>>());
+  const ownerHistoryResult = options.baselineMode === "synthetic_limited_archive"
+    ? { results: [] as Record<string, unknown>[] }
+    : await runD1BacktestStage("owner_history", () => db.prepare(
+      "SELECT m.id,m.home_team,m.away_team,m.competition,m.country," +
+      "COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
+      "FROM match_results r " +
+      "INNER JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
+      "WHERE r.owner_id=? AND COALESCE(r.finished_at,m.kickoff_at)>=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+      "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000",
+    ).bind(ownerId, EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string, unknown>>());
 
   const targets = (targetsResult.results ?? [])
     .map(parseTarget)
@@ -700,19 +732,15 @@ export async function runD1EuropeanArchiveBacktest(
         kickoff_at: target.kickoff_at,
         country: target.country,
       }]));
-      let archiveHistoryResult: { results?: Record<string, unknown>[] };
-      try {
-        archiveHistoryResult = await db.prepare(backtestArchiveHistorySql())
+      const archiveHistoryResult = await runD1BacktestStage("archive_history_batch", () =>
+        db.prepare(backtestArchiveHistorySql())
           .bind(JSON.stringify(targetBatch.map((target) => ({
             fixture_id: target.fixture_id,
             kickoff_at: target.kickoff_at,
             country: target.country,
           }))), JSON.stringify(searchBatch))
-          .all<Record<string, unknown>>();
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        throw new Error("EUROPEAN_ARCHIVE_HISTORY_BATCH_FAILED: " + detail.slice(0, 700));
-      }
+          .all<Record<string, unknown>>(),
+      );
       const batchHistory = archiveRowsByTarget(archiveHistoryResult.results ?? [], targetMetadata);
       for (const [fixtureId, rows] of batchHistory) archiveHistory.set(fixtureId, rows);
     }
@@ -724,18 +752,20 @@ export async function runD1EuropeanArchiveBacktest(
   const baselineHistoryByTarget = baselineMode === "synthetic_limited_archive"
     ? buildSyntheticLimitedArchiveBaseline(targets, archiveHistory, 4)
     : undefined;
-  const response = evaluateChronologicalEuropeanArchiveBacktest({
-    targets,
-    ownerHistory,
-    archiveHistory,
-    baselineHistoryByTarget,
-    baselineMode,
-    archiveFixturesAvailable: Number.isFinite(archiveFixturesAvailable) ? archiveFixturesAvailable : 0,
-    archiveResultsAvailable: Number.isFinite(archiveResultsAvailable) ? archiveResultsAvailable : 0,
-    generatedAt,
+  return runD1BacktestStage("model_evaluation", async () => {
+    const response = evaluateChronologicalEuropeanArchiveBacktest({
+      targets,
+      ownerHistory,
+      archiveHistory,
+      baselineHistoryByTarget,
+      baselineMode,
+      archiveFixturesAvailable: Number.isFinite(archiveFixturesAvailable) ? archiveFixturesAvailable : 0,
+      archiveResultsAvailable: Number.isFinite(archiveResultsAvailable) ? archiveResultsAvailable : 0,
+      generatedAt,
+    });
+    if (options.includeHistoryDepth) {
+      response.history_depth_comparison = evaluateEuropeanArchiveHistoryDepthBacktest(targets, archiveHistory);
+    }
+    return response;
   });
-  if (options.includeHistoryDepth) {
-    response.history_depth_comparison = evaluateEuropeanArchiveHistoryDepthBacktest(targets, archiveHistory);
-  }
-  return response;
 }

@@ -23,14 +23,17 @@ export default defineHandler(async (event) => {
     return jsonResponse({ ok: true, ...result });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    const diagnosticStage = detail.startsWith("EUROPEAN_ARCHIVE_HISTORY_BATCH_FAILED")
-      ? "archive_history_batch"
-      : "backtest";
+    const stageMatch = detail.match(/^EUROPEAN_ARCHIVE_STAGE_FAILED:([a-z_]+):/);
+    const diagnosticStage = stageMatch?.[1] ?? "backtest";
     const diagnosticCode = detail.match(/(?:D1_[A-Z_]+|SQLITE_[A-Z_]+)/)?.[0] ?? "UNCLASSIFIED";
+    const diagnosticHint = detail.match(
+      /(?:no such (?:column|table|function)[^|]{0,160}|ambiguous column name[^|]{0,160}|syntax error[^|]{0,160}|too many SQL variables|database is locked|database or disk is full|no such collation sequence[^|]{0,160})/i,
+    )?.[0] ?? (diagnosticCode === "UNCLASSIFIED" ? "Sprawdź szczegóły w logach Cloudflare." : diagnosticCode);
     console.error("[MONEYBALL_EUROPEAN_ARCHIVE_BACKTEST_FAILED]", {
       diagnostic_stage: diagnosticStage,
       diagnostic_code: diagnosticCode,
-      detail: detail.slice(0, 1200),
+      diagnostic_hint: diagnosticHint,
+      detail: detail.slice(0, 1600),
       stack: error instanceof Error ? error.stack : null,
     });
     return jsonResponse({
@@ -38,6 +41,7 @@ export default defineHandler(async (event) => {
       error: "EUROPEAN_ARCHIVE_BACKTEST_FAILED",
       diagnostic_stage: diagnosticStage,
       diagnostic_code: diagnosticCode,
+      diagnostic_hint: diagnosticHint,
       message: "Backtest D1 nie powiódł się na etapie " + diagnosticStage + " (" + diagnosticCode + ").",
     }, 500);
   }
