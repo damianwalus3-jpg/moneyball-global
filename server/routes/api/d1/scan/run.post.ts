@@ -735,7 +735,11 @@ export default defineHandler(async(event)=>{
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
-    const historySyncBase=browserMode ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history) : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"NON_BROWSER_SCAN"};
+    const browserHistoryLookupRequested=Array.isArray(scanInput.api_football_history)||
+      Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
+    const historySyncBase=browserMode&&browserHistoryLookupRequested
+      ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history)
+      : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"PERSISTENT_D1_HISTORY"};
     const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object" ? scanInput.api_football_history_stats as Record<string,unknown> : {};
     const historyRequested=Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0);
     const historyCached=Math.max(0,Number(clientHistoryStats["cached_teams"]??0)||0);
@@ -743,8 +747,9 @@ export default defineHandler(async(event)=>{
     const historyTotal=Math.max(0,Number(clientHistoryStats["teams_total"]??(historyRequested+historyCached+historyPending))||0);
     const historyClientError=clientHistoryStats["error"]&&typeof clientHistoryStats["error"]==="object"
       ?clientHistoryStats["error"] as Record<string,unknown>:null;
-    const historyComplete=clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError;
-    const historySync={
+    const historyComplete=!browserHistoryLookupRequested||
+      (clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError);
+    const historySync=browserHistoryLookupRequested?{
       teams_total:historyTotal,
       teams_requested:historyRequested,
       teams_pending:historyPending,
@@ -757,7 +762,7 @@ export default defineHandler(async(event)=>{
         code:String(historyClientError["code"]??"HISTORY_PROVIDER_ERROR"),
         message:String(historyClientError["message"]??"Nie udało się pobrać historii wszystkich drużyn."),
       }:null,
-    };
+    }:null;
     const [verifiedHistory, archivedHistory] = await Promise.all([
       readHistory(db,user.id),
       readD1EuropeanArchiveHistory(db,matches),
@@ -1015,7 +1020,7 @@ export default defineHandler(async(event)=>{
       api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
       api_football_odds_complete:oddsPaginationComplete,
       api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,
-      history_sync:historySync,
+      ...(historySync?{history_sync:historySync}:{}),
       api_football_account_error:browserApiAccountError?{code:String(browserApiAccountError["code"]??"PROVIDER_ERROR"),message:String(browserApiAccountError["message"]??"Nie udało się odczytać statusu konta."),http_status:nullableApiNumber(browserApiAccountError["http_status"])}:null,
       api_football_bookmaker_queries:browserBookmakerQueries,
       api_football_odds_coverage:browserOddsCoverage,
