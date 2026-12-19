@@ -3,6 +3,7 @@ import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildSyntheticLimitedArchiveBaseline,
   evaluateChronologicalEuropeanArchiveBacktest,
+  evaluateEuropeanArchiveHistoryDepthBacktest,
   runD1EuropeanArchiveBacktest,
   type EuropeanArchiveBacktestTarget,
 } from "./d1-poisson-archive-backtest";
@@ -55,6 +56,52 @@ function archiveHistory(): HistoricalMatchRow[] {
 }
 
 describe("chronological European archive Poisson backtest", () => {
+  it("compares ten versus twenty recent archive matches on identical chronological targets", () => {
+    const target = { ...TARGET };
+    const archiveRows: HistoricalMatchRow[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const kickoffAt = new Date(
+        Date.parse(target.kickoff_at) - (index + 1) * 4 * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      archiveRows.push({
+        id: "EUROPEAN_ARCHIVE:arsenal-depth-" + index,
+        home_team: index % 2 === 0 ? target.home_team : "Arsenal Opponent " + index,
+        away_team: index % 2 === 0 ? "Arsenal Opponent " + index : target.home_team,
+        country: target.country,
+        kickoff_at: kickoffAt,
+        home_score: index % 3 === 0 ? 1 : 2,
+        away_score: index % 3 === 0 ? 0 : 1,
+        source_type: "EUROPEAN_ARCHIVE",
+      });
+      archiveRows.push({
+        id: "EUROPEAN_ARCHIVE:chelsea-depth-" + index,
+        home_team: index % 2 === 0 ? target.away_team : "Chelsea Opponent " + index,
+        away_team: index % 2 === 0 ? "Chelsea Opponent " + index : target.away_team,
+        country: target.country,
+        kickoff_at: kickoffAt,
+        home_score: index % 4 === 0 ? 0 : 1,
+        away_score: index % 4 === 0 ? 2 : 0,
+        source_type: "EUROPEAN_ARCHIVE",
+      });
+    }
+
+    const result = evaluateEuropeanArchiveHistoryDepthBacktest(
+      [target],
+      new Map([[target.fixture_id, archiveRows]]),
+    );
+
+    expect(result.target_fixtures).toBe(1);
+    expect(result.paired_fixtures).toBe(1);
+    expect(result.history_10.predictions).toBe(1);
+    expect(result.history_20.predictions).toBe(1);
+    expect(result.archive_matches_used_10).toBe(20);
+    expect(result.archive_matches_used_20).toBe(40);
+    expect(result.history_10.brier_score).not.toBeNull();
+    expect(result.history_20.log_loss).not.toBeNull();
+    expect(result.reliability).toBe("small_sample");
+    expect(result.methodology).toContain("10 vs 20");
+  });
+
   it("builds a per-target synthetic baseline with no look-ahead and at most four matches per team", () => {
     const target = { ...TARGET };
     const baseline = buildSyntheticLimitedArchiveBaseline(
