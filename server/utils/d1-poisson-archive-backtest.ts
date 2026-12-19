@@ -12,6 +12,7 @@ import {
   modelCoverage,
   summarizeTeamForm,
   type HistoricalMatchRow,
+  type PoissonModelOptions,
 } from "./d1-prediction-engine";
 
 export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = EUROPEAN_ARCHIVE_HISTORY_START_DATE;
@@ -87,6 +88,21 @@ export interface EuropeanArchiveHistoryDepthComparison {
   calibration_error_improvement: number | null;
   reliability: "small_sample" | "moderate_sample" | "large_sample";
   methodology: string;
+  recency_weighting_comparison: {
+    baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
+    paired_fixtures: number;
+    venue_shrinkage_matches: number;
+    candidates: Array<{
+      half_life_days: number;
+      paired_fixtures: number;
+      metrics: EuropeanArchiveBacktestMetrics;
+      accuracy_change_percentage_points: number | null;
+      brier_improvement: number | null;
+      log_loss_improvement: number | null;
+      calibration_error_improvement: number | null;
+    }>;
+    methodology: string;
+  };
 }
 
 interface ScoredPrediction {
@@ -149,6 +165,7 @@ function scorePrediction(
   target: EuropeanArchiveBacktestTarget,
   history: HistoricalMatchRow[],
   maxMatches = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+  modelOptions?: PoissonModelOptions,
 ): ScoredPrediction | null {
   const home = summarizeTeamForm(
     history,
@@ -171,7 +188,7 @@ function scorePrediction(
       away.matches < MIN_HISTORY_MATCHES_PER_TEAM ||
       coverage < 55) return null;
 
-  const picks = calculatePoissonPicks(home, away);
+  const picks = calculatePoissonPicks(home, away, modelOptions);
   const probabilities: Record<"1" | "X" | "2", number> = { "1": 0, X: 0, "2": 0 };
   for (const pick of picks) {
     if (pick.market === "1X2" && (pick.selection === "1" || pick.selection === "X" || pick.selection === "2")) {
@@ -268,6 +285,8 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
   const tenMatchRows: ScoredPrediction[] = [];
   const eightyMatchRows: ScoredPrediction[] = [];
+  const recencyHalfLives = [180, 365, 730] as const;
+  const recencyRows = new Map<number, ScoredPrediction[]>(recencyHalfLives.map((halfLife) => [halfLife, []]));
   let archiveMatchesUsed10 = 0;
   let archiveMatchesUsed80 = 0;
 
@@ -278,6 +297,11 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     );
     const ten = scorePrediction(target.fixture_id, target, history, 10);
     const eighty = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
+    for (const halfLife of recencyHalfLives) {
+      const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+        {recency_half_life_days: halfLife, venue_shrinkage_matches: 4});
+      if (candidate) recencyRows.get(halfLife)?.push(candidate);
+    }
     if (ten) {
       tenMatchRows.push(ten);
       archiveMatchesUsed10 += ten.archive_matches_used;
@@ -305,6 +329,31 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const delta = (left: number | null, right: number | null): number | null =>
     left == null || right == null ? null : Math.round((right - left) * 1000) / 1000;
 
+  const recencyBaseline = metricsFor(paired80, paired80.length);
+  const recencyCandidates = recencyHalfLives.map((halfLife) => {
+    const candidateByFixture = new Map((recencyRows.get(halfLife) ?? []).map((row) => [row.fixture_id, row]));
+    const pairedBaselineRows: ScoredPrediction[] = [];
+    const pairedCandidateRows: ScoredPrediction[] = [];
+    for (const target of targets) {
+      const baseline = eightyByFixture.get(target.fixture_id);
+      const candidate = candidateByFixture.get(target.fixture_id);
+      if (!baseline || !candidate) continue;
+      pairedBaselineRows.push(baseline);
+      pairedCandidateRows.push(candidate);
+    }
+    const baselineMetrics = metricsFor(pairedBaselineRows, pairedBaselineRows.length);
+    const candidateMetrics = metricsFor(pairedCandidateRows, pairedCandidateRows.length);
+    return {
+      half_life_days: halfLife,
+      paired_fixtures: pairedCandidateRows.length,
+      metrics: candidateMetrics,
+      accuracy_change_percentage_points: delta(baselineMetrics.accuracy_percent, candidateMetrics.accuracy_percent),
+      brier_improvement: delta(candidateMetrics.brier_score, baselineMetrics.brier_score),
+      log_loss_improvement: delta(candidateMetrics.log_loss, baselineMetrics.log_loss),
+      calibration_error_improvement: delta(candidateMetrics.calibration_error, baselineMetrics.calibration_error),
+    };
+  });
+
   return {
     target_fixtures: targets.length,
     paired_fixtures: paired10.length,
@@ -317,6 +366,13 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     log_loss_improvement: delta(eightyMetrics.log_loss, tenMetrics.log_loss),
     calibration_error_improvement: delta(eightyMetrics.calibration_error, tenMetrics.calibration_error),
     reliability: paired10.length >= 100 ? "large_sample" : paired10.length >= 30 ? "moderate_sample" : "small_sample",
+    recency_weighting_comparison: {
+      baseline_equal_weighted_80: recencyBaseline,
+      paired_fixtures: paired80.length,
+      venue_shrinkage_matches: 4,
+      candidates: recencyCandidates,
+      methodology: "Chronologiczna próba tych samych targetów i historia do 80 wyników; wagi wykładnicze z połowicznym zanikiem 180/365/730 dni i kurczenie statystyk dom/wyjazd do średniej całej drużyny. To eksperyment, nie zmiana skanera produkcyjnego.",
+    },
     methodology: "Porównanie 10 vs maksymalnie 80 ostatnich ukończonych meczów od 2025-01-01 na tych samych targetach, z odcięciem historii na kickoffie, zgodnością kraju i tym samym modelem Poissona. Syntetyczne publiczne dane archiwalne; nie historia konta i nie test ROI.",
   };
 }

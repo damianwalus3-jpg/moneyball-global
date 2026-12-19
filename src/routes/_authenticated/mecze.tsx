@@ -462,6 +462,19 @@ function Mecze(){
        </div>
        <div className="mt-2 text-xs text-muted-foreground">Zmiana dokładności: {signed(depth.accuracy_change_percentage_points," pp")} · poprawa Brier: {signed(depth.brier_improvement)} · poprawa log loss: {signed(depth.log_loss_improvement)} · poprawa ECE: {signed(depth.calibration_error_improvement)}.</div>
        <p className="mt-1 text-[11px] text-muted-foreground">{depth.methodology}</p>
+       {depth.recency_weighting_comparison&&<div className="mt-3 rounded-lg border border-border p-3">
+        <div className="font-semibold text-sm">Test wagi świeżości wyników (warianty eksperymentalne)</div>
+        <p className="mt-1 text-xs text-muted-foreground">To samo 80-meczowe okno i te same mecze. Wyniki starsze stopniowo tracą wagę; statystyki dom/wyjazd są stabilizowane średnią całej drużyny (siła prioru: {depth.recency_weighting_comparison.venue_shrinkage_matches}).</p>
+        <div className="mt-2 grid grid-cols-[1.05fr_1fr_1fr_1fr] gap-2 text-xs">
+         <div className="font-semibold">Wariant</div><div className="font-semibold">Trafność</div><div className="font-semibold">Brier</div><div className="font-semibold">Log loss</div>
+         <div className="text-muted-foreground">Równa waga · 80</div><div className="num">{percent(depth.recency_weighting_comparison.baseline_equal_weighted_80.accuracy_percent)}</div><div className="num">{metric(depth.recency_weighting_comparison.baseline_equal_weighted_80.brier_score)}</div><div className="num">{metric(depth.recency_weighting_comparison.baseline_equal_weighted_80.log_loss)}</div>
+         {depth.recency_weighting_comparison.candidates.map(candidate=><div key={candidate.half_life_days} className="col-span-4 grid grid-cols-[1.05fr_1fr_1fr_1fr] gap-2">
+          <div>{candidate.half_life_days} dni</div><div className="num">{percent(candidate.metrics.accuracy_percent)}</div><div className="num">{metric(candidate.metrics.brier_score)}</div><div className="num">{metric(candidate.metrics.log_loss)}</div>
+         </div>)}
+        </div>
+        <div className="mt-2 text-xs text-muted-foreground">Próba porównawcza: {depth.recency_weighting_comparison.paired_fixtures} meczów. Warianty nie zmieniają jeszcze prognoz na żywo; najpierw muszą wygrać chronologiczny test jakości.</div>
+        <p className="mt-1 text-[11px] text-muted-foreground">{depth.recency_weighting_comparison.methodology}</p>
+       </div>}
       </div>;
      })()}
 

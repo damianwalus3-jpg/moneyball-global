@@ -209,4 +209,34 @@ describe("D1 Poisson prediction engine", () => {
     expect(form.owner_verified_matches).toBe(0);
     expect(form.last10[0]?.date).toBe("2026-12-10T09:00:00.000Z");
   });
+  it("supports experimental recency weighting and keeps the existing equal-weight baseline by default", () => {
+    const targetKickoff = "2026-12-19T20:00:00.000Z";
+    const history: HistoricalMatchRow[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const ageDays = index < 6 ? (index + 1) * 30 : (index + 1) * 60;
+      const kickoffAt = new Date(Date.parse(targetKickoff) - ageDays * 24 * 60 * 60 * 1000).toISOString();
+      const recent = index < 6;
+      history.push({
+        id: "home-" + index, home_team: "Home FC", away_team: "Home Opponent " + index,
+        country: "England", kickoff_at: kickoffAt, home_score: recent ? 3 : 0,
+        away_score: recent ? 0 : 2, source_type: "EUROPEAN_ARCHIVE",
+      });
+      history.push({
+        id: "away-" + index, home_team: "Away Opponent " + index, away_team: "Away FC",
+        country: "England", kickoff_at: kickoffAt, home_score: recent ? 2 : 0,
+        away_score: recent ? 0 : 2, source_type: "EUROPEAN_ARCHIVE",
+      });
+    }
+    const home = summarizeTeamForm(history, "Home FC", targetKickoff, undefined, "England", 80);
+    const away = summarizeTeamForm(history, "Away FC", targetKickoff, undefined, "England", 80);
+    const baseline = calculatePoissonPicks(home, away);
+    const weighted = calculatePoissonPicks(home, away, {recency_half_life_days: 180, venue_shrinkage_matches: 4});
+    const baselineHome = baseline.find((pick) => pick.market === "1X2" && pick.selection === "1");
+    const weightedHome = weighted.find((pick) => pick.market === "1X2" && pick.selection === "1");
+    expect(home.as_of).toBe(targetKickoff);
+    expect(weightedHome?.expected_home_goals).toBeGreaterThan(baselineHome?.expected_home_goals ?? 0);
+    expect(weightedHome?.expected_away_goals).toBeLessThan(baselineHome?.expected_away_goals ?? 99);
+    expect(calculatePoissonPicks(home, away, {recency_half_life_days: 0})).toEqual(baseline);
+  });
+
 });
