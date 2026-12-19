@@ -957,7 +957,7 @@ export default defineHandler(async(event)=>{
           pick.probability==null?"NONE":Math.min(home.matches,away.matches)>=6?"HIGH":"MEDIUM",
           verdict,
           pick.probability==null?"Model nie wyliczył prognozy z powodu braku historii.":
-            "Poisson z ostatnich maksymalnie 10 zweryfikowanych wyników w 240-dniowym oknie. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
+            "Poisson z maksymalnie 80 wcześniejszych wyników na drużynę od 01.01.2025, z zachowaniem odcięcia chronologicznego. Historia łączy zweryfikowane wyniki D1 ze wspólnym archiwum sezonów europejskich. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
             ((home.archive_matches+away.archive_matches)>0?". Dodatkowo wykorzystano wspólne archiwum sezonów europejskich: gospodarze "+home.archive_matches+", goście "+away.archive_matches+" meczów.":"")+
             ". Oczekiwane gole "+pick.expected_home_goals.toFixed(2)+":"+pick.expected_away_goals.toFixed(2)+
             ". xG, strzały, potwierdzone składy i kontuzje nie były dostępne w tym skanie.",

@@ -320,11 +320,12 @@ describe("chronological European archive Poisson backtest", () => {
     const historyBinds = bindingsBySql.get(historySql) ?? [];
     const searchEntries = JSON.parse(String(historyBinds[1])) as Array<{ target_fixture_id: number; target_team: string; country: string; tokens: string[] }>;
 
-    expect(result.window_days).toBe(180);
+    expect(result.window_days).toBeGreaterThan(365);
+    expect(result.window_start_date).toBe("2025-01-01");
     expect(result.history_start_date).toBe("2025-01-01");
     expect(result.history_lookback_days).toBeGreaterThan(240);
     expect(result.target_fixtures).toBe(1);
-    expect(targetSql).toContain("ROW_NUMBER() OVER (PARTITION BY league_id");
+    expect(targetSql).toContain("ROW_NUMBER() OVER (PARTITION BY league_id,season");
     expect(targetSql).toContain("league_rank<=8");
     expect(targetSql).toContain("LIMIT 200");
     expect(historySql).toContain("json_each(?)");
@@ -335,7 +336,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(historySql).toContain("IN ('FT','AET','PEN')");
     expect(historySql).toContain("lower(s.country)=lower(t.target_country)");
     expect(historySql).toContain("instr(f.home_team,token.value)>0");
-    expect(String(targetBinds[0])).toBe("2026-06-21T12:00:00.000Z");
+    expect(String(targetBinds[0])).toBe("2025-01-01T00:00:00.000Z");
     expect(searchEntries.some((entry) => entry.target_fixture_id === TARGET.fixture_id && entry.target_team === "Arsenal" && entry.country === "England")).toBe(true);
     expect(searchEntries.every((entry) => entry.tokens.length > 0)).toBe(true);
   });

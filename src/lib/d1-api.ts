@@ -529,6 +529,7 @@ export interface D1EuropeanArchiveBacktestResult {
   status: "completed" | "insufficient_data";
   generated_at: string;
   window_days: number;
+  window_start_date: string;
   history_start_date: string;
   history_lookback_days: number;
   archive_fixtures_available: number;
