@@ -115,6 +115,7 @@ FROM matched;
 
 
 
+EXPLAIN QUERY PLAN
 WITH eligible AS (
   SELECT f.fixture_id, f.league_id, f.season, ls.league_name AS competition,
     ls.country, f.kickoff_at, f.home_team, f.away_team,
@@ -149,7 +150,6 @@ search_json AS (
   SELECT json_group_array(json_object('country', country, 'term', term)) AS value
   FROM search_entries
 )
-EXPLAIN QUERY PLAN
 SELECT f.fixture_id, f.league_id, f.season, ls.league_name AS competition,
   ls.country, f.kickoff_at, f.status_short, f.home_team, f.away_team,
   f.fulltime_home, f.fulltime_away
