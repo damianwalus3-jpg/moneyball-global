@@ -396,7 +396,7 @@ function Mecze(){
      <div className="min-w-0">
       <div className="eyebrow text-primary">Kontrola jakości · test chronologiczny</div>
       <h2 className="mt-1 font-bold">Czy archiwum poprawia prognozy?</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Porównanie Poissona bez archiwum i z archiwum oraz 10 vs 80 wcześniejszych wyników na zakończonych meczach z ostatnich 180 dni. Każdy mecz używa wyłącznie historii od 01.01.2025 dostępnej przed jego rozpoczęciem. Test jest tylko do odczytu — nie tworzy prognoz, kuponów ani zapytań API-Football.</p>
+      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Chronologiczny test na zakończonych meczach ze wszystkich dostępnych sezonów od 01.01.2025 (maksymalnie 8 spotkań na ligę i sezon, do 200 łącznie). Porównujemy model bez archiwum i z archiwum oraz historię 10 vs 80 wcześniejszych wyników. Każdy mecz korzysta wyłącznie z danych sprzed rozpoczęcia. Test jest tylko do odczytu — nie tworzy prognoz, kuponów ani zapytań API-Football.</p>
      </div>
     </div>
     <Button size="sm" onClick={()=>archiveBacktest.mutate()} disabled={archiveBacktest.isPending}>
@@ -464,26 +464,9 @@ function Mecze(){
        <p className="mt-1 text-[11px] text-muted-foreground">{depth.methodology}</p>
       </div>;
      })()}
-     {result.history_depth_comparison&&(()=>{
-      const depth=result.history_depth_comparison;
-      return <div className="rounded-lg border border-border p-3">
-       <div className="font-semibold text-sm">Wpływ rozszerzenia historii: 10 vs 80 meczów</div>
-       <p className="mt-1 text-xs text-muted-foreground">Ta sama chronologiczna próba · {depth.paired_fixtures} parowanych spotkań · dane od 2025-01-01. Historia zawsze kończy się przed rozpoczęciem badanego meczu.</p>
-       <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
-        <div className="font-semibold">Wskaźnik</div><div className="font-semibold">10 meczów</div><div className="font-semibold">80 meczów</div>
-        {([
-         ["Dokładność 1X2",percent(depth.history_10.accuracy_percent),percent(depth.history_80.accuracy_percent)],
-         ["Brier",metric(depth.history_10.brier_score),metric(depth.history_80.brier_score)],
-         ["Log loss",metric(depth.history_10.log_loss),metric(depth.history_80.log_loss)],
-         ["ECE",metric(depth.history_10.calibration_error),metric(depth.history_80.calibration_error)],
-        ] as Array<[string,string,string]>).map(([label,ten,eighty])=><div key={label} className="contents"><div className="text-muted-foreground">{label}</div><div className="num">{ten}</div><div className="num font-semibold">{eighty}</div></div>)}
-       </div>
-       <div className="mt-2 text-xs text-muted-foreground">Zmiana dokładności: {signed(depth.accuracy_change_percentage_points," pp")} · poprawa Brier: {signed(depth.brier_improvement)} · poprawa log loss: {signed(depth.log_loss_improvement)} · poprawa ECE: {signed(depth.calibration_error_improvement)}.</div>
-       <p className="mt-1 text-[11px] text-muted-foreground">{depth.methodology}</p>
-      </div>;
-     })()}
+
      <div className="space-y-1 text-[11px] leading-5 text-muted-foreground">
-      <div>Archiwum: {result.archive_fixtures_available.toLocaleString("pl-BE")} meczów · {result.archive_results_available.toLocaleString("pl-BE")} kompletnych wyników · {result.archive_history_links} dopasowań historii · okno testowe {result.window_days} dni · historia od {result.history_start_date}.</div>
+      <div>Archiwum: {result.archive_fixtures_available.toLocaleString("pl-BE")} meczów · {result.archive_results_available.toLocaleString("pl-BE")} kompletnych wyników · {result.archive_history_links} dopasowań historii · zakres testowy od {result.window_start_date} · historia od {result.history_start_date}.</div>
       {result.notes.map((note,index)=><p key={index}>• {note}</p>)}
       <p>Dokładność i metryki jakości odnoszą się do prawdopodobieństw 1X2. Bez historycznych kursów nie wyliczamy zysku, ROI ani skuteczności EV.</p>
      </div>
