@@ -39,10 +39,10 @@ sampled AS (
 SELECT fixture_id, league_id, season, competition, country, kickoff_at,
   home_team, away_team, fulltime_home, fulltime_away
 FROM sampled
-WHERE CAST(sample_rank * 200.0 / sample_total AS INTEGER) >
-  CAST((sample_rank - 1) * 200.0 / sample_total AS INTEGER)
+WHERE CAST(sample_rank * 400.0 / sample_total AS INTEGER) >
+  CAST((sample_rank - 1) * 400.0 / sample_total AS INTEGER)
 ORDER BY kickoff_at ASC, fixture_id ASC
-LIMIT 200;
+LIMIT 400;
 
 SELECT f.fixture_id, f.league_id, f.season, ls.league_name AS competition,
   ls.country, f.kickoff_at, f.home_team, f.away_team,
