@@ -670,9 +670,6 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const leagueStrengthRows = new Map<number, ScoredPrediction[]>(
     LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => [prior, []]),
   );
-  const couponLeagueStrengthRows = new Map<number, ScoredPrediction[]>(
-    LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => [prior, []]),
-  );
   const eloBlendWeights = [0.1, 0.2, 0.3] as const;
   const eloBlendRows = new Map<number, ScoredPrediction[]>(eloBlendWeights.map((weight) => [weight, []]));
   const couponEloBlendRows = new Map<number, ScoredPrediction[]>(eloBlendWeights.map((weight) => [weight, []]));
@@ -746,14 +743,6 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
               venue_shrinkage_matches: prior,
             }, prepared80);
           if (candidate) leagueStrengthRows.get(prior)?.push(candidate);
-          const couponCandidate = scorePrediction(target.fixture_id, target, history,
-            EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, {
-              recency_half_life_days: 730,
-              league_home_goals_avg: leagueBaseline.home_goals_avg,
-              league_away_goals_avg: leagueBaseline.away_goals_avg,
-              venue_shrinkage_matches: prior,
-            }, prepared80);
-          if (couponCandidate) couponLeagueStrengthRows.get(prior)?.push(couponCandidate);
         }
       }
     }
@@ -926,12 +915,6 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       "Poisson 730 dni + Elo " + Math.round(weight * 100) + "%",
       {recency_half_life_days: 730, venue_shrinkage_matches: 4, elo_blend_weight: weight},
       couponEloBlendRows.get(weight) ?? [],
-    )) : []),
-    ...(options.includeLeagueStrength ? LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => buildCouponEnhancementCandidate(
-      "league_strength_recency_730d_prior_" + prior,
-      "Poisson 730 dni + siła ligi prior " + prior,
-      {recency_half_life_days: 730, league_home_goals_avg: 0, league_away_goals_avg: 0, venue_shrinkage_matches: prior},
-      couponLeagueStrengthRows.get(prior) ?? [],
     )) : []),
   ];
   const couponModelEnhancementComparison: CouponModelEnhancementComparison = {
