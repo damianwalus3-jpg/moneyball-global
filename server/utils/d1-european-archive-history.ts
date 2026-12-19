@@ -262,7 +262,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
 }
 
 /**
- * Reads only the most recent ten provider-verified games per relevant archived
+ * Reads only the most recent eighty provider-verified games per relevant archived
  * team, limited to the countries and teams in the current scan. It never uses
  * goals from unfinished fixtures or scores after extra time/penalty shoot-outs.
  */

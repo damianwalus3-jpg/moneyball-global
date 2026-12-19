@@ -82,6 +82,27 @@ export interface CouponSelectionComparison {
   limitations: string;
 }
 
+export interface CouponModelEnhancementCandidate {
+  model_id: string;
+  label: string;
+  options: PoissonModelOptions;
+  paired_fixtures: number;
+  baseline_metrics: CouponSelectionMetrics;
+  metrics: CouponSelectionMetrics;
+  overall_hit_rate_change_percentage_points: number | null;
+  overall_brier_improvement: number | null;
+  overall_coverage_change_percentage_points: number | null;
+}
+
+export interface CouponModelEnhancementComparison {
+  baseline_model_id: string;
+  baseline_label: string;
+  paired_fixtures: number;
+  baseline: CouponSelectionMetrics;
+  candidates: CouponModelEnhancementCandidate[];
+  methodology: string;
+}
+
 export interface EuropeanArchiveBacktestResponse {
   status: "completed" | "insufficient_data";
   generated_at: string;
@@ -143,6 +164,7 @@ export interface EuropeanArchiveHistoryDepthComparison {
     methodology: string;
   };
   coupon_selection_comparison: CouponSelectionComparison;
+  coupon_model_enhancement_comparison: CouponModelEnhancementComparison;
   league_strength_comparison?: {
     baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
     eligible_targets: number;
@@ -643,11 +665,14 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const dixonColesRows = new Map<number, ScoredPrediction[]>(dixonColesRhos.map((rho) => [rho, []]));
   const probabilityTemperatures = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2] as const;
   const calibrationRows = new Map<number, ScoredPrediction[]>(probabilityTemperatures.map((temperature) => [temperature, []]));
+  const couponCalibrationRows = new Map<number, ScoredPrediction[]>(probabilityTemperatures.map((temperature) => [temperature, []]));
+  const couponDixonColesRows = new Map<number, ScoredPrediction[]>(dixonColesRhos.map((rho) => [rho, []]));
   const leagueStrengthRows = new Map<number, ScoredPrediction[]>(
     LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => [prior, []]),
   );
   const eloBlendWeights = [0.1, 0.2, 0.3] as const;
   const eloBlendRows = new Map<number, ScoredPrediction[]>(eloBlendWeights.map((weight) => [weight, []]));
+  const couponEloBlendRows = new Map<number, ScoredPrediction[]>(eloBlendWeights.map((weight) => [weight, []]));
   let eloEligibleTargets = 0;
   let leagueStrengthEligibleTargets = 0;
   let archiveMatchesUsed10 = 0;
@@ -672,11 +697,17 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
         {dixon_coles_rho: rho}, prepared80);
       if (candidate) dixonColesRows.get(rho)?.push(candidate);
+      const couponCandidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+        {recency_half_life_days: 730, venue_shrinkage_matches: 4, dixon_coles_rho: rho}, prepared80);
+      if (couponCandidate) couponDixonColesRows.get(rho)?.push(couponCandidate);
     }
     for (const temperature of probabilityTemperatures) {
       const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
         {probability_temperature: temperature}, prepared80);
       if (candidate) calibrationRows.get(temperature)?.push(candidate);
+      const couponCandidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+        {recency_half_life_days: 730, venue_shrinkage_matches: 4, probability_temperature: temperature}, prepared80);
+      if (couponCandidate) couponCalibrationRows.get(temperature)?.push(couponCandidate);
     }
     if (options.includeElo) {
       const eloSnapshot = calculateChronologicalLeagueElo(target, archiveHistory.get(target.fixture_id) ?? []);
@@ -689,6 +720,14 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
               elo_blend_weight: weight,
             }, prepared80);
           if (candidate) eloBlendRows.get(weight)?.push(candidate);
+          const couponCandidate = scorePrediction(target.fixture_id, target, history,
+            EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, {
+              recency_half_life_days: 730,
+              venue_shrinkage_matches: 4,
+              elo_home_expectation: eloSnapshot.home_expectation,
+              elo_blend_weight: weight,
+            }, prepared80);
+          if (couponCandidate) couponEloBlendRows.get(weight)?.push(couponCandidate);
         }
       }
     }
@@ -810,6 +849,81 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     candidates: couponSelectionCandidates,
     methodology: "Dla każdego zakończonego meczu model generuje typy 1X2, Double Chance i GOALS. W podstawowym wyniku zostaje najwyższe prawdopodobieństwo ściśle powyżej 65%, maksymalnie jeden typ na mecz (tak jak przy blokadzie ponownego użycia meczu w generatorze kuponów). Dodatkowo oceniamy najlepszy kwalifikujący się typ osobno w każdym rynku. Porównanie jest chronologiczne i parowane na identycznych meczach.",
     limitations: "To test jakości prawdopodobieństw w puli kuponowej, nie pełna symulacja kuponu: archiwum nie ma wiarygodnych historycznych kursów, więc nie da się odtworzyć filtra EV >= +3%, świeżości kursów, dokładnego składu kuponów, ROI ani zysku.",
+  };
+  // Compare refinements on top of the model that is now live: 730-day recency
+  // weighting. Every candidate and its baseline are scored on the exact same
+  // fixtures, and coupon metrics use the strict live threshold P > 65%.
+  const liveCouponBaselineByFixture = new Map((recencyRows.get(730) ?? []).map((row) => [row.fixture_id, row]));
+  const buildCouponEnhancementCandidate = (
+    modelId: string,
+    label: string,
+    modelOptions: PoissonModelOptions,
+    candidateRows: ScoredPrediction[],
+  ): CouponModelEnhancementCandidate => {
+    const candidateByFixture = new Map(candidateRows.map((row) => [row.fixture_id, row]));
+    const pairedIds = targets.flatMap((target) =>
+      liveCouponBaselineByFixture.has(target.fixture_id) && candidateByFixture.has(target.fixture_id)
+        ? [target.fixture_id]
+        : []);
+    const baselineRows = pairedIds.flatMap((id) => {
+      const row = liveCouponBaselineByFixture.get(id);
+      return row ? [row] : [];
+    });
+    const pairedCandidateRows = pairedIds.flatMap((id) => {
+      const row = candidateByFixture.get(id);
+      return row ? [row] : [];
+    });
+    const baselineMetrics = couponSelectionMetricsForRows(baselineRows, pairedIds.length);
+    const candidateMetrics = couponSelectionMetricsForRows(pairedCandidateRows, pairedIds.length);
+    const baselineBrier = baselineMetrics.overall.brier_score;
+    const candidateBrier = candidateMetrics.overall.brier_score;
+    return {
+      model_id: modelId,
+      label,
+      options: modelOptions,
+      paired_fixtures: pairedIds.length,
+      baseline_metrics: baselineMetrics,
+      metrics: candidateMetrics,
+      overall_hit_rate_change_percentage_points: delta(
+        baselineMetrics.overall.hit_rate_percent,
+        candidateMetrics.overall.hit_rate_percent,
+      ),
+      overall_brier_improvement: baselineBrier == null || candidateBrier == null
+        ? null
+        : Math.round((baselineBrier - candidateBrier) * 1000) / 1000,
+      overall_coverage_change_percentage_points: delta(
+        baselineMetrics.overall.coverage_percent,
+        candidateMetrics.overall.coverage_percent,
+      ),
+    };
+  };
+  const couponEnhancementCandidates: CouponModelEnhancementCandidate[] = [
+    ...dixonColesRhos.map((rho) => buildCouponEnhancementCandidate(
+      "dixon_coles_recency_730d_rho_" + rho.toFixed(2),
+      "Poisson 730 dni + Dixon–Coles rho " + rho.toFixed(2),
+      {recency_half_life_days: 730, venue_shrinkage_matches: 4, dixon_coles_rho: rho},
+      couponDixonColesRows.get(rho) ?? [],
+    )),
+    ...probabilityTemperatures.map((temperature) => buildCouponEnhancementCandidate(
+      "temperature_recency_730d_" + temperature,
+      "Poisson 730 dni + kalibracja T=" + temperature,
+      {recency_half_life_days: 730, venue_shrinkage_matches: 4, probability_temperature: temperature},
+      couponCalibrationRows.get(temperature) ?? [],
+    )),
+    ...(options.includeElo ? eloBlendWeights.map((weight) => buildCouponEnhancementCandidate(
+      "elo_recency_730d_weight_" + weight,
+      "Poisson 730 dni + Elo " + Math.round(weight * 100) + "%",
+      {recency_half_life_days: 730, venue_shrinkage_matches: 4, elo_blend_weight: weight},
+      couponEloBlendRows.get(weight) ?? [],
+    )) : []),
+  ];
+  const couponModelEnhancementComparison: CouponModelEnhancementComparison = {
+    baseline_model_id: "poisson_recency_730d",
+    baseline_label: "Poisson ze świeżością · 730 dni (model live)",
+    paired_fixtures: liveCouponBaselineByFixture.size,
+    baseline: couponSelectionMetricsForRows([...liveCouponBaselineByFixture.values()], liveCouponBaselineByFixture.size),
+    candidates: couponEnhancementCandidates,
+    methodology: "Każdy kandydat jest dodatkiem do aktualnego modelu produkcyjnego Poisson z half-life 730 dni i prioru venue 4. Mierzymy najwyższy typ P > 65% na mecz, bez kursów historycznych. Kandydat i baseline są parowane na tych samych targetach; wybór tylko na pierwszym bloku chronologicznym, a walidacja i końcowy holdout pozostają nietknięte.",
   };
 
   const calibrationCandidates = probabilityTemperatures.map((temperature) => {
@@ -950,6 +1064,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       methodology: "Chronologiczna próba tych samych targetów i historia do 80 wyników; wagi wykładnicze z połowicznym zanikiem 180/365/730 dni i kurczenie statystyk dom/wyjazd do średniej całej drużyny. To eksperyment, nie zmiana skanera produkcyjnego.",
     },
     coupon_selection_comparison: couponSelectionComparison,
+    coupon_model_enhancement_comparison: couponModelEnhancementComparison,
     ...(options.includeElo ? {
       elo_blend_comparison: {
         baseline_equal_weighted_80: eloBaselineMetrics,

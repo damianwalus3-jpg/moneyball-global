@@ -520,6 +520,48 @@ function Mecze(){
          <p className="mt-1 text-[11px] text-muted-foreground">Ograniczenie: archiwum nie zawiera historycznych kursów bukmacherskich, więc test nie odtwarza EV ≥ +3%, świeżości kursów, finalnych zestawów kuponów ani ROI. Mierzy skuteczność prawdopodobieństw w puli typów, nie gwarantuje wygranej.</p>
         </div>;
        })()}
+       {depth.coupon_model_enhancement_comparison&&(()=> {
+        const comparison=depth.coupon_model_enhancement_comparison;
+        const rows=[
+         {
+          model_id:comparison.baseline_model_id,
+          label:comparison.baseline_label,
+          paired_fixtures:comparison.paired_fixtures,
+          metrics:comparison.baseline,
+          hit_change:null as number|null,
+          brier_improvement:null as number|null,
+         },
+         ...comparison.candidates.map(candidate=>({
+          model_id:candidate.model_id,
+          label:candidate.label,
+          paired_fixtures:candidate.paired_fixtures,
+          metrics:candidate.metrics,
+          hit_change:candidate.overall_hit_rate_change_percentage_points,
+          brier_improvement:candidate.overall_brier_improvement,
+         })),
+        ];
+        return <div className="mt-3 rounded-lg border border-border p-3">
+         <div className="font-semibold text-sm">Test ulepszeń aktualnego modelu kuponowego (730 dni)</div>
+         <p className="mt-1 text-xs text-muted-foreground">Punktem odniesienia jest obecny model produkcyjny z wagą świeżości 730 dni. Każdy wariant jest porównywany na tych samych meczach co baseline; żaden z eksperymentów nie zmienia jeszcze prognoz live.</p>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[760px]">
+           <div className="grid grid-cols-[2.4fr_.65fr_.65fr_.65fr_.8fr_.8fr_.8fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Model</div><div>Parowane</div><div>Typy</div><div>Wygrane</div><div>Trafność</div><div>Zmiana</div><div>Brier</div>
+           </div>
+           {rows.map(row=>{
+            const value=row.metrics.overall;
+            return <div key={row.model_id} className="grid grid-cols-[2.4fr_.65fr_.65fr_.65fr_.8fr_.8fr_.8fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+             <div>{row.label}</div><div className="num">{row.paired_fixtures}</div><div className="num">{value.eligible_picks}</div>
+             <div className="num">{value.wins}</div><div className="num font-semibold">{percent(value.hit_rate_percent)}</div>
+             <div className="num">{row.hit_change==null?"—":signed(row.hit_change," pp")}</div><div className="num">{metric(value.brier_score)}</div>
+            </div>;
+           })}
+          </div>
+         </div>
+         <p className="mt-2 text-[11px] text-muted-foreground">{comparison.methodology}</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">Wariant może być kandydatem do wdrożenia dopiero po wyniku rozwojowym oraz niezależnej poprawie trafności na walidacji i końcowym holdoucie, bez istotnego pogorszenia Brier.</p>
+        </div>;
+       })()}
        {depth.dixon_coles_comparison&&<div className="mt-3 rounded-lg border border-border p-3">
         <div className="font-semibold text-sm">Test korekty niskich wyników Dixon–Coles</div>
         <p className="mt-1 text-xs text-muted-foreground">Te same mecze i ta sama historia 80 spotkań. Zmieniany jest tylko parametr zależności niskich wyników 0:0, 1:0, 0:1 i 1:1. To eksperyment, nie aktywny model live.</p>
