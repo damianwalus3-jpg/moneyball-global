@@ -19,7 +19,7 @@ export default defineHandler(async (event) => {
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
   try {
-    const result = await runD1EuropeanArchiveBacktest(db, user.id);
+    const result = await runD1EuropeanArchiveBacktest(db, user.id, new Date(), { includeHistoryDepth: true });
     return jsonResponse({ ok: true, ...result });
   } catch {
     return jsonResponse({ ok: false, error: "EUROPEAN_ARCHIVE_BACKTEST_FAILED" }, 500);
