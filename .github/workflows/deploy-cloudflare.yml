@@ -66,7 +66,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sql="$(sed '/^[[:space:]]*--/d' scripts/d1/archive-backtest-readonly-diagnostics.sql | tr '\\n' ' ')"
+          sql="$(sed '/^[[:space:]]*--/d' scripts/d1/archive-backtest-readonly-diagnostics.sql)"
           bunx wrangler d1 execute moneyball-global-db --remote --command="$sql" --json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
