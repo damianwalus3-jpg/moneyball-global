@@ -122,6 +122,19 @@ async function main(): Promise<void> {
   const raw = await readFile(inputPath, "utf8");
   const parsed: unknown = JSON.parse(raw);
   const resultSets = extractResultSets(parsed);
+  const debugSets = resultSets.map((rows, index) => ({
+    index,
+    length: rows.length,
+    first_row_keys: rows[0] ? Object.keys(rows[0]) : [],
+    first_row: rows[0] ?? null,
+  }));
+  console.log("Wrangler response structure:", JSON.stringify({
+    top_level_type: Array.isArray(parsed) ? "array" : typeof parsed,
+    top_level_length: Array.isArray(parsed) ? parsed.length : null,
+    top_level_keys: isRecord(parsed) ? Object.keys(parsed) : [],
+    result_set_count: resultSets.length,
+    result_sets: debugSets,
+  }));
   if (resultSets.length < 3) {
     throw new Error("Expected three Wrangler result sets (counts, targets, archive history), got " + resultSets.length);
   }
@@ -133,7 +146,8 @@ async function main(): Promise<void> {
   const archiveRows = parseArchiveRows(resultSets[2] ?? []);
   if (!archiveResults || !targets.length || !archiveRows.length) {
     throw new Error("Production archive benchmark data is insufficient: counts=" +
-      JSON.stringify({ archiveFixtures, archiveResults, targets: targets.length, archiveRows: archiveRows.length }));
+      JSON.stringify({ archiveFixtures, archiveResults, targets: targets.length, archiveRows: archiveRows.length }) +
+      "; parsed_result_sets=" + JSON.stringify(debugSets.map(({ index, length, first_row_keys }) => ({ index, length, first_row_keys }))));
   }
 
   // This is a public-archive-only benchmark. Every target receives the same
