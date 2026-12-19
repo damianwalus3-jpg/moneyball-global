@@ -55,6 +55,8 @@ export interface PoissonModelOptions {
   recency_half_life_days?: number;
   /** Prior strength (in effective matches) used to shrink venue rates toward overall team rates. */
   venue_shrinkage_matches?: number;
+  /** Experimental Dixon-Coles low-score dependence parameter; omitted means independent Poisson. */
+  dixon_coles_rho?: number;
 }
 
 export interface ModelMarketPick {
@@ -171,6 +173,20 @@ function roundProbability(value: number): number {
   return Math.round(Math.max(0, Math.min(1, value)) * 1000) / 10;
 }
 
+function dixonColesTau(
+  homeGoals: number,
+  awayGoals: number,
+  homeRate: number,
+  awayRate: number,
+  rho: number,
+): number {
+  if (homeGoals === 0 && awayGoals === 0) return 1 - homeRate * awayRate * rho;
+  if (homeGoals === 0 && awayGoals === 1) return 1 + homeRate * rho;
+  if (homeGoals === 1 && awayGoals === 0) return 1 + awayRate * rho;
+  if (homeGoals === 1 && awayGoals === 1) return 1 - rho;
+  return 1;
+}
+
 type GoalField = "goals_for" | "goals_against";
 
 interface WeightedGoalStats {
@@ -251,6 +267,11 @@ export function calculatePoissonPicks(
   const awayRate = Math.max(0.2, Math.min(3.8, (awayScoring + homeConceding) / 2));
   const homeDistribution = poisson(homeRate);
   const awayDistribution = poisson(awayRate);
+  const requestedRho = options?.dixon_coles_rho;
+  // With the rate bounds above, this conservative interval keeps all four
+  // low-score correction factors positive and avoids invalid probabilities.
+  const dixonColesRho = requestedRho != null && Number.isFinite(requestedRho) &&
+    requestedRho >= -0.2 && requestedRho <= 0.05 ? requestedRho : null;
   let homeWin = 0;
   let draw = 0;
   let awayWin = 0;
@@ -258,10 +279,15 @@ export function calculatePoissonPicks(
   let over15 = 0;
   let over25 = 0;
   let over35 = 0;
+  let probabilityMass = 0;
 
   for (let h = 0; h < homeDistribution.length; h += 1) {
     for (let a = 0; a < awayDistribution.length; a += 1) {
-      const probability = (homeDistribution[h] ?? 0) * (awayDistribution[a] ?? 0);
+      const independentProbability = (homeDistribution[h] ?? 0) * (awayDistribution[a] ?? 0);
+      const tau = dixonColesRho == null ? 1 : dixonColesTau(h, a, homeRate, awayRate, dixonColesRho);
+      const probability = independentProbability * tau;
+      if (!Number.isFinite(probability) || probability < 0) continue;
+      probabilityMass += probability;
       if (h > a) homeWin += probability;
       else if (h === a) draw += probability;
       else awayWin += probability;
@@ -271,6 +297,15 @@ export function calculatePoissonPicks(
       if (h + a > 3) over35 += probability;
     }
   }
+
+  if (!Number.isFinite(probabilityMass) || probabilityMass <= 0) return [];
+  homeWin /= probabilityMass;
+  draw /= probabilityMass;
+  awayWin /= probabilityMass;
+  bothScore /= probabilityMass;
+  over15 /= probabilityMass;
+  over25 /= probabilityMass;
+  over35 /= probabilityMass;
 
   const outcomes = [
     { selection: "1", probability: homeWin },
