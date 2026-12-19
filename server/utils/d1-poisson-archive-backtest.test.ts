@@ -106,6 +106,11 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.recency_weighting_comparison.baseline_equal_weighted_80.predictions).toBe(1);
     expect(result.recency_weighting_comparison.candidates.map((candidate) => candidate.half_life_days)).toEqual([180, 365, 730]);
     expect(result.recency_weighting_comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
+    expect(result.dixon_coles_comparison.paired_fixtures).toBe(1);
+    expect(result.dixon_coles_comparison.baseline_independent_poisson_80.predictions).toBe(1);
+    expect(result.dixon_coles_comparison.candidates.map((candidate) => candidate.rho)).toEqual([-0.03, -0.06, -0.09, -0.12]);
+    expect(result.dixon_coles_comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
+    expect(result.dixon_coles_comparison.methodology).toContain("nie zmienia skanera produkcyjnego");
   });
 
   it("builds a per-target synthetic baseline with no look-ahead and at most four matches per team", () => {

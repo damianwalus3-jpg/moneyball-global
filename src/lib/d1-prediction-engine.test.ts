@@ -85,6 +85,30 @@ describe("D1 Poisson prediction engine", () => {
     }
   });
 
+  it("applies the Dixon-Coles correction only when explicitly requested and preserves probability mass", () => {
+    const home = summarizeTeamForm(rows, "Arsenal");
+    const away = summarizeTeamForm(rows, "Chelsea");
+    const baseline = calculatePoissonPicks(home, away);
+    const corrected = calculatePoissonPicks(home, away, { dixon_coles_rho: -0.1 });
+    const invalidRho = calculatePoissonPicks(home, away, { dixon_coles_rho: -1 });
+
+    const getPick = (picks: typeof baseline, selection: "1" | "X" | "2") =>
+      picks.find((pick) => pick.market === "1X2" && pick.selection === selection);
+
+    expect(corrected).not.toEqual(baseline);
+    expect(invalidRho).toEqual(baseline);
+    expect(getPick(corrected, "X")?.probability).toBeGreaterThan(getPick(baseline, "X")?.probability ?? 0);
+    expect(getPick(corrected, "1")?.expected_home_goals).toBe(getPick(baseline, "1")?.expected_home_goals);
+    expect(getPick(corrected, "1")?.expected_away_goals).toBe(getPick(baseline, "1")?.expected_away_goals);
+
+    for (const market of ["1X2", "DOUBLE_CHANCE", "GOALS"] as const) {
+      expect(corrected.filter((pick) => pick.market === market).reduce((sum, pick) => sum + pick.probability, 0)).toBeCloseTo(
+        market === "1X2" ? 100 : market === "DOUBLE_CHANCE" ? 200 : 400, 0,
+      );
+    }
+    expect(calculatePoissonPicks(home, away)).toEqual(baseline);
+  });
+
   it("requires sufficient history and calculates value after odds are known", () => {
     const home = summarizeTeamForm(rows.slice(0, 2), "Arsenal");
     const away = summarizeTeamForm(rows, "Chelsea");

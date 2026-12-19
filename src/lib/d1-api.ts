@@ -585,6 +585,20 @@ export interface D1EuropeanArchiveBacktestResult {
       }>;
       methodology: string;
     };
+    dixon_coles_comparison?: {
+      baseline_independent_poisson_80: D1EuropeanArchiveBacktestMetrics;
+      paired_fixtures: number;
+      candidates: Array<{
+        rho: number;
+        paired_fixtures: number;
+        metrics: D1EuropeanArchiveBacktestMetrics;
+        accuracy_change_percentage_points: number | null;
+        brier_improvement: number | null;
+        log_loss_improvement: number | null;
+        calibration_error_improvement: number | null;
+      }>;
+      methodology: string;
+    };
   };
   notes: string[];
 }
