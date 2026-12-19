@@ -371,7 +371,7 @@ describe("chronological European archive Poisson backtest", () => {
     const fallbackBatchSizes: number[] = [];
     const db = {
       prepare(sql: string) {
-        if (sql.includes("WITH eligible AS")) targetFixtureSql = sql;
+        if (sql.includes("PARTITION BY league_id,season")) targetFixtureSql = sql;
         const statement = {
           sql,
           values: [] as unknown[],
