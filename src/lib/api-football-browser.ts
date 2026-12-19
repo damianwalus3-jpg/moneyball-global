@@ -18,7 +18,7 @@ const API_FOOTBALL_ACCOUNT_CACHE_KEY = "moneyball.apiFootball.accountStatus.v1";
 const API_FOOTBALL_ACCOUNT_TTL_MS = 45 * 1000;
 const API_FOOTBALL_ODDS_CURSOR_KEY = "moneyball.apiFootball.oddsCursor.v1";
 const API_FOOTBALL_PREDICTION_CACHE_PREFIX = "moneyball.apiFootball.prediction.v1.";
-const API_FOOTBALL_PREDICTION_CACHE_TTL_MS = 23 * 60 * 60 * 1000;
+const API_FOOTBALL_PREDICTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_API_FOOTBALL_PREDICTIONS_PER_SCAN = 8;
 
 export interface BrowserOddsError {
