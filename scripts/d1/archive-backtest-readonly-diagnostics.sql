@@ -90,7 +90,7 @@ matched AS (
   INNER JOIN search_rows s ON s.target_fixture_id = t.target_fixture_id
   INNER JOIN mb_european_archive_seasons ls ON lower(ls.country) = lower(t.target_country)
   INNER JOIN mb_european_archive_fixtures f
-    ON f.league_id = ls.league_id AND f.season >= 2024
+    ON f.league_id = ls.league_id AND f.season = ls.season
   WHERE lower(s.country) = lower(t.target_country)
     AND julianday(f.kickoff_at) >= julianday('2025-01-01')
     AND julianday(f.kickoff_at) < julianday(t.target_kickoff_at)
