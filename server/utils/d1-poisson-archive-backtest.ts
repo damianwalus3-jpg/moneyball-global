@@ -700,13 +700,19 @@ export async function runD1EuropeanArchiveBacktest(
         kickoff_at: target.kickoff_at,
         country: target.country,
       }]));
-      const archiveHistoryResult = await db.prepare(backtestArchiveHistorySql())
-        .bind(JSON.stringify(targetBatch.map((target) => ({
-          fixture_id: target.fixture_id,
-          kickoff_at: target.kickoff_at,
-          country: target.country,
-        }))), JSON.stringify(searchBatch))
-        .all<Record<string, unknown>>();
+      let archiveHistoryResult: { results?: Record<string, unknown>[] };
+      try {
+        archiveHistoryResult = await db.prepare(backtestArchiveHistorySql())
+          .bind(JSON.stringify(targetBatch.map((target) => ({
+            fixture_id: target.fixture_id,
+            kickoff_at: target.kickoff_at,
+            country: target.country,
+          }))), JSON.stringify(searchBatch))
+          .all<Record<string, unknown>>();
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error("EUROPEAN_ARCHIVE_HISTORY_BATCH_FAILED: " + detail.slice(0, 700));
+      }
       const batchHistory = archiveRowsByTarget(archiveHistoryResult.results ?? [], targetMetadata);
       for (const [fixtureId, rows] of batchHistory) archiveHistory.set(fixtureId, rows);
     }
