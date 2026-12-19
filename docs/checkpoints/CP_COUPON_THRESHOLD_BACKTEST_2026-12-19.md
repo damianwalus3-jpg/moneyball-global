@@ -54,3 +54,22 @@ The public historical archive does not contain verified historical bookmaker pri
 
 ## Next required action
 Run the feature-branch Moneyball CI and the read-only production archive benchmark. Only measured, development-selected validation and untouched-holdout results can authorize a production model change.
+
+## Final archive benchmark result (run 50534012402, commit 57fe8126)
+The production D1 archive-only benchmark completed successfully and read 1,466 paired fixtures across development, validation and untouched holdout.
+
+The predeclared coupon-selection rule selected **Poisson recency half-life 730 days** on development:
+- Development: baseline 695/883 = 78.7%; selected 730d 705/883 = 79.8% (+1.1 percentage points in the JSON's selected model record).
+- Validation: baseline 262/294 = 89.1%; selected 730d 265/294 = 90.1% (+1.0 percentage point); Brier 0.1009 versus baseline 0.1056.
+- Untouched holdout: baseline 239/289 = 82.7%; selected 730d 241/289 = 83.4% (+0.7 percentage point); Brier 0.1364 versus baseline 0.1403.
+- Both validation and holdout have more than 30 eligible picks, hit rate improves on both, and Brier improves on both. The predeclared live-promotion gate is PASS.
+
+The live scan now passes `{recency_half_life_days: 730}` to `calculatePoissonPicks`. This is the only production model change. It retains the existing 80-match history, country and kickoff cutoffs, strict P >65% coupon gate, EV >= +3%, odds freshness/locking, coupon construction, and €5 virtual stake. No history is truncated and no bookmaker/EV rule is loosened.
+
+## Latest verification
+- Read-only production archive benchmark: SUCCESS (run 50534012402).
+- Moneyball CI before the live-scanner wiring: SUCCESS, 590/590 tests, TypeScript, build, cron validation and Wrangler dry-run all PASS.
+- Live-scanner wiring commit: `642747804bb3bd0d3a326ac2be9cb3b9cb9874e3`; its own CI must pass before merge.
+- Cloudflare preview for benchmark commit `57fe8126`: deployed at `https://fcff66ad-moneyball-global.damianwalus3.workers.dev`.
+- Vercel preview is blocked by its free daily deployment cap; this does not block the Cloudflare Worker preview.
+- Production main has not yet been changed/deployed. Merge the PR only after the latest commit CI is green.
