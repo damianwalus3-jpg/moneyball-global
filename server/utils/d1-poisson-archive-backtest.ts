@@ -629,7 +629,7 @@ function backtestArchiveCandidatesSql(countryCount: number): string {
     // Drive the join from the small country/season catalogue and force the
     // existing (league_id, season, kickoff_at) fixture index. This prevents
     // each backtest batch from scanning the entire shared fixture table.
-    "FROM mb_european_archive_seasons ls " +
+    "FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx " +
     "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
     "WHERE ls.season>=2024 AND ls.country IN (" + countryPlaceholders + ") " +
       "AND f.league_id=ls.league_id AND f.season=ls.season " +
