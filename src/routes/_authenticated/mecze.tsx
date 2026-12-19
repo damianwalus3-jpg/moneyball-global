@@ -448,7 +448,7 @@ function Mecze(){
       </div>
      </div>
      <div className="space-y-1 text-[11px] leading-5 text-muted-foreground">
-      <div>Archiwum: {result.archive_fixtures_available.toLocaleString("pl-BE")} meczów · {result.archive_results_available.toLocaleString("pl-BE")} kompletnych wyników · {result.archive_history_links} dopasowań historii · okno testowe {result.window_days} dni · historia do {result.history_lookback_days} dni.</div>
+      <div>Archiwum: {result.archive_fixtures_available.toLocaleString("pl-BE")} meczów · {result.archive_results_available.toLocaleString("pl-BE")} kompletnych wyników · {result.archive_history_links} dopasowań historii · okno testowe {result.window_days} dni · historia od {result.history_start_date}.</div>
       {result.notes.map((note,index)=><p key={index}>• {note}</p>)}
       <p>Dokładność i metryki jakości odnoszą się do prawdopodobieństw 1X2. Bez historycznych kursów nie wyliczamy zysku, ROI ani skuteczności EV.</p>
      </div>
@@ -493,7 +493,7 @@ function Mecze(){
     )}
     {result.history_sync&&<div className="mt-2 text-xs text-muted-foreground">Historia drużyn z API-Football: {result.history_sync.results_saved} zweryfikowanych wyników zapisanych · zapytania {result.history_sync.teams_requested}/{result.history_sync.teams_total} · {result.history_sync.cached_teams} z pamięci · pozostało {result.history_sync.teams_pending} · {result.history_sync.complete?"pełna historia drużyn":"historia częściowa — ponów skan, aby dociągnąć brakujące zespoły"} · {result.history_sync.skipped_reason??"bez błędów"}.{result.history_sync.error?" "+result.history_sync.error.message:""}</div>}
     {result.archive_history&&<div className="mt-2 rounded-lg border border-border p-2 text-xs text-muted-foreground">
-     <strong className="text-foreground">Wspólne archiwum sezonów w modelu:</strong> kraje {result.archive_history.countries_queried} · frazy drużyn {result.archive_history.search_terms} · rekordy odczytane {result.archive_history.fixtures_read} · dodane do historii modelu {result.archive_history.fixtures_added} · duplikaty pominięte {result.archive_history.duplicates_ignored} · wpisy użyte przez prognozy {result.archive_history.history_matches_used} · okno {result.archive_history.lookback_days} dni.
+     <strong className="text-foreground">Wspólne archiwum sezonów w modelu:</strong> kraje {result.archive_history.countries_queried} · frazy drużyn {result.archive_history.search_terms} · rekordy odczytane {result.archive_history.fixtures_read} · dodane do historii modelu {result.archive_history.fixtures_added} · duplikaty pominięte {result.archive_history.duplicates_ignored} · wpisy użyte przez prognozy {result.archive_history.history_matches_used} · od {result.archive_history.history_start_date} · limit {result.archive_history.max_matches_per_team} meczów na drużynę.
      <div className="mt-1">{result.archive_history.history_matches_used>0?"Główny model Poissona rzeczywiście wykorzystał również historię z archiwum.":"W tym skanie archiwum nie dostarczyło historii użytej przez prognozy; model zachował dotychczasową historię zweryfikowaną."}</div>
     </div>}
     <div className="mt-1 rounded-lg border border-border p-2 text-xs text-muted-foreground">
