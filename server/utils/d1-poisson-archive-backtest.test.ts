@@ -351,7 +351,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.archive_history_links).toBe(9);
     expect(result.archive_history_matches_used).toBe(9);
   });
-  it("splits archive candidate reads into bounded sequential D1 batches", async () => {
+  it("switches the full 200-target run to batched per-fixture reads after the first optimized D1 failure", async () => {
     const fixtures = Array.from({ length: 200 }, (_, index) => ({
       fixture_id: 10000 + index,
       league_id: 39 + Math.floor(index / 7),
@@ -363,41 +363,47 @@ describe("chronological European archive Poisson backtest", () => {
       fulltime_home: index % 4,
       fulltime_away: (index + 1) % 3,
     }));
-    const historyQueries: Array<{ countries: unknown[]; from: unknown; before: unknown; searchEntries: Array<{ country: string; term: string }> }> = [];
     let targetFixtureSql = "";
+    let primaryCandidateQueries = 0;
+    let primarySearchTermCount = 0;
+    let fallbackBatchCalls = 0;
+    let fallbackStatements = 0;
+    const fallbackBatchSizes: number[] = [];
     const db = {
       prepare(sql: string) {
         if (sql.includes("WITH eligible AS")) targetFixtureSql = sql;
-        return {
+        const statement = {
+          sql,
+          values: [] as unknown[],
+          bind(...values: unknown[]) {
+            this.values = values;
+            return this;
+          },
           async first<T>() {
             if (sql.includes("COUNT(*) AS fixtures_count")) return { fixtures_count: 5393, results_count: 5393 } as T;
             return null;
           },
-          bind(...values: unknown[]) {
-            return {
-              async first<T>() {
-                if (sql.includes("COUNT(*) AS fixtures_count")) return { fixtures_count: 5393, results_count: 5393 } as T;
-                return null;
-              },
-              async all<T>() {
-                if (sql.includes("WITH eligible AS")) return { results: fixtures as T[] };
-                if (sql.includes("FROM match_results")) return { results: [] as T[] };
-                if (sql.includes("FROM json_each(?) AS search_entry") && sql.includes("mb_european_archive_fixtures f")) {
-                  const searchEntries = JSON.parse(String(values[values.length - 1])) as Array<{ country: string; term: string }>;
-                  if (searchEntries.length > 10) throw new Error("D1_ERROR: simulated batch resource limit");
-                  historyQueries.push({
-                    countries: values.slice(0, -3),
-                    from: values[values.length - 3],
-                    before: values[values.length - 2],
-                    searchEntries,
-                  });
-                  return { results: [] as T[] };
-                }
-                return { results: [] as T[] };
-              },
-            };
+          async all<T>() {
+            if (sql.includes("WITH eligible AS") && !sql.includes("INDEXED BY mb_european_archive_seasons_country_league_idx")) {
+              return { results: fixtures as T[] };
+            }
+            if (sql.includes("FROM match_results")) return { results: [] as T[] };
+            if (sql.includes("INDEXED BY mb_european_archive_seasons_country_league_idx")) {
+              primaryCandidateQueries += 1;
+              const searchEntries = JSON.parse(String(this.values[this.values.length - 1])) as Array<{ country: string; term: string }>;
+              primarySearchTermCount = searchEntries.length;
+              throw new Error("D1_ERROR: simulated optimized query resource failure");
+            }
+            return { results: [] as T[] };
           },
         };
+        return statement;
+      },
+      async batch(statements: Array<{ sql: string; values: unknown[] }>) {
+        fallbackBatchCalls += 1;
+        fallbackStatements += statements.length;
+        fallbackBatchSizes.push(statements.length);
+        return statements.map(() => ({ success: true, results: [] as Record<string, unknown>[] }));
       },
     } as unknown as D1DatabaseBinding;
 
@@ -406,13 +412,13 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.target_fixtures).toBe(200);
     expect(targetFixtureSql).toContain("f.fixture_id,f.league_id,f.season,");
     expect(targetFixtureSql).toContain("PARTITION BY league_id,season");
-    expect(historyQueries.length).toBeGreaterThan(20);
-    expect(historyQueries.length).toBeLessThanOrEqual(200);
-    expect(new Set(historyQueries.flatMap((query) => query.searchEntries.map((entry) => entry.term.toLowerCase()))).size).toBeGreaterThan(100);
-    expect(historyQueries.every((query) => query.countries.length === 1 && query.countries[0] === "England")).toBe(true);
-    expect(historyQueries.every((query) => query.from === "2025-01-01T00:00:00.000Z")).toBe(true);
-    expect(historyQueries.every((query) => typeof query.before === "string" && query.before.startsWith("2026-12-10T"))).toBe(true);
-    expect(historyQueries.every((query) => query.searchEntries.length > 0 && query.searchEntries.length <= 10 && query.searchEntries.every((entry) => entry.country === "England" && entry.term.length > 0))).toBe(true);
+    expect(primaryCandidateQueries).toBe(1);
+    expect(primarySearchTermCount).toBeGreaterThan(10);
+    expect(fallbackBatchCalls).toBe(20);
+    expect(fallbackStatements).toBe(200);
+    expect(fallbackBatchSizes.every((size) => size === 10)).toBe(true);
+    expect(result.history_read_strategy).toBe("per_fixture_batched_fallback");
+    expect(result.history_read_fallback_batches).toBe(20);
     expect(result.status).toBe("insufficient_data");
   });
 
