@@ -13,7 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: moneyball-production-archive-benchmark
+  # Isolate coupon-selection evaluation from the long-running model-wide benchmark.
+  group: moneyball-coupon-threshold-archive-benchmark
   cancel-in-progress: false
 
 jobs:
