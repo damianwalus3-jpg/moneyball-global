@@ -145,3 +145,34 @@ Latest CI / staging runs on head `34e3bc5e7ca639caf98354366671609fc779d8c8`:
 - Manual sign-in and shared-archive visibility on both Android devices have not been independently tested in this environment.
 - Production D1 migration 0013, production archive import, production cron opt-in and cutover remain untouched.
 - The production scheduled importer remains disabled by default; only the exact Worker variable `OPENFOOTBALL_ARCHIVE_ENABLED=true` opts it in outside Preview.
+
+
+## 10-vs-20 history depth verification — 2026-12-19
+
+Latest verified Preview workflow:
+- Run: `50461827913`
+- Job: `155702937340`
+- Result: SUCCESS; all 20 workflow steps completed.
+- Preview health: HTTP 200; four isolated staging D1 databases, each 13/13 migrations.
+- Import: 46/46 league-seasons complete across 3 seasons.
+- Archive integrity: 11,259 unique fixtures; 11,259 complete full-time result pairs.
+- Idempotency: the same 194-fixture Austrian file was imported twice; final unique count remained 194.
+- Standard chronological Poisson probe: 64 targets, 61 archive-augmented predictions (95.3% coverage), 2,219 history links, 1,158 archive matches used. Owner baseline had 0 predictions because the synthetic staging owner has no personal verified history; therefore this probe cannot establish paired uplift.
+- Synthetic paired 4-vs-fuller-archive comparison: 61 identical chronological targets. Limited history accuracy 42.6%, Brier 0.6563, log loss 1.0925, calibration error 0.1377; fuller archive accuracy 47.5%, Brier 0.6308, log loss 1.0562, calibration error 0.0438. This is a small synthetic public-data ablation, not owner history or ROI evidence.
+- New 10-vs-20 comparison on the same 61 chronological targets:
+  - 10 matches: accuracy 47.5%, Brier 0.6308, log loss 1.0562, calibration error 0.0438; 1,158 archive-match uses.
+  - 20 matches: accuracy 45.9%, Brier 0.6378, log loss 1.0592, calibration error 0.0774; 2,101 archive-match uses.
+  - 20-vs-10 deltas: accuracy -1.6 percentage points; Brier improvement -0.007; log-loss improvement -0.003; calibration-error improvement -0.034 (negative values indicate worse performance under the response's metric convention).
+  - Reliability: moderate sample (61 paired targets).
+- Conclusion: retain the live 10-match default. The 20-match experiment performed worse on all four reported metrics; do not promote it.
+- Preview one-time import token was removed successfully.
+- Production migration/cutover/import remained untouched.
+
+## Accuracy work priorities
+
+1. Preserve leakage-safe chronological walk-forward evaluation and compare all candidate changes on identical target fixtures.
+2. Keep the 10-match live baseline until a stronger benchmark supports a change.
+3. Next research experiments should isolate one change at a time: recency weighting; opponent-strength adjustment; home/away shrinkage when venue samples are sparse; probability calibration. Each experiment must report coverage, accuracy, multiclass Brier, log loss and calibration error.
+4. Expand the target sample across additional eligible European fixtures/seasons before treating small-sample differences as robust.
+5. Add historical odds only if legitimately available and time-aligned; only then evaluate market-specific EV and ROI.
+6. Do not equate higher hit rate with profitability, and do not alter coupon thresholds, stake sizes or production behavior based on synthetic public-archive results alone.
