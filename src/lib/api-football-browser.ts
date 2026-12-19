@@ -17,6 +17,9 @@ const BOOKMAKER_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 const API_FOOTBALL_ACCOUNT_CACHE_KEY = "moneyball.apiFootball.accountStatus.v1";
 const API_FOOTBALL_ACCOUNT_TTL_MS = 45 * 1000;
 const API_FOOTBALL_ODDS_CURSOR_KEY = "moneyball.apiFootball.oddsCursor.v1";
+const API_FOOTBALL_PREDICTION_CACHE_PREFIX = "moneyball.apiFootball.prediction.v1.";
+const API_FOOTBALL_PREDICTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_API_FOOTBALL_PREDICTIONS_PER_SCAN = 8;
 
 export interface BrowserOddsError {
   code: "RATE_LIMIT" | "AUTHENTICATION_ERROR" | "PLAN_ACCESS" | "PROVIDER_ERROR" | "NETWORK_ERROR" | "INVALID_RESPONSE" | "PAGINATION_LIMIT";
@@ -48,6 +51,34 @@ export interface ApiFootballOddsCoverage {
   not_covered: number;
   unknown: number;
   leagues: Array<{ league_id: string; name: string; country: string; season: number | null; odds_available: boolean | null }>;
+}
+
+export interface ApiFootballPredictionSnapshot {
+  fixture_id: number;
+  status: "available" | "no_data";
+  captured_at: string;
+  winner_id: number | null;
+  winner_name: string | null;
+  winner_comment: string | null;
+  home_percent: number | null;
+  draw_percent: number | null;
+  away_percent: number | null;
+  win_or_draw: boolean | null;
+  under_over: string | null;
+  home_goals: string | null;
+  away_goals: string | null;
+  advice: string | null;
+}
+
+export interface ApiFootballPredictionStats {
+  fixtures_with_fresh_odds: number;
+  forecasts_available: number;
+  no_data: number;
+  requests_made: number;
+  cache_hits: number;
+  fixtures_pending: number;
+  complete: boolean;
+  error?: BrowserOddsError;
 }
 
 interface ApiFootballOddsCursor {
@@ -99,6 +130,8 @@ export interface BrowserOddsInput {
   api_football_fixtures_eligible: number;
   api_football_filter_diagnostics: { reasons: Record<string, number>; samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }>; catalog_seasons: number[]; catalog_cache_hits: number; stale_catalog_seasons: number[] };
   api_football_odds: Array<Record<string, unknown>>;
+  api_football_predictions?: ApiFootballPredictionSnapshot[];
+  api_football_prediction_stats?: ApiFootballPredictionStats;
   api_football_history?: Array<Record<string, unknown>>;
   api_football_history_stats?: { teams_total: number; teams_requested: number; teams_pending: number; fixtures_received: number; cached_teams: number; complete: boolean; error?: BrowserOddsError };
   api_football_bookmakers_catalog: Array<{ id: number; name: string }>;
@@ -872,6 +905,171 @@ async function fetchRecentTeamHistory(
     requestsUsed,
   };
 }
+/**
+ * Keep a small, independent API-Football forecast shadow for fixtures with
+ * fresh bookmaker data. The provider recommends one non-live prediction call
+ * per fixture per day; local cache and a strict quota reserve enforce that.
+ */
+export function calculateApiFootballPredictionRequestBudget(
+  dailyRemaining: number | null,
+  perMinuteRemaining: number | null,
+  requestsUsedSinceStatus: number,
+  missingFixtures: number,
+): number {
+  const daily = dailyRemaining == null || !Number.isFinite(dailyRemaining)
+    ? 0 : Math.max(0, Math.floor(dailyRemaining));
+  const perMinute = perMinuteRemaining == null || !Number.isFinite(perMinuteRemaining)
+    ? 0 : Math.max(0, Math.floor(perMinuteRemaining));
+  const used = Number.isFinite(requestsUsedSinceStatus)
+    ? Math.max(0, Math.floor(requestsUsedSinceStatus)) : 0;
+  const missing = Number.isFinite(missingFixtures)
+    ? Math.max(0, Math.floor(missingFixtures)) : 0;
+  if (daily === 0 || perMinute === 0 || missing === 0) return 0;
+  // Odds are fetched first. Keep five daily calls and one per-minute call
+  // untouched for provider retries/other account operations.
+  return Math.min(
+    MAX_API_FOOTBALL_PREDICTIONS_PER_SCAN,
+    missing,
+    Math.max(0, daily - used - 5),
+    Math.max(0, perMinute - used - 1),
+  );
+}
+
+function parseProviderPercent(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const parsed = Number(String(value).replace("%", "").trim());
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100
+    ? Math.round(parsed * 10) / 10
+    : null;
+}
+
+function readCachedFixturePrediction(fixtureId: number): ApiFootballPredictionSnapshot | null {
+  const raw = storage()?.getItem(API_FOOTBALL_PREDICTION_CACHE_PREFIX + fixtureId);
+  if (!raw) return null;
+  try {
+    const cached = JSON.parse(raw) as { cachedAt?: unknown; snapshot?: unknown };
+    if (typeof cached.cachedAt !== "number" || !Number.isFinite(cached.cachedAt) ||
+        Date.now() < cached.cachedAt || Date.now() - cached.cachedAt >= API_FOOTBALL_PREDICTION_CACHE_TTL_MS ||
+        !asFixtureRecord(cached.snapshot)) return null;
+    const value = cached.snapshot;
+    if (Number(value["fixture_id"]) !== fixtureId ||
+        !["available", "no_data"].includes(String(value["status"]))) return null;
+    return value as unknown as ApiFootballPredictionSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchApiFootballFixturePredictions(
+  key: string,
+  fixtures: Array<Record<string, unknown>>,
+  odds: Array<Record<string, unknown>>,
+  account: ApiFootballAccountStatus | null,
+  requestsUsedSinceStatus: number,
+): Promise<{ snapshots: ApiFootballPredictionSnapshot[]; stats: ApiFootballPredictionStats }> {
+  const oddsFixtureIds = new Set<number>();
+  for (const quoteRow of odds) {
+    const fixture = asFixtureRecord(quoteRow["fixture"]) ? quoteRow["fixture"] : {};
+    const id = Number(fixture["id"]);
+    if (Number.isSafeInteger(id) && id > 0) oddsFixtureIds.add(id);
+  }
+
+  const upcoming = fixtures.flatMap((item) => {
+    const fixture = asFixtureRecord(item["fixture"]) ? item["fixture"] : {};
+    const id = Number(fixture["id"]);
+    const kickoff = Date.parse(String(fixture["date"] ?? ""));
+    const status = asFixtureRecord(fixture["status"]) ? String(fixture["status"]["short"] ?? "") : "";
+    if (!Number.isSafeInteger(id) || id <= 0 || !oddsFixtureIds.has(id) ||
+        !Number.isFinite(kickoff) || kickoff <= Date.now() ||
+        !["NS", "TBD"].includes(status)) return [];
+    return [{ id, kickoff }];
+  }).sort((a, b) => a.kickoff - b.kickoff);
+
+  const snapshots = new Map<number, ApiFootballPredictionSnapshot>();
+  let cacheHits = 0;
+  for (const item of upcoming) {
+    const cached = readCachedFixturePrediction(item.id);
+    if (!cached) continue;
+    snapshots.set(item.id, cached);
+    cacheHits++;
+  }
+
+  const missing = upcoming.filter((item) => !snapshots.has(item.id));
+  const budget = account
+    ? calculateApiFootballPredictionRequestBudget(
+        account.requests_remaining,
+        account.requests_per_minute_remaining,
+        requestsUsedSinceStatus,
+        missing.length,
+      )
+    : 0;
+  let requestsMade = 0;
+  let error: BrowserOddsError | undefined;
+
+  for (const item of missing.slice(0, budget)) {
+    if (requestsMade > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+    }
+    requestsMade++;
+    try {
+      const body = await requestProviderPayload(key, "/predictions?fixture=" + encodeURIComponent(String(item.id)));
+      const response = (body.response as unknown[]).filter(asFixtureRecord);
+      const record = response[0] ?? {};
+      const prediction = asFixtureRecord(record["predictions"]) ? record["predictions"] : {};
+      const winner = asFixtureRecord(prediction["winner"]) ? prediction["winner"] : {};
+      const goals = asFixtureRecord(prediction["goals"]) ? prediction["goals"] : {};
+      const percent = asFixtureRecord(prediction["percent"]) ? prediction["percent"] : {};
+      const homePercent = parseProviderPercent(percent["home"]);
+      const drawPercent = parseProviderPercent(percent["draw"]);
+      const awayPercent = parseProviderPercent(percent["away"]);
+      const snapshot: ApiFootballPredictionSnapshot = {
+        fixture_id: item.id,
+        status: homePercent != null || drawPercent != null || awayPercent != null ? "available" : "no_data",
+        captured_at: new Date().toISOString(),
+        winner_id: Number.isSafeInteger(Number(winner["id"])) ? Number(winner["id"]) : null,
+        winner_name: typeof winner["name"] === "string" ? winner["name"].slice(0, 100) : null,
+        winner_comment: typeof winner["comment"] === "string" ? winner["comment"].slice(0, 160) : null,
+        home_percent: homePercent,
+        draw_percent: drawPercent,
+        away_percent: awayPercent,
+        win_or_draw: typeof prediction["win_or_draw"] === "boolean" ? prediction["win_or_draw"] : null,
+        under_over: typeof prediction["under_over"] === "string" ? prediction["under_over"].slice(0, 20) : null,
+        home_goals: typeof goals["home"] === "string" ? goals["home"].slice(0, 20) : null,
+        away_goals: typeof goals["away"] === "string" ? goals["away"].slice(0, 20) : null,
+        advice: typeof prediction["advice"] === "string" ? prediction["advice"].slice(0, 240) : null,
+      };
+      snapshots.set(item.id, snapshot);
+      try {
+        storage()?.setItem(API_FOOTBALL_PREDICTION_CACHE_PREFIX + item.id,
+          JSON.stringify({ cachedAt: Date.now(), snapshot }));
+      } catch {
+        // Cache is best effort; server-side capture still uses this response.
+      }
+    } catch (caught) {
+      error = providerError(caught);
+      break;
+    }
+  }
+
+  const rows = [...snapshots.values()];
+  const forecastAvailable = rows.filter((row) => row.status === "available").length;
+  const noData = rows.filter((row) => row.status === "no_data").length;
+  const pending = Math.max(0, upcoming.length - rows.length);
+  return {
+    snapshots: rows,
+    stats: {
+      fixtures_with_fresh_odds: upcoming.length,
+      forecasts_available: forecastAvailable,
+      no_data: noData,
+      requests_made: requestsMade,
+      cache_hits: cacheHits,
+      fixtures_pending: pending,
+      complete: pending === 0 && !error,
+      ...(error ? { error } : {}),
+    },
+  };
+}
+
 function collectOddsCoverage(fixtures: Array<Record<string, unknown>>): ApiFootballOddsCoverage {
   const unique = new Map<string, ApiFootballOddsCoverage["leagues"][number]>();
   for (const item of fixtures) {
@@ -1102,6 +1300,11 @@ export async function prepareBrowserApiFootballScanInput(
     const historyRequestsUsed = history?.requestsUsed ?? 0;
     const oddsAccount = account ? { ...account, requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - historyRequestsUsed), requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - historyRequestsUsed) } : null;
     const odds = await fetchAllBookmakerOdds(key, date, oddsAccount);
+    const predictionRequestsUsed = historyRequestsUsed + odds.pagesFetched;
+    const providerPredictions = await fetchApiFootballFixturePredictions(
+      key, fixtureData.fixtures, odds.odds, account,
+      predictionRequestsUsed,
+    );
 
     const oddsCoverage = collectOddsCoverage(fixtureData.fixtures);
     return {
@@ -1113,6 +1316,8 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_eligible: fixtureData.fixtures.length,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: odds.odds,
+      api_football_predictions: providerPredictions.snapshots,
+      api_football_prediction_stats: providerPredictions.stats,
       ...(history ? { api_football_history: history.rows, api_football_history_stats: history.stats } : {}),
       api_football_bookmakers_catalog: bookmakerCatalog.entries,
       api_football_bookmakers_catalog_total: bookmakerCatalog.total,
