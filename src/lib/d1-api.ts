@@ -277,6 +277,7 @@ async function d1Request<T extends D1ApiEnvelope>(
     const message = typeof payload.message === "string" ? payload.message : "";
     const diagnosticStage = typeof payload["diagnostic_stage"] === "string" ? payload["diagnostic_stage"] : "";
     const diagnosticCode = typeof payload["diagnostic_code"] === "string" ? payload["diagnostic_code"] : "";
+    const diagnosticHint = typeof payload["diagnostic_hint"] === "string" ? payload["diagnostic_hint"] : "";
     if (error === "COUPON_PAGE_QUERY_FAILED" && diagnosticStage) {
       throw new Error("Nie udało się odczytać danych zakładki Kupony. Etap diagnostyczny: " + diagnosticStage + ".");
     }
@@ -306,6 +307,7 @@ async function d1Request<T extends D1ApiEnvelope>(
       matchReason ? "match_reason=" + matchReason : "",
       diagnosticStage ? "diagnostic_stage=" + diagnosticStage : "",
       diagnosticCode ? "diagnostic_code=" + diagnosticCode : "",
+      diagnosticHint ? "diagnostic_hint=" + diagnosticHint : "",
     ].filter(Boolean).join(" ");
     throw new Error((message || known[error] || "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ").") + (diagnostic ? " [" + diagnostic + "]" : ""));
   }
