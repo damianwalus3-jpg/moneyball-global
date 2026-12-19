@@ -125,7 +125,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(comparison.baseline.markets["GOALS"].eligible_picks).toBe(1);
     expect(comparison.candidates.map((candidate) => candidate.half_life_days)).toEqual([180, 365, 730]);
     expect(comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
-    expect(comparison.limitations).toContain("historyczne kursy");
+    expect(comparison.limitations).toContain("historycznych kursów");
   });
 
   it("rebuilds same-league Elo only from results strictly before kickoff", () => {
