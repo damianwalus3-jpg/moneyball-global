@@ -2,6 +2,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "moneyball-global",
   "compatibility_date": "2026-11-14",
+  "vars": {
+    "OPENFOOTBALL_ARCHIVE_ENABLED": "true"
+  },
   "triggers": {
     "crons": [
       "*/30 * * * *",
