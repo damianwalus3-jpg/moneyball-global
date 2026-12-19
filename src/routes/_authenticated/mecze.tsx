@@ -740,7 +740,7 @@ function Mecze(){
        <div><span className="text-muted-foreground">X</span><div className="num font-semibold">{providerForecast["draw_percent"]==null?"—":String(providerForecast["draw_percent"])+"%"}</div></div>
        <div><span className="text-muted-foreground">2</span><div className="num font-semibold">{providerForecast["away_percent"]==null?"—":String(providerForecast["away_percent"])+"%"}</div></div>
       </div>
-      {(providerForecast["winner_name"]||providerForecast["advice"])&&<p className="mt-1 text-xs text-muted-foreground">{val(providerForecast["winner_name"],"Brak wskazanego zwycięzcy")}{providerForecast["advice"]?" · "+String(providerForecast["advice"]):""}</p>}
+      {Boolean(providerForecast["winner_name"]||providerForecast["advice"])&&<p className="mt-1 text-xs text-muted-foreground">{val(providerForecast["winner_name"],"Brak wskazanego zwycięzcy")}{providerForecast["advice"]?" · "+String(providerForecast["advice"]):""}</p>}
       <p className="mt-1 text-[10px] text-muted-foreground">Pobrano: {when(providerForecast["captured_at"])}</p>
      </div>}
      {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
