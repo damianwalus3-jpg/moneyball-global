@@ -626,9 +626,13 @@ function backtestArchiveCandidatesSql(countryCount: number): string {
   return (
     "SELECT f.fixture_id,f.league_id,f.season,ls.league_name AS competition,ls.country," +
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
-    "FROM mb_european_archive_fixtures f " +
-    "INNER JOIN mb_european_archive_seasons ls ON ls.league_id=f.league_id AND ls.season=f.season " +
-    "WHERE f.season>=2024 AND ls.country IN (" + countryPlaceholders + ") " +
+    // Drive the join from the small country/season catalogue and force the
+    // existing (league_id, season, kickoff_at) fixture index. This prevents
+    // each backtest batch from scanning the entire shared fixture table.
+    "FROM mb_european_archive_seasons ls " +
+    "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
+    "WHERE ls.season>=2024 AND ls.country IN (" + countryPlaceholders + ") " +
+      "AND f.league_id=ls.league_id AND f.season=ls.season " +
       "AND f.kickoff_at>=? AND f.kickoff_at<? " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
