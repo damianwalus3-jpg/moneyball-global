@@ -128,6 +128,28 @@ describe("chronological European archive Poisson backtest", () => {
     expect(comparison.limitations).toContain("historycznych kursów");
   });
 
+  it("compares coupon-focused model refinements against the deployed 730-day recency baseline", () => {
+    const history = archiveHistory().map((row) => ({ ...row, league_id: TARGET.league_id }));
+    const result = evaluateEuropeanArchiveHistoryDepthBacktest(
+      [TARGET],
+      new Map([[TARGET.fixture_id, history]]),
+      { includeElo: true },
+    );
+    const comparison = result.coupon_model_enhancement_comparison;
+
+    expect(comparison.baseline_model_id).toBe("poisson_recency_730d");
+    expect(comparison.baseline_label).toContain("730 dni");
+    expect(comparison.paired_fixtures).toBe(1);
+    expect(comparison.baseline.overall.eligible_picks).toBeGreaterThanOrEqual(0);
+    expect(comparison.candidates.some((candidate) => candidate.model_id === "dixon_coles_recency_730d_rho_-0.03")).toBe(true);
+    expect(comparison.candidates.some((candidate) => candidate.model_id === "temperature_recency_730d_0.7")).toBe(true);
+    expect(comparison.candidates.some((candidate) => candidate.model_id === "elo_recency_730d_weight_0.1")).toBe(true);
+    expect(comparison.candidates.every((candidate) => candidate.options.recency_half_life_days === 730)).toBe(true);
+    expect(comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
+    expect(comparison.candidates.every((candidate) => candidate.baseline_metrics.overall.eligible_picks >= 0)).toBe(true);
+    expect(comparison.methodology).toContain("ten samych targetach");
+  });
+
   it("rebuilds same-league Elo only from results strictly before kickoff", () => {
     const history = [
       ...Array.from({ length: 5 }, (_, index) => ({
