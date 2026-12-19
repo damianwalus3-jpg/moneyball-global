@@ -10,6 +10,8 @@ export interface HistoricalMatchRow {
   home_score: number | null;
   away_score: number | null;
   source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE";
+  /** Provider/archive league identifier; optional for legacy owner records. */
+  league_id?: number | null;
 }
 
 export interface RecentTeamGame {
@@ -57,6 +59,10 @@ export interface PoissonModelOptions {
   venue_shrinkage_matches?: number;
   /** Experimental Dixon-Coles low-score dependence parameter; omitted means independent Poisson. */
   dixon_coles_rho?: number;
+  /** League-average goals scored by home teams, calculated strictly before target kickoff. */
+  league_home_goals_avg?: number;
+  /** League-average goals scored by away teams, calculated strictly before target kickoff. */
+  league_away_goals_avg?: number;
 }
 
 export interface ModelMarketPick {
@@ -263,8 +269,36 @@ export function calculatePoissonPicks(
   const homeConceding = halfLifeDays != null
     ? recencyAdjustedVenueAverage(home, "HOME", "goals_against", halfLifeDays, shrinkageMatches) ?? home.avg_home_goals_against ?? home.avg_goals_against
     : home.avg_home_goals_against ?? home.avg_goals_against;
-  const homeRate = Math.max(0.2, Math.min(3.8, ((homeScoring + awayConceding) / 2) * 1.06));
-  const awayRate = Math.max(0.2, Math.min(3.8, (awayScoring + homeConceding) / 2));
+  const leagueHome = options?.league_home_goals_avg;
+  const leagueAway = options?.league_away_goals_avg;
+  const hasLeagueBaseline = Number.isFinite(leagueHome) && Number.isFinite(leagueAway) &&
+    (leagueHome ?? 0) >= 0.3 && (leagueHome ?? 0) <= 4.5 &&
+    (leagueAway ?? 0) >= 0.2 && (leagueAway ?? 0) <= 4.0;
+  let homeRate: number;
+  let awayRate: number;
+  if (hasLeagueBaseline) {
+    // Multiplicative attack/defence strengths relative to the target league.
+    // Venue rates are shrunk toward the league mean so small home/away samples
+    // do not produce extreme multipliers.
+    const priorMatches = shrinkageMatches;
+    const relativeStrength = (observedRate: number | null, observations: number, priorMean: number) => {
+      if (!Number.isFinite(observedRate) || !Number.isFinite(priorMean) || priorMean <= 0) return 1;
+      const sampleSize = Number.isFinite(observations) ? Math.max(0, observations) : 0;
+      const shrunkRate = ((observedRate as number) * sampleSize + priorMean * priorMatches) /
+        (sampleSize + priorMatches);
+      return Math.max(0.2, Math.min(3.0, shrunkRate / priorMean));
+    };
+    const homeAttack = relativeStrength(home.avg_home_goals_for ?? home.avg_goals_for, home.home_matches, leagueHome as number);
+    const awayDefence = relativeStrength(away.avg_away_goals_against ?? away.avg_goals_against, away.away_matches, leagueHome as number);
+    const awayAttack = relativeStrength(away.avg_away_goals_for ?? away.avg_goals_for, away.away_matches, leagueAway as number);
+    const homeDefence = relativeStrength(home.avg_home_goals_against ?? home.avg_goals_against, home.home_matches, leagueAway as number);
+    homeRate = Math.max(0.2, Math.min(3.8, (leagueHome as number) * homeAttack * awayDefence));
+    awayRate = Math.max(0.2, Math.min(3.8, (leagueAway as number) * awayAttack * homeDefence));
+  } else {
+    // Original independent-Poisson baseline; unchanged unless league means are supplied.
+    homeRate = Math.max(0.2, Math.min(3.8, ((homeScoring + awayConceding) / 2) * 1.06));
+    awayRate = Math.max(0.2, Math.min(3.8, (awayScoring + homeConceding) / 2));
+  }
   const homeDistribution = poisson(homeRate);
   const awayDistribution = poisson(awayRate);
   const requestedRho = options?.dixon_coles_rho;
