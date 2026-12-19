@@ -46,6 +46,41 @@ export interface EuropeanArchiveBacktestMetrics {
   calibration_error: number | null;
 }
 
+export interface CouponSelectionMetric {
+  eligible_picks: number;
+  wins: number;
+  hit_rate_percent: number | null;
+  coverage_percent: number;
+  mean_probability_percent: number | null;
+  brier_score: number | null;
+  calibration_gap_percentage_points: number | null;
+}
+
+export interface CouponSelectionMetrics {
+  overall: CouponSelectionMetric;
+  markets: {
+    "1X2": CouponSelectionMetric;
+    "DOUBLE_CHANCE": CouponSelectionMetric;
+    "GOALS": CouponSelectionMetric;
+  };
+}
+
+export interface CouponSelectionComparison {
+  threshold_probability_percent: number;
+  paired_fixtures: number;
+  baseline: CouponSelectionMetrics;
+  candidates: Array<{
+    half_life_days: number;
+    paired_fixtures: number;
+    metrics: CouponSelectionMetrics;
+    overall_hit_rate_change_percentage_points: number | null;
+    overall_brier_improvement: number | null;
+    overall_coverage_change_percentage_points: number | null;
+  }>;
+  methodology: string;
+  limitations: string;
+}
+
 export interface EuropeanArchiveBacktestResponse {
   status: "completed" | "insufficient_data";
   generated_at: string;
@@ -106,6 +141,7 @@ export interface EuropeanArchiveHistoryDepthComparison {
     }>;
     methodology: string;
   };
+  coupon_selection_comparison: CouponSelectionComparison;
   league_strength_comparison?: {
     baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
     eligible_targets: number;
@@ -170,12 +206,80 @@ export interface EuropeanArchiveHistoryDepthComparison {
   };
 }
 
+type CouponPickMarket = "1X2" | "DOUBLE_CHANCE" | "GOALS";
+
+interface ScoredCouponPick {
+  market: CouponPickMarket;
+  selection: string;
+  probability: number;
+  hit: boolean;
+}
+
 interface ScoredPrediction {
   fixture_id: number;
   archive_matches_used: number;
   actual: "1" | "X" | "2";
   predicted: "1" | "X" | "2";
   probabilities: Record<"1" | "X" | "2", number>;
+  coupon_pick: ScoredCouponPick | null;
+  coupon_market_picks: Record<CouponPickMarket, ScoredCouponPick | null>;
+}
+
+type PredictedMarketPick = ReturnType<typeof calculatePoissonPicks>[number];
+
+/** The live Moneyball coupon threshold is strictly greater than 65%. */
+export function isCouponSelectionProbabilityEligible(probability: number | null | undefined): boolean {
+  return probability != null && Number.isFinite(probability) && probability > 65;
+}
+
+function couponPickHit(target: EuropeanArchiveBacktestTarget, market: CouponPickMarket, selection: string): boolean {
+  const home = target.home_score;
+  const away = target.away_score;
+  const total = home + away;
+  switch (market) {
+    case "1X2":
+      if (selection === "1") return home > away;
+      if (selection === "X") return home === away;
+      if (selection === "2") return away > home;
+      return false;
+    case "DOUBLE_CHANCE":
+      if (selection === "1X") return home >= away;
+      if (selection === "X2") return away >= home;
+      if (selection === "12") return home !== away;
+      return false;
+    case "GOALS":
+      switch (selection) {
+        case "BTTS_YES": return home > 0 && away > 0;
+        case "BTTS_NO": return home === 0 || away === 0;
+        case "OVER_1.5": return total >= 2;
+        case "UNDER_1.5": return total < 2;
+        case "OVER_2.5": return total >= 3;
+        case "UNDER_2.5": return total < 3;
+        case "OVER_3.5": return total >= 4;
+        case "UNDER_3.5": return total < 4;
+        default: return false;
+      }
+  }
+}
+
+function bestCouponPick(
+  target: EuropeanArchiveBacktestTarget,
+  picks: PredictedMarketPick[],
+  market?: CouponPickMarket,
+): ScoredCouponPick | null {
+  const best = picks
+    .filter((pick) => isCouponSelectionProbabilityEligible(pick.probability) &&
+      (market == null || pick.market === market))
+    .reduce<PredictedMarketPick | null>((selected, pick) =>
+      selected == null || pick.probability > selected.probability ? pick : selected, null);
+  if (!best) return null;
+  const probability = best.probability / 100;
+  return {
+    market: best.market,
+    selection: best.selection,
+    probability,
+    hit: couponPickHit(target, best.market, best.selection),
+  };
 }
 
 function safeInteger(value: unknown): number | null {
@@ -374,6 +478,12 @@ function scorePrediction(
       coverage < 55) return null;
 
   const picks = calculatePoissonPicks(home, away, modelOptions);
+  const couponPick = bestCouponPick(target, picks);
+  const couponMarketPicks: Record<CouponPickMarket, ScoredCouponPick | null> = {
+    "1X2": bestCouponPick(target, picks, "1X2"),
+    "DOUBLE_CHANCE": bestCouponPick(target, picks, "DOUBLE_CHANCE"),
+    "GOALS": bestCouponPick(target, picks, "GOALS"),
+  };
   const probabilities: Record<"1" | "X" | "2", number> = { "1": 0, X: 0, "2": 0 };
   for (const pick of picks) {
     if (pick.market === "1X2" && (pick.selection === "1" || pick.selection === "X" || pick.selection === "2")) {
@@ -401,6 +511,8 @@ function scorePrediction(
     actual: actualOutcome(target.home_score, target.away_score),
     predicted,
     probabilities,
+    coupon_pick: couponPick,
+    coupon_market_picks: couponMarketPicks,
   };
 }
 
@@ -455,6 +567,55 @@ function metricsFor(
     brier_score: Math.round((brierTotal / rows.length) * 10000) / 10000,
     log_loss: Math.round((logLossTotal / rows.length) * 10000) / 10000,
     calibration_error: Math.round(calibrationError * 10000) / 10000,
+  };
+}
+
+function couponSelectionMetric(
+  rows: ScoredPrediction[],
+  totalTargets: number,
+  select: (row: ScoredPrediction) => ScoredCouponPick | null,
+): CouponSelectionMetric {
+  const picks = rows.flatMap((row) => {
+    const pick = select(row);
+    return pick ? [pick] : [];
+  });
+  if (!picks.length) {
+    return {
+      eligible_picks: 0,
+      wins: 0,
+      hit_rate_percent: null,
+      coverage_percent: 0,
+      mean_probability_percent: null,
+      brier_score: null,
+      calibration_gap_percentage_points: null,
+    };
+  }
+  const wins = picks.filter((pick) => pick.hit).length;
+  const hitRate = wins / picks.length;
+  const meanProbability = picks.reduce((sum, pick) => sum + pick.probability, 0) / picks.length;
+  const brier = picks.reduce((sum, pick) => sum + (pick.probability - (pick.hit ? 1 : 0)) ** 2, 0) / picks.length;
+  return {
+    eligible_picks: picks.length,
+    wins,
+    hit_rate_percent: Math.round(hitRate * 1000) / 10,
+    coverage_percent: totalTargets ? Math.round((picks.length / totalTargets) * 1000) / 10 : 0,
+    mean_probability_percent: Math.round(meanProbability * 1000) / 10,
+    brier_score: Math.round(brier * 10000) / 10000,
+    calibration_gap_percentage_points: Math.round(Math.abs(meanProbability - hitRate) * 1000) / 10,
+  };
+}
+
+function couponSelectionMetricsForRows(
+  rows: ScoredPrediction[],
+  totalTargets: number,
+): CouponSelectionMetrics {
+  return {
+    overall: couponSelectionMetric(rows, totalTargets, (row) => row.coupon_pick),
+    markets: {
+      "1X2": couponSelectionMetric(rows, totalTargets, (row) => row.coupon_market_picks["1X2"]),
+      "DOUBLE_CHANCE": couponSelectionMetric(rows, totalTargets, (row) => row.coupon_market_picks["DOUBLE_CHANCE"]),
+      "GOALS": couponSelectionMetric(rows, totalTargets, (row) => row.coupon_market_picks["GOALS"]),
+    },
   };
 }
 
@@ -589,6 +750,60 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       calibration_error_improvement: delta(candidateMetrics.calibration_error, baselineMetrics.calibration_error),
     };
   });
+  // Evaluate the probability-qualified candidate actually closest to coupon use:
+  // at most one highest-probability pick per fixture, plus a separate market breakdown.
+  // All models are scored on the same fixtures for which the baseline and every recency
+  // candidate produced a forecast.
+  const recencyRowsByHalfLife = new Map(recencyHalfLives.map((halfLife) => [
+    halfLife,
+    new Map((recencyRows.get(halfLife) ?? []).map((row) => [row.fixture_id, row])),
+  ] as const));
+  const couponCommonFixtureIds = targets.flatMap((target) => {
+    const fixtureId = target.fixture_id;
+    if (!eightyByFixture.has(fixtureId)) return [];
+    return recencyHalfLives.every((halfLife) => recencyRowsByHalfLife.get(halfLife)?.has(fixtureId))
+      ? [fixtureId] : [];
+  });
+  const couponBaselineRows = couponCommonFixtureIds.flatMap((fixtureId) => {
+    const row = eightyByFixture.get(fixtureId);
+    return row ? [row] : [];
+  });
+  const couponBaselineMetrics = couponSelectionMetricsForRows(couponBaselineRows, couponCommonFixtureIds.length);
+  const couponSelectionCandidates = recencyHalfLives.map((halfLife) => {
+    const rowsByFixture = recencyRowsByHalfLife.get(halfLife);
+    const candidateRows = couponCommonFixtureIds.flatMap((fixtureId) => {
+      const row = rowsByFixture?.get(fixtureId);
+      return row ? [row] : [];
+    });
+    const metrics = couponSelectionMetricsForRows(candidateRows, couponCommonFixtureIds.length);
+    const hitRateChange = delta(
+      couponBaselineMetrics.overall.hit_rate_percent,
+      metrics.overall.hit_rate_percent,
+    );
+    const brierImprovement = couponBaselineMetrics.overall.brier_score == null || metrics.overall.brier_score == null
+      ? null
+      : Math.round((couponBaselineMetrics.overall.brier_score - metrics.overall.brier_score) * 1000) / 1000;
+    return {
+      half_life_days: halfLife,
+      paired_fixtures: candidateRows.length,
+      metrics,
+      overall_hit_rate_change_percentage_points: hitRateChange,
+      overall_brier_improvement: brierImprovement,
+      overall_coverage_change_percentage_points: delta(
+        couponBaselineMetrics.overall.coverage_percent,
+        metrics.overall.coverage_percent,
+      ),
+    };
+  });
+  const couponSelectionComparison: CouponSelectionComparison = {
+    threshold_probability_percent: 65,
+    paired_fixtures: couponCommonFixtureIds.length,
+    baseline: couponBaselineMetrics,
+    candidates: couponSelectionCandidates,
+    methodology: "Dla każdego zakończonego meczu model generuje typy 1X2, Double Chance i GOALS. W podstawowym wyniku zostaje najwyższe prawdopodobieństwo ściśle powyżej 65%, maksymalnie jeden typ na mecz (tak jak przy blokadzie ponownego użycia meczu w generatorze kuponów). Dodatkowo oceniamy najlepszy kwalifikujący się typ osobno w każdym rynku. Porównanie jest chronologiczne i parowane na identycznych meczach.",
+    limitations: "To test jakości prawdopodobieństw w puli kuponowej, nie pełna symulacja kuponu: archiwum nie ma wiarygodnych historycznych kursów, więc nie da się odtworzyć filtra EV >= +3%, świeżości kursów, dokładnego składu kuponów, ROI ani zysku.",
+  };
+
   const calibrationCandidates = probabilityTemperatures.map((temperature) => {
     const candidateByFixture = new Map((calibrationRows.get(temperature) ?? []).map((row) => [row.fixture_id, row]));
     const pairedBaselineRows: ScoredPrediction[] = [];
@@ -726,6 +941,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       candidates: recencyCandidates,
       methodology: "Chronologiczna próba tych samych targetów i historia do 80 wyników; wagi wykładnicze z połowicznym zanikiem 180/365/730 dni i kurczenie statystyk dom/wyjazd do średniej całej drużyny. To eksperyment, nie zmiana skanera produkcyjnego.",
     },
+    coupon_selection_comparison: couponSelectionComparison,
     ...(options.includeElo ? {
       elo_blend_comparison: {
         baseline_equal_weighted_80: eloBaselineMetrics,
