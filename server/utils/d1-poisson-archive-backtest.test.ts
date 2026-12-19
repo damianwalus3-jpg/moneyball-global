@@ -147,7 +147,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(comparison.candidates.every((candidate) => candidate.options.recency_half_life_days === 730)).toBe(true);
     expect(comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
     expect(comparison.candidates.every((candidate) => candidate.baseline_metrics.overall.eligible_picks >= 0)).toBe(true);
-    expect(comparison.methodology).toContain("ten samych targetach");
+    expect(comparison.methodology).toContain("tych samych targetach");
   });
 
   it("rebuilds same-league Elo only from results strictly before kickoff", () => {
