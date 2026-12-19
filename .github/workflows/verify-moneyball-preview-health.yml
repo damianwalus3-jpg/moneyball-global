@@ -576,6 +576,19 @@ jobs:
                   if not isinstance(metrics.get(field), (int, float)):
                       raise SystemExit(f"FAIL: missing paired {label}.{field}: {metrics.get(field)!r}")
 
+          depth = payload.get("history_depth_comparison") or {}
+          depth_count = depth.get("paired_fixtures")
+          if not isinstance(depth_count, int) or depth_count < 30:
+              raise SystemExit(
+                  f"FAIL: expected at least 30 paired targets for 10-vs-20 history depth; got {depth_count!r}"
+              )
+          for label, metrics in (("10-match", depth.get("history_10")), ("20-match", depth.get("history_20"))):
+              if not isinstance(metrics, dict) or metrics.get("predictions") != depth_count:
+                  raise SystemExit(f"FAIL: incomplete paired {label} depth metrics: {metrics!r}")
+              for field in ("accuracy_percent", "brier_score", "log_loss", "calibration_error"):
+                  if not isinstance(metrics.get(field), (int, float)):
+                      raise SystemExit(f"FAIL: missing paired {label}.{field}: {metrics.get(field)!r}")
+
           notes = payload.get("notes") or []
           if not any("kontrolowana symulacja" in str(note) for note in notes):
               raise SystemExit("FAIL: synthetic benchmark is missing its methodology label.")
@@ -590,6 +603,13 @@ jobs:
           print(f"Log-loss improvement: {paired.get('log_loss_improvement')}")
           print(f"Calibration-error improvement: {paired.get('calibration_error_improvement')}")
           print("NOTE: synthetic public-archive ablation only; not user history, ROI or profitability evidence.")
+          print(f"10-match accuracy: {depth['history_10']['accuracy_percent']}%")
+          print(f"20-match accuracy: {depth['history_20']['accuracy_percent']}%")
+          print(f"10-vs-20 accuracy delta (percentage points): {depth.get('accuracy_change_percentage_points')}")
+          print(f"10-vs-20 Brier improvement: {depth.get('brier_improvement')}")
+          print(f"10-vs-20 log-loss improvement: {depth.get('log_loss_improvement')}")
+          print(f"10-vs-20 calibration-error improvement: {depth.get('calibration_error_improvement')}")
+          print(f"10-vs-20 paired sample: {depth_count}")
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("## Synthetic paired archive ablation (not user history)\n\n")
@@ -601,6 +621,15 @@ jobs:
               summary.write(f"- Log-loss improvement: {paired.get('log_loss_improvement')}\n")
               summary.write(f"- Calibration-error improvement: {paired.get('calibration_error_improvement')}\n")
               summary.write("- This is a controlled synthetic history ablation, not account data or ROI proof.\n")
+              summary.write("\n## 10 versus 20 recent matches (same targets)\n\n")
+              summary.write(f"- Paired targets: {depth_count}\n")
+              summary.write(f"- 10-match accuracy: {depth['history_10']['accuracy_percent']}%\n")
+              summary.write(f"- 20-match accuracy: {depth['history_20']['accuracy_percent']}%\n")
+              summary.write(f"- Accuracy delta (percentage points): {depth.get('accuracy_change_percentage_points')}\n")
+              summary.write(f"- Brier improvement: {depth.get('brier_improvement')}\n")
+              summary.write(f"- Log-loss improvement: {depth.get('log_loss_improvement')}\n")
+              summary.write(f"- Calibration-error improvement: {depth.get('calibration_error_improvement')}\n")
+              summary.write("- Synthetic public archive only; not user history or ROI evidence.\n")
           PY
 
       - name: Remove one-time Preview import secret
