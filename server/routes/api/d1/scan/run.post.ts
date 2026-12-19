@@ -994,12 +994,14 @@ export default defineHandler(async(event)=>{
         +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
-        +"; historia drużyn: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
-        +"; cache="+historySync.cached_teams
-        +"; wyniki zapisane="+historySync.results_saved
-        +"; teams_pending="+historySync.teams_pending
-        +"; history_complete="+String(historySync.complete)
-        +(historySync.skipped_reason?"; historia_powód="+historySync.skipped_reason:"")
+        +(historySync
+          ?"; historia drużyn: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
+            +"; cache="+historySync.cached_teams
+            +"; wyniki zapisane="+historySync.results_saved
+            +"; teams_pending="+historySync.teams_pending
+            +"; history_complete="+String(historySync.complete)
+            +(historySync.skipped_reason?"; historia_powód="+historySync.skipped_reason:"")
+          :"; historia drużyn: wspólna baza D1")
         +(browserMode?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
         +(importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
           +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
