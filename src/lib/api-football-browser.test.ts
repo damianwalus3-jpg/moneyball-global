@@ -160,7 +160,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const second = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY);
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("/predictions?fixture="))).toHaveLength(1);
-    expect(second.api_football_predictions).toMatchObject(first.api_football_predictions);
+    expect(second.api_football_predictions).toEqual(first.api_football_predictions);
     expect(second.api_football_prediction_stats).toMatchObject({
       requests_made: 0,
       cache_hits: 1,
