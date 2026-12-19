@@ -6,6 +6,7 @@ import {
   calculateChronologicalLeagueElo,
   evaluateEuropeanArchiveHistoryDepthBacktest,
   EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE,
+  isCouponSelectionProbabilityEligible,
   runD1EuropeanArchiveBacktest,
   type EuropeanArchiveBacktestTarget,
 } from "./d1-poisson-archive-backtest";
@@ -58,6 +59,75 @@ function archiveHistory(): HistoricalMatchRow[] {
 }
 
 describe("chronological European archive Poisson backtest", () => {
+  it("uses the strict greater-than-65% Moneyball coupon threshold", () => {
+    expect(isCouponSelectionProbabilityEligible(65)).toBe(false);
+    expect(isCouponSelectionProbabilityEligible(65.0)).toBe(false);
+    expect(isCouponSelectionProbabilityEligible(65.1)).toBe(true);
+    expect(isCouponSelectionProbabilityEligible(100)).toBe(true);
+    expect(isCouponSelectionProbabilityEligible(null)).toBe(false);
+    expect(isCouponSelectionProbabilityEligible(Number.NaN)).toBe(false);
+  });
+
+  it("scores the best eligible coupon pick and market breakdown on the same chronological fixture", () => {
+    const target = { ...TARGET, home_score: 2, away_score: 0 };
+    const history: HistoricalMatchRow[] = [
+      ...Array.from({ length: 10 }, (_, index) => ({
+        id: "EUROPEAN_ARCHIVE:coupon-home-" + index,
+        league_id: target.league_id,
+        home_team: target.home_team,
+        away_team: "Coupon Opponent H" + index,
+        competition: target.competition,
+        country: target.country,
+        kickoff_at: new Date(Date.parse(target.kickoff_at) - (index + 1) * 3 * 86400000).toISOString(),
+        home_score: 3,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE" as const,
+      })),
+      ...Array.from({ length: 10 }, (_, index) => ({
+        id: "EUROPEAN_ARCHIVE:coupon-away-" + index,
+        league_id: target.league_id,
+        home_team: "Coupon Opponent A" + index,
+        away_team: target.away_team,
+        competition: target.competition,
+        country: target.country,
+        kickoff_at: new Date(Date.parse(target.kickoff_at) - (index + 1) * 3 * 86400000 - 3600000).toISOString(),
+        home_score: 0,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE" as const,
+      })),
+      // A result after kickoff must not leak into the forecast.
+      {
+        id: "EUROPEAN_ARCHIVE:coupon-future",
+        league_id: target.league_id,
+        home_team: target.home_team,
+        away_team: target.away_team,
+        competition: target.competition,
+        country: target.country,
+        kickoff_at: new Date(Date.parse(target.kickoff_at) + 86400000).toISOString(),
+        home_score: 0,
+        away_score: 9,
+        source_type: "EUROPEAN_ARCHIVE",
+      },
+    ];
+    const result = evaluateEuropeanArchiveHistoryDepthBacktest(
+      [target],
+      new Map([[target.fixture_id, history]]),
+    );
+    const comparison = result.coupon_selection_comparison;
+
+    expect(comparison.threshold_probability_percent).toBe(65);
+    expect(comparison.paired_fixtures).toBe(1);
+    expect(comparison.baseline.overall.eligible_picks).toBe(1);
+    expect(comparison.baseline.overall.wins).toBe(1);
+    expect(comparison.baseline.overall.hit_rate_percent).toBe(100);
+    expect(comparison.baseline.markets["1X2"].eligible_picks).toBe(1);
+    expect(comparison.baseline.markets["DOUBLE_CHANCE"].eligible_picks).toBe(1);
+    expect(comparison.baseline.markets["GOALS"].eligible_picks).toBe(1);
+    expect(comparison.candidates.map((candidate) => candidate.half_life_days)).toEqual([180, 365, 730]);
+    expect(comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
+    expect(comparison.limitations).toContain("historycznych kursów");
+  });
+
   it("rebuilds same-league Elo only from results strictly before kickoff", () => {
     const history = [
       ...Array.from({ length: 5 }, (_, index) => ({

@@ -530,6 +530,25 @@ export interface D1EuropeanArchiveBacktestMetrics {
   calibration_error: number | null;
 }
 
+export interface D1CouponSelectionMetric {
+  eligible_picks: number;
+  wins: number;
+  hit_rate_percent: number | null;
+  coverage_percent: number;
+  mean_probability_percent: number | null;
+  brier_score: number | null;
+  calibration_gap_percentage_points: number | null;
+}
+
+export interface D1CouponSelectionMetrics {
+  overall: D1CouponSelectionMetric;
+  markets: {
+    "1X2": D1CouponSelectionMetric;
+    "DOUBLE_CHANCE": D1CouponSelectionMetric;
+    "GOALS": D1CouponSelectionMetric;
+  };
+}
+
 export interface D1EuropeanArchiveBacktestResult {
   status: "completed" | "insufficient_data";
   generated_at: string;
@@ -598,6 +617,21 @@ export interface D1EuropeanArchiveBacktestResult {
         calibration_error_improvement: number | null;
       }>;
       methodology: string;
+    };
+    coupon_selection_comparison?: {
+      threshold_probability_percent: number;
+      paired_fixtures: number;
+      baseline: D1CouponSelectionMetrics;
+      candidates: Array<{
+        half_life_days: number;
+        paired_fixtures: number;
+        metrics: D1CouponSelectionMetrics;
+        overall_hit_rate_change_percentage_points: number | null;
+        overall_brier_improvement: number | null;
+        overall_coverage_change_percentage_points: number | null;
+      }>;
+      methodology: string;
+      limitations: string;
     };
   };
   notes: string[];

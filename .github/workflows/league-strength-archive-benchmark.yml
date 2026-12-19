@@ -6,14 +6,16 @@ on:
       - bench/league-strength-walk-forward-20261219
       - bench/probability-temperature-calibration-20261219
       - bench/chronological-elo-1x2-20261219
+      - bench/coupon-threshold-selection-20261219
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: moneyball-production-archive-benchmark
-  cancel-in-progress: false
+  # Isolate coupon-selection evaluation from the long-running model-wide benchmark.
+  group: moneyball-coupon-threshold-archive-benchmark
+  cancel-in-progress: true
 
 jobs:
   benchmark:
