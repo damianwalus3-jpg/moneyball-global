@@ -702,6 +702,47 @@ function backtestArchiveCandidatesSql(countryCount: number): string {
   );
 }
 
+async function readArchiveCandidateBatch(
+  db: D1DatabaseBinding,
+  targetBatch: EuropeanArchiveBacktestTarget[],
+): Promise<Map<number, HistoricalMatchRow[]>> {
+  const searchPlan = buildEuropeanArchiveHistorySearchPlan(targetBatch.map((target) => ({
+    country: target.country,
+    home_team: target.home_team,
+    away_team: target.away_team,
+    kickoff_at: target.kickoff_at,
+  })));
+  const empty = new Map<number, HistoricalMatchRow[]>();
+  if (!searchPlan.countries.length || !searchPlan.search_entries.length) return empty;
+
+  const latestKickoff = targetBatch.reduce((latest, target) =>
+    Math.max(latest, Date.parse(target.kickoff_at)), Number.NEGATIVE_INFINITY);
+  if (!Number.isFinite(latestKickoff)) return empty;
+  const before = new Date(latestKickoff).toISOString();
+
+  try {
+    const result = await db.prepare(backtestArchiveCandidatesSql(searchPlan.countries.length))
+      .bind(
+        ...searchPlan.countries,
+        EUROPEAN_ARCHIVE_HISTORY_START_AT,
+        before,
+        JSON.stringify(searchPlan.search_entries),
+      )
+      .all<Record<string, unknown>>();
+    return archiveCandidatesByTarget(result.results ?? [], targetBatch);
+  } catch (error) {
+    // D1 can reject a broad JSON/team lookup under load. Retry the same
+    // read-only work in smaller chronological slices; never drop a failed
+    // slice or silently return partial history.
+    if (targetBatch.length <= 1) throw error;
+    const midpoint = Math.ceil(targetBatch.length / 2);
+    const left = await readArchiveCandidateBatch(db, targetBatch.slice(0, midpoint));
+    const right = await readArchiveCandidateBatch(db, targetBatch.slice(midpoint));
+    for (const [fixtureId, rows] of right) left.set(fixtureId, rows);
+    return left;
+  }
+}
+
 export async function runD1EuropeanArchiveBacktest(
   db: D1DatabaseBinding,
   ownerId: string,
@@ -779,31 +820,8 @@ export async function runD1EuropeanArchiveBacktest(
     // nested JSON token checks and failed on the production D1 database.
     for (let offset = 0; offset < targets.length; offset += EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE) {
       const targetBatch = targets.slice(offset, offset + EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
-      const searchPlan = buildEuropeanArchiveHistorySearchPlan(targetBatch.map((target) => ({
-        country: target.country,
-        home_team: target.home_team,
-        away_team: target.away_team,
-        kickoff_at: target.kickoff_at,
-      })));
-      if (!searchPlan.countries.length || !searchPlan.search_entries.length) continue;
-
-      const latestKickoff = targetBatch.reduce((latest, target) =>
-        Math.max(latest, Date.parse(target.kickoff_at)), Number.NEGATIVE_INFINITY);
-      if (!Number.isFinite(latestKickoff)) continue;
-      const before = new Date(latestKickoff).toISOString();
-      const archiveHistoryResult = await runD1BacktestStage("archive_history_batch", () =>
-        db.prepare(backtestArchiveCandidatesSql(searchPlan.countries.length))
-          .bind(
-            ...searchPlan.countries,
-            EUROPEAN_ARCHIVE_HISTORY_START_AT,
-            before,
-            JSON.stringify(searchPlan.search_entries),
-          )
-          .all<Record<string, unknown>>(),
-      );
-      const batchHistory = archiveCandidatesByTarget(
-        archiveHistoryResult.results ?? [],
-        targetBatch,
+      const batchHistory = await runD1BacktestStage("archive_history_batch", () =>
+        readArchiveCandidateBatch(db, targetBatch),
       );
       for (const [fixtureId, rows] of batchHistory) archiveHistory.set(fixtureId, rows);
     }
