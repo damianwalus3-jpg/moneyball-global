@@ -514,7 +514,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   } else if (archiveHistoryLinks === 0) {
     notes.push("W próbie nie znaleziono wcześniejszych meczów archiwalnych dla badanych drużyn. Sprawdź zakres i pokrycie importu.");
   } else if (archiveHistoryMatchesUsed === 0) {
-    notes.push("Odczytano kandydatów z archiwum, ale po kontroli kraju, nazw, dat i duplikatów żadna archiwalna próbka nie weszła do 10 ostatnich wyników modelu.");
+    notes.push("Odczytano kandydatów z archiwum, ale po kontroli kraju, nazw, dat i duplikatów żadna próbka archiwalna od 2025-01-01 nie weszła do historii modelu.");
   }
 
   const status = targets.length > 0 && archiveHistoryLinks > 0 && archiveHistoryMatchesUsed > 0
