@@ -14,9 +14,9 @@ import {
   type HistoricalMatchRow,
 } from "./d1-prediction-engine";
 
-export const EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS = 180;
+export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = EUROPEAN_ARCHIVE_HISTORY_START_DATE;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
-export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE = 8;
+export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON = 8;
 const MIN_HISTORY_MATCHES_PER_TEAM = 4;
 // Keep up to 80 chronological results per team, starting with 2025-01-01.
 const MAX_ARCHIVE_MATCHES_PER_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
@@ -46,6 +46,7 @@ export interface EuropeanArchiveBacktestResponse {
   status: "completed" | "insufficient_data";
   generated_at: string;
   window_days: number;
+  window_start_date: string;
   history_start_date: string;
   history_lookback_days: number;
   archive_fixtures_available: number;
@@ -502,6 +503,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   const hasPairedPredictions = pairedBaseline.length > 0;
   const notes = [
     "Test walk-forward: mecze są oceniane chronologicznie, a historia każdego meczu jest odcinana na jego godzinie rozpoczęcia.",
+    "Cele testowe pochodzą ze wszystkich dostępnych zakończonych meczów od 2025-01-01, maksymalnie 8 spotkań na ligę i sezon, do 200 łącznie.",
     args.baselineMode === "synthetic_limited_archive"
       ? "Wersja bazowa to kontrolowana symulacja: do czterech wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
       : "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
@@ -531,7 +533,8 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   return {
     status,
     generated_at: generatedAt.toISOString(),
-    window_days: EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS,
+    window_days: historyLookbackDays,
+    window_start_date: EUROPEAN_ARCHIVE_BACKTEST_START_DATE,
     history_start_date: EUROPEAN_ARCHIVE_HISTORY_START_DATE,
     history_lookback_days: historyLookbackDays,
     archive_fixtures_available: args.archiveFixturesAvailable ?? 0,
@@ -610,7 +613,7 @@ export async function runD1EuropeanArchiveBacktest(
   const historyLookbackDays = Number.isFinite(historyStartAt)
     ? Math.max(0, Math.ceil((now.getTime() - historyStartAt) / (24 * 60 * 60 * 1000)))
     : 0;
-  const windowStart = new Date(now.getTime() - EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const windowStart = EUROPEAN_ARCHIVE_HISTORY_START_AT;
   const windowEnd = generatedAt;
   const [archiveCounts, targetsResult, ownerHistoryResult] = await Promise.all([
     db.prepare(
@@ -628,10 +631,10 @@ export async function runD1EuropeanArchiveBacktest(
         "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
         "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL" +
       "), ranked AS (" +
-        "SELECT *,ROW_NUMBER() OVER (PARTITION BY league_id ORDER BY kickoff_at DESC,fixture_id DESC) AS league_rank FROM eligible" +
+        "SELECT *,ROW_NUMBER() OVER (PARTITION BY league_id,season ORDER BY kickoff_at DESC,fixture_id DESC) AS league_rank FROM eligible" +
       ") " +
       "SELECT fixture_id,league_id,competition,country,kickoff_at,home_team,away_team,fulltime_home,fulltime_away " +
-      "FROM ranked WHERE league_rank<=" + EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE + " " +
+      "FROM ranked WHERE league_rank<=" + EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON + " " +
       "ORDER BY kickoff_at DESC,fixture_id DESC LIMIT " + EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES,
     ).bind(windowStart, windowEnd).all<Record<string, unknown>>(),
     options.baselineMode === "synthetic_limited_archive"
