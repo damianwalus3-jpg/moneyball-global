@@ -416,16 +416,17 @@ function archiveCandidatesByTarget(
       const isAwayTeam = teamNamesMatch(row.home_team, target.away_team) ||
         teamNamesMatch(row.away_team, target.away_team);
       if (!isHomeTeam && !isAwayTeam) continue;
-      if ((isHomeTeam && homeAppearances >= MAX_ARCHIVE_MATCHES_PER_TEAM) ||
-          (isAwayTeam && awayAppearances >= MAX_ARCHIVE_MATCHES_PER_TEAM)) continue;
+      const countForHome = isHomeTeam && homeAppearances < MAX_ARCHIVE_MATCHES_PER_TEAM;
+      const countForAway = isAwayTeam && awayAppearances < MAX_ARCHIVE_MATCHES_PER_TEAM;
+      if (!countForHome && !countForAway) continue;
 
       const rowId = String(row.id);
       if (!selectedIds.has(rowId)) {
         selected.push(row);
         selectedIds.add(rowId);
       }
-      if (isHomeTeam) homeAppearances += 1;
-      if (isAwayTeam) awayAppearances += 1;
+      if (countForHome) homeAppearances += 1;
+      if (countForAway) awayAppearances += 1;
       if (homeAppearances >= MAX_ARCHIVE_MATCHES_PER_TEAM &&
           awayAppearances >= MAX_ARCHIVE_MATCHES_PER_TEAM) break;
     }
