@@ -35,7 +35,7 @@ export default defineHandler(async (event) => {
       env.DB,
       "moneyball-preview-synthetic-archive-validation",
       new Date(),
-      { baselineMode: "synthetic_limited_archive" },
+      { baselineMode: "synthetic_limited_archive", includeHistoryDepth: true },
     );
     return jsonResponse({ ok: true, ...result });
   } catch (error) {
