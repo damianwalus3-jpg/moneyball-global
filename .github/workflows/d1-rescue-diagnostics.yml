@@ -66,7 +66,7 @@ jobs:
             bunx wrangler d1 migrations apply "$database" --remote --force
           done
 
-      - name: Verify all fourteen migrations and database bindings
+      - name: Verify all fifteen migrations and database bindings
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -91,13 +91,13 @@ jobs:
               if isinstance(item, dict):
                   rows.extend(item.get("results") or [])
           count = int(rows[0]["count"]) if rows else 0
-          if count != 14:
+          if count != 15:
               raise SystemExit(f"FAIL {name}: only {count}/15 migrations applied")
           print(f"PASS {name}: all 15 migrations applied")
           PY
           done
 
-      - name: Confirm the production Worker sees all four D1 databases with fourteen migrations
+      - name: Confirm the production Worker sees all four D1 databases with fifteen migrations
         shell: bash
         run: |
           set -euo pipefail
