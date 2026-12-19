@@ -148,7 +148,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       advice: "Arsenal or draw and over 1.5 goals",
     }]);
     expect(first.api_football_prediction_stats).toMatchObject({
-      fixtures_with_fresh_odds: 1,
+      upcoming_fixtures_considered: 1,
       forecasts_available: 1,
       no_data: 0,
       requests_made: 1,
@@ -164,6 +164,81 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(second.api_football_prediction_stats).toMatchObject({
       requests_made: 0,
       cache_hits: 1,
+      complete: true,
+    });
+  });
+
+  it("fetches independent predictions for an eligible fixture even when no bookmaker odds are returned", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(20, "England", "Premier League", "Arsenal", "Chelsea"),
+      fixture: { id: 20, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1020, "Premier League", "England", "League", false)], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [{
+          predictions: {
+            winner: { id: 2020, name: "Arsenal", comment: "Win or draw" },
+            win_or_draw: true,
+            under_over: "+2.5",
+            goals: { home: "-2.5", away: "-1.5" },
+            advice: "Arsenal or draw",
+            percent: { home: "51%", draw: "27%", away: "22%" },
+          },
+        }],
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY);
+
+    expect(result.api_football_odds).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/predictions?fixture=20");
+    expect(result.api_football_predictions).toMatchObject([{
+      fixture_id: 20,
+      status: "available",
+      home_percent: 51,
+      draw_percent: 27,
+      away_percent: 22,
+    }]);
+    expect(result.api_football_prediction_stats).toMatchObject({
+      upcoming_fixtures_considered: 1,
+      forecasts_available: 1,
+      fixtures_pending: 0,
+      complete: true,
+    });
+  });
+
+  it("treats an API-Football 204 prediction response as a recorded no-data result", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(21, "England", "Premier League", "Arsenal", "Chelsea"),
+      fixture: { id: 21, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    const noContent = new Response(null, { status: 204 });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1021, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(noContent);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY);
+
+    expect(result.api_football_predictions).toMatchObject([{ fixture_id: 21, status: "no_data" }]);
+    expect(result.api_football_prediction_stats).toMatchObject({
+      upcoming_fixtures_considered: 1,
+      forecasts_available: 0,
+      no_data: 1,
+      fixtures_pending: 0,
       complete: true,
     });
   });
