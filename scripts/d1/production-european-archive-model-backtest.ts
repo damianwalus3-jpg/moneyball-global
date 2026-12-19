@@ -153,60 +153,111 @@ async function main(): Promise<void> {
   // This is a public-archive-only benchmark. Every target receives the same
   // shared archive rows; the evaluator applies country and strict kickoff
   // cutoffs separately per target. No owner tables or user history are read.
-  const historyByTarget = new Map<number, HistoricalMatchRow[]>(
-    targets.map((target) => [target.fixture_id, archiveRows]),
-  );
-  const comparison = evaluateEuropeanArchiveHistoryDepthBacktest(targets, historyByTarget);
-  const dixon = comparison.dixon_coles_comparison;
-  const rows = [
-    ["Model", "N", "Accuracy", "Brier", "Log loss", "ECE"],
-    ["Poisson / 80 equal", comparison.history_80.predictions, percentage(comparison.history_80.accuracy_percent),
-      metric(comparison.history_80.brier_score), metric(comparison.history_80.log_loss), metric(comparison.history_80.calibration_error)],
-    ...comparison.recency_weighting_comparison.candidates.map((candidate) => [
-      "Poisson recency " + candidate.half_life_days + "d", candidate.metrics.predictions,
-      percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
-      metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
-    ]),
-    ...dixon.candidates.map((candidate) => [
-      "Dixon-Coles rho " + candidate.rho.toFixed(2), candidate.metrics.predictions,
-      percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
-      metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
-    ]),
-  ];
-  const markdown = [
-    "### Moneyball production archive-only walk-forward benchmark",
-    "",
-    "- Archive fixtures in D1: **" + archiveFixtures + "**",
-    "- Completed archive results: **" + archiveResults + "**",
-    "- Target fixtures (max 200, max 8 per league-season): **" + targets.length + "**",
-    "- Archive rows loaded for chronological filtering: **" + archiveRows.length + "**",
-    "- Paired history-depth fixtures: **" + comparison.paired_fixtures + "**",
-    "- Paired Dixon-Coles fixtures: **" + dixon.paired_fixtures + "**",
-    "- Reliability band: **" + comparison.reliability + "**",
-    "",
+  const makeComparison = (subset: EuropeanArchiveBacktestTarget[]) => {
+    const historyByTarget = new Map<number, HistoricalMatchRow[]>(
+      subset.map((target) => [target.fixture_id, archiveRows]),
+    );
+    return evaluateEuropeanArchiveHistoryDepthBacktest(subset, historyByTarget);
+  };
+  const orderedTargets = [...targets].sort((a, b) =>
+    Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
+  const fullComparison = makeComparison(orderedTargets);
+  // Tune/select candidates only on the earliest 2/3. The final 1/3 is a
+  // strictly later holdout used for the decision; no random shuffling.
+  const splitIndex = Math.max(1, Math.min(orderedTargets.length - 1, Math.floor(orderedTargets.length * 2 / 3)));
+  const developmentTargets = orderedTargets.slice(0, splitIndex);
+  const holdoutTargets = orderedTargets.slice(splitIndex);
+  const development = makeComparison(developmentTargets);
+  const holdout = makeComparison(holdoutTargets);
+
+  const modelRows = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => {
+    const dixon = comparison.dixon_coles_comparison;
+    return [
+      ["Model", "N", "Accuracy", "Brier", "Log loss", "ECE"],
+      ["Poisson / 80 equal", comparison.history_80.predictions, percentage(comparison.history_80.accuracy_percent),
+        metric(comparison.history_80.brier_score), metric(comparison.history_80.log_loss), metric(comparison.history_80.calibration_error)],
+      ...comparison.recency_weighting_comparison.candidates.map((candidate) => [
+        "Poisson recency " + candidate.half_life_days + "d", candidate.metrics.predictions,
+        percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
+        metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
+      ]),
+      ...dixon.candidates.map((candidate) => [
+        "Dixon-Coles rho " + candidate.rho.toFixed(2), candidate.metrics.predictions,
+        percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
+        metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
+      ]),
+    ];
+  };
+  const markdownTable = (rows: (string | number)[][]) => [
     "| Model | N | Accuracy | Brier | Log loss | ECE |",
     "|---|---:|---:|---:|---:|---:|",
     ...rows.slice(1).map((row) => "| " + row.join(" | ") + " |"),
+  ];
+  const firstDate = orderedTargets[0]?.kickoff_at ?? "n/a";
+  const lastDate = orderedTargets[orderedTargets.length - 1]?.kickoff_at ?? "n/a";
+  const holdoutDixon = holdout.dixon_coles_comparison;
+  const holdoutBestRecency = holdout.recency_weighting_comparison.candidates
+    .slice()
+    .sort((a, b) => (a.metrics.brier_score ?? Infinity) - (b.metrics.brier_score ?? Infinity))[0] ?? null;
+  const markdown = [
+    "### Moneyball production archive-only chronological holdout benchmark",
     "",
-    "Dixon-Coles candidates are fixed rho sensitivity variants, not fitted on the test window. No user/owner tables were read. Every target is evaluated with archive history strictly before its kickoff.",
+    "- Archive fixtures in D1: **" + archiveFixtures + "**",
+    "- Completed archive results: **" + archiveResults + "**",
+    "- Stratified target fixtures across 2025+: **" + targets.length + "**",
+    "- Target kickoff range: **" + firstDate + "** to **" + lastDate + "**",
+    "- Archive rows loaded for chronological filtering: **" + archiveRows.length + "**",
+    "- Development period: **" + developmentTargets.length + "** earliest targets, through " + (developmentTargets[developmentTargets.length - 1]?.kickoff_at ?? "n/a"),
+    "- Untouched chronological holdout: **" + holdoutTargets.length + "** later targets, from " + (holdoutTargets[0]?.kickoff_at ?? "n/a"),
+    "- No owner/user tables are read; each target history is strictly before its kickoff.",
     "",
-    "Positive Brier/log-loss improvement means the candidate score is lower than independent Poisson; higher accuracy alone is not sufficient for adoption.",
+    "#### Development (earliest 2/3)",
+    ...markdownTable(modelRows(development)),
+    "",
+    "#### Holdout (later 1/3; use this for model decision)",
+    ...markdownTable(modelRows(holdout)),
+    "",
+    "#### Full sample (descriptive only)",
+    ...markdownTable(modelRows(fullComparison)),
+    "",
+    "Candidate rho/half-life values are fixed before the holdout. Positive Brier/log-loss improvement means lower error than independent Poisson; accuracy alone is not sufficient for adoption.",
+    "Do not switch the live scanner unless a candidate improves the later holdout on Brier/log loss and calibration with adequate paired sample size.",
   ].join("\n");
 
   console.log(JSON.stringify({
     archive_fixtures: archiveFixtures,
     archive_results: archiveResults,
     target_fixtures: targets.length,
+    target_start: firstDate,
+    target_end: lastDate,
     archive_rows_loaded: archiveRows.length,
-    reliability: comparison.reliability,
-    paired_history_depth_fixtures: comparison.paired_fixtures,
-    paired_dixon_coles_fixtures: dixon.paired_fixtures,
-    history_10: comparison.history_10,
-    history_80: comparison.history_80,
-    recency_candidates: comparison.recency_weighting_comparison.candidates,
-    dixon_coles_baseline: dixon.baseline_independent_poisson_80,
-    dixon_coles_candidates: dixon.candidates,
-    methodology: dixon.methodology,
+    development: {
+      targets: developmentTargets.length,
+      start: developmentTargets[0]?.kickoff_at,
+      end: developmentTargets[developmentTargets.length - 1]?.kickoff_at,
+      history_80: development.history_80,
+      recency_candidates: development.recency_weighting_comparison.candidates,
+      dixon_coles_baseline: development.dixon_coles_comparison.baseline_independent_poisson_80,
+      dixon_coles_candidates: development.dixon_coles_comparison.candidates,
+    },
+    holdout: {
+      targets: holdoutTargets.length,
+      start: holdoutTargets[0]?.kickoff_at,
+      end: holdoutTargets[holdoutTargets.length - 1]?.kickoff_at,
+      history_10: holdout.history_10,
+      history_80: holdout.history_80,
+      recency_candidates: holdout.recency_weighting_comparison.candidates,
+      dixon_coles_baseline: holdoutDixon.baseline_independent_poisson_80,
+      dixon_coles_candidates: holdoutDixon.candidates,
+      best_recency_by_brier: holdoutBestRecency?.half_life_days ?? null,
+    },
+    full_sample: {
+      history_10: fullComparison.history_10,
+      history_80: fullComparison.history_80,
+      recency_candidates: fullComparison.recency_weighting_comparison.candidates,
+      dixon_coles_baseline: fullComparison.dixon_coles_comparison.baseline_independent_poisson_80,
+      dixon_coles_candidates: fullComparison.dixon_coles_comparison.candidates,
+    },
   }, null, 2));
 
   const summaryPath = process.env["GITHUB_STEP_SUMMARY"];
