@@ -1,6 +1,8 @@
 name: Moneyball pull request verification
 
 on:
+  push:
+    branches: [fix/archive-backtest-d1-batch-fallback-20261219]
   pull_request:
     branches: [main]
 
