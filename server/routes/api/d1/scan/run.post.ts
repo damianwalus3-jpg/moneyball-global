@@ -947,12 +947,18 @@ export default defineHandler(async(event)=>{
           const isLocked=existingCoverage["odds_locked"]===true&&
             String(existingCoverage["odds_lock_policy"]??"")==="FIRST_CONFIRMED_PREMATCH_SNAPSHOT"&&
             Number.isFinite(existingLockAt)&&Number.isFinite(existingCaptureAt)&&existingLockAt>=existingCaptureAt;
-          if(!isLocked){
+          const shadowForecast=apiFootballPredictionByFixture.get(String(match.external_id??""));
+          const needsShadowForecast=Boolean(shadowForecast&&!existingCoverage["api_football_pro_forecast"]);
+          if(!isLocked||needsShadowForecast){
             const lockedCoverage={
               ...existingCoverage,
+              ...(needsShadowForecast?{
+                api_football_pro_forecast:shadowForecast,
+                api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
+              }:{}),
               odds_locked:true,
               odds_lock_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
-              odds_locked_at:now,
+              odds_locked_at:isLocked?existingCoverage["odds_locked_at"]:now,
               odds_status:"CONFIRMED",
             };
             const storeDb=frozen.storage==="a"?env.PREDICTIONS_A:frozen.storage==="b"?env.PREDICTIONS_B:db;
@@ -960,8 +966,8 @@ export default defineHandler(async(event)=>{
               lockStatements.push({
                 store:frozen.storage??"main",
                 statement:storeDb.prepare(
-                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND json_valid(data_coverage)=1 AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1)"
-                ).bind(JSON.stringify(lockedCoverage),frozen.id,frozen.storage==="main"||!frozen.storage?user.id:user.id,frozen.odds),
+                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND json_valid(data_coverage)=1 AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1 OR json_extract(data_coverage,'$.api_football_pro_forecast') IS NULL)"
+                ).bind(JSON.stringify(lockedCoverage),frozen.id,user.id,frozen.odds),
               });
             }
           }
