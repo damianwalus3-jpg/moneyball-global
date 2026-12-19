@@ -162,12 +162,19 @@ async function main(): Promise<void> {
   const orderedTargets = [...targets].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
   const fullComparison = makeComparison(orderedTargets);
-  // Tune/select candidates only on the earliest 2/3. The final 1/3 is a
-  // strictly later holdout used for the decision; no random shuffling.
-  const splitIndex = Math.max(1, Math.min(orderedTargets.length - 1, Math.floor(orderedTargets.length * 2 / 3)));
-  const developmentTargets = orderedTargets.slice(0, splitIndex);
-  const holdoutTargets = orderedTargets.slice(splitIndex);
+  // Three chronological blocks: early 60% for candidate selection, the
+  // middle 20% for stability checking, and the final 20% as untouched holdout.
+  // Never randomize fixtures or let later results leak into earlier histories.
+  if (orderedTargets.length < 20) {
+    throw new Error("At least 20 stratified target fixtures are required for a 60/20/20 chronological split.");
+  }
+  const developmentEnd = Math.floor(orderedTargets.length * 0.6);
+  const validationEnd = Math.floor(orderedTargets.length * 0.8);
+  const developmentTargets = orderedTargets.slice(0, developmentEnd);
+  const validationTargets = orderedTargets.slice(developmentEnd, validationEnd);
+  const holdoutTargets = orderedTargets.slice(validationEnd);
   const development = makeComparison(developmentTargets);
+  const validation = makeComparison(validationTargets);
   const holdout = makeComparison(holdoutTargets);
 
   const modelRows = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => {
@@ -196,9 +203,13 @@ async function main(): Promise<void> {
   const firstDate = orderedTargets[0]?.kickoff_at ?? "n/a";
   const lastDate = orderedTargets[orderedTargets.length - 1]?.kickoff_at ?? "n/a";
   const holdoutDixon = holdout.dixon_coles_comparison;
-  const holdoutBestRecency = holdout.recency_weighting_comparison.candidates
+  const developmentBestRecency = development.recency_weighting_comparison.candidates
     .slice()
     .sort((a, b) => (a.metrics.brier_score ?? Infinity) - (b.metrics.brier_score ?? Infinity))[0] ?? null;
+  const selectedRecencyValidation = validation.recency_weighting_comparison.candidates
+    .find((candidate) => candidate.half_life_days === developmentBestRecency?.half_life_days) ?? null;
+  const selectedRecencyHoldout = holdout.recency_weighting_comparison.candidates
+    .find((candidate) => candidate.half_life_days === developmentBestRecency?.half_life_days) ?? null;
   const markdown = [
     "### Moneyball production archive-only chronological holdout benchmark",
     "",
@@ -208,20 +219,31 @@ async function main(): Promise<void> {
     "- Target kickoff range: **" + firstDate + "** to **" + lastDate + "**",
     "- Archive rows loaded for chronological filtering: **" + archiveRows.length + "**",
     "- Development period: **" + developmentTargets.length + "** earliest targets, through " + (developmentTargets[developmentTargets.length - 1]?.kickoff_at ?? "n/a"),
-    "- Untouched chronological holdout: **" + holdoutTargets.length + "** later targets, from " + (holdoutTargets[0]?.kickoff_at ?? "n/a"),
+    "- Validation period: **" + validationTargets.length + "** middle targets, from " + (validationTargets[0]?.kickoff_at ?? "n/a") + " to " + (validationTargets[validationTargets.length - 1]?.kickoff_at ?? "n/a"),
+    "- Untouched final holdout: **" + holdoutTargets.length + "** latest targets, from " + (holdoutTargets[0]?.kickoff_at ?? "n/a"),
     "- No owner/user tables are read; each target history is strictly before its kickoff.",
     "",
-    "#### Development (earliest 2/3)",
+    "#### Development (earliest 60%; choose candidate here)",
     ...markdownTable(modelRows(development)),
     "",
-    "#### Holdout (later 1/3; use this for model decision)",
+    "#### Validation (middle 20%; check stability)",
+    ...markdownTable(modelRows(validation)),
+    "",
+    "#### Final holdout (latest 20%; untouched)",
     ...markdownTable(modelRows(holdout)),
     "",
     "#### Full sample (descriptive only)",
     ...markdownTable(modelRows(fullComparison)),
     "",
     "Candidate rho/half-life values are fixed before the holdout. Positive Brier/log-loss improvement means lower error than independent Poisson; accuracy alone is not sufficient for adoption.",
-    "Do not switch the live scanner unless a candidate improves the later holdout on Brier/log loss and calibration with adequate paired sample size.",
+    "Development-selected recency half-life by lowest Brier: **" + (developmentBestRecency?.half_life_days ?? "none") + " days**.",
+    "Selected candidate on validation: " + (selectedRecencyValidation
+      ? "accuracy " + percentage(selectedRecencyValidation.metrics.accuracy_percent) + ", Brier " + metric(selectedRecencyValidation.metrics.brier_score) + ", log loss " + metric(selectedRecencyValidation.metrics.log_loss) + ", ECE " + metric(selectedRecencyValidation.metrics.calibration_error)
+      : "no matching candidate") + ".",
+    "Selected candidate on final holdout: " + (selectedRecencyHoldout
+      ? "accuracy " + percentage(selectedRecencyHoldout.metrics.accuracy_percent) + ", Brier " + metric(selectedRecencyHoldout.metrics.brier_score) + ", log loss " + metric(selectedRecencyHoldout.metrics.log_loss) + ", ECE " + metric(selectedRecencyHoldout.metrics.calibration_error)
+      : "no matching candidate") + ".",
+    "Do not switch the live scanner unless improvements persist on the final holdout with adequate paired sample size and calibration.",
   ].join("\n");
 
   console.log(JSON.stringify({
@@ -239,6 +261,17 @@ async function main(): Promise<void> {
       recency_candidates: development.recency_weighting_comparison.candidates,
       dixon_coles_baseline: development.dixon_coles_comparison.baseline_independent_poisson_80,
       dixon_coles_candidates: development.dixon_coles_comparison.candidates,
+      selected_recency_half_life_days: developmentBestRecency?.half_life_days ?? null,
+    },
+    validation: {
+      targets: validationTargets.length,
+      start: validationTargets[0]?.kickoff_at,
+      end: validationTargets[validationTargets.length - 1]?.kickoff_at,
+      history_80: validation.history_80,
+      recency_candidates: validation.recency_weighting_comparison.candidates,
+      dixon_coles_baseline: validation.dixon_coles_comparison.baseline_independent_poisson_80,
+      dixon_coles_candidates: validation.dixon_coles_comparison.candidates,
+      selected_recency_candidate: selectedRecencyValidation,
     },
     holdout: {
       targets: holdoutTargets.length,
@@ -249,7 +282,7 @@ async function main(): Promise<void> {
       recency_candidates: holdout.recency_weighting_comparison.candidates,
       dixon_coles_baseline: holdoutDixon.baseline_independent_poisson_80,
       dixon_coles_candidates: holdoutDixon.candidates,
-      best_recency_by_brier: holdoutBestRecency?.half_life_days ?? null,
+      selected_recency_candidate: selectedRecencyHoldout,
     },
     full_sample: {
       history_10: fullComparison.history_10,
