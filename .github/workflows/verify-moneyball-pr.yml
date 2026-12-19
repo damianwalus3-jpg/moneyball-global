@@ -1,0 +1,39 @@
+name: Moneyball pull request verification
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moneyball-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+      - name: Test geographic Europe scope helper
+        run: deno test --no-check supabase/functions/_shared/geographic-europe.test.ts
+      - name: Type-check Supabase Edge Functions
+        run: deno check --minimum-dependency-age=0 --node-modules-dir=auto --no-lock supabase/functions/*/index.ts
+      - name: Run unit tests
+        run: bun run test
+      - name: Type-check
+        run: bunx tsc --noEmit
+      - name: Build Cloudflare Worker bundle
+        run: bun run build
+        env:
+          NITRO_PRESET: cloudflare_module
+      - name: Verify generated Cloudflare Cron Trigger and scheduled handler
+        run: node scripts/verify-cloudflare-cron-bundle.mjs
