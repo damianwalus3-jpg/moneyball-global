@@ -354,9 +354,11 @@ describe("chronological European archive Poisson backtest", () => {
       fulltime_away: (index + 1) % 3,
     }));
     const historyBatchSizes: number[] = [];
+    let targetFixtureSql = "";
     const historyTargetIds: number[] = [];
     const db = {
       prepare(sql: string) {
+        if (sql.includes("WITH eligible AS")) targetFixtureSql = sql;
         return {
           async first<T>() {
             if (sql.includes("COUNT(*) AS fixtures_count")) return { fixtures_count: 5393, results_count: 5393 } as T;
@@ -390,6 +392,8 @@ describe("chronological European archive Poisson backtest", () => {
     const result = await runD1EuropeanArchiveBacktest(db, "owner-1", new Date("2026-12-18T12:00:00.000Z"));
     expect(EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE).toBe(10);
     expect(result.target_fixtures).toBe(200);
+    expect(targetFixtureSql).toContain("f.fixture_id,f.league_id,f.season,");
+    expect(targetFixtureSql).toContain("PARTITION BY league_id,season");
     expect(historyBatchSizes).toEqual(Array(20).fill(10));
     expect(Math.max(...historyBatchSizes)).toBeLessThanOrEqual(EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
     expect([...historyTargetIds].sort((a, b) => a - b)).toEqual(fixtures.map((row) => row.fixture_id).sort((a, b) => a - b));

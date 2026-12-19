@@ -658,7 +658,7 @@ export async function runD1EuropeanArchiveBacktest(
   ).first<Record<string, unknown>>());
   const targetsResult = await runD1BacktestStage("target_fixtures", () => db.prepare(
     "WITH eligible AS (" +
-      "SELECT f.fixture_id,f.league_id,ls.league_name AS competition,ls.country,f.kickoff_at," +
+      "SELECT f.fixture_id,f.league_id,f.season,ls.league_name AS competition,ls.country,f.kickoff_at," +
       "f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
       "FROM mb_european_archive_fixtures f " +
       "INNER JOIN mb_european_archive_seasons ls ON ls.league_id=f.league_id AND ls.season=f.season " +
