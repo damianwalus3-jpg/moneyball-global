@@ -367,7 +367,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.archive_history_links).toBe(9);
     expect(result.archive_history_matches_used).toBe(9);
   });
-  it("splits archive candidate reads into bounded sequential D1 batches", async () => {
+  it("uses one team catalogue and exact indexed team lookups across bounded batches", async () => {
     const fixtures = Array.from({ length: 200 }, (_, index) => ({
       fixture_id: 10000 + index,
       league_id: 39 + Math.floor(index / 7),
@@ -379,8 +379,17 @@ describe("chronological European archive Poisson backtest", () => {
       fulltime_home: index % 4,
       fulltime_away: (index + 1) % 3,
     }));
-    const historyQueries: Array<{ countries: unknown[]; from: unknown; before: unknown; searchEntries: Array<{ country: string; term: string }> }> = [];
+    const historyQueries: Array<{
+      sql: string;
+      teamNames: string[];
+      countries: string[];
+      fromHome: unknown;
+      beforeHome: unknown;
+      fromAway: unknown;
+      beforeAway: unknown;
+    }> = [];
     let targetFixtureSql = "";
+    let catalogueQueryCount = 0;
     const db = {
       prepare(sql: string) {
         if (sql.includes("WITH eligible AS")) targetFixtureSql = sql;
@@ -398,13 +407,25 @@ describe("chronological European archive Poisson backtest", () => {
               async all<T>() {
                 if (sql.includes("WITH eligible AS")) return { results: fixtures as T[] };
                 if (sql.includes("FROM match_results")) return { results: [] as T[] };
-                if (sql.includes("FROM json_each(?) AS search_entry") && sql.includes("mb_european_archive_fixtures f")) {
-                  const searchEntries = JSON.parse(String(values[values.length - 1])) as Array<{ country: string; term: string }>;
+                if (sql.includes("WITH selected_leagues AS")) {
+                  catalogueQueryCount += 1;
+                  const names = new Map<string, { country: string; team_name: string }>();
+                  for (const fixture of fixtures) {
+                    for (const team_name of [fixture.home_team, fixture.away_team]) {
+                      names.set("England|" + team_name, { country: "England", team_name });
+                    }
+                  }
+                  return { results: [...names.values()] as T[] };
+                }
+                if (sql.includes("WITH team_names AS")) {
                   historyQueries.push({
-                    countries: values.slice(0, -3),
-                    from: values[values.length - 3],
-                    before: values[values.length - 2],
-                    searchEntries,
+                    sql,
+                    teamNames: JSON.parse(String(values[0])) as string[],
+                    countries: JSON.parse(String(values[1])) as string[],
+                    fromHome: values[2],
+                    beforeHome: values[3],
+                    fromAway: values[4],
+                    beforeAway: values[5],
                   });
                   return { results: [] as T[] };
                 }
@@ -421,11 +442,14 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.target_fixtures).toBe(200);
     expect(targetFixtureSql).toContain("f.fixture_id,f.league_id,f.season,");
     expect(targetFixtureSql).toContain("PARTITION BY league_id,season");
+    expect(catalogueQueryCount).toBe(1);
     expect(historyQueries).toHaveLength(20);
+    expect(historyQueries.every((query) => query.teamNames.length > 0 && query.teamNames.length <= 80)).toBe(true);
     expect(historyQueries.every((query) => query.countries.length === 1 && query.countries[0] === "England")).toBe(true);
-    expect(historyQueries.every((query) => query.from === "2025-01-01T00:00:00.000Z")).toBe(true);
-    expect(historyQueries.every((query) => typeof query.before === "string" && query.before.startsWith("2026-12-10T"))).toBe(true);
-    expect(historyQueries.every((query) => query.searchEntries.length > 0 && query.searchEntries.every((entry) => entry.country === "England" && entry.term.length > 0))).toBe(true);
+    expect(historyQueries.every((query) => query.fromHome === "2025-01-01T00:00:00.000Z" && query.fromAway === "2025-01-01T00:00:00.000Z")).toBe(true);
+    expect(historyQueries.every((query) => typeof query.beforeHome === "string" && query.beforeHome.startsWith("2026-12-10T"))).toBe(true);
+    expect(historyQueries.every((query) => query.beforeHome === query.beforeAway)).toBe(true);
+    expect(historyQueries.every((query) => query.sql.includes("mb_european_archive_fixtures_home_team_kickoff_idx") && query.sql.includes("mb_european_archive_fixtures_away_team_kickoff_idx"))).toBe(true);
     expect(result.status).toBe("insufficient_data");
   });
 
