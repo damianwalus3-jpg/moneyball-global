@@ -233,6 +233,34 @@ describe("D1 Poisson prediction engine", () => {
     expect(form.owner_verified_matches).toBe(0);
     expect(form.last10[0]?.date).toBe("2026-12-10T09:00:00.000Z");
   });
+  it("uses league-relative attack and defence strengths only when valid league averages are supplied", () => {
+    const home = summarizeTeamForm(rows, "Arsenal");
+    const away = summarizeTeamForm(rows, "Chelsea");
+    const baseline = calculatePoissonPicks(home, away);
+    const leagueAdjusted = calculatePoissonPicks(home, away, {
+      league_home_goals_avg: 1.55,
+      league_away_goals_avg: 1.12,
+      venue_shrinkage_matches: 4,
+    });
+    const invalidLeague = calculatePoissonPicks(home, away, {
+      league_home_goals_avg: 0,
+      league_away_goals_avg: 1.12,
+    });
+    const pick = (picks: typeof baseline, selection: "1" | "X" | "2") =>
+      picks.find((item) => item.market === "1X2" && item.selection === selection);
+
+    expect(leagueAdjusted).not.toEqual(baseline);
+    expect(invalidLeague).toEqual(baseline);
+    for (const market of ["1X2", "DOUBLE_CHANCE", "GOALS"] as const) {
+      expect(leagueAdjusted.filter((item) => item.market === market).reduce((sum, item) => sum + item.probability, 0)).toBeCloseTo(
+        market === "1X2" ? 100 : market === "DOUBLE_CHANCE" ? 200 : 400, 0,
+      );
+    }
+    expect(pick(leagueAdjusted, "1")?.expected_home_goals).toBeGreaterThan(0);
+    expect(pick(leagueAdjusted, "1")?.expected_away_goals).toBeGreaterThan(0);
+    expect(calculatePoissonPicks(home, away)).toEqual(baseline);
+  });
+
   it("supports experimental recency weighting and keeps the existing equal-weight baseline by default", () => {
     const targetKickoff = "2026-12-19T20:00:00.000Z";
     const history: HistoricalMatchRow[] = [];
