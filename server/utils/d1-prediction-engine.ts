@@ -299,13 +299,15 @@ export function calculatePoissonPicks(
   }
 
   if (!Number.isFinite(probabilityMass) || probabilityMass <= 0) return [];
-  homeWin /= probabilityMass;
-  draw /= probabilityMass;
-  awayWin /= probabilityMass;
-  bothScore /= probabilityMass;
-  over15 /= probabilityMass;
-  over25 /= probabilityMass;
-  over35 /= probabilityMass;
+  if (dixonColesRho != null) {
+    homeWin /= probabilityMass;
+    draw /= probabilityMass;
+    awayWin /= probabilityMass;
+    bothScore /= probabilityMass;
+    over15 /= probabilityMass;
+    over25 /= probabilityMass;
+    over35 /= probabilityMass;
+  }
 
   const outcomes = [
     { selection: "1", probability: homeWin },
