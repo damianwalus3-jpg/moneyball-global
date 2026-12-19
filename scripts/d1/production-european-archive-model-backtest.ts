@@ -63,7 +63,7 @@ function parseTargets(rows: JsonRecord[]): EuropeanArchiveBacktestTarget[] {
     const away = safeText(row["away_team"]);
     const homeScore = safeNumber(row["fulltime_home"]);
     const awayScore = safeNumber(row["fulltime_away"]);
-    if (fixtureId == null || fixtureId <= 0 || leagueId == null || leagueId <= 0 ||
+    if (fixtureId == null || fixtureId === 0 || leagueId == null || leagueId === 0 ||
         !competition || !country || !kickoff || !Number.isFinite(Date.parse(kickoff)) ||
         !home || !away || home === away || homeScore == null || homeScore < 0 ||
         awayScore == null || awayScore < 0) return [];
@@ -91,7 +91,7 @@ function parseArchiveRows(rows: JsonRecord[]): HistoricalMatchRow[] {
     const kickoff = safeText(row["kickoff_at"]);
     const homeScore = safeNumber(row["fulltime_home"]);
     const awayScore = safeNumber(row["fulltime_away"]);
-    if (fixtureId == null || fixtureId <= 0 || !home || !away || home === away ||
+    if (fixtureId == null || fixtureId === 0 || !home || !away || home === away ||
         !country || !competition || !kickoff || !Number.isFinite(Date.parse(kickoff)) ||
         homeScore == null || homeScore < 0 || awayScore == null || awayScore < 0) return [];
     return [{
