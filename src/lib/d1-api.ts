@@ -549,6 +549,27 @@ export interface D1CouponSelectionMetrics {
   };
 }
 
+export interface D1CouponModelEnhancementCandidate {
+  model_id: string;
+  label: string;
+  options: Record<string, number>;
+  paired_fixtures: number;
+  baseline_metrics: D1CouponSelectionMetrics;
+  metrics: D1CouponSelectionMetrics;
+  overall_hit_rate_change_percentage_points: number | null;
+  overall_brier_improvement: number | null;
+  overall_coverage_change_percentage_points: number | null;
+}
+
+export interface D1CouponModelEnhancementComparison {
+  baseline_model_id: string;
+  baseline_label: string;
+  paired_fixtures: number;
+  baseline: D1CouponSelectionMetrics;
+  candidates: D1CouponModelEnhancementCandidate[];
+  methodology: string;
+}
+
 export interface D1EuropeanArchiveBacktestResult {
   status: "completed" | "insufficient_data";
   generated_at: string;
@@ -618,6 +639,7 @@ export interface D1EuropeanArchiveBacktestResult {
       }>;
       methodology: string;
     };
+    coupon_model_enhancement_comparison?: D1CouponModelEnhancementComparison;
     coupon_selection_comparison?: {
       threshold_probability_percent: number;
       paired_fixtures: number;
