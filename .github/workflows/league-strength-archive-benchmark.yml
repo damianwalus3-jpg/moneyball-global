@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - bench/league-strength-walk-forward-20261219
+  workflow_dispatch:
 
 permissions:
   contents: read
