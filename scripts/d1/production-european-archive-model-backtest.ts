@@ -245,6 +245,95 @@ async function main(): Promise<void> {
     .find((candidate) => candidate.blend_weight === developmentBestElo?.blend_weight) ?? null;
   const selectedEloHoldout = holdout.elo_blend_comparison?.candidates
     .find((candidate) => candidate.blend_weight === developmentBestElo?.blend_weight) ?? null;
+  const couponModels = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
+    {
+      model_id: "equal_weighted_80",
+      label: "Poisson równa waga · 80",
+      metrics: comparison.coupon_selection_comparison.baseline.overall,
+    },
+    ...comparison.coupon_selection_comparison.candidates.map((candidate) => ({
+      model_id: "recency_" + candidate.half_life_days + "d",
+      label: "Poisson świeżość · " + candidate.half_life_days + " dni",
+      metrics: candidate.metrics.overall,
+    })),
+  ];
+  const selectedCouponModelOnDevelopment = couponModels(development)
+    .filter((candidate) => candidate.metrics.eligible_picks >= 30 &&
+      candidate.metrics.hit_rate_percent != null && candidate.metrics.brier_score != null)
+    .sort((a, b) =>
+      (b.metrics.hit_rate_percent ?? -Infinity) - (a.metrics.hit_rate_percent ?? -Infinity) ||
+      (a.metrics.brier_score ?? Infinity) - (b.metrics.brier_score ?? Infinity) ||
+      b.metrics.coverage_percent - a.metrics.coverage_percent)[0] ?? null;
+  const couponModelById = (
+    comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>,
+    modelId: string | null,
+  ) => {
+    if (!modelId) return null;
+    return couponModels(comparison).find((candidate) => candidate.model_id === modelId) ?? null;
+  };
+  const selectedCouponValidation = couponModelById(validation, selectedCouponModelOnDevelopment?.model_id ?? null);
+  const selectedCouponHoldout = couponModelById(holdout, selectedCouponModelOnDevelopment?.model_id ?? null);
+  const couponSelectionTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => {
+    const groups = [
+      { key: "overall" as const, label: "Wszystkie rynki — maksymalnie jeden typ na mecz" },
+      { key: "1X2" as const, label: "Rynek 1X2" },
+      { key: "DOUBLE_CHANCE" as const, label: "Double Chance" },
+      { key: "GOALS" as const, label: "Rynki goli" },
+    ];
+    const models = [
+      {
+        label: "Poisson równa waga · 80",
+        metrics: comparison.coupon_selection_comparison.baseline,
+      },
+      ...comparison.coupon_selection_comparison.candidates.map((candidate) => ({
+        label: "Świeżość · " + candidate.half_life_days + " dni",
+        metrics: candidate.metrics,
+      })),
+    ];
+    const metricFor = (value: typeof models[number]["metrics"], key: typeof groups[number]["key"]) =>
+      key === "overall" ? value.overall : value.markets[key];
+    return groups.flatMap((group) => [
+      "##### " + group.label,
+      "| Model | Typy >65% | Wygrane | Trafność | Pokrycie | Śr. P | Brier |",
+      "|---|---:|---:|---:|---:|---:|---:|",
+      ...models.map((model) => {
+        const value = metricFor(model.metrics, group.key);
+        return "| " + model.label + " | " + value.eligible_picks + " | " + value.wins + " | " +
+          percentage(value.hit_rate_percent) + " | " + percentage(value.coverage_percent) + " | " +
+          percentage(value.mean_probability_percent) + " | " + metric(value.brier_score) + " |";
+      }),
+      "",
+    ]);
+  };
+  const couponPromotionGate = (() => {
+    const baselineValidation = couponModelById(validation, "equal_weighted_80")?.metrics ?? null;
+    const baselineHoldout = couponModelById(holdout, "equal_weighted_80")?.metrics ?? null;
+    const candidateValidation = selectedCouponValidation?.metrics ?? null;
+    const candidateHoldout = selectedCouponHoldout?.metrics ?? null;
+    if (!selectedCouponModelOnDevelopment || !baselineValidation || !baselineHoldout ||
+        !candidateValidation || !candidateHoldout ||
+        candidateValidation.eligible_picks < 30 || candidateHoldout.eligible_picks < 30 ||
+        candidateValidation.hit_rate_percent == null || candidateHoldout.hit_rate_percent == null ||
+        baselineValidation.hit_rate_percent == null || baselineHoldout.hit_rate_percent == null ||
+        candidateValidation.brier_score == null || candidateHoldout.brier_score == null ||
+        baselineValidation.brier_score == null || baselineHoldout.brier_score == null) {
+      return { eligible: false, reason: "Za mało kwalifikujących się typów (>65%) w development/validation/final holdout, by bezpiecznie zmieniać live." };
+    }
+    const improvesHitRate = candidateValidation.hit_rate_percent > baselineValidation.hit_rate_percent &&
+      candidateHoldout.hit_rate_percent > baselineHoldout.hit_rate_percent;
+    const brierSafe = candidateValidation.brier_score <= baselineValidation.brier_score + 0.01 &&
+      candidateHoldout.brier_score <= baselineHoldout.brier_score + 0.01;
+    return {
+      eligible: selectedCouponModelOnDevelopment.model_id !== "equal_weighted_80" && improvesHitRate && brierSafe,
+      reason: selectedCouponModelOnDevelopment.model_id === "equal_weighted_80"
+        ? "Development wybrał model bazowy."
+        : !improvesHitRate
+          ? "Model wybrany na development nie poprawił trafności jednocześnie na validation i nietkniętym holdoucie."
+          : !brierSafe
+            ? "Model wybrany na development pogorszył Brier o więcej niż 0,01 na validation lub holdoucie."
+            : "Model poprawił trafność na validation i holdoucie, zachowując dopuszczalny Brier.",
+    };
+  })();
   const calibrationTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
     ["Temperature", "N", "Accuracy", "Brier", "Log loss", "ECE"],
     ...comparison.probability_calibration_comparison.candidates.map((candidate) => [
@@ -277,6 +366,28 @@ async function main(): Promise<void> {
     "",
     "#### Full sample (descriptive only)",
     ...markdownTable(modelRows(fullComparison)),
+    "",
+    "#### Kuponowa pula typów — ścisły próg P > 65%",
+    "- Definicja wyniku: maksymalnie jeden najwyższy kwalifikujący się typ na mecz; osobne zestawienia 1X2, Double Chance i GOALS.",
+    "- Wariant wybierany wyłącznie na najwcześniejszym development: minimum 30 kwalifikujących się typów, następnie najwyższa trafność, remis rozstrzyga niższy Brier, a potem pokrycie.",
+    "",
+    "##### Development",
+    ...couponSelectionTable(development),
+    "##### Validation",
+    ...couponSelectionTable(validation),
+    "##### Untouched final holdout",
+    ...couponSelectionTable(holdout),
+    "##### Full sample (descriptive only)",
+    ...couponSelectionTable(fullComparison),
+    "Development-selected coupon model: **" + (selectedCouponModelOnDevelopment?.label ?? "none — insufficient sample") + "**.",
+    "Selected model on validation: " + (selectedCouponValidation
+      ? "N " + selectedCouponValidation.metrics.eligible_picks + ", wins " + selectedCouponValidation.metrics.wins + ", hit rate " + percentage(selectedCouponValidation.metrics.hit_rate_percent) + ", coverage " + percentage(selectedCouponValidation.metrics.coverage_percent) + ", Brier " + metric(selectedCouponValidation.metrics.brier_score)
+      : "no matching candidate") + ".",
+    "Selected model on untouched final holdout: " + (selectedCouponHoldout
+      ? "N " + selectedCouponHoldout.metrics.eligible_picks + ", wins " + selectedCouponHoldout.metrics.wins + ", hit rate " + percentage(selectedCouponHoldout.metrics.hit_rate_percent) + ", coverage " + percentage(selectedCouponHoldout.metrics.coverage_percent) + ", Brier " + metric(selectedCouponHoldout.metrics.brier_score)
+      : "no matching candidate") + ".",
+    "Live-promotion gate: **" + (couponPromotionGate.eligible ? "PASS" : "NOT PASSED") + "** — " + couponPromotionGate.reason,
+    "No historical bookmaker prices are present in this archive. This is a probability-qualified-pick backtest, not a reconstruction of EV >= +3%, exact coupon combinations, odds freshness, yield or ROI.",
     "",
     "#### Temperature calibration — development grid (select on log loss)",
     ...markdownTable(calibrationTable(development)),
@@ -342,6 +453,9 @@ async function main(): Promise<void> {
       elo_blend_comparison: development.elo_blend_comparison,
       selected_elo_blend_weight: developmentBestElo?.blend_weight ?? null,
       selected_recency_half_life_days: developmentBestRecency?.half_life_days ?? null,
+      coupon_selection_comparison: development.coupon_selection_comparison,
+      selected_coupon_model: selectedCouponModelOnDevelopment,
+      coupon_live_promotion_gate: couponPromotionGate,
       selected_league_shrinkage_prior: developmentBestLeagueStrength?.venue_shrinkage_matches ?? null,
     },
     validation: {
@@ -356,6 +470,8 @@ async function main(): Promise<void> {
       selected_recency_candidate: selectedRecencyValidation,
       selected_league_candidate: selectedLeagueValidation,
       selected_probability_temperature_candidate: selectedCalibrationValidation,
+      coupon_selection_comparison: validation.coupon_selection_comparison,
+      selected_coupon_model: selectedCouponValidation,
       probability_calibration_candidates: validation.probability_calibration_comparison.candidates,
       elo_blend_comparison: validation.elo_blend_comparison,
       selected_elo_candidate: selectedEloValidation,
@@ -373,6 +489,8 @@ async function main(): Promise<void> {
       selected_recency_candidate: selectedRecencyHoldout,
       selected_league_candidate: selectedLeagueHoldout,
       selected_probability_temperature_candidate: selectedCalibrationHoldout,
+      coupon_selection_comparison: holdout.coupon_selection_comparison,
+      selected_coupon_model: selectedCouponHoldout,
       probability_calibration_candidates: holdout.probability_calibration_comparison.candidates,
       elo_blend_comparison: holdout.elo_blend_comparison,
       selected_elo_candidate: selectedEloHoldout,
@@ -381,6 +499,7 @@ async function main(): Promise<void> {
       history_10: fullComparison.history_10,
       history_80: fullComparison.history_80,
       recency_candidates: fullComparison.recency_weighting_comparison.candidates,
+      coupon_selection_comparison: fullComparison.coupon_selection_comparison,
       league_strength_comparison: fullComparison.league_strength_comparison,
       probability_calibration_candidates: fullComparison.probability_calibration_comparison.candidates,
       elo_blend_comparison: fullComparison.elo_blend_comparison,
