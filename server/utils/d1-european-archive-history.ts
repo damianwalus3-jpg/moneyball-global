@@ -1,4 +1,4 @@
-import type { D1DatabaseBinding, D1Result, D1Statement } from "./d1-auth";
+import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
 
@@ -226,7 +226,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
 
   const execute = async (
     items: Array<{ fixture_id: number; statement: D1Statement }>,
-  ): Promise<D1Result[]> => {
+  ) => {
     try {
       const results = await db.batch(items.map((item) => item.statement));
       if (results.length !== items.length || results.some((result) => result.success !== true)) {
@@ -234,15 +234,13 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
       }
       return results;
     } catch (error) {
-      if (items.length <= 1) {
-        const fixtureId = items[0]?.fixture_id ?? "unknown";
-        const detail = error instanceof Error ? error.message : String(error);
-        throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + fixtureId + ":" + detail);
-      }
-      const midpoint = Math.ceil(items.length / 2);
-      const left = await execute(items.slice(0, midpoint));
-      const right = await execute(items.slice(midpoint));
-      return [...left, ...right];
+      const fixtureIds = items.map((item) => item.fixture_id).join(",");
+      const detail = error instanceof Error ? error.message : String(error);
+      // The statements in this fallback batch are already target-scoped and
+      // use the same small SQL shape as the live scan. Splitting a rejected
+      // batch into individual D1 calls can exhaust the Free Worker 50-query
+      // budget; fail explicitly instead of multiplying subrequests.
+      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + fixtureIds + ":" + detail);
     }
   };
 
