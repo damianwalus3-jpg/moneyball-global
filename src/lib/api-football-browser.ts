@@ -707,10 +707,9 @@ const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 /**
- * Reserve enough calls for the paginated odds feed, then spend the remaining
- * confirmed per-minute/daily quota on team-history lookups. Pro permits 300
- * calls/minute, so the former hard cap of 80 left many of a full European slate
- * without history even when quota was available.
+ * Explicit fallback only: reserve calls for paginated odds, then spend any
+ * remaining confirmed quota on per-team history. Normal scans use persistent
+ * shared D1 history and do not call this lookup path.
  */
 export function calculateTeamHistoryRequestBudget(availableRequests: number, missingTeams: number): number {
   const available = Number.isFinite(availableRequests) ? Math.max(0, Math.floor(availableRequests)) : 0;
@@ -1008,8 +1007,9 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
 }
 
 /**
- * Fetches the complete daily European senior men's fixture slate first, then
- * paginates all available pre-match odds. API keys stay only in this browser.
+ * Fetches today's European senior fixtures and pre-match odds. Shared D1 is
+ * the default source for past results; includeBrowserHistory opts into a
+ * quota-consuming per-team API fallback. API keys stay only in this browser.
  */
 export async function prepareBrowserApiFootballScanInput(
   date = brusselsDateKey(),
