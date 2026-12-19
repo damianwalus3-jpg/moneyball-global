@@ -384,6 +384,7 @@ describe("chronological European archive Poisson backtest", () => {
                 if (sql.includes("FROM match_results")) return { results: [] as T[] };
                 if (sql.includes("FROM json_each(?) AS search_entry") && sql.includes("mb_european_archive_fixtures f")) {
                   const searchEntries = JSON.parse(String(values[values.length - 1])) as Array<{ country: string; term: string }>;
+                  if (searchEntries.length > 10) throw new Error("D1_ERROR: simulated batch resource limit");
                   historyQueries.push({
                     countries: values.slice(0, -3),
                     from: values[values.length - 3],
@@ -405,11 +406,11 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.target_fixtures).toBe(200);
     expect(targetFixtureSql).toContain("f.fixture_id,f.league_id,f.season,");
     expect(targetFixtureSql).toContain("PARTITION BY league_id,season");
-    expect(historyQueries).toHaveLength(20);
+    expect(historyQueries).toHaveLength(80);
     expect(historyQueries.every((query) => query.countries.length === 1 && query.countries[0] === "England")).toBe(true);
     expect(historyQueries.every((query) => query.from === "2025-01-01T00:00:00.000Z")).toBe(true);
     expect(historyQueries.every((query) => typeof query.before === "string" && query.before.startsWith("2026-12-10T"))).toBe(true);
-    expect(historyQueries.every((query) => query.searchEntries.length > 0 && query.searchEntries.every((entry) => entry.country === "England" && entry.term.length > 0))).toBe(true);
+    expect(historyQueries.every((query) => query.searchEntries.length > 0 && query.searchEntries.length <= 10 && query.searchEntries.every((entry) => entry.country === "England" && entry.term.length > 0))).toBe(true);
     expect(result.status).toBe("insufficient_data");
   });
 
