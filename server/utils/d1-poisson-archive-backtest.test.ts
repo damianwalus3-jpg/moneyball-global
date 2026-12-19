@@ -56,10 +56,10 @@ function archiveHistory(): HistoricalMatchRow[] {
 }
 
 describe("chronological European archive Poisson backtest", () => {
-  it("compares ten versus twenty recent archive matches on identical chronological targets", () => {
+  it("compares ten versus up to eighty 2025+ archive matches on identical chronological targets", () => {
     const target = { ...TARGET };
     const archiveRows: HistoricalMatchRow[] = [];
-    for (let index = 0; index < 20; index += 1) {
+    for (let index = 0; index < 80; index += 1) {
       const kickoffAt = new Date(
         Date.parse(target.kickoff_at) - (index + 1) * 4 * 24 * 60 * 60 * 1000,
       ).toISOString();
@@ -93,13 +93,14 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.target_fixtures).toBe(1);
     expect(result.paired_fixtures).toBe(1);
     expect(result.history_10.predictions).toBe(1);
-    expect(result.history_20.predictions).toBe(1);
+    expect(result.history_80.predictions).toBe(1);
     expect(result.archive_matches_used_10).toBe(20);
-    expect(result.archive_matches_used_20).toBe(40);
+    expect(result.archive_matches_used_80).toBe(160);
     expect(result.history_10.brier_score).not.toBeNull();
-    expect(result.history_20.log_loss).not.toBeNull();
+    expect(result.history_80.log_loss).not.toBeNull();
     expect(result.reliability).toBe("small_sample");
-    expect(result.methodology).toContain("10 vs 20");
+    expect(result.methodology).toContain("10 vs");
+    expect(result.methodology).toContain("80");
   });
 
   it("builds a per-target synthetic baseline with no look-ahead and at most four matches per team", () => {
@@ -251,7 +252,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.status).toBe("insufficient_data");
   });
 
-  it("queries a bounded chronological sample and at most twenty prior archive matches per country/team/target", async () => {
+  it("queries a bounded chronological sample and at most 80 prior archive matches per country/team/target since 2025", async () => {
     const sqlStatements: string[] = [];
     const bindingsBySql = new Map<string, unknown[]>();
     const db = {
@@ -320,7 +321,8 @@ describe("chronological European archive Poisson backtest", () => {
     const searchEntries = JSON.parse(String(historyBinds[1])) as Array<{ target_fixture_id: number; target_team: string; country: string; tokens: string[] }>;
 
     expect(result.window_days).toBe(180);
-    expect(result.history_lookback_days).toBe(240);
+    expect(result.history_start_date).toBe("2025-01-01");
+    expect(result.history_lookback_days).toBeGreaterThan(240);
     expect(result.target_fixtures).toBe(1);
     expect(targetSql).toContain("ROW_NUMBER() OVER (PARTITION BY league_id");
     expect(targetSql).toContain("league_rank<=8");
@@ -328,7 +330,8 @@ describe("chronological European archive Poisson backtest", () => {
     expect(historySql).toContain("json_each(?)");
     expect(historySql).toContain("julianday(f.kickoff_at)<julianday(t.target_kickoff_at)");
     expect(historySql).toContain("ROW_NUMBER() OVER (PARTITION BY target_fixture_id,target_team");
-    expect(historySql).toContain("team_rank<=20");
+    expect(historySql).toContain("team_rank<=80");
+    expect(historySql).toContain("2025-01-01");
     expect(historySql).toContain("IN ('FT','AET','PEN')");
     expect(historySql).toContain("lower(s.country)=lower(t.target_country)");
     expect(historySql).toContain("instr(f.home_team,token.value)>0");

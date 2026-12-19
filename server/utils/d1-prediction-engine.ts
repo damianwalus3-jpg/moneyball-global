@@ -107,7 +107,7 @@ export function summarizeTeamForm(
     });
   }
   games.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  const safeMaxMatches = Number.isSafeInteger(maxMatches) ? Math.max(1, Math.min(50, maxMatches)) : 10;
+  const safeMaxMatches = Number.isSafeInteger(maxMatches) ? Math.max(1, Math.min(80, maxMatches)) : 10;
   const recent = games.slice(0, safeMaxMatches);
   const homeGames = recent.filter((game) => game.venue === "HOME");
   const awayGames = recent.filter((game) => game.venue === "AWAY");

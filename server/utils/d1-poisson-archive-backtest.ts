@@ -1,7 +1,9 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 import { teamNamesMatch } from "./api-football-team-matching";
 import {
-  EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS,
+  EUROPEAN_ARCHIVE_HISTORY_START_AT,
+  EUROPEAN_ARCHIVE_HISTORY_START_DATE,
+  EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
   buildEuropeanArchiveTeamSearchVariants,
   mergeEuropeanArchiveHistory,
 } from "./d1-european-archive-history";
@@ -16,9 +18,8 @@ export const EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS = 180;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE = 8;
 const MIN_HISTORY_MATCHES_PER_TEAM = 4;
-// The depth experiment needs up to 20 results. Live scans have a separate
-// ten-match cap and continue to call summarizeTeamForm with its default.
-const MAX_ARCHIVE_MATCHES_PER_TEAM = 20;
+// Keep up to 80 chronological results per team, starting with 2025-01-01.
+const MAX_ARCHIVE_MATCHES_PER_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
 
 export interface EuropeanArchiveBacktestTarget {
   fixture_id: number;
@@ -45,6 +46,7 @@ export interface EuropeanArchiveBacktestResponse {
   status: "completed" | "insufficient_data";
   generated_at: string;
   window_days: number;
+  history_start_date: string;
   history_lookback_days: number;
   archive_fixtures_available: number;
   archive_results_available: number;
@@ -73,9 +75,9 @@ export interface EuropeanArchiveHistoryDepthComparison {
   target_fixtures: number;
   paired_fixtures: number;
   history_10: EuropeanArchiveBacktestMetrics;
-  history_20: EuropeanArchiveBacktestMetrics;
+  history_80: EuropeanArchiveBacktestMetrics;
   archive_matches_used_10: number;
-  archive_matches_used_20: number;
+  archive_matches_used_80: number;
   accuracy_change_percentage_points: number | null;
   brier_improvement: number | null;
   log_loss_improvement: number | null;
@@ -112,13 +114,13 @@ function scorePrediction(
   fixtureId: number,
   target: EuropeanArchiveBacktestTarget,
   history: HistoricalMatchRow[],
-  maxMatches = 10,
+  maxMatches = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
 ): ScoredPrediction | null {
   const home = summarizeTeamForm(
     history,
     target.home_team,
     target.kickoff_at,
-    EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
+    undefined,
     target.country,
     maxMatches,
   );
@@ -126,7 +128,7 @@ function scorePrediction(
     history,
     target.away_team,
     target.kickoff_at,
-    EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
+    undefined,
     target.country,
     maxMatches,
   );
@@ -221,9 +223,8 @@ function metricsFor(
 }
 
 /**
- * Compare the app's current ten-match history depth with twenty matches on
- * identical chronological target fixtures. This is a read-only synthetic
- * public-archive experiment; production scan defaults remain ten.
+ * Compare the ten-match baseline with the proposed 80-match 2025+ history
+ * on identical chronological target fixtures. Read-only and without look-ahead.
  */
 export function evaluateEuropeanArchiveHistoryDepthBacktest(
   targetsInput: EuropeanArchiveBacktestTarget[],
@@ -232,9 +233,9 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const targets = [...targetsInput].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
   const tenMatchRows: ScoredPrediction[] = [];
-  const twentyMatchRows: ScoredPrediction[] = [];
+  const eightyMatchRows: ScoredPrediction[] = [];
   let archiveMatchesUsed10 = 0;
-  let archiveMatchesUsed20 = 0;
+  let archiveMatchesUsed80 = 0;
 
   for (const target of targets) {
     const history = eligibleArchiveHistoryForTarget(
@@ -242,31 +243,31 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       archiveHistory.get(target.fixture_id) ?? [],
     );
     const ten = scorePrediction(target.fixture_id, target, history, 10);
-    const twenty = scorePrediction(target.fixture_id, target, history, 20);
+    const eighty = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
     if (ten) {
       tenMatchRows.push(ten);
       archiveMatchesUsed10 += ten.archive_matches_used;
     }
-    if (twenty) {
-      twentyMatchRows.push(twenty);
-      archiveMatchesUsed20 += twenty.archive_matches_used;
+    if (eighty) {
+      eightyMatchRows.push(eighty);
+      archiveMatchesUsed80 += eighty.archive_matches_used;
     }
   }
 
   const tenByFixture = new Map(tenMatchRows.map((row) => [row.fixture_id, row]));
-  const twentyByFixture = new Map(twentyMatchRows.map((row) => [row.fixture_id, row]));
+  const eightyByFixture = new Map(eightyMatchRows.map((row) => [row.fixture_id, row]));
   const paired10: ScoredPrediction[] = [];
-  const paired20: ScoredPrediction[] = [];
+  const paired80: ScoredPrediction[] = [];
   for (const target of targets) {
     const ten = tenByFixture.get(target.fixture_id);
-    const twenty = twentyByFixture.get(target.fixture_id);
-    if (!ten || !twenty) continue;
+    const eighty = eightyByFixture.get(target.fixture_id);
+    if (!ten || !eighty) continue;
     paired10.push(ten);
-    paired20.push(twenty);
+    paired80.push(eighty);
   }
 
   const tenMetrics = metricsFor(paired10, paired10.length);
-  const twentyMetrics = metricsFor(paired20, paired20.length);
+  const eightyMetrics = metricsFor(paired80, paired80.length);
   const delta = (left: number | null, right: number | null): number | null =>
     left == null || right == null ? null : Math.round((right - left) * 1000) / 1000;
 
@@ -274,15 +275,15 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     target_fixtures: targets.length,
     paired_fixtures: paired10.length,
     history_10: tenMetrics,
-    history_20: twentyMetrics,
+    history_80: eightyMetrics,
     archive_matches_used_10: archiveMatchesUsed10,
-    archive_matches_used_20: archiveMatchesUsed20,
-    accuracy_change_percentage_points: delta(tenMetrics.accuracy_percent, twentyMetrics.accuracy_percent),
-    brier_improvement: delta(twentyMetrics.brier_score, tenMetrics.brier_score),
-    log_loss_improvement: delta(twentyMetrics.log_loss, tenMetrics.log_loss),
-    calibration_error_improvement: delta(twentyMetrics.calibration_error, tenMetrics.calibration_error),
+    archive_matches_used_80: archiveMatchesUsed80,
+    accuracy_change_percentage_points: delta(tenMetrics.accuracy_percent, eightyMetrics.accuracy_percent),
+    brier_improvement: delta(eightyMetrics.brier_score, tenMetrics.brier_score),
+    log_loss_improvement: delta(eightyMetrics.log_loss, tenMetrics.log_loss),
+    calibration_error_improvement: delta(eightyMetrics.calibration_error, tenMetrics.calibration_error),
     reliability: paired10.length >= 100 ? "large_sample" : paired10.length >= 30 ? "moderate_sample" : "small_sample",
-    methodology: "Porównanie 10 vs 20 ostatnich ukończonych meczów na tych samych targetach, z odcięciem historii na kickoffie, limitem wieku 240 dni, zgodnością kraju i tym samym modelem Poissona. Syntetyczne publiczne dane archiwalne; nie historia konta i nie test ROI.",
+    methodology: "Porównanie 10 vs maksymalnie 80 ostatnich ukończonych meczów od 2025-01-01 na tych samych targetach, z odcięciem historii na kickoffie, zgodnością kraju i tym samym modelem Poissona. Syntetyczne publiczne dane archiwalne; nie historia konta i nie test ROI.",
   };
 }
 
@@ -348,7 +349,7 @@ function archiveRowsByTarget(
     const targetKickoff = Date.parse(target.kickoff_at);
     const archiveKickoff = Date.parse(kickoffAt);
     if (!Number.isFinite(targetKickoff) || archiveKickoff >= targetKickoff ||
-        archiveKickoff < targetKickoff - EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000 ||
+        archiveKickoff < Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT) ||
         normalizeCountry(country) !== normalizeCountry(target.country)) continue;
 
     const ids = seen.get(targetId) ?? new Set<number>();
@@ -378,7 +379,7 @@ function eligibleArchiveHistoryForTarget(
 ): HistoricalMatchRow[] {
   const cutoff = Date.parse(target.kickoff_at);
   if (!Number.isFinite(cutoff)) return [];
-  const lowerBound = cutoff - EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
+  const lowerBound = Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT);
   const expectedCountry = normalizeCountry(target.country);
   const seen = new Set<string>();
   const eligible: HistoricalMatchRow[] = [];
@@ -499,7 +500,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     args.baselineMode === "synthetic_limited_archive"
       ? "Wersja bazowa to kontrolowana symulacja: do czterech wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
       : "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
-    "Obie wersje stosują minimum 4 wcześniejsze mecze na drużynę, okno 240 dni i ten sam wzór Poissona.",
+    "Obie wersje stosują minimum 4 wcześniejsze mecze na drużynę, dane od 2025-01-01, limit do 80 meczów na drużynę i ten sam wzór Poissona.",
     "Brier, log loss i błąd kalibracji są lepsze, gdy są niższe. Dokładność jest lepsza, gdy jest wyższa.",
     "To test prawdopodobieństw 1X2. Bez historycznych kursów nie wyliczamy ROI ani rentowności EV.",
   ];
@@ -513,7 +514,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   } else if (archiveHistoryLinks === 0) {
     notes.push("W próbie nie znaleziono wcześniejszych meczów archiwalnych dla badanych drużyn. Sprawdź zakres i pokrycie importu.");
   } else if (archiveHistoryMatchesUsed === 0) {
-    notes.push("Odczytano kandydatów z archiwum, ale po kontroli kraju, nazw, dat i duplikatów żadna archiwalna próbka nie weszła do 10 ostatnich wyników modelu.");
+    notes.push("Odczytano kandydatów z archiwum, ale po kontroli kraju, nazw, dat i duplikatów żadna próbka archiwalna od 2025-01-01 nie weszła do historii modelu.");
   }
 
   const status = targets.length > 0 && archiveHistoryLinks > 0 && archiveHistoryMatchesUsed > 0
@@ -526,7 +527,8 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     status,
     generated_at: args.generatedAt ?? new Date().toISOString(),
     window_days: EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS,
-    history_lookback_days: EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS,
+    history_start_date: EUROPEAN_ARCHIVE_HISTORY_START_DATE,
+    history_lookback_days: historyLookbackDays,
     archive_fixtures_available: args.archiveFixturesAvailable ?? 0,
     archive_results_available: args.archiveResultsAvailable ?? 0,
     target_fixtures: targets.length,
@@ -572,7 +574,7 @@ function backtestArchiveHistorySql(): string {
       "INNER JOIN mb_european_archive_seasons ls ON lower(ls.country)=lower(t.target_country) " +
       "INNER JOIN mb_european_archive_fixtures f ON f.league_id=ls.league_id AND f.season=ls.season " +
       "WHERE lower(s.country)=lower(t.target_country) " +
-      "AND julianday(f.kickoff_at)>=julianday(t.target_kickoff_at)-(" + EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS + ") " +
+      "AND julianday(f.kickoff_at)>=julianday('" + EUROPEAN_ARCHIVE_HISTORY_START_DATE + "') " +
       "AND julianday(f.kickoff_at)<julianday(t.target_kickoff_at) " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
@@ -599,6 +601,10 @@ export async function runD1EuropeanArchiveBacktest(
   } = {},
 ): Promise<EuropeanArchiveBacktestResponse> {
   const generatedAt = now.toISOString();
+  const historyStartAt = Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT);
+  const historyLookbackDays = Number.isFinite(historyStartAt)
+    ? Math.max(0, Math.ceil((now.getTime() - historyStartAt) / (24 * 60 * 60 * 1000)))
+    : 0;
   const windowStart = new Date(now.getTime() - EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const windowEnd = generatedAt;
   const [archiveCounts, targetsResult, ownerHistoryResult] = await Promise.all([
@@ -630,9 +636,9 @@ export async function runD1EuropeanArchiveBacktest(
         "COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
         "FROM match_results r " +
         "INNER JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
-        "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+        "WHERE r.owner_id=? AND COALESCE(r.finished_at,m.kickoff_at)>=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
         "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000",
-      ).bind(ownerId).all<Record<string, unknown>>(),
+      ).bind(ownerId, EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string, unknown>>(),
   ]);
 
   const targets = (targetsResult.results ?? [])

@@ -141,12 +141,15 @@ describe("shared European archive history integration", () => {
     expect(capturedSql).toContain("mb_european_archive_seasons");
     expect(capturedSql).toContain("json_each(?)");
     expect(capturedSql).toContain("ROW_NUMBER() OVER (PARTITION BY country,tracked_team");
-    expect(capturedSql).toContain("team_rank<=10");
+    expect(capturedSql).toContain("team_rank<=80");
     expect(capturedSql).toContain("IN ('FT','AET','PEN')");
     expect(capturedSql).toContain("f.fulltime_home IS NOT NULL");
     expect(capturedSql).toContain("lower(json_extract(search_entry.value,'$.country'))=lower(s.country)");
     expect(capturedSql).toContain("instr(f.home_team,json_extract(search_entry.value,'$.term'))>0");
     expect(capturedBindings[0]).toBe("England");
+    expect(capturedBindings[1]).toBe("2025-01-01T00:00:00.000Z");
+    expect(result.history_start_date).toBe("2025-01-01");
+    expect(result.max_matches_per_team).toBe(80);
     const entries = JSON.parse(String(capturedBindings[3])) as Array<{ country: string; term: string }>;
     expect(entries).toEqual(expect.arrayContaining([
       { country: "England", term: "arsenal" },

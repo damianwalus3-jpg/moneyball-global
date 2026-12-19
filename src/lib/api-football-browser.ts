@@ -707,10 +707,9 @@ const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 /**
- * Reserve enough calls for the paginated odds feed, then spend the remaining
- * confirmed per-minute/daily quota on team-history lookups. Pro permits 300
- * calls/minute, so the former hard cap of 80 left many of a full European slate
- * without history even when quota was available.
+ * Explicit fallback only: reserve calls for paginated odds, then spend any
+ * remaining confirmed quota on per-team history. Normal scans use persistent
+ * shared D1 history and do not call this lookup path.
  */
 export function calculateTeamHistoryRequestBudget(availableRequests: number, missingTeams: number): number {
   const available = Number.isFinite(availableRequests) ? Math.max(0, Math.floor(availableRequests)) : 0;
@@ -1008,12 +1007,14 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
 }
 
 /**
- * Fetches the complete daily European senior men's fixture slate first, then
- * paginates all available pre-match odds. API keys stay only in this browser.
+ * Fetches today's European senior fixtures and pre-match odds. Shared D1 is
+ * the default source for past results; includeBrowserHistory opts into a
+ * quota-consuming per-team API fallback. API keys stay only in this browser.
  */
 export async function prepareBrowserApiFootballScanInput(
   date = brusselsDateKey(),
   key = readBrowserApiFootballKey(),
+  includeBrowserHistory = false,
 ): Promise<BrowserOddsInput> {
   if (!key) throw new Error("Zapisz swój klucz API-Football w polu na stronie Mecze.");
 
@@ -1093,8 +1094,13 @@ export async function prepareBrowserApiFootballScanInput(
     // Reuse a cached catalogue only as a name fallback; do not spend a scarce
     // provider request refreshing a catalogue that is not needed to fetch odds.
     const bookmakerCatalog = await fetchBookmakerCatalog(key, false);
-    const history = await fetchRecentTeamHistory(key, fixtureData.fixtures, account ?? { plan: null, subscription_active: null, requests_current: null, requests_limit_day: null, requests_remaining: null, requests_per_minute_remaining: null });
-    const oddsAccount = account ? { ...account, requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - history.requestsUsed), requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - history.requestsUsed) } : null;
+    // Historical form comes from the persistent shared D1 archive by default.
+    // Browser lookups are an explicit opt-in fallback and are never run during a normal scan.
+    const history = includeBrowserHistory
+      ? await fetchRecentTeamHistory(key, fixtureData.fixtures, account ?? { plan: null, subscription_active: null, requests_current: null, requests_limit_day: null, requests_remaining: null, requests_per_minute_remaining: null })
+      : null;
+    const historyRequestsUsed = history?.requestsUsed ?? 0;
+    const oddsAccount = account ? { ...account, requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - historyRequestsUsed), requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - historyRequestsUsed) } : null;
     const odds = await fetchAllBookmakerOdds(key, date, oddsAccount);
 
     const oddsCoverage = collectOddsCoverage(fixtureData.fixtures);
@@ -1107,8 +1113,7 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_eligible: fixtureData.fixtures.length,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: odds.odds,
-      api_football_history: history.rows,
-      api_football_history_stats: history.stats,
+      ...(history ? { api_football_history: history.rows, api_football_history_stats: history.stats } : {}),
       api_football_bookmakers_catalog: bookmakerCatalog.entries,
       api_football_bookmakers_catalog_total: bookmakerCatalog.total,
       api_football_bookmakers_catalog_status: bookmakerCatalog.status,

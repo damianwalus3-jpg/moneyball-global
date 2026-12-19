@@ -15,7 +15,8 @@ export interface EuropeanArchiveHistoryRead {
   search_terms: number;
   search_entries: Array<{ country: string; term: string }>;
   fetched_rows: number;
-  lookback_days: number;
+  history_start_date: string;
+  max_matches_per_team: number;
 }
 
 export interface EuropeanArchiveHistoryMerge {
@@ -24,10 +25,10 @@ export interface EuropeanArchiveHistoryMerge {
   duplicate_archive_rows_ignored: number;
 }
 
-export const EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS = 240;
-export const EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS =
-  EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
-const MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = 10;
+export const EUROPEAN_ARCHIVE_HISTORY_START_DATE = "2025-01-01";
+export const EUROPEAN_ARCHIVE_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
+export const EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM = 80;
+const MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
 const GENERIC_TEAM_TOKENS = new Set([
   "the", "team", "football", "club", "city", "united", "town", "athletic", "sporting",
 ]);
@@ -204,7 +205,8 @@ export async function readD1EuropeanArchiveHistory(
     search_terms: plan.search_terms.length,
     search_entries: plan.search_entries,
     fetched_rows: 0,
-    lookback_days: EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS,
+    history_start_date: EUROPEAN_ARCHIVE_HISTORY_START_DATE,
+    max_matches_per_team: EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
   };
   if (!plan.countries.length || !plan.search_entries.length) return empty;
 
@@ -213,9 +215,8 @@ export async function readD1EuropeanArchiveHistory(
     .filter((value) => Number.isFinite(value));
   if (!kickoffs.length) return empty;
 
-  const earliestKickoff = Math.min(...kickoffs);
   const latestKickoff = Math.max(...kickoffs);
-  const from = new Date(earliestKickoff - EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS).toISOString();
+  const from = EUROPEAN_ARCHIVE_HISTORY_START_AT;
   const before = new Date(latestKickoff).toISOString();
   const statement = db.prepare(archiveHistorySql(plan.countries.length))
     .bind(...plan.countries, from, before, JSON.stringify(plan.search_entries));

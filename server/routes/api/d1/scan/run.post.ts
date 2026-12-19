@@ -6,7 +6,7 @@ import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague 
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
-import { EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
+import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_HISTORY_START_DATE, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
@@ -105,9 +105,9 @@ async function readHistory(db:D1DatabaseBinding,owner:string):Promise<Historical
   const r=await db.prepare(
     "SELECT m.id,m.home_team,m.away_team,m.competition,m.country,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
     "FROM match_results r JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
-    "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+    "WHERE r.owner_id=? AND COALESCE(r.finished_at,m.kickoff_at)>=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
     "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
-  ).bind(owner).all<Record<string,unknown>>();
+  ).bind(owner,EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string,unknown>>();
   return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),country:x["country"]==null?null:String(x["country"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"]),source_type:"OWNER_VERIFIED" as const}));
 }
 async function readExistingPredictions(
@@ -735,7 +735,11 @@ export default defineHandler(async(event)=>{
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
-    const historySyncBase=browserMode ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history) : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"NON_BROWSER_SCAN"};
+    const browserHistoryLookupRequested=Array.isArray(scanInput.api_football_history)||
+      Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
+    const historySyncBase=browserMode&&browserHistoryLookupRequested
+      ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history)
+      : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"PERSISTENT_D1_HISTORY"};
     const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object" ? scanInput.api_football_history_stats as Record<string,unknown> : {};
     const historyRequested=Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0);
     const historyCached=Math.max(0,Number(clientHistoryStats["cached_teams"]??0)||0);
@@ -743,8 +747,9 @@ export default defineHandler(async(event)=>{
     const historyTotal=Math.max(0,Number(clientHistoryStats["teams_total"]??(historyRequested+historyCached+historyPending))||0);
     const historyClientError=clientHistoryStats["error"]&&typeof clientHistoryStats["error"]==="object"
       ?clientHistoryStats["error"] as Record<string,unknown>:null;
-    const historyComplete=clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError;
-    const historySync={
+    const historyComplete=!browserHistoryLookupRequested||
+      (clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError);
+    const historySync=browserHistoryLookupRequested?{
       teams_total:historyTotal,
       teams_requested:historyRequested,
       teams_pending:historyPending,
@@ -757,7 +762,7 @@ export default defineHandler(async(event)=>{
         code:String(historyClientError["code"]??"HISTORY_PROVIDER_ERROR"),
         message:String(historyClientError["message"]??"Nie udało się pobrać historii wszystkich drużyn."),
       }:null,
-    };
+    }:null;
     const [verifiedHistory, archivedHistory] = await Promise.all([
       readHistory(db,user.id),
       readD1EuropeanArchiveHistory(db,matches),
@@ -865,7 +870,7 @@ export default defineHandler(async(event)=>{
     for(const match of matches){
       if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
       fixturesAnalyzed++;
-      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS,match.country),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_MS,match.country),coverage=modelCoverage(home,away);
+      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away),available=quotes.get(match.id)??[];
       if(picks.length)fixturesWithModelPicks++;else{fixturesWithoutHistory++;if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});}
@@ -933,7 +938,7 @@ export default defineHandler(async(event)=>{
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
-          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_lookback_days:240,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
+          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
           odds_source:quote?String(quote.provider):null,odds_bookmaker:quote?String(quote.bookmaker):null,
           odds_captured_at:quote?String(quote.captured_at):null,odds_provider_polled_at:quote?String(quote.provider_polled_at):null,
           odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,
@@ -1015,7 +1020,7 @@ export default defineHandler(async(event)=>{
       api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
       api_football_odds_complete:oddsPaginationComplete,
       api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,
-      history_sync:historySync,
+      ...(historySync?{history_sync:historySync}:{}),
       api_football_account_error:browserApiAccountError?{code:String(browserApiAccountError["code"]??"PROVIDER_ERROR"),message:String(browserApiAccountError["message"]??"Nie udało się odczytać statusu konta."),http_status:nullableApiNumber(browserApiAccountError["http_status"])}:null,
       api_football_bookmaker_queries:browserBookmakerQueries,
       api_football_odds_coverage:browserOddsCoverage,
@@ -1036,7 +1041,7 @@ export default defineHandler(async(event)=>{
       locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       fixture_coverage:{analyzed:fixturesAnalyzed,with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
-       archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,lookback_days:archivedHistory.lookback_days},
+       archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
        stake_per_coupon:STAKE,history_source:archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);

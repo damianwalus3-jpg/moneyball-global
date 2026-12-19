@@ -529,6 +529,7 @@ export interface D1EuropeanArchiveBacktestResult {
   status: "completed" | "insufficient_data";
   generated_at: string;
   window_days: number;
+  history_start_date: string;
   history_lookback_days: number;
   archive_fixtures_available: number;
   archive_results_available: number;
@@ -548,6 +549,20 @@ export interface D1EuropeanArchiveBacktestResult {
     calibration_error_improvement: number | null;
   };
   reliability: "small_sample" | "moderate_sample" | "large_sample";
+  history_depth_comparison?: {
+    target_fixtures: number;
+    paired_fixtures: number;
+    history_10: D1EuropeanArchiveBacktestMetrics;
+    history_80: D1EuropeanArchiveBacktestMetrics;
+    archive_matches_used_10: number;
+    archive_matches_used_80: number;
+    accuracy_change_percentage_points: number | null;
+    brier_improvement: number | null;
+    log_loss_improvement: number | null;
+    calibration_error_improvement: number | null;
+    reliability: "small_sample" | "moderate_sample" | "large_sample";
+    methodology: string;
+  };
   notes: string[];
 }
 
@@ -788,7 +803,7 @@ export interface D1ScanResult {
   bookmaker_catalog_names:string[];bookmaker_catalog_total:number;bookmaker_catalog_status:string;
   bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null;
  }|null;
- archive_history?:{countries_queried:number;search_terms:number;fixtures_read:number;fixtures_added:number;duplicates_ignored:number;history_matches_used:number;lookback_days:number};
+ archive_history?:{countries_queried:number;search_terms:number;fixtures_read:number;fixtures_added:number;duplicates_ignored:number;history_matches_used:number;history_start_date:string;max_matches_per_team:number};
   history_source?:string;
   stake_per_coupon:number;
  history_sync?:{teams_total:number;teams_requested:number;teams_pending:number;fixtures_received:number;cached_teams:number;results_saved:number;complete:boolean;skipped_reason:string|null;error:{code:string;message:string}|null};
