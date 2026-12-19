@@ -78,6 +78,28 @@ export interface EuropeanArchiveBacktestResponse {
   notes: string[];
 }
 
+export interface CouponShortlistPick {
+  market: "1X2" | "DOUBLE_CHANCE" | "GOALS";
+  selection: string;
+  probability: number;
+  hit: boolean;
+}
+
+export interface CouponShortlistMetrics {
+  forecasts: number;
+  shortlisted_fixtures: number;
+  coverage_percent: number;
+  accuracy_percent: number | null;
+  brier_score: number | null;
+  log_loss: number | null;
+  calibration_error: number | null;
+  by_market: Array<{
+    market: "1X2" | "DOUBLE_CHANCE" | "GOALS";
+    predictions: number;
+    accuracy_percent: number | null;
+  }>;
+}
+
 export interface EuropeanArchiveHistoryDepthComparison {
   target_fixtures: number;
   paired_fixtures: number;
@@ -154,6 +176,23 @@ export interface EuropeanArchiveHistoryDepthComparison {
     }>;
     methodology: string;
   };
+  coupon_shortlist_comparison: {
+    threshold_probability_percent: 65;
+    baseline_equal_weighted_80: CouponShortlistMetrics;
+    recency_candidates: Array<{
+      half_life_days: number;
+      metrics: CouponShortlistMetrics;
+      accuracy_change_percentage_points: number | null;
+      coverage_change_percentage_points: number | null;
+    }>;
+    elo_candidates?: Array<{
+      blend_weight: number;
+      metrics: CouponShortlistMetrics;
+      accuracy_change_percentage_points: number | null;
+      coverage_change_percentage_points: number | null;
+    }>;
+    methodology: string;
+  };
   dixon_coles_comparison: {
     baseline_independent_poisson_80: EuropeanArchiveBacktestMetrics;
     paired_fixtures: number;
@@ -176,6 +215,7 @@ interface ScoredPrediction {
   actual: "1" | "X" | "2";
   predicted: "1" | "X" | "2";
   probabilities: Record<"1" | "X" | "2", number>;
+  coupon_pick: CouponShortlistPick | null;
 }
 
 function safeInteger(value: unknown): number | null {
@@ -223,6 +263,51 @@ async function runD1BacktestStage<T>(stage: string, operation: () => Promise<T>)
 
 function actualOutcome(homeScore: number, awayScore: number): "1" | "X" | "2" {
   return homeScore > awayScore ? "1" : homeScore === awayScore ? "X" : "2";
+}
+
+function couponPickHit(
+  market: "1X2" | "DOUBLE_CHANCE" | "GOALS",
+  selection: string,
+  homeScore: number,
+  awayScore: number,
+): boolean {
+  const outcome = actualOutcome(homeScore, awayScore);
+  if (market === "1X2") return selection === outcome;
+  if (market === "DOUBLE_CHANCE") {
+    if (selection === "1X") return outcome === "1" || outcome === "X";
+    if (selection === "X2") return outcome === "X" || outcome === "2";
+    if (selection === "12") return outcome === "1" || outcome === "2";
+    return false;
+  }
+  const totalGoals = homeScore + awayScore;
+  if (selection === "BTTS_YES") return homeScore > 0 && awayScore > 0;
+  if (selection === "BTTS_NO") return homeScore === 0 || awayScore === 0;
+  const goalLine = selection.match(/^(OVER|UNDER)_(1\.5|2\.5|3\.5)$/);
+  if (!goalLine) return false;
+  const line = Number(goalLine[2]);
+  return goalLine[1] === "OVER" ? totalGoals > line : totalGoals < line;
+}
+
+/**
+ * Mirrors probability-first one-match deduplication before bookmaker freshness
+ * and EV checks. Historical archive rows have no odds, so this is not a final
+ * coupon selection or a simulated real coupon.
+ */
+export function chooseCouponShortlistPick(
+  picks: Array<{ market: "1X2" | "DOUBLE_CHANCE" | "GOALS"; selection: string; probability: number }>,
+  target: Pick<EuropeanArchiveBacktestTarget, "home_score" | "away_score">,
+): CouponShortlistPick | null {
+  const best = picks
+    .filter((pick) => Number.isFinite(pick.probability) && pick.probability > 65 && pick.probability <= 100)
+    .slice()
+    .sort((left, right) => right.probability - left.probability)[0];
+  if (!best) return null;
+  return {
+    market: best.market,
+    selection: best.selection,
+    probability: best.probability,
+    hit: couponPickHit(best.market, best.selection, target.home_score, target.away_score),
+  };
 }
 
 const MIN_LEAGUE_HISTORY_MATCHES_FOR_BASELINE = 20;
@@ -401,6 +486,7 @@ function scorePrediction(
     actual: actualOutcome(target.home_score, target.away_score),
     predicted,
     probabilities,
+    coupon_pick: chooseCouponShortlistPick(picks, target),
   };
 }
 
@@ -455,6 +541,79 @@ function metricsFor(
     brier_score: Math.round((brierTotal / rows.length) * 10000) / 10000,
     log_loss: Math.round((logLossTotal / rows.length) * 10000) / 10000,
     calibration_error: Math.round(calibrationError * 10000) / 10000,
+  };
+}
+
+function couponShortlistMetricsFor(
+  rows: ScoredPrediction[],
+  totalTargets: number,
+): CouponShortlistMetrics {
+  const picks = rows.flatMap((row) => row.coupon_pick ? [row.coupon_pick] : []);
+  if (!picks.length) {
+    return {
+      forecasts: rows.length,
+      shortlisted_fixtures: 0,
+      coverage_percent: 0,
+      accuracy_percent: null,
+      brier_score: null,
+      log_loss: null,
+      calibration_error: null,
+      by_market: (["1X2", "DOUBLE_CHANCE", "GOALS"] as const).map((market) => ({
+        market, predictions: 0, accuracy_percent: null,
+      })),
+    };
+  }
+
+  let hits = 0;
+  let brierTotal = 0;
+  let logLossTotal = 0;
+  const bins = Array.from({ length: 10 }, () => ({ count: 0, probability: 0, hits: 0 }));
+  const marketCounts = new Map<"1X2" | "DOUBLE_CHANCE" | "GOALS", { predictions: number; hits: number }>(
+    (["1X2", "DOUBLE_CHANCE", "GOALS"] as const).map((market) => [market, { predictions: 0, hits: 0 }]),
+  );
+
+  for (const pick of picks) {
+    const probability = pick.probability / 100;
+    const outcome = pick.hit ? 1 : 0;
+    if (pick.hit) hits += 1;
+    brierTotal += (probability - outcome) ** 2;
+    const clipped = Math.min(1 - 1e-6, Math.max(1e-6, probability));
+    logLossTotal += -(outcome ? Math.log(clipped) : Math.log(1 - clipped));
+    const bin = bins[Math.min(9, Math.floor(probability * 10))];
+    if (bin) {
+      bin.count += 1;
+      bin.probability += probability;
+      bin.hits += outcome;
+    }
+    const market = marketCounts.get(pick.market);
+    if (market) {
+      market.predictions += 1;
+      market.hits += outcome;
+    }
+  }
+
+  const calibrationError = bins.reduce((total, bin) => {
+    if (!bin.count) return total;
+    return total + (bin.count / picks.length) *
+      Math.abs((bin.probability / bin.count) - (bin.hits / bin.count));
+  }, 0);
+
+  return {
+    forecasts: rows.length,
+    shortlisted_fixtures: picks.length,
+    coverage_percent: totalTargets ? Math.round((picks.length / totalTargets) * 1000) / 10 : 0,
+    accuracy_percent: Math.round((hits / picks.length) * 1000) / 10,
+    brier_score: Math.round((brierTotal / picks.length) * 10000) / 10000,
+    log_loss: Math.round((logLossTotal / picks.length) * 10000) / 10000,
+    calibration_error: Math.round(calibrationError * 10000) / 10000,
+    by_market: (["1X2", "DOUBLE_CHANCE", "GOALS"] as const).map((market) => {
+      const row = marketCounts.get(market)!;
+      return {
+        market,
+        predictions: row.predictions,
+        accuracy_percent: row.predictions ? Math.round((row.hits / row.predictions) * 1000) / 10 : null,
+      };
+    }),
   };
 }
 
@@ -706,6 +865,36 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     return row ? [row] : [];
   });
   const leagueStrengthBaselineMetrics = metricsFor(leagueStrengthBaselineRows, leagueStrengthBaselineRows.length);
+  const couponShortlistBaseline = couponShortlistMetricsFor(eightyMatchRows, targets.length);
+  const couponShortlistRecency = recencyHalfLives.map((halfLife) => {
+    const rows = recencyRows.get(halfLife) ?? [];
+    const metrics = couponShortlistMetricsFor(rows, targets.length);
+    return {
+      half_life_days: halfLife,
+      metrics,
+      accuracy_change_percentage_points: delta(
+        couponShortlistBaseline.accuracy_percent, metrics.accuracy_percent,
+      ),
+      coverage_change_percentage_points: delta(
+        couponShortlistBaseline.coverage_percent, metrics.coverage_percent,
+      ),
+    };
+  });
+  const couponShortlistElo = options.includeElo
+    ? eloBlendWeights.map((weight) => {
+        const metrics = couponShortlistMetricsFor(eloBlendRows.get(weight) ?? [], targets.length);
+        return {
+          blend_weight: weight,
+          metrics,
+          accuracy_change_percentage_points: delta(
+            couponShortlistBaseline.accuracy_percent, metrics.accuracy_percent,
+          ),
+          coverage_change_percentage_points: delta(
+            couponShortlistBaseline.coverage_percent, metrics.coverage_percent,
+          ),
+        };
+      })
+    : undefined;
 
   return {
     target_fixtures: targets.length,
@@ -748,6 +937,13 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
         methodology: "Każdy target używa wyłącznie zakończonych meczów tego samego league_id przed kickoffem (minimum 20). Średnie gole gospodarzy i gości w lidze wyznaczają referencyjny poziom; siła ataku i obrony drużyny jest liczona względnie do tej średniej, z kurczeniem małych próbek. Porównanie shrinkage priors 4/8/12 do bazowego, równo ważonego Poissona na tych samych targetach. Eksperyment dostępny tylko dla pełnego archiwum league-level i nie włącza się w live scan.",
       },
     } : {}),
+    coupon_shortlist_comparison: {
+      threshold_probability_percent: 65,
+      baseline_equal_weighted_80: couponShortlistBaseline,
+      recency_candidates: couponShortlistRecency,
+      ...(options.includeElo ? {elo_candidates: couponShortlistElo ?? []} : {}),
+      methodology: "For each fixture, select the single highest-probability 1X2, Double Chance or GOALS selection strictly above 65%, mirroring the generator's probability-first one-match deduplication. Score the selection against the historical result and report coverage, hit rate, binary Brier/log-loss/ECE and market split. Historical bookmaker odds are unavailable, so this is a pre-odds / pre-EV shortlist diagnostic, not final coupon accuracy or ROI. Candidate selection must be on development only; later periods remain untouched.",
+    },
     probability_calibration_comparison: {
       baseline_equal_weighted_80: recencyBaseline,
       paired_fixtures: paired80.length,

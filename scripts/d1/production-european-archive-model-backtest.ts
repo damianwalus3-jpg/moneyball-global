@@ -245,6 +245,46 @@ async function main(): Promise<void> {
     .find((candidate) => candidate.blend_weight === developmentBestElo?.blend_weight) ?? null;
   const selectedEloHoldout = holdout.elo_blend_comparison?.candidates
     .find((candidate) => candidate.blend_weight === developmentBestElo?.blend_weight) ?? null;
+  const couponShortlistTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
+    ["Variant", "Forecasts", "Picks >65%", "Coverage", "Hit rate", "Brier", "Log loss", "ECE"],
+    ["Poisson / 80 equal", comparison.coupon_shortlist_comparison.baseline_equal_weighted_80.forecasts,
+      comparison.coupon_shortlist_comparison.baseline_equal_weighted_80.shortlisted_fixtures,
+      percentage(comparison.coupon_shortlist_comparison.baseline_equal_weighted_80.coverage_percent),
+      percentage(comparison.coupon_shortlist_comparison.baseline_equal_weighted_80.accuracy_percent),
+      metric(comparison.coupon_shortlist_comparison.baseline_equal_weighted_80.brier_score),
+      metric(comparison.coupon_shortlist_comparison.baseline_equal_weighted_80.log_loss),
+      metric(comparison.coupon_shortlist_comparison.baseline_equal_weighted_80.calibration_error)],
+    ...comparison.coupon_shortlist_comparison.recency_candidates.map((candidate) => [
+      "Recency " + candidate.half_life_days + "d", candidate.metrics.forecasts,
+      candidate.metrics.shortlisted_fixtures, percentage(candidate.metrics.coverage_percent),
+      percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
+      metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
+    ]),
+    ...(comparison.coupon_shortlist_comparison.elo_candidates ?? []).map((candidate) => [
+      "Elo " + candidate.blend_weight, candidate.metrics.forecasts,
+      candidate.metrics.shortlisted_fixtures, percentage(candidate.metrics.coverage_percent),
+      percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
+      metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
+    ]),
+  ];
+  const developmentBestCouponRecency = development.coupon_shortlist_comparison.recency_candidates
+    .filter((candidate) => candidate.metrics.shortlisted_fixtures >= 30 && candidate.metrics.accuracy_percent != null)
+    .slice()
+    .sort((a, b) => (b.metrics.accuracy_percent ?? -Infinity) - (a.metrics.accuracy_percent ?? -Infinity) ||
+      (a.metrics.brier_score ?? Infinity) - (b.metrics.brier_score ?? Infinity))[0] ?? null;
+  const selectedCouponRecencyValidation = validation.coupon_shortlist_comparison.recency_candidates
+    .find((candidate) => candidate.half_life_days === developmentBestCouponRecency?.half_life_days) ?? null;
+  const selectedCouponRecencyHoldout = holdout.coupon_shortlist_comparison.recency_candidates
+    .find((candidate) => candidate.half_life_days === developmentBestCouponRecency?.half_life_days) ?? null;
+  const developmentBestCouponElo = (development.coupon_shortlist_comparison.elo_candidates ?? [])
+    .filter((candidate) => candidate.metrics.shortlisted_fixtures >= 30 && candidate.metrics.accuracy_percent != null)
+    .slice()
+    .sort((a, b) => (b.metrics.accuracy_percent ?? -Infinity) - (a.metrics.accuracy_percent ?? -Infinity) ||
+      (a.metrics.brier_score ?? Infinity) - (b.metrics.brier_score ?? Infinity))[0] ?? null;
+  const selectedCouponEloValidation = (validation.coupon_shortlist_comparison.elo_candidates ?? [])
+    .find((candidate) => candidate.blend_weight === developmentBestCouponElo?.blend_weight) ?? null;
+  const selectedCouponEloHoldout = (holdout.coupon_shortlist_comparison.elo_candidates ?? [])
+    .find((candidate) => candidate.blend_weight === developmentBestCouponElo?.blend_weight) ?? null;
   const calibrationTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
     ["Temperature", "N", "Accuracy", "Brier", "Log loss", "ECE"],
     ...comparison.probability_calibration_comparison.candidates.map((candidate) => [
@@ -296,6 +336,21 @@ async function main(): Promise<void> {
       : "no matching candidate") + ".",
     "Temperature changes only the 1X2 probabilities and derived Double Chance; goal-market probabilities are held unchanged. The live scanner does not pass this option.",
     "",
+    "#### Coupon-relevant one-pick shortlist (pre-odds and pre-EV)",
+    "For every fixture, choose the highest-probability 1X2, Double Chance or GOALS selection strictly above 65%, matching the generator's one-pick-per-match probability-first deduplication. Because the archive contains no historic bookmaker prices, this is a shortlist hit-rate diagnostic before fresh-odds and EV>=+3% filters, not actual coupon ROI.",
+    ...markdownTable(couponShortlistTable(development)),
+    "",
+    "#### Coupon shortlist — validation",
+    ...markdownTable(couponShortlistTable(validation)),
+    "",
+    "#### Coupon shortlist — untouched final holdout",
+    ...markdownTable(couponShortlistTable(holdout)),
+    "",
+    "Development-selected shortlist recency by highest hit rate (minimum 30 shortlisted picks; Brier tie-break): **" + (developmentBestCouponRecency?.half_life_days ?? "none") + " days**.",
+    "Selected recency validation: " + (selectedCouponRecencyValidation ? "N " + selectedCouponRecencyValidation.metrics.shortlisted_fixtures + ", coverage " + percentage(selectedCouponRecencyValidation.metrics.coverage_percent) + ", hit rate " + percentage(selectedCouponRecencyValidation.metrics.accuracy_percent) + ", Brier " + metric(selectedCouponRecencyValidation.metrics.brier_score) : "none") + ".",
+    "Selected recency final holdout: " + (selectedCouponRecencyHoldout ? "N " + selectedCouponRecencyHoldout.metrics.shortlisted_fixtures + ", coverage " + percentage(selectedCouponRecencyHoldout.metrics.coverage_percent) + ", hit rate " + percentage(selectedCouponRecencyHoldout.metrics.accuracy_percent) + ", Brier " + metric(selectedCouponRecencyHoldout.metrics.brier_score) : "none") + ".",
+    "Development-selected ELO shortlist weight: " + (developmentBestCouponElo?.blend_weight ?? "none") + ". Validation hit rate: " + percentage(selectedCouponEloValidation?.metrics.accuracy_percent ?? null) + "; final holdout hit rate: " + percentage(selectedCouponEloHoldout?.metrics.accuracy_percent ?? null) + ".",
+    "",
     "#### Chronological league-Elo blend",
     "Elo uses K=20, home advantage=60 points, and only same-league results strictly before target kickoff; at least 3 prior league results per club are required.",
     "Development-selected blend weight by highest accuracy (Brier tie-break): **" + (developmentBestElo?.blend_weight ?? "none") + "**.",
@@ -341,6 +396,9 @@ async function main(): Promise<void> {
       selected_probability_temperature: developmentBestCalibration?.temperature ?? null,
       elo_blend_comparison: development.elo_blend_comparison,
       selected_elo_blend_weight: developmentBestElo?.blend_weight ?? null,
+      coupon_shortlist_comparison: development.coupon_shortlist_comparison,
+      selected_coupon_recency_half_life_days: developmentBestCouponRecency?.half_life_days ?? null,
+      selected_coupon_elo_blend_weight: developmentBestCouponElo?.blend_weight ?? null,
       selected_recency_half_life_days: developmentBestRecency?.half_life_days ?? null,
       selected_league_shrinkage_prior: developmentBestLeagueStrength?.venue_shrinkage_matches ?? null,
     },
@@ -359,6 +417,9 @@ async function main(): Promise<void> {
       probability_calibration_candidates: validation.probability_calibration_comparison.candidates,
       elo_blend_comparison: validation.elo_blend_comparison,
       selected_elo_candidate: selectedEloValidation,
+      coupon_shortlist_comparison: validation.coupon_shortlist_comparison,
+      selected_coupon_recency_candidate: selectedCouponRecencyValidation,
+      selected_coupon_elo_candidate: selectedCouponEloValidation,
     },
     holdout: {
       targets: holdoutTargets.length,
@@ -376,6 +437,9 @@ async function main(): Promise<void> {
       probability_calibration_candidates: holdout.probability_calibration_comparison.candidates,
       elo_blend_comparison: holdout.elo_blend_comparison,
       selected_elo_candidate: selectedEloHoldout,
+      coupon_shortlist_comparison: holdout.coupon_shortlist_comparison,
+      selected_coupon_recency_candidate: selectedCouponRecencyHoldout,
+      selected_coupon_elo_candidate: selectedCouponEloHoldout,
     },
     full_sample: {
       history_10: fullComparison.history_10,
@@ -384,6 +448,7 @@ async function main(): Promise<void> {
       league_strength_comparison: fullComparison.league_strength_comparison,
       probability_calibration_candidates: fullComparison.probability_calibration_comparison.candidates,
       elo_blend_comparison: fullComparison.elo_blend_comparison,
+      coupon_shortlist_comparison: fullComparison.coupon_shortlist_comparison,
       dixon_coles_baseline: fullComparison.dixon_coles_comparison.baseline_independent_poisson_80,
       dixon_coles_candidates: fullComparison.dixon_coles_comparison.candidates,
     },

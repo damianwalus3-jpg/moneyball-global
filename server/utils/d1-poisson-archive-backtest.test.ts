@@ -4,6 +4,7 @@ import {
   buildSyntheticLimitedArchiveBaseline,
   evaluateChronologicalEuropeanArchiveBacktest,
   calculateChronologicalLeagueElo,
+  chooseCouponShortlistPick,
   evaluateEuropeanArchiveHistoryDepthBacktest,
   EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE,
   runD1EuropeanArchiveBacktest,
@@ -58,6 +59,21 @@ function archiveHistory(): HistoricalMatchRow[] {
 }
 
 describe("chronological European archive Poisson backtest", () => {
+  it("chooses one highest-probability selection above 65 and settles supported markets correctly", () => {
+    const target = { home_score: 2, away_score: 0 };
+    const selected = chooseCouponShortlistPick([
+      { market: "1X2", selection: "1", probability: 70 },
+      { market: "DOUBLE_CHANCE", selection: "1X", probability: 82 },
+      { market: "GOALS", selection: "UNDER_3.5", probability: 80 },
+      { market: "GOALS", selection: "BTTS_YES", probability: 95 },
+    ], target);
+    expect(selected).toEqual({ market: "GOALS", selection: "BTTS_YES", probability: 95, hit: false });
+    expect(chooseCouponShortlistPick([{ market: "1X2", selection: "1", probability: 65 }], target)).toBeNull();
+    expect(chooseCouponShortlistPick([{ market: "GOALS", selection: "UNDER_2.5", probability: 80 }], target)?.hit).toBe(true);
+    expect(chooseCouponShortlistPick([{ market: "GOALS", selection: "OVER_1.5", probability: 80 }], target)?.hit).toBe(true);
+    expect(chooseCouponShortlistPick([{ market: "DOUBLE_CHANCE", selection: "X2", probability: 80 }], target)?.hit).toBe(false);
+  });
+
   it("rebuilds same-league Elo only from results strictly before kickoff", () => {
     const history = [
       ...Array.from({ length: 5 }, (_, index) => ({
@@ -100,6 +116,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.elo_blend_comparison?.candidates.map((candidate) => candidate.blend_weight)).toEqual([0.1, 0.2, 0.3]);
     expect(result.elo_blend_comparison?.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
     expect(result.elo_blend_comparison?.methodology).toContain("strictly before kickoff");
+    expect(result.coupon_shortlist_comparison.elo_candidates).toHaveLength(3);
   });
 
   it("compares ten versus up to eighty 2025+ archive matches on identical chronological targets", () => {
@@ -142,6 +159,10 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.history_80.predictions).toBe(1);
     expect(result.archive_matches_used_10).toBe(20);
     expect(result.archive_matches_used_80).toBe(160);
+    expect(result.coupon_shortlist_comparison.threshold_probability_percent).toBe(65);
+    expect(result.coupon_shortlist_comparison.baseline_equal_weighted_80.forecasts).toBe(1);
+    expect(result.coupon_shortlist_comparison.baseline_equal_weighted_80.shortlisted_fixtures).toBeLessThanOrEqual(1);
+    expect(result.coupon_shortlist_comparison.recency_candidates.map((candidate) => candidate.half_life_days)).toEqual([180, 365, 730]);
     expect(result.history_10.brier_score).not.toBeNull();
     expect(result.history_80.log_loss).not.toBeNull();
     expect(result.reliability).toBe("small_sample");
