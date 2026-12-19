@@ -662,11 +662,12 @@ export default defineHandler(async(event)=>{
     const status=String(item["status"]??"");
     const capturedAt=String(item["captured_at"]??"");
     const capturedMs=Date.parse(capturedAt);
-    if(!Number.isSafeInteger(fixtureId)||fixtureId<=0||status!=="available"||
+    if(!Number.isSafeInteger(fixtureId)||fixtureId<=0||!["available","no_data"].includes(status)||
       !Number.isFinite(capturedMs)||capturedMs>Date.now()+5*60_000)continue;
     const winnerId=Number(item["winner_id"]);
     apiFootballPredictionByFixture.set(String(fixtureId),{
       source:"API_FOOTBALL_PRO_SHADOW",
+      status,
       captured_at:new Date(capturedMs).toISOString(),
       winner_id:Number.isSafeInteger(winnerId)&&winnerId>0?winnerId:null,
       winner_name:typeof item["winner_name"]==="string"?String(item["winner_name"]).slice(0,100):null,
@@ -684,8 +685,8 @@ export default defineHandler(async(event)=>{
   const providerPredictionStatsInput=browserMode&&scanInput.api_football_prediction_stats&&typeof scanInput.api_football_prediction_stats==="object"
     ?scanInput.api_football_prediction_stats as Record<string,unknown>:{};
   const apiFootballPredictionStats=browserMode?{
-    fixtures_with_fresh_odds:Math.max(0,Math.min(5000,Number(providerPredictionStatsInput["fixtures_with_fresh_odds"]??0)||0)),
-    forecasts_available:apiFootballPredictionByFixture.size,
+    upcoming_fixtures_considered:Math.max(0,Math.min(5000,Number(providerPredictionStatsInput["upcoming_fixtures_considered"]??0)||0)),
+    forecasts_available:[...apiFootballPredictionByFixture.values()].filter(item=>item["status"]==="available").length,
     no_data:Math.max(0,Math.min(5000,Number(providerPredictionStatsInput["no_data"]??0)||0)),
     requests_made:Math.max(0,Math.min(100,Number(providerPredictionStatsInput["requests_made"]??0)||0)),
     cache_hits:Math.max(0,Math.min(5000,Number(providerPredictionStatsInput["cache_hits"]??0)||0)),
@@ -786,6 +787,41 @@ export default defineHandler(async(event)=>{
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
+    // Persist the provider's independent forecast against the fixture itself.
+    // It must not depend on a Moneyball prediction row or bookmaker odds.
+    const providerForecastStatements:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
+    for(const match of matches){
+      const forecast=apiFootballPredictionByFixture.get(String(match.external_id??""));
+      if(!forecast)continue;
+      providerForecastStatements.push(db.prepare(
+        "INSERT INTO api_football_forecasts (id,owner_id,match_id,external_fixture_id,source,status,captured_at,winner_id,winner_name,winner_comment,home_percent,draw_percent,away_percent,win_or_draw,under_over,home_goals,away_goals,advice) " +
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
+        "ON CONFLICT(owner_id,match_id,source) DO UPDATE SET " +
+        "external_fixture_id=excluded.external_fixture_id,status=excluded.status,captured_at=excluded.captured_at," +
+        "winner_id=excluded.winner_id,winner_name=excluded.winner_name,winner_comment=excluded.winner_comment," +
+        "home_percent=excluded.home_percent,draw_percent=excluded.draw_percent,away_percent=excluded.away_percent," +
+        "win_or_draw=excluded.win_or_draw,under_over=excluded.under_over,home_goals=excluded.home_goals," +
+        "away_goals=excluded.away_goals,advice=excluded.advice,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
+        "WHERE excluded.captured_at > api_football_forecasts.captured_at"
+      ).bind(
+        crypto.randomUUID(),user.id,match.id,String(forecast["fixture_id"]??match.external_id),
+        "API_FOOTBALL_PRO",String(forecast["status"]),String(forecast["captured_at"]),
+        typeof forecast["winner_id"]==="number"?forecast["winner_id"]:null,
+        typeof forecast["winner_name"]==="string"?forecast["winner_name"]:null,
+        typeof forecast["winner_comment"]==="string"?forecast["winner_comment"]:null,
+        typeof forecast["home_percent"]==="number"?forecast["home_percent"]:null,
+        typeof forecast["draw_percent"]==="number"?forecast["draw_percent"]:null,
+        typeof forecast["away_percent"]==="number"?forecast["away_percent"]:null,
+        typeof forecast["win_or_draw"]==="boolean"?(forecast["win_or_draw"]?1:0):null,
+        typeof forecast["under_over"]==="string"?forecast["under_over"]:null,
+        typeof forecast["home_goals"]==="string"?forecast["home_goals"]:null,
+        typeof forecast["away_goals"]==="string"?forecast["away_goals"]:null,
+        typeof forecast["advice"]==="string"?forecast["advice"]:null
+      ));
+    }
+    for(let offset=0;offset<providerForecastStatements.length;offset+=40){
+      await db.batch(providerForecastStatements.slice(offset,offset+40));
+    }
     const browserHistoryLookupRequested=Array.isArray(scanInput.api_football_history)||
       Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
     const historySyncBase=browserMode&&browserHistoryLookupRequested
@@ -1057,6 +1093,7 @@ export default defineHandler(async(event)=>{
             +"; cache="+apiFootballPredictionStats.cache_hits
             +"; oczekujące="+apiFootballPredictionStats.fixtures_pending
           :"")
+        +"; niezależne prognozy API-Football zapisane: "+providerForecastStatements.length
         +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
@@ -1082,7 +1119,7 @@ export default defineHandler(async(event)=>{
       approved,rejected,fresh_bookmaker_quotes:quoteCount,fresh_belgian_quotes:quoteCount,api_football_odds_imported:importDiagnostic?.imported??0,odds_provider_quotes_imported:oddsProviderStats?.quotes_saved??0,
       api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",
       api_football_prediction_stats:apiFootballPredictionStats,
-      api_football_prediction_snapshots_saved:apiFootballPredictionByFixture.size,
+      api_football_prediction_snapshots_saved:providerForecastStatements.length,
       api_football_fixture_source:hasBrowserFixturePayload?"API-Football":"FootyNomad",
       api_football_fixtures_total:Number(scanInput.api_football_fixtures_total??matches.length),
       api_football_fixtures_eligible:hasBrowserFixturePayload?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,

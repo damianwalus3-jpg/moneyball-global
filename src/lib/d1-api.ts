@@ -811,6 +811,7 @@ export interface D1MatchPage {
  date:string;
  matches:D1MatchPageMatch[];
  predictions:Array<Record<string,unknown>>;
+ api_football_forecasts?:Array<Record<string,unknown>>;
  latest_scan:Record<string,unknown>|null;
  api_football_configured:boolean;
 }
@@ -875,7 +876,7 @@ export interface D1ScanResult {
  fixture_coverage?:{analyzed:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;without_history_samples?:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;without_quote_samples?:Array<{home:string;away:string;competition:string}>};
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_prediction_stats?:{
-  fixtures_with_fresh_odds:number;forecasts_available:number;no_data:number;
+  upcoming_fixtures_considered:number;forecasts_available:number;no_data:number;
   requests_made:number;cache_hits:number;fixtures_pending:number;complete:boolean;
   error:{code:string;message:string}|null;
  }|null;
