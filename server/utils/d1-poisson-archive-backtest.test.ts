@@ -329,7 +329,10 @@ describe("chronological European archive Poisson backtest", () => {
     expect(targetSql).toContain("league_rank<=8");
     expect(targetSql).toContain("LIMIT 200");
     expect(historySql).toContain("FROM json_each(?) AS search_entry");
+    expect(historySql).toContain("FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx");
+    expect(historySql).toContain("CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx");
     expect(historySql).toContain("ls.country IN (?)");
+    expect(historySql).toContain("f.league_id=ls.league_id AND f.season=ls.season");
     expect(historySql).toContain("f.kickoff_at>=? AND f.kickoff_at<?");
     expect(historySql).toContain("EXISTS (SELECT 1");
     expect(historySql).toContain("IN ('FT','AET','PEN')");

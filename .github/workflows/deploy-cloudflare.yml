@@ -67,11 +67,41 @@ jobs:
         run: |
           set -euo pipefail
           sql="$(sed '/^[[:space:]]*--/d' scripts/d1/archive-backtest-readonly-diagnostics.sql)"
-          bunx wrangler d1 execute moneyball-global-db --remote --command="$sql" --json
+          diagnostics="$(bunx wrangler d1 execute moneyball-global-db --remote --command="$sql" --json)"
+          printf '%s\n' "$diagnostics"
+          D1_BACKTEST_DIAGNOSTICS="$diagnostics" python - <<'PY'
+          import json, os
+
+          payload = json.loads(os.environ["D1_BACKTEST_DIAGNOSTICS"])
+          plan_rows = []
+          candidate = None
+          candidate_meta = None
+          for item in payload if isinstance(payload, list) else [payload]:
+              if not isinstance(item, dict):
+                  continue
+              for row in item.get("results") or []:
+                  if isinstance(row, dict) and "detail" in row:
+                      plan_rows.append(str(row.get("detail") or ""))
+                  if isinstance(row, dict) and row.get("check_name") == "archive_indexed_candidate_query_smoke":
+                      candidate = row
+                      candidate_meta = item.get("meta") or {}
+          plan = "\n".join(plan_rows)
+          required_indexes = (
+              "mb_european_archive_seasons_country_league_idx",
+              "mb_european_archive_fixtures_league_season_idx",
+          )
+          for index_name in required_indexes:
+              if index_name not in plan:
+                  raise SystemExit(f"FAIL: production EXPLAIN plan did not use {index_name}: {plan}")
+          if not candidate or int(candidate.get("candidate_matches") or 0) <= 0:
+              raise SystemExit(f"FAIL: indexed archive candidate query returned no matches: {candidate}")
+          print("PASS: production EXPLAIN uses both country and fixture composite indexes")
+          print(f"PASS: indexed candidate query found {candidate.get('candidate_matches')} matches; rows_read={candidate_meta.get('rows_read')}")
+          PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify all four production D1 databases and thirteen migrations
+      - name: Verify all four production D1 databases and fourteen migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -121,10 +151,10 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 13 or db.get("migrations_required") != 13:
-                  raise SystemExit(f"FAIL {key}: expected migration count 13/13, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 14 or db.get("migrations_required") != 14:
+                  raise SystemExit(f"FAIL {key}: expected migration count 14/14, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 13/13 migrations, no missing tables")
+              print(f"PASS {key}: ready, 14/14 migrations, no missing tables")
           PY
 
