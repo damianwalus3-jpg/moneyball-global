@@ -478,6 +478,19 @@ function Mecze(){
         <div className="mt-2 text-xs text-muted-foreground">Próba porównawcza: {depth.recency_weighting_comparison.paired_fixtures} meczów. Warianty nie zmieniają jeszcze prognoz na żywo; najpierw muszą wygrać chronologiczny test jakości.</div>
         <p className="mt-1 text-[11px] text-muted-foreground">{depth.recency_weighting_comparison.methodology}</p>
        </div>}
+       {depth.dixon_coles_comparison&&<div className="mt-3 rounded-lg border border-border p-3">
+        <div className="font-semibold text-sm">Test korekty niskich wyników Dixon–Coles</div>
+        <p className="mt-1 text-xs text-muted-foreground">Te same mecze i ta sama historia 80 spotkań. Zmieniany jest tylko parametr zależności niskich wyników 0:0, 1:0, 0:1 i 1:1. To eksperyment, nie aktywny model live.</p>
+        <div className="mt-2 grid grid-cols-[0.8fr_1fr_1fr_1fr] gap-2 text-xs">
+         <div className="font-semibold">Wariant rho</div><div className="font-semibold">Trafność</div><div className="font-semibold">Brier</div><div className="font-semibold">Log loss</div>
+         <div className="text-muted-foreground">Niezależny · 80</div><div className="num">{percent(depth.dixon_coles_comparison.baseline_independent_poisson_80.accuracy_percent)}</div><div className="num">{metric(depth.dixon_coles_comparison.baseline_independent_poisson_80.brier_score)}</div><div className="num">{metric(depth.dixon_coles_comparison.baseline_independent_poisson_80.log_loss)}</div>
+         {depth.dixon_coles_comparison.candidates.map(candidate=><div key={candidate.rho} className="col-span-4 grid grid-cols-[0.8fr_1fr_1fr_1fr] gap-2">
+          <div>{candidate.rho.toFixed(2)}</div><div className="num">{percent(candidate.metrics.accuracy_percent)}</div><div className="num">{metric(candidate.metrics.brier_score)}</div><div className="num">{metric(candidate.metrics.log_loss)}</div>
+         </div>)}
+        </div>
+        <div className="mt-2 text-xs text-muted-foreground">Próba porównawcza: {depth.dixon_coles_comparison.paired_fixtures} meczów. Poprawa Brier i log loss oznacza spadek błędu; wyższa trafność sama w sobie nie wystarczy do wdrożenia modelu.</div>
+        <p className="mt-1 text-[11px] text-muted-foreground">{depth.dixon_coles_comparison.methodology}</p>
+       </div>}
       </div>;
      })()}
 
