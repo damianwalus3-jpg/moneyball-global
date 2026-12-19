@@ -771,38 +771,79 @@ export async function runD1EuropeanArchiveBacktest(
 
   const archiveHistory = new Map<number, HistoricalMatchRow[]>();
   if (targets.length) {
-    // Use the same country/team candidate search plan as the working D1
-    // history reader. The former target×token×league SQL join repeatedly ran
-    // nested JSON token checks and failed on the production D1 database.
-    for (let offset = 0; offset < targets.length; offset += EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE) {
-      const targetBatch = targets.slice(offset, offset + EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
-      const searchPlan = buildEuropeanArchiveHistorySearchPlan(targetBatch.map((target) => ({
-        country: target.country,
-        home_team: target.home_team,
-        away_team: target.away_team,
-        kickoff_at: target.kickoff_at,
-      })));
-      if (!searchPlan.countries.length || !searchPlan.search_entries.length) continue;
-
-      const latestKickoff = targetBatch.reduce((latest, target) =>
+    const allCountries = buildEuropeanArchiveHistorySearchPlan(targets.map((target) => ({
+      country: target.country,
+      home_team: target.home_team,
+      away_team: target.away_team,
+      kickoff_at: target.kickoff_at,
+    }))).countries;
+    if (allCountries.length) {
+      const latestKickoff = targets.reduce((latest, target) =>
         Math.max(latest, Date.parse(target.kickoff_at)), Number.NEGATIVE_INFINITY);
-      if (!Number.isFinite(latestKickoff)) continue;
-      const before = new Date(latestKickoff).toISOString();
-      const archiveHistoryResult = await runD1BacktestStage("archive_history_batch", () =>
-        db.prepare(backtestArchiveCandidatesSql(searchPlan.countries.length))
+      const before = Number.isFinite(latestKickoff)
+        ? new Date(latestKickoff).toISOString()
+        : generatedAt;
+      const catalogueResult = await runD1BacktestStage("archive_team_catalogue", () =>
+        db.prepare(backtestArchiveTeamCatalogueSql(allCountries.length))
           .bind(
-            ...searchPlan.countries,
+            ...allCountries,
             EUROPEAN_ARCHIVE_HISTORY_START_AT,
             before,
-            JSON.stringify(searchPlan.search_entries),
+            EUROPEAN_ARCHIVE_HISTORY_START_AT,
+            before,
           )
           .all<Record<string, unknown>>(),
       );
-      const batchHistory = archiveCandidatesByTarget(
-        archiveHistoryResult.results ?? [],
-        targetBatch,
-      );
-      for (const [fixtureId, rows] of batchHistory) archiveHistory.set(fixtureId, rows);
+      const teamCatalogue = new Map<string, string[]>();
+      for (const row of catalogueResult.results ?? []) {
+        const country = normalizeCountry(safeText(row["country"]));
+        const teamName = safeText(row["team_name"]);
+        if (!country || !teamName) continue;
+        const names = teamCatalogue.get(country) ?? [];
+        names.push(teamName);
+        teamCatalogue.set(country, names);
+      }
+      for (const [country, names] of teamCatalogue) {
+        teamCatalogue.set(country, [...new Set(names)].sort((left, right) => left.localeCompare(right)));
+      }
+
+      // Each ten-target batch is translated into a small list of exact archive
+      // team names first. The history query can then use indexed equality on
+      // home_team / away_team, rather than scan every fixture in a country.
+      for (let offset = 0; offset < targets.length; offset += EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE) {
+        const targetBatch = targets.slice(offset, offset + EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
+        const searchPlan = buildEuropeanArchiveHistorySearchPlan(targetBatch.map((target) => ({
+          country: target.country,
+          home_team: target.home_team,
+          away_team: target.away_team,
+          kickoff_at: target.kickoff_at,
+        })));
+        if (!searchPlan.countries.length) continue;
+        const archiveTeamNames = matchedArchiveTeamNames(targetBatch, teamCatalogue);
+        if (!archiveTeamNames.length) continue;
+
+        const batchLatestKickoff = targetBatch.reduce((latest, target) =>
+          Math.max(latest, Date.parse(target.kickoff_at)), Number.NEGATIVE_INFINITY);
+        if (!Number.isFinite(batchLatestKickoff)) continue;
+        const batchBefore = new Date(batchLatestKickoff).toISOString();
+        const archiveHistoryResult = await runD1BacktestStage("archive_history_batch", () =>
+          db.prepare(backtestArchiveCandidatesSql())
+            .bind(
+              JSON.stringify(archiveTeamNames),
+              JSON.stringify(searchPlan.countries),
+              EUROPEAN_ARCHIVE_HISTORY_START_AT,
+              batchBefore,
+              EUROPEAN_ARCHIVE_HISTORY_START_AT,
+              batchBefore,
+            )
+            .all<Record<string, unknown>>(),
+        );
+        const batchHistory = archiveCandidatesByTarget(
+          archiveHistoryResult.results ?? [],
+          targetBatch,
+        );
+        for (const [fixtureId, rows] of batchHistory) archiveHistory.set(fixtureId, rows);
+      }
     }
   }
 
