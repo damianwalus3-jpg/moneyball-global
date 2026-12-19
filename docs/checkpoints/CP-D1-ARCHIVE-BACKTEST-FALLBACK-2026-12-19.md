@@ -37,5 +37,13 @@ Dodatkowy test symuluje błąd pierwszego zapytania indeksowanego dla 200 meczó
 - Branch: fix/archive-backtest-d1-batch-fallback-20261219
 - PR: #307
 - Commit zweryfikowany: a6100fdde1648c4f312df85d5269e9b78d110312
-- Stan: oczekuje na scaleniu PR i końcową weryfikację wdrożenia Cloudflare.
+- PR #307: squash merged.
+- Merge commit: 372543ccbef5b37114649b8c422c6076b9c945f6.
+- GitHub CI na main: SUCCESS.
+- Cloudflare deploy run: 50522618009 — SUCCESS.
+- Cloudflare Worker Version ID: 8e441b1a-2fcf-492a-84a2-db17f2f8694c.
+- Produkcyjny read-only SQL smoke test: PASS; EXPLAIN używa obu indeksów, kandydatów historii znaleziono 1046.
+- Wszystkie cztery produkcyjne D1 bazy: ready, 14/14 migracji, brak brakujących tabel.
+- Niezależny GET publicznego /api/d1/health po wdrożeniu: ok=true, schema_ready=true.
+- Status produkcyjnego cutover pozostaje false — to odrębna, niezmieniana bramka migracyjna.
 - Status Vercel: zewnętrzny check zgłosił `build-rate-limit`; nie jest to błąd testów ani kompilacji Moneyball. GitHub CI wyżej zakończył się SUCCESS.
