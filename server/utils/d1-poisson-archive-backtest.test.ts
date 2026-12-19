@@ -509,9 +509,9 @@ describe("chronological European archive Poisson backtest", () => {
             results: rawHistory
               .filter((row) =>
                 row.country === statement.values[0] &&
-                Date.parse(row.kickoff_at) < Date.parse(cutoff)
+                Date.parse(String(row.kickoff_at ?? "")) < Date.parse(cutoff)
               )
-              .sort((left, right) => Date.parse(right.kickoff_at) - Date.parse(left.kickoff_at)),
+              .sort((left, right) => Date.parse(String(right.kickoff_at ?? "")) - Date.parse(String(left.kickoff_at ?? ""))),
           };
         });
       },
