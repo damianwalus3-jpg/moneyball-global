@@ -304,11 +304,10 @@ function Mecze(){
  const finishedMatches=matches.filter(match=>getVerifiedD1MatchResult(match)!==null).length;
  const liveMatches=matches.filter(match=>["live","inplay","1h","2h","ht","et","p"].includes(String(match["status"]??"").toLowerCase())).length;
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
- const historyContinuationPending=/teams_pending=[1-9][0-9]*/.test(String(latest?.["notes"]??""));
  return <div>
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
    description="Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."
-   actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuationPending&&historyContinuationPending?"Kontynuuj historię i kursy":oddsContinuationPending?"Kontynuuj pobieranie kursów":historyContinuationPending?"Dokończ historię drużyn":"Uruchom skan"}</Button>}/>
+   actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuationPending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>}/>
   <details className="settings-disclosure mb-4" open={!apiKeySaved}>
    <summary>
     <span className="min-w-0">
