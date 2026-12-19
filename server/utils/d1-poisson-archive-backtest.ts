@@ -106,6 +106,20 @@ export interface EuropeanArchiveHistoryDepthComparison {
     }>;
     methodology: string;
   };
+  dixon_coles_comparison: {
+    baseline_independent_poisson_80: EuropeanArchiveBacktestMetrics;
+    paired_fixtures: number;
+    candidates: Array<{
+      rho: number;
+      paired_fixtures: number;
+      metrics: EuropeanArchiveBacktestMetrics;
+      accuracy_change_percentage_points: number | null;
+      brier_improvement: number | null;
+      log_loss_improvement: number | null;
+      calibration_error_improvement: number | null;
+    }>;
+    methodology: string;
+  };
 }
 
 interface ScoredPrediction {
@@ -290,6 +304,8 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const eightyMatchRows: ScoredPrediction[] = [];
   const recencyHalfLives = [180, 365, 730] as const;
   const recencyRows = new Map<number, ScoredPrediction[]>(recencyHalfLives.map((halfLife) => [halfLife, []]));
+  const dixonColesRhos = [-0.03, -0.06, -0.09, -0.12] as const;
+  const dixonColesRows = new Map<number, ScoredPrediction[]>(dixonColesRhos.map((rho) => [rho, []]));
   let archiveMatchesUsed10 = 0;
   let archiveMatchesUsed80 = 0;
 
@@ -304,6 +320,11 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
         {recency_half_life_days: halfLife, venue_shrinkage_matches: 4});
       if (candidate) recencyRows.get(halfLife)?.push(candidate);
+    }
+    for (const rho of dixonColesRhos) {
+      const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+        {dixon_coles_rho: rho});
+      if (candidate) dixonColesRows.get(rho)?.push(candidate);
     }
     if (ten) {
       tenMatchRows.push(ten);
@@ -356,6 +377,34 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       calibration_error_improvement: delta(candidateMetrics.calibration_error, baselineMetrics.calibration_error),
     };
   });
+  const dixonColesBaselineRows: ScoredPrediction[] = [];
+  const dixonColesCandidates = dixonColesRhos.map((rho) => {
+    const candidateByFixture = new Map((dixonColesRows.get(rho) ?? []).map((row) => [row.fixture_id, row]));
+    const pairedBaselineRows: ScoredPrediction[] = [];
+    const pairedCandidateRows: ScoredPrediction[] = [];
+    for (const target of targets) {
+      const baseline = eightyByFixture.get(target.fixture_id);
+      const candidate = candidateByFixture.get(target.fixture_id);
+      if (!baseline || !candidate) continue;
+      pairedBaselineRows.push(baseline);
+      pairedCandidateRows.push(candidate);
+    }
+    dixonColesBaselineRows.push(...pairedBaselineRows);
+    const baselineMetrics = metricsFor(pairedBaselineRows, pairedBaselineRows.length);
+    const candidateMetrics = metricsFor(pairedCandidateRows, pairedCandidateRows.length);
+    return {
+      rho,
+      paired_fixtures: pairedCandidateRows.length,
+      metrics: candidateMetrics,
+      accuracy_change_percentage_points: delta(baselineMetrics.accuracy_percent, candidateMetrics.accuracy_percent),
+      brier_improvement: delta(candidateMetrics.brier_score, baselineMetrics.brier_score),
+      log_loss_improvement: delta(candidateMetrics.log_loss, baselineMetrics.log_loss),
+      calibration_error_improvement: delta(candidateMetrics.calibration_error, baselineMetrics.calibration_error),
+    };
+  });
+  const dixonColesBaselineByFixture = new Map<number, ScoredPrediction>();
+  for (const row of dixonColesBaselineRows) dixonColesBaselineByFixture.set(row.fixture_id, row);
+  const dixonColesBaselineMetrics = metricsFor([...dixonColesBaselineByFixture.values()], dixonColesBaselineByFixture.size);
 
   return {
     target_fixtures: targets.length,
@@ -375,6 +424,12 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       venue_shrinkage_matches: 4,
       candidates: recencyCandidates,
       methodology: "Chronologiczna próba tych samych targetów i historia do 80 wyników; wagi wykładnicze z połowicznym zanikiem 180/365/730 dni i kurczenie statystyk dom/wyjazd do średniej całej drużyny. To eksperyment, nie zmiana skanera produkcyjnego.",
+    },
+    dixon_coles_comparison: {
+      baseline_independent_poisson_80: recencyBaseline,
+      paired_fixtures: dixonColesBaselineMetrics.predictions,
+      candidates: dixonColesCandidates,
+      methodology: "Kontrolowane porównanie niezależnego Poissona z korektą niskich wyników Dixon-Coles dla rho -0.03/-0.06/-0.09/-0.12, na tych samych targetach i tej samej historii do 80 meczów. Parametry rho są stałymi wariantami czułości, nie zostały dopasowane na próbie testowej; eksperyment nie zmienia skanera produkcyjnego.",
     },
     methodology: "Porównanie 10 vs maksymalnie 80 ostatnich ukończonych meczów od 2025-01-01 na tych samych targetach, z odcięciem historii na kickoffie, zgodnością kraju i tym samym modelem Poissona. Syntetyczne publiczne dane archiwalne; nie historia konta i nie test ROI.",
   };
