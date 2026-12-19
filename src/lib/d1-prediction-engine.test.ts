@@ -109,6 +109,29 @@ describe("D1 Poisson prediction engine", () => {
     expect(calculatePoissonPicks(home, away)).toEqual(baseline);
   });
 
+  it("applies scalar temperature only to 1X2 and derived Double Chance, with a safe baseline default", () => {
+    const home = summarizeTeamForm(rows, "Arsenal");
+    const away = summarizeTeamForm(rows, "Chelsea");
+    const baseline = calculatePoissonPicks(home, away);
+    const softened = calculatePoissonPicks(home, away, { probability_temperature: 1.5 });
+    const sharpened = calculatePoissonPicks(home, away, { probability_temperature: 0.7 });
+    const identity = calculatePoissonPicks(home, away, { probability_temperature: 1 });
+    const invalid = calculatePoissonPicks(home, away, { probability_temperature: 4 });
+    const pick = (items: typeof baseline, market: string, selection: string) =>
+      items.find((item) => item.market === market && item.selection === selection)?.probability ?? 0;
+
+    expect(softened).not.toEqual(baseline);
+    expect(sharpened).not.toEqual(baseline);
+    expect(identity).toEqual(baseline);
+    expect(invalid).toEqual(baseline);
+    expect(softened.filter((item) => item.market === "1X2").reduce((sum, item) => sum + item.probability, 0)).toBeCloseTo(100, 0);
+    expect(softened.filter((item) => item.market === "DOUBLE_CHANCE").reduce((sum, item) => sum + item.probability, 0)).toBeCloseTo(200, 0);
+    expect(pick(softened, "DOUBLE_CHANCE", "1X")).toBeCloseTo(
+      pick(softened, "1X2", "1") + pick(softened, "1X2", "X"), 0,
+    );
+    expect(softened.filter((item) => item.market === "GOALS")).toEqual(baseline.filter((item) => item.market === "GOALS"));
+  });
+
   it("requires sufficient history and calculates value after odds are known", () => {
     const home = summarizeTeamForm(rows.slice(0, 2), "Arsenal");
     const away = summarizeTeamForm(rows, "Chelsea");

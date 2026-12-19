@@ -224,6 +224,22 @@ async function main(): Promise<void> {
     .find((candidate) => candidate.venue_shrinkage_matches === developmentBestLeagueStrength?.venue_shrinkage_matches) ?? null;
   const selectedLeagueHoldout = holdout.league_strength_comparison?.candidates
     .find((candidate) => candidate.venue_shrinkage_matches === developmentBestLeagueStrength?.venue_shrinkage_matches) ?? null;
+  const developmentBestCalibration = development.probability_calibration_comparison.candidates
+    .slice()
+    .sort((a, b) => (a.metrics.log_loss ?? Infinity) - (b.metrics.log_loss ?? Infinity) ||
+      (a.metrics.brier_score ?? Infinity) - (b.metrics.brier_score ?? Infinity))[0] ?? null;
+  const selectedCalibrationValidation = validation.probability_calibration_comparison.candidates
+    .find((candidate) => candidate.temperature === developmentBestCalibration?.temperature) ?? null;
+  const selectedCalibrationHoldout = holdout.probability_calibration_comparison.candidates
+    .find((candidate) => candidate.temperature === developmentBestCalibration?.temperature) ?? null;
+  const calibrationTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
+    ["Temperature", "N", "Accuracy", "Brier", "Log loss", "ECE"],
+    ...comparison.probability_calibration_comparison.candidates.map((candidate) => [
+      "T=" + candidate.temperature, candidate.metrics.predictions,
+      percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
+      metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
+    ]),
+  ];
   const markdown = [
     "### Moneyball production archive-only chronological holdout benchmark",
     "",
@@ -249,7 +265,25 @@ async function main(): Promise<void> {
     "#### Full sample (descriptive only)",
     ...markdownTable(modelRows(fullComparison)),
     "",
-    "Candidate rho/half-life values are fixed before the holdout. Positive Brier/log-loss improvement means lower error than independent Poisson; accuracy alone is not sufficient for adoption.",
+    "#### Temperature calibration — development grid (select on log loss)",
+    ...markdownTable(calibrationTable(development)),
+    "",
+    "#### Temperature calibration — validation grid",
+    ...markdownTable(calibrationTable(validation)),
+    "",
+    "#### Temperature calibration — untouched final holdout grid",
+    ...markdownTable(calibrationTable(holdout)),
+    "",
+    "Development-selected temperature by lowest log loss (Brier tie-break): **T=" + (developmentBestCalibration?.temperature ?? "none") + "**.",
+    "Selected temperature on validation: " + (selectedCalibrationValidation
+      ? "accuracy " + percentage(selectedCalibrationValidation.metrics.accuracy_percent) + ", Brier " + metric(selectedCalibrationValidation.metrics.brier_score) + ", log loss " + metric(selectedCalibrationValidation.metrics.log_loss) + ", ECE " + metric(selectedCalibrationValidation.metrics.calibration_error)
+      : "no matching candidate") + ".",
+    "Selected temperature on final holdout: " + (selectedCalibrationHoldout
+      ? "accuracy " + percentage(selectedCalibrationHoldout.metrics.accuracy_percent) + ", Brier " + metric(selectedCalibrationHoldout.metrics.brier_score) + ", log loss " + metric(selectedCalibrationHoldout.metrics.log_loss) + ", ECE " + metric(selectedCalibrationHoldout.metrics.calibration_error)
+      : "no matching candidate") + ".",
+    "Temperature changes only the 1X2 probabilities and derived Double Chance; goal-market probabilities are held unchanged. The live scanner does not pass this option.",
+    "",
+    "Candidate rho/half-life/temperature values are fixed before the holdout. Positive Brier/log-loss improvement means lower error; accuracy alone is not sufficient for adoption.",
     "Development-selected recency half-life by lowest Brier: **" + (developmentBestRecency?.half_life_days ?? "none") + " days**.",
     "Selected candidate on validation: " + (selectedRecencyValidation
       ? "accuracy " + percentage(selectedRecencyValidation.metrics.accuracy_percent) + ", Brier " + metric(selectedRecencyValidation.metrics.brier_score) + ", log loss " + metric(selectedRecencyValidation.metrics.log_loss) + ", ECE " + metric(selectedRecencyValidation.metrics.calibration_error)
@@ -283,6 +317,8 @@ async function main(): Promise<void> {
       dixon_coles_baseline: development.dixon_coles_comparison.baseline_independent_poisson_80,
       dixon_coles_candidates: development.dixon_coles_comparison.candidates,
       league_strength_comparison: development.league_strength_comparison,
+      probability_calibration_candidates: development.probability_calibration_comparison.candidates,
+      selected_probability_temperature: developmentBestCalibration?.temperature ?? null,
       selected_recency_half_life_days: developmentBestRecency?.half_life_days ?? null,
       selected_league_shrinkage_prior: developmentBestLeagueStrength?.venue_shrinkage_matches ?? null,
     },
@@ -297,6 +333,8 @@ async function main(): Promise<void> {
       league_strength_comparison: validation.league_strength_comparison,
       selected_recency_candidate: selectedRecencyValidation,
       selected_league_candidate: selectedLeagueValidation,
+      selected_probability_temperature_candidate: selectedCalibrationValidation,
+      probability_calibration_candidates: validation.probability_calibration_comparison.candidates,
     },
     holdout: {
       targets: holdoutTargets.length,
@@ -310,12 +348,15 @@ async function main(): Promise<void> {
       league_strength_comparison: holdout.league_strength_comparison,
       selected_recency_candidate: selectedRecencyHoldout,
       selected_league_candidate: selectedLeagueHoldout,
+      selected_probability_temperature_candidate: selectedCalibrationHoldout,
+      probability_calibration_candidates: holdout.probability_calibration_comparison.candidates,
     },
     full_sample: {
       history_10: fullComparison.history_10,
       history_80: fullComparison.history_80,
       recency_candidates: fullComparison.recency_weighting_comparison.candidates,
       league_strength_comparison: fullComparison.league_strength_comparison,
+      probability_calibration_candidates: fullComparison.probability_calibration_comparison.candidates,
       dixon_coles_baseline: fullComparison.dixon_coles_comparison.baseline_independent_poisson_80,
       dixon_coles_candidates: fullComparison.dixon_coles_comparison.candidates,
     },

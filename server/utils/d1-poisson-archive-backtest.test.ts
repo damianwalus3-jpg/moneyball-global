@@ -111,6 +111,14 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.dixon_coles_comparison.candidates.map((candidate) => candidate.rho)).toEqual([-0.03, -0.06, -0.09, -0.12]);
     expect(result.dixon_coles_comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
     expect(result.dixon_coles_comparison.methodology).toContain("nie zmienia skanera produkcyjnego");
+    expect(result.probability_calibration_comparison.paired_fixtures).toBe(1);
+    expect(result.probability_calibration_comparison.candidates.map((candidate) => candidate.temperature)).toEqual(
+      [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2],
+    );
+    const identityTemperature = result.probability_calibration_comparison.candidates.find((candidate) => candidate.temperature === 1);
+    expect(identityTemperature?.metrics).toEqual(result.probability_calibration_comparison.baseline_equal_weighted_80);
+    expect(result.probability_calibration_comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
+    expect(result.probability_calibration_comparison.methodology).toContain("test-only");
   });
 
   it("benchmarks league-relative strength using only the target league's prior results", () => {

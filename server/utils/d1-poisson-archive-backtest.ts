@@ -122,6 +122,20 @@ export interface EuropeanArchiveHistoryDepthComparison {
     }>;
     methodology: string;
   };
+  probability_calibration_comparison: {
+    baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
+    paired_fixtures: number;
+    candidates: Array<{
+      temperature: number;
+      paired_fixtures: number;
+      metrics: EuropeanArchiveBacktestMetrics;
+      accuracy_change_percentage_points: number | null;
+      brier_improvement: number | null;
+      log_loss_improvement: number | null;
+      calibration_error_improvement: number | null;
+    }>;
+    methodology: string;
+  };
   dixon_coles_comparison: {
     baseline_independent_poisson_80: EuropeanArchiveBacktestMetrics;
     paired_fixtures: number;
@@ -356,6 +370,8 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const recencyRows = new Map<number, ScoredPrediction[]>(recencyHalfLives.map((halfLife) => [halfLife, []]));
   const dixonColesRhos = [-0.03, -0.06, -0.09, -0.12] as const;
   const dixonColesRows = new Map<number, ScoredPrediction[]>(dixonColesRhos.map((rho) => [rho, []]));
+  const probabilityTemperatures = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2] as const;
+  const calibrationRows = new Map<number, ScoredPrediction[]>(probabilityTemperatures.map((temperature) => [temperature, []]));
   const leagueStrengthRows = new Map<number, ScoredPrediction[]>(
     LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => [prior, []]),
   );
@@ -379,6 +395,11 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
         {dixon_coles_rho: rho});
       if (candidate) dixonColesRows.get(rho)?.push(candidate);
+    }
+    for (const temperature of probabilityTemperatures) {
+      const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+        {probability_temperature: temperature});
+      if (candidate) calibrationRows.get(temperature)?.push(candidate);
     }
     if (options.includeLeagueStrength) {
       const leagueBaseline = leagueGoalBaselineForTarget(target, history);
@@ -438,6 +459,29 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     const candidateMetrics = metricsFor(pairedCandidateRows, pairedCandidateRows.length);
     return {
       half_life_days: halfLife,
+      paired_fixtures: pairedCandidateRows.length,
+      metrics: candidateMetrics,
+      accuracy_change_percentage_points: delta(baselineMetrics.accuracy_percent, candidateMetrics.accuracy_percent),
+      brier_improvement: delta(candidateMetrics.brier_score, baselineMetrics.brier_score),
+      log_loss_improvement: delta(candidateMetrics.log_loss, baselineMetrics.log_loss),
+      calibration_error_improvement: delta(candidateMetrics.calibration_error, baselineMetrics.calibration_error),
+    };
+  });
+  const calibrationCandidates = probabilityTemperatures.map((temperature) => {
+    const candidateByFixture = new Map((calibrationRows.get(temperature) ?? []).map((row) => [row.fixture_id, row]));
+    const pairedBaselineRows: ScoredPrediction[] = [];
+    const pairedCandidateRows: ScoredPrediction[] = [];
+    for (const target of targets) {
+      const baseline = eightyByFixture.get(target.fixture_id);
+      const candidate = candidateByFixture.get(target.fixture_id);
+      if (!baseline || !candidate) continue;
+      pairedBaselineRows.push(baseline);
+      pairedCandidateRows.push(candidate);
+    }
+    const baselineMetrics = metricsFor(pairedBaselineRows, pairedBaselineRows.length);
+    const candidateMetrics = metricsFor(pairedCandidateRows, pairedCandidateRows.length);
+    return {
+      temperature,
       paired_fixtures: pairedCandidateRows.length,
       metrics: candidateMetrics,
       accuracy_change_percentage_points: delta(baselineMetrics.accuracy_percent, candidateMetrics.accuracy_percent),
@@ -540,6 +584,12 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
         methodology: "Każdy target używa wyłącznie zakończonych meczów tego samego league_id przed kickoffem (minimum 20). Średnie gole gospodarzy i gości w lidze wyznaczają referencyjny poziom; siła ataku i obrony drużyny jest liczona względnie do tej średniej, z kurczeniem małych próbek. Porównanie shrinkage priors 4/8/12 do bazowego, równo ważonego Poissona na tych samych targetach. Eksperyment dostępny tylko dla pełnego archiwum league-level i nie włącza się w live scan.",
       },
     } : {}),
+    probability_calibration_comparison: {
+      baseline_equal_weighted_80: recencyBaseline,
+      paired_fixtures: paired80.length,
+      candidates: calibrationCandidates,
+      methodology: "Temperature scalar T applied only to the 1X2 class probabilities after the Poisson score matrix; T>1 softens and T<1 sharpens. Double Chance is recomputed from calibrated 1X2; goal markets are unchanged. Compare fixed candidate grid on the same chronological targets; select on development only and evaluate later periods untouched. This remains a test-only experiment.",
+    },
     dixon_coles_comparison: {
       baseline_independent_poisson_80: recencyBaseline,
       paired_fixtures: dixonColesBaselineMetrics.predictions,
