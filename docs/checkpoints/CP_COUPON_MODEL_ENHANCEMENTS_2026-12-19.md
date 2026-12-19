@@ -27,3 +27,19 @@ This branch changes benchmark logic, tests, report types and the Matches-page be
 ## Status
 - Implementation added to the archive-only backtest evaluator.
 - Automated benchmark and full CI are pending on this branch.
+
+
+## Verified archive benchmark result
+- Benchmark run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50535235823 — SUCCESS.
+- Full Moneyball CI run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50535247199 — SUCCESS (tests, TypeScript, build, cron verification and Wrangler dry-run).
+- D1 production archive: 11,259 fixtures/results; 1,472 chronological targets.
+- Split: development 883; validation 294; untouched holdout 295 targets (eligible forecast samples can differ slightly by model).
+- The development-selected candidate was Poisson 730d + Dixon–Coles rho -0.03:
+  - Development: 707/883 = 80.1%, versus paired live baseline 79.8%.
+  - Validation: 265/294 = 90.1%, equal to baseline 90.1%.
+  - Untouched holdout: 240/289 = 83.0%, versus paired baseline 241/289 = 83.4%.
+  - Promotion gate: NOT PASSED — no strict validation and holdout hit-rate improvement.
+- Probability temperature candidates did not beat the live baseline in development/validation under the predeclared selection rule. Some temperatures improved the holdout but not validation, so they are not promoted.
+- Elo candidates did not produce consistent improvements across all three time blocks; none passed the predeclared gate.
+- No candidate was promoted to the live scanner. Existing Poisson 730d remains production.
+- The PR adds the coupon-focused benchmark output to the model evaluation and the Matches-page archive diagnostic panel only; it does not change coupon rules or live prediction logic.
