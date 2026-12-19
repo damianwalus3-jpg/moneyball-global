@@ -71,7 +71,7 @@ export interface ApiFootballPredictionSnapshot {
 }
 
 export interface ApiFootballPredictionStats {
-  fixtures_with_fresh_odds: number;
+  upcoming_fixtures_considered: number;
   forecasts_available: number;
   no_data: number;
   requests_made: number;
@@ -253,6 +253,7 @@ async function requestProviderPayload(key: string, path: string): Promise<Provid
     headers: { "x-apisports-key": key },
     signal: AbortSignal.timeout(25_000),
   });
+  if (response.status === 204) return { errors: [], response: [] };
   const payload: unknown = await response.json().catch(() => null);
   if (!payload || typeof payload !== "object") throw new Error("INVALID_API_RESPONSE");
   const body = payload as ProviderPayload;
@@ -963,23 +964,18 @@ function readCachedFixturePrediction(fixtureId: number): ApiFootballPredictionSn
 async function fetchApiFootballFixturePredictions(
   key: string,
   fixtures: Array<Record<string, unknown>>,
-  odds: Array<Record<string, unknown>>,
   account: ApiFootballAccountStatus | null,
   requestsUsedSinceStatus: number,
 ): Promise<{ snapshots: ApiFootballPredictionSnapshot[]; stats: ApiFootballPredictionStats }> {
-  const oddsFixtureIds = new Set<number>();
-  for (const quoteRow of odds) {
-    const fixture = asFixtureRecord(quoteRow["fixture"]) ? quoteRow["fixture"] : {};
-    const id = Number(fixture["id"]);
-    if (Number.isSafeInteger(id) && id > 0) oddsFixtureIds.add(id);
-  }
-
+  // The provider prediction endpoint is independent of bookmaker odds. Fetch
+  // predictions for eligible upcoming fixtures even when no bookmaker price
+  // is returned; the prediction model must not be hidden behind odds coverage.
   const upcoming = fixtures.flatMap((item) => {
     const fixture = asFixtureRecord(item["fixture"]) ? item["fixture"] : {};
     const id = Number(fixture["id"]);
     const kickoff = Date.parse(String(fixture["date"] ?? ""));
     const status = asFixtureRecord(fixture["status"]) ? String(fixture["status"]["short"] ?? "") : "";
-    if (!Number.isSafeInteger(id) || id <= 0 || !oddsFixtureIds.has(id) ||
+    if (!Number.isSafeInteger(id) || id <= 0 ||
         !Number.isFinite(kickoff) || kickoff <= Date.now() ||
         !["NS", "TBD"].includes(status)) return [];
     return [{ id, kickoff }];
@@ -1058,7 +1054,7 @@ async function fetchApiFootballFixturePredictions(
   return {
     snapshots: rows,
     stats: {
-      fixtures_with_fresh_odds: upcoming.length,
+      upcoming_fixtures_considered: upcoming.length,
       forecasts_available: forecastAvailable,
       no_data: noData,
       requests_made: requestsMade,
@@ -1302,7 +1298,7 @@ export async function prepareBrowserApiFootballScanInput(
     const odds = await fetchAllBookmakerOdds(key, date, oddsAccount);
     const predictionRequestsUsed = historyRequestsUsed + odds.pagesFetched;
     const providerPredictions = await fetchApiFootballFixturePredictions(
-      key, fixtureData.fixtures, odds.odds, account,
+      key, fixtureData.fixtures, account,
       predictionRequestsUsed,
     );
 
