@@ -27,8 +27,10 @@ export default defineHandler(async (event) => {
     const diagnosticStage = stageMatch?.[1] ?? "backtest";
     const diagnosticCode = detail.match(/(?:SQLITE_[A-Z_]+|D1_[A-Z_]+)/)?.[0] ?? "UNCLASSIFIED";
     const diagnosticHint = detail.match(
-      /(?:no such (?:column|table|index|function)[^|]{0,160}|ambiguous column name[^|]{0,160}|syntax error[^|]{0,160}|too many SQL variables|database is locked|database or disk is full|no such collation sequence[^|]{0,160}|D1 DB is overloaded[^|]{0,200}|Too many API requests by single Worker invocation[^|]{0,160}|isolate exceeded its memory limit[^|]{0,160}|exceeded its CPU time limit[^|]{0,160}|query result exceeded[^|]{0,160}|daily row read limit[^|]{0,160}|Network connection lost[^|]{0,160}|Cannot resolve D1 DB[^|]{0,160})/i,
-    )?.[0] ?? (diagnosticCode === "UNCLASSIFIED" ? "Sprawdź szczegóły w logach Cloudflare." : diagnosticCode);
+      /(?:no such (?:column|table|index|function)[^|]{0,160}|ambiguous column name[^|]{0,160}|syntax error[^|]{0,160}|too many SQL variables|database is locked|database or disk is full|no such collation sequence[^|]{0,160}|D1 DB is overloaded[^|]{0,200}|Too many requests queued[^|]{0,160}|Requests queued for too long[^|]{0,160}|Too many API requests by single Worker invocation[^|]{0,160}|isolate exceeded its memory limit[^|]{0,160}|exceeded its CPU time limit[^|]{0,160}|query result exceeded[^|]{0,160}|daily row read limit[^|]{0,160}|Network connection lost[^|]{0,160}|Replica disconnected from primary[^|]{0,160}|Cannot resolve D1 DB[^|]{0,160})/i,
+    )?.[0] ?? (diagnosticCode === "UNCLASSIFIED"
+      ? detail.slice(0, 500)
+      : detail.replace(/^EUROPEAN_ARCHIVE_STAGE_FAILED:[a-z_]+:/, "").slice(0, 500));
     console.error("[MONEYBALL_EUROPEAN_ARCHIVE_BACKTEST_FAILED]", {
       diagnostic_stage: diagnosticStage,
       diagnostic_code: diagnosticCode,
