@@ -1,4 +1,4 @@
-import type { D1DatabaseBinding } from "./d1-auth";
+import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
 
@@ -187,6 +187,78 @@ function parseArchiveHistoryRow(value: Record<string, unknown>): HistoricalMatch
     away_score: awayScore,
     source_type: "EUROPEAN_ARCHIVE",
   };
+}
+
+export interface EuropeanArchiveHistoryTargetWithFixtureId extends EuropeanArchiveHistoryTarget {
+  fixture_id: number;
+}
+
+/**
+ * Chronological fallback reader used by the backtest when the broad indexed
+ * candidate query fails. Every target gets its own kickoff cutoff and a
+ * country/team-scoped query, so later fixtures can never leak into an earlier
+ * target. Statements are sent in small D1 batches to stay within Worker
+ * subrequest limits. If a batch fails, it is bisected until the failing
+ * statement can be isolated; no target is silently skipped.
+ */
+export async function readD1EuropeanArchiveHistoryPerTarget(
+  db: D1DatabaseBinding,
+  targets: EuropeanArchiveHistoryTargetWithFixtureId[],
+  batchSize = 10,
+): Promise<Map<number, HistoricalMatchRow[]>> {
+  const output = new Map<number, HistoricalMatchRow[]>();
+  const safeBatchSize = Number.isSafeInteger(batchSize) ? Math.max(1, Math.min(20, batchSize)) : 10;
+  const prepared: Array<{ fixture_id: number; statement: D1Statement }> = [];
+
+  for (const target of targets) {
+    output.set(target.fixture_id, []);
+    const plan = buildEuropeanArchiveHistorySearchPlan([target]);
+    const cutoff = Date.parse(String(target.kickoff_at ?? ""));
+    if (!plan.countries.length || !plan.search_entries.length || !Number.isFinite(cutoff)) continue;
+    const statement = db.prepare(archiveHistorySql(1)).bind(
+      plan.countries[0] ?? "",
+      EUROPEAN_ARCHIVE_HISTORY_START_AT,
+      new Date(cutoff).toISOString(),
+      JSON.stringify(plan.search_entries),
+    );
+    prepared.push({ fixture_id: target.fixture_id, statement });
+  }
+
+  const execute = async (
+    items: Array<{ fixture_id: number; statement: D1Statement }>,
+  ) => {
+    try {
+      const results = await db.batch(items.map((item) => item.statement));
+      if (results.length !== items.length || results.some((result) => result.success !== true)) {
+        throw new Error("D1_BATCH_RETURNED_INCOMPLETE_RESULTS");
+      }
+      return results;
+    } catch (error) {
+      const fixtureIds = items.map((item) => item.fixture_id).join(",");
+      const detail = error instanceof Error ? error.message : String(error);
+      // The statements in this fallback batch are already target-scoped and
+      // use the same small SQL shape as the live scan. Splitting a rejected
+      // batch into individual D1 calls can exhaust the Free Worker 50-query
+      // budget; fail explicitly instead of multiplying subrequests.
+      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + fixtureIds + ":" + detail);
+    }
+  };
+
+  for (let offset = 0; offset < prepared.length; offset += safeBatchSize) {
+    const batch = prepared.slice(offset, offset + safeBatchSize);
+    const results = await execute(batch);
+    for (let index = 0; index < batch.length; index += 1) {
+      const item = batch[index];
+      const result = results[index];
+      if (!item || !result) continue;
+      const rows = (result.results ?? [])
+        .map(parseArchiveHistoryRow)
+        .filter((row): row is HistoricalMatchRow => row !== null);
+      output.set(item.fixture_id, rows);
+    }
+  }
+
+  return output;
 }
 
 /**

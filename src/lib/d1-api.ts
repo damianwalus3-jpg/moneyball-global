@@ -555,6 +555,8 @@ export interface D1EuropeanArchiveBacktestResult {
     calibration_error_improvement: number | null;
   };
   reliability: "small_sample" | "moderate_sample" | "large_sample";
+  history_read_strategy?: "indexed_candidates" | "per_fixture_batched_fallback";
+  history_read_fallback_batches?: number;
   history_depth_comparison?: {
     target_fixtures: number;
     paired_fixtures: number;
