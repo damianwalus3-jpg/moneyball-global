@@ -14,6 +14,7 @@ import {
   summarizeTeamForm,
   type HistoricalMatchRow,
   type PoissonModelOptions,
+  type TeamFormSummary,
 } from "./d1-prediction-engine";
 
 export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = EUROPEAN_ARCHIVE_HISTORY_START_DATE;
@@ -449,29 +450,33 @@ export function calculateChronologicalLeagueElo(
   };
 }
 
+interface PreparedTeamForms {
+  home: TeamFormSummary;
+  away: TeamFormSummary;
+}
+
+function prepareTeamForms(
+  target: EuropeanArchiveBacktestTarget,
+  history: HistoricalMatchRow[],
+  maxMatches: number,
+): PreparedTeamForms {
+  return {
+    home: summarizeTeamForm(history, target.home_team, target.kickoff_at, undefined, target.country, maxMatches),
+    away: summarizeTeamForm(history, target.away_team, target.kickoff_at, undefined, target.country, maxMatches),
+  };
+}
+
 function scorePrediction(
   fixtureId: number,
   target: EuropeanArchiveBacktestTarget,
   history: HistoricalMatchRow[],
   maxMatches = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
   modelOptions?: PoissonModelOptions,
+  preparedForms?: PreparedTeamForms,
 ): ScoredPrediction | null {
-  const home = summarizeTeamForm(
-    history,
-    target.home_team,
-    target.kickoff_at,
-    undefined,
-    target.country,
-    maxMatches,
-  );
-  const away = summarizeTeamForm(
-    history,
-    target.away_team,
-    target.kickoff_at,
-    undefined,
-    target.country,
-    maxMatches,
-  );
+  // One chronological form summary per team/fixture is reused by every
+  // experimental parameter. Only the Poisson rates change between candidates.
+  const {home, away} = preparedForms ?? prepareTeamForms(target, history, maxMatches);
   const coverage = modelCoverage(home, away);
   if (home.matches < MIN_HISTORY_MATCHES_PER_TEAM ||
       away.matches < MIN_HISTORY_MATCHES_PER_TEAM ||
@@ -653,21 +658,24 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       target,
       archiveHistory.get(target.fixture_id) ?? [],
     );
-    const ten = scorePrediction(target.fixture_id, target, history, 10);
-    const eighty = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
+    const prepared10 = prepareTeamForms(target, history, 10);
+    const prepared80 = prepareTeamForms(target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
+    const ten = scorePrediction(target.fixture_id, target, history, 10, undefined, prepared10);
+    const eighty = scorePrediction(target.fixture_id, target, history,
+      EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, undefined, prepared80);
     for (const halfLife of recencyHalfLives) {
       const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
-        {recency_half_life_days: halfLife, venue_shrinkage_matches: 4});
+        {recency_half_life_days: halfLife, venue_shrinkage_matches: 4}, prepared80);
       if (candidate) recencyRows.get(halfLife)?.push(candidate);
     }
     for (const rho of dixonColesRhos) {
       const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
-        {dixon_coles_rho: rho});
+        {dixon_coles_rho: rho}, prepared80);
       if (candidate) dixonColesRows.get(rho)?.push(candidate);
     }
     for (const temperature of probabilityTemperatures) {
       const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
-        {probability_temperature: temperature});
+        {probability_temperature: temperature}, prepared80);
       if (candidate) calibrationRows.get(temperature)?.push(candidate);
     }
     if (options.includeElo) {
@@ -679,7 +687,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
             EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, {
               elo_home_expectation: eloSnapshot.home_expectation,
               elo_blend_weight: weight,
-            });
+            }, prepared80);
           if (candidate) eloBlendRows.get(weight)?.push(candidate);
         }
       }
@@ -694,7 +702,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
               league_home_goals_avg: leagueBaseline.home_goals_avg,
               league_away_goals_avg: leagueBaseline.away_goals_avg,
               venue_shrinkage_matches: prior,
-            });
+            }, prepared80);
           if (candidate) leagueStrengthRows.get(prior)?.push(candidate);
         }
       }
