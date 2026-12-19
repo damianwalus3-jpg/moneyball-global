@@ -638,7 +638,7 @@ function Mecze(){
     </div>
     {result.api_football_prediction_stats&&<div className="mt-3 rounded-lg border border-border p-3">
      <div className="font-semibold text-sm">Niezależna prognoza API-Football Pro · tryb porównawczy</div>
-     <p className="mt-1 text-xs text-muted-foreground">Dostępne prognozy: {result.api_football_prediction_stats.forecasts_available} · mecze z kursami do sprawdzenia: {result.api_football_prediction_stats.upcoming_fixtures_considered} · bez prognozy dostawcy: {result.api_football_prediction_stats.no_data} · nowe zapytania: {result.api_football_prediction_stats.requests_made} · z pamięci: {result.api_football_prediction_stats.cache_hits} · oczekujące: {result.api_football_prediction_stats.fixtures_pending}.</p>
+     <p className="mt-1 text-xs text-muted-foreground">Dostępne prognozy: {result.api_football_prediction_stats.forecasts_available} · nadchodzące mecze do sprawdzenia: {result.api_football_prediction_stats.upcoming_fixtures_considered} · bez prognozy dostawcy: {result.api_football_prediction_stats.no_data} · nowe zapytania: {result.api_football_prediction_stats.requests_made} · z pamięci: {result.api_football_prediction_stats.cache_hits} · oczekujące: {result.api_football_prediction_stats.fixtures_pending}.</p>
      <p className="mt-1 text-[11px] text-muted-foreground">Prognoza dostawcy jest zapisywana oddzielnie. Nie miesza się z prawdopodobieństwem Moneyball ani nie zmienia zatwierdzania kuponów. Służy do późniejszego porównania po zakończeniu meczów.</p>
      {result.api_football_prediction_stats.error&&<p className="mt-1 text-xs text-warning">{result.api_football_prediction_stats.error.code} · {result.api_football_prediction_stats.error.message}</p>}
     </div>}
