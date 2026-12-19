@@ -16,7 +16,9 @@ export const EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS = 180;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE = 8;
 const MIN_HISTORY_MATCHES_PER_TEAM = 4;
-const MAX_ARCHIVE_MATCHES_PER_TEAM = 10;
+// The depth experiment needs up to 20 results. Live scans have a separate
+// ten-match cap and continue to call summarizeTeamForm with its default.
+const MAX_ARCHIVE_MATCHES_PER_TEAM = 20;
 
 export interface EuropeanArchiveBacktestTarget {
   fixture_id: number;
@@ -63,7 +65,23 @@ export interface EuropeanArchiveBacktestResponse {
   };
   reliability: "small_sample" | "moderate_sample" | "large_sample";
   baseline_mode: "owner_verified" | "synthetic_limited_archive";
+  history_depth_comparison?: EuropeanArchiveHistoryDepthComparison;
   notes: string[];
+}
+
+export interface EuropeanArchiveHistoryDepthComparison {
+  target_fixtures: number;
+  paired_fixtures: number;
+  history_10: EuropeanArchiveBacktestMetrics;
+  history_20: EuropeanArchiveBacktestMetrics;
+  archive_matches_used_10: number;
+  archive_matches_used_20: number;
+  accuracy_change_percentage_points: number | null;
+  brier_improvement: number | null;
+  log_loss_improvement: number | null;
+  calibration_error_improvement: number | null;
+  reliability: "small_sample" | "moderate_sample" | "large_sample";
+  methodology: string;
 }
 
 interface ScoredPrediction {
@@ -94,6 +112,7 @@ function scorePrediction(
   fixtureId: number,
   target: EuropeanArchiveBacktestTarget,
   history: HistoricalMatchRow[],
+  maxMatches = 10,
 ): ScoredPrediction | null {
   const home = summarizeTeamForm(
     history,
@@ -101,6 +120,7 @@ function scorePrediction(
     target.kickoff_at,
     EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
     target.country,
+    maxMatches,
   );
   const away = summarizeTeamForm(
     history,
@@ -108,6 +128,7 @@ function scorePrediction(
     target.kickoff_at,
     EUROPEAN_ARCHIVE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
     target.country,
+    maxMatches,
   );
   const coverage = modelCoverage(home, away);
   if (home.matches < MIN_HISTORY_MATCHES_PER_TEAM ||
@@ -130,7 +151,7 @@ function scorePrediction(
     .sort((left, right) => probabilities[right] - probabilities[left])[0];
   if (!predicted) return null;
   const archiveMatchesUsed = new Set(
-    [...home.last10, ...away.last10]
+    [...home.recent_matches, ...away.recent_matches]
       .filter((game) => game.source_type === "EUROPEAN_ARCHIVE")
       .map((game) => game.source_match_id)
       .filter((id): id is string => Boolean(id)),
@@ -196,6 +217,72 @@ function metricsFor(
     brier_score: Math.round((brierTotal / rows.length) * 10000) / 10000,
     log_loss: Math.round((logLossTotal / rows.length) * 10000) / 10000,
     calibration_error: Math.round(calibrationError * 10000) / 10000,
+  };
+}
+
+/**
+ * Compare the app's current ten-match history depth with twenty matches on
+ * identical chronological target fixtures. This is a read-only synthetic
+ * public-archive experiment; production scan defaults remain ten.
+ */
+export function evaluateEuropeanArchiveHistoryDepthBacktest(
+  targetsInput: EuropeanArchiveBacktestTarget[],
+  archiveHistory: Map<number, HistoricalMatchRow[]>,
+): EuropeanArchiveHistoryDepthComparison {
+  const targets = [...targetsInput].sort((a, b) =>
+    Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
+  const tenMatchRows: ScoredPrediction[] = [];
+  const twentyMatchRows: ScoredPrediction[] = [];
+  let archiveMatchesUsed10 = 0;
+  let archiveMatchesUsed20 = 0;
+
+  for (const target of targets) {
+    const history = eligibleArchiveHistoryForTarget(
+      target,
+      archiveHistory.get(target.fixture_id) ?? [],
+    );
+    const ten = scorePrediction(target.fixture_id, target, history, 10);
+    const twenty = scorePrediction(target.fixture_id, target, history, 20);
+    if (ten) {
+      tenMatchRows.push(ten);
+      archiveMatchesUsed10 += ten.archive_matches_used;
+    }
+    if (twenty) {
+      twentyMatchRows.push(twenty);
+      archiveMatchesUsed20 += twenty.archive_matches_used;
+    }
+  }
+
+  const tenByFixture = new Map(tenMatchRows.map((row) => [row.fixture_id, row]));
+  const twentyByFixture = new Map(twentyMatchRows.map((row) => [row.fixture_id, row]));
+  const paired10: ScoredPrediction[] = [];
+  const paired20: ScoredPrediction[] = [];
+  for (const target of targets) {
+    const ten = tenByFixture.get(target.fixture_id);
+    const twenty = twentyByFixture.get(target.fixture_id);
+    if (!ten || !twenty) continue;
+    paired10.push(ten);
+    paired20.push(twenty);
+  }
+
+  const tenMetrics = metricsFor(paired10, paired10.length);
+  const twentyMetrics = metricsFor(paired20, paired20.length);
+  const delta = (left: number | null, right: number | null): number | null =>
+    left == null || right == null ? null : Math.round((right - left) * 1000) / 1000;
+
+  return {
+    target_fixtures: targets.length,
+    paired_fixtures: paired10.length,
+    history_10: tenMetrics,
+    history_20: twentyMetrics,
+    archive_matches_used_10: archiveMatchesUsed10,
+    archive_matches_used_20: archiveMatchesUsed20,
+    accuracy_change_percentage_points: delta(tenMetrics.accuracy_percent, twentyMetrics.accuracy_percent),
+    brier_improvement: delta(twentyMetrics.brier_score, tenMetrics.brier_score),
+    log_loss_improvement: delta(twentyMetrics.log_loss, tenMetrics.log_loss),
+    calibration_error_improvement: delta(twentyMetrics.calibration_error, tenMetrics.calibration_error),
+    reliability: paired10.length >= 100 ? "large_sample" : paired10.length >= 30 ? "moderate_sample" : "small_sample",
+    methodology: "Porównanie 10 vs 20 ostatnich ukończonych meczów na tych samych targetach, z odcięciem historii na kickoffie, limitem wieku 240 dni, zgodnością kraju i tym samym modelem Poissona. Syntetyczne publiczne dane archiwalne; nie historia konta i nie test ROI.",
   };
 }
 
@@ -506,7 +593,10 @@ export async function runD1EuropeanArchiveBacktest(
   db: D1DatabaseBinding,
   ownerId: string,
   now = new Date(),
-  options: { baselineMode?: "owner_verified" | "synthetic_limited_archive" } = {},
+  options: {
+    baselineMode?: "owner_verified" | "synthetic_limited_archive";
+    includeHistoryDepth?: boolean;
+  } = {},
 ): Promise<EuropeanArchiveBacktestResponse> {
   const generatedAt = now.toISOString();
   const windowStart = new Date(now.getTime() - EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
@@ -600,7 +690,7 @@ export async function runD1EuropeanArchiveBacktest(
   const baselineHistoryByTarget = baselineMode === "synthetic_limited_archive"
     ? buildSyntheticLimitedArchiveBaseline(targets, archiveHistory, 4)
     : undefined;
-  return evaluateChronologicalEuropeanArchiveBacktest({
+  const response = evaluateChronologicalEuropeanArchiveBacktest({
     targets,
     ownerHistory,
     archiveHistory,
@@ -610,4 +700,8 @@ export async function runD1EuropeanArchiveBacktest(
     archiveResultsAvailable: Number.isFinite(archiveResultsAvailable) ? archiveResultsAvailable : 0,
     generatedAt,
   });
+  if (options.includeHistoryDepth) {
+    response.history_depth_comparison = evaluateEuropeanArchiveHistoryDepthBacktest(targets, archiveHistory);
+  }
+  return response;
 }
