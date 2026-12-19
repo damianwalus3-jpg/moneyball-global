@@ -6,6 +6,7 @@ import {
   EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
   buildEuropeanArchiveHistorySearchPlan,
   mergeEuropeanArchiveHistory,
+  readD1EuropeanArchiveHistoryPerTarget,
 } from "./d1-european-archive-history";
 import {
   calculatePoissonPicks,
@@ -72,6 +73,8 @@ export interface EuropeanArchiveBacktestResponse {
   reliability: "small_sample" | "moderate_sample" | "large_sample";
   baseline_mode: "owner_verified" | "synthetic_limited_archive";
   history_depth_comparison?: EuropeanArchiveHistoryDepthComparison;
+  history_read_strategy?: "indexed_candidates" | "per_fixture_batched_fallback";
+  history_read_fallback_batches?: number;
   notes: string[];
 }
 
@@ -814,15 +817,42 @@ export async function runD1EuropeanArchiveBacktest(
       Number.isFinite(Date.parse(row.kickoff_at)) && row.home_score != null && row.away_score != null);
 
   const archiveHistory = new Map<number, HistoricalMatchRow[]>();
+  let historyReadStrategy: "indexed_candidates" | "per_fixture_batched_fallback" = "indexed_candidates";
+  let historyReadFallbackBatches = 0;
   if (targets.length) {
-    // Use the same country/team candidate search plan as the working D1
-    // history reader. The former target×token×league SQL join repeatedly ran
-    // nested JSON token checks and failed on the production D1 database.
+    // Prefer the narrow indexed candidate query. If the production D1 engine
+    // rejects it, fall back to the same proven reader used by live scans, but
+    // execute one target-specific statement per fixture. Each statement has
+    // its own kickoff cutoff, preserving strict chronological isolation.
     for (let offset = 0; offset < targets.length; offset += EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE) {
       const targetBatch = targets.slice(offset, offset + EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
-      const batchHistory = await runD1BacktestStage("archive_history_batch", () =>
-        readArchiveCandidateBatch(db, targetBatch),
-      );
+      let batchHistory: Map<number, HistoricalMatchRow[]>;
+      try {
+        batchHistory = await runD1BacktestStage("archive_history_batch", () =>
+          readArchiveCandidateBatch(db, targetBatch),
+        );
+      } catch (primaryError) {
+        historyReadStrategy = "per_fixture_batched_fallback";
+        historyReadFallbackBatches += 1;
+        console.warn("[MONEYBALL_ARCHIVE_BACKTEST_FALLBACK]", {
+          batch_offset: offset,
+          target_count: targetBatch.length,
+          primary_error: describeD1Failure(primaryError).slice(0, 800),
+        });
+        batchHistory = await runD1BacktestStage("archive_history_per_fixture_fallback", () =>
+          readD1EuropeanArchiveHistoryPerTarget(
+            db,
+            targetBatch.map((target) => ({
+              fixture_id: target.fixture_id,
+              country: target.country,
+              home_team: target.home_team,
+              away_team: target.away_team,
+              kickoff_at: target.kickoff_at,
+            })),
+            EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE,
+          ),
+        );
+      }
       for (const [fixtureId, rows] of batchHistory) archiveHistory.set(fixtureId, rows);
     }
   }
@@ -846,6 +876,13 @@ export async function runD1EuropeanArchiveBacktest(
     });
     if (options.includeHistoryDepth) {
       response.history_depth_comparison = evaluateEuropeanArchiveHistoryDepthBacktest(targets, archiveHistory);
+    }
+    response.history_read_strategy = historyReadStrategy;
+    response.history_read_fallback_batches = historyReadFallbackBatches;
+    if (historyReadFallbackBatches > 0) {
+      response.notes.push(
+        "Część historii pobrano zapasową metodą per mecz, z osobnym odcięciem na godzinie rozpoczęcia każdego spotkania.",
+      );
     }
     return response;
   });
