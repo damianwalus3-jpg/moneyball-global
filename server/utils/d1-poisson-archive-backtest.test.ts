@@ -441,4 +441,94 @@ describe("chronological European archive Poisson backtest", () => {
     ).rejects.toThrow("EUROPEAN_ARCHIVE_STAGE_FAILED:archive_counts:D1_ERROR | SQLITE_ERROR: no such column: archive_missing_column");
   });
 
+  it("falls back to the proven per-fixture archive reader when the indexed batch query fails", async () => {
+    const targetRow = {
+      fixture_id: TARGET.fixture_id,
+      league_id: TARGET.league_id,
+      competition: TARGET.competition,
+      country: TARGET.country,
+      kickoff_at: TARGET.kickoff_at,
+      home_team: TARGET.home_team,
+      away_team: TARGET.away_team,
+      fulltime_home: TARGET.home_score,
+      fulltime_away: TARGET.away_score,
+    };
+    const rawHistory = archiveHistory().map((row, index) => ({
+      fixture_id: Number(String(row.id).split(":")[1]) || index + 1000,
+      league_id: TARGET.league_id,
+      season: 2026,
+      competition: TARGET.competition,
+      country: row.country ?? TARGET.country,
+      kickoff_at: row.kickoff_at,
+      status_short: "FT",
+      home_team: row.home_team,
+      away_team: row.away_team,
+      fulltime_home: row.home_score,
+      fulltime_away: row.away_score,
+    }));
+    const fallbackCutoffs: string[] = [];
+    let fallbackBatchCalls = 0;
+    const db = {
+      prepare(sql: string) {
+        const statement = {
+          sql,
+          values: [] as unknown[],
+          bind(...values: unknown[]) {
+            this.values = values;
+            return this;
+          },
+          async first<T>() {
+            if (sql.includes("COUNT(*) AS fixtures_count")) {
+              return { fixtures_count: 1000, results_count: 850 } as T;
+            }
+            return null;
+          },
+          async all<T>() {
+            if (sql.includes("PARTITION BY league_id,season")) {
+              return { results: [targetRow] as T[] };
+            }
+            if (sql.includes("FROM match_results")) return { results: [] as T[] };
+            if (sql.includes("INDEXED BY mb_european_archive_seasons_country_league_idx")) {
+              throw new Error("D1_ERROR: simulated optimized query failure");
+            }
+            return { results: [] as T[] };
+          },
+        };
+        return statement;
+      },
+      async batch(statements: Array<{ sql: string; values: unknown[] }>) {
+        fallbackBatchCalls += 1;
+        return statements.map((statement) => {
+          expect(statement.sql).toContain("ROW_NUMBER() OVER (PARTITION BY country,tracked_team");
+          const cutoff = String(statement.values[2]);
+          fallbackCutoffs.push(cutoff);
+          return {
+            success: true,
+            results: rawHistory
+              .filter((row) =>
+                row.country === statement.values[0] &&
+                Date.parse(row.kickoff_at) < Date.parse(cutoff)
+              )
+              .sort((left, right) => Date.parse(right.kickoff_at) - Date.parse(left.kickoff_at)),
+          };
+        });
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await runD1EuropeanArchiveBacktest(
+      db,
+      "owner-1",
+      new Date("2026-12-18T12:00:00.000Z"),
+    );
+
+    expect(fallbackBatchCalls).toBe(1);
+    expect(fallbackCutoffs).toEqual([TARGET.kickoff_at]);
+    expect(result.status).toBe("completed");
+    expect(result.target_fixtures).toBe(1);
+    expect(result.archive_history_matches_used).toBe(9);
+    expect(result.history_read_strategy).toBe("per_fixture_batched_fallback");
+    expect(result.history_read_fallback_batches).toBe(1);
+    expect(result.notes.some((note) => note.includes("zapasową metodą per mecz"))).toBe(true);
+  });
+
 });
