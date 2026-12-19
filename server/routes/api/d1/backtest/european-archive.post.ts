@@ -26,7 +26,7 @@ export default defineHandler(async (event) => {
     const diagnosticStage = detail.startsWith("EUROPEAN_ARCHIVE_HISTORY_BATCH_FAILED")
       ? "archive_history_batch"
       : "backtest";
-    const diagnosticCode = detail.match(/\\b(?:D1_[A-Z_]+|SQLITE_[A-Z_]+|SQLITE_BUSY|SQLITE_LOCKED)\\b/)?.[0] ?? "UNCLASSIFIED";
+    const diagnosticCode = detail.match(/(?:D1_[A-Z_]+|SQLITE_[A-Z_]+)/)?.[0] ?? "UNCLASSIFIED";
     console.error("[MONEYBALL_EUROPEAN_ARCHIVE_BACKTEST_FAILED]", {
       diagnostic_stage: diagnosticStage,
       diagnostic_code: diagnosticCode,
