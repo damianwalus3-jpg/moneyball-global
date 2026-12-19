@@ -125,7 +125,11 @@ describe("browser-direct API-Football full daily scan transport", () => {
           },
           comparison: { form: { home: "75%", away: "25%" } },
         }],
-      }));
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [upcoming], paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10));
     vi.stubGlobal("fetch", fetchMock);
 
     const first = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY);
