@@ -4,6 +4,7 @@ import {
   buildSyntheticLimitedArchiveBaseline,
   evaluateChronologicalEuropeanArchiveBacktest,
   evaluateEuropeanArchiveHistoryDepthBacktest,
+  EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE,
   runD1EuropeanArchiveBacktest,
   type EuropeanArchiveBacktestTarget,
 } from "./d1-poisson-archive-backtest";
@@ -340,4 +341,59 @@ describe("chronological European archive Poisson backtest", () => {
     expect(searchEntries.some((entry) => entry.target_fixture_id === TARGET.fixture_id && entry.target_team === "Arsenal" && entry.country === "England")).toBe(true);
     expect(searchEntries.every((entry) => entry.tokens.length > 0)).toBe(true);
   });
+  it("splits archive history lookups into bounded sequential D1 batches", async () => {
+    const fixtures = Array.from({ length: 25 }, (_, index) => ({
+      fixture_id: 10000 + index,
+      league_id: 39 + Math.floor(index / 7),
+      competition: "League " + Math.floor(index / 7),
+      country: "England",
+      kickoff_at: new Date(Date.parse("2026-12-10T20:00:00.000Z") + index * 60_000).toISOString(),
+      home_team: "Home Club " + index,
+      away_team: "Away Club " + index,
+      fulltime_home: index % 4,
+      fulltime_away: (index + 1) % 3,
+    }));
+    const historyBatchSizes: number[] = [];
+    const historyTargetIds: number[] = [];
+    const db = {
+      prepare(sql: string) {
+        return {
+          async first<T>() {
+            if (sql.includes("COUNT(*) AS fixtures_count")) return { fixtures_count: 5393, results_count: 5393 } as T;
+            return null;
+          },
+          bind(...values: unknown[]) {
+            return {
+              async first<T>() {
+                if (sql.includes("COUNT(*) AS fixtures_count")) return { fixtures_count: 5393, results_count: 5393 } as T;
+                return null;
+              },
+              async all<T>() {
+                if (sql.includes("WITH eligible AS")) return { results: fixtures as T[] };
+                if (sql.includes("FROM match_results")) return { results: [] as T[] };
+                if (sql.includes("WITH target_rows AS")) {
+                  const targetRows = JSON.parse(String(values[0])) as Array<{ fixture_id: number }>;
+                  const searchRows = JSON.parse(String(values[1])) as Array<{ target_fixture_id: number }>;
+                  historyBatchSizes.push(targetRows.length);
+                  historyTargetIds.push(...targetRows.map((row) => row.fixture_id));
+                  expect(new Set(searchRows.map((row) => row.target_fixture_id))).toEqual(new Set(targetRows.map((row) => row.fixture_id)));
+                  return { results: [] as T[] };
+                }
+                return { results: [] as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await runD1EuropeanArchiveBacktest(db, "owner-1", new Date("2026-12-18T12:00:00.000Z"));
+    expect(EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE).toBe(10);
+    expect(result.target_fixtures).toBe(25);
+    expect(historyBatchSizes).toEqual([10, 10, 5]);
+    expect(Math.max(...historyBatchSizes)).toBeLessThanOrEqual(EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
+    expect([...historyTargetIds].sort((a, b) => a - b)).toEqual(fixtures.map((row) => row.fixture_id).sort((a, b) => a - b));
+    expect(result.status).toBe("insufficient_data");
+  });
+
 });
