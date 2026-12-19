@@ -27,7 +27,7 @@ export default defineHandler(async (event) => {
     const diagnosticStage = stageMatch?.[1] ?? "backtest";
     const diagnosticCode = detail.match(/(?:D1_[A-Z_]+|SQLITE_[A-Z_]+)/)?.[0] ?? "UNCLASSIFIED";
     const diagnosticHint = detail.match(
-      /(?:no such (?:column|table|function)[^|\\n]{0,160}|ambiguous column name[^|\\n]{0,160}|syntax error[^|\\n]{0,160}|too many SQL variables|database is locked|database or disk is full|no such collation sequence[^|\\n]{0,160})/i,
+      /(?:no such (?:column|table|function)[^|]{0,160}|ambiguous column name[^|]{0,160}|syntax error[^|]{0,160}|too many SQL variables|database is locked|database or disk is full|no such collation sequence[^|]{0,160})/i,
     )?.[0] ?? (diagnosticCode === "UNCLASSIFIED" ? "Sprawdź szczegóły w logach Cloudflare." : diagnosticCode);
     console.error("[MONEYBALL_EUROPEAN_ARCHIVE_BACKTEST_FAILED]", {
       diagnostic_stage: diagnosticStage,
