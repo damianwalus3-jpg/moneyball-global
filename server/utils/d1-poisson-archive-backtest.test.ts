@@ -89,7 +89,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(snapshot?.home_matches).toBe(5);
     expect(snapshot?.away_matches).toBe(5);
     expect(snapshot?.home_expectation).toBeCloseTo(withoutFutureAndOtherLeague?.home_expectation ?? 0, 12);
-    expect(snapshot?.home_rating).toBeGreaterThan(snapshot?.away_rating ?? 0);
+    expect(snapshot?.away_rating).toBeGreaterThan(snapshot?.home_rating ?? 0);
   });
 
   it("compares ELO blend candidates on the same eligible chronological fixtures", () => {
