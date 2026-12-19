@@ -22,7 +22,7 @@ export default definePlugin((nitroApp) => {
       console.log("[moneyball-european-season-archive]", JSON.stringify(summary));
       return;
     }
-    if (event.controller.cron === "35 * * * *") {
+    if (event.controller.cron === "10,25,40,55 * * * *") {
       if (!isOpenFootballArchiveCronEnabled(event.env)) {
         console.log("[moneyball-openfootball-archive] scheduled import disabled; set OPENFOOTBALL_ARCHIVE_ENABLED=true to opt in");
         return;
