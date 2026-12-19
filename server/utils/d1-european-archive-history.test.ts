@@ -359,10 +359,7 @@ describe("shared European archive history integration", () => {
     ]);
   });
 
-  it("splits a rejected fallback batch and retries each read-only target statement", async () => {
-    const rows = [
-      { fixture_id: 1, league_id: 39, season: 2026, competition: "Premier League", country: "England", kickoff_at: "2026-12-09T18:00:00.000Z", status_short: "FT", home_team: "Arsenal", away_team: "Everton", fulltime_home: 2, fulltime_away: 0 },
-    ];
+  it("surfaces a rejected per-target batch without multiplying D1 subrequests", async () => {
     let batchCalls = 0;
     const db = {
       prepare(sql: string) {
@@ -378,24 +375,16 @@ describe("shared European archive history integration", () => {
       async batch(input: Array<{ sql: string; values: unknown[] }>) {
         batchCalls += 1;
         if (input.length > 1) throw new Error("D1_ERROR: simulated batch resource limit");
-        return input.map((statement) => ({
-          success: true,
-          results: rows.filter((row) =>
-            row.country === statement.values[0] &&
-            Date.parse(row.kickoff_at) < Date.parse(String(statement.values[2]))
-          ),
-        }));
+        return input.map(() => ({ success: true, results: [] }));
       },
     } as unknown as D1DatabaseBinding;
 
-    const history = await readD1EuropeanArchiveHistoryPerTarget(db, [
+    await expect(readD1EuropeanArchiveHistoryPerTarget(db, [
       { fixture_id: 201, country: "England", home_team: "Arsenal", away_team: "Chelsea", kickoff_at: "2026-12-10T20:00:00.000Z" },
       { fixture_id: 202, country: "England", home_team: "Arsenal", away_team: "Liverpool", kickoff_at: "2026-12-12T20:00:00.000Z" },
-    ]);
+    ])).rejects.toThrow("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:201,202:D1_ERROR: simulated batch resource limit");
 
-    expect(batchCalls).toBe(3);
-    expect(history.get(201)?.map((row) => row.id)).toEqual(["EUROPEAN_ARCHIVE:1"]);
-    expect(history.get(202)?.map((row) => row.id)).toEqual(["EUROPEAN_ARCHIVE:1"]);
+    expect(batchCalls).toBe(1);
   });
 
 });
