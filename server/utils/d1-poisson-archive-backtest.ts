@@ -723,27 +723,15 @@ async function readArchiveCandidateBatch(
   if (!Number.isFinite(latestKickoff)) return empty;
   const before = new Date(latestKickoff).toISOString();
 
-  try {
-    const result = await db.prepare(backtestArchiveCandidatesSql(searchPlan.countries.length))
-      .bind(
-        ...searchPlan.countries,
-        EUROPEAN_ARCHIVE_HISTORY_START_AT,
-        before,
-        JSON.stringify(searchPlan.search_entries),
-      )
-      .all<Record<string, unknown>>();
-    return archiveCandidatesByTarget(result.results ?? [], targetBatch);
-  } catch (error) {
-    // D1 can reject a broad JSON/team lookup under load. Retry the same
-    // read-only work in smaller chronological slices; never drop a failed
-    // slice or silently return partial history.
-    if (targetBatch.length <= 1) throw error;
-    const midpoint = Math.ceil(targetBatch.length / 2);
-    const left = await readArchiveCandidateBatch(db, targetBatch.slice(0, midpoint));
-    const right = await readArchiveCandidateBatch(db, targetBatch.slice(midpoint));
-    for (const [fixtureId, rows] of right) left.set(fixtureId, rows);
-    return left;
-  }
+  const result = await db.prepare(backtestArchiveCandidatesSql(searchPlan.countries.length))
+    .bind(
+      ...searchPlan.countries,
+      EUROPEAN_ARCHIVE_HISTORY_START_AT,
+      before,
+      JSON.stringify(searchPlan.search_entries),
+    )
+    .all<Record<string, unknown>>();
+  return archiveCandidatesByTarget(result.results ?? [], targetBatch);
 }
 
 export async function runD1EuropeanArchiveBacktest(
@@ -819,39 +807,56 @@ export async function runD1EuropeanArchiveBacktest(
   const archiveHistory = new Map<number, HistoricalMatchRow[]>();
   let historyReadStrategy: "indexed_candidates" | "per_fixture_batched_fallback" = "indexed_candidates";
   let historyReadFallbackBatches = 0;
+  let useBatchedFallbackForRemainingTargets = false;
+  const readFallbackBatch = async (
+    targetBatch: EuropeanArchiveBacktestTarget[],
+    offset: number,
+    primaryError?: unknown,
+  ): Promise<Map<number, HistoricalMatchRow[]>> => {
+    historyReadStrategy = "per_fixture_batched_fallback";
+    historyReadFallbackBatches += 1;
+    if (primaryError) {
+      useBatchedFallbackForRemainingTargets = true;
+      console.warn("[MONEYBALL_ARCHIVE_BACKTEST_FALLBACK]", {
+        batch_offset: offset,
+        target_count: targetBatch.length,
+        remaining_targets_use_fallback: true,
+        primary_error: describeD1Failure(primaryError).slice(0, 800),
+      });
+    }
+    return await runD1BacktestStage("archive_history_per_fixture_fallback", () =>
+      readD1EuropeanArchiveHistoryPerTarget(
+        db,
+        targetBatch.map((target) => ({
+          fixture_id: target.fixture_id,
+          country: target.country,
+          home_team: target.home_team,
+          away_team: target.away_team,
+          kickoff_at: target.kickoff_at,
+        })),
+        EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE,
+      ),
+    );
+  };
+
   if (targets.length) {
-    // Prefer the narrow indexed candidate query. If the production D1 engine
-    // rejects it, fall back to the same proven reader used by live scans, but
-    // execute one target-specific statement per fixture. Each statement has
-    // its own kickoff cutoff, preserving strict chronological isolation.
+    // Try the indexed country/team candidate query first. On its first failure,
+    // switch the rest of this invocation to the proven live-scan reader. That
+    // reader submits up to ten target-scoped statements in ONE D1 batch call,
+    // so a 200-match backtest stays comfortably under the Free Worker limit.
     for (let offset = 0; offset < targets.length; offset += EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE) {
       const targetBatch = targets.slice(offset, offset + EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
       let batchHistory: Map<number, HistoricalMatchRow[]>;
-      try {
-        batchHistory = await runD1BacktestStage("archive_history_batch", () =>
-          readArchiveCandidateBatch(db, targetBatch),
-        );
-      } catch (primaryError) {
-        historyReadStrategy = "per_fixture_batched_fallback";
-        historyReadFallbackBatches += 1;
-        console.warn("[MONEYBALL_ARCHIVE_BACKTEST_FALLBACK]", {
-          batch_offset: offset,
-          target_count: targetBatch.length,
-          primary_error: describeD1Failure(primaryError).slice(0, 800),
-        });
-        batchHistory = await runD1BacktestStage("archive_history_per_fixture_fallback", () =>
-          readD1EuropeanArchiveHistoryPerTarget(
-            db,
-            targetBatch.map((target) => ({
-              fixture_id: target.fixture_id,
-              country: target.country,
-              home_team: target.home_team,
-              away_team: target.away_team,
-              kickoff_at: target.kickoff_at,
-            })),
-            EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE,
-          ),
-        );
+      if (useBatchedFallbackForRemainingTargets) {
+        batchHistory = await readFallbackBatch(targetBatch, offset);
+      } else {
+        try {
+          batchHistory = await runD1BacktestStage("archive_history_batch", () =>
+            readArchiveCandidateBatch(db, targetBatch),
+          );
+        } catch (primaryError) {
+          batchHistory = await readFallbackBatch(targetBatch, offset, primaryError);
+        }
       }
       for (const [fixtureId, rows] of batchHistory) archiveHistory.set(fixtureId, rows);
     }
