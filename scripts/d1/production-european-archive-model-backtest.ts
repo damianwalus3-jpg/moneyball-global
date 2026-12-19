@@ -334,6 +334,89 @@ async function main(): Promise<void> {
             : "Model poprawił trafność na validation i holdoucie, zachowując dopuszczalny Brier.",
     };
   })();
+  const couponEnhancementModels = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => {
+    const evaluation = comparison.coupon_model_enhancement_comparison;
+    return [
+      {
+        model_id: evaluation.baseline_model_id,
+        label: evaluation.baseline_label,
+        paired_fixtures: evaluation.paired_fixtures,
+        metrics: evaluation.baseline,
+        baseline_metrics: evaluation.baseline,
+        options: { recency_half_life_days: 730, venue_shrinkage_matches: 4 },
+      },
+      ...evaluation.candidates.map((candidate) => ({
+        model_id: candidate.model_id,
+        label: candidate.label,
+        paired_fixtures: candidate.paired_fixtures,
+        metrics: candidate.metrics,
+        baseline_metrics: candidate.baseline_metrics,
+        options: candidate.options,
+      })),
+    ];
+  };
+  const selectedCouponEnhancementOnDevelopment = couponEnhancementModels(development)
+    .filter((candidate) => candidate.metrics.overall.eligible_picks >= 30 &&
+      candidate.metrics.overall.hit_rate_percent != null &&
+      candidate.metrics.overall.brier_score != null)
+    .sort((a, b) =>
+      (b.metrics.overall.hit_rate_percent ?? -Infinity) - (a.metrics.overall.hit_rate_percent ?? -Infinity) ||
+      (a.metrics.overall.brier_score ?? Infinity) - (b.metrics.overall.brier_score ?? Infinity) ||
+      b.metrics.overall.coverage_percent - a.metrics.overall.coverage_percent)[0] ?? null;
+  const couponEnhancementById = (
+    comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>,
+    modelId: string | null,
+  ) => modelId ? couponEnhancementModels(comparison).find((candidate) => candidate.model_id === modelId) ?? null : null;
+  const selectedCouponEnhancementValidation = couponEnhancementById(
+    validation, selectedCouponEnhancementOnDevelopment?.model_id ?? null);
+  const selectedCouponEnhancementHoldout = couponEnhancementById(
+    holdout, selectedCouponEnhancementOnDevelopment?.model_id ?? null);
+  const couponEnhancementPromotionGate = (() => {
+    const selected = selectedCouponEnhancementOnDevelopment;
+    const validationModel = selectedCouponEnhancementValidation;
+    const holdoutModel = selectedCouponEnhancementHoldout;
+    if (!selected || !validationModel || !holdoutModel ||
+        validationModel.metrics.overall.eligible_picks < 30 ||
+        holdoutModel.metrics.overall.eligible_picks < 30 ||
+        validationModel.baseline_metrics.overall.eligible_picks < 30 ||
+        holdoutModel.baseline_metrics.overall.eligible_picks < 30 ||
+        validationModel.metrics.overall.hit_rate_percent == null ||
+        holdoutModel.metrics.overall.hit_rate_percent == null ||
+        validationModel.baseline_metrics.overall.hit_rate_percent == null ||
+        holdoutModel.baseline_metrics.overall.hit_rate_percent == null ||
+        validationModel.metrics.overall.brier_score == null ||
+        holdoutModel.metrics.overall.brier_score == null ||
+        validationModel.baseline_metrics.overall.brier_score == null ||
+        holdoutModel.baseline_metrics.overall.brier_score == null) {
+      return { eligible: false, reason: "Za mało parowanych typów >65% dla kandydata lub live baseline." };
+    }
+    const improvesHitRate =
+      validationModel.metrics.overall.hit_rate_percent > validationModel.baseline_metrics.overall.hit_rate_percent &&
+      holdoutModel.metrics.overall.hit_rate_percent > holdoutModel.baseline_metrics.overall.hit_rate_percent;
+    const brierSafe =
+      validationModel.metrics.overall.brier_score <= validationModel.baseline_metrics.overall.brier_score + 0.01 &&
+      holdoutModel.metrics.overall.brier_score <= holdoutModel.baseline_metrics.overall.brier_score + 0.01;
+    return {
+      eligible: selected.model_id !== "poisson_recency_730d" && improvesHitRate && brierSafe,
+      reason: selected.model_id === "poisson_recency_730d"
+        ? "Development pozostawił aktualny model produkcyjny bez zmian."
+        : !improvesHitRate
+          ? "Wybrany wariant nie poprawił trafności jednocześnie na validation i nietkniętym holdoucie."
+          : !brierSafe
+            ? "Wybrany wariant pogorszył Brier o więcej niż 0,01 na validation lub holdoucie."
+            : "Wariant poprawił trafność na validation i holdoucie, zachowując dopuszczalny Brier.",
+    };
+  })();
+  const couponEnhancementTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
+    "| Model (wszystkie parametry na 730-dniowym live baseline) | Parowane mecze | Typy >65% | Wygrane | Trafność | Pokrycie | Śr. P | Brier |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ...couponEnhancementModels(comparison).map((model) =>
+      "| " + model.label + " | " + model.paired_fixtures + " | " + model.metrics.overall.eligible_picks +
+      " | " + model.metrics.overall.wins + " | " + percentage(model.metrics.overall.hit_rate_percent) +
+      " | " + percentage(model.metrics.overall.coverage_percent) +
+      " | " + percentage(model.metrics.overall.mean_probability_percent) +
+      " | " + metric(model.metrics.overall.brier_score) + " |"),
+  ];
   const calibrationTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
     ["Temperature", "N", "Accuracy", "Brier", "Log loss", "ECE"],
     ...comparison.probability_calibration_comparison.candidates.map((candidate) => [
@@ -388,6 +471,36 @@ async function main(): Promise<void> {
       : "no matching candidate") + ".",
     "Live-promotion gate: **" + (couponPromotionGate.eligible ? "PASS" : "NOT PASSED") + "** — " + couponPromotionGate.reason,
     "No historical bookmaker prices are present in this archive. This is a probability-qualified-pick backtest, not a reconstruction of EV >= +3%, exact coupon combinations, odds freshness, yield or ROI.",
+    "",
+    "#### Dodatki do aktualnego modelu kuponowego (Poisson 730 dni)",
+    "- Baseline to dokładnie obecny model produkcyjny. Kandydaci dodają Dixon–Coles, kalibrację temperatury albo Elo; każdy jest oceniany na tych samych meczach co swój baseline.",
+    "- Wybór wyłącznie na development: minimum 30 kwalifikujących się typów P >65%; ranking trafność, następnie Brier, następnie pokrycie.",
+    "- Bramka live: co najmniej 30 typów dla wariantu i baseline na validation oraz holdoucie; wyższa trafność na obu i Brier nie gorszy o więcej niż 0,01.",
+    "",
+    "##### Development",
+    ...couponEnhancementTable(development),
+    "##### Validation",
+    ...couponEnhancementTable(validation),
+    "##### Untouched final holdout",
+    ...couponEnhancementTable(holdout),
+    "##### Wybrany wariant",
+    "Development wybrał: **" + (selectedCouponEnhancementOnDevelopment?.label ?? "brak danych") + "**.",
+    "Validation: " + (selectedCouponEnhancementValidation
+      ? "N=" + selectedCouponEnhancementValidation.metrics.overall.eligible_picks +
+        ", trafność " + percentage(selectedCouponEnhancementValidation.metrics.overall.hit_rate_percent) +
+        ", baseline " + percentage(selectedCouponEnhancementValidation.baseline_metrics.overall.hit_rate_percent) +
+        ", Brier " + metric(selectedCouponEnhancementValidation.metrics.overall.brier_score) +
+        ", baseline Brier " + metric(selectedCouponEnhancementValidation.baseline_metrics.overall.brier_score)
+      : "brak parowanego wyniku") + ".",
+    "Holdout: " + (selectedCouponEnhancementHoldout
+      ? "N=" + selectedCouponEnhancementHoldout.metrics.overall.eligible_picks +
+        ", trafność " + percentage(selectedCouponEnhancementHoldout.metrics.overall.hit_rate_percent) +
+        ", baseline " + percentage(selectedCouponEnhancementHoldout.baseline_metrics.overall.hit_rate_percent) +
+        ", Brier " + metric(selectedCouponEnhancementHoldout.metrics.overall.brier_score) +
+        ", baseline Brier " + metric(selectedCouponEnhancementHoldout.baseline_metrics.overall.brier_score)
+      : "brak parowanego wyniku") + ".",
+    "Enhancement live-promotion gate: **" + (couponEnhancementPromotionGate.eligible ? "PASS" : "NOT PASSED") +
+      "** — " + couponEnhancementPromotionGate.reason,
     "",
     "#### Temperature calibration — development grid (select on log loss)",
     ...markdownTable(calibrationTable(development)),
@@ -456,6 +569,9 @@ async function main(): Promise<void> {
       coupon_selection_comparison: development.coupon_selection_comparison,
       selected_coupon_model: selectedCouponModelOnDevelopment,
       coupon_live_promotion_gate: couponPromotionGate,
+      coupon_model_enhancement_comparison: development.coupon_model_enhancement_comparison,
+      selected_coupon_enhancement: selectedCouponEnhancementOnDevelopment,
+      coupon_enhancement_live_promotion_gate: couponEnhancementPromotionGate,
       selected_league_shrinkage_prior: developmentBestLeagueStrength?.venue_shrinkage_matches ?? null,
     },
     validation: {
@@ -472,6 +588,8 @@ async function main(): Promise<void> {
       selected_probability_temperature_candidate: selectedCalibrationValidation,
       coupon_selection_comparison: validation.coupon_selection_comparison,
       selected_coupon_model: selectedCouponValidation,
+      coupon_model_enhancement_comparison: validation.coupon_model_enhancement_comparison,
+      selected_coupon_enhancement: selectedCouponEnhancementValidation,
       probability_calibration_candidates: validation.probability_calibration_comparison.candidates,
       elo_blend_comparison: validation.elo_blend_comparison,
       selected_elo_candidate: selectedEloValidation,
@@ -491,6 +609,8 @@ async function main(): Promise<void> {
       selected_probability_temperature_candidate: selectedCalibrationHoldout,
       coupon_selection_comparison: holdout.coupon_selection_comparison,
       selected_coupon_model: selectedCouponHoldout,
+      coupon_model_enhancement_comparison: holdout.coupon_model_enhancement_comparison,
+      selected_coupon_enhancement: selectedCouponEnhancementHoldout,
       probability_calibration_candidates: holdout.probability_calibration_comparison.candidates,
       elo_blend_comparison: holdout.elo_blend_comparison,
       selected_elo_candidate: selectedEloHoldout,
@@ -500,6 +620,7 @@ async function main(): Promise<void> {
       history_80: fullComparison.history_80,
       recency_candidates: fullComparison.recency_weighting_comparison.candidates,
       coupon_selection_comparison: fullComparison.coupon_selection_comparison,
+      coupon_model_enhancement_comparison: fullComparison.coupon_model_enhancement_comparison,
       league_strength_comparison: fullComparison.league_strength_comparison,
       probability_calibration_candidates: fullComparison.probability_calibration_comparison.candidates,
       elo_blend_comparison: fullComparison.elo_blend_comparison,
