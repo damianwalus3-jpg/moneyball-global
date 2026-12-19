@@ -1,7 +1,7 @@
 import { definePlugin } from "nitro";
 import { handleD1ScheduledResults, type D1ScheduledController } from "../utils/d1-scheduled-results-handler";
 import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-results-sync";
-import { runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
+import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
 import type { D1WorkerEnv } from "../utils/d1-auth";
 
@@ -17,7 +17,7 @@ export default definePlugin((nitroApp) => {
   console.log("[moneyball-d1-results-sync] Nitro cloudflare:scheduled hook registered");
   nitroApp.hooks.hook("cloudflare:scheduled", async (payload) => {
     const event = payload as unknown as CloudflareScheduledHookPayload;
-    if (event.controller.cron === "5 * * * *") {
+    if (event.controller.cron === EUROPEAN_ARCHIVE_CRON) {
       const summary = await runD1EuropeanArchiveBatch(event.env);
       console.log("[moneyball-european-season-archive]", JSON.stringify(summary));
       return;

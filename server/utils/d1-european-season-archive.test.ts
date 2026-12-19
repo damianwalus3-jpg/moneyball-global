@@ -3,9 +3,16 @@ import {
   parseEuropeanArchiveLeagueSeasons,
   parseEuropeanArchiveFixtures,
   parseEuropeanArchiveStandings,
+  EUROPEAN_ARCHIVE_CRON,
+  EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN,
 } from "./d1-european-season-archive";
 
 describe("European league season archive parsing", () => {
+  it("spreads the unchanged 96-request daily API budget across four runs per hour", () => {
+    expect(EUROPEAN_ARCHIVE_CRON).toBe("5,20,35,50 * * * *");
+    expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN).toBe(1);
+    expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN * 4 * 24).toBe(96);
+  });
   it("keeps European domestic senior leagues and preserves every advertised season", () => {
     const rows = parseEuropeanArchiveLeagueSeasons([
       {
