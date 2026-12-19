@@ -153,7 +153,7 @@ search_json AS (
 SELECT f.fixture_id, f.league_id, f.season, ls.league_name AS competition,
   ls.country, f.kickoff_at, f.status_short, f.home_team, f.away_team,
   f.fulltime_home, f.fulltime_away
-FROM mb_european_archive_seasons ls
+FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx
 CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx
 WHERE ls.season >= 2024
   AND ls.country IN (SELECT DISTINCT country FROM target_rows)
