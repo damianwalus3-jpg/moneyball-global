@@ -19,7 +19,7 @@ export default defineHandler(async(event)=>{
   for(let offset=0;offset<ids.length;offset+=80){
    const chunk=ids.slice(offset,offset+80);
    if(!chunk.length)continue;
-   const q=chunk.map(()=>" ?").join(",").replace(/ /g,"");
+   const q=chunk.map(() => "?").join(",");
    const result=await db.prepare(
     "SELECT match_id,external_fixture_id,source,status,captured_at,winner_id,winner_name,winner_comment,home_percent,draw_percent,away_percent,win_or_draw,under_over,home_goals,away_goals,advice " +
     "FROM api_football_forecasts WHERE owner_id=? AND match_id IN ("+q+") ORDER BY captured_at DESC"
