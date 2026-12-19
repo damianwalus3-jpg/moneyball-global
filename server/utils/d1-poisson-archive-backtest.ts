@@ -122,7 +122,7 @@ export interface EuropeanArchiveHistoryDepthComparison {
     }>;
     methodology: string;
   };
-
+  dixon_coles_comparison: {
     baseline_independent_poisson_80: EuropeanArchiveBacktestMetrics;
     paired_fixtures: number;
     candidates: Array<{
