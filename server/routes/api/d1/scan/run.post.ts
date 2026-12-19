@@ -807,10 +807,16 @@ export default defineHandler(async(event)=>{
         crypto.randomUUID(),user.id,match.id,String(forecast["fixture_id"]??match.external_id),
         "API_FOOTBALL_PRO",String(forecast["status"]),String(forecast["captured_at"]),
         typeof forecast["winner_id"]==="number"?forecast["winner_id"]:null,
-        forecast["winner_name"]??null,forecast["winner_comment"]??null,
-        forecast["home_percent"]??null,forecast["draw_percent"]??null,forecast["away_percent"]??null,
+        typeof forecast["winner_name"]==="string"?forecast["winner_name"]:null,
+        typeof forecast["winner_comment"]==="string"?forecast["winner_comment"]:null,
+        typeof forecast["home_percent"]==="number"?forecast["home_percent"]:null,
+        typeof forecast["draw_percent"]==="number"?forecast["draw_percent"]:null,
+        typeof forecast["away_percent"]==="number"?forecast["away_percent"]:null,
         typeof forecast["win_or_draw"]==="boolean"?(forecast["win_or_draw"]?1:0):null,
-        forecast["under_over"]??null,forecast["home_goals"]??null,forecast["away_goals"]??null,forecast["advice"]??null
+        typeof forecast["under_over"]==="string"?forecast["under_over"]:null,
+        typeof forecast["home_goals"]==="string"?forecast["home_goals"]:null,
+        typeof forecast["away_goals"]==="string"?forecast["away_goals"]:null,
+        typeof forecast["advice"]==="string"?forecast["advice"]:null
       ));
     }
     for(let offset=0;offset<providerForecastStatements.length;offset+=40){
