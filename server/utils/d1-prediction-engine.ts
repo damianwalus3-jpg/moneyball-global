@@ -59,6 +59,8 @@ export interface PoissonModelOptions {
   venue_shrinkage_matches?: number;
   /** Experimental Dixon-Coles low-score dependence parameter; omitted means independent Poisson. */
   dixon_coles_rho?: number;
+  /** Experimental scalar temperature for 1X2 probabilities; omitted keeps the live baseline. */
+  probability_temperature?: number;
   /** League-average goals scored by home teams, calculated strictly before target kickoff. */
   league_home_goals_avg?: number;
   /** League-average goals scored by away teams, calculated strictly before target kickoff. */
@@ -341,6 +343,23 @@ export function calculatePoissonPicks(
     over15 /= probabilityMass;
     over25 /= probabilityMass;
     over35 /= probabilityMass;
+  }
+
+  // Temperature calibration is an opt-in 1X2-only experiment. T>1 softens
+  // overconfident probabilities; T<1 sharpens them. Double Chance is then
+  // recomputed from the calibrated 1X2 values. Goal-market probabilities stay
+  // on the base Poisson distribution because they need their own calibration test.
+  const requestedTemperature = options?.probability_temperature;
+  const temperature = requestedTemperature != null && Number.isFinite(requestedTemperature) &&
+    requestedTemperature >= 0.5 && requestedTemperature <= 2.5 ? requestedTemperature : null;
+  if (temperature != null && temperature !== 1) {
+    const scaled = [homeWin, draw, awayWin].map((probability) => Math.pow(Math.max(0, probability), 1 / temperature));
+    const scaledTotal = scaled.reduce((sum, probability) => sum + probability, 0);
+    if (Number.isFinite(scaledTotal) && scaledTotal > 0) {
+      homeWin = (scaled[0] ?? 0) / scaledTotal;
+      draw = (scaled[1] ?? 0) / scaledTotal;
+      awayWin = (scaled[2] ?? 0) / scaledTotal;
+    }
   }
 
   const outcomes = [
