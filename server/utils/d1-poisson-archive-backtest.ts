@@ -409,7 +409,7 @@ function archiveCandidatesByTarget(
       const kickoff = Date.parse(String(row.kickoff_at ?? ""));
       if (!Number.isFinite(cutoff) || !Number.isFinite(kickoff) ||
           kickoff < lowerBound || kickoff >= cutoff ||
-          normalizeCountry(row.country) !== expectedCountry) continue;
+          normalizeCountry(row.country ?? "") !== expectedCountry) continue;
 
       const isHomeTeam = teamNamesMatch(row.home_team, target.home_team) ||
         teamNamesMatch(row.away_team, target.home_team);
