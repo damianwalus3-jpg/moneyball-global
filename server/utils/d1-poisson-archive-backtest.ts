@@ -450,6 +450,11 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   archiveResultsAvailable?: number;
   generatedAt?: string;
 }): EuropeanArchiveBacktestResponse {
+  const generatedAt = args.generatedAt ? new Date(args.generatedAt) : new Date();
+  const historyStartAt = Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT);
+  const historyLookbackDays = Number.isFinite(historyStartAt)
+    ? Math.max(0, Math.ceil((generatedAt.getTime() - historyStartAt) / (24 * 60 * 60 * 1000)))
+    : 0;
   const targets = [...args.targets].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
   const baselineRows: ScoredPrediction[] = [];
@@ -525,7 +530,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
 
   return {
     status,
-    generated_at: args.generatedAt ?? new Date().toISOString(),
+    generated_at: generatedAt.toISOString(),
     window_days: EUROPEAN_ARCHIVE_BACKTEST_WINDOW_DAYS,
     history_start_date: EUROPEAN_ARCHIVE_HISTORY_START_DATE,
     history_lookback_days: historyLookbackDays,
