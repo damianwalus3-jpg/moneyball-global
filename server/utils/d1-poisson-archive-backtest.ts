@@ -711,46 +711,39 @@ export async function runD1EuropeanArchiveBacktest(
     .filter((row) => row.id && row.home_team && row.away_team && row.kickoff_at &&
       Number.isFinite(Date.parse(row.kickoff_at)) && row.home_score != null && row.away_score != null);
 
-  const searchEntries: Array<{ target_fixture_id: number; target_team: string; country: string; tokens: string[] }> = [];
-  for (const target of targets) {
-    for (const team of [target.home_team, target.away_team]) {
-      for (const tokens of buildEuropeanArchiveTeamSearchVariants(team)) {
-        searchEntries.push({
-          target_fixture_id: target.fixture_id,
-          target_team: team,
-          country: target.country,
-          tokens,
-        });
-      }
-    }
-  }
-
   const archiveHistory = new Map<number, HistoricalMatchRow[]>();
-  if (targets.length && searchEntries.length) {
-    // A single query for all 200 targets performs a large country/team token join
-    // and can exceed D1's 30-second per-query limit. Process ten fixtures at a
-    // time, sequentially: this keeps each query bounded and stays below D1 Free's
-    // per-Worker query-count ceiling (at most 20 history reads + 3 setup reads).
+  if (targets.length) {
+    // Use the same country/team candidate search plan as the working D1
+    // history reader. The former target×token×league SQL join repeatedly ran
+    // nested JSON token checks and failed on the production D1 database.
     for (let offset = 0; offset < targets.length; offset += EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE) {
       const targetBatch = targets.slice(offset, offset + EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
-      const targetIds = new Set(targetBatch.map((target) => target.fixture_id));
-      const searchBatch = searchEntries.filter((entry) => targetIds.has(entry.target_fixture_id));
-      if (!searchBatch.length) continue;
-
-      const targetMetadata = new Map(targetBatch.map((target) => [target.fixture_id, {
-        kickoff_at: target.kickoff_at,
+      const searchPlan = buildEuropeanArchiveHistorySearchPlan(targetBatch.map((target) => ({
         country: target.country,
-      }]));
+        home_team: target.home_team,
+        away_team: target.away_team,
+        kickoff_at: target.kickoff_at,
+      })));
+      if (!searchPlan.countries.length || !searchPlan.search_entries.length) continue;
+
+      const latestKickoff = targetBatch.reduce((latest, target) =>
+        Math.max(latest, Date.parse(target.kickoff_at)), Number.NEGATIVE_INFINITY);
+      if (!Number.isFinite(latestKickoff)) continue;
+      const before = new Date(latestKickoff).toISOString();
       const archiveHistoryResult = await runD1BacktestStage("archive_history_batch", () =>
-        db.prepare(backtestArchiveHistorySql())
-          .bind(JSON.stringify(targetBatch.map((target) => ({
-            fixture_id: target.fixture_id,
-            kickoff_at: target.kickoff_at,
-            country: target.country,
-          }))), JSON.stringify(searchBatch))
+        db.prepare(backtestArchiveCandidatesSql(searchPlan.countries.length))
+          .bind(
+            ...searchPlan.countries,
+            EUROPEAN_ARCHIVE_HISTORY_START_AT,
+            before,
+            JSON.stringify(searchPlan.search_entries),
+          )
           .all<Record<string, unknown>>(),
       );
-      const batchHistory = archiveRowsByTarget(archiveHistoryResult.results ?? [], targetMetadata);
+      const batchHistory = archiveCandidatesByTarget(
+        archiveHistoryResult.results ?? [],
+        targetBatch,
+      );
       for (const [fixtureId, rows] of batchHistory) archiveHistory.set(fixtureId, rows);
     }
   }
