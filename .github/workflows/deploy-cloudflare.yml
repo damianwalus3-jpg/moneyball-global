@@ -99,8 +99,8 @@ jobs:
           print(f"PASS: indexed candidate query found {candidate.get('candidate_matches')} matches; rows_read={candidate_meta.get('rows_read')}")
           PY
         env:
-          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify all four production D1 databases and fourteen migrations
         shell: bash
         run: |
