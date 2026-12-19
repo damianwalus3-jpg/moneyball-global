@@ -447,6 +447,24 @@ function Mecze(){
        <div><div className="text-muted-foreground">Poprawa ECE</div><div className="num mt-1 font-semibold">{signed(paired.calibration_error_improvement)}</div></div>
       </div>
      </div>
+     {result.history_depth_comparison&&(()=>{
+      const depth=result.history_depth_comparison;
+      return <div className="rounded-lg border border-border p-3">
+       <div className="font-semibold text-sm">Wpływ rozszerzenia historii: 10 vs 80 meczów</div>
+       <p className="mt-1 text-xs text-muted-foreground">Ta sama chronologiczna próba · {depth.paired_fixtures} parowanych spotkań · dane od 2025-01-01. Historia zawsze kończy się przed rozpoczęciem badanego meczu.</p>
+       <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+        <div className="font-semibold">Wskaźnik</div><div className="font-semibold">10 meczów</div><div className="font-semibold">80 meczów</div>
+        {([
+         ["Dokładność 1X2",percent(depth.history_10.accuracy_percent),percent(depth.history_80.accuracy_percent)],
+         ["Brier",metric(depth.history_10.brier_score),metric(depth.history_80.brier_score)],
+         ["Log loss",metric(depth.history_10.log_loss),metric(depth.history_80.log_loss)],
+         ["ECE",metric(depth.history_10.calibration_error),metric(depth.history_80.calibration_error)],
+        ] as Array<[string,string,string]>).map(([label,ten,eighty])=><><div key={label+"-label"} className="text-muted-foreground">{label}</div><div key={label+"-10"} className="num">{ten}</div><div key={label+"-80"} className="num font-semibold">{eighty}</div></>)}
+       </div>
+       <div className="mt-2 text-xs text-muted-foreground">Zmiana dokładności: {signed(depth.accuracy_change_percentage_points," pp")} · poprawa Brier: {signed(depth.brier_improvement)} · poprawa log loss: {signed(depth.log_loss_improvement)} · poprawa ECE: {signed(depth.calibration_error_improvement)}.</div>
+       <p className="mt-1 text-[11px] text-muted-foreground">{depth.methodology}</p>
+      </div>;
+     })()}
      <div className="space-y-1 text-[11px] leading-5 text-muted-foreground">
       <div>Archiwum: {result.archive_fixtures_available.toLocaleString("pl-BE")} meczów · {result.archive_results_available.toLocaleString("pl-BE")} kompletnych wyników · {result.archive_history_links} dopasowań historii · okno testowe {result.window_days} dni · historia od {result.history_start_date}.</div>
       {result.notes.map((note,index)=><p key={index}>• {note}</p>)}
