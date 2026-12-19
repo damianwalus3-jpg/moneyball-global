@@ -113,8 +113,6 @@ SELECT
   COUNT(DISTINCT target_fixture_id) AS targets_with_history
 FROM matched;
 
-
-
 EXPLAIN QUERY PLAN
 WITH eligible AS (
   SELECT f.fixture_id, f.league_id, f.season, ls.league_name AS competition,
@@ -214,7 +212,7 @@ SELECT
   'archive_indexed_candidate_query_smoke' AS check_name,
   COUNT(*) AS candidate_matches,
   COUNT(DISTINCT f.fixture_id) AS unique_candidate_matches
-FROM mb_european_archive_seasons ls
+FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx
 CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx
 WHERE ls.season >= 2024
   AND ls.country IN (SELECT DISTINCT country FROM target_rows)
