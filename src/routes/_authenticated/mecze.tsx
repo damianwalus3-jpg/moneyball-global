@@ -224,9 +224,12 @@ function Mecze(){
  const archiveBacktest=useMutation({
   mutationFn:runD1EuropeanArchiveBacktest,
   onSuccess:(result:D1EuropeanArchiveBacktestResult)=>{
+   const fallbackLabel=result.history_read_fallback_batches
+    ? " · użyto bezpiecznego odczytu per mecz ("+result.history_read_fallback_batches+" partii)"
+    : "";
    toast.success(result.status==="completed"
-    ?"Backtest zakończony: "+result.target_fixtures+" meczów · wspólna próba "+result.paired.fixtures+"."
-    :"Backtest uruchomiony, ale archiwum nie dostarczyło jeszcze wystarczającej próby.");
+    ?"Backtest zakończony: "+result.target_fixtures+" meczów · wspólna próba "+result.paired.fixtures+"."+fallbackLabel
+    :"Backtest uruchomiony, ale archiwum nie dostarczyło jeszcze wystarczającej próby."+fallbackLabel);
   },
   onError:(error:Error)=>toast.error("Nie udało się wykonać backtestu: "+error.message),
  });
@@ -480,6 +483,7 @@ function Mecze(){
 
      <div className="space-y-1 text-[11px] leading-5 text-muted-foreground">
       <div>Archiwum: {result.archive_fixtures_available.toLocaleString("pl-BE")} meczów · {result.archive_results_available.toLocaleString("pl-BE")} kompletnych wyników · {result.archive_history_links} dopasowań historii · zakres testowy od {result.window_start_date} · historia od {result.history_start_date}.</div>
+      {result.history_read_strategy&&<div>Odczyt historii: {result.history_read_strategy==="per_fixture_batched_fallback"?"zapasowy, osobno dla każdego meczu":"indeksowane zapytanie zbiorcze"}{result.history_read_fallback_batches? " · partii awaryjnych: "+result.history_read_fallback_batches:""}.</div>}
       {result.notes.map((note,index)=><p key={index}>• {note}</p>)}
       <p>Dokładność i metryki jakości odnoszą się do prawdopodobieństw 1X2. Bez historycznych kursów nie wyliczamy zysku, ROI ani skuteczności EV.</p>
      </div>
