@@ -568,6 +568,21 @@ export interface D1EuropeanArchiveBacktestResult {
     calibration_error_improvement: number | null;
     reliability: "small_sample" | "moderate_sample" | "large_sample";
     methodology: string;
+    recency_weighting_comparison?: {
+      baseline_equal_weighted_80: D1EuropeanArchiveBacktestMetrics;
+      paired_fixtures: number;
+      venue_shrinkage_matches: number;
+      candidates: Array<{
+        half_life_days: number;
+        paired_fixtures: number;
+        metrics: D1EuropeanArchiveBacktestMetrics;
+        accuracy_change_percentage_points: number | null;
+        brier_improvement: number | null;
+        log_loss_improvement: number | null;
+        calibration_error_improvement: number | null;
+      }>;
+      methodology: string;
+    };
   };
   notes: string[];
 }

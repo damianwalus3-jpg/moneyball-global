@@ -25,6 +25,8 @@ export interface RecentTeamGame {
 
 export interface TeamFormSummary {
   team: string;
+  /** Target kickoff used as the strict time reference for this summary. */
+  as_of?: string | null;
   matches: number;
   wins: number;
   draws: number;
@@ -45,6 +47,14 @@ export interface TeamFormSummary {
   last10: RecentTeamGame[];
   /** All matches actually included in the team's model averages. */
   recent_matches: RecentTeamGame[];
+}
+
+/** Optional experimental settings; omitting them preserves the production baseline. */
+export interface PoissonModelOptions {
+  /** Exponential decay half-life in days. Recent matches receive more weight. */
+  recency_half_life_days?: number;
+  /** Prior strength (in effective matches) used to shrink venue rates toward overall team rates. */
+  venue_shrinkage_matches?: number;
 }
 
 export interface ModelMarketPick {
@@ -118,8 +128,12 @@ export function summarizeTeamForm(
   const awayFor = awayGames.map((game) => game.goals_for);
   const awayAgainst = awayGames.map((game) => game.goals_against);
 
+  const latestRecentMs = recent.reduce((latest, game) => Math.max(latest, Date.parse(game.date)), Number.NEGATIVE_INFINITY);
+  const referenceMs = asOfMs != null && Number.isFinite(asOfMs) ? asOfMs : latestRecentMs;
+
   return {
     team,
+    as_of: Number.isFinite(referenceMs) ? new Date(referenceMs).toISOString() : null,
     matches: recent.length,
     wins: recent.filter((game) => game.result === "W").length,
     draws: recent.filter((game) => game.result === "D").length,
@@ -157,17 +171,82 @@ function roundProbability(value: number): number {
   return Math.round(Math.max(0, Math.min(1, value)) * 1000) / 10;
 }
 
-export function calculatePoissonPicks(home: TeamFormSummary, away: TeamFormSummary): ModelMarketPick[] {
+type GoalField = "goals_for" | "goals_against";
+
+interface WeightedGoalStats {
+  weighted_sum: number;
+  weight_sum: number;
+  mean: number;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function weightedGoalStats(
+  games: RecentTeamGame[],
+  field: GoalField,
+  referenceMs: number,
+  halfLifeDays: number,
+): WeightedGoalStats | null {
+  let weightedSum = 0;
+  let weightSum = 0;
+  for (const game of games) {
+    const kickoffMs = Date.parse(game.date);
+    if (!Number.isFinite(kickoffMs) || kickoffMs > referenceMs) continue;
+    const ageDays = Math.max(0, (referenceMs - kickoffMs) / DAY_MS);
+    const weight = Math.pow(0.5, ageDays / halfLifeDays);
+    if (!Number.isFinite(weight) || weight <= 0) continue;
+    weightedSum += game[field] * weight;
+    weightSum += weight;
+  }
+  if (weightSum <= 0) return null;
+  return { weighted_sum: weightedSum, weight_sum: weightSum, mean: weightedSum / weightSum };
+}
+
+function recencyAdjustedVenueAverage(
+  form: TeamFormSummary,
+  venue: "HOME" | "AWAY",
+  field: GoalField,
+  halfLifeDays: number,
+  shrinkageMatches: number,
+): number | null {
+  const referenceMs = Date.parse(String(form.as_of ?? ""));
+  if (!Number.isFinite(referenceMs)) return null;
+  const overall = weightedGoalStats(form.recent_matches, field, referenceMs, halfLifeDays);
+  if (!overall) return null;
+  const venueStats = weightedGoalStats(form.recent_matches.filter((game) => game.venue === venue), field, referenceMs, halfLifeDays);
+  if (!venueStats) return overall.mean;
+  const priorWeight = Math.max(0, Math.min(20, shrinkageMatches));
+  return (venueStats.weighted_sum + overall.mean * priorWeight) / (venueStats.weight_sum + priorWeight);
+}
+
+export function calculatePoissonPicks(
+  home: TeamFormSummary,
+  away: TeamFormSummary,
+  options?: PoissonModelOptions,
+): ModelMarketPick[] {
   if (home.matches < 3 || away.matches < 3 ||
       home.avg_goals_for == null || home.avg_goals_against == null ||
       away.avg_goals_for == null || away.avg_goals_against == null) {
     return [];
   }
 
-  const homeScoring = home.avg_home_goals_for ?? home.avg_goals_for;
-  const awayConceding = away.avg_away_goals_against ?? away.avg_goals_against;
-  const awayScoring = away.avg_away_goals_for ?? away.avg_goals_for;
-  const homeConceding = home.avg_home_goals_against ?? home.avg_goals_against;
+  const requestedHalfLife = options?.recency_half_life_days;
+  const halfLifeDays = requestedHalfLife != null && Number.isFinite(requestedHalfLife) &&
+    requestedHalfLife > 0 && requestedHalfLife <= 3650 ? requestedHalfLife : null;
+  const shrinkageMatches = Number.isFinite(options?.venue_shrinkage_matches)
+    ? Math.max(0, Math.min(20, options?.venue_shrinkage_matches ?? 4)) : 4;
+  const homeScoring = halfLifeDays != null
+    ? recencyAdjustedVenueAverage(home, "HOME", "goals_for", halfLifeDays, shrinkageMatches) ?? home.avg_home_goals_for ?? home.avg_goals_for
+    : home.avg_home_goals_for ?? home.avg_goals_for;
+  const awayConceding = halfLifeDays != null
+    ? recencyAdjustedVenueAverage(away, "AWAY", "goals_against", halfLifeDays, shrinkageMatches) ?? away.avg_away_goals_against ?? away.avg_goals_against
+    : away.avg_away_goals_against ?? away.avg_goals_against;
+  const awayScoring = halfLifeDays != null
+    ? recencyAdjustedVenueAverage(away, "AWAY", "goals_for", halfLifeDays, shrinkageMatches) ?? away.avg_away_goals_for ?? away.avg_goals_for
+    : away.avg_away_goals_for ?? away.avg_goals_for;
+  const homeConceding = halfLifeDays != null
+    ? recencyAdjustedVenueAverage(home, "HOME", "goals_against", halfLifeDays, shrinkageMatches) ?? home.avg_home_goals_against ?? home.avg_goals_against
+    : home.avg_home_goals_against ?? home.avg_goals_against;
   const homeRate = Math.max(0.2, Math.min(3.8, ((homeScoring + awayConceding) / 2) * 1.06));
   const awayRate = Math.max(0.2, Math.min(3.8, (awayScoring + homeConceding) / 2));
   const homeDistribution = poisson(homeRate);
