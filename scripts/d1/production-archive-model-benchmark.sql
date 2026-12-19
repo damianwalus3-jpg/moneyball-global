@@ -25,12 +25,23 @@ ranked AS (
     PARTITION BY league_id, season ORDER BY kickoff_at DESC, fixture_id DESC
   ) AS league_rank
   FROM eligible
+),
+candidates AS (
+  SELECT * FROM ranked WHERE league_rank <= 8
+),
+sampled AS (
+  SELECT *,
+    ROW_NUMBER() OVER (ORDER BY kickoff_at ASC, fixture_id ASC) AS sample_rank,
+    COUNT(*) OVER () AS sample_total
+  FROM candidates
 )
-SELECT fixture_id, league_id, competition, country, kickoff_at,
+-- Stratified chronological sample across all years from 2025+, not just the latest dates.
+SELECT fixture_id, league_id, season, competition, country, kickoff_at,
   home_team, away_team, fulltime_home, fulltime_away
-FROM ranked
-WHERE league_rank <= 8
-ORDER BY kickoff_at DESC, fixture_id DESC
+FROM sampled
+WHERE CAST(sample_rank * 200.0 / sample_total AS INTEGER) >
+  CAST((sample_rank - 1) * 200.0 / sample_total AS INTEGER)
+ORDER BY kickoff_at ASC, fixture_id ASC
 LIMIT 200;
 
 SELECT f.fixture_id, f.league_id, f.season, ls.league_name AS competition,
