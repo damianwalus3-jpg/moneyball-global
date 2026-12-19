@@ -13,7 +13,9 @@ import {
 } from "./api-football";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
-const MAX_API_REQUESTS_PER_RUN = 4;
+export const EUROPEAN_ARCHIVE_CRON = "5,20,35,50 * * * *";
+// One API request every 15 minutes preserves the previous 4/hour (96/day) budget.
+export const EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN = 1;
 const API_REQUEST_GAP_MS = 300;
 const RETRY_DELAY_MS = 6 * 60 * 60 * 1000;
 const RATE_LIMIT_RETRY_DELAY_MS = 12 * 60 * 60 * 1000;
@@ -444,7 +446,7 @@ export async function runD1EuropeanArchiveBatch(
   await refreshDueCurrentSeasons(db,now);
   let lastRequestAt=0;
   let catalogRequests=0;
-  for (let requestNumber=0;requestNumber<MAX_API_REQUESTS_PER_RUN;requestNumber++) {
+  for (let requestNumber=0;requestNumber<EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN;requestNumber++) {
     const nowIso=now.toISOString();
     const catalog=catalogRequests<1?await db.prepare(
       "SELECT season,next_page FROM mb_european_archive_catalog " +
