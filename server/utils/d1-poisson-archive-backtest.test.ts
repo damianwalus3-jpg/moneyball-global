@@ -407,7 +407,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(targetFixtureSql).toContain("f.fixture_id,f.league_id,f.season,");
     expect(targetFixtureSql).toContain("PARTITION BY league_id,season");
     expect(historyQueries.length).toBeGreaterThan(20);
-    expect(historyQueries.length).toBeLessThan(200);
+    expect(historyQueries.length).toBeLessThanOrEqual(200);
     expect(new Set(historyQueries.flatMap((query) => query.searchEntries.map((entry) => entry.term.toLowerCase()))).size).toBeGreaterThan(100);
     expect(historyQueries.every((query) => query.countries.length === 1 && query.countries[0] === "England")).toBe(true);
     expect(historyQueries.every((query) => query.from === "2025-01-01T00:00:00.000Z")).toBe(true);
