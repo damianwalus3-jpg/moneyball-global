@@ -106,6 +106,22 @@ export interface EuropeanArchiveHistoryDepthComparison {
     }>;
     methodology: string;
   };
+  league_strength_comparison?: {
+    baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
+    eligible_targets: number;
+    paired_fixtures: number;
+    minimum_league_history_matches: number;
+    candidates: Array<{
+      venue_shrinkage_matches: number;
+      paired_fixtures: number;
+      metrics: EuropeanArchiveBacktestMetrics;
+      accuracy_change_percentage_points: number | null;
+      brier_improvement: number | null;
+      log_loss_improvement: number | null;
+      calibration_error_improvement: number | null;
+    }>;
+    methodology: string;
+  };
   dixon_coles_comparison: {
     baseline_independent_poisson_80: EuropeanArchiveBacktestMetrics;
     paired_fixtures: number;
@@ -175,6 +191,39 @@ async function runD1BacktestStage<T>(stage: string, operation: () => Promise<T>)
 
 function actualOutcome(homeScore: number, awayScore: number): "1" | "X" | "2" {
   return homeScore > awayScore ? "1" : homeScore === awayScore ? "X" : "2";
+}
+
+const MIN_LEAGUE_HISTORY_MATCHES_FOR_BASELINE = 20;
+const LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES = [4, 8, 12] as const;
+
+function leagueGoalBaselineForTarget(
+  target: EuropeanArchiveBacktestTarget,
+  history: HistoricalMatchRow[],
+): { home_goals_avg: number; away_goals_avg: number; matches: number } | null {
+  if (!Number.isSafeInteger(target.league_id) || target.league_id === 0) return null;
+  const cutoff = Date.parse(target.kickoff_at);
+  if (!Number.isFinite(cutoff)) return null;
+  let homeGoals = 0;
+  let awayGoals = 0;
+  let matches = 0;
+  for (const row of history) {
+    if (row.source_type !== "EUROPEAN_ARCHIVE" || row.league_id !== target.league_id ||
+        row.home_score == null || row.away_score == null ||
+        !Number.isSafeInteger(row.home_score) || !Number.isSafeInteger(row.away_score) ||
+        row.home_score < 0 || row.away_score < 0) continue;
+    const kickoff = Date.parse(String(row.kickoff_at ?? ""));
+    if (!Number.isFinite(kickoff) || kickoff >= cutoff) continue;
+    homeGoals += row.home_score;
+    awayGoals += row.away_score;
+    matches += 1;
+  }
+  if (matches < MIN_LEAGUE_HISTORY_MATCHES_FOR_BASELINE) return null;
+  const homeGoalsAvg = homeGoals / matches;
+  const awayGoalsAvg = awayGoals / matches;
+  if (!Number.isFinite(homeGoalsAvg) || !Number.isFinite(awayGoalsAvg) ||
+      homeGoalsAvg < 0.3 || homeGoalsAvg > 4.5 ||
+      awayGoalsAvg < 0.2 || awayGoalsAvg > 4.0) return null;
+  return { home_goals_avg: homeGoalsAvg, away_goals_avg: awayGoalsAvg, matches };
 }
 
 function scorePrediction(
@@ -297,6 +346,7 @@ function metricsFor(
 export function evaluateEuropeanArchiveHistoryDepthBacktest(
   targetsInput: EuropeanArchiveBacktestTarget[],
   archiveHistory: Map<number, HistoricalMatchRow[]>,
+  options: { includeLeagueStrength?: boolean } = {},
 ): EuropeanArchiveHistoryDepthComparison {
   const targets = [...targetsInput].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
@@ -306,6 +356,10 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const recencyRows = new Map<number, ScoredPrediction[]>(recencyHalfLives.map((halfLife) => [halfLife, []]));
   const dixonColesRhos = [-0.03, -0.06, -0.09, -0.12] as const;
   const dixonColesRows = new Map<number, ScoredPrediction[]>(dixonColesRhos.map((rho) => [rho, []]));
+  const leagueStrengthRows = new Map<number, ScoredPrediction[]>(
+    LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => [prior, []]),
+  );
+  let leagueStrengthEligibleTargets = 0;
   let archiveMatchesUsed10 = 0;
   let archiveMatchesUsed80 = 0;
 
@@ -325,6 +379,21 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       const candidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
         {dixon_coles_rho: rho});
       if (candidate) dixonColesRows.get(rho)?.push(candidate);
+    }
+    if (options.includeLeagueStrength) {
+      const leagueBaseline = leagueGoalBaselineForTarget(target, history);
+      if (leagueBaseline) {
+        leagueStrengthEligibleTargets += 1;
+        for (const prior of LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES) {
+          const candidate = scorePrediction(target.fixture_id, target, history,
+            EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, {
+              league_home_goals_avg: leagueBaseline.home_goals_avg,
+              league_away_goals_avg: leagueBaseline.away_goals_avg,
+              venue_shrinkage_matches: prior,
+            });
+          if (candidate) leagueStrengthRows.get(prior)?.push(candidate);
+        }
+      }
     }
     if (ten) {
       tenMatchRows.push(ten);
@@ -405,6 +474,42 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const dixonColesBaselineByFixture = new Map<number, ScoredPrediction>();
   for (const row of dixonColesBaselineRows) dixonColesBaselineByFixture.set(row.fixture_id, row);
   const dixonColesBaselineMetrics = metricsFor([...dixonColesBaselineByFixture.values()], dixonColesBaselineByFixture.size);
+  const leagueStrengthCandidates = options.includeLeagueStrength
+    ? LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => {
+        const candidateByFixture = new Map((leagueStrengthRows.get(prior) ?? []).map((row) => [row.fixture_id, row]));
+        const pairedBaselineRows: ScoredPrediction[] = [];
+        const pairedCandidateRows: ScoredPrediction[] = [];
+        for (const target of targets) {
+          const baseline = eightyByFixture.get(target.fixture_id);
+          const candidate = candidateByFixture.get(target.fixture_id);
+          if (!baseline || !candidate) continue;
+          pairedBaselineRows.push(baseline);
+          pairedCandidateRows.push(candidate);
+        }
+        const baselineMetrics = metricsFor(pairedBaselineRows, pairedBaselineRows.length);
+        const candidateMetrics = metricsFor(pairedCandidateRows, pairedCandidateRows.length);
+        return {
+          venue_shrinkage_matches: prior,
+          paired_fixtures: pairedCandidateRows.length,
+          metrics: candidateMetrics,
+          accuracy_change_percentage_points: delta(baselineMetrics.accuracy_percent, candidateMetrics.accuracy_percent),
+          brier_improvement: delta(candidateMetrics.brier_score, baselineMetrics.brier_score),
+          log_loss_improvement: delta(candidateMetrics.log_loss, baselineMetrics.log_loss),
+          calibration_error_improvement: delta(candidateMetrics.calibration_error, baselineMetrics.calibration_error),
+        };
+      })
+    : undefined;
+  const leagueStrengthBaselineIds = new Set(
+    options.includeLeagueStrength
+      ? LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.flatMap((prior) =>
+          (leagueStrengthRows.get(prior) ?? []).map((row) => row.fixture_id))
+      : [],
+  );
+  const leagueStrengthBaselineRows = [...leagueStrengthBaselineIds].flatMap((fixtureId) => {
+    const row = eightyByFixture.get(fixtureId);
+    return row ? [row] : [];
+  });
+  const leagueStrengthBaselineMetrics = metricsFor(leagueStrengthBaselineRows, leagueStrengthBaselineRows.length);
 
   return {
     target_fixtures: targets.length,
@@ -425,6 +530,16 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       candidates: recencyCandidates,
       methodology: "Chronologiczna próba tych samych targetów i historia do 80 wyników; wagi wykładnicze z połowicznym zanikiem 180/365/730 dni i kurczenie statystyk dom/wyjazd do średniej całej drużyny. To eksperyment, nie zmiana skanera produkcyjnego.",
     },
+    ...(options.includeLeagueStrength ? {
+      league_strength_comparison: {
+        baseline_equal_weighted_80: leagueStrengthBaselineMetrics,
+        eligible_targets: leagueStrengthEligibleTargets,
+        paired_fixtures: leagueStrengthBaselineRows.length,
+        minimum_league_history_matches: MIN_LEAGUE_HISTORY_MATCHES_FOR_BASELINE,
+        candidates: leagueStrengthCandidates ?? [],
+        methodology: "Każdy target używa wyłącznie zakończonych meczów tego samego league_id przed kickoffem (minimum 20). Średnie gole gospodarzy i gości w lidze wyznaczają referencyjny poziom; siła ataku i obrony drużyny jest liczona względnie do tej średniej, z kurczeniem małych próbek. Porównanie shrinkage priors 4/8/12 do bazowego, równo ważonego Poissona na tych samych targetach. Eksperyment dostępny tylko dla pełnego archiwum league-level i nie włącza się w live scan.",
+      },
+    } : {}),
     dixon_coles_comparison: {
       baseline_independent_poisson_80: recencyBaseline,
       paired_fixtures: dixonColesBaselineMetrics.predictions,
@@ -501,6 +616,7 @@ function archiveCandidatesByTarget(
       kickoff_at: new Date(kickoffAt).toISOString(),
       home_score: homeScore,
       away_score: awayScore,
+      league_id: safeInteger(value["league_id"]),
       source_type: "EUROPEAN_ARCHIVE",
     });
   }

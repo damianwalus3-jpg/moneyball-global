@@ -1,0 +1,39 @@
+name: Moneyball production archive-only model benchmark
+
+on:
+  push:
+    branches:
+      - bench/league-strength-walk-forward-20261219
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moneyball-production-archive-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install project dependencies
+        run: bun install --frozen-lockfile
+      - name: Read public archive fixtures from production D1 (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sql="$(sed '/^[[:space:]]*--/d' scripts/d1/production-archive-model-benchmark.sql)"
+          bunx wrangler d1 execute moneyball-global-db --remote --command="$sql" --json > "$RUNNER_TEMP/archive-model-benchmark.json"
+          test -s "$RUNNER_TEMP/archive-model-benchmark.json"
+          echo "Read-only production archive data extraction completed."
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Run chronological archive-only model comparison
+        run: bun run scripts/d1/production-european-archive-model-backtest.ts "$RUNNER_TEMP/archive-model-benchmark.json"
