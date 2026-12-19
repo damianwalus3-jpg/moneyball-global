@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   brusselsDateKey,
+  calculateApiFootballPredictionRequestBudget,
   calculateTeamHistoryRequestBudget,
   clearBrowserApiFootballKey,
   hasPendingBrowserApiFootballOdds,
@@ -86,6 +87,83 @@ function oddsForAllBookmakers(fixtureId: number, page = 1, total = 1) {
 }
 
 describe("browser-direct API-Football full daily scan transport", () => {
+  it("reserves daily and per-minute API quota before requesting independent predictions", () => {
+    expect(calculateApiFootballPredictionRequestBudget(7_490, 7, 1, 20)).toBe(5);
+    expect(calculateApiFootballPredictionRequestBudget(3, 7, 1, 20)).toBe(0);
+    expect(calculateApiFootballPredictionRequestBudget(7_490, 2, 1, 20)).toBe(0);
+    expect(calculateApiFootballPredictionRequestBudget(null, 7, 0, 20)).toBe(0);
+    expect(calculateApiFootballPredictionRequestBudget(7_490, 7, 1, 0)).toBe(0);
+  });
+
+  it("captures an independent API-Football prediction once, stores it locally and reuses it on repeat scans", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const futureKickoff = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(10, "England", "Premier League", "Arsenal", "Chelsea"),
+      fixture: { id: 10, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [upcoming], paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [{
+          predictions: {
+            winner: { id: 2000, name: "Arsenal", comment: "Win or draw" },
+            win_or_draw: true,
+            under_over: "+2.5",
+            goals: { home: "-2.5", away: "-1.5" },
+            advice: "Arsenal or draw and over 1.5 goals",
+            percent: { home: "55%", draw: "25%", away: "20%" },
+          },
+          comparison: { form: { home: "75%", away: "25%" } },
+        }],
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/predictions?fixture=10");
+    expect(first.api_football_predictions).toMatchObject([{
+      fixture_id: 10,
+      status: "available",
+      winner_id: 2000,
+      winner_name: "Arsenal",
+      home_percent: 55,
+      draw_percent: 25,
+      away_percent: 20,
+      win_or_draw: true,
+      under_over: "+2.5",
+      advice: "Arsenal or draw and over 1.5 goals",
+    }]);
+    expect(first.api_football_prediction_stats).toMatchObject({
+      fixtures_with_fresh_odds: 1,
+      forecasts_available: 1,
+      no_data: 0,
+      requests_made: 1,
+      cache_hits: 0,
+      fixtures_pending: 0,
+      complete: true,
+    });
+    expect(JSON.stringify(first)).not.toContain(KEY);
+
+    const second = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY);
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(second.api_football_predictions).toMatchObject(first.api_football_predictions);
+    expect(second.api_football_prediction_stats).toMatchObject({
+      requests_made: 0,
+      cache_hits: 1,
+      complete: true,
+    });
+  });
+
   it("allocates Pro quota to team history while reserving capacity for odds pages", () => {
     expect(calculateTeamHistoryRequestBudget(300, 500)).toBe(200);
     expect(calculateTeamHistoryRequestBudget(7, 20)).toBe(4);
