@@ -385,7 +385,7 @@ function Mecze(){
        </div>)}
       </div>
      </div>}
-     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Importer API-Football działa co godzinę z limitem do 4 zapytań na uruchomienie. Niezależny importer OpenFootball pobiera maksymalnie 3 pliki na cykl co godzinę, bez klucza API, proxy i domowego internetu. Źródła zapisują się oddzielnie we wspólnej bazie D1. OpenFootball ma ograniczone pokrycie i nie dostarcza xG ani kursów; brakujących danych nie uzupełniamy fikcyjnie.</p>
+     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Importer API-Football działa co 15 minut i wykonuje maksymalnie 1 zapytanie na przebieg (łącznie do 96 zapytań na dobę). Niezależny importer OpenFootball pobiera maksymalnie 3 pliki na przebieg, cztery razy na godzinę (do 12 plików na godzinę), bez klucza API, proxy i domowego internetu. Źródła zapisują się oddzielnie we wspólnej bazie D1. OpenFootball ma ograniczone pokrycie i nie dostarcza xG ani kursów; brakujących danych nie uzupełniamy fikcyjnie.</p>
     </>
    )}
   </section>
