@@ -17,6 +17,8 @@ import {
 export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = EUROPEAN_ARCHIVE_HISTORY_START_DATE;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON = 8;
+// Keep each history lookup small enough for D1's per-query execution-time limit.
+export const EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE = 10;
 const MIN_HISTORY_MATCHES_PER_TEAM = 4;
 // Keep up to 80 chronological results per team, starting with 2025-01-01.
 const MAX_ARCHIVE_MATCHES_PER_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
@@ -682,20 +684,38 @@ export async function runD1EuropeanArchiveBacktest(
     }
   }
 
-  let archiveHistory = new Map<number, HistoricalMatchRow[]>();
+  const archiveHistory = new Map<number, HistoricalMatchRow[]>();
   if (targets.length && searchEntries.length) {
-    const archiveHistoryResult = await db.prepare(backtestArchiveHistorySql())
-      .bind(JSON.stringify(targets.map((target) => ({
-        fixture_id: target.fixture_id,
+    // A single query for all 200 targets performs a large country/team token join
+    // and can exceed D1's 30-second per-query limit. Process ten fixtures at a
+    // time, sequentially: this keeps each query bounded and stays below D1 Free's
+    // per-Worker query-count ceiling (at most 20 history reads + 3 setup reads).
+    for (let offset = 0; offset < targets.length; offset += EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE) {
+      const targetBatch = targets.slice(offset, offset + EUROPEAN_ARCHIVE_BACKTEST_HISTORY_BATCH_SIZE);
+      const targetIds = new Set(targetBatch.map((target) => target.fixture_id));
+      const searchBatch = searchEntries.filter((entry) => targetIds.has(entry.target_fixture_id));
+      if (!searchBatch.length) continue;
+
+      const targetMetadata = new Map(targetBatch.map((target) => [target.fixture_id, {
         kickoff_at: target.kickoff_at,
         country: target.country,
-      }))), JSON.stringify(searchEntries))
-      .all<Record<string, unknown>>();
-    const targetMetadata = new Map(targets.map((target) => [target.fixture_id, {
-      kickoff_at: target.kickoff_at,
-      country: target.country,
-    }]));
-    archiveHistory = archiveRowsByTarget(archiveHistoryResult.results ?? [], targetMetadata);
+      }]));
+      let archiveHistoryResult: { results?: Record<string, unknown>[] };
+      try {
+        archiveHistoryResult = await db.prepare(backtestArchiveHistorySql())
+          .bind(JSON.stringify(targetBatch.map((target) => ({
+            fixture_id: target.fixture_id,
+            kickoff_at: target.kickoff_at,
+            country: target.country,
+          }))), JSON.stringify(searchBatch))
+          .all<Record<string, unknown>>();
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error("EUROPEAN_ARCHIVE_HISTORY_BATCH_FAILED: " + detail.slice(0, 700));
+      }
+      const batchHistory = archiveRowsByTarget(archiveHistoryResult.results ?? [], targetMetadata);
+      for (const [fixtureId, rows] of batchHistory) archiveHistory.set(fixtureId, rows);
+    }
   }
 
   const archiveFixturesAvailable = Number(archiveCounts?.["fixtures_count"] ?? 0);

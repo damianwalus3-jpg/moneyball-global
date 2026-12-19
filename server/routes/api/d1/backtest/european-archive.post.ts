@@ -21,7 +21,24 @@ export default defineHandler(async (event) => {
   try {
     const result = await runD1EuropeanArchiveBacktest(db, user.id, new Date(), { includeHistoryDepth: true });
     return jsonResponse({ ok: true, ...result });
-  } catch {
-    return jsonResponse({ ok: false, error: "EUROPEAN_ARCHIVE_BACKTEST_FAILED" }, 500);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    const diagnosticStage = detail.startsWith("EUROPEAN_ARCHIVE_HISTORY_BATCH_FAILED")
+      ? "archive_history_batch"
+      : "backtest";
+    const diagnosticCode = detail.match(/(?:D1_[A-Z_]+|SQLITE_[A-Z_]+)/)?.[0] ?? "UNCLASSIFIED";
+    console.error("[MONEYBALL_EUROPEAN_ARCHIVE_BACKTEST_FAILED]", {
+      diagnostic_stage: diagnosticStage,
+      diagnostic_code: diagnosticCode,
+      detail: detail.slice(0, 1200),
+      stack: error instanceof Error ? error.stack : null,
+    });
+    return jsonResponse({
+      ok: false,
+      error: "EUROPEAN_ARCHIVE_BACKTEST_FAILED",
+      diagnostic_stage: diagnosticStage,
+      diagnostic_code: diagnosticCode,
+      message: "Backtest D1 nie powiódł się na etapie " + diagnosticStage + " (" + diagnosticCode + ").",
+    }, 500);
   }
 });
