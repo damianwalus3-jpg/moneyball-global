@@ -251,7 +251,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.status).toBe("insufficient_data");
   });
 
-  it("queries a bounded chronological sample and at most ten prior archive matches per country/team/target", async () => {
+  it("queries a bounded chronological sample and at most twenty prior archive matches per country/team/target", async () => {
     const sqlStatements: string[] = [];
     const bindingsBySql = new Map<string, unknown[]>();
     const db = {
@@ -328,7 +328,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(historySql).toContain("json_each(?)");
     expect(historySql).toContain("julianday(f.kickoff_at)<julianday(t.target_kickoff_at)");
     expect(historySql).toContain("ROW_NUMBER() OVER (PARTITION BY target_fixture_id,target_team");
-    expect(historySql).toContain("team_rank<=10");
+    expect(historySql).toContain("team_rank<=20");
     expect(historySql).toContain("IN ('FT','AET','PEN')");
     expect(historySql).toContain("lower(s.country)=lower(t.target_country)");
     expect(historySql).toContain("instr(f.home_team,token.value)>0");
