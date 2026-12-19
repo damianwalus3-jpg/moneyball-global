@@ -331,7 +331,7 @@ describe("shared European archive history integration", () => {
           results: rows.filter((row) =>
             row.country === statement.values[0] &&
             Date.parse(row.kickoff_at) < Date.parse(String(statement.values[2]))
-          ),
+          ).sort((left, right) => Date.parse(right.kickoff_at) - Date.parse(left.kickoff_at)),
         }));
       },
     } as unknown as D1DatabaseBinding;
@@ -353,9 +353,9 @@ describe("shared European archive history integration", () => {
       "EUROPEAN_ARCHIVE:2",
     ]);
     expect(history.get(102)?.map((row) => row.id)).toEqual([
+      "EUROPEAN_ARCHIVE:3",
       "EUROPEAN_ARCHIVE:1",
       "EUROPEAN_ARCHIVE:2",
-      "EUROPEAN_ARCHIVE:3",
     ]);
   });
 
