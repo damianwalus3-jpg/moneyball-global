@@ -648,39 +648,40 @@ export async function runD1EuropeanArchiveBacktest(
     : 0;
   const windowStart = EUROPEAN_ARCHIVE_HISTORY_START_AT;
   const windowEnd = generatedAt;
-  const [archiveCounts, targetsResult, ownerHistoryResult] = await Promise.all([
-    runD1BacktestStage("archive_counts", () => db.prepare(
-      "SELECT COUNT(*) AS fixtures_count," +
-      "SUM(CASE WHEN fulltime_home IS NOT NULL AND fulltime_away IS NOT NULL AND UPPER(TRIM(status_short)) IN ('FT','AET','PEN') THEN 1 ELSE 0 END) AS results_count " +
-      "FROM mb_european_archive_fixtures",
-    ).first<Record<string, unknown>>()),
-    runD1BacktestStage("target_fixtures", () => db.prepare(
-      "WITH eligible AS (" +
-        "SELECT f.fixture_id,f.league_id,ls.league_name AS competition,ls.country,f.kickoff_at," +
-        "f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
-        "FROM mb_european_archive_fixtures f " +
-        "INNER JOIN mb_european_archive_seasons ls ON ls.league_id=f.league_id AND ls.season=f.season " +
-        "WHERE f.season>=2024 AND f.kickoff_at>=? AND f.kickoff_at<? " +
-        "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
-        "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL" +
-      "), ranked AS (" +
-        "SELECT *,ROW_NUMBER() OVER (PARTITION BY league_id,season ORDER BY kickoff_at DESC,fixture_id DESC) AS league_rank FROM eligible" +
-      ") " +
-      "SELECT fixture_id,league_id,competition,country,kickoff_at,home_team,away_team,fulltime_home,fulltime_away " +
-      "FROM ranked WHERE league_rank<=" + EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON + " " +
-      "ORDER BY kickoff_at DESC,fixture_id DESC LIMIT " + EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES,
-    ).bind(windowStart, windowEnd).all<Record<string, unknown>>()),
-    options.baselineMode === "synthetic_limited_archive"
-      ? Promise.resolve({ results: [] as Record<string, unknown>[] })
-      : runD1BacktestStage("owner_history", () => db.prepare(
-        "SELECT m.id,m.home_team,m.away_team,m.competition,m.country," +
-        "COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
-        "FROM match_results r " +
-        "INNER JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
-        "WHERE r.owner_id=? AND COALESCE(r.finished_at,m.kickoff_at)>=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
-        "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000",
-      ).bind(ownerId, EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string, unknown>>()),
-  ]);
+  // Keep the setup reads sequential: D1 serializes work per database, and
+  // a sequential path avoids competing reads while preserving a precise stage
+  // label for the first failing query.
+  const archiveCounts = await runD1BacktestStage("archive_counts", () => db.prepare(
+    "SELECT COUNT(*) AS fixtures_count," +
+    "SUM(CASE WHEN fulltime_home IS NOT NULL AND fulltime_away IS NOT NULL AND UPPER(TRIM(status_short)) IN ('FT','AET','PEN') THEN 1 ELSE 0 END) AS results_count " +
+    "FROM mb_european_archive_fixtures",
+  ).first<Record<string, unknown>>());
+  const targetsResult = await runD1BacktestStage("target_fixtures", () => db.prepare(
+    "WITH eligible AS (" +
+      "SELECT f.fixture_id,f.league_id,ls.league_name AS competition,ls.country,f.kickoff_at," +
+      "f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
+      "FROM mb_european_archive_fixtures f " +
+      "INNER JOIN mb_european_archive_seasons ls ON ls.league_id=f.league_id AND ls.season=f.season " +
+      "WHERE f.season>=2024 AND f.kickoff_at>=? AND f.kickoff_at<? " +
+      "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+      "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL" +
+    "), ranked AS (" +
+      "SELECT *,ROW_NUMBER() OVER (PARTITION BY league_id,season ORDER BY kickoff_at DESC,fixture_id DESC) AS league_rank FROM eligible" +
+    ") " +
+    "SELECT fixture_id,league_id,competition,country,kickoff_at,home_team,away_team,fulltime_home,fulltime_away " +
+    "FROM ranked WHERE league_rank<=" + EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON + " " +
+    "ORDER BY kickoff_at DESC,fixture_id DESC LIMIT " + EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES,
+  ).bind(windowStart, windowEnd).all<Record<string, unknown>>());
+  const ownerHistoryResult = options.baselineMode === "synthetic_limited_archive"
+    ? { results: [] as Record<string, unknown>[] }
+    : await runD1BacktestStage("owner_history", () => db.prepare(
+      "SELECT m.id,m.home_team,m.away_team,m.competition,m.country," +
+      "COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
+      "FROM match_results r " +
+      "INNER JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
+      "WHERE r.owner_id=? AND COALESCE(r.finished_at,m.kickoff_at)>=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+      "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000",
+    ).bind(ownerId, EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string, unknown>>());
 
   const targets = (targetsResult.results ?? [])
     .map(parseTarget)
