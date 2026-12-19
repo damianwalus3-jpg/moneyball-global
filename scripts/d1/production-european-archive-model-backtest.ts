@@ -84,6 +84,7 @@ function parseTargets(rows: JsonRecord[]): EuropeanArchiveBacktestTarget[] {
 function parseArchiveRows(rows: JsonRecord[]): HistoricalMatchRow[] {
   return rows.flatMap((row) => {
     const fixtureId = safeNumber(row["fixture_id"]);
+    const leagueId = safeNumber(row["league_id"]);
     const home = safeText(row["home_team"]);
     const away = safeText(row["away_team"]);
     const country = safeText(row["country"]);
@@ -91,11 +92,12 @@ function parseArchiveRows(rows: JsonRecord[]): HistoricalMatchRow[] {
     const kickoff = safeText(row["kickoff_at"]);
     const homeScore = safeNumber(row["fulltime_home"]);
     const awayScore = safeNumber(row["fulltime_away"]);
-    if (fixtureId == null || fixtureId === 0 || !home || !away || home === away ||
+    if (fixtureId == null || fixtureId === 0 || leagueId == null || leagueId === 0 || !home || !away || home === away ||
         !country || !competition || !kickoff || !Number.isFinite(Date.parse(kickoff)) ||
         homeScore == null || homeScore < 0 || awayScore == null || awayScore < 0) return [];
     return [{
       id: "EUROPEAN_ARCHIVE:" + fixtureId,
+      league_id: leagueId,
       home_team: home,
       away_team: away,
       country,
@@ -157,7 +159,7 @@ async function main(): Promise<void> {
     const historyByTarget = new Map<number, HistoricalMatchRow[]>(
       subset.map((target) => [target.fixture_id, archiveRows]),
     );
-    return evaluateEuropeanArchiveHistoryDepthBacktest(subset, historyByTarget);
+    return evaluateEuropeanArchiveHistoryDepthBacktest(subset, historyByTarget, { includeLeagueStrength: true });
   };
   const orderedTargets = [...targets].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
@@ -193,6 +195,11 @@ async function main(): Promise<void> {
         percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
         metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
       ]),
+      ...(comparison.league_strength_comparison?.candidates ?? []).map((candidate) => [
+        "League strength prior " + candidate.venue_shrinkage_matches, candidate.metrics.predictions,
+        percentage(candidate.metrics.accuracy_percent), metric(candidate.metrics.brier_score),
+        metric(candidate.metrics.log_loss), metric(candidate.metrics.calibration_error),
+      ]),
     ];
   };
   const markdownTable = (rows: (string | number)[][]) => [
@@ -210,6 +217,13 @@ async function main(): Promise<void> {
     .find((candidate) => candidate.half_life_days === developmentBestRecency?.half_life_days) ?? null;
   const selectedRecencyHoldout = holdout.recency_weighting_comparison.candidates
     .find((candidate) => candidate.half_life_days === developmentBestRecency?.half_life_days) ?? null;
+  const developmentBestLeagueStrength = development.league_strength_comparison?.candidates
+    .slice()
+    .sort((a, b) => (a.metrics.brier_score ?? Infinity) - (b.metrics.brier_score ?? Infinity))[0] ?? null;
+  const selectedLeagueValidation = validation.league_strength_comparison?.candidates
+    .find((candidate) => candidate.venue_shrinkage_matches === developmentBestLeagueStrength?.venue_shrinkage_matches) ?? null;
+  const selectedLeagueHoldout = holdout.league_strength_comparison?.candidates
+    .find((candidate) => candidate.venue_shrinkage_matches === developmentBestLeagueStrength?.venue_shrinkage_matches) ?? null;
   const markdown = [
     "### Moneyball production archive-only chronological holdout benchmark",
     "",
@@ -240,9 +254,16 @@ async function main(): Promise<void> {
     "Selected candidate on validation: " + (selectedRecencyValidation
       ? "accuracy " + percentage(selectedRecencyValidation.metrics.accuracy_percent) + ", Brier " + metric(selectedRecencyValidation.metrics.brier_score) + ", log loss " + metric(selectedRecencyValidation.metrics.log_loss) + ", ECE " + metric(selectedRecencyValidation.metrics.calibration_error)
       : "no matching candidate") + ".",
-    "Selected candidate on final holdout: " + (selectedRecencyHoldout
+    "Selected recency candidate on final holdout: " + (selectedRecencyHoldout
       ? "accuracy " + percentage(selectedRecencyHoldout.metrics.accuracy_percent) + ", Brier " + metric(selectedRecencyHoldout.metrics.brier_score) + ", log loss " + metric(selectedRecencyHoldout.metrics.log_loss) + ", ECE " + metric(selectedRecencyHoldout.metrics.calibration_error)
       : "no matching candidate") + ".",
+    "Development-selected league shrinkage prior: " + (developmentBestLeagueStrength?.venue_shrinkage_matches ?? "none") + ".",
+    "Selected league-adjusted candidate on validation: " + (selectedLeagueValidation
+      ? "accuracy " + percentage(selectedLeagueValidation.metrics.accuracy_percent) + ", Brier " + metric(selectedLeagueValidation.metrics.brier_score) + ", log loss " + metric(selectedLeagueValidation.metrics.log_loss) + ", ECE " + metric(selectedLeagueValidation.metrics.calibration_error)
+      : "no matching candidate / insufficient same-league history") + ".",
+    "Selected league-adjusted candidate on final holdout: " + (selectedLeagueHoldout
+      ? "accuracy " + percentage(selectedLeagueHoldout.metrics.accuracy_percent) + ", Brier " + metric(selectedLeagueHoldout.metrics.brier_score) + ", log loss " + metric(selectedLeagueHoldout.metrics.log_loss) + ", ECE " + metric(selectedLeagueHoldout.metrics.calibration_error)
+      : "no matching candidate / insufficient same-league history") + ".",
     "Do not switch the live scanner unless improvements persist on the final holdout with adequate paired sample size and calibration.",
   ].join("\n");
 
@@ -261,7 +282,9 @@ async function main(): Promise<void> {
       recency_candidates: development.recency_weighting_comparison.candidates,
       dixon_coles_baseline: development.dixon_coles_comparison.baseline_independent_poisson_80,
       dixon_coles_candidates: development.dixon_coles_comparison.candidates,
+      league_strength_comparison: development.league_strength_comparison,
       selected_recency_half_life_days: developmentBestRecency?.half_life_days ?? null,
+      selected_league_shrinkage_prior: developmentBestLeagueStrength?.venue_shrinkage_matches ?? null,
     },
     validation: {
       targets: validationTargets.length,
@@ -271,7 +294,9 @@ async function main(): Promise<void> {
       recency_candidates: validation.recency_weighting_comparison.candidates,
       dixon_coles_baseline: validation.dixon_coles_comparison.baseline_independent_poisson_80,
       dixon_coles_candidates: validation.dixon_coles_comparison.candidates,
+      league_strength_comparison: validation.league_strength_comparison,
       selected_recency_candidate: selectedRecencyValidation,
+      selected_league_candidate: selectedLeagueValidation,
     },
     holdout: {
       targets: holdoutTargets.length,
@@ -282,12 +307,15 @@ async function main(): Promise<void> {
       recency_candidates: holdout.recency_weighting_comparison.candidates,
       dixon_coles_baseline: holdoutDixon.baseline_independent_poisson_80,
       dixon_coles_candidates: holdoutDixon.candidates,
+      league_strength_comparison: holdout.league_strength_comparison,
       selected_recency_candidate: selectedRecencyHoldout,
+      selected_league_candidate: selectedLeagueHoldout,
     },
     full_sample: {
       history_10: fullComparison.history_10,
       history_80: fullComparison.history_80,
       recency_candidates: fullComparison.recency_weighting_comparison.candidates,
+      league_strength_comparison: fullComparison.league_strength_comparison,
       dixon_coles_baseline: fullComparison.dixon_coles_comparison.baseline_independent_poisson_80,
       dixon_coles_candidates: fullComparison.dixon_coles_comparison.candidates,
     },
