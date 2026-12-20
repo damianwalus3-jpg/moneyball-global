@@ -10,6 +10,7 @@ on:
       - bench/coupon-model-enhancements-20261219
       - bench/mega-package-hit-rate-20261220
       - bench/mega-coupon-threshold-sweep-20261220
+      - bench/soft-mega-diversification-20261220
       - fix/coupon-live-gate-compare-365-to-730-20261220
       - fix/xg-benchmark-extractor-20261220
   workflow_dispatch:

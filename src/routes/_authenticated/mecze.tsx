@@ -627,6 +627,47 @@ function Mecze(){
          <p className="mt-1 text-[11px] text-muted-foreground">Ograniczenie: brak wiarygodnych historycznych kursów — test nie odtwarza EV ≥ +3%, świeżości kursów, dostępności ofert ani ROI. Nawet zaliczony test nie wystarcza samodzielnie do wdrożenia bez dodatkowego testu na świeżych kursach.</p>
         </div>;
        })()}
+       {depth.coupon_package_comparison?.soft_diversification_sweep&&(()=> {
+        const sweep=depth.coupon_package_comparison.soft_diversification_sweep;
+        const packageCell=(value:{packages:number;wins:number;hit_rate_percent:number|null;brier_score:number|null})=>
+         value.packages===0?"—":value.wins+"/"+value.packages+" · "+percent(value.hit_rate_percent)+" · Brier "+metric(value.brier_score);
+        const comparisonLine=(label:string,value:typeof sweep.validation)=>
+         value?<div className="grid grid-cols-[.8fr_1fr_1fr_.7fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+          <div>{label} · N={value.paired_packages}</div>
+          <div className="num">{packageCell(value.baseline)}</div>
+          <div className="num">{packageCell(value.candidate)}</div>
+          <div className="num">{value.hit_rate_change_percentage_points==null?"—":signed(value.hit_rate_change_percentage_points," pp")}</div>
+         </div>:null;
+        return <div className="mt-3 rounded-lg border border-primary/20 p-3">
+         <div className="font-semibold text-sm">MEGA — miękka dywersyfikacja bez dużej utraty P</div>
+         <p className="mt-1 text-xs text-muted-foreground">Trzy najlepsze spotkania są najpierw rezerwowane dla MAIN. Dla MEGA alternatywna liga jest preferowana tylko wtedy, gdy jej P mieści się w limicie spadku względem najlepszego dostępnego typu. Pozostałe miejsca uzupełniamy najwyższym P. Margines wybieramy na development, a następnie sprawdzamy bez zmian na walidacji i nietkniętym holdoucie.</p>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[700px]">
+           <div className="grid grid-cols-[.8fr_1fr_1fr_.7fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Spadek P</div><div>Development baseline</div><div>Development kandydat</div><div>Zmiana</div>
+           </div>
+           {sweep.candidates.map(row=><div key={row.max_probability_drop_percentage_points} className="grid grid-cols-[.8fr_1fr_1fr_.7fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+            <div className="num font-semibold">{row.max_probability_drop_percentage_points} pp</div>
+            <div className="num">{packageCell(row.development.baseline)}</div>
+            <div className="num">{packageCell(row.development.candidate)}</div>
+            <div className="num">{row.development.hit_rate_change_percentage_points==null?"—":signed(row.development.hit_rate_change_percentage_points," pp")}</div>
+           </div>)}
+          </div>
+         </div>
+         <div className="mt-3 text-xs font-semibold">Niezależna kontrola wybranego marginesu</div>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[700px]">
+           <div className="grid grid-cols-[.8fr_1fr_1fr_.7fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Okres</div><div>Baseline</div><div>Kandydat</div><div>Zmiana</div>
+           </div>
+           {comparisonLine("Walidacja",sweep.validation)}
+           {comparisonLine("Holdout",sweep.holdout)}
+          </div>
+         </div>
+         <p className="mt-2 text-xs font-semibold">Wybrany na development: {sweep.selected_max_probability_drop_percentage_points==null?"brak — za mała próba":sweep.selected_max_probability_drop_percentage_points+" pp"}. {sweep.promotion_gate_passed?"Wariant spełnił wstępny próg testu.":"Nie ma potwierdzenia do zmiany generatora."} {sweep.promotion_gate_reason}</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">Ten eksperyment nie zmienia live. Publiczne archiwum nie zawiera historycznych kursów — przed wdrożeniem wymagany jest osobny shadow test na świeżych kursach i EV ≥ +3%.</p>
+        </div>;
+       })()}
        {depth.coupon_package_threshold_sweep&&depth.coupon_package_threshold_sweep.length>0&&(()=> {
         const rows=depth.coupon_package_threshold_sweep;
         const packageCell=(value:{packages:number;wins:number;hit_rate_percent:number|null})=>

@@ -605,6 +605,27 @@ export interface D1CouponPackageThresholdSweepItem {
   holdout: D1CouponPackageMetrics;
 }
 
+export interface D1CouponPackageStrategyComparisonBlock {
+  paired_packages: number;
+  baseline: D1CouponPackageMetrics;
+  candidate: D1CouponPackageMetrics;
+  hit_rate_change_percentage_points: number | null;
+  brier_improvement: number | null;
+}
+
+export interface D1CouponPackageSoftDiversificationSweep {
+  candidates: Array<{
+    max_probability_drop_percentage_points: number;
+    development: D1CouponPackageStrategyComparisonBlock;
+  }>;
+  selected_max_probability_drop_percentage_points: number | null;
+  selected_development: D1CouponPackageStrategyComparisonBlock | null;
+  validation: D1CouponPackageStrategyComparisonBlock | null;
+  holdout: D1CouponPackageStrategyComparisonBlock | null;
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+}
+
 export interface D1CouponPackageBacktest {
   threshold_probability_percent: number;
   eligible_days: number;
@@ -612,6 +633,7 @@ export interface D1CouponPackageBacktest {
   development: D1CouponPackageComparisonBlock;
   validation: D1CouponPackageComparisonBlock;
   holdout: D1CouponPackageComparisonBlock;
+  soft_diversification_sweep: D1CouponPackageSoftDiversificationSweep;
   league_diversified_promotion_gate_passed: boolean;
   promotion_gate_reason: string;
   methodology: string;
