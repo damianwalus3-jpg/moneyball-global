@@ -53,8 +53,12 @@ export interface CouponPackageSoftDiversificationSweep {
 }
 
 export interface CouponPackageBacktest {
-  balanced_rank_allocation: CouponPackageStrategyComparisonBlock;
-  balanced_rank_allocation_promotion_gate_passed: boolean;
+  balanced_rank_allocation: {
+    development: CouponPackageStrategyComparisonBlock;
+    validation: CouponPackageStrategyComparisonBlock;
+    holdout: CouponPackageStrategyComparisonBlock;
+    promotion_gate_passed: boolean;
+  };
   threshold_probability_percent: number;
   eligible_days: number;
   days_with_nine_eligible_picks: number;
@@ -381,11 +385,9 @@ export function evaluateThreeLegMegaPackageBacktest(
   const developmentDates = orderedDates.slice(0, developmentEnd);
   const validationDates = orderedDates.slice(developmentEnd, validationEnd);
   const holdoutDates = orderedDates.slice(validationEnd);
-  const balancedRankAllocation = comparePackageBlock(
-    developmentDates.concat(validationDates, holdoutDates),
-    picksByDate,
-    buildBalancedRankPackages,
-  );
+  const balancedRankDevelopment = comparePackageBlock(developmentDates, picksByDate, buildBalancedRankPackages);
+  const balancedRankValidation = comparePackageBlock(validationDates, picksByDate, buildBalancedRankPackages);
+  const balancedRankHoldout = comparePackageBlock(holdoutDates, picksByDate, buildBalancedRankPackages);
   const development = blockMetrics(developmentDates, picksByDate);
   const validation = blockMetrics(validationDates, picksByDate);
   const holdout = blockMetrics(holdoutDates, picksByDate);
@@ -411,9 +413,8 @@ export function evaluateThreeLegMegaPackageBacktest(
   } else {
     gateReason = "Wariant spełnił wstępny próg statystyczny; nadal wymaga testu ze świeżymi kursami, EV i rzeczywistym zapisem kuponów przed promocją.";
   }
-  const balancedRankValidation = comparePackageBlock(validationDates, picksByDate, buildBalancedRankPackages);
-  const balancedRankHoldout = comparePackageBlock(holdoutDates, picksByDate, buildBalancedRankPackages);
   const balancedRankGatePassed =
+    balancedRankDevelopment.paired_packages >= minimumPackages &&
     balancedRankValidation.paired_packages >= minimumPackages &&
     balancedRankHoldout.paired_packages >= minimumPackages &&
     balancedRankValidation.hit_rate_change_percentage_points != null &&
@@ -425,8 +426,12 @@ export function evaluateThreeLegMegaPackageBacktest(
     balancedRankHoldout.brier_improvement != null &&
     balancedRankHoldout.brier_improvement >= -0.01;
   return {
-    balanced_rank_allocation: balancedRankAllocation,
-    balanced_rank_allocation_promotion_gate_passed: balancedRankGatePassed,
+    balanced_rank_allocation: {
+      development: balancedRankDevelopment,
+      validation: balancedRankValidation,
+      holdout: balancedRankHoldout,
+      promotion_gate_passed: balancedRankGatePassed,
+    },
     threshold_probability_percent: minimumProbabilityPercent,
     eligible_days: orderedDates.length,
     days_with_nine_eligible_picks: orderedDates.filter((date) => (picksByDate.get(date)?.length ?? 0) >= 9).length,
