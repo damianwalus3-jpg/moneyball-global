@@ -54,3 +54,12 @@ Date: 2026-12-20 (Europe/Brussels)
 - Branch `fix/api-football-league-catalog-pagination-20261220` removes the unsupported `page` parameter from `/leagues?season=YYYY` and marks that filtered catalogue response complete in one request. A regression test asserts the exact supported path.
 - This does not bypass API rate limits. Existing shared cooldown and request budget remain in force. Once the cooldown expires, the importer can retry the season catalogues correctly.
 - This does not yet populate standings/fixtures/xG; those remain separate importer stages and must be verified from production archive counts.
+
+
+## Follow-up — explain incomplete browser odds pagination (2026-12-20)
+
+- A saved browser pagination cursor intentionally remains when API-Football does not provide all odds pages. The old Matches UI displayed `Kontynuuj pobieranie kursów` even after the cached account status reported zero remaining daily requests or zero requests-per-minute.
+- This could lead to repeated clicks that cannot fetch another page. The cursor itself must not be deleted: it is needed to resume later without restarting at page one.
+- Branch `fix/explain-odds-continuation-quota-state-20261220` exposes the continuation page and detects cached daily/minute quota exhaustion. The button now changes its label and displays the saved page X/Y; it is disabled while quota is blocked. A minute block automatically becomes retryable after a safe 65-second interval; daily limit remains blocked until the next Brussels day.
+- Regression tests cover saved cursor visibility, daily quota block, minute quota cooldown, and cooldown expiry.
+- No odds, predictions, coupon legs, model probabilities or bookmaker snapshots are changed by this UI fix.
