@@ -598,7 +598,7 @@ export interface D1CouponPackageComparisonBlock {
 
 export interface D1CouponPackageBacktest {
   eligible_days: number;
-  days_with_six_eligible_picks: number;
+  days_with_nine_eligible_picks: number;
   development: D1CouponPackageComparisonBlock;
   validation: D1CouponPackageComparisonBlock;
   holdout: D1CouponPackageComparisonBlock;
