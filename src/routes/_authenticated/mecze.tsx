@@ -253,10 +253,11 @@ function Mecze(){
  const today=brusselsDateKey(new Date(quotaClock));
  const oddsContinuation=getBrowserApiFootballOddsContinuationState(today,quotaClock);
  useEffect(()=>{
-  if(oddsContinuation.blockedReason!=="MINUTE_LIMIT")return;
-  const interval=window.setInterval(()=>setQuotaClock(Date.now()),5_000);
+  if(!oddsContinuation.pending)return;
+  const interval=window.setInterval(()=>setQuotaClock(Date.now()),
+    oddsContinuation.blockedReason==="MINUTE_LIMIT"?5_000:60_000);
   return()=>window.clearInterval(interval);
- },[oddsContinuation.blockedReason]);
+ },[oddsContinuation.pending,oddsContinuation.blockedReason]);
  const autoScanAttemptedDate=useRef<string|null>(null);
  const autoCouponAttemptedScan=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
