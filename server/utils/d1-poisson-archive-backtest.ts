@@ -1,4 +1,8 @@
 import type { D1DatabaseBinding } from "./d1-auth";
+import {
+  calibratedCouponRankingProbability,
+  type CouponSelectionCalibrationGroup,
+} from "../../src/lib/domain";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 import {
   EUROPEAN_ARCHIVE_HISTORY_START_AT,
@@ -74,6 +78,30 @@ export interface CouponSelectionComparison {
     overall_brier_improvement: number | null;
     overall_coverage_change_percentage_points: number | null;
   }>;
+  methodology: string;
+  limitations: string;
+}
+
+export interface CouponCalibrationRankingBlock {
+  paired_fixtures: number;
+  baseline: CouponSelectionMetrics;
+  calibrated: CouponSelectionMetrics;
+  hit_rate_change_percentage_points: number | null;
+  brier_improvement: number | null;
+  coverage_change_percentage_points: number | null;
+}
+
+export interface CouponCalibrationRankingComparison {
+  threshold_probability_percent: 65;
+  minimum_selection_history: 30;
+  minimum_bin_history: 10;
+  paired_fixtures: number;
+  baseline: CouponSelectionMetrics;
+  calibrated: CouponSelectionMetrics;
+  development: CouponCalibrationRankingBlock;
+  validation: CouponCalibrationRankingBlock;
+  holdout: CouponCalibrationRankingBlock;
+  promotion_gate: { eligible: boolean; reason: string };
   methodology: string;
   limitations: string;
 }
@@ -173,6 +201,7 @@ export interface EuropeanArchiveHistoryDepthComparison {
     methodology: string;
   };
   coupon_selection_comparison: CouponSelectionComparison;
+  coupon_calibration_ranking_comparison: CouponCalibrationRankingComparison;
   coupon_model_enhancement_comparison: CouponModelEnhancementComparison;
   league_strength_comparison?: {
     baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
@@ -255,6 +284,7 @@ interface ScoredPrediction {
   probabilities: Record<"1" | "X" | "2", number>;
   coupon_pick: ScoredCouponPick | null;
   coupon_market_picks: Record<CouponPickMarket, ScoredCouponPick | null>;
+  coupon_selections: ScoredCouponPick[];
 }
 
 type PredictedMarketPick = ReturnType<typeof calculatePoissonPicks>[number];
@@ -521,6 +551,14 @@ function scorePrediction(
 
   const picks = calculatePoissonPicks(home, away, modelOptions);
   const couponPick = bestCouponPick(target, picks);
+  const couponSelections: ScoredCouponPick[] = picks
+    .filter((pick) => isCouponSelectionProbabilityEligible(pick.probability))
+    .map((pick) => ({
+      market: pick.market,
+      selection: pick.selection,
+      probability: pick.probability / 100,
+      hit: couponPickHit(target, pick.market, pick.selection),
+    }));
   const couponMarketPicks: Record<CouponPickMarket, ScoredCouponPick | null> = {
     "1X2": bestCouponPick(target, picks, "1X2"),
     "DOUBLE_CHANCE": bestCouponPick(target, picks, "DOUBLE_CHANCE"),
@@ -555,6 +593,7 @@ function scorePrediction(
     probabilities,
     coupon_pick: couponPick,
     coupon_market_picks: couponMarketPicks,
+    coupon_selections: couponSelections,
   };
 }
 
@@ -888,6 +927,178 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const liveCouponBaselineByFixture = new Map((recencyRows.get(730) ?? []).map((row) => [row.fixture_id, row]));
   const developmentEnd = Math.floor(targets.length * 0.6);
   const validationEnd = Math.floor(targets.length * 0.8);
+
+  // Walk-forward market/selection calibration. A target is scored with
+  // completed outcomes from earlier targets only; its own outcome is appended
+  // to the calibration history only after its ranking decision is frozen.
+  const calibrationHistory = new Map<string, Array<{ probability_percent: number; hit: boolean }>>();
+  const calibratedCouponRows: ScoredPrediction[] = [];
+  const calibrationKey = (pick: ScoredCouponPick) => pick.market + "|" + pick.selection;
+  const buildCalibrationGroup = (
+    pick: ScoredCouponPick,
+    observations: Array<{ probability_percent: number; hit: boolean }>,
+  ): CouponSelectionCalibrationGroup | null => {
+    if (!observations.length) return null;
+    const wins = observations.filter((item) => item.hit).length;
+    const meanProbability = observations.reduce((sum, item) => sum + item.probability_percent, 0) / observations.length;
+    const bins: CouponSelectionCalibrationGroup["bins"] = [];
+    for (let lower = 65; lower < 100; lower += 5) {
+      const upper = lower + 5;
+      const inBin = observations.filter((item) =>
+        item.probability_percent >= lower &&
+        (upper === 100 ? item.probability_percent <= upper : item.probability_percent < upper)
+      );
+      if (!inBin.length) continue;
+      bins.push({
+        lower_percent: lower,
+        upper_percent: upper,
+        sample: inBin.length,
+        mean_probability_percent: inBin.reduce((sum, item) => sum + item.probability_percent, 0) / inBin.length,
+        observed_hit_rate_percent: inBin.filter((item) => item.hit).length / inBin.length * 100,
+      });
+    }
+    return {
+      market: pick.market,
+      selection: pick.selection,
+      sample: observations.length,
+      hit_rate_percent: wins / observations.length * 100,
+      mean_probability_percent: meanProbability,
+      bins,
+    };
+  };
+  const makeCalibratedRow = (row: ScoredPrediction): ScoredPrediction => {
+    const ranked = row.coupon_selections.map((pick) => {
+      const observations = calibrationHistory.get(calibrationKey(pick)) ?? [];
+      const group = observations.length ? buildCalibrationGroup(pick, observations) : null;
+      const adjustedProbability = calibratedCouponRankingProbability(
+        pick.probability * 100,
+        pick.market,
+        pick.selection,
+        group ? [group] : [],
+      );
+      return {
+        pick,
+        adjusted_probability: adjustedProbability ?? pick.probability * 100,
+      };
+    }).filter((item) => item.adjusted_probability > 65)
+      .sort((left, right) =>
+        right.adjusted_probability - left.adjusted_probability ||
+        right.pick.probability - left.pick.probability
+      );
+    const choose = (market?: CouponPickMarket): ScoredCouponPick | null => {
+      const best = ranked.find((item) => market == null || item.pick.market === market);
+      if (!best) return null;
+      return {
+        ...best.pick,
+        probability: best.adjusted_probability / 100,
+      };
+    };
+    return {
+      ...row,
+      coupon_pick: choose(),
+      coupon_market_picks: {
+        "1X2": choose("1X2"),
+        "DOUBLE_CHANCE": choose("DOUBLE_CHANCE"),
+        "GOALS": choose("GOALS"),
+      },
+    };
+  };
+
+  for (const target of targets) {
+    const baseline = liveCouponBaselineByFixture.get(target.fixture_id);
+    if (!baseline) continue;
+
+    // Freeze the adjusted selection before adding this fixture's outcome.
+    calibratedCouponRows.push(makeCalibratedRow(baseline));
+
+    for (const pick of baseline.coupon_selections) {
+      const key = calibrationKey(pick);
+      const observations = calibrationHistory.get(key) ?? [];
+      observations.push({
+        probability_percent: pick.probability * 100,
+        hit: pick.hit,
+      });
+      calibrationHistory.set(key, observations);
+    }
+  }
+
+  const calibratedCouponByFixture = new Map(calibratedCouponRows.map((row) => [row.fixture_id, row]));
+  const calibrationBlock = (start: number, end: number): CouponCalibrationRankingBlock => {
+    const blockTargets = targets.slice(start, end);
+    const fixtureIds = blockTargets.flatMap((target) =>
+      liveCouponBaselineByFixture.has(target.fixture_id) && calibratedCouponByFixture.has(target.fixture_id)
+        ? [target.fixture_id]
+        : []);
+    const baselineRows = fixtureIds.flatMap((fixtureId) => {
+      const row = liveCouponBaselineByFixture.get(fixtureId);
+      return row ? [row] : [];
+    });
+    const calibratedRows = fixtureIds.flatMap((fixtureId) => {
+      const row = calibratedCouponByFixture.get(fixtureId);
+      return row ? [row] : [];
+    });
+    const baseline = couponSelectionMetricsForRows(baselineRows, fixtureIds.length);
+    const calibrated = couponSelectionMetricsForRows(calibratedRows, fixtureIds.length);
+    return {
+      paired_fixtures: fixtureIds.length,
+      baseline,
+      calibrated,
+      hit_rate_change_percentage_points: delta(
+        baseline.overall.hit_rate_percent,
+        calibrated.overall.hit_rate_percent,
+      ),
+      brier_improvement: baseline.overall.brier_score == null || calibrated.overall.brier_score == null
+        ? null
+        : Math.round((baseline.overall.brier_score - calibrated.overall.brier_score) * 1000) / 1000,
+      coverage_change_percentage_points: delta(
+        baseline.overall.coverage_percent,
+        calibrated.overall.coverage_percent,
+      ),
+    };
+  };
+  const couponCalibrationRankingDevelopment = calibrationBlock(0, developmentEnd);
+  const couponCalibrationRankingValidation = calibrationBlock(developmentEnd, validationEnd);
+  const couponCalibrationRankingHoldout = calibrationBlock(validationEnd, targets.length);
+  const couponCalibrationRankingBaseline = couponSelectionMetricsForRows(
+    [...liveCouponBaselineByFixture.values()],
+    liveCouponBaselineByFixture.size,
+  );
+  const couponCalibrationRankingCalibrated = couponSelectionMetricsForRows(
+    calibratedCouponRows,
+    calibratedCouponRows.length,
+  );
+  const calibrationBlockPasses = (block: CouponCalibrationRankingBlock) => {
+    const baselinePicks = block.baseline.overall.eligible_picks;
+    const calibratedPicks = block.calibrated.overall.eligible_picks;
+    return baselinePicks >= 30 && calibratedPicks >= 30 &&
+      calibratedPicks >= Math.ceil(baselinePicks * 0.8) &&
+      block.hit_rate_change_percentage_points != null &&
+      block.hit_rate_change_percentage_points > 0 &&
+      block.brier_improvement != null && block.brier_improvement >= -0.01;
+  };
+  const couponCalibrationPromotionEligible =
+    calibrationBlockPasses(couponCalibrationRankingDevelopment) &&
+    calibrationBlockPasses(couponCalibrationRankingValidation) &&
+    calibrationBlockPasses(couponCalibrationRankingHoldout);
+  const couponCalibrationRankingComparison: CouponCalibrationRankingComparison = {
+    threshold_probability_percent: 65,
+    minimum_selection_history: 30,
+    minimum_bin_history: 10,
+    paired_fixtures: liveCouponBaselineByFixture.size,
+    baseline: couponCalibrationRankingBaseline,
+    calibrated: couponCalibrationRankingCalibrated,
+    development: couponCalibrationRankingDevelopment,
+    validation: couponCalibrationRankingValidation,
+    holdout: couponCalibrationRankingHoldout,
+    promotion_gate: {
+      eligible: couponCalibrationPromotionEligible,
+      reason: couponCalibrationPromotionEligible
+        ? "Kalibracja poprawia trafność w development, validation i holdoucie, zachowuje minimum 80% pokrycia oraz nie pogarsza Brier o więcej niż 0.01."
+        : "Kalibracja nie poprawia jednocześnie trafności w trzech blokach chronologicznych lub nie zachowuje wymaganej próby/pokrycia i jakości Brier.",
+    },
+    methodology: "Dla każdego targetu model tworzy grupy kalibracji osobno dla rynku i wyboru z prognoz oraz zweryfikowanych rezultatów wcześniejszych targetów. Grupę aktywujemy od 30 obserwacji; jeśli odpowiedni przedział 5 pp ma minimum 10 obserwacji, używamy go z kurczeniem prior 20, w innym przypadku całej grupy z kurczeniem prior 30. Skorygowane prawdopodobieństwo zmienia tylko ranking i nadal musi być >65%; surowe P pozostaje nietknięte.",
+    limitations: "Archiwum nie zawiera historycznych kursów, więc nie odtwarzamy EV>=+3%, dostępności kursu ani dokładnych historycznych kuponów. Kalibracja wykorzystuje wszystkie wcześniejsze typy P>65% przed filtrem historycznego EV; to test rankingu shortlisty, nie symulacja ROI.",
+  };
   const chronologicalBlockByFixture = new Map<number, "development" | "validation" | "holdout">(
     targets.map((target, index) => [
       target.fixture_id,
