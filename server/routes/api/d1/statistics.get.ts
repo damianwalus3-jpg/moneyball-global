@@ -22,8 +22,8 @@ function parseCoverage(value:unknown):Record<string,unknown>|null{
  try{const parsed:unknown=JSON.parse(value);return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed as Record<string,unknown>:null;}catch{return null;}
 }
 function normalizeTeam(value:unknown):string{
- return String(value??"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase()
-  .replace(/\\b(fc|cf|sc|ac|club|football|sporting)\\b/g,"").replace(/[^a-z0-9]+/g," ").trim();
+ return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+  .replace(/\b(fc|cf|sc|ac|club|football|sporting)\b/g,"").replace(/[^a-z0-9]+/g," ").trim();
 }
 async function loadMainValueShadowBacktest(
  stores:D1DatabaseBinding[],db:D1DatabaseBinding,ownerId:string,
