@@ -12,6 +12,7 @@ on:
       - bench/mega-coupon-threshold-sweep-20261220
       - bench/mega-threshold-expansion-20261220
       - bench/poisson-history-quality-mega-20261220
+      - bench/goal-market-calibration-20261220
       - bench/soft-mega-diversification-20261220
       - fix/coupon-live-gate-compare-365-to-730-20261220
       - fix/xg-benchmark-extractor-20261220
