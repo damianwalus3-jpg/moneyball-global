@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FIXED_STAKE_EUR } from "./domain";
-import { getCouponSourceClass, isFixedCouponStake, shouldRecordCouponStake, validateNewCouponType } from "./coupons";
+import { getCouponSourceClass, isFixedCouponStake, saveCouponBatch, shouldRecordCouponStake, validateNewCouponType } from "./coupons";
 
 describe("coupon finance source classification", () => {
   it("classifies TEST coupons as PAPER and model coupon sections as MODEL", () => {
@@ -41,6 +41,12 @@ describe("new coupon type and leg-count guard", () => {
 
 
 describe("fixed EUR stake for new coupons", () => {
+  it("keeps TADZIA writes on the EV-guarded D1 endpoint, not the legacy Supabase writer", async () => {
+    await expect(saveCouponBatch([[{} as never]], {
+      namePrefix: "MONEYBALL AUTO TADZIA", couponType: "TADZIA", stake: 5, targetLegs: 3,
+    })).rejects.toThrow(/D1 endpoint/);
+  });
+
   it("uses exactly five euros and rejects the previous four-euro default", () => {
     expect(FIXED_STAKE_EUR).toBe(5);
     expect(isFixedCouponStake(5)).toBe(true);
