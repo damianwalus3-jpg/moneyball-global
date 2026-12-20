@@ -23,6 +23,7 @@ import { fetchD1ApiFootballResults, getExactD1ApiFootballFixture } from "./d1-re
 import {
   D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
   readD1ApiFootballCircuitBreaker,
+  recordD1ApiFootballRateLimitDuringRun,
   shouldPauseD1ApiFootballAfterError,
   shouldSkipD1ApiFootballRequest,
 } from "./d1-api-football-circuit-breaker";
@@ -1487,6 +1488,10 @@ export async function runD1AutomaticResultSync(
           summary.api_football_cooldown_until = new Date(
             now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
           ).toISOString();
+          const cooldownRecorded = await recordD1ApiFootballRateLimitDuringRun(db, now);
+          if (!cooldownRecorded) {
+            summary.provider_errors!.push("API-Football cooldown marker could not be persisted during active results sync.");
+          }
         }
       }
     } else {
