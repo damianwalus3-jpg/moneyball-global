@@ -129,11 +129,11 @@ jobs:
                   raise SystemExit(f"FAIL {key}: Preview health reported the wrong database label: {db.get('name')!r}")
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database not ready: {db}")
-              if db.get("migrations_applied") != 16 or db.get("migrations_required") != 16:
-                  raise SystemExit(f"FAIL {key}: expected migration 16/16: {db}")
+              if db.get("migrations_applied") != 17 or db.get("migrations_required") != 17:
+                  raise SystemExit(f"FAIL {key}: expected migration 17/17: {db}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing tables: {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 16/16 migrations, no missing tables")
+              print(f"PASS {key}: ready, 17/17 migrations, no missing tables")
           print("PASS: Cloudflare Preview is using the four isolated staging D1 databases.")
           PY
 
