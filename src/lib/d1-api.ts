@@ -263,9 +263,7 @@ async function d1Request<T extends D1ApiEnvelope>(
     });
   } catch (cause) {
     const errorName = cause instanceof Error ? cause.name : "UNKNOWN_NETWORK_ERROR";
-    const errorMessage = cause instanceof Error
-      ? cause.message.replace(/https?:\\/\\/[^\\s]+/g, "[adres ukryty]").slice(0, 120)
-      : "";
+    const errorMessage = cause instanceof Error ? cause.message.slice(0, 120) : "";
     const endpoint = path.split("?")[0] ?? path;
     console.error("[MONEYBALL D1] Network request failed", {
       endpoint,
