@@ -290,11 +290,10 @@ function buildMarketAwarePackages(
   const ordered = [...picks].sort((a, b) =>
     b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
   const remaining = ordered.slice(3);
-  const highestRemainingProbability = remaining[0]?.probability_percent;
-  if (highestRemainingProbability == null) return [];
-  const minimumProbability = Math.max(65, highestRemainingProbability - maxProbabilityDrop);
-
   const selected = remaining.map((pick) => {
+    // Compare each alternative with the highest market probability for the
+    // same fixture, not with another fixture's probability.
+    const minimumProbability = Math.max(65, pick.probability_percent - maxProbabilityDrop);
     const alternatives = pick.market_alternatives ?? [];
     for (const market of preferredMarkets) {
       const alternative = alternatives.find((candidate) =>
