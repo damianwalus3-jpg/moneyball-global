@@ -14,6 +14,7 @@ import {
   D1_COUPON_MATCH_VALIDATION_COLUMNS,
 } from "../../../utils/d1-coupons";
 import {
+  dailyCouponPackageRequestId,
   dedupeEuropeanMatches,
   europeanFixtureKey,
   hasFreshConfirmedOdds,
@@ -203,6 +204,26 @@ export default defineHandler(async (event) => {
         return jsonResponse({ ok: false, error: "IDEMPOTENCY_RECEIPT_INVALID" }, 503);
       }
       return jsonResponse({ ok: true, coupon_ids: couponIds, created: couponIds.length, idempotent_replay: true });
+    }
+
+    if (input.options.couponType === "TADZIA") {
+      const tadziaDayKey = brusselsDayKey(new Date());
+      const requiredRequestId = dailyCouponPackageRequestId(tadziaDayKey, "TADZIA");
+      if (input.request_id !== requiredRequestId) {
+        return jsonResponse({ ok: false, error: "TADZIA_DAILY_IDEMPOTENCY_REQUIRED" }, 409);
+      }
+      const existingTadzia = await db.prepare(
+        "SELECT created_at FROM coupons WHERE owner_id = ? AND UPPER(TRIM(COALESCE(coupon_type, ''))) = 'TADZIA'",
+      ).bind(user.id).all<{ created_at: string }>();
+      if ((existingTadzia.results ?? []).some((row) =>
+        brusselsDayKey(String(row.created_at ?? "")) === tadziaDayKey
+      )) {
+        return jsonResponse({
+          ok: false,
+          error: "TADZIA_DAILY_LIMIT_REACHED",
+          message: "Kupony Tadzia: limit jednego kuponu na dzień czasu belgijskiego został już wykorzystany.",
+        }, 409);
+      }
     }
 
     const predictionIds = input.coupons.flat();
