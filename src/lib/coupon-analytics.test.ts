@@ -79,9 +79,29 @@ describe("coupon analytics", () => {
       coupon("1", "MEGA", "won", 5, 12),
       coupon("2", "MEGA", "lost", 5, 0),
     ])).toMatchObject({
+      totalReturned: 12,
       totalStaked: 10,
       netProfit: 2,
       roi: 20,
+    });
+  });
+
+  it("reports gross paid winnings separately from net profit and excludes void refunds", () => {
+    expect(summarizeCoupons([
+      coupon("won", "MEGA", "won", 5, 12.5),
+      coupon("lost", "MEGA", "lost", 5, 0),
+      coupon("void", "MEGA", "void", 5, 5),
+      coupon("cancelled", "MEGA", "cancelled", 5, 5),
+    ])).toMatchObject({
+      won: 1,
+      lost: 1,
+      void: 1,
+      cancelled: 1,
+      totalReturned: 12.5,
+      totalStaked: 10,
+      netProfit: 2.5,
+      roi: 25,
+      financialRecordsMissing: 0,
     });
   });
 
@@ -92,6 +112,7 @@ describe("coupon analytics", () => {
     ])).toMatchObject({
       settled: 2,
       winRate: 50,
+      totalReturned: null,
       netProfit: null,
       totalStaked: null,
       roi: null,
@@ -104,6 +125,9 @@ describe("coupon analytics", () => {
       total: 1,
       settled: 0,
       winRate: null,
+      totalReturned: null,
+      netProfit: null,
+      totalStaked: null,
       roi: null,
     });
   });
