@@ -36,6 +36,8 @@ export interface CouponAnalyticsSummary {
   winRate: number | null;
   /** Gross payout amounts recorded for won coupons; stake is included. */
   grossWinnings: number | null;
+  /** Stakes lost on settled losing coupons. */
+  lostStakes: number | null;
   /** Actual refunds recorded for void/cancelled coupons, kept separate from winnings. */
   refunds: number | null;
   /** Actual ledger returns from wins and refunds combined. */
@@ -110,6 +112,7 @@ export function summarizeCoupons(
   let totalStaked = 0;
   let totalReturned = 0;
   let grossWinnings = 0;
+  let lostStakes = 0;
   let refunds = 0;
   let netProfit = 0;
   let financialRecordsMissing = 0;
@@ -138,7 +141,10 @@ export function summarizeCoupons(
       }
     } else if (status === "lost") {
       // A lost coupon must not have a payout transaction.
-      if (returnCount === 0) actualReturn = 0;
+      if (returnCount === 0) {
+        actualReturn = 0;
+        if (validStake) lostStakes += stake!;
+      }
     } else if (status === "void" || status === "cancelled" || status === "canceled") {
       if (validStake && stake === 0 && returnCount === 0) {
         actualReturn = 0;
@@ -173,6 +179,7 @@ export function summarizeCoupons(
     otherStatus,
     winRate: settled > 0 ? (won / settled) * 100 : null,
     grossWinnings: financeRows.length > 0 && winningReturnsMissing === 0 ? rounded(grossWinnings) : null,
+    lostStakes: financeComplete ? rounded(lostStakes) : null,
     refunds: financeRows.length > 0 && refundRecordsMissing === 0 ? rounded(refunds) : null,
     totalReturned: financeComplete ? rounded(totalReturned) : null,
     netProfit: financeComplete ? rounded(netProfit) : null,
