@@ -402,7 +402,7 @@ function Mecze(){
      <div className="min-w-0">
       <div className="eyebrow text-primary">Kontrola jakości · test chronologiczny</div>
       <h2 className="mt-1 font-bold">Czy archiwum poprawia prognozy?</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Chronologiczny test na zakończonych meczach od 01.01.2025 (maksymalnie 8 spotkań na ligę i sezon, do 200 łącznie). Porównujemy zweryfikowaną historię konta — a gdy jej brakuje, jawny wariant kontrolny z 4 wcześniejszych publicznych wyników na drużynę — z rozszerzoną historią archiwum do 80 wyników. Dodatkowo testujemy historię 10 vs 80. Każdy mecz korzysta wyłącznie z danych sprzed rozpoczęcia. Test jest tylko do odczytu — nie tworzy prognoz, kuponów ani zapytań API-Football.</p>
+      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Chronologiczny test na zakończonych meczach od 01.01.2025 (maksymalnie 8 spotkań na ligę i sezon, do 200 łącznie). Zweryfikowana historia konta jest używana jako baza tylko wtedy, gdy pozwala wygenerować co najmniej 30 prognoz (lub wszystkie mecze w mniejszej próbie). W przeciwnym razie używamy jawnego wariantu kontrolnego z maksymalnie 4 wcześniejszych publicznych wyników na drużynę i porównujemy go z rozszerzoną historią do 80 wyników. Dodatkowo testujemy historię 10 vs 80. Każdy mecz korzysta wyłącznie z danych sprzed rozpoczęcia. Test jest tylko do odczytu — nie tworzy prognoz, kuponów ani zapytań API-Football.</p>
      </div>
     </div>
     <Button size="sm" onClick={()=>archiveBacktest.mutate()} disabled={archiveBacktest.isPending}>
@@ -444,6 +444,9 @@ function Mecze(){
       ] as Array<[string,string,string]>).map(([label,base,augmented])=><div key={label} className="grid grid-cols-[1.05fr_1fr_1fr] gap-2 border-t border-border px-3 py-2 text-xs">
        <div className="text-muted-foreground">{label}</div><div className="num">{base}</div><div className="num font-semibold">{augmented}</div>
       </div>)}
+     </div>
+     <div className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
+      Historia konta: {result.owner_history_predictions_available}/{result.target_fixtures} meczów spełniało warunki wygenerowania prognozy. Wymagane minimum dla bazy właściciela: {result.owner_history_minimum_predictions_required}. {syntheticBaseline?"Ponieważ historia konta była zbyt krótka lub niekompletna, raport używa jawnej bazy kontrolnej z 4 wcześniejszych wyników na drużynę.":"Historia konta spełniła warunek minimalnej próby."}
      </div>
      <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
       <div className="font-semibold text-sm">Porównanie tych samych meczów ({paired.fixtures})</div>

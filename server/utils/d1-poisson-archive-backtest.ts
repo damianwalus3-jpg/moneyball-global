@@ -125,6 +125,8 @@ export interface EuropeanArchiveBacktestResponse {
   };
   reliability: "small_sample" | "moderate_sample" | "large_sample";
   baseline_mode: "owner_verified" | "synthetic_limited_archive";
+  owner_history_predictions_available: number;
+  owner_history_minimum_predictions_required: number;
   history_depth_comparison?: EuropeanArchiveHistoryDepthComparison;
   history_read_strategy?: "indexed_candidates" | "per_fixture_batched_fallback";
   history_read_fallback_batches?: number;
@@ -1291,6 +1293,8 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   archiveResultsAvailable?: number;
   generatedAt?: string;
   modelOptions?: PoissonModelOptions;
+  ownerHistoryPredictionsAvailable?: number;
+  ownerHistoryMinimumPredictionsRequired?: number;
 }): EuropeanArchiveBacktestResponse {
   const generatedAt = args.generatedAt ? new Date(args.generatedAt) : new Date();
   const historyStartAt = Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT);
@@ -1370,6 +1374,15 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   if (args.baselineMode === "synthetic_limited_archive") {
     notes.push("To symulacja ograniczonej historii na publicznym archiwum, a nie historia konta użytkownika ani dowód rentowności. Nie zapisuje danych i nie zmienia działania prognoz.");
   }
+  if (args.ownerHistoryPredictionsAvailable != null &&
+      args.ownerHistoryMinimumPredictionsRequired != null) {
+    notes.push(
+      "Zweryfikowana historia konta pozwalała wygenerować " +
+      args.ownerHistoryPredictionsAvailable + "/" + targets.length +
+      " prognoz bazowych; minimum wymagane do porównania historii konta: " +
+      args.ownerHistoryMinimumPredictionsRequired + ".",
+    );
+  }
   if (!enoughTargets) notes.push("Próba zawiera mniej niż 30 meczów; wyniki są orientacyjne i nie uzasadniają jeszcze zmiany progów.");
   if (!hasPairedPredictions) notes.push("Brak wspólnych meczów, dla których obie wersje miały wystarczającą historię. Bez parowanej próby nie można uczciwie ocenić wpływu archiwum.");
   if ((args.archiveFixturesAvailable ?? 0) === 0 || (args.archiveResultsAvailable ?? 0) === 0) {
@@ -1412,6 +1425,8 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     },
     reliability: pairedBaseline.length >= 100 ? "large_sample" : pairedBaseline.length >= 30 ? "moderate_sample" : "small_sample",
     baseline_mode: args.baselineMode ?? "owner_verified",
+    owner_history_predictions_available: args.ownerHistoryPredictionsAvailable ?? 0,
+    owner_history_minimum_predictions_required: args.ownerHistoryMinimumPredictionsRequired ?? 0,
     notes,
   };
 }
@@ -1548,11 +1563,27 @@ export async function runD1EuropeanArchiveBacktest(
 
   const archiveFixturesAvailable = Number(archiveCounts?.["fixtures_count"] ?? 0);
   const archiveResultsAvailable = Number(archiveCounts?.["results_count"] ?? 0);
-  // When the account has no verified result history, compare a clearly
-  // labelled synthetic four-match baseline with the fuller shared archive.
-  // This avoids reporting 0% baseline coverage and zero paired fixtures.
-  const baselineMode = options.baselineMode ??
-    (ownerHistory.length > 0 ? "owner_verified" : "synthetic_limited_archive");
+  // Decide from actual model eligibility, not raw row count. A few personal
+  // results may exist while none of the 200 historical targets has enough
+  // country-matched, pre-kickoff team history to produce a forecast.
+  const modelOptions: PoissonModelOptions = {recency_half_life_days: 730};
+  const ownerHistoryPredictionsAvailable = targets.reduce((count, target) =>
+    scorePrediction(
+      target.fixture_id,
+      target,
+      ownerHistory,
+      EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+      modelOptions,
+    ) ? count + 1 : count, 0);
+  // 30 is the minimum sample used by this report for a moderate-reliability
+  // comparison; for smaller target sets, require every target to be eligible.
+  const ownerHistoryMinimumPredictionsRequired = Math.min(30, targets.length);
+  const baselineMode = options.baselineMode ?? (
+    targets.length > 0 &&
+    ownerHistoryPredictionsAvailable >= ownerHistoryMinimumPredictionsRequired
+      ? "owner_verified"
+      : "synthetic_limited_archive"
+  );
   const baselineHistoryByTarget = baselineMode === "synthetic_limited_archive"
     ? buildSyntheticLimitedArchiveBaseline(targets, archiveHistory, 4)
     : undefined;
@@ -1563,7 +1594,9 @@ export async function runD1EuropeanArchiveBacktest(
       archiveHistory,
       baselineHistoryByTarget,
       baselineMode,
-      modelOptions: {recency_half_life_days: 730},
+      modelOptions,
+      ownerHistoryPredictionsAvailable,
+      ownerHistoryMinimumPredictionsRequired,
       archiveFixturesAvailable: Number.isFinite(archiveFixturesAvailable) ? archiveFixturesAvailable : 0,
       archiveResultsAvailable: Number.isFinite(archiveResultsAvailable) ? archiveResultsAvailable : 0,
       generatedAt,

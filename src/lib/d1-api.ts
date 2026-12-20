@@ -596,6 +596,8 @@ export interface D1EuropeanArchiveBacktestResult {
   };
   reliability: "small_sample" | "moderate_sample" | "large_sample";
   baseline_mode: "owner_verified" | "synthetic_limited_archive";
+  owner_history_predictions_available: number;
+  owner_history_minimum_predictions_required: number;
   history_read_strategy?: "indexed_candidates" | "per_fixture_batched_fallback";
   history_read_fallback_batches?: number;
   history_depth_comparison?: {
