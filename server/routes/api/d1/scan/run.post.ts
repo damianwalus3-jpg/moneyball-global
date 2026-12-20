@@ -100,7 +100,7 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
     statements.push(db.prepare("INSERT INTO match_results (id,owner_id,match_id,home_score,away_score,outcome_1x2,verified,source,finished_at,verified_at,created_at,home_goals,away_goals) VALUES (?,?,?,?,?,?,1,'API-Football',?,?,?,?,?) ON CONFLICT(owner_id,match_id) DO UPDATE SET home_score=excluded.home_score,away_score=excluded.away_score,outcome_1x2=excluded.outcome_1x2,verified=1,source=excluded.source,finished_at=excluded.finished_at,verified_at=excluded.verified_at,home_goals=excluded.home_goals,away_goals=excluded.away_goals")
       .bind(crypto.randomUUID(),owner,matchId,row.home_score,row.away_score,outcome,row.kickoff_at,now,now,row.home_score,row.away_score));
   }
-  for(let offset=0;offset<statements.length;offset+=50)await db.batch(statements.slice(offset,offset+50));
+  await runD1StatementBatches(db,statements,{batchSize:40,pauseMs:75});
   stats.results_saved=rows.size;stats.teams_requested=Number(new Set((raw as Record<string,unknown>[]).map(x=>String(x["team_id"]??"")).filter(Boolean)).size);
   return stats;
 }
@@ -170,7 +170,7 @@ async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixture
     if(old){
       const id=String(old["id"]),oldStatus=String(old["status"]??"scheduled").toLowerCase();
       const status=f.source==="API-Football"?f.status:(["finished","ft","aet","pen","live","inplay","1h","2h","ht"].includes(oldStatus)?oldStatus:f.status);
-      const changed=!same(old["external_id"],f.external_id)||!same(old["source"],f.source)||
+      const changed=!same(old["scan_run_id"],scan)||!same(old["external_id"],f.external_id)||!same(old["source"],f.source)||
         !same(old["competition"],f.competition)||!same(old["country"],f.country)||!same(old["gender"],f.gender)||
         !same(old["home_team"],f.home_team)||!same(old["away_team"],f.away_team)||
         !same(old["kickoff_at"],f.kickoff_at)||!same(old["kickoff_date"],f.kickoff_date)||
@@ -806,7 +806,7 @@ export default defineHandler(async(event)=>{
   try{
     const [fixtures,existing]=await Promise.all([
       hasBrowserFixturePayload?Promise.resolve(browserFixtures??[]):readFixtures(day),
-      db.prepare("SELECT id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND ((kickoff_date=? OR substr(kickoff_at,1,10)=?) OR source='API-Football')")
+      db.prepare("SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND ((kickoff_date=? OR substr(kickoff_at,1,10)=?) OR source='API-Football')")
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
@@ -842,9 +842,7 @@ export default defineHandler(async(event)=>{
         typeof forecast["advice"]==="string"?forecast["advice"]:null
       ));
     }
-    for(let offset=0;offset<providerForecastStatements.length;offset+=40){
-      await db.batch(providerForecastStatements.slice(offset,offset+40));
-    }
+    await runD1StatementBatches(db,providerForecastStatements,{batchSize:40,pauseMs:75});
     const browserHistoryLookupRequested=Array.isArray(scanInput.api_football_history)||
       Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
     const historySyncBase=browserMode&&browserHistoryLookupRequested
@@ -1108,9 +1106,9 @@ export default defineHandler(async(event)=>{
     for(const store of ["main","a","b"] as const){
       const batch=lockStatements.filter(item=>item.store===store).map(item=>item.statement);
       const target=store==="a"?env.PREDICTIONS_A:store==="b"?env.PREDICTIONS_B:db;
-      if(batch.length&&target)for(let offset=0;offset<batch.length;offset+=40)await target.batch(batch.slice(offset,offset+40));
+      if(batch.length&&target)await runD1StatementBatches(target,batch,{batchSize:40,pauseMs:75});
     }
-    for(let offset=0;offset<statements.length;offset+=40)await db.batch(statements.slice(offset,offset+40));
+    await runD1StatementBatches(db,statements,{batchSize:40,pauseMs:100});
     const completed=new Date().toISOString();
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='completed',matches_found=?,matches_count=?,notes=? WHERE id=? AND owner_id=?")
       .bind(completed,matches.length,matches.length,
