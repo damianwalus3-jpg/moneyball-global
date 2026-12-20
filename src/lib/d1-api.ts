@@ -559,6 +559,16 @@ export interface D1CouponModelEnhancementCandidate {
   overall_hit_rate_change_percentage_points: number | null;
   overall_brier_improvement: number | null;
   overall_coverage_change_percentage_points: number | null;
+  validation_paired_fixtures: number;
+  validation_baseline_metrics: D1CouponSelectionMetrics;
+  validation_metrics: D1CouponSelectionMetrics;
+  validation_hit_rate_change_percentage_points: number | null;
+  validation_brier_improvement: number | null;
+  holdout_paired_fixtures: number;
+  holdout_baseline_metrics: D1CouponSelectionMetrics;
+  holdout_metrics: D1CouponSelectionMetrics;
+  holdout_hit_rate_change_percentage_points: number | null;
+  holdout_brier_improvement: number | null;
 }
 
 export interface D1CouponModelEnhancementComparison {
