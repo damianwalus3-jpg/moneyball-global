@@ -45,7 +45,7 @@ describe("three-leg MEGA package benchmark", () => {
       { fixture_id: 6, league_id: 6, kickoff_at: date, probability_percent: 82, hit: true },
       { fixture_id: 7, league_id: 7, kickoff_at: date, probability_percent: 80, hit: true },
       { fixture_id: 8, league_id: 8, kickoff_at: date, probability_percent: 78, hit: true },
-      { fixture_id: 9, league_id: 9, kickoff_at: date, probability_percent: 76, hit: true },
+      { fixture_id: 9, league_id: 9, kickoff_at: date, probability_percent: 75, hit: true },
       { fixture_id: 10, league_id: 10, kickoff_at: date, probability_percent: 74, hit: true },
       { fixture_id: 11, league_id: 11, kickoff_at: date, probability_percent: 72, hit: true },
       { fixture_id: 12, league_id: 12, kickoff_at: date, probability_percent: 70, hit: true },
