@@ -197,7 +197,7 @@ function Kupony() {
     success: (result) =>
       "Usunięto " +
       result.deleted_coupons +
-      " kuponów (w tym Kupony Tadzia: " + (result.tadzia ?? 0) + ") i " +
+      " kuponów. Zachowane Kupony Tadzia: " + (result.tadzia_preserved ?? 0) + ". Powiązane wpisy JACKPOT: " +
       result.jackpot_entries_deleted +
       " powiązanych wpisów JACKPOT. Stawki, zwroty, saldo i historia portfela zachowane.",
     onDone: () => setCleanupDialogOpen(false),
@@ -262,7 +262,7 @@ function Kupony() {
                     <strong>{cleanupPreview.extra}</strong>
                   </div>
                   <div className="mt-1 flex justify-between gap-3">
-                    <span>Kupony Tadzia</span>
+                    <span>Kupony Tadzia w historii</span>
                     <strong>{cleanupPreview.tadzia}</strong>
                   </div>
                   <div className="mt-1 flex justify-between gap-3">
