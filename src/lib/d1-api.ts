@@ -1023,6 +1023,15 @@ export interface D1ProviderForecastComparison {
  api_football_accuracy_delta_percentage_points:number|null;api_football_brier_delta:number|null;
  api_football_log_loss_delta:number|null;note:string;snapshots_available:number;snapshots_no_data:number;
 }
+export interface MainValueShadowMetrics {
+ picks:number;wins:number;losses:number;hit_rate_percent:number|null;
+ stake_eur:number;returned_eur:number;net_profit_eur:number;roi_percent:number|null;
+ average_odds:number|null;brier_score:number|null;
+}
+export interface MainValueShadowSplit {
+ days:number;baseline:MainValueShadowMetrics;value:MainValueShadowMetrics;paired_days:number;
+ net_profit_change_eur:number;roi_change_percentage_points:number|null;hit_rate_change_percentage_points:number|null;
+}
 export interface D1Statistics {
  predictions:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};
  selection_groups:{selected:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};approved_unselected:{total:number;won:number;lost:number;pending:number;void:number;win_rate:number|null};rejected_unselected:{total:number}};
@@ -1030,6 +1039,13 @@ export interface D1Statistics {
  finance:{total_staked:number;total_returned:number;net_profit:number;bankroll:number|null;currency:string};
  markets:Array<{market:string;total:number;approved:number;rejected:number;approved_unselected?:{total:number;pending:number;won:number;lost:number;void:number;win_rate:number|null}|null}>;
  market_calibration:{sample:number;minimum_sample_size:number;groups:D1MarketSelectionCalibration[]};
+ main_value_shadow:{
+  status:"insufficient_history"|"ready";
+  policy:{baseline:string;value:string;stake_eur:number;picks_per_day:number;quote_max_age_hours:number};
+  eligible_days:number;paired_days:number;
+  development:MainValueShadowSplit;validation:MainValueShadowSplit;holdout:MainValueShadowSplit;
+  promotion_gate_passed:false;promotion_gate_reason:string;note:string;
+ };
  market_odds_shadow:{status:"ready"|"insufficient_quotes"|"insufficient_bookmakers";quote_rows_considered:number;complete_bookmaker_markets:number;predictions_reviewed:number;predictions_with_consensus:number;predictions_without_consensus:number;minimum_bookmakers:number;groups:Array<{market:string;selection:string;sample:number;bookmakers:number;mean_model_probability_percent:number;mean_market_probability_percent:number;mean_edge_percentage_points:number;model_above_market:number;model_below_market:number}>;note:string};
  provider_forecast_comparison:D1ProviderForecastComparison;
  fresh_quotes:number;
