@@ -21,6 +21,7 @@ import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-re
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { fetchD1ApiFootballResults, getExactD1ApiFootballFixture } from "./d1-results-api-football";
 import {
+  D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
   readD1ApiFootballCircuitBreaker,
   shouldPauseD1ApiFootballAfterError,
   shouldSkipD1ApiFootballRequest,
@@ -1483,6 +1484,9 @@ export async function runD1AutomaticResultSync(
         if (shouldPauseD1ApiFootballAfterError(apiFootball.error)) {
           apiFootballRateLimitedThisRun = true;
           summary.api_football_cooldown_source = "current_results_sync_rate_limit";
+          summary.api_football_cooldown_until = new Date(
+            now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
+          ).toISOString();
         }
       }
     } else {
