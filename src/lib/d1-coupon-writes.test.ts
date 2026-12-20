@@ -86,7 +86,7 @@ describe("D1 transactional coupon request validation", () => {
       request_id: requestId,
       coupons: [ids],
       options: { namePrefix: "JACKPOT", couponType: "JACKPOT", targetLegs: 3, stake: 5 },
-    })).toThrow("od 1 do 20");
+    })).toThrow("od 3 do 20");
   });
 
   it("rejects TEST coupons and mismatched coupon types", () => {
