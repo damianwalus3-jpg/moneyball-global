@@ -83,10 +83,10 @@ function freshTime(value: unknown, nowMs: number): number | null {
 }
 
 function bookmakerKeyPart(value: unknown): string {
-  const name = String(value ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-    .trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\\s+/g, " ");
+  const name = String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ");
   for (const brand of ["bwin", "unibet", "ladbrokes", "circus", "betfirst"]) {
-    if (new RegExp("(^|\\\\s)" + brand + "($|\\\\s)").test(name)) return brand;
+    if (new RegExp("(^|\\s)" + brand + "($|\\s)").test(name)) return brand;
   }
   return name;
 }
