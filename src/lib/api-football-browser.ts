@@ -107,10 +107,50 @@ function readApiFootballOddsCursor(): ApiFootballOddsCursor | null {
   }
 }
 
-/** True when this browser has more odds pages to import for the selected Brussels date. */
-export function hasPendingBrowserApiFootballOdds(date = brusselsDateKey()): boolean {
+export interface BrowserApiFootballOddsContinuationState {
+  pending: boolean;
+  nextPage: number | null;
+  pagesTotal: number | null;
+  blockedReason: "DAILY_LIMIT" | "MINUTE_LIMIT" | null;
+}
+
+/** Describe saved odds pagination and known quota blocks without discarding its cursor. */
+export function getBrowserApiFootballOddsContinuationState(
+  date = brusselsDateKey(),
+  nowMs = Date.now(),
+): BrowserApiFootballOddsContinuationState {
   const cursor = readApiFootballOddsCursor();
-  return cursor?.date === date && cursor.nextPage <= cursor.pagesTotal;
+  if (!cursor || cursor.date !== date || cursor.nextPage > cursor.pagesTotal) {
+    return { pending: false, nextPage: null, pagesTotal: null, blockedReason: null };
+  }
+
+  const cached = readCachedApiFootballAccountStatus();
+  const cachedDate = cached ? brusselsDateKey(new Date(cached.cachedAt)) : null;
+  const dailyLimitReached = cachedDate === date && cached?.value.requests_remaining === 0;
+  if (dailyLimitReached) {
+    return {
+      pending: true,
+      nextPage: cursor.nextPage,
+      pagesTotal: cursor.pagesTotal,
+      blockedReason: "DAILY_LIMIT",
+    };
+  }
+
+  const minuteLimitRetryAt = cached?.value.requests_per_minute_remaining === 0
+    ? cached.cachedAt + 65_000
+    : 0;
+  const minuteLimitActive = cachedDate === date && minuteLimitRetryAt > nowMs;
+  return {
+    pending: true,
+    nextPage: cursor.nextPage,
+    pagesTotal: cursor.pagesTotal,
+    blockedReason: minuteLimitActive ? "MINUTE_LIMIT" : null,
+  };
+}
+
+/** Backwards-compatible boolean helper for existing consumers. */
+export function hasPendingBrowserApiFootballOdds(date = brusselsDateKey()): boolean {
+  return getBrowserApiFootballOddsContinuationState(date).pending;
 }
 
 function writeApiFootballOddsCursor(value: ApiFootballOddsCursor | null): void {
