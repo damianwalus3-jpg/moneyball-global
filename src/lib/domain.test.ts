@@ -7,6 +7,7 @@ import {
   buildSingleCouponBatch,
   buildJackpotCoupon,
   buildAutomaticCouponPackage,
+  calibratedCouponRankingProbability,
   couponPayout,
   couponStatus,
   effectiveOdds,
@@ -186,6 +187,41 @@ describe("automatic six-coupon package", () => {
 });
 
 describe("coupon validation threshold copy",()=>{it("reports the configured 65 percent minimum",()=>{expect(validateCoupon([{match_id:"threshold-copy",probability:65}])).toContain("Wszystkie zdarzenia muszą mieć prawdopodobieństwo powyżej 65%.");});});
+describe("historically calibrated coupon ranking", () => {
+  const group = {
+    market: "DOUBLE_CHANCE",
+    selection: "1X",
+    sample: 50,
+    wins: 35,
+    losses: 15,
+    hit_rate_percent: 70,
+    mean_probability_percent: 80,
+    brier_score: 0.2,
+    log_loss: 0.6,
+    sample_warning: false,
+    bins: [{
+      label: "75–80%", lower_percent: 75, upper_percent: 80, sample: 20,
+      mean_probability_percent: 77.5, observed_hit_rate_percent: 60,
+      calibration_gap_percentage_points: -17.5,
+    }],
+  };
+
+  it("uses a sufficiently populated selection bin and shrinks its observed gap", () => {
+    expect(calibratedCouponRankingProbability(78, "DOUBLE_CHANCE", "1X", [group])).toBe(69.3);
+  });
+
+  it("falls back to raw model probability when selection history is too small", () => {
+    expect(calibratedCouponRankingProbability(78, "DOUBLE_CHANCE", "X2", [group])).toBe(78);
+    expect(calibratedCouponRankingProbability(78, "DOUBLE_CHANCE", "1X", [{ ...group, sample: 29 }])).toBe(78);
+  });
+
+  it("rejects invalid forecasts instead of inventing a ranking score", () => {
+    expect(calibratedCouponRankingProbability(null, "DOUBLE_CHANCE", "1X", [group])).toBeNull();
+    expect(calibratedCouponRankingProbability(Number.NaN, "DOUBLE_CHANCE", "1X", [group])).toBeNull();
+    expect(calibratedCouponRankingProbability(101, "DOUBLE_CHANCE", "1X", [group])).toBeNull();
+  });
+});
+
 describe("minimum expected value for coupon candidates", () => {
   it("accepts only quotes with at least +3% expected value", () => {
     expect(hasMinimumCouponExpectedValue({ probability: 70, odds: 1.5 })).toBe(true);
