@@ -4,6 +4,7 @@ import { runD1EuropeanArchiveBatch } from "./d1-european-season-archive";
 import {
   parseEuropeanArchiveLeagueSeasons,
   europeanArchiveLeagueCatalogPath,
+  buildLegacyMinuteThrottleRetrySql,
   europeanArchiveRetryAt,
   parseEuropeanArchiveFixtures,
   parseEuropeanArchiveStandings,
@@ -76,6 +77,23 @@ describe("European league season archive parsing", () => {
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN).toBe(1);
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN * 4 * 24).toBe(96);
   });
+  it("moves only legacy per-minute archive retries forward using the original error timestamp", () => {
+    const [catalog, fixtures, standings] = buildLegacyMinuteThrottleRetrySql();
+    expect(catalog).toContain("last_error_code='RATE_LIMIT'");
+    expect(catalog).toContain("last_error_detail");
+    expect(catalog).toContain("LIKE '%per minute%'");
+    expect(catalog).toContain("updated_at,'+30 minutes'");
+    expect(fixtures).toContain("mb_european_archive_seasons");
+    expect(fixtures).toContain("next_attempt_at>strftime");
+    expect(standings).toContain("standings_last_error_code='RATE_LIMIT'");
+    expect(standings).toContain("standings_last_error_detail");
+    expect(standings).toContain("standings_next_attempt_at>strftime");
+    for (const sql of [catalog, fixtures, standings]) {
+      expect(sql).not.toContain("SET updated_at=");
+      expect(sql).not.toContain("last_error_code IS NULL");
+    }
+  });
+
   it("retries per-minute throttles sooner than exhausted daily quota", () => {
     const now = new Date("2026-12-20T12:00:00.000Z");
     expect(europeanArchiveRetryAt(
