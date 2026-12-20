@@ -210,13 +210,13 @@ jobs:
           PY
               )"
             fi
-            if (( applied > 15 )); then
-              echo "FAIL: $database has $applied migrations; expected exactly 15."
+            if (( applied > 16 )); then
+              echo "FAIL: $database has $applied migrations; expected exactly 16."
               exit 1
-            elif (( applied == 15 )); then
-              echo "PASS: $database already has 15/15 migrations; skipping DDL."
+            elif (( applied == 16 )); then
+              echo "PASS: $database already has 16/16 migrations; skipping DDL."
             else
-              echo "Applying missing migrations to $database (currently $applied/15)."
+              echo "Applying missing migrations to $database (currently $applied/16)."
               bunx wrangler d1 migrations apply "$database" --remote --config wrangler.preview-migrations.jsonc
             fi
           done
@@ -224,7 +224,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four staging databases have fifteen migrations
+      - name: Verify all four staging databases have sixteen migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -255,11 +255,11 @@ jobs:
               return None
 
           count = find_value(payload, "migrations_applied")
-          if int(count or 0) != 15:
-              raise SystemExit(f"FAIL {sys.argv[2]}: expected 15 migrations, got {count}")
-          print(f"PASS {sys.argv[2]}: 15/15 migrations")
+          if int(count or 0) != 16:
+              raise SystemExit(f"FAIL {sys.argv[2]}: expected 16 migrations, got {count}")
+          print(f"PASS {sys.argv[2]}: 16/16 migrations")
           PY
-            tables_json="$(bunx wrangler d1 execute "$database" --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS required_tables_present FROM sqlite_master WHERE type='table' AND name IN ('mb_european_archive_catalog','mb_european_archive_seasons','mb_european_archive_fixtures','mb_european_archive_standings','moneyball_import_state')" --json)"
+            tables_json="$(bunx wrangler d1 execute "$database" --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS required_tables_present FROM sqlite_master WHERE type='table' AND name IN ('mb_european_archive_catalog','mb_european_archive_seasons','mb_european_archive_fixtures','mb_european_archive_standings','mb_european_archive_fixture_stats','moneyball_import_state')" --json)"
             python3 - "$tables_json" "$database" <<'PY'
           import json, sys
 
@@ -280,9 +280,9 @@ jobs:
               return None
 
           count = find_value(payload, "required_tables_present")
-          if int(count or 0) != 5:
-              raise SystemExit(f"FAIL {sys.argv[2]}: expected 5 archive/import tables, got {count}")
-          print(f"PASS {sys.argv[2]}: all required archive/import tables present")
+          if int(count or 0) != 6:
+              raise SystemExit(f"FAIL {sys.argv[2]}: expected 6 archive/import tables, got {count}")
+          print(f"PASS {sys.argv[2]}: all 6 required archive/import tables present")
           PY
           done
         env:

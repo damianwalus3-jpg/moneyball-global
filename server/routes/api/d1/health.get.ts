@@ -42,6 +42,7 @@ const REQUIRED_MIGRATIONS = [
   "0013_european_archive_source_isolation.sql",
   "0014_european_archive_country_lookup_index.sql",
   "0015_api_football_forecasts.sql",
+  "0016_european_archive_fixture_xg.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -55,7 +56,7 @@ async function inspectDatabase(
 
   try {
     const migrationResult = await db.prepare(
-      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "SELECT COUNT(*) AS count FROM d1_migrations WHERE name IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(...REQUIRED_MIGRATIONS).first<{ count: number }>();
 
     const tableResult = await db.prepare(
@@ -118,7 +119,7 @@ export default defineHandler(async (event) => {
       "moneyball_result_sync_runs", "moneyball_highlightly_sync_runs", "moneyball_highlightly_observations",
       "moneyball_device_pairing_codes", "mb_european_archive_catalog",
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
-      "mb_european_archive_standings", "api_football_forecasts",
+      "mb_european_archive_standings", "api_football_forecasts", "mb_european_archive_fixture_stats",
     ]),
     inspectDatabase(env.PREDICTIONS_A, databaseNames.predictionsA, [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",

@@ -137,12 +137,36 @@ export interface ApiFootballTransportConfig {
  * The relay owns the API key; the Worker authenticates to it with a separate token.
  * Direct Cloudflare egress remains a fallback until the relay is configured.
  */
+export function isSupportedApiFootballRequestPath(pathAndQuery: string): boolean {
+  if (typeof pathAndQuery !== "string" ||
+      !pathAndQuery.startsWith("/") ||
+      pathAndQuery.startsWith("//") ||
+      pathAndQuery.includes("#")) return false;
+
+  const fixtureStatisticsPrefix = "/fixtures/statistics";
+  if (pathAndQuery.startsWith(fixtureStatisticsPrefix)) {
+    try {
+      const url = new URL(pathAndQuery, "https://api-football.invalid");
+      const keys = [...url.searchParams.keys()];
+      const fixtureId = Number(url.searchParams.get("fixture") ?? "");
+      return url.pathname === fixtureStatisticsPrefix && keys.length === 1 &&
+        keys[0] === "fixture" && Number.isSafeInteger(fixtureId) && fixtureId > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  const queryIndex = pathAndQuery.indexOf("?");
+  const pathname = queryIndex < 0 ? pathAndQuery : pathAndQuery.slice(0, queryIndex);
+  return new Set(["/status", "/odds", "/fixtures", "/leagues", "/standings"]).has(pathname);
+}
+
 export async function fetchApiFootball(
   config: ApiFootballTransportConfig,
   pathAndQuery: string,
   timeoutMs = 20_000,
 ): Promise<Response> {
-  if (!/^\/(?:status|odds|fixtures|leagues|standings)(?:\?.*)?$/.test(pathAndQuery)) {
+  if (!isSupportedApiFootballRequestPath(pathAndQuery)) {
     throw new Error("Unsupported API-Football endpoint.");
   }
 

@@ -332,4 +332,83 @@ describe("D1 Poisson prediction engine", () => {
     expect(calculatePoissonPicks(home, away, {recency_half_life_days: 0})).toEqual(baseline);
   });
 
+
+  it("uses only paired, chronological xG after at least four complete xG matches per team", () => {
+    const kickoff = "2026-12-10T20:00:00.000Z";
+    const history: HistoricalMatchRow[] = [
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: "xg-arsenal-" + index,
+        home_team: "Arsenal",
+        away_team: "Arsenal Opponent " + index,
+        country: "England",
+        kickoff_at: new Date(Date.parse(kickoff) - (index + 1) * 5 * 86400000).toISOString(),
+        home_score: 3,
+        away_score: 0,
+        home_expected_goals: 2.7,
+        away_expected_goals: 0.4,
+        source_type: "EUROPEAN_ARCHIVE" as const,
+      })),
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: "xg-chelsea-" + index,
+        home_team: "Chelsea Opponent " + index,
+        away_team: "Chelsea",
+        country: "England",
+        kickoff_at: new Date(Date.parse(kickoff) - (index + 2) * 5 * 86400000).toISOString(),
+        home_score: 0,
+        away_score: 2,
+        home_expected_goals: 0.3,
+        away_expected_goals: 2.2,
+        source_type: "EUROPEAN_ARCHIVE" as const,
+      })),
+      {
+        id: "xg-future",
+        home_team: "Arsenal",
+        away_team: "Chelsea",
+        country: "England",
+        kickoff_at: "2026-12-11T20:00:00.000Z",
+        home_score: 0,
+        away_score: 5,
+        home_expected_goals: 0.1,
+        away_expected_goals: 4.5,
+        source_type: "EUROPEAN_ARCHIVE" as const,
+      },
+    ];
+    const home = summarizeTeamForm(history, "Arsenal", kickoff, undefined, "England", 80);
+    const away = summarizeTeamForm(history, "Chelsea", kickoff, undefined, "England", 80);
+    const baseline = calculatePoissonPicks(home, away, {
+      recency_half_life_days: 730,
+      venue_shrinkage_matches: 4,
+    });
+    const experimental = calculatePoissonPicks(home, away, {
+      recency_half_life_days: 730,
+      venue_shrinkage_matches: 4,
+      xg_blend_weight: 0.35,
+    });
+
+    expect(home.xg_matches).toBe(5);
+    expect(away.xg_matches).toBe(5);
+    expect(home.avg_xg_for).toBeCloseTo(2.7, 8);
+    expect(away.avg_xg_for).toBeCloseTo(2.2, 8);
+    expect(experimental).toHaveLength(14);
+    expect(experimental).not.toEqual(baseline);
+    expect(experimental.every((pick) => pick.model_method === "POISSON_XG_EXPERIMENT")).toBe(true);
+    expect(experimental[0]?.expected_home_goals).not.toBe(baseline[0]?.expected_home_goals);
+    for (const market of ["1X2", "DOUBLE_CHANCE", "GOALS"] as const) {
+      expect(experimental.filter((pick) => pick.market === market).reduce((sum, pick) => sum + pick.probability, 0)).toBeCloseTo(
+        market === "1X2" ? 100 : market === "DOUBLE_CHANCE" ? 200 : 400, 0,
+      );
+    }
+  });
+
+  it("refuses xG experiments when paired xG coverage is below four games per team", () => {
+    const noXgRows = rows.map((row) => ({ ...row, home_expected_goals: null, away_expected_goals: null }));
+    const home = summarizeTeamForm(noXgRows, "Arsenal", "2026-12-10T20:00:00.000Z", undefined, undefined, 80);
+    const away = summarizeTeamForm(noXgRows, "Chelsea", "2026-12-10T20:00:00.000Z", undefined, undefined, 80);
+    const baseline = calculatePoissonPicks(home, away);
+    expect(home.xg_matches).toBe(0);
+    expect(away.xg_matches).toBe(0);
+    expect(calculatePoissonPicks(home, away, { xg_blend_weight: 0.35 })).toEqual([]);
+    expect(calculatePoissonPicks(home, away, { xg_blend_weight: 0.7 })).toEqual(baseline);
+    expect(calculatePoissonPicks(home, away)).toEqual(baseline);
+  });
 });

@@ -106,6 +106,7 @@ export interface CouponModelEnhancementComparison {
   paired_fixtures: number;
   baseline: CouponSelectionMetrics;
   candidates: CouponModelEnhancementCandidate[];
+  xg_eligible_targets: number;
   methodology: string;
 }
 
@@ -318,6 +319,12 @@ function safeInteger(value: unknown): number | null {
   const numeric = Number(value);
   return Number.isSafeInteger(numeric) ? numeric : null;
 }
+
+function safeExpectedGoals(value: unknown): number | null {
+  const number = value == null || value === "" ? Number.NaN : Number(value);
+  return Number.isFinite(number) && number >= 0 && number <= 15 ? number : null;
+}
+
 
 function safeText(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -681,6 +688,9 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const eloBlendWeights = [0.1, 0.2, 0.3] as const;
   const eloBlendRows = new Map<number, ScoredPrediction[]>(eloBlendWeights.map((weight) => [weight, []]));
   const couponEloBlendRows = new Map<number, ScoredPrediction[]>(eloBlendWeights.map((weight) => [weight, []]));
+  const xgBlendWeights = [0.2, 0.35, 0.5] as const;
+  const xgBlendRows = new Map<number, ScoredPrediction[]>(xgBlendWeights.map((weight) => [weight, []]));
+  let xgEligibleTargets = 0;
   let eloEligibleTargets = 0;
   let leagueStrengthEligibleTargets = 0;
   let archiveMatchesUsed10 = 0;
@@ -693,6 +703,11 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     );
     const prepared10 = prepareTeamForms(target, history, 10);
     const prepared80 = prepareTeamForms(target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
+    if (prepared80.home.xg_matches >= 4 && prepared80.away.xg_matches >= 4 &&
+        prepared80.home.avg_xg_for != null && prepared80.home.avg_xg_against != null &&
+        prepared80.away.avg_xg_for != null && prepared80.away.avg_xg_against != null) {
+      xgEligibleTargets += 1;
+    }
     const ten = scorePrediction(target.fixture_id, target, history, 10, undefined, prepared10);
     const eighty = scorePrediction(target.fixture_id, target, history,
       EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, undefined, prepared80);
@@ -716,6 +731,15 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       const couponCandidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
         {recency_half_life_days: 730, venue_shrinkage_matches: 4, probability_temperature: temperature}, prepared80);
       if (couponCandidate) couponCalibrationRows.get(temperature)?.push(couponCandidate);
+    }
+    for (const weight of xgBlendWeights) {
+      const candidate = scorePrediction(target.fixture_id, target, history,
+        EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, {
+          recency_half_life_days: 730,
+          venue_shrinkage_matches: 4,
+          xg_blend_weight: weight,
+        }, prepared80);
+      if (candidate) xgBlendRows.get(weight)?.push(candidate);
     }
     if (options.includeElo) {
       const eloSnapshot = calculateChronologicalLeagueElo(target, archiveHistory.get(target.fixture_id) ?? []);
@@ -950,6 +974,12 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       {recency_half_life_days: 730, venue_shrinkage_matches: 4, probability_temperature: temperature},
       couponCalibrationRows.get(temperature) ?? [],
     )),
+    ...xgBlendWeights.map((weight) => buildCouponEnhancementCandidate(
+      "xg_recency_730d_weight_" + weight,
+      "Poisson 730 dni + xG " + Math.round(weight * 100) + "%",
+      {recency_half_life_days: 730, venue_shrinkage_matches: 4, xg_blend_weight: weight},
+      xgBlendRows.get(weight) ?? [],
+    )),
     ...(options.includeElo ? eloBlendWeights.map((weight) => buildCouponEnhancementCandidate(
       "elo_recency_730d_weight_" + weight,
       "Poisson 730 dni + Elo " + Math.round(weight * 100) + "%",
@@ -963,6 +993,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     paired_fixtures: liveCouponBaselineByFixture.size,
     baseline: couponSelectionMetricsForRows([...liveCouponBaselineByFixture.values()], liveCouponBaselineByFixture.size),
     candidates: couponEnhancementCandidates,
+    xg_eligible_targets: xgEligibleTargets,
     methodology: "Chronologiczny podział identycznych targetów: pierwsze 60% development (wybór kandydatów), kolejne 20% validation, ostatnie 20% końcowy holdout. Każdy blok raportuje osobno baseline i kandydata, na tych samych meczach. W każdym meczu wybieramy najwyższy typ P > 65%, maksymalnie jeden typ na mecz; bez historycznych kursów nie mierzymy EV ani ROI.",
   };
 
@@ -1209,6 +1240,8 @@ function archiveCandidatesByTarget(
       kickoff_at: new Date(kickoffAt).toISOString(),
       home_score: homeScore,
       away_score: awayScore,
+      home_expected_goals: safeExpectedGoals(value["home_expected_goals"]),
+      away_expected_goals: safeExpectedGoals(value["away_expected_goals"]),
       league_id: safeInteger(value["league_id"]),
       source_type: "EUROPEAN_ARCHIVE",
     });
@@ -1484,9 +1517,12 @@ function backtestArchiveSnapshotSql(countryCount: number): string {
   const countryPlaceholders = Array.from({ length: countryCount }, () => "?").join(",");
   return (
     "SELECT f.fixture_id,f.league_id,f.season,ls.league_name AS competition,ls.country," +
-      "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
+      "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
+      "xg.home_expected_goals,xg.away_expected_goals " +
     "FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx " +
     "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
+    "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
+      "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
     "WHERE ls.season>=2024 AND ls.country IN (" + countryPlaceholders + ") " +
       "AND f.league_id=ls.league_id AND f.season=ls.season " +
       "AND f.kickoff_at>=? AND f.kickoff_at<? " +

@@ -371,6 +371,17 @@ function Mecze(){
        <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Mecze zapisane</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.fixtures_count.toLocaleString("pl-BE")}</div></div>
       <div className="rounded-lg border border-border p-2.5"><div className="eyebrow">Wyniki z golami</div><div className="num mt-1 text-xl font-bold">{archiveQuery.data.totals.results_count.toLocaleString("pl-BE")}</div></div>
      </div>
+      <div className="mt-3 rounded-lg border border-border p-3">
+       <div className="flex flex-wrap items-center justify-between gap-2"><div><div className="eyebrow text-primary">Dodatkowe dane · archiwum xG</div><div className="font-semibold">Expected Goals z API-Football</div></div><div className="num text-xl font-bold">{archiveQuery.data.totals.xg_coverage_percent==null?"—":archiveQuery.data.totals.xg_coverage_percent.toFixed(1)+"%"}</div></div>
+       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div><div className="eyebrow">Pełne xG</div><div className="num text-lg font-semibold">{archiveQuery.data.totals.xg_available.toLocaleString("pl-BE")}</div></div>
+        <div><div className="eyebrow">Częściowe</div><div className="num text-lg font-semibold">{archiveQuery.data.totals.xg_partial.toLocaleString("pl-BE")}</div></div>
+        <div><div className="eyebrow">Bez xG</div><div className="num text-lg font-semibold">{archiveQuery.data.totals.xg_no_data.toLocaleString("pl-BE")}</div></div>
+        <div><div className="eyebrow">Pozostało</div><div className="num text-lg font-semibold">{archiveQuery.data.totals.xg_remaining.toLocaleString("pl-BE")}</div></div>
+       </div>
+       <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Importer sprawdza maksymalnie 1 zakończony mecz na przebieg co 15 minut, w ramach istniejącego limitu 96 zapytań API-Football na dobę. Brak xG lub brak pokrycia ligi jest zapisywany jako brak danych, nigdy jako zero. xG pozostaje poza produkcyjnym Poissonem do czasu testu chronologicznego.</p>
+       {archiveQuery.data.totals.xg_errors>0&&<p className="mt-1 text-xs text-warning">Błędy pobierania xG: {archiveQuery.data.totals.xg_errors}. Ostatnia próba: {archiveQuery.data.totals.xg_last_checked_at?when(archiveQuery.data.totals.xg_last_checked_at):"brak danych"}.</p>}
+      </div>
      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
       <span>API-Football: {archiveQuery.data.seasons.filter(item=>item.archive_source==="API-Football").reduce((sum,item)=>sum+item.league_seasons,0)} lig/sezonów · {archiveQuery.data.seasons.filter(item=>item.archive_source==="API-Football").reduce((sum,item)=>sum+item.fixtures_count,0).toLocaleString("pl-BE")} meczów</span>
       <span>OpenFootball: {archiveQuery.data.seasons.filter(item=>item.archive_source==="OpenFootball").reduce((sum,item)=>sum+item.league_seasons,0)} lig/sezonów · {archiveQuery.data.seasons.filter(item=>item.archive_source==="OpenFootball").reduce((sum,item)=>sum+item.fixtures_count,0).toLocaleString("pl-BE")} meczów</span>
@@ -572,6 +583,7 @@ function Mecze(){
         return <div className="mt-3 rounded-lg border border-border p-3">
          <div className="font-semibold text-sm">Test ulepszeń aktualnego modelu kuponowego (730 dni)</div>
          <p className="mt-1 text-xs text-muted-foreground">Punktem odniesienia jest obecny model produkcyjny z wagą świeżości 730 dni. Każdy wariant jest porównywany na tych samych meczach co baseline; żaden z eksperymentów nie zmienia jeszcze prognoz live.</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">Pełne xG dla obu drużyn w co najmniej 4 wcześniejszych meczach: {comparison.xg_eligible_targets} targetów. Warianty xG są liczone tylko na tej pokrytej podpróbie; development, walidacja i holdout pozostają rozdzielone chronologicznie.</p>
          <div className="mt-2 overflow-x-auto">
           <div className="min-w-[760px]">
            <div className="grid grid-cols-[2.4fr_.65fr_.65fr_.65fr_.8fr_.8fr_.8fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">

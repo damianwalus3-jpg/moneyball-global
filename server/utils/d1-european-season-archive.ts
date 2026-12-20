@@ -85,6 +85,12 @@ export interface EuropeanArchiveFixture {
   referee: string | null;
 }
 
+export interface EuropeanArchiveFixtureStatistics {
+  home_expected_goals: number | null;
+  away_expected_goals: number | null;
+  status: "available" | "partial" | "no_data";
+}
+
 export interface EuropeanArchiveBatchSummary {
   ok: boolean;
   api_requests: number;
@@ -92,6 +98,11 @@ export interface EuropeanArchiveBatchSummary {
   competitions_registered: number;
   fixture_pages_saved: number;
   fixtures_saved: number;
+  fixture_statistics_saved: number;
+  xg_fixtures_available: number;
+  xg_fixtures_partial: number;
+  xg_fixtures_no_data: number;
+  fixture_statistics_errors: number;
   errors: ArchiveProviderError[];
 }
 
@@ -110,6 +121,69 @@ function asInt(value: unknown): number | null {
   const number = Number(value);
   return Number.isSafeInteger(number) ? number : null;
 }
+
+function expectedGoalsValue(value: unknown): number | null {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  const text = String(value).trim().replace(",", ".");
+  if (!/^\d{1,2}(?:\.\d{1,3})?$/.test(text)) return null;
+  const number = Number(text);
+  return Number.isFinite(number) && number >= 0 && number <= 15 ? number : null;
+}
+
+/**
+ * Parse API-Football fixture statistics by stable team IDs, not response order.
+ * Missing xG stays null; a partial/no-data response is never converted to zero.
+ */
+export function parseEuropeanArchiveFixtureStatistics(
+  raw: unknown,
+  homeTeamId: number,
+  awayTeamId: number,
+): EuropeanArchiveFixtureStatistics {
+  const empty: EuropeanArchiveFixtureStatistics = {
+    home_expected_goals: null,
+    away_expected_goals: null,
+    status: "no_data",
+  };
+  if (!Number.isSafeInteger(homeTeamId) || homeTeamId <= 0 ||
+      !Number.isSafeInteger(awayTeamId) || awayTeamId <= 0 || homeTeamId === awayTeamId ||
+      !Array.isArray(raw)) return empty;
+
+  const byTeam = new Map<number, RecordValue>();
+  const duplicated = new Set<number>();
+  for (const value of raw) {
+    if (!isRecord(value) || !isRecord(value["team"])) continue;
+    const id = asInt(value["team"]["id"]);
+    if (id == null || (id !== homeTeamId && id !== awayTeamId)) continue;
+    if (byTeam.has(id)) duplicated.add(id);
+    else byTeam.set(id, value);
+  }
+  if (duplicated.size || !byTeam.has(homeTeamId) || !byTeam.has(awayTeamId)) return empty;
+
+  const readXg = (teamRow: RecordValue | undefined): number | null => {
+    if (!teamRow || !Array.isArray(teamRow["statistics"])) return null;
+    const values: number[] = [];
+    for (const item of teamRow["statistics"]) {
+      if (!isRecord(item)) continue;
+      const label = String(item["type"] ?? "").toLowerCase().replace(/[^a-z]/g, "");
+      if (label === "expectedgoals" || label === "xg") {
+        const parsed = expectedGoalsValue(item["value"]);
+        if (parsed != null) values.push(parsed);
+      }
+    }
+    return values.length === 1 ? values[0] ?? null : null;
+  };
+
+  const homeXg = readXg(byTeam.get(homeTeamId));
+  const awayXg = readXg(byTeam.get(awayTeamId));
+  return {
+    home_expected_goals: homeXg,
+    away_expected_goals: awayXg,
+    status: homeXg != null && awayXg != null
+      ? "available"
+      : homeXg != null || awayXg != null ? "partial" : "no_data",
+  };
+}
+
 
 function asBool(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
@@ -413,6 +487,45 @@ async function saveStandingsPage(
   }
 }
 
+async function saveFixtureStatistics(
+  db: D1DatabaseBinding,
+  fixtureId: number,
+  parsed: EuropeanArchiveFixtureStatistics,
+  fetchedAt: string,
+): Promise<void> {
+  const result = await db.prepare(
+    "INSERT INTO mb_european_archive_fixture_stats " +
+    "(fixture_id,home_expected_goals,away_expected_goals,status,fetched_at,source,next_attempt_at,last_error_code) " +
+    "VALUES (?,?,?,?,?,'API-Football',NULL,NULL) " +
+    "ON CONFLICT(fixture_id) DO UPDATE SET home_expected_goals=excluded.home_expected_goals," +
+    "away_expected_goals=excluded.away_expected_goals,status=excluded.status,fetched_at=excluded.fetched_at," +
+    "source=excluded.source,next_attempt_at=NULL,last_error_code=NULL",
+  ).bind(fixtureId, parsed.home_expected_goals, parsed.away_expected_goals, parsed.status, fetchedAt).run();
+  if (result.success === false) throw new Error("EUROPEAN_ARCHIVE_FIXTURE_STATS_SAVE_FAILED");
+}
+
+async function saveFixtureStatisticsError(
+  db: D1DatabaseBinding,
+  fixtureId: number,
+  failure: ArchiveProviderError,
+  now: Date,
+): Promise<void> {
+  await db.prepare(
+    "INSERT INTO mb_european_archive_fixture_stats " +
+    "(fixture_id,status,fetched_at,source,next_attempt_at,last_error_code) " +
+    "VALUES (?,'error',?,'API-Football',?,?) " +
+    "ON CONFLICT(fixture_id) DO UPDATE SET status='error',fetched_at=excluded.fetched_at," +
+    "source=excluded.source,next_attempt_at=excluded.next_attempt_at,last_error_code=excluded.last_error_code",
+  ).bind(
+    fixtureId,
+    now.toISOString(),
+    failure.code === "PLAN_ACCESS" ? new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
+      : failure.code === "INVALID_REQUEST" ? new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()
+      : retryAt(failure.code, now),
+    failure.code,
+  ).run();
+}
+
 async function refreshDueCurrentSeasons(db: D1DatabaseBinding, now: Date): Promise<void> {
   const cutoff = new Date(now.getTime() - CURRENT_SEASON_REFRESH_MS).toISOString();
   await db.prepare(
@@ -434,7 +547,9 @@ export async function runD1EuropeanArchiveBatch(
   const db = env.DB;
   const summary: EuropeanArchiveBatchSummary = {
     ok: true,api_requests:0,catalog_pages_saved:0,competitions_registered:0,
-    fixture_pages_saved:0,fixtures_saved:0,errors:[],
+    fixture_pages_saved:0,fixtures_saved:0,fixture_statistics_saved:0,
+    xg_fixtures_available:0,xg_fixtures_partial:0,xg_fixtures_no_data:0,
+    fixture_statistics_errors:0,errors:[],
   };
   if (!db) throw new Error("EUROPEAN_ARCHIVE_D1_UNAVAILABLE");
   if (!(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || (env.API_FOOTBALL_PROXY_URL && env.API_FOOTBALL_PROXY_TOKEN && env.API_FOOTBALL_PROXY_TOKEN.length >= 32))) {
@@ -502,7 +617,45 @@ export async function runD1EuropeanArchiveBatch(
         "AND standings_status IN ('queued','error') AND (standings_next_attempt_at IS NULL OR standings_next_attempt_at<=?) " +
         "ORDER BY COALESCE(standings_synced_at,''),season,league_id LIMIT 1",
       ).bind(nowIso).first<RecordValue>();
-      if (!standingsRow) break;
+      if (!standingsRow) {
+        // After catalogue, fixture pages and standings are complete, backfill one
+        // finished fixture's xG per cron run. This shares the existing 96/day API budget.
+        const statsFixture = await db.prepare(
+          "SELECT f.fixture_id,f.home_team_id,f.away_team_id FROM mb_european_archive_fixtures f " +
+          "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id " +
+          "WHERE f.source='API-Football' AND f.season>=2024 AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+          "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
+          "AND f.home_team_id IS NOT NULL AND f.away_team_id IS NOT NULL " +
+          "AND (xg.fixture_id IS NULL OR (xg.status='error' AND (xg.next_attempt_at IS NULL OR xg.next_attempt_at<=?))) " +
+          "ORDER BY f.kickoff_at DESC,f.fixture_id DESC LIMIT 1",
+        ).bind(nowIso).first<{fixture_id:number;home_team_id:number;away_team_id:number}>();
+        if (!statsFixture) break;
+        try {
+          if (lastRequestAt) await new Promise<void>((resolve)=>setTimeout(resolve,API_REQUEST_GAP_MS));
+          lastRequestAt=Date.now();
+          const fixtureId=Number(statsFixture.fixture_id);
+          const result=await requestApiFootball(env,"/fixtures/statistics?fixture="+fixtureId);
+          summary.api_requests++;
+          const parsed=parseEuropeanArchiveFixtureStatistics(
+            result.payload["response"],
+            Number(statsFixture.home_team_id),
+            Number(statsFixture.away_team_id),
+          );
+          await saveFixtureStatistics(db,fixtureId,parsed,nowIso);
+          summary.fixture_statistics_saved++;
+          if(parsed.status==="available")summary.xg_fixtures_available++;
+          else if(parsed.status==="partial")summary.xg_fixtures_partial++;
+          else summary.xg_fixtures_no_data++;
+        } catch (error) {
+          const failure=apiFailure(error);
+          summary.ok=false;
+          summary.fixture_statistics_errors++;
+          summary.errors.push(failure);
+          await saveFixtureStatisticsError(db,Number(statsFixture.fixture_id),failure,now);
+          break;
+        }
+        continue;
+      }
       const leagueSeason:EuropeanArchiveLeagueSeason={
         league_id:Number(standingsRow["league_id"]),season:Number(standingsRow["season"]),
         league_name:String(standingsRow["league_name"]),country:String(standingsRow["country"]),

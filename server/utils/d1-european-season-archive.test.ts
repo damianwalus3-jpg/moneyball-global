@@ -3,6 +3,7 @@ import {
   parseEuropeanArchiveLeagueSeasons,
   parseEuropeanArchiveFixtures,
   parseEuropeanArchiveStandings,
+  parseEuropeanArchiveFixtureStatistics,
   EUROPEAN_ARCHIVE_CRON,
   EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN,
 } from "./d1-european-season-archive";
@@ -180,5 +181,40 @@ describe("European league season archive parsing", () => {
       goals_against: 40,
       form: "WWDWW",
     });
+  });
+
+  it("parses expected goals by team ID, accepts decimal strings and ignores response ordering", () => {
+    const parsed = parseEuropeanArchiveFixtureStatistics([
+      { team: { id: 11, name: "Away" }, statistics: [{ type: "Expected Goals", value: "0.64" }] },
+      { team: { id: 10, name: "Home" }, statistics: [{ type: "Expected Goals", value: 2.13 }] },
+    ], 10, 11);
+    expect(parsed).toEqual({
+      home_expected_goals: 2.13,
+      away_expected_goals: 0.64,
+      status: "available",
+    });
+  });
+
+  it("does not turn unsupported, missing, duplicate or invalid xG into zero", () => {
+    expect(parseEuropeanArchiveFixtureStatistics([], 10, 11)).toMatchObject({
+      home_expected_goals: null, away_expected_goals: null, status: "no_data",
+    });
+    expect(parseEuropeanArchiveFixtureStatistics([
+      { team: { id: 10 }, statistics: [{ type: "Expected Goals", value: "N/A" }] },
+      { team: { id: 11 }, statistics: [{ type: "Shots on Goal", value: 4 }] },
+    ], 10, 11)).toMatchObject({ status: "no_data" });
+    expect(parseEuropeanArchiveFixtureStatistics([
+      { team: { id: 10 }, statistics: [{ type: "Expected Goals", value: "1.20" }] },
+      { team: { id: 11 }, statistics: [] },
+    ], 10, 11)).toMatchObject({ home_expected_goals: 1.2, away_expected_goals: null, status: "partial" });
+    expect(parseEuropeanArchiveFixtureStatistics([
+      { team: { id: 10 }, statistics: [{ type: "Expected Goals", value: 0.8 }] },
+      { team: { id: 10 }, statistics: [{ type: "Expected Goals", value: 0.8 }] },
+      { team: { id: 11 }, statistics: [{ type: "Expected Goals", value: 1.1 }] },
+    ], 10, 11)).toMatchObject({ status: "no_data", home_expected_goals: null });
+    expect(parseEuropeanArchiveFixtureStatistics([
+      { team: { id: 10 }, statistics: [{ type: "Expected Goals", value: 99 }] },
+      { team: { id: 11 }, statistics: [{ type: "Expected Goals", value: 1.1 }] },
+    ], 10, 11)).toMatchObject({ status: "partial", home_expected_goals: null, away_expected_goals: 1.1 });
   });
 });

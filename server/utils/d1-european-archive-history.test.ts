@@ -87,6 +87,8 @@ describe("shared European archive history integration", () => {
         away_team: "Chelsea",
         fulltime_home: 2,
         fulltime_away: 1,
+        home_expected_goals: 2.13,
+        away_expected_goals: 0.64,
       },
       {
         fixture_id: 502,
@@ -140,6 +142,9 @@ describe("shared European archive history integration", () => {
 
     expect(capturedSql).toContain("mb_european_archive_fixtures");
     expect(capturedSql).toContain("mb_european_archive_seasons");
+    expect(capturedSql).toContain("LEFT JOIN mb_european_archive_fixture_stats");
+    expect(capturedSql).toContain("xg.status='available'");
+
     expect(capturedSql).toContain("json_each(?)");
     expect(capturedSql).toContain("ROW_NUMBER() OVER (PARTITION BY country,tracked_team");
     expect(capturedSql).toContain("team_rank<=80");
@@ -165,6 +170,8 @@ describe("shared European archive history integration", () => {
       country: "England",
       home_score: 2,
       away_score: 1,
+      home_expected_goals: 2.13,
+      away_expected_goals: 0.64,
       source_type: "EUROPEAN_ARCHIVE",
     });
   });

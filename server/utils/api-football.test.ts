@@ -4,9 +4,27 @@ import {
   classifyApiFootballNetworkFailure,
   readRateLimitRemaining,
   safeApiFootballErrorDetail,
+  isSupportedApiFootballRequestPath,
 } from "./api-football";
 
 describe("API-Football safe diagnostics", () => {
+  it("preserves existing API-Football paths while enforcing the xG statistics allowlist", () => {
+    expect(isSupportedApiFootballRequestPath("/status")).toBe(true);
+    expect(isSupportedApiFootballRequestPath("/odds?date=2026-12-20")).toBe(true);
+    expect(isSupportedApiFootballRequestPath("/fixtures?date=2026-12-20&timezone=Europe%2FBrussels")).toBe(true);
+    expect(isSupportedApiFootballRequestPath("/leagues?season=2026&page=1")).toBe(true);
+    expect(isSupportedApiFootballRequestPath("/standings?league=39&season=2026")).toBe(true);
+    expect(isSupportedApiFootballRequestPath("//fixtures/statistics?fixture=123")).toBe(false);
+  });
+
+  it("allows only the fixture-ID-scoped statistics endpoint for xG ingestion", () => {
+    expect(isSupportedApiFootballRequestPath("/fixtures/statistics?fixture=12345")).toBe(true);
+    expect(isSupportedApiFootballRequestPath("/fixtures/statistics?fixture=0")).toBe(false);
+    expect(isSupportedApiFootballRequestPath("/fixtures/statistics?fixture=12345&league=39")).toBe(false);
+    expect(isSupportedApiFootballRequestPath("/fixtures/lineups?fixture=12345")).toBe(false);
+    expect(isSupportedApiFootballRequestPath("/fixtures/12345/statistics")).toBe(false);
+  });
+
   it("reads the documented per-minute remaining response header", () => {
     expect(readRateLimitRemaining(new Headers({ "X-RateLimit-Remaining": "17" }))).toBe(17);
     expect(readRateLimitRemaining(new Headers({ "x-ratelimit-remaining": "0" }))).toBe(0);

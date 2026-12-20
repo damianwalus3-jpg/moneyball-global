@@ -36,6 +36,25 @@ describe("dedicated API-Football egress relay", () => {
     expect(calls).toBe(0);
   });
 
+  it("allows only fixture-ID-scoped statistics requests for the xG archive", async () => {
+    let upstreamUrl = "";
+    let calls = 0;
+    const handler = createHandler({
+      env,
+      fetchImpl: async (url) => {
+        calls++;
+        upstreamUrl = String(url);
+        return new Response(JSON.stringify({ response: [] }), { status: 200 });
+      },
+    });
+    expect((await handler(request("/v1/fixtures/statistics?fixture=12345"))).status).toBe(200);
+    expect(upstreamUrl).toBe("https://v3.football.api-sports.io/fixtures/statistics?fixture=12345");
+    expect((await handler(request("/v1/fixtures/statistics?fixture=0"))).status).toBe(400);
+    expect((await handler(request("/v1/fixtures/statistics?fixture=12345&league=39"))).status).toBe(400);
+    expect((await handler(request("/v1/fixtures/12345/statistics"))).status).toBe(400);
+    expect(calls).toBe(1);
+  });
+
   it("allows only date-scoped Brussels fixture result requests", async () => {
     let upstreamUrl = "";
     let upstreamKey = "";

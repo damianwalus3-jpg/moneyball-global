@@ -14,7 +14,7 @@ export default defineHandler(async (event) => {
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
   try {
-    const [catalog, seasons, fixtures, standings, failures, catalogCounts] = await Promise.all([
+    const [catalog, seasons, fixtures, standings, failures, catalogCounts, xgStats] = await Promise.all([
       db.prepare(
         "SELECT season,status,next_page,pages_total,leagues_seen,leagues_imported,last_synced_at,last_error_code,last_error_detail,next_attempt_at " +
         "FROM mb_european_archive_catalog ORDER BY season DESC",
@@ -45,6 +45,16 @@ export default defineHandler(async (event) => {
         "ORDER BY season DESC,country,league_name LIMIT 30",
       ).all<Record<string, unknown>>(),
       db.prepare(
+        "SELECT " +
+        "(SELECT COUNT(*) FROM mb_european_archive_fixtures f WHERE f.source='API-Football' AND f.season>=2024 AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL AND f.home_team_id IS NOT NULL AND f.away_team_id IS NOT NULL) AS eligible_fixtures," +
+        "(SELECT COUNT(*) FROM mb_european_archive_fixture_stats) AS checked_fixtures," +
+        "(SELECT COUNT(*) FROM mb_european_archive_fixture_stats WHERE status='available' AND home_expected_goals IS NOT NULL AND away_expected_goals IS NOT NULL) AS available," +
+        "(SELECT COUNT(*) FROM mb_european_archive_fixture_stats WHERE status='partial') AS partial," +
+        "(SELECT COUNT(*) FROM mb_european_archive_fixture_stats WHERE status='no_data') AS no_data," +
+        "(SELECT COUNT(*) FROM mb_european_archive_fixture_stats WHERE status='error') AS errors," +
+        "(SELECT MAX(fetched_at) FROM mb_european_archive_fixture_stats) AS last_checked_at",
+      ).first<Record<string, unknown>>(),
+      db.prepare(
         "SELECT SUM(CASE WHEN status IN ('queued','running') THEN 1 ELSE 0 END) AS pending," +
         "SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS errors," +
         "SUM(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS complete " +
@@ -74,6 +84,17 @@ export default defineHandler(async (event) => {
         standings_count: Number(standings?.["standings_count"] ?? 0),
         results_count: Number(fixtures?.["results_count"] ?? 0),
         last_saved_at: fixtures?.["last_saved_at"] ?? null,
+        xg_eligible_fixtures: Number(xgStats?.["eligible_fixtures"] ?? 0),
+        xg_checked_fixtures: Number(xgStats?.["checked_fixtures"] ?? 0),
+        xg_available: Number(xgStats?.["available"] ?? 0),
+        xg_partial: Number(xgStats?.["partial"] ?? 0),
+        xg_no_data: Number(xgStats?.["no_data"] ?? 0),
+        xg_errors: Number(xgStats?.["errors"] ?? 0),
+        xg_remaining: Math.max(0, Number(xgStats?.["eligible_fixtures"] ?? 0) - Number(xgStats?.["checked_fixtures"] ?? 0)),
+        xg_coverage_percent: Number(xgStats?.["eligible_fixtures"] ?? 0) > 0
+          ? Math.round((Number(xgStats?.["available"] ?? 0) / Number(xgStats?.["eligible_fixtures"] ?? 0)) * 1000) / 10
+          : null,
+        xg_last_checked_at: xgStats?.["last_checked_at"] ?? null,
       },
     });
   } catch {

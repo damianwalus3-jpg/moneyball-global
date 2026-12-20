@@ -143,6 +143,8 @@ describe("chronological European archive Poisson backtest", () => {
     expect(comparison.candidates.some((candidate) => candidate.model_id === "dixon_coles_recency_730d_rho_-0.03")).toBe(true);
     expect(comparison.candidates.some((candidate) => candidate.model_id === "temperature_recency_730d_0.7")).toBe(true);
     expect(comparison.candidates.some((candidate) => candidate.model_id === "elo_recency_730d_weight_0.1")).toBe(true);
+    expect(comparison.candidates.some((candidate) => candidate.model_id === "xg_recency_730d_weight_0.2")).toBe(true);
+    expect(comparison.xg_eligible_targets).toBe(0);
     expect(comparison.candidates.every((candidate) => candidate.options.recency_half_life_days === 730)).toBe(true);
     // With one chronological target the first 60% development block is empty;
     // the single observation must remain in the final holdout, never leak into selection.
@@ -152,6 +154,29 @@ describe("chronological European archive Poisson backtest", () => {
     expect(comparison.candidates.every((candidate) => candidate.baseline_metrics.overall.eligible_picks === 0)).toBe(true);
     expect(comparison.methodology).toContain("pierwsze 60% development");
     expect(comparison.methodology).toContain("ostatnie 20% końcowy holdout");
+  });
+
+  it("tests xG blends only when both teams have at least four complete prior xG matches", () => {
+    const history = archiveHistory().map((row) => ({
+      ...row,
+      league_id: TARGET.league_id,
+      home_expected_goals: row.home_team === "Arsenal" || row.home_team === "Chelsea" ? 2.4 : 0.5,
+      away_expected_goals: row.away_team === "Arsenal" || row.away_team === "Chelsea" ? 2.2 : 0.4,
+    }));
+    const result = evaluateEuropeanArchiveHistoryDepthBacktest(
+      [TARGET],
+      new Map([[TARGET.fixture_id, history]]),
+    );
+    const comparison = result.coupon_model_enhancement_comparison;
+    const candidate = comparison.candidates.find((item) => item.model_id === "xg_recency_730d_weight_0.35");
+
+    expect(comparison.xg_eligible_targets).toBe(1);
+    expect(candidate).toBeDefined();
+    expect(candidate?.options.xg_blend_weight).toBe(0.35);
+    // A single target is in the untouched holdout, never in development or validation.
+    expect(candidate?.paired_fixtures).toBe(0);
+    expect(candidate?.validation_paired_fixtures).toBe(0);
+    expect(candidate?.holdout_paired_fixtures).toBe(1);
   });
 
   it("rebuilds same-league Elo only from results strictly before kickoff", () => {

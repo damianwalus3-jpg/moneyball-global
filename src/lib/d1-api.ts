@@ -509,6 +509,15 @@ export interface D1EuropeanArchiveStatus {
     standings_count: number;
     results_count: number;
     last_saved_at: string | null;
+    xg_eligible_fixtures: number;
+    xg_checked_fixtures: number;
+    xg_available: number;
+    xg_partial: number;
+    xg_no_data: number;
+    xg_errors: number;
+    xg_remaining: number;
+    xg_coverage_percent: number | null;
+    xg_last_checked_at: string | null;
   };
 }
 
@@ -578,6 +587,7 @@ export interface D1CouponModelEnhancementComparison {
   baseline: D1CouponSelectionMetrics;
   candidates: D1CouponModelEnhancementCandidate[];
   methodology: string;
+  xg_eligible_targets: number;
 }
 
 export interface D1EuropeanArchiveBacktestResult {
