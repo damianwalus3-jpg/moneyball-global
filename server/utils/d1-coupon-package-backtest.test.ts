@@ -49,11 +49,11 @@ describe("three-leg MEGA package benchmark", () => {
       { fixture_id: 9, league_id: 4, kickoff_at: date, probability_percent: 85, hit: false },
     ];
     const result = evaluateThreeLegMegaPackageBacktest(picks);
-    expect(result.balanced_rank_allocation.paired_packages).toBe(2);
-    expect(result.balanced_rank_allocation.baseline.hit_rate_percent).toBe(0);
-    expect(result.balanced_rank_allocation.candidate.hit_rate_percent).toBe(50);
-    expect(result.balanced_rank_allocation.hit_rate_change_percentage_points).toBe(50);
-    expect(result.balanced_rank_allocation_promotion_gate_passed).toBe(false);
+    expect(result.balanced_rank_allocation.holdout.paired_packages).toBe(2);
+    expect(result.balanced_rank_allocation.holdout.baseline.hit_rate_percent).toBe(0);
+    expect(result.balanced_rank_allocation.holdout.candidate.hit_rate_percent).toBe(50);
+    expect(result.balanced_rank_allocation.holdout.hit_rate_change_percentage_points).toBe(50);
+    expect(result.balanced_rank_allocation.promotion_gate_passed).toBe(false);
   });
 
   it("measures stricter P thresholds without changing the live P>65 baseline", () => {
