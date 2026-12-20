@@ -679,12 +679,13 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
     if (!current || probability > Number(current.probability)) bestByFixture.set(fixtureKey, candidate);
   }
 
-  // Quote discovery only: include up to 20 candidates so fresh server-side
-  // prices can determine the final AKO without weakening any odds/EV checks.
+  // Quote discovery starts with exactly the minimum leg count. If the fresh
+  // prices produce AKO <2.80, the caller increases minimumLegs and retries
+  // with the next strongest distinct fixture, one leg at a time.
   if (bestByFixture.size < minimumLegs) return [];
   return [...bestByFixture.values()]
     .sort((left, right) => Number(right.probability) - Number(left.probability))
-    .slice(0, JACKPOT_MAX_LEGS);
+    .slice(0, minimumLegs);
 }
 
 export function buildSingleCouponBatch<T extends { match_id: string; fixture_key?: string; probability: number | null }>(
@@ -769,7 +770,7 @@ export function buildAutomaticCouponPackage<T extends {
   mega.flat().forEach((candidate) => usedFixtureKeys.add(couponFixtureKey(candidate)));
 
   const afterMega = eligible.filter((candidate) => !usedFixtureKeys.has(couponFixtureKey(candidate)));
-  const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega, COUPON_SIZE) : [];
+  const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega, undefined, JACKPOT_MIN_LEGS) : [];
   if (jackpotCount === 1 && !jackpot.length) return null;
   if (jackpot.some((candidate) => usedFixtureKeys.has(couponFixtureKey(candidate)))) return null;
 
