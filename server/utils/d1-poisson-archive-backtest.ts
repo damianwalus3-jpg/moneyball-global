@@ -118,6 +118,7 @@ export interface CouponModelEnhancementComparison {
   baseline_label: string;
   paired_fixtures: number;
   baseline: CouponSelectionMetrics;
+  baseline_package_comparison: CouponPackageModelComparison;
   candidates: CouponModelEnhancementCandidate[];
   xg_eligible_targets: number;
   methodology: string;
@@ -1058,6 +1059,10 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     baseline_label: "Poisson ze świeżością · 730 dni (model live)",
     paired_fixtures: liveCouponBaselineByFixture.size,
     baseline: couponSelectionMetricsForRows([...liveCouponBaselineByFixture.values()], liveCouponBaselineByFixture.size),
+    baseline_package_comparison: compareThreeLegMegaPackageModels(
+      liveCouponPackagePicks,
+      liveCouponPackagePicks,
+    ),
     candidates: couponEnhancementCandidates,
     xg_eligible_targets: xgEligibleTargets,
     methodology: "Chronologiczny podział identycznych targetów: pierwsze 60% development (wybór kandydatów), kolejne 20% validation, ostatnie 20% końcowy holdout. Każdy blok raportuje osobno baseline i kandydata, na tych samych meczach. W każdym meczu wybieramy najwyższy typ P > 65%, maksymalnie jeden typ na mecz; bez historycznych kursów nie mierzymy EV ani ROI.",
