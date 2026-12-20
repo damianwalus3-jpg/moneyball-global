@@ -35,7 +35,19 @@ Branch: `benchmark/three-leg-mega-package-selection-20261220`
 - This remains read-only. It does not change model parameters, live coupon selection, bookmaker policy, P>65%, EV>=+3%, fresh quote requirement, no-repeat rules or €5 stake.
 - Important limitation: public archive has no reliable historical bookmaker odds; this benchmark cannot recreate the EV +3% filter, six-hour quote freshness, exact historical bookmaker availability, final live coupon composition or ROI. Passing this benchmark would still require a fresh-quote shadow test before any live rollout.
 
-## Verification pending
-- PR and CI for the new package-level benchmark.
-- Review actual production result of the report on the owner's authenticated Moneyball session.
-- Do not claim improved production coupon hit rate until the report passes the chronological gates and future settled coupons corroborate it.
+## Final verification — production deployment completed
+
+- PR #341 merged and added the package-level MEGA benchmark to the authenticated archive-backtest report.
+- PR #342 merged and fixed the diversification experiment to search the complete candidate pool after the three MAIN selections, rather than only the next six baseline MEGA candidates.
+- Final PR CI #2715: SUCCESS. Main CI #2716: SUCCESS.
+- Main commit: `193421bb871b2fb4b584c97d42e971f2b61eadd0`.
+- Cloudflare production deploy #1529: SUCCESS. The deployment run also passed the read-only production SQL smoke tests and verified all four production D1 databases with 16/16 migrations each.
+- Public production health after deployment: `ok=true`; main, predictions A, predictions B and odds databases each report `ready=true`, `migrations_applied=16`, `migrations_required=16`, no missing tables.
+- Vercel free deployment quota remains exhausted, but it is not the production deployment path; Cloudflare is the deployed Worker.
+
+## What this does — and does not — prove
+
+- The code and diagnostic report are now on production. The benchmark remains measurement-only; the live scanner, Poisson 730d, MAIN/MEGA/JACKPOT selection, P>65%, EV>=+3%, current provider quote, no-repeat rule and €5 per coupon are unchanged.
+- The latest public health snapshot still reports the 2026-12-20 12:00:46Z result-sync run as `partial`. It saved 91 verified results, but API-Football was skipped because the shared cooldown state returned `COOLDOWN_STATE_UNAVAILABLE`; TheSportsDB also returned HTTP 429 for some requests. This is not a new successful archive-import or coupon-settlement confirmation.
+- The authenticated archive backtest has not been run/read in the owner's session from this environment. No real package-level development/validation/holdout counts or results have therefore been observed yet.
+- Do not report a live coupon hit-rate improvement until the deployed MEGA package report shows sufficient paired samples and passes validation plus untouched holdout. Even then, confirm against future settled live coupons; public archive prices cannot reconstruct EV>=+3%, freshness, bookmaker availability or historical ROI.
