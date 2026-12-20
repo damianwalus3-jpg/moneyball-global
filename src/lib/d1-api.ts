@@ -413,6 +413,7 @@ export interface D1ResultsSyncSummary {
   verified_results_saved?: number;
   predictions_settled?: number;
   coupons_settled?: number;
+  rejected_pending_predictions_ignored?: number;
   unsupported_pending_predictions?: number;
   unsupported_pending_market_selections?: Record<string, number>;
   coupon_leg_snapshot_settlements?: number;
