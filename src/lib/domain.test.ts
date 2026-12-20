@@ -195,6 +195,21 @@ describe("automatic six-coupon package", () => {
     expect(jackpot.reduce((total, pick) => total * pick.probability / 100, 1)).toBeCloseTo(0.81, 8);
   });
 
+  it("preserves an exact three-leg JACKPOT combo when a two-leg combo has the same total-price bucket", () => {
+    const candidates = [
+      { match_id: "short-1", probability: 99, odds: 1.7 },
+      { match_id: "short-2", probability: 99, odds: 1.7 },
+      { match_id: "three-1", probability: 95, odds: 1.7 },
+      { match_id: "three-2", probability: 90, odds: 1.3 },
+      { match_id: "three-3", probability: 89, odds: 2.89 / (1.7 * 1.3) },
+    ];
+    expect(buildJackpotCoupon(candidates)).toHaveLength(2);
+    const exactThree = buildJackpotCoupon(candidates, 3);
+    expect(exactThree).toHaveLength(3);
+    const combinedOdds = exactThree.reduce((total, pick) => total * Number(pick.odds), 1);
+    expect(combinedOdds).toBeCloseTo(2.89, 8);
+  });
+
   it("uses probability-ranked JACKPOT candidates when immutable historical odds cannot form a combo", () => {
     const candidates = [
       { match_id: "j1", probability: 91, odds: null },
@@ -209,14 +224,18 @@ describe("automatic six-coupon package", () => {
     // The returned candidates still require a fresh provider-quote check at the API boundary.
   });
 
-  it("keeps the existing target-band optimizer when immutable odds already provide a candidate", () => {
+  it("does not pass a two-leg 2.80–3.00 combination to the automatic three-leg JACKPOT save", () => {
     const candidates = [
       { match_id: "old-1", probability: 90, odds: 1.7 },
       { match_id: "old-2", probability: 90, odds: 1.7 },
       { match_id: "fallback", probability: 85, odds: null },
     ];
+    // The historical two-leg combination is 2.89, but the daily save boundary
+    // uses targetLegs=3. Automatic fallback must therefore provide three fixtures.
+    expect(buildJackpotCoupon(candidates)).toHaveLength(2);
     const selected = buildJackpotCouponCandidatesForLiveQuotes(candidates);
-    expect(selected.map((candidate) => candidate.match_id)).toEqual(["old-1", "old-2"]);
+    expect(selected.map((candidate) => candidate.match_id)).toEqual(["old-1", "old-2", "fallback"]);
+    expect(selected).toHaveLength(3);
   });
 
   it("builds only missing coupon groups without reusing fixtures already taken by earlier groups", () => {

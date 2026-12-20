@@ -505,14 +505,16 @@ export const JACKPOT_MAX_ODDS = 3.0;
 
 /**
  * Select distinct matches whose frozen odds produce an AKO in the requested 2.80–3.00 band.
- * Among combinations inside the target band, prefer the closest total price,
- * then the highest combined model probability, then fewer legs.
+ * When requiredLegs is supplied, return only combinations with exactly that many legs.
+ * Among valid combinations, maximize combined model probability; price distance breaks ties.
  */
 export function buildJackpotCoupon<T extends {
   match_id: string;
   probability: number | null;
   odds: number | null;
-}>(candidates: T[]): T[] {
+}>(candidates: T[], requiredLegs?: number): T[] {
+  if (requiredLegs != null &&
+      (!Number.isSafeInteger(requiredLegs) || requiredLegs < 1 || requiredLegs > 20)) return [];
   const bestByMatch = new Map<string, T>();
   for (const candidate of candidates) {
     const probability = Number(candidate.probability);
@@ -536,7 +538,8 @@ export function buildJackpotCoupon<T extends {
     const probability = Number(candidate.probability) / 100;
     const additions: State[] = [];
     for (const state of states) {
-      if (state.legs.length >= 20) continue;
+      const maximumLegs = requiredLegs ?? 20;
+      if (state.legs.length >= maximumLegs) continue;
       const combined = state.odds * price;
       if (combined <= JACKPOT_MAX_ODDS) {
         additions.push({
@@ -549,29 +552,54 @@ export function buildJackpotCoupon<T extends {
     states = [...states, ...additions];
 
     // Collapse nearly identical prices, retaining the more likely combination.
-    const byPrice = new Map<number, State>();
+    const byPrice = new Map<string, State>();
     for (const state of states) {
       if (state.legs.length === 0) continue;
       const bucket = Math.round(Math.log(state.odds) * 5000);
-      const current = byPrice.get(bucket);
+      // Exact-leg automatic selection must retain separate partial states for
+      // each leg count; otherwise a two-leg state can erase a valid three-leg
+      // state with a nearly identical combined price.
+      const key = requiredLegs == null ? String(bucket) : state.legs.length + ":" + bucket;
+      const current = byPrice.get(key);
       if (!current || state.probability > current.probability ||
           (state.probability === current.probability && state.legs.length < current.legs.length)) {
-        byPrice.set(bucket, state);
+        byPrice.set(key, state);
       }
     }
     states = [...byPrice.values()];
     if (states.length > maxStates) {
-      states.sort((a, b) =>
-        Math.abs(Math.log(a.odds / JACKPOT_TARGET_ODDS)) -
-          Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
-        b.probability - a.probability ||
-        a.legs.length - b.legs.length
-      );
-      states = states.slice(0, maxStates);
+      if (requiredLegs == null) {
+        states.sort((a, b) =>
+          Math.abs(Math.log(a.odds / JACKPOT_TARGET_ODDS)) -
+            Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
+          b.probability - a.probability ||
+          a.legs.length - b.legs.length
+        );
+        states = states.slice(0, maxStates);
+      } else {
+        // Keep a separate search budget for each leg count. A large number of
+        // one/two-leg partial states must not crowd out every exact three-leg
+        // candidate before the target-odds filter is applied.
+        const byLegCount = new Map<number, State[]>();
+        for (const state of states) {
+          const bucket = byLegCount.get(state.legs.length) ?? [];
+          bucket.push(state);
+          byLegCount.set(state.legs.length, bucket);
+        }
+        states = [...byLegCount.values()].flatMap((bucket) => {
+          bucket.sort((a, b) =>
+            Math.abs(Math.log(a.odds / JACKPOT_TARGET_ODDS)) -
+              Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
+            b.probability - a.probability
+          );
+          return bucket.slice(0, maxStates);
+        });
+      }
     }
   }
 
   const qualified = states.filter((state) =>
+    (requiredLegs == null || state.legs.length === requiredLegs) &&
     state.odds >= JACKPOT_MIN_ODDS && state.odds <= JACKPOT_MAX_ODDS
   );
   // The target price is a constraint, not the objective. Inside the allowed
@@ -596,8 +624,10 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
   probability: number | null;
   odds: number | null;
 }>(candidates: T[]): T[] {
-  const historicalQuoteCandidate = buildJackpotCoupon(candidates);
-  if (historicalQuoteCandidate.length) return historicalQuoteCandidate;
+  // The automatic save boundary expects exactly three JACKPOT legs.
+  // A two-leg 2.80–3.00 combination is not a valid candidate for that endpoint.
+  const historicalQuoteCandidate = buildJackpotCoupon(candidates, COUPON_SIZE);
+  if (historicalQuoteCandidate.length === COUPON_SIZE) return historicalQuoteCandidate;
 
   const bestByMatch = new Map<string, T>();
   for (const candidate of candidates) {
@@ -695,7 +725,7 @@ export function buildAutomaticCouponPackage<T extends {
   mega.flat().forEach((candidate) => usedMatchIds.add(candidate.match_id));
 
   const afterMega = eligible.filter((candidate) => !usedMatchIds.has(candidate.match_id));
-  const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega) : [];
+  const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega, COUPON_SIZE) : [];
   if (jackpotCount === 1 && !jackpot.length) return null;
   if (jackpot.some((candidate) => usedMatchIds.has(candidate.match_id))) return null;
 
