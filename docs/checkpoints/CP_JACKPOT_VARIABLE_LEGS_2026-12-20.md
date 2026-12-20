@@ -16,18 +16,18 @@ Pozwolić automatycznemu JACKPOT dobierać więcej niż trzy zdarzenia, gdy jest
 ## Implementacja na branch
 - Optymalizator JACKPOT może dobrać 3–20 nóg w niezmienionym przedziale AKO.
 - Preferuje kombinację z najwyższym iloczynem prawdopodobieństw; przy remisie bierze kombinację bliższą AKO 2,90, a następnie z mniejszą liczbą nóg.
-- Jeśli historyczne, zamrożone kursy nie pozwalają znaleźć kombinacji, generator przekazuje do 20 kandydatów do sprawdzenia świeżych kursów przez backend.
+- Jeśli historyczne, zamrożone kursy nie pozwalają znaleźć kombinacji, generator rozpoczyna od 3 najlepszych kandydatów i przy świeżym AKO <2,80 dodaje kolejny typ w każdym retry, maksymalnie do 20 nóg.
 - Backend odrzuca JACKPOT poniżej 3 lub powyżej 20 nóg.
 - Jeśli świeże AKO jest poniżej 2,80, retry zwiększa minimalną liczbę nóg zamiast usuwać nogę (usunięcie obniżyłoby AKO jeszcze bardziej).
 - Jeśli świeże AKO przekracza 3,00, retry odrzuca nogę z najwyższym świeżym kursem i ponawia selekcję.
-- Funkcje AKO, łącznego prawdopodobieństwa i rozliczenia obsługują do 20 nóg.
+- Funkcje AKO i łącznego prawdopodobieństwa obsługują do 20 nóg; rozliczenie standardowych kuponów nadal wymaga 1 lub 3 nóg, a zmienny tryb JACKPOT jest jawnie włączany.
 - Każda noga nadal przechodzi serwerowe sprawdzenie P>=75%, świeżego kursu oraz EV>=+5%.
 
 ## Testy dodane/zmienione
 - Cztery nogi po kursie 1,30 dają AKO 2,8561 i powinny być możliwe do wyboru.
 - Test selekcji nadal odrzuca nogi poniżej P=75%.
 - Testy AKO, łącznego prawdopodobieństwa i rozliczenia dla kuponu czterozdarzeniowego.
-- Fallback przekazuje wiele kandydatów do świeżego sprawdzenia, nie zatwierdza ich automatycznie.
+- Fallback rozszerza kupon stopniowo o jedną nogę, gdy świeże AKO jest poniżej 2,80; serwer każdorazowo zatwierdza świeże kursy i EV.
 
 ## Ważne ograniczenie
 Większa liczba nóg nie oznacza automatycznie większej skuteczności kuponu. Przy niezależności zdarzeń łączna szansa trafienia to iloczyn prawdopodobieństw nóg, więc każda dodatkowa noga obniża szansę pełnego trafienia. Celem zmiany jest dopasowanie AKO bez wymuszania dokładnie trzech nóg, a nie obietnica wygranej. Skuteczność oceniamy na rzeczywistych, rozliczonych kuponach.
