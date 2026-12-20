@@ -279,6 +279,10 @@ describe("balanced allocation of two MEGA coupons", () => {
       return day < 70;
     });
     const result = evaluateThreeLegMegaPackageBacktest(incomplete);
+    expect(result.balanced_allocation.eligible_package_days.validation).toBe(14);
+    expect(result.balanced_allocation.eligible_package_days.holdout).toBe(14);
+    expect(result.balanced_allocation.validation.paired_packages).toBe(28);
+    expect(result.balanced_allocation.holdout.paired_packages).toBe(28);
     expect(result.balanced_allocation.promotion_gate_passed).toBe(false);
     expect(result.balanced_allocation.promotion_gate_reason).toContain("minimum 30");
   });
