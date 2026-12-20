@@ -105,6 +105,13 @@ describe("deterministic daily coupon request IDs", () => {
 });
 
 describe("expanded automatic package request IDs", () => {
+  it("uses a dedicated daily idempotency namespace for Kupony Tadzia", () => {
+    const tadzia = dailyCouponPackageRequestId("2026-12-20", "TADZIA");
+    expect(tadzia).toBe("00000000-0000-4000-8000-202612201004");
+    expect(tadzia).not.toBe(dailyCouponPackageRequestId("2026-12-19", "TADZIA"));
+    expect(tadzia).not.toBe(dailyCouponPackageRequestId("2026-12-20", "JACKPOT"));
+  });
+
   it("uses a separate stable idempotency namespace per day and coupon type", () => {
     const ids = (["MAIN", "MEGA", "JACKPOT"] as const).map((type) =>
       dailyCouponPackageRequestId("2026-12-18", type)
