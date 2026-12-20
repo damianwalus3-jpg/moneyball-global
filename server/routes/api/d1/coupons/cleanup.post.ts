@@ -10,7 +10,7 @@ import {
 
 const CONFIRMATION = "CLEAR_COUPON_HISTORY_FROM_2026_12_17";
 const DELETE_FILTER =
-  "(created_at < ? OR UPPER(TRIM(COALESCE(coupon_type, ''))) NOT IN ('MAIN', 'MEGA', 'JACKPOT', 'TEST'))";
+  "(created_at < ? OR UPPER(TRIM(COALESCE(coupon_type, ''))) NOT IN ('MAIN', 'MEGA', 'JACKPOT', 'TADZIA', 'TEST'))";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -35,7 +35,8 @@ export default defineHandler(async (event) => {
         "SELECT COUNT(*) AS total, " +
           "SUM(CASE WHEN created_at < ? THEN 1 ELSE 0 END) AS before_start, " +
           "SUM(CASE WHEN UPPER(TRIM(COALESCE(coupon_type, ''))) = 'EXTRA' THEN 1 ELSE 0 END) AS extra, " +
-          "SUM(CASE WHEN UPPER(TRIM(COALESCE(coupon_type, ''))) NOT IN ('MAIN', 'MEGA', 'EXTRA', 'JACKPOT', 'TEST') THEN 1 ELSE 0 END) AS other, " +
+          "SUM(CASE WHEN UPPER(TRIM(COALESCE(coupon_type, ''))) = 'TADZIA' THEN 1 ELSE 0 END) AS tadzia, " +
+          "SUM(CASE WHEN UPPER(TRIM(COALESCE(coupon_type, ''))) NOT IN ('MAIN', 'MEGA', 'EXTRA', 'JACKPOT', 'TADZIA', 'TEST') THEN 1 ELSE 0 END) AS other, " +
           "SUM((SELECT COUNT(*) FROM coupon_legs l WHERE l.owner_id = c.owner_id AND l.coupon_id = c.id)) AS coupon_legs, " +
           "SUM((SELECT COUNT(*) FROM moneyball_jackpot_entries j WHERE j.owner_id = c.owner_id AND j.coupon_id = c.id)) AS jackpot_entries " +
           "FROM coupons c WHERE c.owner_id = ? AND " + DELETE_FILTER,
@@ -68,6 +69,7 @@ export default defineHandler(async (event) => {
       deleted_coupons: asCount(results[3]?.meta?.changes),
       before_start: asCount(preview["before_start"]),
       extra: asCount(preview["extra"]),
+      tadzia: asCount(preview["tadzia"]),
       other: asCount(preview["other"]),
       deleted_coupon_legs: asCount(preview["coupon_legs"]),
       jackpot_entries_deleted: asCount(results[2]?.meta?.changes),
