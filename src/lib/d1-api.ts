@@ -2,7 +2,7 @@ import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, Dashb
 import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
 
-export type D1CouponType = "MAIN" | "MEGA" | "JACKPOT";
+export type D1CouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
 export interface D1CouponWriteOptions {
   requestId: string;
@@ -34,6 +34,7 @@ export interface D1CouponHistoryCleanupResult {
   before_start: number;
   extra: number;
   other: number;
+  tadzia: number;
   deleted_coupon_legs: number;
   jackpot_entries_deleted: number;
   bankroll_transactions_detached: number;
@@ -799,7 +800,7 @@ export async function createD1CouponBatch(
   if (!batches.length) throw new Error("Brak kuponów do zapisania.");
   if (options.stake !== 5) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 €.");
   if ((options.targetLegs === 1 && options.couponType !== "MAIN") ||
-      (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "JACKPOT")) {
+      (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "JACKPOT" && options.couponType !== "TADZIA")) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
 
