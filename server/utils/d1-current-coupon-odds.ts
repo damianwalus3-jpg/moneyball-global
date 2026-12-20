@@ -34,10 +34,11 @@ export function selectFreshCouponQuoteForExpectedValue<T extends ProviderOddsQuo
   rows: readonly T[],
   probabilityPercent: number,
   nowMs = Date.now(),
+  minimumExpectedValue = 0.03,
 ): T | null {
   const normalized = rows.map((row) => ({
     ...row,
     suspended: !(row.suspended === false || Number(row.suspended) === 0),
   }) as T);
-  return selectProviderQuoteForMinimumExpectedValue(normalized, probabilityPercent, 0.03, nowMs);
+  return selectProviderQuoteForMinimumExpectedValue(normalized, probabilityPercent, minimumExpectedValue, nowMs);
 }
