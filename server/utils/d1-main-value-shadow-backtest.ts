@@ -77,7 +77,7 @@ function isValidHistoricalPick(pick: MainValueHistoricalPick): boolean {
     Date.parse(pick.odds_price_timestamp),
   ];
   return Boolean(pick.fixture_key.trim()) &&
-    Number.isFinite(kickoff) && Number.isFinite(odds) && odds > 1 &&
+    Number.isFinite(kickoff) && kickoff >= Date.parse("2024-01-01T00:00:00Z") && Number.isFinite(odds) && odds > 1 &&
     Number.isFinite(probability) && probability > 65 && probability <= 100 &&
     timestamps.every((time) => Number.isFinite(time) && time <= kickoff && kickoff - time <= 6 * 60 * 60 * 1000);
 }
