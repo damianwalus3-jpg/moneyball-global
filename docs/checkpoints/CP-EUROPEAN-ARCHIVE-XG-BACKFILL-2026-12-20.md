@@ -13,7 +13,8 @@ Date: 2026-12-20 (Europe/Brussels)
 - The experimental xG blend exists only as explicit backtest candidates at weights 20%, 35% and 50%.
 - Each target requires at least four earlier complete xG matches for both teams. All inputs are strictly before kickoff.
 - Candidate metrics are paired with the current 730-day baseline and reported in chronological development (60%), validation (20%) and untouched holdout (20%). Insufficient xG coverage yields no candidate forecast and is not included in its paired score.
-- xG cannot be promoted to production without consistent improvements on validation and holdout, improved or non-worsening Brier/log loss, and sufficient coverage across leagues and seasons.
+- xG candidates remain visible in the backtest reports but are excluded from the existing one-window production promotion selector. They cannot be selected automatically for live promotion.
+- xG cannot be promoted to production without consistent improvements across multiple later chronological windows, improved or non-worsening Brier/log loss, and sufficient coverage across leagues and seasons.
 
 ## Limitations
 - API-Football fixture statistics coverage varies by competition and season. A missing xG response remains missing, rather than a synthetic estimate.
