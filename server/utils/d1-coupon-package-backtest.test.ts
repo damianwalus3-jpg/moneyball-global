@@ -36,6 +36,26 @@ describe("three-leg MEGA package benchmark", () => {
     expect(result.league_diversified_promotion_gate_passed).toBe(false);
   });
 
+  it("alternates the six MEGA-ranked fixtures between the two packages without changing MAIN reservations", () => {
+    const picks = [
+      { fixture_id: 1, league_id: 1, kickoff_at: date, probability_percent: 95, hit: true },
+      { fixture_id: 2, league_id: 2, kickoff_at: date, probability_percent: 94, hit: true },
+      { fixture_id: 3, league_id: 3, kickoff_at: date, probability_percent: 93, hit: true },
+      { fixture_id: 4, league_id: 4, kickoff_at: date, probability_percent: 90, hit: true },
+      { fixture_id: 5, league_id: 4, kickoff_at: date, probability_percent: 89, hit: false },
+      { fixture_id: 6, league_id: 4, kickoff_at: date, probability_percent: 88, hit: true },
+      { fixture_id: 7, league_id: 4, kickoff_at: date, probability_percent: 87, hit: false },
+      { fixture_id: 8, league_id: 4, kickoff_at: date, probability_percent: 86, hit: true },
+      { fixture_id: 9, league_id: 4, kickoff_at: date, probability_percent: 85, hit: false },
+    ];
+    const result = evaluateThreeLegMegaPackageBacktest(picks);
+    expect(result.balanced_rank_allocation.paired_packages).toBe(2);
+    expect(result.balanced_rank_allocation.baseline.hit_rate_percent).toBe(0);
+    expect(result.balanced_rank_allocation.candidate.hit_rate_percent).toBe(50);
+    expect(result.balanced_rank_allocation.hit_rate_change_percentage_points).toBe(50);
+    expect(result.balanced_rank_allocation_promotion_gate_passed).toBe(false);
+  });
+
   it("measures stricter P thresholds without changing the live P>65 baseline", () => {
     const picks = [
       { fixture_id: 1, league_id: 1, kickoff_at: date, probability_percent: 95, hit: true },
