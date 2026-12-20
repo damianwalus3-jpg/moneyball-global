@@ -184,7 +184,7 @@ export function reconcileBrowserApiFootballOddsCursor(input: {
   notes: string | null;
 }): boolean {
   if (input.status !== "completed" || !input.notes?.includes("API-Football: checked_partial")) return false;
-  const persisted = input.notes.match(/kursy strony:\\s*(\\d+)\\s*\\/\\s*(\\d+)\\s*\\(częściowo\\)/i);
+  const persisted = input.notes.match(/kursy strony:\s*(\d+)\s*\/\s*(\d+)\s*\(częściowo\)/i);
   if (!persisted) return false;
   const pagesFetched = Number(persisted[1]);
   const pagesTotal = Number(persisted[2]);
