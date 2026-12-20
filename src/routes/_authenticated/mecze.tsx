@@ -266,18 +266,19 @@ function Mecze(){
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
  const scan=useMutation({
   mutationFn:runD1DailyScan,
-  onSuccess:async(result:D1ScanResult)=>{
-   toast.success("Skan zakończony: "+result.matches_found+" meczów, "+result.approved+" zatwierdzonych, "+result.rejected+" odrzuconych."+
+  onSuccess:(result:D1ScanResult)=>{
+   toast.success("Skan zakończony: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych propozycji rynkowych."+
     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
-   await Promise.all([
+   // The scan request has completed. Refreshes and coupon generation are
+   // post-scan work and must not keep the primary scan button in its pending state.
+   void Promise.all([
     client.invalidateQueries({queryKey:["live-d1-match-page"]}),
     client.invalidateQueries({queryKey:["d1-latest-scan-run"]}),
     client.invalidateQueries({queryKey:["d1-dashboard"]}),
     client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
     client.invalidateQueries({queryKey:["live-d1-statistics"]}),
    ]);
-   await runAutomaticCouponGeneration(result.scan_id??null);
-
+   void runAutomaticCouponGeneration(result.scan_id??null);
   },
   onError:(e:Error)=>toast.error(e.message),
  });
