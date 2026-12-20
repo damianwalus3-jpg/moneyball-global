@@ -120,6 +120,49 @@ function Statystyki(){
    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Wybrane do kuponów</div><div className="num text-2xl font-semibold">{s.selection_groups.selected.total}</div><div className="mt-1 text-sm">W: {s.selection_groups.selected.won} · P: {s.selection_groups.selected.lost} · Oczekujące: {s.selection_groups.selected.pending}</div><div className="mt-1 text-sm font-semibold">Skuteczność: {fmtPct(s.selection_groups.selected.win_rate)}</div></div>
    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Odrzucone, niewybrane</div><div className="num text-2xl font-semibold">{s.selection_groups.rejected_unselected.total}</div><div className="mt-1 text-sm text-muted-foreground">Osobna grupa kontrolna — nie jest mieszana z prognozami zaakceptowanymi.</div></div>
   </div></section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">Test niezależny · te same mecze</div><h2 className="mt-1 font-bold uppercase">Moneyball vs API-Football Pro</h2><p className="mt-1 text-xs text-muted-foreground">Porównanie tylko kompletnych prognoz 1X2 zapisanych przed kickoffem i tych samych meczów z potwierdzonym wynikiem. Prognozy Pro pozostają shadow-only.</p></div>
+    <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Wspólna próba</div><div className="num text-2xl font-bold">{s.provider_forecast_comparison.paired_fixtures}</div></div>
+   </div>
+   {s.provider_forecast_comparison.paired_fixtures===0?<p className="mt-3 text-sm text-muted-foreground">Brak wspólnych, kompletnych prognoz przedmeczowych z potwierdzonym wynikiem. Dostępne migawki Pro: {s.provider_forecast_comparison.snapshots_available} · odpowiedzi bez prognozy: {s.provider_forecast_comparison.snapshots_no_data}. To nie jest błąd modelu — brakuje jeszcze sparowanych danych do oceny.</p>:<>
+    <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+     <div className="rounded-lg border border-border p-3"><div className="eyebrow">Moneyball · trafność</div><div className="num mt-1 text-xl font-bold">{fmtPct(s.provider_forecast_comparison.moneyball?.accuracy_percent??null)}</div></div>
+     <div className="rounded-lg border border-border p-3"><div className="eyebrow">API-Football · trafność</div><div className="num mt-1 text-xl font-bold">{fmtPct(s.provider_forecast_comparison.api_football?.accuracy_percent??null)}</div></div>
+     <div className="rounded-lg border border-border p-3"><div className="eyebrow">Moneyball · Brier</div><div className="num mt-1 text-xl font-bold">{s.provider_forecast_comparison.moneyball?.brier_score.toFixed(3)??"—"}</div></div>
+     <div className="rounded-lg border border-border p-3"><div className="eyebrow">API-Football · Brier</div><div className="num mt-1 text-xl font-bold">{s.provider_forecast_comparison.api_football?.brier_score.toFixed(3)??"—"}</div></div>
+    </div>
+    <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+     <div><span className="text-muted-foreground">Zmiana trafności Pro względem Moneyball</span><div className="num font-semibold">{s.provider_forecast_comparison.api_football_accuracy_delta_percentage_points==null?"—":(s.provider_forecast_comparison.api_football_accuracy_delta_percentage_points>0?"+":"")+s.provider_forecast_comparison.api_football_accuracy_delta_percentage_points.toFixed(1)+" pp"}</div></div>
+     <div><span className="text-muted-foreground">Zmiana Brier Pro minus Moneyball</span><div className="num font-semibold">{s.provider_forecast_comparison.api_football_brier_delta==null?"—":(s.provider_forecast_comparison.api_football_brier_delta>0?"+":"")+s.provider_forecast_comparison.api_football_brier_delta.toFixed(3)+" (niżej = lepiej)"}</div></div>
+    </div>
+   </>}
+   {s.provider_forecast_comparison.status==="insufficient_sample"&&<p className="mt-3 text-xs text-warning">Próba jest mniejsza niż {s.provider_forecast_comparison.minimum_sample_size}. Nie wolno na tej podstawie wybierać zwycięskiego modelu ani łączyć prognoz.</p>}
+   {s.provider_forecast_comparison.status==="reviewable"&&<p className="mt-3 text-xs text-muted-foreground">Próba osiągnęła minimum techniczne. Przed zmianą produkcji nadal wymagane są kolejne niezależne okna chronologiczne i kontrola kalibracji.</p>}
+   <p className="mt-2 text-[11px] text-muted-foreground">{s.provider_forecast_comparison.note}</p>
+  </section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">Kontrola błędu prognoz</div><h2 className="mt-1 font-bold uppercase">Kalibracja według rynku i wyboru</h2><p className="mt-1 text-xs text-muted-foreground">Średnie prawdopodobieństwo zestawiamy z faktycznym odsetkiem trafień. Brier i log loss mierzą błąd probabilistyczny — niższa wartość jest lepsza.</p></div>
+    <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Zweryfikowane typy</div><div className="num text-2xl font-bold">{s.market_calibration.sample}</div></div>
+   </div>
+   {s.market_calibration.groups.length===0?<p className="mt-3 text-sm text-muted-foreground">Brak zatwierdzonych i rozliczonych typów bieżącego modelu do kalibracji.</p>:<div className="mt-3 space-y-3">
+    {s.market_calibration.groups.map(group=><article key={group.market+"|"+group.selection} className="rounded-lg border border-border p-3">
+     <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{group.market==="1X2"?"1X2":group.market==="DOUBLE_CHANCE"?"Double Chance":"Gole / BTTS"} · {group.selection}</div><div className="text-xs text-muted-foreground">N = {group.sample}{group.sample_warning?" · mała próba":""}</div></div>
+     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div><div className="eyebrow">Trafność</div><div className="num font-semibold">{fmtPct(group.hit_rate_percent)}</div></div>
+      <div><div className="eyebrow">Średnie P modelu</div><div className="num font-semibold">{fmtPct(group.mean_probability_percent)}</div></div>
+      <div><div className="eyebrow">Brier</div><div className="num font-semibold">{group.brier_score.toFixed(3)}</div></div>
+      <div><div className="eyebrow">Log loss</div><div className="num font-semibold">{group.log_loss.toFixed(3)}</div></div>
+     </div>
+     {group.bins.length>0&&<div className="mt-3 overflow-x-auto"><div className="min-w-[420px]">
+      <div className="grid grid-cols-4 gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground"><div>Przedział P</div><div>Próba</div><div>Śr. P</div><div>Rzeczywista trafność</div></div>
+      {group.bins.map(bin=><div key={bin.label} className="grid grid-cols-4 gap-2 border-b border-border/60 py-1.5 text-xs"><div>{bin.label}</div><div className="num">{bin.sample}</div><div className="num">{fmtPct(bin.mean_probability_percent)}</div><div className="num">{fmtPct(bin.observed_hit_rate_percent)} <span className="text-muted-foreground">({bin.calibration_gap_percentage_points>0?"+":""}{bin.calibration_gap_percentage_points.toFixed(1)} pp)</span></div></div>)}
+     </div></div>}
+    </article>)}
+   </div>}
+   <p className="mt-3 text-[11px] text-muted-foreground">Raport obejmuje WYBRANE typy, z wynikiem zweryfikowanym, z modelu MONEYBALL D1 POISSON 1.0. Próg 30 obserwacji jest wyłącznie minimalnym ostrzeżeniem dla raportu; automatyczna kalibracja i zmiana kuponów pozostają wyłączone do czasu walidacji chronologicznej.</p>
+  </section>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Wynik finansowy</h2><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
    <div><div className="eyebrow">Suma stawek</div><div className="num text-xl font-semibold">{fmtMoney(s.finance.total_staked)}</div></div>
    <div><div className="eyebrow">Zwroty</div><div className="num text-xl font-semibold">{fmtMoney(s.finance.total_returned)}</div></div>

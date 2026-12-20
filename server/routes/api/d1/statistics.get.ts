@@ -1,6 +1,7 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding } from "../../../utils/d1-auth";
 import { approvedUnselectedMarketStatistics, approvedUnselectedStatistics, type ApprovedMarketAggregate } from "../../../utils/selection-analytics";
+import { buildMarketSelectionCalibration, compareProviderForecasts, type ProviderForecastInput, type SettledPredictionQualityRow } from "../../../utils/prediction-quality";
 type Aggregate={total:number;approved:number;rejected:number;pending:number;won:number;lost:number;approved_pending:number;approved_won:number;approved_lost:number;approved_void:number};
 type SelectionAggregate=Aggregate & {selected:number;approved_unselected:number;rejected_unselected:number};
 const empty=():Aggregate=>({total:0,approved:0,rejected:0,pending:0,won:0,lost:0,approved_pending:0,approved_won:0,approved_lost:0,approved_void:0});
@@ -87,6 +88,92 @@ export default defineHandler(async(event)=>{
   const unselectedMarketStats=approvedUnselectedMarketStatistics(approvedMarketRows,selectedMarketRows);
   const unselectedByMarket=new Map(unselectedMarketStats.map(row=>[row.market,row]));
   const markets=[...marketMap.values()].map(row=>({...row,approved_unselected:unselectedByMarket.get(row.market)??null}));
+  // Calibration is limited to accepted, verified and settled forecasts from the active D1 Poisson version.
+  // Read every shard because prediction rows are partitioned across main/A/B.
+  const predictionStores=[db,a,b];
+  const calibrationBatches=await Promise.all(predictionStores.map(async(store)=>{
+   const result=await store.prepare(
+    "SELECT id,match_id,market,selection,probability,verdict,settlement_status,verified,created_at " +
+    "FROM predictions WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' " +
+    "AND verdict='WYBRANY' AND verified=1 AND settlement_status IN ('won','lost') " +
+    "AND probability IS NOT NULL AND CAST(probability AS REAL)>65"
+   ).bind(user.id).all<SettledPredictionQualityRow>();
+   return result.results??[];
+  }));
+  const marketCalibration=buildMarketSelectionCalibration(calibrationBatches.flat());
+
+  // Read only pre-kickoff API-Football Pro forecasts for fixtures with an independently verified result.
+  const [providerFixtureResult,providerStatusResult]=await Promise.all([
+   db.prepare(
+    "SELECT f.match_id,f.captured_at,m.kickoff_at,r.home_score,r.away_score," +
+    "f.home_percent,f.draw_percent,f.away_percent " +
+    "FROM api_football_forecasts f " +
+    "INNER JOIN matches m ON m.id=f.match_id AND m.owner_id=f.owner_id " +
+    "INNER JOIN match_results r ON r.match_id=m.id AND r.owner_id=m.owner_id AND r.verified=1 " +
+    "WHERE f.owner_id=? AND f.source='API_FOOTBALL_PRO' AND f.status='available' " +
+    "AND f.captured_at<m.kickoff_at AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+    "ORDER BY f.captured_at DESC LIMIT 10000"
+   ).bind(user.id).all<Record<string,unknown>>(),
+   db.prepare(
+    "SELECT status,COUNT(*) AS count FROM api_football_forecasts " +
+    "WHERE owner_id=? AND source='API_FOOTBALL_PRO' GROUP BY status"
+   ).bind(user.id).all<Record<string,unknown>>()
+  ]);
+  const providerFixtures=providerFixtureResult.results??[];
+  const providerMatchIds=[...new Set(providerFixtures.map(row=>String(row["match_id"]??"")).filter(Boolean))];
+  const providerStatusCounts=new Map((providerStatusResult.results??[]).map(row=>[
+   String(row["status"]??""),Number(row["count"]??0)
+  ]));
+  const providerPredictionRows:Record<string,unknown>[]=[];
+  for(const store of predictionStores){
+   for(let offset=0;offset<providerMatchIds.length;offset+=80){
+    const chunk=providerMatchIds.slice(offset,offset+80);
+    if(!chunk.length)continue;
+    const placeholders=chunk.map(()=>"?").join(",");
+    const result=await store.prepare(
+     "SELECT match_id,selection,probability,created_at FROM predictions " +
+     "WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' AND market='1X2' " +
+     "AND selection IN ('1','X','2') AND verified=1 AND settlement_status IN ('won','lost') " +
+     "AND probability IS NOT NULL AND match_id IN ("+placeholders+") " +
+     "ORDER BY created_at DESC"
+    ).bind(user.id,...chunk).all<Record<string,unknown>>();
+    providerPredictionRows.push(...(result.results??[]));
+   }
+  }
+  const moneyballSelectionsByMatch=new Map<string,Record<string,{probability:number;createdAt:number}>>();
+  for(const row of providerPredictionRows){
+   const matchId=String(row["match_id"]??""),selection=String(row["selection"]??"");
+   const probability=Number(row["probability"]),createdAt=Date.parse(String(row["created_at"]??""));
+   if(!matchId||!["1","X","2"].includes(selection)||!Number.isFinite(probability)||probability<0||probability>100)continue;
+   const vector=moneyballSelectionsByMatch.get(matchId)??{};
+   const current=vector[selection];
+   if(!current||(Number.isFinite(createdAt)&&(!Number.isFinite(current.createdAt)||createdAt>current.createdAt))){
+    vector[selection]={probability,createdAt};
+   }
+   moneyballSelectionsByMatch.set(matchId,vector);
+  }
+  const providerComparisonInputs:ProviderForecastInput[]=providerFixtures.flatMap(row=>{
+   const matchId=String(row["match_id"]??""),vector=moneyballSelectionsByMatch.get(matchId);
+   if(!vector||vector["1"]===undefined||vector["X"]===undefined||vector["2"]===undefined)return [];
+   return [{
+    match_id:matchId,
+    kickoff_at:String(row["kickoff_at"]??""),
+    captured_at:String(row["captured_at"]??""),
+    home_score:row["home_score"] as number|string|null,
+    away_score:row["away_score"] as number|string|null,
+    moneyball_home:vector["1"].probability,
+    moneyball_draw:vector["X"].probability,
+    moneyball_away:vector["2"].probability,
+    provider_home:row["home_percent"] as number|string|null,
+    provider_draw:row["draw_percent"] as number|string|null,
+    provider_away:row["away_percent"] as number|string|null
+   }];
+  });
+  const providerComparison=compareProviderForecasts(providerComparisonInputs);
+  const providerForecastCounts={
+   available:Number(providerStatusCounts.get("available")??0),
+   no_data:Number(providerStatusCounts.get("no_data")??0)
+  };
   const staked=Number(ledger?.["total_staked"]??0),returned=Number(ledger?.["total_returned"]??0),settled=all.won+all.lost;
   return jsonResponse({ok:true,predictions:{...all,win_rate:settled?Math.round(all.won/settled*1000)/10:null},selection_tracking:tracked,
    selection_groups:{selected:{...selected,win_rate:selected.won+selected.lost?Math.round(selected.won/(selected.won+selected.lost)*1000)/10:null},
@@ -94,6 +181,6 @@ export default defineHandler(async(event)=>{
     rejected_unselected:{total:rejectedUnselected}},
    coupons:{total:Number(coupons?.["total"]??0),pending:Number(coupons?.["pending"]??0),won:Number(coupons?.["won"]??0),lost:Number(coupons?.["lost"]??0),void:Number(coupons?.["void"]??0)},
    finance:{total_staked:Math.round(staked*100)/100,total_returned:Math.round(returned*100)/100,net_profit:Math.round((returned-staked)*100)/100,bankroll:balance?.balance_after??null,currency:"EUR"},
-   markets,fresh_quotes:Number(quotes?.count??0)});
+   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
  }catch(error){console.error("[d1-statistics] query failed",error instanceof Error?error.message:String(error));return jsonResponse({ok:false,error:"STATISTICS_QUERY_FAILED"},503);}
 });
