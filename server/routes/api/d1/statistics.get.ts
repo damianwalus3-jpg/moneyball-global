@@ -166,8 +166,14 @@ export default defineHandler(async(event)=>{
    return result.results??[];
   }));
   const marketCalibration=buildMarketSelectionCalibration(calibrationBatches.flat());
-  // Read-only MAIN VALUE experiment: verified settled predictions with a fresh prematch quote.
-  const mainValueShadow=await loadMainValueShadowBacktest(predictionStores,db,user.id);
+  // Read-only MAIN VALUE experiment must never make the existing Statistics endpoint unavailable.
+  let mainValueShadow:ReturnType<typeof buildMainValueShadowBacktest>;
+  try{
+   mainValueShadow=await loadMainValueShadowBacktest(predictionStores,db,user.id);
+  }catch(error){
+   console.error("[d1-statistics] MAIN VALUE shadow skipped",error instanceof Error?error.message:String(error));
+   mainValueShadow=buildMainValueShadowBacktest([]);
+  }
 
   // Read only pre-kickoff API-Football Pro forecasts for fixtures with an independently verified result.
   const [providerFixtureResult,providerStatusResult]=await Promise.all([
