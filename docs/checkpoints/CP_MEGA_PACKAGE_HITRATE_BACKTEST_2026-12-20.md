@@ -26,9 +26,9 @@ Branch: `benchmark/three-leg-mega-package-selection-20261220`
 - New helper: `server/utils/d1-coupon-package-backtest.ts`.
 - New tests: `server/utils/d1-coupon-package-backtest.test.ts`.
 - Integrates with `server/utils/d1-poisson-archive-backtest.ts` and exposes a separate MEGA package comparison in the Matches-page archive backtest report.
-- Baseline simulates the current live selection rule: up to six unique eligible picks per Brussels date, sorted by probability, split into two three-leg MEGA coupons.
+- Baseline mirrors the actual package order: first reserve the top three picks for MAIN, then use the next six unique eligible picks for two three-leg MEGA coupons.
 - Candidate strategy prefers one pick per distinct league within each three-leg coupon where possible, then fills remaining places by highest probability.
-- Only picks strictly above 65% are considered. No repeated fixture within the simulated daily package.
+- Only picks strictly above 65% are considered. A day needs at least nine unique eligible fixtures (three MAIN reservations plus six MEGA legs); no fixture repeats within the simulated package.
 - Package probability is the product of the three leg probabilities. A package wins only when all three historical selections win. Metrics include packages, wins, hit rate, mean predicted combined probability and Brier score.
 - Chronological dates are split 60% development / 20% validation / 20% untouched holdout.
 - Promotion gate requires at least 30 paired packages in both validation and holdout, higher hit rate in both blocks, and Brier no worse than 0.01 in either block.
