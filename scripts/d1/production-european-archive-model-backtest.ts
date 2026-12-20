@@ -259,56 +259,61 @@ async function main(): Promise<void> {
   const couponPackageThresholdSweep = fullComparison.coupon_package_threshold_sweep;
   const balancedMega = fullComparison.coupon_package_comparison.balanced_allocation;
   const rankPartitionSweep = fullComparison.coupon_package_comparison.rank_partition_sweep;
-  const portfolioCell = (value: typeof rankPartitionSweep.candidates[number]["development"]["candidate_portfolio"]) =>
-    value.days === 0
+  const portfolioCell = (value: typeof rankPartitionSweep.candidates[number]["development_portfolio"]) =>
+    value.eligible_days === 0
       ? "—"
-      : value.days_with_at_least_one_win + "/" + value.days + " dni (" +
+      : value.days_with_at_least_one_win + "/" + value.eligible_days + " dni (" +
         percentage(value.at_least_one_win_day_rate_percent) + "), " +
         (value.mean_wins_per_day == null ? "—" : value.mean_wins_per_day.toFixed(3)) + " wygrane/dzień";
+  const portfolioDelta = (
+    candidate: typeof rankPartitionSweep.development_portfolio,
+    baseline: typeof rankPartitionSweep.baseline_portfolio.development,
+  ) => candidate?.at_least_one_win_day_rate_percent == null ||
+       baseline.at_least_one_win_day_rate_percent == null
+      ? "—"
+      : (candidate.at_least_one_win_day_rate_percent - baseline.at_least_one_win_day_rate_percent).toFixed(1) + " pp";
   const rankPartitionTable = () => {
     const cell = (value: typeof rankPartitionSweep.candidates[number]["development"]["candidate"]) =>
       value.packages === 0
         ? "—"
         : value.wins + "/" + value.packages + " (" + percentage(value.hit_rate_percent) + ")";
     return [
-      "#### MEGA — test alternatywnych podziałów sześciu najlepszych typów",
+      "#### MEGA — alternatywne podziały oceniane po wyniku całej pary kuponów",
       "- Testujemy wszystkie 9 alternatywnych podziałów pozycji 1–6 na dwie trójki; historyczne 1–3 / 4–6 jest baseline i nie jest kandydatem.",
-      "- Wariant jest wybierany wyłącznie na development: wyższa trafność pełnych MEGA, Brier jako tie-break. Wybrany podział jest zamrożony na validation i untouched holdout.",
+      "- Wariant jest wybierany wyłącznie na development według odsetka dni, w których przynajmniej jeden z dwóch MEGA trafił; średnia liczba wygranych MEGA/dzień jest tie-breakiem. Następnie układ zostaje zamrożony na validation i untouched holdout.",
       "",
-      "| Pozycje w pierwszym MEGA | Development Δ | Development candidate |",
+      "| Pozycje w pierwszym MEGA | MEGA trafione/N — development | Dni z >=1 wygranym MEGA — development |",
       "|---|---:|---:|",
       ...rankPartitionSweep.candidates.map((candidate) =>
         "| " + candidate.first_coupon_ranks.map((rank) => rank + 1).join(", ") +
-        " | " + (candidate.development.hit_rate_change_percentage_points == null ? "—" : candidate.development.hit_rate_change_percentage_points.toFixed(1) + " pp") +
-        " | " + cell(candidate.development.candidate) + " |"),
+        " | " + cell(candidate.development.candidate) +
+        " | " + portfolioCell(candidate.development_portfolio) + " |"),
       "",
       "Wybrany na development: **" + (rankPartitionSweep.selected_first_coupon_ranks
         ? rankPartitionSweep.selected_first_coupon_ranks.map((rank) => rank + 1).join(", ")
-        : "brak — żadna alternatywa nie poprawiła development") + "**.",
-      "Validation: " + (rankPartitionSweep.validation
-        ? "N=" + rankPartitionSweep.validation.paired_packages +
-          ", baseline " + cell(rankPartitionSweep.validation.baseline) +
-          ", candidate " + cell(rankPartitionSweep.validation.candidate) +
+        : "brak — żadna alternatywa nie poprawiła dziennej skuteczności development") + "**.",
+      "Development — dni z co najmniej jednym wygranym MEGA: baseline " +
+        portfolioCell(rankPartitionSweep.baseline_portfolio.development) +
+        "; kandydat " + portfolioCell(rankPartitionSweep.development_portfolio) +
+        "; Δ " + portfolioDelta(rankPartitionSweep.development_portfolio,rankPartitionSweep.baseline_portfolio.development) + ".",
+      "Validation — dni z co najmniej jednym wygranym MEGA: baseline " +
+        portfolioCell(rankPartitionSweep.baseline_portfolio.validation) +
+        "; kandydat " + portfolioCell(rankPartitionSweep.validation_portfolio) +
+        "; Δ " + portfolioDelta(rankPartitionSweep.validation_portfolio,rankPartitionSweep.baseline_portfolio.validation) + ".",
+      "Untouched holdout — dni z co najmniej jednym wygranym MEGA: baseline " +
+        portfolioCell(rankPartitionSweep.baseline_portfolio.holdout) +
+        "; kandydat " + portfolioCell(rankPartitionSweep.holdout_portfolio) +
+        "; Δ " + portfolioDelta(rankPartitionSweep.holdout_portfolio,rankPartitionSweep.baseline_portfolio.holdout) + ".",
+      "Validation kupony osobno: " + (rankPartitionSweep.validation
+        ? "baseline " + cell(rankPartitionSweep.validation.baseline) +
+          ", kandydat " + cell(rankPartitionSweep.validation.candidate) +
           ", Δ " + (rankPartitionSweep.validation.hit_rate_change_percentage_points == null ? "—" : rankPartitionSweep.validation.hit_rate_change_percentage_points.toFixed(1) + " pp")
         : "brak wybranego wariantu") + ".",
-      "Untouched holdout: " + (rankPartitionSweep.holdout
-        ? "N=" + rankPartitionSweep.holdout.paired_packages +
-          ", baseline " + cell(rankPartitionSweep.holdout.baseline) +
-          ", candidate " + cell(rankPartitionSweep.holdout.candidate) +
+      "Holdout kupony osobno: " + (rankPartitionSweep.holdout
+        ? "baseline " + cell(rankPartitionSweep.holdout.baseline) +
+          ", kandydat " + cell(rankPartitionSweep.holdout.candidate) +
           ", Δ " + (rankPartitionSweep.holdout.hit_rate_change_percentage_points == null ? "—" : rankPartitionSweep.holdout.hit_rate_change_percentage_points.toFixed(1) + " pp")
         : "brak wybranego wariantu") + ".",
-      "Validation — dni z co najmniej jednym wygranym MEGA: " + (rankPartitionSweep.validation
-        ? "baseline " + portfolioCell(rankPartitionSweep.validation.baseline_portfolio) +
-          "; kandydat " + portfolioCell(rankPartitionSweep.validation.candidate_portfolio) +
-          "; Δ " + (rankPartitionSweep.validation.at_least_one_win_day_rate_change_percentage_points == null
-            ? "—" : rankPartitionSweep.validation.at_least_one_win_day_rate_change_percentage_points.toFixed(1) + " pp")
-        : "brak danych") + ".",
-      "Holdout — dni z co najmniej jednym wygranym MEGA: " + (rankPartitionSweep.holdout
-        ? "baseline " + portfolioCell(rankPartitionSweep.holdout.baseline_portfolio) +
-          "; kandydat " + portfolioCell(rankPartitionSweep.holdout.candidate_portfolio) +
-          "; Δ " + (rankPartitionSweep.holdout.at_least_one_win_day_rate_change_percentage_points == null
-            ? "—" : rankPartitionSweep.holdout.at_least_one_win_day_rate_change_percentage_points.toFixed(1) + " pp")
-        : "brak danych") + ".",
       "Promotion gate: **" + (rankPartitionSweep.promotion_gate_passed ? "PASS" : "NOT PASSED") +
         "** — " + rankPartitionSweep.promotion_gate_reason,
       "",
