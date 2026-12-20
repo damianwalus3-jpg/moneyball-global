@@ -378,6 +378,7 @@ async function main(): Promise<void> {
         paired_fixtures: evaluation.paired_fixtures,
         metrics: evaluation.baseline,
         baseline_metrics: evaluation.baseline,
+        package_comparison: evaluation.baseline_package_comparison,
         options: { recency_half_life_days: 730, venue_shrinkage_matches: 4 },
       },
       // Keep xG candidates visible in raw comparison output, but exclude them from
@@ -389,6 +390,7 @@ async function main(): Promise<void> {
         paired_fixtures: candidate.paired_fixtures,
         metrics: candidate.metrics,
         baseline_metrics: candidate.baseline_metrics,
+        package_comparison: candidate.package_comparison,
         options: candidate.options,
       })),
     ];
@@ -445,6 +447,105 @@ async function main(): Promise<void> {
             : "Wariant poprawił trafność na validation i holdoucie, zachowując dopuszczalny Brier.",
     };
   })();
+  const goalCalibrationModels = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => {
+    const evaluation = comparison.coupon_model_enhancement_comparison;
+    return [
+      {
+        model_id: evaluation.baseline_model_id,
+        label: evaluation.baseline_label,
+        package_comparison: evaluation.baseline_package_comparison,
+        options: { recency_half_life_days: 730, venue_shrinkage_matches: 4 },
+      },
+      ...evaluation.candidates
+        .filter((candidate) => candidate.model_id.startsWith("goal_temperature_"))
+        .map((candidate) => ({
+          model_id: candidate.model_id,
+          label: candidate.label,
+          package_comparison: candidate.package_comparison,
+          options: candidate.options,
+        })),
+    ];
+  };
+  const selectedGoalCalibrationDevelopment = goalCalibrationModels(development)
+    .filter((candidate) =>
+      candidate.package_comparison.development.paired_packages >= 30 &&
+      candidate.package_comparison.development.hit_rate_change_percentage_points != null &&
+      candidate.package_comparison.development.hit_rate_change_percentage_points > 0 &&
+      candidate.package_comparison.development.brier_improvement != null &&
+      candidate.package_comparison.development.brier_improvement >= -0.01
+    )
+    .sort((left, right) =>
+      (right.package_comparison.development.hit_rate_change_percentage_points ?? -Infinity) -
+        (left.package_comparison.development.hit_rate_change_percentage_points ?? -Infinity) ||
+      (right.package_comparison.development.brier_improvement ?? -Infinity) -
+        (left.package_comparison.development.brier_improvement ?? -Infinity) ||
+      left.model_id.localeCompare(right.model_id)
+    )[0] ?? goalCalibrationModels(development)[0] ?? null;
+  const goalCalibrationById = (
+    comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>,
+    modelId: string | null,
+  ) => modelId
+    ? goalCalibrationModels(comparison).find((candidate) => candidate.model_id === modelId) ?? null
+    : null;
+  const selectedGoalCalibrationValidation = goalCalibrationById(
+    validation,
+    selectedGoalCalibrationDevelopment?.model_id ?? null,
+  );
+  const selectedGoalCalibrationHoldout = goalCalibrationById(
+    holdout,
+    selectedGoalCalibrationDevelopment?.model_id ?? null,
+  );
+  const goalCalibrationPackageGate = (() => {
+    const selected = selectedGoalCalibrationDevelopment;
+    const validationModel = selectedGoalCalibrationValidation?.package_comparison.validation;
+    const holdoutModel = selectedGoalCalibrationHoldout?.package_comparison.holdout;
+    if (!selected || !validationModel || !holdoutModel ||
+        validationModel.paired_packages < 30 ||
+        holdoutModel.paired_packages < 30 ||
+        validationModel.hit_rate_change_percentage_points == null ||
+        holdoutModel.hit_rate_change_percentage_points == null ||
+        validationModel.brier_improvement == null ||
+        holdoutModel.brier_improvement == null) {
+      return {
+        eligible: false,
+        reason: "Za mało kompletnych, parowanych kuponów MEGA na walidacji lub nietkniętym holdoucie.",
+      };
+    }
+    const improvesBoth =
+      validationModel.hit_rate_change_percentage_points > 0 &&
+      holdoutModel.hit_rate_change_percentage_points > 0;
+    const brierSafe =
+      validationModel.brier_improvement >= -0.01 &&
+      holdoutModel.brier_improvement >= -0.01;
+    return {
+      eligible: selected.model_id !== "poisson_recency_730d" && improvesBoth && brierSafe,
+      reason: selected.model_id === "poisson_recency_730d"
+        ? "Development nie wskazał kalibracji goli lepszej od live baseline."
+        : !improvesBoth
+          ? "Wybrana kalibracja nie zwiększyła trafności pełnych kuponów MEGA jednocześnie na validation i holdoucie."
+          : !brierSafe
+            ? "Kalibracja pogorszyła Brier pełnych kuponów MEGA o więcej niż 0,01 na validation lub holdoucie."
+            : "Kalibracja poprawiła pełne kupony MEGA na validation i holdoucie przy bezpiecznym Brier; wymaga jeszcze shadow testu z prawdziwymi kursami.",
+    };
+  })();
+  const goalCalibrationPackageTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
+    "| Model | Dev: wygrane / N | Dev Δ pp | Val: wygrane / N | Val Δ pp | Holdout: wygrane / N | Holdout Δ pp |",
+    "|---|---:|---:|---:|---:|---:|---:|",
+    ...goalCalibrationModels(comparison).map((candidate) => {
+      const blocks = candidate.package_comparison;
+      const render = (block: typeof blocks.development) =>
+        (block.candidate.wins + "/" + block.candidate.packages) + " vs " +
+        (block.baseline.wins + "/" + block.baseline.packages);
+      return "| " + candidate.label +
+        " | " + render(blocks.development) +
+        " | " + percentage(blocks.development.hit_rate_change_percentage_points) +
+        " | " + render(blocks.validation) +
+        " | " + percentage(blocks.validation.hit_rate_change_percentage_points) +
+        " | " + render(blocks.holdout) +
+        " | " + percentage(blocks.holdout.hit_rate_change_percentage_points) + " |";
+    }),
+  ];
+
   const couponEnhancementTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => [
     "| Model (wszystkie parametry na 730-dniowym live baseline) | Parowane mecze | Typy >65% | Wygrane | Trafność | Pokrycie | Śr. P | Brier |",
     "|---|---:|---:|---:|---:|---:|---:|---:|",
@@ -521,6 +622,21 @@ async function main(): Promise<void> {
       : "no matching candidate") + ".",
     "Live-promotion gate: **" + (couponPromotionGate.eligible ? "PASS" : "NOT PASSED") + "** — " + couponPromotionGate.reason,
     "No historical bookmaker prices are present in this archive. This is a probability-qualified-pick backtest, not a reconstruction of EV >= +3%, exact coupon combinations, odds freshness, yield or ROI.",
+    "",
+    "#### Kalibracja GOALS — wynik pełnych kuponów MEGA",
+    "- Testuje osobną temperaturę BTTS / Over / Under; 1X2 i Double Chance pozostają bez zmian.",
+    "- Wariant wybierany na development wyłącznie po wzroście trafności pełnych kuponów MEGA i bez pogorszenia Brier >0,01.",
+    "- Porównanie jest parowane na tych samych dniach Europe/Brussels; każdy MEGA musi mieć komplet 3 nóg, dwa kupony wymagają 9 różnych spotkań łącznie z 3 MAIN.",
+    "",
+    ...goalCalibrationPackageTable(development),
+    "",
+    "Wybrana temperatura GOALS na development: **" + (selectedGoalCalibrationDevelopment?.label ?? "brak danych") + "**.",
+    "Validation Δ: " + percentage(selectedGoalCalibrationValidation?.package_comparison.validation.hit_rate_change_percentage_points ?? null) +
+      " pp; Brier improvement " + metric(selectedGoalCalibrationValidation?.package_comparison.validation.brier_improvement ?? null) + ".",
+    "Untouched holdout Δ: " + percentage(selectedGoalCalibrationHoldout?.package_comparison.holdout.hit_rate_change_percentage_points ?? null) +
+      " pp; Brier improvement " + metric(selectedGoalCalibrationHoldout?.package_comparison.holdout.brier_improvement ?? null) + ".",
+    "MEGA calibration promotion gate: **" + (goalCalibrationPackageGate.eligible ? "PASS" : "NOT PASSED") +
+      "** — " + goalCalibrationPackageGate.reason,
     "",
     "#### Dodatki do aktualnego modelu kuponowego (Poisson 730 dni)",
     "- Baseline to dokładnie obecny model produkcyjny. Kandydaci dodają Dixon–Coles, kalibrację temperatury albo Elo; każdy jest oceniany na tych samych meczach co swój baseline.",
