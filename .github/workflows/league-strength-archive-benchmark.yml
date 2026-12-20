@@ -9,6 +9,7 @@ on:
       - bench/coupon-threshold-selection-20261219
       - bench/coupon-model-enhancements-20261219
       - fix/xg-benchmark-extractor-20261220
+      - bench/coupon-calibration-ranking-20261220
   workflow_dispatch:
 
 permissions:
