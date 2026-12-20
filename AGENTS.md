@@ -8,7 +8,8 @@
 
 ## Moneyball invariants
 - Preserve the strict probability rule: **greater than 65%**, not greater-than-or-equal.
-- Preserve expected value minimum **+3%** for coupon eligibility.
+- Preserve expected value minimum **+3%** for ordinary coupon eligibility.
+- JACKPOT has stricter, type-specific gates: **P >=75% and EV >=+5% on every leg**, fresh confirmed pre-match odds, **3–20 distinct legs**, and combined AKO **2.80–3.00** (target 2.90). The type-specific JACKPOT gates override the ordinary +3% rule.
 - Use the fixed **€5 virtual stake** for new selections/coupons. The application must never place real-money bets.
 - Preserve fresh confirmed pre-match odds and the immutable first-confirmed quote per match/market/selection. Do not replace a locked price with a later quote.
 - Keep MAIN as a single, MEGA as three distinct matches and JACKPOT as its variable-leg AKO optimizer in the 2.80–3.00 target band.

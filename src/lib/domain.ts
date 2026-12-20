@@ -41,6 +41,8 @@ export const MIN_COUPON_EXPECTED_VALUE = 0.03;
 export const MIN_MAIN_SINGLE_ODDS = 1.4;
 export const JACKPOT_MIN_LEG_PROBABILITY = 75;
 export const JACKPOT_MIN_EXPECTED_VALUE = 0.05;
+export const JACKPOT_MIN_LEGS = 3;
+export const JACKPOT_MAX_LEGS = 20;
 
 export function hasMinimumJackpotLegProbability(probability: number | null | undefined): boolean {
   const value = Number(probability);
@@ -159,8 +161,10 @@ export function settleGoalsPick(selection: Selection, home: number, away: number
   }
 }
 
-export function couponStatus(legs: (Settlement | null | undefined)[]): Settlement {
-  if (legs.length !== 1 && legs.length !== COUPON_SIZE) return "pending";
+export function couponStatus(legs: (Settlement | null | undefined)[], allowVariableLegCount = false): Settlement {
+  const validStandardCount = legs.length === 1 || legs.length === COUPON_SIZE;
+  const validVariableCount = allowVariableLegCount && legs.length >= JACKPOT_MIN_LEGS && legs.length <= JACKPOT_MAX_LEGS;
+  if (!validStandardCount && !validVariableCount) return "pending";
   const statuses = legs.map((status) => status ?? "pending");
   if (statuses.includes("lost")) return "lost";
   if (statuses.includes("pending")) return "pending";
@@ -169,7 +173,7 @@ export function couponStatus(legs: (Settlement | null | undefined)[]): Settlemen
 }
 
 export function totalOdds(odds: (number | null | undefined)[]): number | null {
-  if ((odds.length !== 1 && odds.length !== COUPON_SIZE) || odds.some((odd) => odd == null || !Number.isFinite(Number(odd)) || Number(odd) <= 1))
+  if (odds.length < 1 || odds.length > JACKPOT_MAX_LEGS || odds.some((odd) => odd == null || !Number.isFinite(Number(odd)) || Number(odd) <= 1))
     return null;
   const total = odds.reduce<number>((acc, odd) => acc * Number(odd), 1);
   return Math.round(total * 1000) / 1000;
@@ -177,7 +181,7 @@ export function totalOdds(odds: (number | null | undefined)[]): number | null {
 
 /** Void legs are treated as 1.00 when calculating the final coupon price. */
 export function effectiveOdds(legs: Pick<CouponLeg, "odds" | "status">[]): number | null {
-  if (legs.length !== 1 && legs.length !== COUPON_SIZE) return null;
+  if (legs.length < 1 || legs.length > JACKPOT_MAX_LEGS) return null;
   const activeOdds = legs.filter((leg) => leg.status !== "void").map((leg) => leg.odds);
   if (activeOdds.length === 0) return 1;
   if (activeOdds.some((odd) => odd == null || Number(odd) <= 1)) return null;
@@ -185,7 +189,7 @@ export function effectiveOdds(legs: Pick<CouponLeg, "odds" | "status">[]): numbe
 }
 
 export function combinedProbability(probabilities: (number | null | undefined)[]): number | null {
-  if ((probabilities.length !== 1 && probabilities.length !== COUPON_SIZE) || probabilities.some((p) => p == null || Number(p) < 0 || Number(p) > 100))
+  if (probabilities.length < 1 || probabilities.length > JACKPOT_MAX_LEGS || probabilities.some((p) => p == null || Number(p) < 0 || Number(p) > 100))
     return null;
   const result = probabilities.reduce<number>((acc, probability) => acc * (Number(probability) / 100), 1) * 100;
   return Math.round(result * 100) / 100;
@@ -535,16 +539,17 @@ export const JACKPOT_MAX_ODDS = 3.0;
 /**
  * Select distinct matches whose frozen odds produce an AKO in the requested 2.80–3.00 band.
  * When requiredLegs is supplied, return only combinations with exactly that many legs.
- * Among valid combinations, maximize combined model probability; price distance breaks ties.
+ * Otherwise require minimumLegs (default 1), up to 20 legs. Among valid combinations,
+ * maximize combined model probability; price distance and leg count break ties.
  */
 export function buildJackpotCoupon<T extends {
   match_id: string;
   fixture_key?: string;
   probability: number | null;
   odds: number | null;
-}>(candidates: T[], requiredLegs?: number): T[] {
-  if (requiredLegs != null &&
-      (!Number.isSafeInteger(requiredLegs) || requiredLegs < 1 || requiredLegs > 20)) return [];
+}>(candidates: T[], requiredLegs?: number, minimumLegs = 1): T[] {
+  if (!Number.isSafeInteger(minimumLegs) || minimumLegs < 1 || minimumLegs > JACKPOT_MAX_LEGS ||
+      (requiredLegs != null && (!Number.isSafeInteger(requiredLegs) || requiredLegs < minimumLegs || requiredLegs > JACKPOT_MAX_LEGS))) return [];
   const bestByFixture = new Map<string, T>();
   for (const candidate of candidates) {
     const probability = Number(candidate.probability);
@@ -563,6 +568,9 @@ export function buildJackpotCoupon<T extends {
   type State = { legs: T[]; odds: number; probability: number };
   let states: State[] = [{ legs: [], odds: 1, probability: 1 }];
   const maxStates = 8000;
+  const maxStatesPerLegCount = requiredLegs == null
+    ? Math.max(100, Math.floor(maxStates / JACKPOT_MAX_LEGS))
+    : maxStates;
 
   for (const candidate of pool) {
     const price = Number(candidate.odds);
@@ -590,7 +598,7 @@ export function buildJackpotCoupon<T extends {
       // Exact-leg automatic selection must retain separate partial states for
       // each leg count; otherwise a two-leg state can erase a valid three-leg
       // state with a nearly identical combined price.
-      const key = requiredLegs == null ? String(bucket) : state.legs.length + ":" + bucket;
+      const key = requiredLegs == null && minimumLegs === 1 ? String(bucket) : state.legs.length + ":" + bucket;
       const current = byPrice.get(key);
       if (!current || state.probability > current.probability ||
           (state.probability === current.probability && state.legs.length < current.legs.length)) {
@@ -599,7 +607,7 @@ export function buildJackpotCoupon<T extends {
     }
     states = [...byPrice.values()];
     if (states.length > maxStates) {
-      if (requiredLegs == null) {
+      if (requiredLegs == null && minimumLegs === 1) {
         states.sort((a, b) =>
           Math.abs(Math.log(a.odds / JACKPOT_TARGET_ODDS)) -
             Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
@@ -623,14 +631,14 @@ export function buildJackpotCoupon<T extends {
               Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
             b.probability - a.probability
           );
-          return bucket.slice(0, maxStates);
+          return bucket.slice(0, maxStatesPerLegCount);
         });
       }
     }
   }
 
   const qualified = states.filter((state) =>
-    (requiredLegs == null || state.legs.length === requiredLegs) &&
+    (requiredLegs == null ? state.legs.length >= minimumLegs : state.legs.length === requiredLegs) &&
     state.odds >= JACKPOT_MIN_ODDS && state.odds <= JACKPOT_MAX_ODDS
   );
   // The target price is a constraint, not the objective. Inside the allowed
@@ -647,7 +655,7 @@ export function buildJackpotCoupon<T extends {
 /**
  * Prepare a JACKPOT candidate even when the immutable historical prediction
  * quote cannot form the target band. The creation endpoint rechecks exact
- * fresh provider quotes, EV >= +3%, and the 2.80–3.00 combined-odds band.
+ * fresh provider quotes, JACKPOT EV >= +5% per leg, and the 2.80–3.00 combined-odds band.
  * Historical odds are only a search hint, never a creation gate.
  */
 export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
@@ -655,16 +663,16 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
   fixture_key?: string;
   probability: number | null;
   odds: number | null;
-}>(candidates: T[]): T[] {
-  // The automatic save boundary expects exactly three JACKPOT legs.
-  // A two-leg 2.80–3.00 combination is not a valid candidate for that endpoint.
-  // JACKPOT is a high-risk, three-leg product: use a stricter per-leg
-  // probability floor before looking at any historical or live prices.
+}>(candidates: T[], minimumLegs = JACKPOT_MIN_LEGS): T[] {
+  if (!Number.isSafeInteger(minimumLegs) || minimumLegs < JACKPOT_MIN_LEGS || minimumLegs > JACKPOT_MAX_LEGS) return [];
+  // JACKPOT may use 3–20 distinct fixtures. The target AKO remains fixed;
+  // the optimizer chooses the shortest/highest-hit-probability combination
+  // that reaches the target, subject to the 75% per-leg floor.
   const highConfidenceCandidates = candidates.filter((candidate) =>
     hasMinimumJackpotLegProbability(candidate.probability)
   );
-  const historicalQuoteCandidate = buildJackpotCoupon(highConfidenceCandidates, COUPON_SIZE);
-  if (historicalQuoteCandidate.length === COUPON_SIZE) return historicalQuoteCandidate;
+  const historicalQuoteCandidate = buildJackpotCoupon(highConfidenceCandidates, undefined, minimumLegs);
+  if (historicalQuoteCandidate.length >= minimumLegs) return historicalQuoteCandidate;
 
   const bestByFixture = new Map<string, T>();
   for (const candidate of highConfidenceCandidates) {
@@ -673,16 +681,16 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
         probability < JACKPOT_MIN_LEG_PROBABILITY || probability > 100) continue;
     const fixtureKey = couponFixtureKey(candidate);
     const current = bestByFixture.get(fixtureKey);
-    if (!current || probability > Number(current.probability)) {
-      bestByFixture.set(fixtureKey, candidate);
-    }
+    if (!current || probability > Number(current.probability)) bestByFixture.set(fixtureKey, candidate);
   }
 
-  // This is a quote-discovery attempt, not a coupon approval. The API rechecks
-  // every price and rejects the combination if the fresh total is out of band.
+  // Quote discovery starts with exactly the minimum leg count. If the fresh
+  // prices produce AKO <2.80, the caller increases minimumLegs and retries
+  // with the next strongest distinct fixture, one leg at a time.
+  if (bestByFixture.size < minimumLegs) return [];
   return [...bestByFixture.values()]
     .sort((left, right) => Number(right.probability) - Number(left.probability))
-    .slice(0, 3);
+    .slice(0, minimumLegs);
 }
 
 export function buildSingleCouponBatch<T extends { match_id: string; fixture_key?: string; probability: number | null }>(
@@ -767,7 +775,7 @@ export function buildAutomaticCouponPackage<T extends {
   mega.flat().forEach((candidate) => usedFixtureKeys.add(couponFixtureKey(candidate)));
 
   const afterMega = eligible.filter((candidate) => !usedFixtureKeys.has(couponFixtureKey(candidate)));
-  const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega, COUPON_SIZE) : [];
+  const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega, undefined, JACKPOT_MIN_LEGS) : [];
   if (jackpotCount === 1 && !jackpot.length) return null;
   if (jackpot.some((candidate) => usedFixtureKeys.has(couponFixtureKey(candidate)))) return null;
 
@@ -1021,9 +1029,11 @@ export function bankrollBalance(transactions: BankrollTransaction[]): number | n
 export function couponPayout(
   stake: number | null,
   legs: Pick<CouponLeg, "odds" | "status">[],
+  allowVariableLegCount = false,
 ): number | null {
-  if (stake == null || (legs.length !== 1 && legs.length !== COUPON_SIZE)) return null;
-  const status = couponStatus(legs.map((leg) => leg.status));
+  if (stake == null || (legs.length !== 1 && legs.length !== COUPON_SIZE &&
+      !(allowVariableLegCount && legs.length >= JACKPOT_MIN_LEGS && legs.length <= JACKPOT_MAX_LEGS))) return null;
+  const status = couponStatus(legs.map((leg) => leg.status), allowVariableLegCount);
   if (status === "lost") return 0;
   if (status === "void") return Number(stake);
   if (status !== "won") return null;

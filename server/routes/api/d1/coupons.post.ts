@@ -381,7 +381,7 @@ export default defineHandler(async (event) => {
           error: "EXPECTED_VALUE_TOO_LOW",
           prediction_id: predictionId,
           message: minimumExpectedValue >= 0.05
-            ? "Kupony Tadzia wymagają EV co najmniej +5% dla każdego zdarzenia."
+            ? "Każda noga JACKPOT/TADZIA wymaga EV co najmniej +5% na świeżym kursie."
             : "Aktualny kurs nie zapewnia minimalnej wartości oczekiwanej +3%.",
         }, 409);
       }
@@ -406,15 +406,20 @@ export default defineHandler(async (event) => {
         return jsonResponse({ ok: false, error: "ODDS_NOT_CURRENT" }, 409);
       }
       const odds = calculateCouponOdds(selectedWithQuotes.map((item) => item.quote.odds));
-      if (input.options.couponType === "JACKPOT" && odds != null && (odds < 2.8 || odds > 3.0)) {
-        const excluded = odds < 2.8
-          ? selectedWithQuotes.reduce((best, item) => item.quote.odds < best.quote.odds ? item : best)
-          : selectedWithQuotes.reduce((best, item) => item.quote.odds > best.quote.odds ? item : best);
+      if (input.options.couponType === "JACKPOT" && odds != null && odds < 2.8) {
         return jsonResponse({
           ok: false,
-          error: "JACKPOT_ODDS_OUT_OF_RANGE",
+          error: "JACKPOT_ODDS_TOO_LOW",
+          message: "AKO JACKPOT jest poniżej 2,80. Generator musi dodać kolejne zdarzenie; nie odrzucaj żadnej z dotychczasowych nóg.",
+        }, 409);
+      }
+      if (input.options.couponType === "JACKPOT" && odds != null && odds > 3.0) {
+        const excluded = selectedWithQuotes.reduce((best, item) => item.quote.odds > best.quote.odds ? item : best);
+        return jsonResponse({
+          ok: false,
+          error: "JACKPOT_ODDS_TOO_HIGH",
           prediction_id: excluded.prediction.id,
-          message: "Po zastosowaniu aktualnych kursów łączny kurs JACKPOT musi mieścić się w zakresie 2,80–3,00.",
+          message: "AKO JACKPOT przekracza 3,00. Generator usuwa nogę z najwyższym kursem i ponawia dobór.",
         }, 409);
       }
       const potentialReturn = calculateCouponPotentialReturn(input.options.stake, odds);
