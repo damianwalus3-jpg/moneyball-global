@@ -63,3 +63,12 @@ Date: 2026-12-20 (Europe/Brussels)
 - Branch `fix/archive-rate-limit-retry-window-20261220` sets a 30-minute retry for explicit per-minute throttles, keeps 12 hours for other rate-limit errors (including daily allowance exhaustion), and 6 hours for ordinary provider failures.
 - Existing shared circuit-breaker cooldowns, one API request per 15-minute importer run, 96/day maximum, and no-fabricated-data policy are unchanged.
 - Regression tests cover minute throttles, daily quota exhaustion, and generic provider failure.
+
+
+## Follow-up — explain incomplete browser odds pagination (2026-12-20)
+
+- The browser retains its odds pagination cursor when not all provider pages are fetched. Before this follow-up, Matches still showed `Kontynuuj pobieranie kursów` even after the cached API-Football account status showed no daily requests or no per-minute requests remaining.
+- This could lead to repeated clicks that cannot fetch another page. The cursor must remain saved so it can resume later without restarting at page one.
+- Branch `fix/explain-odds-continuation-quota-state-20261220-r2` exposes the continuation page and detects cached daily/minute quota exhaustion. The action now shows page X/Y and a quota-specific label and is disabled while quota is blocked. A minute block becomes retryable after a safe 65-second interval; daily limit remains blocked until the next Brussels day.
+- Regression tests cover saved cursor visibility, daily quota block, minute quota cooldown, and cooldown expiry.
+- No odds, predictions, coupon legs, model probabilities or bookmaker snapshots are changed by this UI fix.
