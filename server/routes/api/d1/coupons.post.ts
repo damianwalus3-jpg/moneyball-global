@@ -24,7 +24,7 @@ import {
 } from "../../../../src/lib/domain";
 import type { Match } from "../../../../src/lib/types";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
-import { selectFreshCurrentCouponQuote } from "../../../utils/d1-current-coupon-odds";
+import { selectFreshCouponQuoteForExpectedValue } from "../../../utils/d1-current-coupon-odds";
 
 interface D1PredictionRow extends Record<string, unknown> {
   id: string;
@@ -118,7 +118,7 @@ interface AcceptedCouponQuote {
 async function findCurrentProviderCouponQuote(
   oddsDb: D1DatabaseBinding | undefined,
   ownerId: string,
-  prediction: Pick<D1PredictionRow, "match_id" | "market" | "selection">,
+  prediction: Pick<D1PredictionRow, "match_id" | "market" | "selection" | "probability">,
   nowMs: number,
 ): Promise<AcceptedCouponQuote | null> {
   if (!oddsDb) return null;
@@ -137,7 +137,11 @@ async function findCurrentProviderCouponQuote(
     new Date(nowMs - 6 * 60 * 60 * 1000).toISOString(),
     new Date(nowMs).toISOString(),
   ).all<Record<string, unknown>>();
-  const quote = selectFreshCurrentCouponQuote(result.results ?? [], nowMs);
+  const quote = selectFreshCouponQuoteForExpectedValue(
+    result.results ?? [],
+    Number(prediction.probability),
+    nowMs,
+  );
   if (!quote) return null;
   return {
     odds: Number(quote["odds"]),
