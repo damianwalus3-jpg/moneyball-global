@@ -10,8 +10,17 @@ export default defineHandler(async (event) => {
 
   try {
     const result = await db.prepare(
-      `SELECT c.id, c.name, c.coupon_type, c.status, c.target_legs, c.combined_odds,
+      `WITH coupon_returns AS (
+         SELECT owner_id, coupon_id, COUNT(*) AS return_transaction_count,
+                ROUND(SUM(ABS(amount)), 2) AS recorded_return
+           FROM bankroll_transactions
+          WHERE owner_id = ? AND coupon_id IS NOT NULL AND transaction_type = 'return'
+          GROUP BY owner_id, coupon_id
+       )
+       SELECT c.id, c.name, c.coupon_type, c.status, c.target_legs, c.combined_odds,
               c.stake, c.potential_return, c.created_at, c.settled_at, c.notes,
+              c.source_class, COALESCE(cr.recorded_return, 0) AS recorded_return,
+              COALESCE(cr.return_transaction_count, 0) AS return_transaction_count,
               COALESCE((
                 SELECT json_group_array(json_object(
                   'id', l.id,
@@ -41,9 +50,10 @@ export default defineHandler(async (event) => {
                 WHERE l.coupon_id = c.id AND l.owner_id = c.owner_id
               ), '[]') AS legs
          FROM coupons c
+         LEFT JOIN coupon_returns cr ON cr.owner_id = c.owner_id AND cr.coupon_id = c.id
         WHERE c.owner_id = ?
         ORDER BY c.created_at DESC`,
-    ).bind(user.id).all<Record<string, unknown>>();
+    ).bind(user.id, user.id).all<Record<string, unknown>>();
 
     const coupons = (result.results ?? []).map((row) => {
       let legs: unknown[] = [];
