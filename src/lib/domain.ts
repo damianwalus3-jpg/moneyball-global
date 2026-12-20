@@ -483,8 +483,10 @@ export function isCouponCandidateAvailable<T extends { id: string; match_id: str
   rejectedPredictionIds: ReadonlySet<string>,
   rejectedMatchIds: ReadonlySet<string>,
 ): boolean {
-  return !usedFixtureKeys.has(candidate.fixture_key || candidate.match_id) &&
+  const fixtureKey = couponFixtureKey(candidate);
+  return !usedFixtureKeys.has(fixtureKey) &&
     !rejectedMatchIds.has(candidate.match_id) &&
+    !rejectedMatchIds.has(fixtureKey) &&
     !rejectedPredictionIds.has(candidate.id);
 }
 function couponFixtureKey(candidate: { match_id: string; fixture_key?: string }): string {
