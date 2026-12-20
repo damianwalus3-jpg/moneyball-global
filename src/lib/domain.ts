@@ -20,12 +20,12 @@ export const COUPON_SIZE = 3;
 export const CANDIDATE_MIN_PROBABILITY = 65;
 export const ACTIVE_MODEL_VERSION = "MONEYBALL GLOBAL 3.8";
 
-export type AutomaticCouponType = "MAIN" | "MEGA" | "JACKPOT";
+export type AutomaticCouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
 export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCouponType): string {
   const compactDate = dateKey.replace(/-/g, "");
   if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
-  const suffix = couponType === "MAIN" ? "0001" : couponType === "MEGA" ? "0002" : "0003";
+  const suffix = couponType === "MAIN" ? "0001" : couponType === "MEGA" ? "0002" : couponType === "JACKPOT" ? "0003" : "0004";
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
 
@@ -33,7 +33,7 @@ export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCoupo
 export function dailyCouponPackageRequestId(dateKey: string, couponType: AutomaticCouponType): string {
   const compactDate = dateKey.replace(/-/g, "");
   if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
-  const suffix = couponType === "MAIN" ? "1001" : couponType === "MEGA" ? "1002" : "1003";
+  const suffix = couponType === "MAIN" ? "1001" : couponType === "MEGA" ? "1002" : couponType === "JACKPOT" ? "1003" : "1004";
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
 
