@@ -14,8 +14,13 @@ function coupon(
   status: CouponAnalyticsRecord["status"],
   stake: number | null = 5,
   potential_return: number | null = 10,
+  recorded_return: number | null = String(status).toLowerCase() === "won"
+    ? potential_return
+    : ["void", "cancelled", "canceled"].includes(String(status).toLowerCase()) ? stake : null,
+  return_transaction_count = ["won", "void", "cancelled", "canceled"].includes(String(status).toLowerCase()) ? 1 : 0,
+  source_class: string | null = "USER",
 ): CouponAnalyticsRecord {
-  return { id, coupon_type, status, stake, potential_return };
+  return { id, coupon_type, status, stake, potential_return, recorded_return, return_transaction_count, source_class };
 }
 
 describe("coupon analytics", () => {
@@ -74,28 +79,64 @@ describe("coupon analytics", () => {
     });
   });
 
-  it("calculates net result and ROI from stored stake and payout", () => {
+  it("uses the actual recorded return, not the forecast potential_return, for winnings and net profit", () => {
     expect(summarizeCoupons([
-      coupon("1", "MEGA", "won", 5, 12),
-      coupon("2", "MEGA", "lost", 5, 0),
+      coupon("1", "MEGA", "won", 5, 10, 12.5, 1),
+      coupon("2", "MEGA", "lost", 5, 0, null, 0),
     ])).toMatchObject({
       totalStaked: 10,
-      netProfit: 2,
-      roi: 20,
+      grossWinnings: 12.5,
+      totalReturned: 12.5,
+      refunds: 0,
+      netProfit: 2.5,
+      roi: 25,
+      financialRecordsMissing: 0,
     });
   });
 
-  it("does not invent a financial result when a winning payout is missing", () => {
+  it("counts void and cancelled stakes as refunds, not as winnings", () => {
     expect(summarizeCoupons([
-      coupon("1", "JACKPOT", "won", 5, null),
-      coupon("2", "JACKPOT", "lost", 5, 0),
+      coupon("1", "TADZIA", "won", 5, 15, 12, 1),
+      coupon("2", "TADZIA", "lost", 5, 0, null, 0),
+      coupon("3", "TADZIA", "void", 5, 5, 5, 1),
+      coupon("4", "TADZIA", "cancelled", 5, 5, 5, 1),
+    ])).toMatchObject({
+      totalStaked: 20,
+      grossWinnings: 12,
+      refunds: 10,
+      totalReturned: 22,
+      netProfit: 2,
+      roi: 10,
+      financialRecordsMissing: 0,
+    });
+  });
+
+  it("does not invent a financial result when a winning return transaction is missing", () => {
+    expect(summarizeCoupons([
+      coupon("1", "JACKPOT", "won", 5, 20, null, 0),
+      coupon("2", "JACKPOT", "lost", 5, 0, null, 0),
     ])).toMatchObject({
       settled: 2,
       winRate: 50,
+      grossWinnings: null,
       netProfit: null,
       totalStaked: null,
       roi: null,
       financialRecordsMissing: 1,
+    });
+  });
+
+  it("keeps PAPER coupon stakes and returns outside official financial totals", () => {
+    expect(summarizeCoupons([
+      coupon("1", "TEST", "won", 5, 50, 50, 1, "PAPER"),
+      coupon("2", "TEST", "lost", 5, 0, null, 0, "USER"),
+    ])).toMatchObject({
+      won: 1,
+      lost: 1,
+      grossWinnings: 0,
+      totalStaked: 5,
+      totalReturned: 0,
+      netProfit: -5,
     });
   });
 
