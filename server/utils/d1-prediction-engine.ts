@@ -73,6 +73,8 @@ export interface PoissonModelOptions {
   dixon_coles_rho?: number;
   /** Experimental scalar temperature for 1X2 probabilities; omitted keeps the live baseline. */
   probability_temperature?: number;
+  /** Experimental binary temperature for GOALS probabilities only; omitted keeps the live baseline. */
+  goal_probability_temperature?: number;
   /** Expected home score (win + half draw) from a league-specific chronological Elo rating. */
   elo_home_expectation?: number;
   /** Optional blend weight for chronological Elo; 0..0.5. */
@@ -452,6 +454,26 @@ export function calculatePoissonPicks(
     }
   }
 
+  // Calibrate each complementary GOALS market pair on its own. This is separate
+  // from 1X2 temperature because goal markets have a different error profile.
+  // T>1 softens overconfident binary probabilities; T<1 sharpens them.
+  const requestedGoalTemperature = options?.goal_probability_temperature;
+  const goalTemperature = requestedGoalTemperature != null &&
+    Number.isFinite(requestedGoalTemperature) &&
+    requestedGoalTemperature >= 0.5 && requestedGoalTemperature <= 2.5
+      ? requestedGoalTemperature
+      : null;
+  const calibrateGoalProbability = (probability: number): number => {
+    if (goalTemperature == null || goalTemperature === 1) return probability;
+    const bounded = Math.max(1e-9, Math.min(1 - 1e-9, probability));
+    const logOdds = Math.log(bounded / (1 - bounded));
+    return 1 / (1 + Math.exp(-logOdds / goalTemperature));
+  };
+  const calibratedBothScore = calibrateGoalProbability(bothScore);
+  const calibratedOver15 = calibrateGoalProbability(over15);
+  const calibratedOver25 = calibrateGoalProbability(over25);
+  const calibratedOver35 = calibrateGoalProbability(over35);
+
   const outcomes = [
     { selection: "1", probability: homeWin },
     { selection: "X", probability: draw },
@@ -463,14 +485,14 @@ export function calculatePoissonPicks(
     { selection: "12", probability: homeWin + awayWin },
   ].sort((a, b) => b.probability - a.probability);
   const goals = [
-    { selection: "BTTS_YES", probability: bothScore },
-    { selection: "BTTS_NO", probability: 1 - bothScore },
-    { selection: "OVER_1.5", probability: over15 },
-    { selection: "UNDER_1.5", probability: 1 - over15 },
-    { selection: "OVER_2.5", probability: over25 },
-    { selection: "UNDER_2.5", probability: 1 - over25 },
-    { selection: "OVER_3.5", probability: over35 },
-    { selection: "UNDER_3.5", probability: 1 - over35 },
+    { selection: "BTTS_YES", probability: calibratedBothScore },
+    { selection: "BTTS_NO", probability: 1 - calibratedBothScore },
+    { selection: "OVER_1.5", probability: calibratedOver15 },
+    { selection: "UNDER_1.5", probability: 1 - calibratedOver15 },
+    { selection: "OVER_2.5", probability: calibratedOver25 },
+    { selection: "UNDER_2.5", probability: 1 - calibratedOver25 },
+    { selection: "OVER_3.5", probability: calibratedOver35 },
+    { selection: "UNDER_3.5", probability: 1 - calibratedOver35 },
   ].sort((a, b) => b.probability - a.probability);
 
   const common = {
