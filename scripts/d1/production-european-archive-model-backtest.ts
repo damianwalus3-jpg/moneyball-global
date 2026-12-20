@@ -131,15 +131,22 @@ async function main(): Promise<void> {
   // This is a public-archive-only benchmark. Every target receives the same
   // shared archive rows; the evaluator applies country and strict kickoff
   // cutoffs separately per target. No owner tables or user history are read.
-  const makeComparison = (subset: EuropeanArchiveBacktestTarget[]) => {
+  const makeComparison = (
+    subset: EuropeanArchiveBacktestTarget[],
+    includeCouponHistoryQuality = false,
+  ) => {
     const historyByTarget = new Map<number, HistoricalMatchRow[]>(
       subset.map((target) => [target.fixture_id, archiveRows]),
     );
-    return evaluateEuropeanArchiveHistoryDepthBacktest(subset, historyByTarget, { includeLeagueStrength: true, includeElo: true });
+    return evaluateEuropeanArchiveHistoryDepthBacktest(subset, historyByTarget, {
+      includeLeagueStrength: true,
+      includeElo: true,
+      includeCouponHistoryQuality,
+    });
   };
   const orderedTargets = [...targets].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
-  const fullComparison = makeComparison(orderedTargets);
+  const fullComparison = makeComparison(orderedTargets, true);
   // Three chronological blocks: early 60% for candidate selection, the
   // middle 20% for stability checking, and the final 20% as untouched holdout.
   // Never randomize fixtures or let later results leak into earlier histories.
@@ -667,6 +674,7 @@ async function main(): Promise<void> {
       coupon_package_comparison: fullComparison.coupon_package_comparison,
       soft_mega_diversification_sweep: fullComparison.coupon_package_comparison.soft_diversification_sweep,
       coupon_package_threshold_sweep: fullComparison.coupon_package_threshold_sweep,
+      coupon_history_quality_sweep: fullComparison.coupon_history_quality_sweep,
       coupon_model_enhancement_comparison: fullComparison.coupon_model_enhancement_comparison,
       league_strength_comparison: fullComparison.league_strength_comparison,
       probability_calibration_candidates: fullComparison.probability_calibration_comparison.candidates,
