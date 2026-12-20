@@ -88,6 +88,16 @@ export interface CouponModelEnhancementCandidate {
   overall_hit_rate_change_percentage_points: number | null;
   overall_brier_improvement: number | null;
   overall_coverage_change_percentage_points: number | null;
+  validation_paired_fixtures: number;
+  validation_baseline_metrics: CouponSelectionMetrics;
+  validation_metrics: CouponSelectionMetrics;
+  validation_hit_rate_change_percentage_points: number | null;
+  validation_brier_improvement: number | null;
+  holdout_paired_fixtures: number;
+  holdout_baseline_metrics: CouponSelectionMetrics;
+  holdout_metrics: CouponSelectionMetrics;
+  holdout_hit_rate_change_percentage_points: number | null;
+  holdout_brier_improvement: number | null;
 }
 
 export interface CouponModelEnhancementComparison {
@@ -852,6 +862,14 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   // weighting. Every candidate and its baseline are scored on the exact same
   // fixtures, and coupon metrics use the strict live threshold P > 65%.
   const liveCouponBaselineByFixture = new Map((recencyRows.get(730) ?? []).map((row) => [row.fixture_id, row]));
+  const developmentEnd = Math.floor(targets.length * 0.6);
+  const validationEnd = Math.floor(targets.length * 0.8);
+  const chronologicalBlockByFixture = new Map<number, "development" | "validation" | "holdout">(
+    targets.map((target, index) => [
+      target.fixture_id,
+      index < developmentEnd ? "development" : index < validationEnd ? "validation" : "holdout",
+    ]),
+  );
   const buildCouponEnhancementCandidate = (
     modelId: string,
     label: string,
@@ -863,36 +881,60 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       liveCouponBaselineByFixture.has(target.fixture_id) && candidateByFixture.has(target.fixture_id)
         ? [target.fixture_id]
         : []);
-    const baselineRows = pairedIds.flatMap((id) => {
-      const row = liveCouponBaselineByFixture.get(id);
-      return row ? [row] : [];
-    });
-    const pairedCandidateRows = pairedIds.flatMap((id) => {
-      const row = candidateByFixture.get(id);
-      return row ? [row] : [];
-    });
-    const baselineMetrics = couponSelectionMetricsForRows(baselineRows, pairedIds.length);
-    const candidateMetrics = couponSelectionMetricsForRows(pairedCandidateRows, pairedIds.length);
-    const baselineBrier = baselineMetrics.overall.brier_score;
-    const candidateBrier = candidateMetrics.overall.brier_score;
+    const metricsForBlock = (block: "development" | "validation" | "holdout") => {
+      const ids = pairedIds.filter((id) => chronologicalBlockByFixture.get(id) === block);
+      const baselineRows = ids.flatMap((id) => {
+        const row = liveCouponBaselineByFixture.get(id);
+        return row ? [row] : [];
+      });
+      const candidateBlockRows = ids.flatMap((id) => {
+        const row = candidateByFixture.get(id);
+        return row ? [row] : [];
+      });
+      const baselineMetrics = couponSelectionMetricsForRows(baselineRows, ids.length);
+      const candidateMetrics = couponSelectionMetricsForRows(candidateBlockRows, ids.length);
+      const baselineBrier = baselineMetrics.overall.brier_score;
+      const candidateBrier = candidateMetrics.overall.brier_score;
+      return {
+        paired_fixtures: ids.length,
+        baseline_metrics: baselineMetrics,
+        metrics: candidateMetrics,
+        hit_rate_change_percentage_points: delta(
+          baselineMetrics.overall.hit_rate_percent,
+          candidateMetrics.overall.hit_rate_percent,
+        ),
+        brier_improvement: baselineBrier == null || candidateBrier == null
+          ? null
+          : Math.round((baselineBrier - candidateBrier) * 1000) / 1000,
+        coverage_change_percentage_points: delta(
+          baselineMetrics.overall.coverage_percent,
+          candidateMetrics.overall.coverage_percent,
+        ),
+      };
+    };
+    const development = metricsForBlock("development");
+    const validation = metricsForBlock("validation");
+    const holdout = metricsForBlock("holdout");
     return {
       model_id: modelId,
       label,
       options: modelOptions,
-      paired_fixtures: pairedIds.length,
-      baseline_metrics: baselineMetrics,
-      metrics: candidateMetrics,
-      overall_hit_rate_change_percentage_points: delta(
-        baselineMetrics.overall.hit_rate_percent,
-        candidateMetrics.overall.hit_rate_percent,
-      ),
-      overall_brier_improvement: baselineBrier == null || candidateBrier == null
-        ? null
-        : Math.round((baselineBrier - candidateBrier) * 1000) / 1000,
-      overall_coverage_change_percentage_points: delta(
-        baselineMetrics.overall.coverage_percent,
-        candidateMetrics.overall.coverage_percent,
-      ),
+      paired_fixtures: development.paired_fixtures,
+      baseline_metrics: development.baseline_metrics,
+      metrics: development.metrics,
+      overall_hit_rate_change_percentage_points: development.hit_rate_change_percentage_points,
+      overall_brier_improvement: development.brier_improvement,
+      overall_coverage_change_percentage_points: development.coverage_change_percentage_points,
+      validation_paired_fixtures: validation.paired_fixtures,
+      validation_baseline_metrics: validation.baseline_metrics,
+      validation_metrics: validation.metrics,
+      validation_hit_rate_change_percentage_points: validation.hit_rate_change_percentage_points,
+      validation_brier_improvement: validation.brier_improvement,
+      holdout_paired_fixtures: holdout.paired_fixtures,
+      holdout_baseline_metrics: holdout.baseline_metrics,
+      holdout_metrics: holdout.metrics,
+      holdout_hit_rate_change_percentage_points: holdout.hit_rate_change_percentage_points,
+      holdout_brier_improvement: holdout.brier_improvement,
     };
   };
   const couponEnhancementCandidates: CouponModelEnhancementCandidate[] = [
