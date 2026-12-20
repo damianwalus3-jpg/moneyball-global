@@ -547,6 +547,12 @@ function Mecze(){
           metrics:candidate.metrics,
           hit_change:candidate.overall_hit_rate_change_percentage_points,
           brier_improvement:candidate.overall_brier_improvement,
+          validation_paired:candidate.validation_paired_fixtures,
+          validation_hit_change:candidate.validation_hit_rate_change_percentage_points,
+          validation_brier:candidate.validation_brier_improvement,
+          holdout_paired:candidate.holdout_paired_fixtures,
+          holdout_hit_change:candidate.holdout_hit_rate_change_percentage_points,
+          holdout_brier:candidate.holdout_brier_improvement,
          })),
         ];
         return <div className="mt-3 rounded-lg border border-border p-3">
@@ -567,8 +573,24 @@ function Mecze(){
            })}
           </div>
          </div>
+         <div className="mt-3 text-xs font-semibold">Niezależna kontrola chronologiczna</div>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[640px]">
+           <div className="grid grid-cols-[2.2fr_.65fr_.8fr_.8fr_.65fr_.8fr_.8fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Model</div><div>Wal. N</div><div>Wal. Δ traf.</div><div>Wal. Δ Brier</div><div>Hold. N</div><div>Hold. Δ traf.</div><div>Hold. Δ Brier</div>
+           </div>
+           {rows.map(row=><div key={row.model_id} className="grid grid-cols-[2.2fr_.65fr_.8fr_.8fr_.65fr_.8fr_.8fr] gap-2 border-b border-border/60 py-1.5 text-[10px]">
+            <div>{row.label}</div><div className="num">{row.validation_paired}</div>
+            <div className="num">{row.validation_hit_change==null?"—":signed(row.validation_hit_change," pp")}</div>
+            <div className="num">{row.validation_brier==null?"—":signed(row.validation_brier)}</div>
+            <div className="num">{row.holdout_paired}</div>
+            <div className="num">{row.holdout_hit_change==null?"—":signed(row.holdout_hit_change," pp")}</div>
+            <div className="num">{row.holdout_brier==null?"—":signed(row.holdout_brier)}</div>
+           </div>)}
+          </div>
+         </div>
          <p className="mt-2 text-[11px] text-muted-foreground">{comparison.methodology}</p>
-         <p className="mt-1 text-[11px] text-muted-foreground">Wariant może być kandydatem do wdrożenia dopiero po wyniku rozwojowym oraz niezależnej poprawie trafności na walidacji i końcowym holdoucie, bez istotnego pogorszenia Brier.</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">Tylko development służy do wyboru wariantu. Nie wdrażaj kandydata, jeśli walidacja lub końcowy holdout nie potwierdzą poprawy trafności bez pogorszenia Brier.</p>
         </div>;
        })()}
        {depth.dixon_coles_comparison&&<div className="mt-3 rounded-lg border border-border p-3">
