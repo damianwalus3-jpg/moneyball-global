@@ -132,6 +132,36 @@ describe("D1 Poisson prediction engine", () => {
     expect(softened.filter((item) => item.market === "GOALS")).toEqual(baseline.filter((item) => item.market === "GOALS"));
   });
 
+  it("applies binary temperature only to GOALS markets and preserves complementary pairs", () => {
+    const home = summarizeTeamForm(rows, "Arsenal");
+    const away = summarizeTeamForm(rows, "Chelsea");
+    const baseline = calculatePoissonPicks(home, away);
+    const softened = calculatePoissonPicks(home, away, { goal_probability_temperature: 1.5 });
+    const sharpened = calculatePoissonPicks(home, away, { goal_probability_temperature: 0.7 });
+    const identity = calculatePoissonPicks(home, away, { goal_probability_temperature: 1 });
+    const invalid = calculatePoissonPicks(home, away, { goal_probability_temperature: 3 });
+    const pick = (items: typeof baseline, market: string, selection: string) =>
+      items.find((item) => item.market === market && item.selection === selection)?.probability ?? 0;
+
+    expect(softened).not.toEqual(baseline);
+    expect(sharpened).not.toEqual(baseline);
+    expect(identity).toEqual(baseline);
+    expect(invalid).toEqual(baseline);
+    expect(softened.filter((item) => item.market === "1X2")).toEqual(baseline.filter((item) => item.market === "1X2"));
+    expect(softened.filter((item) => item.market === "DOUBLE_CHANCE")).toEqual(baseline.filter((item) => item.market === "DOUBLE_CHANCE"));
+    expect(softened.filter((item) => item.market === "GOALS").reduce((sum, item) => sum + item.probability, 0)).toBeCloseTo(400, 0);
+    for (const [yes, no] of [
+      ["BTTS_YES", "BTTS_NO"],
+      ["OVER_1.5", "UNDER_1.5"],
+      ["OVER_2.5", "UNDER_2.5"],
+      ["OVER_3.5", "UNDER_3.5"],
+    ] as const) {
+      expect(pick(softened, "GOALS", yes) + pick(softened, "GOALS", no)).toBeCloseTo(100, 0);
+    }
+    expect(pick(softened, "GOALS", "OVER_1.5")).not.toBe(pick(baseline, "GOALS", "OVER_1.5"));
+    expect(pick(sharpened, "GOALS", "OVER_1.5")).not.toBe(pick(baseline, "GOALS", "OVER_1.5"));
+  });
+
   it("blends league Elo into 1X2 only when explicitly requested", () => {
     const home = summarizeTeamForm(rows, "Arsenal");
     const away = summarizeTeamForm(rows, "Chelsea");
