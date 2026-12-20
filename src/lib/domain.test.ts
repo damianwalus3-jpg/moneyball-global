@@ -265,9 +265,27 @@ describe("automatic six-coupon package", () => {
       { match_id: "j5", probability: 65, odds: null },
     ];
     const selected = buildJackpotCouponCandidatesForLiveQuotes(candidates);
-    expect(selected.map((candidate) => candidate.match_id)).toEqual(["j1", "j2", "j3"]);
-    expect(selected.every((candidate) => Number(candidate.probability) > 65)).toBe(true);
-    // The returned candidates still require a fresh provider-quote check at the API boundary.
+    expect(selected.map((candidate) => candidate.match_id)).toEqual(["j1", "j2", "j3", "j4"]);
+    expect(selected.every((candidate) => Number(candidate.probability) >= 75)).toBe(true);
+    // Up to 20 candidates are sent for fresh-price discovery; only the server approves the final AKO.
+  });
+
+  it("selects four high-confidence legs when that is what reaches the unchanged AKO band", () => {
+    const candidates = [
+      { match_id: "four-1", probability: 91, odds: 1.30 },
+      { match_id: "four-2", probability: 89, odds: 1.30 },
+      { match_id: "four-3", probability: 87, odds: 1.30 },
+      { match_id: "four-4", probability: 86, odds: 1.30 },
+      { match_id: "three-weak", probability: 76, odds: 1.42 },
+    ];
+    const selected = buildJackpotCouponCandidatesForLiveQuotes(candidates);
+    expect(selected).toHaveLength(4);
+    expect(new Set(selected.map((pick) => pick.match_id)).size).toBe(4);
+    const ako = selected.reduce((total, pick) => total * Number(pick.odds), 1);
+    expect(ako).toBeCloseTo(1.3 ** 4, 8);
+    expect(ako).toBeGreaterThanOrEqual(2.8);
+    expect(ako).toBeLessThanOrEqual(3.0);
+    expect(selected.every((pick) => Number(pick.probability) >= 75)).toBe(true);
   });
 
   it("does not pass a two-leg 2.80–3.00 combination to the automatic three-leg JACKPOT save", () => {
@@ -1508,6 +1526,15 @@ describe("JACKPOT high-confidence leg gate", () => {
     ]);
     expect(selected.map((pick) => pick.match_id)).toEqual(["strong-1", "strong-2", "strong-4"]);
     expect(selected.every((pick) => Number(pick.probability) >= 75)).toBe(true);
+  });
+});
+
+describe("variable-leg JACKPOT settlement helpers", () => {
+  it("calculates AKO, combined probability and settlement for four JACKPOT legs", () => {
+    expect(totalOdds([1.3, 1.3, 1.3, 1.3])).toBeCloseTo(2.856, 3);
+    expect(combinedProbability([90, 90, 90, 90])).toBeCloseTo(65.61, 2);
+    expect(couponStatus(["won", "won", "won", "won"])).toBe("won");
+    expect(couponStatus(["won", "pending", "won", "lost"])).toBe("lost");
   });
 });
 
