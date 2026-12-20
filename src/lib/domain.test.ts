@@ -22,6 +22,7 @@ import {
   hasMinimumCouponExpectedValue,
   hasMinimumMainSingleOdds,
   hasMinimumJackpotLegProbability,
+  JACKPOT_MIN_EXPECTED_VALUE,
   dailyCouponRequestId,
   dailyCouponPackageRequestId,
   hasSufficientPredictionEvidence,
@@ -1494,6 +1495,8 @@ describe("JACKPOT high-confidence leg gate", () => {
     expect(hasMinimumJackpotLegProbability(74.99)).toBe(false);
     expect(hasMinimumJackpotLegProbability(101)).toBe(false);
     expect(hasMinimumJackpotLegProbability(null)).toBe(false);
+    expect(hasMinimumCouponExpectedValue({ probability: 75, odds: 1.4 }, JACKPOT_MIN_EXPECTED_VALUE)).toBe(true);
+    expect(hasMinimumCouponExpectedValue({ probability: 75, odds: 1.39 }, JACKPOT_MIN_EXPECTED_VALUE)).toBe(false);
   });
 
   it("does not select a sub-75% leg even when its historical odds fit the jackpot band", () => {
