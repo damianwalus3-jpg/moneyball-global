@@ -1211,7 +1211,7 @@ describe("coupon generator rules", () => {
 
     const main = buildSingleCouponBatch(candidates, 3);
     const jackpot = buildJackpotCouponCandidatesForLiveQuotes(candidates);
-    expect(main[0]?.map((pick) => pick.id)).toEqual(["provider-b", "pick-2", "pick-3"]);
+    expect(main.map((coupon) => coupon[0]?.id)).toEqual(["provider-b", "pick-2", "pick-3"]);
     expect(jackpot.map((pick) => pick.id)).toEqual(["provider-b", "pick-2", "pick-3"]);
     expect(new Set(jackpot.map((pick) => pick.fixture_key)).size).toBe(3);
   });
