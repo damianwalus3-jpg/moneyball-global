@@ -164,6 +164,43 @@ function writeApiFootballOddsCursor(value: ApiFootballOddsCursor | null): void {
   }
 }
 
+/** Keep the browser cursor aligned with the last odds pages actually committed to D1. */
+export function snapshotBrowserApiFootballOddsCursor(): ApiFootballOddsCursor | null {
+  return readApiFootballOddsCursor();
+}
+
+export function restoreBrowserApiFootballOddsCursor(cursor: ApiFootballOddsCursor | null): void {
+  writeApiFootballOddsCursor(cursor);
+}
+
+/**
+ * A browser fetch can advance localStorage before D1 accepts the scan. If the
+ * last committed D1 scan is partial and the local cursor is ahead, rewind to
+ * the server-confirmed page so those odds are fetched and persisted again.
+ */
+export function reconcileBrowserApiFootballOddsCursor(input: {
+  date: string;
+  status: string;
+  notes: string | null;
+}): boolean {
+  if (input.status !== "completed" || !input.notes?.includes("API-Football: checked_partial")) return false;
+  const persisted = input.notes.match(/kursy strony:\s*(\d+)\s*\/\s*(\d+)\s*\(częściowo\)/i);
+  if (!persisted) return false;
+  const pagesFetched = Number(persisted[1]);
+  const pagesTotal = Number(persisted[2]);
+  if (!Number.isInteger(pagesFetched) || pagesFetched < 1 ||
+      !Number.isInteger(pagesTotal) || pagesTotal <= pagesFetched) return false;
+  const current = readApiFootballOddsCursor();
+  if (!current || current.date !== input.date || current.pagesFetched <= pagesFetched) return false;
+  writeApiFootballOddsCursor({
+    date: input.date,
+    nextPage: pagesFetched + 1,
+    pagesTotal,
+    pagesFetched,
+  });
+  return true;
+}
+
 export interface BrowserOddsInput {
   api_football_source: "browser";
   api_football_date: string;

@@ -1,6 +1,12 @@
 import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, DashboardSummary } from "./db";
 import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
-import { prepareBrowserApiFootballScanInput } from "./api-football-browser";
+import {
+  brusselsDateKey,
+  prepareBrowserApiFootballScanInput,
+  reconcileBrowserApiFootballOddsCursor,
+  restoreBrowserApiFootballOddsCursor,
+  snapshotBrowserApiFootballOddsCursor,
+} from "./api-football-browser";
 
 export type D1CouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
@@ -1079,8 +1085,35 @@ export async function runD1DailyScan():Promise<D1ScanResult>{
    :"nie udało się potwierdzić stanu limitu";
   throw new Error("Skan API-Football wstrzymany do "+next+": "+reason+". Inne źródła synchronizacji działają niezależnie; nie ponawiaj skanu wcześniej.");
  }
- const providerInput=await prepareBrowserApiFootballScanInput();
- return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
+
+ // Check the server-side scan lock BEFORE downloading more odds pages. This
+ // avoids spending provider quota on a request that D1 is guaranteed to reject.
+ const today=brusselsDateKey();
+ const latestScan=await fetchD1LatestScanRun();
+ if(latestScan?.scan_date===today&&latestScan.status==="started"){
+  const startedAt=Date.parse(latestScan.started_at);
+  const elapsed=Date.now()-startedAt;
+  if(Number.isFinite(startedAt)&&elapsed>=0&&elapsed<10*60*1000){
+   const next=new Date(startedAt+10*60*1000).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"});
+   throw new Error("Poprzedni skan MONEYBALL nadal trwa. Spróbuj ponownie po "+next+"; nie pobieram kolejnych stron, żeby nie zużyć limitu API ani nie zgubić kursów.");
+  }
+ }
+ reconcileBrowserApiFootballOddsCursor({
+  date:today,
+  status:latestScan?.status??"",
+  notes:latestScan?.notes??null,
+ });
+
+ // The provider fetch writes its page cursor incrementally. Treat that cursor
+ // as a transaction: restore it if D1 rejects or fails to commit this payload.
+ const cursorBefore=snapshotBrowserApiFootballOddsCursor();
+ try{
+  const providerInput=await prepareBrowserApiFootballScanInput();
+  return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
+ }catch(error){
+  restoreBrowserApiFootballOddsCursor(cursorBefore);
+  throw error;
+ }
 }
 export async function fetchD1History(limit = 100, cursor: D1HistoryCursor | null = null): Promise<D1HistoryResult> {
   const params = new URLSearchParams({ limit: String(Math.max(1, Math.min(100, limit))) });
