@@ -51,13 +51,17 @@ describe("three-leg MEGA package benchmark", () => {
       { fixture_id: 12, league_id: 12, kickoff_at: date, probability_percent: 70, hit: true },
     ];
     const sweep = evaluateThreeLegMegaPackageThresholdSweep(picks);
-    expect(sweep.map((row) => row.threshold_probability_percent)).toEqual([65, 70, 75]);
+    expect(sweep.map((row) => row.threshold_probability_percent)).toEqual([65, 70, 75, 80, 85, 90]);
     expect(sweep[0]?.days_with_nine_eligible_picks).toBe(1);
     expect(sweep[0]?.holdout.packages).toBe(2);
     expect(sweep[1]?.days_with_nine_eligible_picks).toBe(1);
     expect(sweep[1]?.holdout.packages).toBe(2);
     expect(sweep[2]?.days_with_nine_eligible_picks).toBe(0);
     expect(sweep[2]?.holdout.packages).toBe(0);
+    for (const stricter of sweep.slice(3)) {
+      expect(stricter?.days_with_nine_eligible_picks).toBe(0);
+      expect(stricter?.holdout.packages).toBe(0);
+    }
   });
 
   it("selects a soft-diversification margin on development and checks it on untouched periods", () => {
