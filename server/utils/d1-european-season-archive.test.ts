@@ -4,6 +4,7 @@ import { runD1EuropeanArchiveBatch } from "./d1-european-season-archive";
 import {
   parseEuropeanArchiveLeagueSeasons,
   europeanArchiveLeagueCatalogPath,
+  europeanArchiveRetryAt,
   parseEuropeanArchiveFixtures,
   parseEuropeanArchiveStandings,
   parseEuropeanArchiveFixtureStatistics,
@@ -75,6 +76,22 @@ describe("European league season archive parsing", () => {
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN).toBe(1);
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN * 4 * 24).toBe(96);
   });
+  it("retries per-minute throttles sooner than exhausted daily quota", () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    expect(europeanArchiveRetryAt(
+      "RATE_LIMIT",
+      "You have exceeded the limit of requests per minute of your subscription.",
+      now,
+    )).toBe("2026-12-20T12:30:00.000Z");
+    expect(europeanArchiveRetryAt(
+      "RATE_LIMIT",
+      "Daily request allowance exhausted.",
+      now,
+    )).toBe("2026-12-21T00:00:00.000Z");
+    expect(europeanArchiveRetryAt("PROVIDER_ERROR", null, now))
+      .toBe("2026-12-20T18:00:00.000Z");
+  });
+
   it("queries the /leagues catalogue by season without the unsupported page parameter", () => {
     expect(europeanArchiveLeagueCatalogPath(2024)).toBe("/leagues?season=2024");
     expect(europeanArchiveLeagueCatalogPath(2025)).toBe("/leagues?season=2025");
