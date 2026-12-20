@@ -38,6 +38,12 @@ export function dailyCouponPackageRequestId(dateKey: string, couponType: Automat
 }
 
 export const MIN_COUPON_EXPECTED_VALUE = 0.03;
+export const MIN_MAIN_SINGLE_ODDS = 1.4;
+
+export function hasMinimumMainSingleOdds(odds: number | null | undefined): boolean {
+  const value = Number(odds);
+  return odds != null && Number.isFinite(value) && value + Number.EPSILON >= MIN_MAIN_SINGLE_ODDS;
+}
 
 export function hasMinimumCouponExpectedValue(
   prediction: Pick<Prediction, "probability" | "odds">,

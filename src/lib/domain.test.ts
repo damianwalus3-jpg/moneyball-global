@@ -20,6 +20,7 @@ import {
   isEligibleCouponPrediction,
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
+  hasMinimumMainSingleOdds,
   dailyCouponRequestId,
   dailyCouponPackageRequestId,
   hasSufficientPredictionEvidence,
@@ -308,6 +309,17 @@ describe("automatic six-coupon package", () => {
 });
 
 describe("coupon validation threshold copy",()=>{it("reports the configured 65 percent minimum",()=>{expect(validateCoupon([{match_id:"threshold-copy",probability:65}])).toContain("Wszystkie zdarzenia muszą mieć prawdopodobieństwo powyżej 65%.");});});
+
+describe("MAIN single minimum odds", () => {
+  it("accepts only fresh MAIN prices at or above 1.40", () => {
+    expect(hasMinimumMainSingleOdds(1.4)).toBe(true);
+    expect(hasMinimumMainSingleOdds(1.4001)).toBe(true);
+    expect(hasMinimumMainSingleOdds(1.39)).toBe(false);
+    expect(hasMinimumMainSingleOdds(null)).toBe(false);
+    expect(hasMinimumMainSingleOdds(Number.NaN)).toBe(false);
+  });
+});
+
 describe("minimum expected value for coupon candidates", () => {
   it("accepts only quotes with at least +3% expected value", () => {
     expect(hasMinimumCouponExpectedValue({ probability: 70, odds: 1.5 })).toBe(true);
