@@ -12,7 +12,7 @@ import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery 
 import { runD1DailyScan, fetchD1CouponPageData, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, buildSingleCouponBatch, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, dailyCouponPackageRequestId, isCouponCandidateAvailable } from "@/lib/domain";
 import type { Prediction } from "@/lib/types";
-import { brusselsDateKey, clearBrowserApiFootballKey, hasPendingBrowserApiFootballOdds, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
+import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
 import { shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -249,6 +249,15 @@ function Mecze(){
   },
   onError:(error:Error)=>toast.error("Nie udało się wykonać backtestu: "+error.message),
  });
+ const [quotaClock,setQuotaClock]=useState(()=>Date.now());
+ const today=brusselsDateKey(new Date(quotaClock));
+ const oddsContinuation=getBrowserApiFootballOddsContinuationState(today,quotaClock);
+ useEffect(()=>{
+  if(!oddsContinuation.pending)return;
+  const interval=window.setInterval(()=>setQuotaClock(Date.now()),
+    oddsContinuation.blockedReason==="MINUTE_LIMIT"?5_000:60_000);
+  return()=>window.clearInterval(interval);
+ },[oddsContinuation.pending,oddsContinuation.blockedReason]);
  const autoScanAttemptedDate=useRef<string|null>(null);
  const autoCouponAttemptedScan=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
@@ -302,9 +311,7 @@ function Mecze(){
   },
   onError:(e:Error)=>toast.error(e.message),
  });
- const startScan=()=>{try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}autoScanAttemptedDate.current=today;scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
- const today=brusselsDateKey();
- const oddsContinuationPending=hasPendingBrowserApiFootballOdds(today);
+ const startScan=()=>{if(oddsContinuation.blockedReason==="DAILY_LIMIT"){toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; kursy można wznowić po odnowieniu limitu.");return;}if(oddsContinuation.blockedReason==="MINUTE_LIMIT"){toast.info("Limit minutowy API-Football. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; odczekaj chwilę przed wznowieniem.");return;}try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}autoScanAttemptedDate.current=today;scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}autoScanAttemptedDate.current=today;scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
  useEffect(()=>{
   if(!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   const lastScan=latestScanQuery.data;
@@ -338,7 +345,7 @@ function Mecze(){
  return <div>
   <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
    description="Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."
-   actions={<Button onClick={startScan} disabled={scan.isPending}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuationPending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>}/>
+   actions={<div className="flex flex-col items-end gap-1"><Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>{oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}</div>}/>
   <details className="settings-disclosure mb-4" open={!apiKeySaved}>
    <summary>
     <span className="min-w-0">
