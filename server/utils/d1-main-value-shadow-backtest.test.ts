@@ -43,14 +43,16 @@ describe("MAIN VALUE shadow backtest", () => {
   });
 
   it("can choose a higher-EV market on the same fixture without duplicating that fixture", () => {
-    const rows = dayPicks(2).slice(0, 3).flatMap((row) => [
-      row,
-      { ...row, probability_percent: 75, odds: 1.8, hit: false },
-    ]);
+    const rows = Array.from({ length: 10 }, (_, index) =>
+      dayPicks(index + 1).slice(0, 3).flatMap((row) => [
+        row,
+        { ...row, probability_percent: 75, odds: 1.8, hit: false },
+      ])
+    ).flat();
     const report = buildMainValueShadowBacktest(rows);
-    expect(report.eligible_days).toBe(1);
-    expect(report.development.baseline.picks).toBe(3);
-    expect(report.development.value.picks).toBe(3);
+    expect(report.eligible_days).toBe(10);
+    expect(report.development.baseline.picks).toBe(18);
+    expect(report.development.value.picks).toBe(18);
     expect(report.development.baseline.average_odds).toBe(1.4);
     expect(report.development.value.average_odds).toBe(1.8);
   });
