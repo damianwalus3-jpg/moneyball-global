@@ -41,6 +41,8 @@ export const MIN_COUPON_EXPECTED_VALUE = 0.03;
 export const MIN_MAIN_SINGLE_ODDS = 1.4;
 export const JACKPOT_MIN_LEG_PROBABILITY = 75;
 export const JACKPOT_MIN_EXPECTED_VALUE = 0.05;
+export const JACKPOT_MIN_LEGS = 3;
+export const JACKPOT_MAX_LEGS = 20;
 
 export function hasMinimumJackpotLegProbability(probability: number | null | undefined): boolean {
   const value = Number(probability);
@@ -160,7 +162,7 @@ export function settleGoalsPick(selection: Selection, home: number, away: number
 }
 
 export function couponStatus(legs: (Settlement | null | undefined)[]): Settlement {
-  if (legs.length !== 1 && legs.length !== COUPON_SIZE) return "pending";
+  if (legs.length < 1 || legs.length > JACKPOT_MAX_LEGS) return "pending";
   const statuses = legs.map((status) => status ?? "pending");
   if (statuses.includes("lost")) return "lost";
   if (statuses.includes("pending")) return "pending";
@@ -169,7 +171,7 @@ export function couponStatus(legs: (Settlement | null | undefined)[]): Settlemen
 }
 
 export function totalOdds(odds: (number | null | undefined)[]): number | null {
-  if ((odds.length !== 1 && odds.length !== COUPON_SIZE) || odds.some((odd) => odd == null || !Number.isFinite(Number(odd)) || Number(odd) <= 1))
+  if (odds.length < 1 || odds.length > JACKPOT_MAX_LEGS || odds.some((odd) => odd == null || !Number.isFinite(Number(odd)) || Number(odd) <= 1))
     return null;
   const total = odds.reduce<number>((acc, odd) => acc * Number(odd), 1);
   return Math.round(total * 1000) / 1000;
@@ -177,7 +179,7 @@ export function totalOdds(odds: (number | null | undefined)[]): number | null {
 
 /** Void legs are treated as 1.00 when calculating the final coupon price. */
 export function effectiveOdds(legs: Pick<CouponLeg, "odds" | "status">[]): number | null {
-  if (legs.length !== 1 && legs.length !== COUPON_SIZE) return null;
+  if (legs.length < 1 || legs.length > JACKPOT_MAX_LEGS) return null;
   const activeOdds = legs.filter((leg) => leg.status !== "void").map((leg) => leg.odds);
   if (activeOdds.length === 0) return 1;
   if (activeOdds.some((odd) => odd == null || Number(odd) <= 1)) return null;
@@ -185,7 +187,7 @@ export function effectiveOdds(legs: Pick<CouponLeg, "odds" | "status">[]): numbe
 }
 
 export function combinedProbability(probabilities: (number | null | undefined)[]): number | null {
-  if ((probabilities.length !== 1 && probabilities.length !== COUPON_SIZE) || probabilities.some((p) => p == null || Number(p) < 0 || Number(p) > 100))
+  if (probabilities.length < 1 || probabilities.length > JACKPOT_MAX_LEGS || probabilities.some((p) => p == null || Number(p) < 0 || Number(p) > 100))
     return null;
   const result = probabilities.reduce<number>((acc, probability) => acc * (Number(probability) / 100), 1) * 100;
   return Math.round(result * 100) / 100;
@@ -542,9 +544,9 @@ export function buildJackpotCoupon<T extends {
   fixture_key?: string;
   probability: number | null;
   odds: number | null;
-}>(candidates: T[], requiredLegs?: number): T[] {
-  if (requiredLegs != null &&
-      (!Number.isSafeInteger(requiredLegs) || requiredLegs < 1 || requiredLegs > 20)) return [];
+}>(candidates: T[], requiredLegs?: number, minimumLegs = 1): T[] {
+  if (!Number.isSafeInteger(minimumLegs) || minimumLegs < 1 || minimumLegs > JACKPOT_MAX_LEGS ||
+      (requiredLegs != null && (!Number.isSafeInteger(requiredLegs) || requiredLegs < minimumLegs || requiredLegs > JACKPOT_MAX_LEGS))) return [];
   const bestByFixture = new Map<string, T>();
   for (const candidate of candidates) {
     const probability = Number(candidate.probability);
@@ -630,7 +632,7 @@ export function buildJackpotCoupon<T extends {
   }
 
   const qualified = states.filter((state) =>
-    (requiredLegs == null || state.legs.length === requiredLegs) &&
+    (requiredLegs == null ? state.legs.length >= minimumLegs : state.legs.length === requiredLegs) &&
     state.odds >= JACKPOT_MIN_ODDS && state.odds <= JACKPOT_MAX_ODDS
   );
   // The target price is a constraint, not the objective. Inside the allowed
@@ -655,16 +657,16 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
   fixture_key?: string;
   probability: number | null;
   odds: number | null;
-}>(candidates: T[]): T[] {
-  // The automatic save boundary expects exactly three JACKPOT legs.
-  // A two-leg 2.80–3.00 combination is not a valid candidate for that endpoint.
-  // JACKPOT is a high-risk, three-leg product: use a stricter per-leg
-  // probability floor before looking at any historical or live prices.
+}>(candidates: T[], minimumLegs = JACKPOT_MIN_LEGS): T[] {
+  if (!Number.isSafeInteger(minimumLegs) || minimumLegs < JACKPOT_MIN_LEGS || minimumLegs > JACKPOT_MAX_LEGS) return [];
+  // JACKPOT may use 3–20 distinct fixtures. The target AKO remains fixed;
+  // the optimizer chooses the shortest/highest-hit-probability combination
+  // that reaches the target, subject to the 75% per-leg floor.
   const highConfidenceCandidates = candidates.filter((candidate) =>
     hasMinimumJackpotLegProbability(candidate.probability)
   );
-  const historicalQuoteCandidate = buildJackpotCoupon(highConfidenceCandidates, COUPON_SIZE);
-  if (historicalQuoteCandidate.length === COUPON_SIZE) return historicalQuoteCandidate;
+  const historicalQuoteCandidate = buildJackpotCoupon(highConfidenceCandidates, undefined, minimumLegs);
+  if (historicalQuoteCandidate.length >= minimumLegs) return historicalQuoteCandidate;
 
   const bestByFixture = new Map<string, T>();
   for (const candidate of highConfidenceCandidates) {
@@ -673,16 +675,14 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
         probability < JACKPOT_MIN_LEG_PROBABILITY || probability > 100) continue;
     const fixtureKey = couponFixtureKey(candidate);
     const current = bestByFixture.get(fixtureKey);
-    if (!current || probability > Number(current.probability)) {
-      bestByFixture.set(fixtureKey, candidate);
-    }
+    if (!current || probability > Number(current.probability)) bestByFixture.set(fixtureKey, candidate);
   }
 
-  // This is a quote-discovery attempt, not a coupon approval. The API rechecks
-  // every price and rejects the combination if the fresh total is out of band.
+  // Quote discovery only: include up to 20 candidates so fresh server-side
+  // prices can determine the final AKO without weakening any odds/EV checks.
   return [...bestByFixture.values()]
     .sort((left, right) => Number(right.probability) - Number(left.probability))
-    .slice(0, 3);
+    .slice(0, JACKPOT_MAX_LEGS);
 }
 
 export function buildSingleCouponBatch<T extends { match_id: string; fixture_key?: string; probability: number | null }>(
