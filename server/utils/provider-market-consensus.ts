@@ -243,6 +243,7 @@ function buildBookFairProbabilities(rows: ValidQuote[]): { fair: BookFairProbabi
         selection,
         bookmaker_key: bookmakerKey,
         bookmaker: exemplar.bookmaker,
+        provider_key: exemplar.provider_key,
         probability,
         captured_ms: exemplar.captured_ms,
       });
