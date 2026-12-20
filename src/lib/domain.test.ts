@@ -209,14 +209,18 @@ describe("automatic six-coupon package", () => {
     // The returned candidates still require a fresh provider-quote check at the API boundary.
   });
 
-  it("keeps the existing target-band optimizer when immutable odds already provide a candidate", () => {
+  it("does not pass a two-leg 2.80–3.00 combination to the automatic three-leg JACKPOT save", () => {
     const candidates = [
       { match_id: "old-1", probability: 90, odds: 1.7 },
       { match_id: "old-2", probability: 90, odds: 1.7 },
       { match_id: "fallback", probability: 85, odds: null },
     ];
+    // The historical two-leg combination is 2.89, but the daily save boundary
+    // uses targetLegs=3. Automatic fallback must therefore provide three fixtures.
+    expect(buildJackpotCoupon(candidates)).toHaveLength(2);
     const selected = buildJackpotCouponCandidatesForLiveQuotes(candidates);
-    expect(selected.map((candidate) => candidate.match_id)).toEqual(["old-1", "old-2"]);
+    expect(selected.map((candidate) => candidate.match_id)).toEqual(["old-1", "old-2", "fallback"]);
+    expect(selected).toHaveLength(3);
   });
 
   it("builds only missing coupon groups without reusing fixtures already taken by earlier groups", () => {
