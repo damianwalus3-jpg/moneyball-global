@@ -1678,8 +1678,8 @@ export async function runD1EuropeanArchiveBacktest(
   const archiveFixturesAvailable = Number(archiveCounts?.["fixtures_count"] ?? 0);
   const archiveResultsAvailable = Number(archiveCounts?.["results_count"] ?? 0);
   // Decide from actual model eligibility, not raw row count. A few personal
-  // results may exist while none of the 200 historical targets has enough
-  // country-matched, pre-kickoff team history to produce a forecast.
+  // results may exist while none of the expanded chronological targets has
+  // enough country-matched, pre-kickoff team history to produce a forecast.
   const modelOptions: PoissonModelOptions = {recency_half_life_days: 730};
   const ownerHistoryPredictionsAvailable = targets.reduce((count, target) =>
     scorePrediction(
