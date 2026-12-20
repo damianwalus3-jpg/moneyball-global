@@ -1,5 +1,6 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding, type D1WorkerEnv } from "../../../../utils/d1-auth";
+import { runD1StatementBatches } from "../../../../utils/d1-write-batches";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
@@ -107,9 +108,10 @@ async function readHistory(db:D1DatabaseBinding,owner:string):Promise<Historical
   const r=await db.prepare(
     "SELECT m.id,m.home_team,m.away_team,m.competition,m.country,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
     "FROM match_results r JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
-    "WHERE r.owner_id=? AND COALESCE(r.finished_at,m.kickoff_at)>=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+    "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
+    "AND (r.finished_at>=? OR (r.finished_at IS NULL AND m.kickoff_at>=?)) " +
     "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
-  ).bind(owner,EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string,unknown>>();
+  ).bind(owner,EUROPEAN_ARCHIVE_HISTORY_START_AT,EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string,unknown>>();
   return (r.results??[]).map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:x["competition"]==null?null:String(x["competition"]),country:x["country"]==null?null:String(x["country"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"]),source_type:"OWNER_VERIFIED" as const}));
 }
 async function readExistingPredictions(
@@ -148,7 +150,8 @@ async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixture
   for(const row of existing){
     if(row["external_id"]!=null)byExternal.set(String(row["source"]??"")+":"+String(row["external_id"]),row);
   }
-  const now=new Date().toISOString(),saved:MatchRow[]=[];
+  const now=new Date().toISOString(),saved:MatchRow[]=[],writes:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
+  const same=(left:unknown,right:unknown)=>String(left??"")===String(right??"");
   for(const f of fixtures){
     const exact=byExternal.get(f.source+":"+f.external_id);
     let old=exact??undefined,bestDelta=Number.POSITIVE_INFINITY;
@@ -167,16 +170,26 @@ async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixture
     if(old){
       const id=String(old["id"]),oldStatus=String(old["status"]??"scheduled").toLowerCase();
       const status=f.source==="API-Football"?f.status:(["finished","ft","aet","pen","live","inplay","1h","2h","ht"].includes(oldStatus)?oldStatus:f.status);
-      await db.prepare("UPDATE matches SET scan_run_id=?,external_id=?,source=?,competition=?,country=?,gender=?,home_team=?,away_team=?,kickoff_at=?,kickoff_date=?,status=?,updated_at=? WHERE id=? AND owner_id=?")
-        .bind(scan,f.external_id,f.source,f.competition,f.country,f.gender,f.home_team,f.away_team,f.kickoff_at,f.kickoff_date,status,now,id,owner).run();
+      const changed=!same(old["external_id"],f.external_id)||!same(old["source"],f.source)||
+        !same(old["competition"],f.competition)||!same(old["country"],f.country)||!same(old["gender"],f.gender)||
+        !same(old["home_team"],f.home_team)||!same(old["away_team"],f.away_team)||
+        !same(old["kickoff_at"],f.kickoff_at)||!same(old["kickoff_date"],f.kickoff_date)||
+        !same(old["status"],status);
+      // Do not rewrite an unchanged fixture on every continuation page. This
+      // avoids hundreds of pointless UPDATEs against the same D1 database.
+      if(changed){
+        writes.push(db.prepare("UPDATE matches SET scan_run_id=?,external_id=?,source=?,competition=?,country=?,gender=?,home_team=?,away_team=?,kickoff_at=?,kickoff_date=?,status=?,updated_at=? WHERE id=? AND owner_id=?")
+          .bind(scan,f.external_id,f.source,f.competition,f.country,f.gender,f.home_team,f.away_team,f.kickoff_at,f.kickoff_date,status,now,id,owner));
+      }
       saved.push({...f,id,owner_id:owner,status});
     }else{
       const id=crypto.randomUUID();
-      await db.prepare("INSERT INTO matches (id,owner_id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status,created_at,updated_at,league,kickoff_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(id,owner,scan,f.external_id,f.source,f.competition,f.country,f.gender,f.home_team,f.away_team,f.kickoff_at,f.status,now,now,f.competition,f.kickoff_date).run();
+      writes.push(db.prepare("INSERT INTO matches (id,owner_id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status,created_at,updated_at,league,kickoff_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(id,owner,scan,f.external_id,f.source,f.competition,f.country,f.gender,f.home_team,f.away_team,f.kickoff_at,f.status,now,now,f.competition,f.kickoff_date));
       const row={...f,id,owner_id:owner};saved.push(row);byExternal.set(f.source+":"+f.external_id,row);
     }
   }
+  await runD1StatementBatches(db,writes,{batchSize:40,pauseMs:75});
   return saved;
 }
 class ApiFootballRequestError extends Error {
@@ -311,11 +324,14 @@ async function importOdds(
       }
     }
   }
-  // D1/SQLite deployments may enforce a lower bound-variable ceiling than upstream SQLite.
-  // 4 rows × 23 columns = 92 bound parameters, below D1's documented limit of 100.
+  // Keep each multi-row statement below D1's 100 bound-variable ceiling
+  // (4 rows x 23 columns = 92), then send bounded batches instead of hundreds
+  // of individual D1 requests. Stable quote IDs make continuation writes safe
+  // to repeat after a failed/partial scan.
+  const quoteWrites:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
   for(let offset=0;offset<rows.length;offset+=4){
     const chunk=rows.slice(offset,offset+4),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
-    await oddsDb.prepare(
+    quoteWrites.push(oddsDb.prepare(
       "INSERT INTO provider_odds ("+columns.join(",")+") VALUES "+values+
       " ON CONFLICT(id) DO UPDATE SET " +
       "owner_id=excluded.owner_id,match_id=excluded.match_id,provider_fixture_id=excluded.provider_fixture_id,"+
@@ -323,8 +339,9 @@ async function importOdds(
       "selection_label=excluded.selection_label,odds=excluded.odds,suspended=excluded.suspended,phase=excluded.phase,"+
       "price_timestamp=excluded.price_timestamp,provider_polled_at=excluded.provider_polled_at,captured_at=excluded.captured_at,"+
       "mapped_market=excluded.mapped_market,mapped_selection=excluded.mapped_selection"
-    ).bind(...chunk.flat()).run();
+    ).bind(...chunk.flat()));
   }
+  await runD1StatementBatches(oddsDb,quoteWrites,{batchSize:40,pauseMs:100});
   return {imported:rows.length,provider_fixtures:payloads.length,matched_fixtures:matchedFixtures,matched_by_fixture_id:matchedByFixtureId,team_names_matched:teamNamesMatched,started_or_finished_fixtures:startedOrFinishedFixtures,time_mismatch_fixtures:timeMismatchFixtures,unmatched_samples:unmatchedSamples,bookmakers_with_quotes:acceptedBookmakers.size,mapped_quotes:rows.length,odds_rows_with_bookmakers:oddsRowsWithBookmakers,odds_rows_without_bookmakers:oddsRowsWithoutBookmakers,stale_odds_updates:staleOddsUpdates,missing_odds_updates:missingOddsUpdates,future_odds_updates:futureOddsUpdates,observed_bookmakers:[...observedBookmakers],accepted_bookmakers:[...acceptedBookmakers],available_bookmakers:availableBookmakers,bookmaker_catalog_names:bookmakerCatalogNames,bookmaker_catalog_total:bookmakerCatalogTotal,bookmaker_catalog_status:bookmakerCatalogStatus,bookmaker_catalog_error:normalizedCatalogError};
 }
 
@@ -593,7 +610,7 @@ async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[
       const result=await oddsDb.prepare(
         "SELECT id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp,provider_polled_at,captured_at,mapped_market,mapped_selection " +
         "FROM provider_odds WHERE owner_id=? AND match_id IN ("+params+") AND captured_at>=? " +
-        "ORDER BY captured_at DESC,id DESC LIMIT 2000 OFFSET ?"
+        "ORDER BY match_id,captured_at DESC,id DESC LIMIT 2000 OFFSET ?"
       ).bind(owner,...chunk,capturedSince,pageOffset).all<QuoteRow>();
       const rows=result.results??[];
       for(const row of rows){
@@ -789,7 +806,7 @@ export default defineHandler(async(event)=>{
   try{
     const [fixtures,existing]=await Promise.all([
       hasBrowserFixturePayload?Promise.resolve(browserFixtures??[]):readFixtures(day),
-      db.prepare("SELECT id,external_id,source,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND ((kickoff_date=? OR substr(kickoff_at,1,10)=?) OR source='API-Football')")
+      db.prepare("SELECT id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND ((kickoff_date=? OR substr(kickoff_at,1,10)=?) OR source='API-Football')")
         .bind(user.id,day,day).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
