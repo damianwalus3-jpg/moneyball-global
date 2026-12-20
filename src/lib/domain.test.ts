@@ -6,6 +6,7 @@ import {
   buildCouponBatch,
   buildSingleCouponBatch,
   buildJackpotCoupon,
+  buildJackpotCouponCandidatesForLiveQuotes,
   buildAutomaticCouponPackage,
   couponPayout,
   couponStatus,
@@ -157,6 +158,30 @@ describe("automatic six-coupon package", () => {
     expect(combinedOdds).toBeGreaterThanOrEqual(2.8);
     expect(combinedOdds).toBeLessThanOrEqual(3.0);
     expect(jackpot.reduce((total, pick) => total * pick.probability / 100, 1)).toBeCloseTo(0.81, 8);
+  });
+
+  it("uses probability-ranked JACKPOT candidates when immutable historical odds cannot form a combo", () => {
+    const candidates = [
+      { match_id: "j1", probability: 91, odds: null },
+      { match_id: "j2", probability: 88, odds: null },
+      { match_id: "j3", probability: 85, odds: null },
+      { match_id: "j4", probability: 80, odds: null },
+      { match_id: "j5", probability: 65, odds: null },
+    ];
+    const selected = buildJackpotCouponCandidatesForLiveQuotes(candidates);
+    expect(selected.map((candidate) => candidate.match_id)).toEqual(["j1", "j2", "j3"]);
+    expect(selected.every((candidate) => Number(candidate.probability) > 65)).toBe(true);
+    // The returned candidates still require a fresh provider-quote check at the API boundary.
+  });
+
+  it("keeps the existing target-band optimizer when immutable odds already provide a candidate", () => {
+    const candidates = [
+      { match_id: "old-1", probability: 90, odds: 1.7 },
+      { match_id: "old-2", probability: 90, odds: 1.7 },
+      { match_id: "fallback", probability: 85, odds: null },
+    ];
+    const selected = buildJackpotCouponCandidatesForLiveQuotes(candidates);
+    expect(selected.map((candidate) => candidate.match_id)).toEqual(["old-1", "old-2"]);
   });
 
   it("builds only missing coupon groups without reusing fixtures already taken by earlier groups", () => {
