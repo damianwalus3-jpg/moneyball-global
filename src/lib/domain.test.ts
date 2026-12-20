@@ -1179,6 +1179,54 @@ describe("coupon generator rules", () => {
     const ids = batch.flat().map((p) => p.match_id);
     expect(new Set(ids).size).toBe(6);
   });
+
+  it("deduplicates MEGA candidates by canonical fixture key and keeps the strongest alias", () => {
+    const candidates = [
+      { id: "provider-a", match_id: "match-api", fixture_key: "2026-12-20|club-a|club-b|men", probability: 94 },
+      { id: "provider-b", match_id: "match-feed", fixture_key: "2026-12-20|club-a|club-b|men", probability: 95 },
+      { id: "pick-2", match_id: "match-2", fixture_key: "2026-12-20|club-c|club-d|men", probability: 90 },
+      { id: "pick-3", match_id: "match-3", fixture_key: "2026-12-20|club-e|club-f|men", probability: 88 },
+      { id: "pick-4", match_id: "match-4", fixture_key: "2026-12-20|club-g|club-h|men", probability: 86 },
+      { id: "pick-5", match_id: "match-5", fixture_key: "2026-12-20|club-i|club-j|men", probability: 84 },
+      { id: "pick-6", match_id: "match-6", fixture_key: "2026-12-20|club-k|club-l|men", probability: 82 },
+      { id: "pick-7", match_id: "match-7", fixture_key: "2026-12-20|club-m|club-n|men", probability: 80 },
+    ];
+
+    const batch = buildCouponBatch(candidates, 2);
+    expect(batch).toHaveLength(2);
+    expect(batch.flat().map((pick) => pick.id)).toEqual([
+      "provider-b", "pick-2", "pick-3", "pick-4", "pick-5", "pick-6",
+    ]);
+    expect(batch.flat().filter((pick) => pick.fixture_key === "2026-12-20|club-a|club-b|men")).toHaveLength(1);
+    expect(new Set(batch.flat().map((pick) => pick.fixture_key)).size).toBe(6);
+  });
+
+  it("deduplicates MAIN and JACKPOT quote-discovery candidates by canonical fixture key", () => {
+    const candidates = [
+      { id: "provider-a", match_id: "match-api", fixture_key: "fixture-a", probability: 94, odds: null },
+      { id: "provider-b", match_id: "match-feed", fixture_key: "fixture-a", probability: 95, odds: null },
+      { id: "pick-2", match_id: "match-2", fixture_key: "fixture-b", probability: 90, odds: null },
+      { id: "pick-3", match_id: "match-3", fixture_key: "fixture-c", probability: 88, odds: null },
+    ];
+
+    const main = buildSingleCouponBatch(candidates, 3);
+    const jackpot = buildJackpotCouponCandidatesForLiveQuotes(candidates);
+    expect(main[0]?.map((pick) => pick.id)).toEqual(["provider-b", "pick-2", "pick-3"]);
+    expect(jackpot.map((pick) => pick.id)).toEqual(["provider-b", "pick-2", "pick-3"]);
+    expect(new Set(jackpot.map((pick) => pick.fixture_key)).size).toBe(3);
+  });
+
+  it("rejects malformed probability values above 100 in MEGA candidate building", () => {
+    const candidates = [
+      { match_id: "bad", probability: 101 },
+      { match_id: "valid-1", probability: 90 },
+      { match_id: "valid-2", probability: 88 },
+      { match_id: "valid-3", probability: 86 },
+    ];
+    const batch = buildCouponBatch(candidates, 1);
+    expect(batch).toHaveLength(1);
+    expect(batch[0]?.map((pick) => pick.match_id)).toEqual(["valid-1", "valid-2", "valid-3"]);
+  });
 });
 
 
