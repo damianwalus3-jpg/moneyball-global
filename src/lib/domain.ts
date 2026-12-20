@@ -568,13 +568,33 @@ export function buildJackpotCoupon<T extends {
     }
     states = [...byPrice.values()];
     if (states.length > maxStates) {
-      states.sort((a, b) =>
-        Math.abs(Math.log(a.odds / JACKPOT_TARGET_ODDS)) -
-          Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
-        b.probability - a.probability ||
-        a.legs.length - b.legs.length
-      );
-      states = states.slice(0, maxStates);
+      if (requiredLegs == null) {
+        states.sort((a, b) =>
+          Math.abs(Math.log(a.odds / JACKPOT_TARGET_ODDS)) -
+            Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
+          b.probability - a.probability ||
+          a.legs.length - b.legs.length
+        );
+        states = states.slice(0, maxStates);
+      } else {
+        // Keep a separate search budget for each leg count. A large number of
+        // one/two-leg partial states must not crowd out every exact three-leg
+        // candidate before the target-odds filter is applied.
+        const byLegCount = new Map<number, State[]>();
+        for (const state of states) {
+          const bucket = byLegCount.get(state.legs.length) ?? [];
+          bucket.push(state);
+          byLegCount.set(state.legs.length, bucket);
+        }
+        states = [...byLegCount.values()].flatMap((bucket) => {
+          bucket.sort((a, b) =>
+            Math.abs(Math.log(a.odds / JACKPOT_TARGET_ODDS)) -
+              Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
+            b.probability - a.probability
+          );
+          return bucket.slice(0, maxStates);
+        });
+      }
     }
   }
 
