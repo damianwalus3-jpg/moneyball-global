@@ -441,6 +441,21 @@ async function main(): Promise<void> {
     ...couponSelectionTable(holdout),
     "##### Full sample (descriptive only)",
     ...couponSelectionTable(fullComparison),
+    "",
+    "#### Walk-forward calibration ranking (per market and selection)",
+    "Każdy mecz używa wyłącznie kalibracji z wcześniejszych targetów. Skorygowane P służy wyłącznie do rankingu; P >65% pozostaje wymagane, a surowe P nie jest zmieniane.",
+    "Promotion gate: **" + (fullComparison.coupon_calibration_ranking_comparison.promotion_gate.eligible ? "PASS" : "NOT PASSED") +
+      "** — " + fullComparison.coupon_calibration_ranking_comparison.promotion_gate.reason,
+    ...(["development", "validation", "holdout"] as const).map((block) => {
+      const row = fullComparison.coupon_calibration_ranking_comparison[block];
+      return block + ": baseline " + row.baseline.overall.wins + "/" + row.baseline.overall.eligible_picks +
+        " (" + percentage(row.baseline.overall.hit_rate_percent) + ", Brier " + metric(row.baseline.overall.brier_score) +
+        ") → calibrated " + row.calibrated.overall.wins + "/" + row.calibrated.overall.eligible_picks +
+        " (" + percentage(row.calibrated.overall.hit_rate_percent) + ", Brier " + metric(row.calibrated.overall.brier_score) +
+        "); Δ hit " + percentage(row.hit_rate_change_percentage_points) + ", Δ Brier improvement " + metric(row.brier_improvement) + ".";
+    }),
+    "Calibration minimum: 30 wcześniejszych obserwacji dla wyboru i 10 w przedziale 5 pp; kandydat musi zachować co najmniej 80% bazowego pokrycia.",
+    "Ograniczenie: brak historycznych kursów oznacza, że test nie odtwarza historycznego filtra EV >= +3% ani ROI.",
     "Development-selected coupon model: **" + (selectedCouponModelOnDevelopment?.label ?? "none — insufficient sample") + "**.",
     "Selected model on validation: " + (selectedCouponValidation
       ? "N " + selectedCouponValidation.metrics.eligible_picks + ", wins " + selectedCouponValidation.metrics.wins + ", hit rate " + percentage(selectedCouponValidation.metrics.hit_rate_percent) + ", coverage " + percentage(selectedCouponValidation.metrics.coverage_percent) + ", Brier " + metric(selectedCouponValidation.metrics.brier_score)
@@ -600,6 +615,7 @@ async function main(): Promise<void> {
       history_80: fullComparison.history_80,
       recency_candidates: fullComparison.recency_weighting_comparison.candidates,
       coupon_selection_comparison: fullComparison.coupon_selection_comparison,
+      coupon_calibration_ranking_comparison: fullComparison.coupon_calibration_ranking_comparison,
       coupon_model_enhancement_comparison: fullComparison.coupon_model_enhancement_comparison,
       league_strength_comparison: fullComparison.league_strength_comparison,
       probability_calibration_candidates: fullComparison.probability_calibration_comparison.candidates,
