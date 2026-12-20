@@ -8,8 +8,8 @@ Date: 2026-12-20 (Europe/Brussels)
 - Production base: `328218378eec7b373b4c20039e9abc1ecaf01012`
 - PR: #358 (research/benchmark changes only; do not activate an alternative MEGA allocator).
 - Branch: `bench/mega-balanced-allocation-v2-20261220`
-- PR-head CI #2777 (run `50657980807`): SUCCESS, 30 successful steps, no failed steps.
-- Read-only production archive benchmark #73 (run `50657975417`): the chronological comparison script completed and emitted its full JSON results. GitHub marked the job cancelled during its final cleanup step; results were captured from the completed comparison output.
+- Latest PR-head CI #2796 (run `50659810278`): SUCCESS, 30 successful steps, no failed steps.
+- Read-only production archive benchmark #86 (run `50659805990`): SUCCESS, completed the full chronological comparison. Earlier run #73 was also used to verify package-only chronological split and fixed partition results.
 - Archive inputs are public historical fixture/results rows. No user coupon ledger, owner predictions, private odds or finance data were changed.
 
 ## Objective
@@ -18,7 +18,7 @@ Test whether the current two-MEGA builder can improve the chance of winning a fu
 
 Current baseline: reserve the top three predictions for MAIN, then assign MEGA ranks 4–6 to the first coupon and ranks 7–9 to the second. A day is eligible only when at least nine unique selections exist (three MAIN plus six MEGA legs).
 
-The benchmark now evaluates package-only dates, not all days that happened to have one or more eligible picks. It splits the 134 dates with at least nine picks chronologically: 80 development days, 27 validation days, 27 untouched holdout days. Every package is paired with the baseline on the same six fixtures and same date. There are 160 development, 54 validation and 54 holdout MEGA coupons per comparison.
+The benchmark evaluates package-only dates, not all days that happened to have one or more eligible picks. It splits the 134 dates with at least nine picks chronologically: 80 development days, 27 validation days, 27 untouched holdout days. Every package is paired with the baseline on the same six fixtures and same date. There are 160 development, 54 validation and 54 holdout MEGA coupons per comparison. The newest rank-partition selection criterion chooses a pattern on development by the daily rate of days with at least one winning MEGA, mean wins per day as tie-break, then evaluates the frozen pattern on validation and untouched holdout.
 
 ## Candidate 1 — balance model probability products
 
@@ -34,7 +34,7 @@ The candidate keeps the same six highest-ranked fixtures and searches every uniq
 
 ## Candidate 2 — nine fixed rank partitions
 
-The benchmark enumerated all nine alternate partitions of MEGA ranks 1–6, excluding the existing 1–3 / 4–6 split. It selected a pattern only on development (higher full-coupon hit rate, Brier tie-break), then froze that pattern for validation and holdout.
+The benchmark enumerated all nine alternate partitions of MEGA ranks 1–6, excluding the existing 1–3 / 4–6 split. It selected a pattern only on development by the percentage of days where at least one of the two MEGA won; mean wins per day was the tie-break. The selected pattern was then frozen for validation and holdout.
 
 Selected first-MEGA ranks: **1, 2, 4** (one-based); second MEGA receives ranks **3, 5, 6**.
 
@@ -45,6 +45,18 @@ Selected first-MEGA ranks: **1, 2, 4** (one-based); second MEGA receives ranks *
 | Untouched holdout | 37/54 = 68.5% | 38/54 = 70.4% | +1.9 pp | 0.2353 → 0.2350 |
 
 **Promotion gate: NOT PASSED.** The development-selected pattern tied the baseline on validation hit rate. The holdout increase is only one additional winning coupon among 54; this is not enough to claim a repeatable improvement.
+
+### Daily MEGA portfolio result (latest benchmark #86)
+
+The pair-level target is whether at least one of the two MEGA coupons wins on a day. This is measured directly from the two disjoint three-leg coupons; it does not assume coupon independence.
+
+| Period | Baseline days with ≥1 MEGA win | Selected ranks 1,2,4 | Change | Mean wins/day baseline → candidate |
+|---|---:|---:|---:|---:|
+| Development | 50/80 = 62.5% | 59/80 = 73.8% | +11.3 pp | 0.913 → 1.025 |
+| Validation | 25/27 = 92.6% | 25/27 = 92.6% | 0.0 pp | 1.333 → 1.333 |
+| Untouched holdout | 23/27 = 85.2% | 24/27 = 88.9% | +3.7 pp | 1.370 → 1.407 |
+
+**Pair-level promotion gate: NOT PASSED.** Although the selected split improves development and holdout, validation is exactly tied: 25 of 27 days for both. The fixed rank split therefore does not demonstrate a reliable prospective improvement. Individual MEGA outcomes are also not better on validation: 36/54 for both baseline and candidate.
 
 ## Production decision
 
