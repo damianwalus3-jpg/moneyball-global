@@ -85,6 +85,7 @@ describe("coupon analytics", () => {
       coupon("2", "MEGA", "lost", 5, 0, null, 0),
     ])).toMatchObject({
       grossWinnings: 12,
+      lostStakes: 5,
       refunds: 0,
       totalReturned: 12,
       totalStaked: 10,
@@ -105,6 +106,7 @@ describe("coupon analytics", () => {
       void: 1,
       cancelled: 1,
       grossWinnings: 12.5,
+      lostStakes: 5,
       refunds: 10,
       totalReturned: 22.5,
       totalStaked: 20,
@@ -120,6 +122,7 @@ describe("coupon analytics", () => {
       coupon("lost", "MEGA", "lost", 5, 0, null, 0),
     ])).toMatchObject({
       grossWinnings: 12.5,
+      lostStakes: 5,
       refunds: 0,
       totalReturned: 12.5,
       totalStaked: 10,
