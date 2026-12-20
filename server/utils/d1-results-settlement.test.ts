@@ -10,6 +10,7 @@ import {
   getD1MatchTerminalStatus,
   assertD1BatchSucceeded,
   isD1PendingSettlementStatus,
+  isD1RejectedPredictionForSettlement,
   D1_PENDING_RESULT_LOOKBACK_MS,
   getD1PendingResultCutoffIso,
 } from "./d1-results-settlement";
@@ -118,6 +119,14 @@ describe("retry-safe D1 prediction settlement", () => {
     expect(isD1PendingSettlementStatus(null)).toBe(true);
     expect(isD1PendingSettlementStatus("won")).toBe(false);
     expect(isD1PendingSettlementStatus("lost")).toBe(false);
+  });
+
+  it("recognizes explicitly rejected model candidates as non-settleable diagnostics", () => {
+    expect(isD1RejectedPredictionForSettlement("ODRZUCONY", "REJECTED")).toBe(true);
+    expect(isD1RejectedPredictionForSettlement("odrzucony", null)).toBe(true);
+    expect(isD1RejectedPredictionForSettlement(null, "rejected")).toBe(true);
+    expect(isD1RejectedPredictionForSettlement("WYBRANY", "FINAL")).toBe(false);
+    expect(isD1RejectedPredictionForSettlement(null, null)).toBe(false);
   });
 
   it("reuses previously settled outcomes so a retry can finish pending coupon legs", () => {
