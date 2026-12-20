@@ -51,12 +51,38 @@ export function isFreshConfirmedBelgianProviderQuote(quote: ProviderOddsQuote, n
   return isFreshConfirmedProviderQuote(quote, nowMs);
 }
 
-/** Most recently captured valid quote wins; bookmaker name is only a stable tie-breaker. */
+/**
+ * Moneyball's execution-market priority:
+ * 1. Bwin (the primary Belgian bookmaker),
+ * 2. named Belgian alternatives configured by the user,
+ * 3. other named providers as an explicit fallback.
+ *
+ * The rank is applied before timestamp because a newer foreign price is not
+ * executable by a user who intends to place the coupon at Bwin.
+ */
+export function bookmakerPreferenceTier(value: unknown): 0 | 1 | 2 {
+  const name = String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+  if (/\bbwin\b/.test(name)) return 0;
+  if (/\b(unibet|ladbrokes|circus|betfirst)\b/.test(name)) return 1;
+  return 2;
+}
+
+/** Prefer Bwin, then named Belgian alternatives, then fallback books; within a tier prefer fresher and better prices. */
 export function compareProviderQuotes(left: ProviderOddsQuote, right: ProviderOddsQuote): number {
+  const tierDelta = bookmakerPreferenceTier(left.bookmaker) - bookmakerPreferenceTier(right.bookmaker);
+  if (tierDelta !== 0) return tierDelta;
   const leftTime = Date.parse(String(left.captured_at ?? ""));
   const rightTime = Date.parse(String(right.captured_at ?? ""));
   const timeDelta = (Number.isFinite(rightTime) ? rightTime : 0) - (Number.isFinite(leftTime) ? leftTime : 0);
   if (timeDelta !== 0) return timeDelta;
+  const oddsDelta = Number(right.odds ?? 0) - Number(left.odds ?? 0);
+  if (Number.isFinite(oddsDelta) && oddsDelta !== 0) return oddsDelta;
   return String(left.bookmaker ?? "").localeCompare(String(right.bookmaker ?? ""));
 }
 
