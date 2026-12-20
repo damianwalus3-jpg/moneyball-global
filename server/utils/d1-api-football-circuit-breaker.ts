@@ -110,3 +110,54 @@ export async function readD1ApiFootballCircuitBreaker(
     };
   }
 }
+
+/**
+ * Browser-key cooldown is isolated to the authenticated owner because the key
+ * never leaves the device and may not be the same as the server worker secret.
+ */
+export async function readD1BrowserApiFootballCooldown(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  now = new Date(),
+): Promise<D1ApiFootballCircuitBreakerState> {
+  const nowMs = now.getTime();
+  try {
+    const row = await db.prepare(
+      "SELECT CAST(strftime('%s', completed_at) AS INTEGER) * 1000 + " +
+        D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS +
+        " AS blocked_until_ms " +
+      "FROM scan_runs WHERE owner_id = ? AND status = 'completed' " +
+        "AND completed_at IS NOT NULL " +
+        "AND instr(COALESCE(notes, ''), 'diagnoza: RATE_LIMIT') > 0 " +
+      "ORDER BY completed_at DESC, id DESC LIMIT 1"
+    ).bind(ownerId).first<{ blocked_until_ms: number | string | null }>();
+    if (!row) {
+      return { blocked: false, blocked_until: null, source: null, failure_code: null };
+    }
+    const blockedUntilMs = Number(row.blocked_until_ms);
+    if (!Number.isFinite(blockedUntilMs)) {
+      return {
+        blocked: true,
+        blocked_until: new Date(nowMs + D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS).toISOString(),
+        source: "browser_scan_state_invalid",
+        failure_code: "COOLDOWN_STATE_INVALID",
+      };
+    }
+    if (blockedUntilMs <= nowMs) {
+      return { blocked: false, blocked_until: null, source: null, failure_code: null };
+    }
+    return {
+      blocked: true,
+      blocked_until: new Date(blockedUntilMs).toISOString(),
+      source: "browser_scan",
+      failure_code: "RATE_LIMIT",
+    };
+  } catch {
+    return {
+      blocked: true,
+      blocked_until: new Date(nowMs + D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS).toISOString(),
+      source: "browser_scan_state_unavailable",
+      failure_code: "COOLDOWN_STATE_UNAVAILABLE",
+    };
+  }
+}
