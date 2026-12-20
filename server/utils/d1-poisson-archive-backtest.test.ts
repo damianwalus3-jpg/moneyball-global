@@ -138,7 +138,8 @@ describe("chronological European archive Poisson backtest", () => {
 
     // One target fixture cannot form the daily production supply of
     // three MAIN selections plus six MEGA legs.
-    expect(result.coupon_package_comparison.eligible_days).toBe(1);
+    // The single synthetic target has no coupon-eligible model pick.
+    expect(result.coupon_package_comparison.eligible_days).toBe(0);
     expect(result.coupon_package_comparison.days_with_nine_eligible_picks).toBe(0);
     expect(result.coupon_package_comparison.holdout.paired_packages).toBe(0);
     expect(result.coupon_package_comparison.league_diversified_promotion_gate_passed).toBe(false);
