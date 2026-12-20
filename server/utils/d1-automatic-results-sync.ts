@@ -7,6 +7,7 @@ import {
   assertD1BatchSucceeded,
   getD1PendingResultCutoffIso,
   isD1PendingSettlementStatus,
+  isD1RejectedPredictionForSettlement,
   isD1PendingCouponLegStatus,
   type D1ResultMatchIdentity,
 } from "./d1-results-settlement";
@@ -55,6 +56,8 @@ interface PendingPrediction {
   odds: number | null;
   stake: number | null;
   settlement_status: string | null;
+  verdict: string | null;
+  decision_status: string | null;
 }
 
 interface CouponRow {
@@ -797,6 +800,7 @@ async function updatePredictionsForMatch(
   newlySettled: number;
   found: number;
   pendingBefore: number;
+  rejectedPendingIgnored: number;
   unsupportedPending: number;
   unsupportedMarketSelections: Record<string, number>;
 }> {
@@ -805,11 +809,12 @@ async function updatePredictionsForMatch(
   const newlySettledIds = new Set<string>();
   let found = 0;
   let pendingBefore = 0;
+  let rejectedPendingIgnored = 0;
   let unsupportedPending = 0;
   const unsupportedMarketSelections: Record<string, number> = {};
   for (const store of stores) {
     const rows = await store.db.prepare(
-      "SELECT id, owner_id, match_id, market, selection, prediction_type, pick, odds, stake, settlement_status FROM predictions " +
+      "SELECT id, owner_id, match_id, market, selection, prediction_type, pick, odds, stake, settlement_status, verdict, decision_status FROM predictions " +
       "WHERE owner_id = ? AND match_id = ?",
     ).bind(match.owner_id, match.id).all<PendingPrediction>();
     const predictionRows = rows.results ?? [];
@@ -818,6 +823,10 @@ async function updatePredictionsForMatch(
     for (const prediction of predictionRows) {
       predictionIds.add(prediction.id);
       const isPending = isD1PendingSettlementStatus(prediction.settlement_status);
+      if (isPending && isD1RejectedPredictionForSettlement(prediction.verdict, prediction.decision_status)) {
+        rejectedPendingIgnored += 1;
+        continue;
+      }
       if (isPending) pendingBefore += 1;
       const status = resolveD1PredictionSettlementStatus(
         prediction.settlement_status,
@@ -872,6 +881,7 @@ async function updatePredictionsForMatch(
     newlySettled: newlySettledIds.size,
     found,
     pendingBefore,
+    rejectedPendingIgnored,
     unsupportedPending,
     unsupportedMarketSelections,
   };
@@ -995,6 +1005,7 @@ export async function processMatchResult(
   status: string;
   predictionsFound: number;
   pendingPredictionsBefore: number;
+  rejectedPendingIgnored: number;
   unsupportedPendingPredictions: number;
   unsupportedMarketSelections: Record<string, number>;
   couponLegsFound: number;
@@ -1007,7 +1018,7 @@ export async function processMatchResult(
     ? { home: fixture.home_score, away: fixture.away_score }
     : null;
   const isVoid = state === "void";
-  if (state !== "finished" && !isVoid) return { predictions: 0, coupons: 0, status: state, predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
+  if (state !== "finished" && !isVoid) return { predictions: 0, coupons: 0, status: state, predictionsFound: 0, pendingPredictionsBefore: 0, rejectedPendingIgnored: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
   if (state === "finished" && !score) return { predictions: 0, coupons: 0, status: "finished_without_verified_score", predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
 
   if (score) {
@@ -1133,6 +1144,7 @@ export async function processMatchResult(
     status: isVoid ? "void" : "finished",
     predictionsFound: predictionSettlement.found,
     pendingPredictionsBefore: predictionSettlement.pendingBefore,
+    rejectedPendingIgnored: predictionSettlement.rejectedPendingIgnored,
     unsupportedPendingPredictions: predictionSettlement.unsupportedPending,
     unsupportedMarketSelections: predictionSettlement.unsupportedMarketSelections,
     couponLegsFound,
@@ -1188,6 +1200,7 @@ export interface D1ResultSyncSummary {
   coupons_settled?: number;
   predictions_found?: number;
   pending_predictions_seen?: number;
+  rejected_pending_predictions_ignored?: number;
   unsupported_pending_predictions?: number;
   unsupported_pending_market_selections?: Record<string, number>;
   coupon_legs_found?: number;
@@ -1213,6 +1226,7 @@ function addProcessedD1MatchSummary(
   summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
   summary.predictions_found = Number(summary.predictions_found) + processed.predictionsFound;
   summary.pending_predictions_seen = Number(summary.pending_predictions_seen) + processed.pendingPredictionsBefore;
+  summary.rejected_pending_predictions_ignored = Number(summary.rejected_pending_predictions_ignored) + processed.rejectedPendingIgnored;
   summary.unsupported_pending_predictions = Number(summary.unsupported_pending_predictions) + processed.unsupportedPendingPredictions;
   const unsupportedSelections = summary.unsupported_pending_market_selections ?? {};
   for (const [key, count] of Object.entries(processed.unsupportedMarketSelections)) {
