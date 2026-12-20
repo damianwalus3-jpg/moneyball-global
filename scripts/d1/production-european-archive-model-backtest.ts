@@ -258,6 +258,44 @@ async function main(): Promise<void> {
   const selectedCouponHoldout = couponModelById(holdout, selectedCouponModelOnDevelopment?.model_id ?? null);
   const couponPackageThresholdSweep = fullComparison.coupon_package_threshold_sweep;
   const balancedMega = fullComparison.coupon_package_comparison.balanced_allocation;
+  const rankPartitionSweep = fullComparison.coupon_package_comparison.rank_partition_sweep;
+  const rankPartitionTable = () => {
+    const cell = (value: typeof rankPartitionSweep.candidates[number]["development"]["candidate"]) =>
+      value.packages === 0
+        ? "—"
+        : value.wins + "/" + value.packages + " (" + percentage(value.hit_rate_percent) + ")";
+    return [
+      "#### MEGA — test alternatywnych podziałów sześciu najlepszych typów",
+      "- Testujemy wszystkie 9 alternatywnych podziałów pozycji 1–6 na dwie trójki; historyczne 1–3 / 4–6 jest baseline i nie jest kandydatem.",
+      "- Wariant jest wybierany wyłącznie na development: wyższa trafność pełnych MEGA, Brier jako tie-break. Wybrany podział jest zamrożony na validation i untouched holdout.",
+      "",
+      "| Pozycje w pierwszym MEGA | Development Δ | Development candidate |",
+      "|---|---:|---:|",
+      ...rankPartitionSweep.candidates.map((candidate) =>
+        "| " + candidate.first_coupon_ranks.map((rank) => rank + 1).join(", ") +
+        " | " + (candidate.development.hit_rate_change_percentage_points == null ? "—" : candidate.development.hit_rate_change_percentage_points.toFixed(1) + " pp") +
+        " | " + cell(candidate.development.candidate) + " |"),
+      "",
+      "Wybrany na development: **" + (rankPartitionSweep.selected_first_coupon_ranks
+        ? rankPartitionSweep.selected_first_coupon_ranks.map((rank) => rank + 1).join(", ")
+        : "brak — żadna alternatywa nie poprawiła development") + "**.",
+      "Validation: " + (rankPartitionSweep.validation
+        ? "N=" + rankPartitionSweep.validation.paired_packages +
+          ", baseline " + cell(rankPartitionSweep.validation.baseline) +
+          ", candidate " + cell(rankPartitionSweep.validation.candidate) +
+          ", Δ " + (rankPartitionSweep.validation.hit_rate_change_percentage_points == null ? "—" : rankPartitionSweep.validation.hit_rate_change_percentage_points.toFixed(1) + " pp")
+        : "brak wybranego wariantu") + ".",
+      "Untouched holdout: " + (rankPartitionSweep.holdout
+        ? "N=" + rankPartitionSweep.holdout.paired_packages +
+          ", baseline " + cell(rankPartitionSweep.holdout.baseline) +
+          ", candidate " + cell(rankPartitionSweep.holdout.candidate) +
+          ", Δ " + (rankPartitionSweep.holdout.hit_rate_change_percentage_points == null ? "—" : rankPartitionSweep.holdout.hit_rate_change_percentage_points.toFixed(1) + " pp")
+        : "brak wybranego wariantu") + ".",
+      "Promotion gate: **" + (rankPartitionSweep.promotion_gate_passed ? "PASS" : "NOT PASSED") +
+        "** — " + rankPartitionSweep.promotion_gate_reason,
+      "",
+    ];
+  };
   const balancedMegaTable = () => {
     const rows = [
       ["Development", balancedMega.development, balancedMega.eligible_package_days.development],
@@ -644,6 +682,7 @@ async function main(): Promise<void> {
     ...couponPackageThresholdTable(),
     "",
     ...balancedMegaTable(),
+    ...rankPartitionTable(),
     ...softMegaTable(),
     "",
     "To historyczna analiza prawdopodobieństw. Bez historycznych kursów nie potwierdza EV >= +3%, świeżości kursów ani ROI. Progi pozostają eksperymentalne i nie zmieniają live P>65%.",
