@@ -136,6 +136,10 @@ describe("chronological European archive Poisson backtest", () => {
     );
     const comparison = result.coupon_model_enhancement_comparison;
 
+    expect(result.coupon_package_comparison.eligible_days).toBe(1);
+    expect(result.coupon_package_comparison.holdout.paired_packages).toBe(0);
+    expect(result.coupon_package_comparison.league_diversified_promotion_gate_passed).toBe(false);
+    expect(result.coupon_package_comparison.limitations).toContain("historycznych kursów");
     expect(comparison.baseline_model_id).toBe("poisson_recency_730d");
     expect(comparison.baseline_label).toContain("730 dni");
     expect(comparison.paired_fixtures).toBe(1);
