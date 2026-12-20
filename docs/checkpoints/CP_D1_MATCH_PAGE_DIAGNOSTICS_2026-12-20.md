@@ -72,3 +72,12 @@ Date: 2026-12-20 (Europe/Brussels)
 - Branch `fix/explain-odds-continuation-quota-state-20261220-r2` exposes the continuation page and detects cached daily/minute quota exhaustion. The action now shows page X/Y and a quota-specific label and is disabled while quota is blocked. A minute block becomes retryable after a safe 65-second interval; daily limit remains blocked until the next Brussels day.
 - Regression tests cover saved cursor visibility, daily quota block, minute quota cooldown, and cooldown expiry.
 - No odds, predictions, coupon legs, model probabilities or bookmaker snapshots are changed by this UI fix.
+
+
+## Follow-up — recover old per-minute archive backoffs (2026-12-20)
+
+- PR #337 shortened retry windows for new explicit per-minute throttles to 30 minutes, but archive rows that failed before that change could still retain their previous 12-hour `next_attempt_at`.
+- Branch `fix/recover-existing-minute-throttled-archive-rows-20261220` adds a D1-only rescheduler before the shared API-Football circuit-breaker check. It changes only existing archive catalogue / fixture / standings error rows whose stored `RATE_LIMIT` detail explicitly contains `per minute`, and only when their stored retry time is later than 30 minutes after the original `updated_at`.
+- The original `updated_at` and error details are preserved. Daily-limit rate errors, generic provider failures, OpenFootball rows, successful rows and all odds/predictions/coupons are untouched.
+- The rescheduler runs before the shared cooldown check, so a still-active result-sync/global cooldown remains authoritative. It does not issue API calls or change the 1-request-per-15-minute / 96-per-day cap.
+- Regression tests assert the three SQL scopes and that the original error timestamp is not overwritten.
