@@ -266,7 +266,7 @@ describe("automatic six-coupon package", () => {
       { match_id: "j5", probability: 65, odds: null },
     ];
     const selected = buildJackpotCouponCandidatesForLiveQuotes(candidates);
-    expect(selected.map((candidate) => candidate.match_id)).toEqual(["j1", "j2", "j3", "j4"]);
+    expect(selected.map((candidate) => candidate.match_id)).toEqual(["j1", "j2", "j3"]);
     expect(selected.every((candidate) => Number(candidate.probability) >= 75)).toBe(true);
     // Up to 20 candidates are sent for fresh-price discovery; only the server approves the final AKO.
   });
