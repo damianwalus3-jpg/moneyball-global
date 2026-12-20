@@ -34,7 +34,7 @@ export interface D1CouponHistoryCleanupResult {
   before_start: number;
   extra: number;
   other: number;
-  tadzia: number;
+  tadzia_preserved: number;
   deleted_coupon_legs: number;
   jackpot_entries_deleted: number;
   bankroll_transactions_detached: number;
