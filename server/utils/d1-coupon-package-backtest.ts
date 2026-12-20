@@ -410,7 +410,7 @@ export function evaluateThreeLegMegaPackageBacktest(
 /** Read-only sweep of stricter probability cutoffs; does not change live coupon thresholds. */
 export function evaluateThreeLegMegaPackageThresholdSweep(
   picksInput: CouponPackageHistoricalPick[],
-  thresholds: number[] = [65, 70, 75],
+  thresholds: number[] = [65, 70, 75, 80, 85, 90],
 ): CouponPackageThresholdSweepItem[] {
   const unique = [...new Set(thresholds)];
   if (unique.length === 0 || unique.some((value) =>
