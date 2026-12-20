@@ -51,3 +51,11 @@ Branch: `benchmark/three-leg-mega-package-selection-20261220`
 - The latest public health snapshot still reports the 2026-12-20 12:00:46Z result-sync run as `partial`. It saved 91 verified results, but API-Football was skipped because the shared cooldown state returned `COOLDOWN_STATE_UNAVAILABLE`; TheSportsDB also returned HTTP 429 for some requests. This is not a new successful archive-import or coupon-settlement confirmation.
 - The authenticated archive backtest has not been run/read in the owner's session from this environment. No real package-level development/validation/holdout counts or results have therefore been observed yet.
 - Do not report a live coupon hit-rate improvement until the deployed MEGA package report shows sufficient paired samples and passes validation plus untouched holdout. Even then, confirm against future settled live coupons; public archive prices cannot reconstruct EV>=+3%, freshness, bookmaker availability or historical ROI.
+
+## Full production archive MEGA benchmark execution
+
+- Added package-level output to `scripts/d1/production-european-archive-model-backtest.ts`: report Development / Validation / untouched Holdout baseline vs league-diversified package hit rates, paired package counts, wins, Brier and sample sufficiency.
+- The report also emits the structured `full_sample.coupon_package_comparison` in the workflow logs.
+- Added allowlisted push branch `bench/mega-package-hit-rate-20261220` to `.github/workflows/league-strength-archive-benchmark.yml`. Pushing this branch triggers the existing read-only Wrangler extraction from the production D1 public archive using repository-managed Cloudflare secrets, then runs the chronological benchmark. No secrets are copied into source or chat.
+- The simulation still has no bookmaker quotes and cannot reconstruct EV >= +3%, quote freshness, exact live bookmaker approvals or ROI. It is a historical probability/package-selection proxy.
+- Run result is pending. Do not report any hit-rate percentage or promotion status until the workflow log prints the package-level metrics.
