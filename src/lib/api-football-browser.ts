@@ -5,6 +5,9 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_sh
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
 const API_BASE = "https://v3.football.api-sports.io";
 const MAX_ODDS_PAGES = 100;
+// Keep a manual scan responsive on mobile. Remaining pages are persisted in
+// the local cursor and can be fetched by the explicit continuation action.
+const MAX_ODDS_PAGES_PER_SCAN = 5;
 const MAX_TEAM_HISTORY_REQUESTS_PER_SCAN = 200;
 const API_REQUEST_MIN_INTERVAL_MS = 220;
 const MAX_FIXTURES = 5000;
@@ -687,7 +690,8 @@ async function fetchAllBookmakerOdds(
   let fixtureCount = 0;
   let queryError: BrowserOddsError | undefined;
   let remaining = requestBudget;
-  const lastPageThisScan = startPage + requestBudget - 1;
+  const pageBudgetThisScan = Math.min(requestBudget, MAX_ODDS_PAGES_PER_SCAN);
+  const lastPageThisScan = startPage + pageBudgetThisScan - 1;
   try {
     for (let page = startPage; page <= lastPageThisScan; page += 1) {
       if (remaining <= 0) break;

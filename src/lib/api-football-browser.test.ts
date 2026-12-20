@@ -472,6 +472,38 @@ describe("browser-direct API-Football full daily scan transport", () => {
     });
   });
 
+  it("caps odds pagination per scan and saves the cursor for the continuation action", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-16";
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(100, 100))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 1, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 2, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 3, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 4, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 5, 7));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(date, KEY);
+
+    expect(result.api_football_odds_pages_fetched).toBe(5);
+    expect(result.api_football_odds_pages_total).toBe(7);
+    expect(result.api_football_odds_complete).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(hasPendingBrowserApiFootballOdds(date)).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1") ?? "{}")).toMatchObject({
+      date, nextPage: 6, pagesTotal: 7, pagesFetched: 5,
+    });
+  });
+
   it("resumes a partial odds scan at the next page instead of repeating page one", async () => {
     saveBrowserApiFootballKey(KEY);
     const date = "2026-12-16";
