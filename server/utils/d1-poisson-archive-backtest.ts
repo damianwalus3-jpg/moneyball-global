@@ -1,7 +1,9 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
   evaluateThreeLegMegaPackageBacktest,
+  evaluateThreeLegMegaPackageThresholdSweep,
   type CouponPackageBacktest,
+  type CouponPackageThresholdSweepItem,
 } from "./d1-coupon-package-backtest";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 import {
@@ -179,6 +181,7 @@ export interface EuropeanArchiveHistoryDepthComparison {
   coupon_selection_comparison: CouponSelectionComparison;
   coupon_model_enhancement_comparison: CouponModelEnhancementComparison;
   coupon_package_comparison: CouponPackageBacktest;
+  coupon_package_threshold_sweep: CouponPackageThresholdSweepItem[];
   league_strength_comparison?: {
     baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
     eligible_targets: number;
@@ -1014,6 +1017,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     }];
   });
   const couponPackageComparison = evaluateThreeLegMegaPackageBacktest(couponPackagePicks);
+  const couponPackageThresholdSweep = evaluateThreeLegMegaPackageThresholdSweep(couponPackagePicks);
 
   const calibrationCandidates = probabilityTemperatures.map((temperature) => {
     const candidateByFixture = new Map((calibrationRows.get(temperature) ?? []).map((row) => [row.fixture_id, row]));
@@ -1155,6 +1159,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     coupon_selection_comparison: couponSelectionComparison,
     coupon_model_enhancement_comparison: couponModelEnhancementComparison,
     coupon_package_comparison: couponPackageComparison,
+    coupon_package_threshold_sweep: couponPackageThresholdSweep,
     ...(options.includeElo ? {
       elo_blend_comparison: {
         baseline_equal_weighted_80: eloBaselineMetrics,

@@ -596,7 +596,17 @@ export interface D1CouponPackageComparisonBlock {
   brier_improvement: number | null;
 }
 
+export interface D1CouponPackageThresholdSweepItem {
+  threshold_probability_percent: number;
+  eligible_days: number;
+  days_with_nine_eligible_picks: number;
+  development: D1CouponPackageMetrics;
+  validation: D1CouponPackageMetrics;
+  holdout: D1CouponPackageMetrics;
+}
+
 export interface D1CouponPackageBacktest {
+  threshold_probability_percent: number;
   eligible_days: number;
   days_with_nine_eligible_picks: number;
   development: D1CouponPackageComparisonBlock;
@@ -692,6 +702,7 @@ export interface D1EuropeanArchiveBacktestResult {
     };
     coupon_model_enhancement_comparison?: D1CouponModelEnhancementComparison;
     coupon_package_comparison?: D1CouponPackageBacktest;
+    coupon_package_threshold_sweep?: D1CouponPackageThresholdSweepItem[];
     coupon_selection_comparison?: {
       threshold_probability_percent: number;
       paired_fixtures: number;

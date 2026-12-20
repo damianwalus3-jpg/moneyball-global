@@ -249,6 +249,20 @@ async function main(): Promise<void> {
   };
   const selectedCouponValidation = couponModelById(validation, selectedCouponModelOnDevelopment?.model_id ?? null);
   const selectedCouponHoldout = couponModelById(holdout, selectedCouponModelOnDevelopment?.model_id ?? null);
+  const couponPackageThresholdSweep = fullComparison.coupon_package_threshold_sweep;
+  const couponPackageThresholdTable = () => [
+    "| Minimalny próg P | Dni z 9 unikalnymi meczami | Development | Validation | Nietknięty holdout |",
+    "|---:|---:|---:|---:|---:|",
+    ...couponPackageThresholdSweep.map((row) => {
+      const cell = (value: typeof row.development) => value.packages === 0
+        ? "—"
+        : value.wins + "/" + value.packages + " (" + percentage(value.hit_rate_percent) + ")";
+      return "| >" + row.threshold_probability_percent + "% | " +
+        row.days_with_nine_eligible_picks + "/" + row.eligible_days + " | " +
+        cell(row.development) + " | " + cell(row.validation) + " | " + cell(row.holdout) + " |";
+    }),
+  ];
+
   const couponSelectionTable = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => {
     const groups = [
       { key: "overall" as const, label: "Wszystkie rynki — maksymalnie jeden typ na mecz" },
@@ -441,6 +455,16 @@ async function main(): Promise<void> {
     ...couponSelectionTable(holdout),
     "##### Full sample (descriptive only)",
     ...couponSelectionTable(fullComparison),
+    "",
+    "#### MEGA — wpływ podniesienia progu P na pełne kupony 3-zdarzeniowe",
+    "- Każdy próg najpierw rezerwuje 3 najwyższe unikalne mecze dla MAIN, następnie z pozostałej puli układa 2 kupony MEGA po 3 mecze.",
+    "- Wiersze podają liczbę wygranych pełnych kuponów / liczbę zbudowanych kuponów; wygrana wymaga trafienia wszystkich trzech nóg.",
+    "- Liczba dni z podażą co najmniej 9 meczów pokazuje, ile dni może faktycznie wyprodukować dwa MEGA bez powtórzeń.",
+    "",
+    ...couponPackageThresholdTable(),
+    "",
+    "To historyczna analiza prawdopodobieństw. Bez historycznych kursów nie potwierdza EV >= +3%, świeżości kursów ani ROI. Progi pozostają eksperymentalne i nie zmieniają live P>65%.",
+    "",
     "Development-selected coupon model: **" + (selectedCouponModelOnDevelopment?.label ?? "none — insufficient sample") + "**.",
     "Selected model on validation: " + (selectedCouponValidation
       ? "N " + selectedCouponValidation.metrics.eligible_picks + ", wins " + selectedCouponValidation.metrics.wins + ", hit rate " + percentage(selectedCouponValidation.metrics.hit_rate_percent) + ", coverage " + percentage(selectedCouponValidation.metrics.coverage_percent) + ", Brier " + metric(selectedCouponValidation.metrics.brier_score)
@@ -600,6 +624,8 @@ async function main(): Promise<void> {
       history_80: fullComparison.history_80,
       recency_candidates: fullComparison.recency_weighting_comparison.candidates,
       coupon_selection_comparison: fullComparison.coupon_selection_comparison,
+      coupon_package_comparison: fullComparison.coupon_package_comparison,
+      coupon_package_threshold_sweep: fullComparison.coupon_package_threshold_sweep,
       coupon_model_enhancement_comparison: fullComparison.coupon_model_enhancement_comparison,
       league_strength_comparison: fullComparison.league_strength_comparison,
       probability_calibration_candidates: fullComparison.probability_calibration_comparison.candidates,

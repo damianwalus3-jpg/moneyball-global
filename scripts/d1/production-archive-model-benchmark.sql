@@ -27,7 +27,7 @@ ranked AS (
   FROM eligible
 ),
 candidates AS (
-  SELECT * FROM ranked WHERE league_rank <= 32
+  SELECT * FROM ranked WHERE league_rank <= 96
 ),
 sampled AS (
   SELECT *,
@@ -35,14 +35,14 @@ sampled AS (
     COUNT(*) OVER () AS sample_total
   FROM candidates
 )
--- Stratified chronological sample across 2025+; up to 32 targets per league-season, capped at 1,600 fixtures.
+-- Stratified chronological sample across 2025+; up to 96 targets per league-season, capped at 5,000 fixtures.
 SELECT fixture_id, league_id, season, competition, country, kickoff_at,
   home_team, away_team, fulltime_home, fulltime_away
 FROM sampled
-WHERE CAST(sample_rank * 1600.0 / sample_total AS INTEGER) >
-  CAST((sample_rank - 1) * 1600.0 / sample_total AS INTEGER)
+WHERE CAST(sample_rank * 5000.0 / sample_total AS INTEGER) >
+  CAST((sample_rank - 1) * 5000.0 / sample_total AS INTEGER)
 ORDER BY kickoff_at ASC, fixture_id ASC
-LIMIT 1600;
+LIMIT 5000;
 
 SELECT f.fixture_id, f.league_id, f.season, ls.league_name AS competition,
   ls.country, f.kickoff_at, f.home_team, f.away_team,
