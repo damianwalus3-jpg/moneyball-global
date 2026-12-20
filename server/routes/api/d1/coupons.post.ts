@@ -19,6 +19,7 @@ import {
   europeanFixtureKey,
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
+  hasMinimumMainSingleOdds,
   isEligibleCouponPrediction,
   isEligibleEuropeanMatch,
   isFinishedStatus,
@@ -354,6 +355,14 @@ export default defineHandler(async (event) => {
           error: "ODDS_NOT_CURRENT",
           prediction_id: predictionId,
           message: "Nie znaleziono świeżego, potwierdzonego kursu dla tego samego meczu i rynku. Zachowany kurs historyczny nie wystarcza do nowego kuponu.",
+        }, 409);
+      }
+      if (input.options.couponType === "MAIN" && !hasMinimumMainSingleOdds(currentQuote.odds)) {
+        return jsonResponse({
+          ok: false,
+          error: "MAIN_ODDS_BELOW_MINIMUM",
+          prediction_id: predictionId,
+          message: "Każdy kupon MAIN wymaga świeżego, potwierdzonego kursu co najmniej 1,40. Wybierz kolejny typ bez obniżania progu.",
         }, 409);
       }
       if (!hasMinimumCouponExpectedValue({ ...prediction, odds: currentQuote.odds } as never, minimumExpectedValue)) {
