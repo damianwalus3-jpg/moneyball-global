@@ -5,6 +5,7 @@ import {
   D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS,
   D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
   readD1ApiFootballCircuitBreaker,
+  readD1BrowserApiFootballCooldown,
   shouldPauseD1ApiFootballAfterError,
   shouldSkipD1ApiFootballRequest,
 } from "./d1-api-football-circuit-breaker";
@@ -118,6 +119,32 @@ describe("shared API-Football rate-limit circuit breaker", () => {
       blocked_until: new Date(now.getTime() + D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS).toISOString(),
       source: "cooldown_state_unavailable",
       failure_code: "COOLDOWN_STATE_UNAVAILABLE",
+    });
+  });
+
+  it("tracks browser API keys only against the authenticated owner's scan history", async () => {
+    const { db, query, bindings } = mockDatabase({
+      blocked_until_ms: Date.parse("2026-12-20T10:30:00.000Z"),
+    });
+    const result = await readD1BrowserApiFootballCooldown(db, "owner-123", now);
+    expect(result).toMatchObject({
+      blocked: true,
+      blocked_until: "2026-12-20T10:30:00.000Z",
+      source: "browser_scan",
+      failure_code: "RATE_LIMIT",
+    });
+    expect(query()).toContain("FROM scan_runs WHERE owner_id = ?");
+    expect(query()).toContain("diagnoza: RATE_LIMIT");
+    expect(bindings()).toEqual(["owner-123"]);
+  });
+
+  it("releases the browser-key cooldown after its expiry", async () => {
+    const { db } = mockDatabase({ blocked_until_ms: now.getTime() - 1 });
+    await expect(readD1BrowserApiFootballCooldown(db, "owner-123", now)).resolves.toEqual({
+      blocked: false,
+      blocked_until: null,
+      source: null,
+      failure_code: null,
     });
   });
 
