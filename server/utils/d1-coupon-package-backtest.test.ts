@@ -32,6 +32,23 @@ describe("three-leg MEGA package benchmark", () => {
     expect(result.league_diversified_promotion_gate_passed).toBe(false);
   });
 
+  it("accepts signed D1 identifiers from production archive rows", () => {
+    const result = evaluateThreeLegMegaPackageBacktest([
+      { fixture_id: -1, league_id: -10, kickoff_at: date, probability_percent: 95, hit: true },
+      { fixture_id: -2, league_id: -10, kickoff_at: date, probability_percent: 94, hit: true },
+      { fixture_id: -3, league_id: -10, kickoff_at: date, probability_percent: 93, hit: true },
+      { fixture_id: -4, league_id: -20, kickoff_at: date, probability_percent: 87, hit: true },
+      { fixture_id: -5, league_id: -30, kickoff_at: date, probability_percent: 86, hit: false },
+      { fixture_id: -6, league_id: -40, kickoff_at: date, probability_percent: 85, hit: false },
+      { fixture_id: -7, league_id: -50, kickoff_at: date, probability_percent: 84, hit: true },
+      { fixture_id: -8, league_id: -60, kickoff_at: date, probability_percent: 83, hit: true },
+      { fixture_id: -9, league_id: -70, kickoff_at: date, probability_percent: 82, hit: false },
+    ]);
+
+    expect(result.days_with_nine_eligible_picks).toBe(1);
+    expect(result.holdout.paired_packages).toBe(2);
+  });
+
   it("uses Brussels calendar dates rather than UTC date boundaries", () => {
     const result = evaluateThreeLegMegaPackageBacktest([
       { fixture_id: 1, league_id: 1, kickoff_at: "2026-03-01T23:30:00.000Z", probability_percent: 95, hit: true },
