@@ -345,7 +345,10 @@ async function main(): Promise<void> {
         baseline_metrics: evaluation.baseline,
         options: { recency_half_life_days: 730, venue_shrinkage_matches: 4 },
       },
-      ...evaluation.candidates.map((candidate) => ({
+      // Keep xG candidates visible in raw comparison output, but exclude them from
+      // the one-window automatic promotion selector. xG requires separate multi-window
+      // chronological validation before it can ever be considered for live promotion.
+      ...evaluation.candidates.filter((candidate) => !candidate.model_id.startsWith("xg_")).map((candidate) => ({
         model_id: candidate.model_id,
         label: candidate.label,
         paired_fixtures: candidate.paired_fixtures,

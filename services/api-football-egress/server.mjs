@@ -39,6 +39,14 @@ function allowedTarget(url) {
     return "/standings" + url.search;
   }
 
+  if (url.pathname === "/v1/fixtures/statistics") {
+    const allowed = new Set(["fixture"]);
+    for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
+    const fixture = Number(url.searchParams.get("fixture") || "");
+    if (!Number.isSafeInteger(fixture) || fixture < 1) return null;
+    return "/fixtures/statistics" + url.search;
+  }
+
   if (url.pathname === "/v1/fixtures") {
     const timezone = url.searchParams.get("timezone") || "";
     if (timezone !== "Europe/Brussels") return null;

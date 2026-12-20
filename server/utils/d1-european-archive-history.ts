@@ -82,6 +82,12 @@ function validString(value: unknown): string | null {
   return normalized ? normalized : null;
 }
 
+function validExpectedGoals(value: unknown): number | null {
+  const number = value == null || value === "" ? Number.NaN : Number(value);
+  return Number.isFinite(number) && number >= 0 && number <= 15 ? number : null;
+}
+
+
 /**
  * Search terms are deliberately broad enough to find conservative aliases
  * (e.g. "Metalac GM" -> "Metalac Gornji Milanovac"). The final team match is
@@ -122,9 +128,12 @@ function archiveHistorySql(countryCount: number): string {
   return (
     "WITH eligible AS (" +
       "SELECT f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
-      "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away " +
+      "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
+      "xg.home_expected_goals,xg.away_expected_goals " +
       "FROM mb_european_archive_fixtures f " +
       "INNER JOIN mb_european_archive_seasons s ON s.league_id=f.league_id AND s.season=f.season " +
+      "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
+      "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
       "WHERE s.season>=2024 AND s.country IN (" + countryPlaceholders + ") " +
       "AND f.kickoff_at>=? AND f.kickoff_at<? " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
@@ -137,16 +146,16 @@ function archiveHistorySql(countryCount: number): string {
         "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0))" +
     "), appearances AS (" +
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,home_team AS tracked_team FROM eligible " +
+      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
       "UNION ALL " +
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,away_team AS tracked_team FROM eligible" +
+      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
     "), ranked AS (" +
       "SELECT *,ROW_NUMBER() OVER (PARTITION BY country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
       "FROM appearances" +
     ") " +
     "SELECT DISTINCT fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
-      "home_team,away_team,fulltime_home,fulltime_away " +
+      "home_team,away_team,fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
     "FROM ranked WHERE team_rank<=" + MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM + " " +
     "ORDER BY kickoff_at DESC,fixture_id DESC"
   );
@@ -185,6 +194,8 @@ function parseArchiveHistoryRow(value: Record<string, unknown>): HistoricalMatch
     kickoff_at: new Date(kickoffMs).toISOString(),
     home_score: homeScore,
     away_score: awayScore,
+    home_expected_goals: validExpectedGoals(value["home_expected_goals"]),
+    away_expected_goals: validExpectedGoals(value["away_expected_goals"]),
     source_type: "EUROPEAN_ARCHIVE",
   };
 }

@@ -10,6 +10,9 @@ export interface HistoricalMatchRow {
   home_score: number | null;
   away_score: number | null;
   source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE";
+  /** Paired, provider-sourced xG values; absent means the fixture lacks full xG coverage. */
+  home_expected_goals?: number | null;
+  away_expected_goals?: number | null;
   /** Provider/archive league identifier; optional for legacy owner records. */
   league_id?: number | null;
 }
@@ -21,6 +24,8 @@ export interface RecentTeamGame {
   venue: "HOME" | "AWAY";
   goals_for: number;
   goals_against: number;
+  expected_goals_for: number | null;
+  expected_goals_against: number | null;
   result: "W" | "D" | "L";
   source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE";
 }
@@ -45,6 +50,13 @@ export interface TeamFormSummary {
   avg_home_goals_against: number | null;
   avg_away_goals_for: number | null;
   avg_away_goals_against: number | null;
+  xg_matches: number;
+  avg_xg_for: number | null;
+  avg_xg_against: number | null;
+  avg_home_xg_for: number | null;
+  avg_home_xg_against: number | null;
+  avg_away_xg_for: number | null;
+  avg_away_xg_against: number | null;
   last5: RecentTeamGame[];
   last10: RecentTeamGame[];
   /** All matches actually included in the team's model averages. */
@@ -65,6 +77,8 @@ export interface PoissonModelOptions {
   elo_home_expectation?: number;
   /** Optional blend weight for chronological Elo; 0..0.5. */
   elo_blend_weight?: number;
+  /** Experimental xG blend weight; requires >=4 complete xG games for both teams. Never set in live scans. */
+  xg_blend_weight?: number;
   /** League-average goals scored by home teams, calculated strictly before target kickoff. */
   league_home_goals_avg?: number;
   /** League-average goals scored by away teams, calculated strictly before target kickoff. */
@@ -78,12 +92,17 @@ export interface ModelMarketPick {
   expected_home_goals: number;
   expected_away_goals: number;
   expected_total_goals: number;
-  model_method: "POISSON_VERIFIED_RESULTS";
+  model_method: "POISSON_VERIFIED_RESULTS" | "POISSON_XG_EXPERIMENT";
 }
 
 function average(values: number[]): number | null {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 }
+
+function finiteExpectedGoals(value: number | null | undefined): number | null {
+  return value != null && Number.isFinite(value) && value >= 0 && value <= 15 ? value : null;
+}
+
 
 export function summarizeTeamForm(
   rows: HistoricalMatchRow[],
@@ -119,6 +138,10 @@ export function summarizeTeamForm(
     if (!isHome && !isAway) continue;
     const goalsFor = isHome ? row.home_score : row.away_score;
     const goalsAgainst = isHome ? row.away_score : row.home_score;
+    const homeXg = finiteExpectedGoals(row.home_expected_goals);
+    const awayXg = finiteExpectedGoals(row.away_expected_goals);
+    const xgFor = homeXg == null || awayXg == null ? null : isHome ? homeXg : awayXg;
+    const xgAgainst = homeXg == null || awayXg == null ? null : isHome ? awayXg : homeXg;
     games.push({
       source_match_id: row.id,
       date: row.kickoff_at ?? "",
@@ -126,6 +149,8 @@ export function summarizeTeamForm(
       venue: isHome ? "HOME" : "AWAY",
       goals_for: goalsFor,
       goals_against: goalsAgainst,
+      expected_goals_for: xgFor,
+      expected_goals_against: xgAgainst,
       result: goalsFor > goalsAgainst ? "W" : goalsFor === goalsAgainst ? "D" : "L",
       ...(row.source_type ? { source_type: row.source_type } : {}),
     });
@@ -141,6 +166,14 @@ export function summarizeTeamForm(
   const homeAgainst = homeGames.map((game) => game.goals_against);
   const awayFor = awayGames.map((game) => game.goals_for);
   const awayAgainst = awayGames.map((game) => game.goals_against);
+  const xgGames = recent.filter((game) =>
+    finiteExpectedGoals(game.expected_goals_for) != null &&
+    finiteExpectedGoals(game.expected_goals_against) != null
+  );
+  const homeXgGames = xgGames.filter((game) => game.venue === "HOME");
+  const awayXgGames = xgGames.filter((game) => game.venue === "AWAY");
+  const xgFor = xgGames.map((game) => game.expected_goals_for as number);
+  const xgAgainst = xgGames.map((game) => game.expected_goals_against as number);
 
   const latestRecentMs = recent.reduce((latest, game) => Math.max(latest, Date.parse(game.date)), Number.NEGATIVE_INFINITY);
   const referenceMs = asOfMs != null && Number.isFinite(asOfMs) ? asOfMs : latestRecentMs;
@@ -164,6 +197,13 @@ export function summarizeTeamForm(
     avg_home_goals_against: average(homeAgainst),
     avg_away_goals_for: average(awayFor),
     avg_away_goals_against: average(awayAgainst),
+    xg_matches: xgGames.length,
+    avg_xg_for: average(xgFor),
+    avg_xg_against: average(xgAgainst),
+    avg_home_xg_for: average(homeXgGames.map((game) => game.expected_goals_for as number)),
+    avg_home_xg_against: average(homeXgGames.map((game) => game.expected_goals_against as number)),
+    avg_away_xg_for: average(awayXgGames.map((game) => game.expected_goals_for as number)),
+    avg_away_xg_against: average(awayXgGames.map((game) => game.expected_goals_against as number)),
     last5: recent.slice(0, 5),
     last10: recent.slice(0, 10),
     recent_matches: recent,
@@ -199,7 +239,7 @@ function dixonColesTau(
   return 1;
 }
 
-type GoalField = "goals_for" | "goals_against";
+type GoalField = "goals_for" | "goals_against" | "expected_goals_for" | "expected_goals_against";
 
 interface WeightedGoalStats {
   weighted_sum: number;
@@ -223,7 +263,9 @@ function weightedGoalStats(
     const ageDays = Math.max(0, (referenceMs - kickoffMs) / DAY_MS);
     const weight = Math.pow(0.5, ageDays / halfLifeDays);
     if (!Number.isFinite(weight) || weight <= 0) continue;
-    weightedSum += game[field] * weight;
+    const rawValue = game[field];
+    if (rawValue == null || !Number.isFinite(rawValue) || rawValue < 0) continue;
+    weightedSum += rawValue * weight;
     weightSum += weight;
   }
   if (weightSum <= 0) return null;
@@ -280,6 +322,14 @@ export function calculatePoissonPicks(
   const hasLeagueBaseline = Number.isFinite(leagueHome) && Number.isFinite(leagueAway) &&
     (leagueHome ?? 0) >= 0.3 && (leagueHome ?? 0) <= 4.5 &&
     (leagueAway ?? 0) >= 0.2 && (leagueAway ?? 0) <= 4.0;
+  const requestedXgWeight = options?.xg_blend_weight;
+  const xgBlendWeight = requestedXgWeight != null && Number.isFinite(requestedXgWeight) &&
+    requestedXgWeight >= 0.05 && requestedXgWeight <= 0.5 ? requestedXgWeight : null;
+  if (xgBlendWeight != null &&
+      (home.xg_matches < 4 || away.xg_matches < 4 ||
+       home.avg_xg_for == null || home.avg_xg_against == null ||
+       away.avg_xg_for == null || away.avg_xg_against == null)) return [];
+
   let homeRate: number;
   let awayRate: number;
   if (hasLeagueBaseline) {
@@ -304,6 +354,25 @@ export function calculatePoissonPicks(
     // Original independent-Poisson baseline; unchanged unless league means are supplied.
     homeRate = Math.max(0.2, Math.min(3.8, ((homeScoring + awayConceding) / 2) * 1.06));
     awayRate = Math.max(0.2, Math.min(3.8, (awayScoring + homeConceding) / 2));
+  }
+
+  if (xgBlendWeight != null) {
+    const xgHomeScoring = halfLifeDays != null
+      ? recencyAdjustedVenueAverage(home, "HOME", "expected_goals_for", halfLifeDays, shrinkageMatches) ?? home.avg_home_xg_for ?? home.avg_xg_for!
+      : home.avg_home_xg_for ?? home.avg_xg_for!;
+    const xgAwayConceding = halfLifeDays != null
+      ? recencyAdjustedVenueAverage(away, "AWAY", "expected_goals_against", halfLifeDays, shrinkageMatches) ?? away.avg_away_xg_against ?? away.avg_xg_against!
+      : away.avg_away_xg_against ?? away.avg_xg_against!;
+    const xgAwayScoring = halfLifeDays != null
+      ? recencyAdjustedVenueAverage(away, "AWAY", "expected_goals_for", halfLifeDays, shrinkageMatches) ?? away.avg_away_xg_for ?? away.avg_xg_for!
+      : away.avg_away_xg_for ?? away.avg_xg_for!;
+    const xgHomeConceding = halfLifeDays != null
+      ? recencyAdjustedVenueAverage(home, "HOME", "expected_goals_against", halfLifeDays, shrinkageMatches) ?? home.avg_home_xg_against ?? home.avg_xg_against!
+      : home.avg_home_xg_against ?? home.avg_xg_against!;
+    const xgHomeRate = Math.max(0.2, Math.min(3.8, ((xgHomeScoring + xgAwayConceding) / 2) * 1.06));
+    const xgAwayRate = Math.max(0.2, Math.min(3.8, (xgAwayScoring + xgHomeConceding) / 2));
+    homeRate = Math.max(0.2, Math.min(3.8, homeRate * (1 - xgBlendWeight) + xgHomeRate * xgBlendWeight));
+    awayRate = Math.max(0.2, Math.min(3.8, awayRate * (1 - xgBlendWeight) + xgAwayRate * xgBlendWeight));
   }
   const homeDistribution = poisson(homeRate);
   const awayDistribution = poisson(awayRate);
@@ -408,7 +477,7 @@ export function calculatePoissonPicks(
     expected_home_goals: Math.round(homeRate * 100) / 100,
     expected_away_goals: Math.round(awayRate * 100) / 100,
     expected_total_goals: Math.round((homeRate + awayRate) * 100) / 100,
-    model_method: "POISSON_VERIFIED_RESULTS" as const,
+    model_method: xgBlendWeight == null ? "POISSON_VERIFIED_RESULTS" as const : "POISSON_XG_EXPERIMENT" as const,
   };
   return [
     ...outcomes.map((pick) => ({
