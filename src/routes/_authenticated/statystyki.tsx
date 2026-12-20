@@ -55,6 +55,10 @@ function Statystyki(){
       const stats=summarizeCoupons(rows);
       const typeMonthlyTrend=buildMonthlyCouponTrend(rows,6);
       const width=Math.max(0,Math.min(100,stats.winRate??0));
+      const financeState=stats.netProfit==null
+       ?stats.financialRecordsMissing>0?"NIEPEŁNE DANE":stats.settled===0?"BRAK ROZLICZEŃ":"BRAK DANYCH"
+       :stats.netProfit>0?"NA PLUSIE":stats.netProfit<0?"NA MINUSIE":"NA ZERO";
+      const financeTone=stats.netProfit==null?"text-muted-foreground":stats.netProfit>0?"text-success":stats.netProfit<0?"text-destructive":"text-muted-foreground";
       return <article key={group.type} className="surface-card analytics-group-card p-4">
        <div className="flex items-start justify-between gap-2"><div><div className="eyebrow text-primary">{group.title}</div><h3 className="mt-1 font-semibold">{group.description}</h3></div><div className="flex flex-col items-end gap-2"><span className="rounded-full border border-border px-2.5 py-1 text-xs font-semibold">{stats.total} kuponów</span>{stats.total>0?<Button size="sm" variant="outline" asChild><Link to="/kupony" search={{couponType:group.type,couponDate:"all"}}>Zobacz kupony</Link></Button>:<Button size="sm" variant="outline" disabled>Brak kuponów</Button>}</div></div>
        <div className="mt-4 flex items-end justify-between gap-2"><span className="text-sm text-muted-foreground">Skuteczność</span><strong className="num text-2xl">{fmtPct(stats.winRate)}</strong></div>
@@ -65,8 +69,22 @@ function Statystyki(){
         <div><span className="text-muted-foreground">W grze</span><div className="num font-semibold">{stats.pending}</div></div>
         <div><span className="text-muted-foreground">Zwroty / anulowane</span><div className="num font-semibold">{stats.void+stats.cancelled}</div></div>
        </div>
-       <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm"><span className="text-muted-foreground">ROI</span><strong className="num">{fmtPct(stats.roi)}</strong></div>
-       <div className="mt-1 flex items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">Bilans netto</span><strong className="num">{stats.netProfit==null?"—":fmtMoney(stats.netProfit)}</strong></div>
+       <div className="mt-4 rounded-xl border border-border p-3">
+        <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
+         <span className="text-sm font-semibold">Wynik finansowy</span>
+         <span className={`rounded-full border border-current/20 px-2.5 py-1 text-[10px] font-bold ${financeTone}`}>{financeState}</span>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+         <div><span className="text-xs text-muted-foreground">Wypłaty z wygranych brutto</span><div className="num mt-1 text-base font-semibold">{stats.totalReturned==null?"—":fmtMoney(stats.totalReturned)}</div></div>
+         <div><span className="text-xs text-muted-foreground">Stawki rozliczone</span><div className="num mt-1 text-base font-semibold">{stats.totalStaked==null?"—":fmtMoney(stats.totalStaked)}</div></div>
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm">
+         <span className="font-semibold">Wynik netto</span>
+         <strong className={`num text-lg ${financeTone}`}>{stats.netProfit==null?"—":fmtMoney(stats.netProfit)}</strong>
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">ROI</span><strong className="num">{fmtPct(stats.roi)}</strong></div>
+        <p className="mt-2 text-[10px] text-muted-foreground">Wypłata brutto zawiera zwróconą stawkę. Wynik netto odejmuje stawki wygranych i przegranych kuponów; void/anulowane nie są liczone jako wygrana.</p>
+       </div>
        <div className="mt-4 border-t border-border pt-3">
         <h4 className="text-xs font-bold uppercase text-muted-foreground">Historia skuteczności · {group.title}</h4>
         {typeMonthlyTrend.length===0?<p className="mt-2 text-xs text-muted-foreground">Brak rozliczonych kuponów tego rodzaju w historii miesięcznej.</p>:<div className="mt-3 space-y-2">
