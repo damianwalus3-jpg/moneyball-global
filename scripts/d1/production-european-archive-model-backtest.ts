@@ -260,9 +260,9 @@ async function main(): Promise<void> {
   const balancedMega = fullComparison.coupon_package_comparison.balanced_allocation;
   const balancedMegaTable = () => {
     const rows = [
-      ["Development", balancedMega.development],
-      ["Validation", balancedMega.validation],
-      ["Untouched holdout", balancedMega.holdout],
+      ["Development", balancedMega.development, balancedMega.eligible_package_days.development],
+      ["Validation", balancedMega.validation, balancedMega.eligible_package_days.validation],
+      ["Untouched holdout", balancedMega.holdout, balancedMega.eligible_package_days.holdout],
     ] as const;
     const metricCell = (value: typeof balancedMega.development.baseline) =>
       value.packages === 0
@@ -275,10 +275,10 @@ async function main(): Promise<void> {
       "- Kandydat nie zmienia typów ani nie dobiera słabszych spotkań: rozdziela tylko sześć zdarzeń między dwa MEGA, maksymalizując równowagę iloczynów prawdopodobieństw obu kuponów.",
       "- Zestawienie dotyczy pełnych kuponów: trafienie wymaga poprawnych wszystkich trzech nóg.",
       "",
-      "| Okres | Parowane kupony | Baseline: wygrane / N | Wyrównany: wygrane / N | Zmiana trafności | Poprawa Brier |",
-      "|---|---:|---:|---:|---:|---:|",
-      ...rows.map(([label, block]) =>
-        "| " + label + " | " + block.paired_packages +
+      "| Okres | Dni z pełną podażą | Parowane kupony | Baseline: wygrane / N | Wyrównany: wygrane / N | Zmiana trafności | Poprawa Brier |",
+      "|---|---:|---:|---:|---:|---:|---:|",
+      ...rows.map(([label, block, eligibleDays]) =>
+        "| " + label + " | " + eligibleDays + " | " + block.paired_packages +
         " | " + metricCell(block.baseline) +
         " | " + metricCell(block.candidate) +
         " | " + (block.hit_rate_change_percentage_points == null ? "—" : block.hit_rate_change_percentage_points.toFixed(1) + " pp") +
