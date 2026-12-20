@@ -36,13 +36,14 @@ import {
   isEuropeanDomesticLeague,
   isEligibleEuropeanMatch,
   dedupeEuropeanMatches,
+  europeanFixtureKey,
+  isCouponCandidateAvailable,
   stakeBalances,
   settlePick,
   settleGoalsPick,
   outcomeFromScore,
   validateBatch,
   validateCoupon,
-  isCouponCandidateAvailable,
 } from "./domain";
 import type { BankrollTransaction, Match, Prediction } from "./types";
 
@@ -145,6 +146,27 @@ describe("automatic coupon retry candidate availability", () => {
       new Set(["match-1"]),
     ));
     expect(available).toEqual([]);
+  });
+});
+
+describe("canonical European fixture identity for coupon selection", () => {
+  const fixture = (id: string, source: string, home: string, away: string) => ({
+    id, owner_id: "owner", scan_run_id: null, external_id: id, source,
+    competition: "League", country: "Spain", gender: "men" as const,
+    home_team: home, away_team: away,
+    kickoff_at: "2026-12-20T19:00:00.000Z", kickoff_date: "2026-12-20",
+    status: "scheduled" as const, created_at: "2026-12-20T10:00:00.000Z",
+    updated_at: "2026-12-20T10:00:00.000Z",
+  });
+  it("maps provider aliases and accent variants to the same Brussels fixture key", () => {
+    const first = fixture("api-1", "API-Football", "Celta Vigo", "Atletico Madrid");
+    const alias = fixture("fn-2", "FootyNomad", "Celta Vigo", "Atlético Madrid");
+    expect(europeanFixtureKey(first)).toBe(europeanFixtureKey(alias));
+    expect(dedupeEuropeanMatches([first, alias])).toHaveLength(1);
+  });
+  it("blocks an alias of a fixture already reserved by another coupon", () => {
+    const candidate = { id: "prediction-2", match_id: "provider-match-2", fixture_key: "2026-12-20|celtavigo|atleticomadrid|men" };
+    expect(isCouponCandidateAvailable(candidate, new Set([candidate.fixture_key]), new Set(), new Set())).toBe(false);
   });
 });
 

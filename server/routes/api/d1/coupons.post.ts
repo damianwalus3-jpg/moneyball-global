@@ -15,6 +15,7 @@ import {
 } from "../../../utils/d1-coupons";
 import {
   dedupeEuropeanMatches,
+  europeanFixtureKey,
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
   isEligibleCouponPrediction,
@@ -23,6 +24,7 @@ import {
   isKickoffToday,
 } from "../../../../src/lib/domain";
 import type { Match } from "../../../../src/lib/types";
+import { brusselsDayKey } from "../../../../src/lib/time";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
 import { selectFreshCouponQuoteForExpectedValue } from "../../../utils/d1-current-coupon-odds";
 
@@ -239,8 +241,37 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "DUPLICATE_EUROPEAN_MATCH" }, 409);
     }
 
-    const matchById = new Map(matches.map((match) => [match.id, match]));
     const nowMs = Date.now();
+    // MAIN, MEGA and JACKPOT are written in separate requests. Check against
+    // previously saved active coupons and all same-day automatic coupon legs.
+    const priorLegRows = await db.prepare(
+      "SELECT m.*, c.name AS linked_coupon_name, c.status AS linked_coupon_status, c.created_at AS linked_coupon_created_at " +
+        "FROM coupon_legs l " +
+        "JOIN coupons c ON c.id = l.coupon_id AND c.owner_id = l.owner_id " +
+        "JOIN matches m ON m.id = l.match_id AND m.owner_id = l.owner_id " +
+        "WHERE l.owner_id = ?",
+    ).bind(user.id).all<Record<string, unknown>>();
+    const todayKey = brusselsDayKey(new Date(nowMs));
+    const priorMatches = (priorLegRows.results ?? []).filter((row) => {
+      const status = String(row["linked_coupon_status"] ?? "").toLowerCase();
+      const active = ["pending", "open", "in_play"].includes(status);
+      const automaticToday = String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO ") &&
+        brusselsDayKey(String(row["linked_coupon_created_at"] ?? "")) === todayKey;
+      return (active || automaticToday) && isKickoffToday(String(row["kickoff_at"] ?? ""), nowMs);
+    }).map((row) => row as unknown as Match);
+    const priorUniqueMatches = dedupeEuropeanMatches(priorMatches);
+    const priorFixtureKeys = new Set(priorUniqueMatches.map((match) => europeanFixtureKey(match)));
+    const duplicateAcrossCoupons = matches.find((match) => priorFixtureKeys.has(europeanFixtureKey(match as unknown as Match)));
+    if (duplicateAcrossCoupons) {
+      return jsonResponse({
+        ok: false,
+        error: "DUPLICATE_EUROPEAN_MATCH",
+        match_id: duplicateAcrossCoupons.id,
+        message: "Ten sam mecz jest już wykorzystany w innym aktywnym lub dzisiejszym kuponie automatycznym.",
+      }, 409);
+    }
+
+    const matchById = new Map(matches.map((match) => [match.id, match]));
     const currentQuoteByPredictionId = new Map<string, AcceptedCouponQuote>();
     const usedMatchIds = new Set<string>();
     for (const predictionId of predictionIds) {
