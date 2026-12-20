@@ -8,6 +8,7 @@ import {
   buildJackpotCoupon,
   buildJackpotCouponCandidatesForLiveQuotes,
   buildAutomaticCouponPackage,
+  requiredUniqueMatchesForAutomaticCouponPackage,
   couponPayout,
   couponStatus,
   effectiveOdds,
@@ -1056,6 +1057,15 @@ describe("overall model hit rate (Panel)", () => {
   it("does not relax coupon rules: ODRZUCONY is still not a candidate", () => {
     const now = Date.parse("2026-11-10T12:00:00Z");
     expect(isCouponCandidate(prediction("p", "m1", 90, { verdict: "ODRZUCONY" }), match("m1"), now)).toBe(false);
+  });
+});
+
+describe("automatic coupon package supply", () => {
+  it("counts JACKPOT as a three-leg coupon in the unique-fixture preflight", () => {
+    expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 3, mega: 2, jackpot: 1 })).toBe(12);
+    expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 0, mega: 0, jackpot: 1 })).toBe(3);
+    expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 1, mega: 1, jackpot: 0 })).toBe(4);
+    expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 0, mega: 0, jackpot: 0 })).toBe(0);
   });
 });
 
