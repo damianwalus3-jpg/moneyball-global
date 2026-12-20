@@ -51,3 +51,11 @@ Branch: `benchmark/three-leg-mega-package-selection-20261220`
 - The latest public health snapshot still reports the 2026-12-20 12:00:46Z result-sync run as `partial`. It saved 91 verified results, but API-Football was skipped because the shared cooldown state returned `COOLDOWN_STATE_UNAVAILABLE`; TheSportsDB also returned HTTP 429 for some requests. This is not a new successful archive-import or coupon-settlement confirmation.
 - The authenticated archive backtest has not been run/read in the owner's session from this environment. No real package-level development/validation/holdout counts or results have therefore been observed yet.
 - Do not report a live coupon hit-rate improvement until the deployed MEGA package report shows sufficient paired samples and passes validation plus untouched holdout. Even then, confirm against future settled live coupons; public archive prices cannot reconstruct EV>=+3%, freshness, bookmaker availability or historical ROI.
+
+
+## Production report identifier fix — pending
+
+- A follow-up audit found that the first signed-ID correction was only present on the expanded benchmark branch; the authenticated production report helper in `main` still rejected negative but valid D1 fixture/league IDs.
+- PR branch `fix/signed-d1-archive-ids-mega-backtest-20261220` changes validation to reject only zero/non-safe integers and adds a regression test with negative fixture and league IDs.
+- This fix affects the report's archive input validation only. It does not change model predictions, coupons, thresholds, or bankroll.
+- Pending PR CI, merge and Cloudflare production deploy.
