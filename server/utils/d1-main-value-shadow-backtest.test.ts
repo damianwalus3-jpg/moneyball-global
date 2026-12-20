@@ -42,6 +42,19 @@ describe("MAIN VALUE shadow backtest", () => {
     expect(report.policy.value).toContain("odds>=1.40");
   });
 
+  it("can choose a higher-EV market on the same fixture without duplicating that fixture", () => {
+    const rows = dayPicks(2).slice(0, 3).flatMap((row) => [
+      row,
+      { ...row, probability_percent: 75, odds: 1.8, hit: false },
+    ]);
+    const report = buildMainValueShadowBacktest(rows);
+    expect(report.eligible_days).toBe(1);
+    expect(report.development.baseline.picks).toBe(3);
+    expect(report.development.value.picks).toBe(3);
+    expect(report.development.baseline.average_odds).toBe(1.4);
+    expect(report.development.value.average_odds).toBe(1.8);
+  });
+
   it("does not form a daily comparison when fewer than three VALUE candidates clear EV and odds", () => {
     const rows = dayPicks(1).map((row) => ({ ...row, odds: 1.2 }));
     const report = buildMainValueShadowBacktest(rows);
