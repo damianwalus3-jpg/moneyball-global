@@ -31,6 +31,27 @@ export interface CouponPackageThresholdSweepItem {
   holdout: CouponPackageMetrics;
 }
 
+export interface CouponPackageStrategyComparisonBlock {
+  paired_packages: number;
+  baseline: CouponPackageMetrics;
+  candidate: CouponPackageMetrics;
+  hit_rate_change_percentage_points: number | null;
+  brier_improvement: number | null;
+}
+
+export interface CouponPackageSoftDiversificationSweep {
+  candidates: Array<{
+    max_probability_drop_percentage_points: number;
+    development: CouponPackageStrategyComparisonBlock;
+  }>;
+  selected_max_probability_drop_percentage_points: number | null;
+  selected_development: CouponPackageStrategyComparisonBlock | null;
+  validation: CouponPackageStrategyComparisonBlock | null;
+  holdout: CouponPackageStrategyComparisonBlock | null;
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+}
+
 export interface CouponPackageBacktest {
   threshold_probability_percent: number;
   eligible_days: number;
@@ -38,6 +59,7 @@ export interface CouponPackageBacktest {
   development: CouponPackageComparisonBlock;
   validation: CouponPackageComparisonBlock;
   holdout: CouponPackageComparisonBlock;
+  soft_diversification_sweep: CouponPackageSoftDiversificationSweep;
   league_diversified_promotion_gate_passed: boolean;
   promotion_gate_reason: string;
   methodology: string;
@@ -141,35 +163,167 @@ function buildLeagueDiversifiedPackages(picks: CouponPackageHistoricalPick[]): P
   return packages;
 }
 
-function blockMetrics(
+function buildSoftDiversifiedPackages(
+  picks: CouponPackageHistoricalPick[],
+  maxProbabilityDrop: number,
+): PackageOutcome[] {
+  const ordered = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  let remaining = ordered.slice(3);
+  const packages: PackageOutcome[] = [];
+
+  for (let packageIndex = 0; packageIndex < 2; packageIndex += 1) {
+    const selected: CouponPackageHistoricalPick[] = [];
+    const leagues = new Set<number>();
+    const highestRemainingProbability = remaining[0]?.probability_percent;
+    if (highestRemainingProbability == null) break;
+    const floor = highestRemainingProbability - maxProbabilityDrop;
+
+    // Prefer a new league only while its forecast remains within the selected
+    // probability margin from the best unused fixture. This avoids forcing a
+    // large probability sacrifice merely to obtain league diversity.
+    for (const pick of remaining) {
+      if (pick.probability_percent < floor) break;
+      if (leagues.has(pick.league_id)) continue;
+      selected.push(pick);
+      leagues.add(pick.league_id);
+      if (selected.length === 3) break;
+    }
+
+    // Fill any remaining legs by probability, even when that repeats a league.
+    if (selected.length < 3) {
+      for (const pick of remaining) {
+        if (selected.some((item) => item.fixture_id === pick.fixture_id)) continue;
+        selected.push(pick);
+        if (selected.length === 3) break;
+      }
+    }
+    if (selected.length < 3) break;
+    const next = buildPackage(selected);
+    if (next) packages.push(next);
+    const usedIds = new Set(selected.map((pick) => pick.fixture_id));
+    remaining = remaining.filter((pick) => !usedIds.has(pick.fixture_id));
+  }
+  return packages;
+}
+
+function comparePackageBlock(
   dates: string[],
   picksByDate: Map<string, CouponPackageHistoricalPick[]>,
-): CouponPackageComparisonBlock {
+  buildCandidate: (picks: CouponPackageHistoricalPick[]) => PackageOutcome[],
+): CouponPackageStrategyComparisonBlock {
   const baseline: PackageOutcome[] = [];
-  const diversified: PackageOutcome[] = [];
+  const candidate: PackageOutcome[] = [];
   for (const date of dates) {
     const picks = picksByDate.get(date) ?? [];
     if (picks.length < 9) continue;
     baseline.push(...buildBaselinePackages(picks));
-    diversified.push(...buildLeagueDiversifiedPackages(picks));
+    candidate.push(...buildCandidate(picks));
   }
-  const pairedPackages = Math.min(baseline.length, diversified.length);
+  const pairedPackages = Math.min(baseline.length, candidate.length);
   const pairedBaseline = baseline.slice(0, pairedPackages);
-  const pairedDiversified = diversified.slice(0, pairedPackages);
+  const pairedCandidate = candidate.slice(0, pairedPackages);
   const baselineMetric = metric(pairedBaseline);
-  const diversifiedMetric = metric(pairedDiversified);
-  const hitChange = baselineMetric.hit_rate_percent == null || diversifiedMetric.hit_rate_percent == null
+  const candidateMetric = metric(pairedCandidate);
+  const hitChange = baselineMetric.hit_rate_percent == null || candidateMetric.hit_rate_percent == null
     ? null
-    : Math.round((diversifiedMetric.hit_rate_percent - baselineMetric.hit_rate_percent) * 10) / 10;
-  const brierImprovement = baselineMetric.brier_score == null || diversifiedMetric.brier_score == null
+    : Math.round((candidateMetric.hit_rate_percent - baselineMetric.hit_rate_percent) * 10) / 10;
+  const brierImprovement = baselineMetric.brier_score == null || candidateMetric.brier_score == null
     ? null
-    : Math.round((baselineMetric.brier_score - diversifiedMetric.brier_score) * 10000) / 10000;
+    : Math.round((baselineMetric.brier_score - candidateMetric.brier_score) * 10000) / 10000;
   return {
     paired_packages: pairedPackages,
     baseline: baselineMetric,
-    league_diversified: diversifiedMetric,
+    candidate: candidateMetric,
     hit_rate_change_percentage_points: hitChange,
     brier_improvement: brierImprovement,
+  };
+}
+
+function blockMetrics(
+  dates: string[],
+  picksByDate: Map<string, CouponPackageHistoricalPick[]>,
+): CouponPackageComparisonBlock {
+  const result = comparePackageBlock(dates, picksByDate, buildLeagueDiversifiedPackages);
+  return {
+    paired_packages: result.paired_packages,
+    baseline: result.baseline,
+    league_diversified: result.candidate,
+    hit_rate_change_percentage_points: result.hit_rate_change_percentage_points,
+    brier_improvement: result.brier_improvement,
+  };
+}
+
+function evaluateSoftDiversificationSweep(
+  developmentDates: string[],
+  validationDates: string[],
+  holdoutDates: string[],
+  picksByDate: Map<string, CouponPackageHistoricalPick[]>,
+  probabilityDrops: number[] = [1, 2, 3, 5, 8],
+): CouponPackageSoftDiversificationSweep {
+  const candidates = probabilityDrops.map((drop) => ({
+    max_probability_drop_percentage_points: drop,
+    development: comparePackageBlock(
+      developmentDates,
+      picksByDate,
+      (picks) => buildSoftDiversifiedPackages(picks, drop),
+    ),
+  }));
+  const minimumPackages = 30;
+  const selected = candidates
+    .filter((candidate) =>
+      candidate.development.paired_packages >= minimumPackages &&
+      candidate.development.candidate.hit_rate_percent != null &&
+      candidate.development.candidate.brier_score != null)
+    .sort((left, right) =>
+      (right.development.candidate.hit_rate_percent ?? -Infinity) -
+        (left.development.candidate.hit_rate_percent ?? -Infinity) ||
+      (left.development.candidate.brier_score ?? Infinity) -
+        (right.development.candidate.brier_score ?? Infinity) ||
+      left.max_probability_drop_percentage_points - right.max_probability_drop_percentage_points
+    )[0] ?? null;
+
+  const validation = selected
+    ? comparePackageBlock(validationDates, picksByDate,
+      (picks) => buildSoftDiversifiedPackages(picks, selected.max_probability_drop_percentage_points))
+    : null;
+  const holdout = selected
+    ? comparePackageBlock(holdoutDates, picksByDate,
+      (picks) => buildSoftDiversifiedPackages(picks, selected.max_probability_drop_percentage_points))
+    : null;
+
+  const gatePassed = Boolean(selected && validation && holdout &&
+    validation.paired_packages >= minimumPackages &&
+    holdout.paired_packages >= minimumPackages &&
+    validation.hit_rate_change_percentage_points != null &&
+    validation.hit_rate_change_percentage_points > 0 &&
+    validation.brier_improvement != null &&
+    validation.brier_improvement >= -0.01 &&
+    holdout.hit_rate_change_percentage_points != null &&
+    holdout.hit_rate_change_percentage_points > 0 &&
+    holdout.brier_improvement != null &&
+    holdout.brier_improvement >= -0.01);
+
+  let reason = "Brak wystarczających danych do wyboru wariantu na development.";
+  if (!selected) {
+    reason = "Development wymaga co najmniej 30 parowanych kuponów dla kandydata.";
+  } else if (!validation || !holdout ||
+      validation.paired_packages < minimumPackages || holdout.paired_packages < minimumPackages) {
+    reason = "Walidacja i nietknięty holdout wymagają co najmniej 30 parowanych kuponów każdy.";
+  } else if (!gatePassed) {
+    reason = "Wariant wybrany wyłącznie na development nie poprawił trafności jednocześnie na walidacji i holdoucie przy Brier nie gorszym o więcej niż 0,01.";
+  } else {
+    reason = "Wariant wybrany na development poprawił trafność w walidacji i holdoucie; nadal wymaga testu ze świeżymi kursami, EV i rzeczywistymi zapisami kuponów.";
+  }
+
+  return {
+    candidates,
+    selected_max_probability_drop_percentage_points: selected?.max_probability_drop_percentage_points ?? null,
+    selected_development: selected?.development ?? null,
+    validation,
+    holdout,
+    promotion_gate_passed: gatePassed,
+    promotion_gate_reason: reason,
   };
 }
 
@@ -216,6 +370,9 @@ export function evaluateThreeLegMegaPackageBacktest(
   const development = blockMetrics(developmentDates, picksByDate);
   const validation = blockMetrics(validationDates, picksByDate);
   const holdout = blockMetrics(holdoutDates, picksByDate);
+  const softDiversificationSweep = evaluateSoftDiversificationSweep(
+    developmentDates, validationDates, holdoutDates, picksByDate,
+  );
   const minimumPackages = 30;
   const gatePassed = validation.paired_packages >= minimumPackages &&
     holdout.paired_packages >= minimumPackages &&
@@ -242,9 +399,10 @@ export function evaluateThreeLegMegaPackageBacktest(
     development,
     validation,
     holdout,
+    soft_diversification_sweep: softDiversificationSweep,
     league_diversified_promotion_gate_passed: gatePassed,
     promotion_gate_reason: gateReason,
-    methodology: "Dla każdej daty Europe/Brussels bierzemy prognozy ściśle powyżej " + minimumProbabilityPercent + "%. Trzy najwyższe rezerwujemy dla MAIN, a następne sześć unikalnych meczów tworzy dwa kupony MEGA po trzy zdarzenia. Baseline dzieli je według P 3+3; wariant eksperymentalny preferuje różne ligi. Do pełnych dwóch MEGA potrzeba co najmniej dziewięciu kwalifikujących się spotkań. Daty są dzielone chronologicznie 60/20/20.",
+    methodology: "Dla każdej daty Europe/Brussels bierzemy prognozy ściśle powyżej " + minimumProbabilityPercent + "%. Trzy najwyższe rezerwujemy dla MAIN, a następne sześć unikalnych meczów tworzy dwa kupony MEGA po trzy zdarzenia. Baseline dzieli je według P 3+3; wariant eksperymentalny preferuje różne ligi. Osobny soft sweep wybiera na development dopuszczalny spadek P o 1/2/3/5/8 pp i dopiero wybrany wariant sprawdza na validation oraz nietkniętym holdoucie. Do pełnych dwóch MEGA potrzeba co najmniej dziewięciu kwalifikujących się spotkań. Daty są dzielone chronologicznie 60/20/20.",
     limitations: "To symulacja jakości trzech połączonych prognoz, nie pełne odtworzenie kuponów na prawdziwych kursach. Archiwum nie zawiera wiarygodnych historycznych kursów, więc nie odtwarza świeżości, EV>=+3%, dostępności bukmachera, dokładnych składów pakietów live, kursu łącznego ani ROI. Wyniki nie uzasadniają zmiany produkcyjnego generatora bez kolejnego testu na świeżych kursach.",
   };
 }
