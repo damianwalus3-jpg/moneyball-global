@@ -236,16 +236,20 @@ export function isEuropeanTopTwoLeague(country: string | null | undefined, compe
 export function isEuropeanDomesticLeague(country:string|null|undefined,competition:string|null|undefined):boolean {
   return isEligibleDomesticSeniorLeague(country,competition);
 }
-/** Deduplicate the same fixture imported under different provider IDs. Prefer FootyNomad, then the most recently updated row. */
-export function dedupeEuropeanMatches(matches: Match[]): Match[] {
+/** Stable identity for the same European fixture even when providers assign different match IDs. */
+export function europeanFixtureKey(match: Pick<Match, "home_team" | "away_team" | "kickoff_at" | "kickoff_date" | "gender">): string {
   const normalize = (value: string | null | undefined) =>
     String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-  const keyOf = (match: Match) => [
-    match.kickoff_at ? brusselsDayKey(match.kickoff_at) : match.kickoff_date ?? "",
-    normalize(match.home_team),
-    normalize(match.away_team),
-    match.gender ?? "men",
-  ].join("|");
+  const kickoffMs = Date.parse(String(match.kickoff_at ?? ""));
+  const date = Number.isFinite(kickoffMs)
+    ? brusselsDayKey(new Date(kickoffMs))
+    : String(match.kickoff_date ?? "");
+  return [date, normalize(match.home_team), normalize(match.away_team), match.gender ?? "men"].join("|");
+}
+
+/** Deduplicate the same fixture imported under different provider IDs. Prefer FootyNomad, then the most recently updated row. */
+export function dedupeEuropeanMatches(matches: Match[]): Match[] {
+  const keyOf = (match: Match) => europeanFixtureKey(match);
   const rank = (match: Match): [number, number, number] => [
     match.source?.toLowerCase() === "footynomad" ? 1 : 0,
     match.kickoff_at ? 1 : 0,
@@ -470,17 +474,16 @@ export function stakeBalances(existing: BankrollTransaction[], stake: number, co
  * server rejects only one prediction. A fixture is excluded only when it has
  * already been used or the server rejects the match itself.
  */
-export function isCouponCandidateAvailable<T extends { id: string; match_id: string }>(
+export function isCouponCandidateAvailable<T extends { id: string; match_id: string; fixture_key?: string }>(
   candidate: T,
-  usedMatchIds: ReadonlySet<string>,
+  usedFixtureKeys: ReadonlySet<string>,
   rejectedPredictionIds: ReadonlySet<string>,
   rejectedMatchIds: ReadonlySet<string>,
 ): boolean {
-  return !usedMatchIds.has(candidate.match_id) &&
+  return !usedFixtureKeys.has(candidate.fixture_key || candidate.match_id) &&
     !rejectedMatchIds.has(candidate.match_id) &&
     !rejectedPredictionIds.has(candidate.id);
 }
-
 export function buildCouponBatch<T extends { match_id: string; probability: number | null }>(
   candidates: T[],
   count: number,
