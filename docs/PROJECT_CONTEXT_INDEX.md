@@ -1,6 +1,6 @@
 # MONEYBALL GLOBAL — indeks historii projektu i decyzji
 
-Ostatnia aktualizacja: 2026-11-17 (Europe/Brussels)
+Ostatnia aktualizacja: 2026-12-20 (Europe/Brussels)
 
 Ten plik jest krótkim indeksem ciągłości. Przed każdą sesją należy odczytać go razem z:
 - `docs/PROJECT_STATE.md` — aktualna architektura, stan produkcji, dowody testów i zadania otwarte.
@@ -377,3 +377,13 @@ This section supersedes older progress statements and checkpoint numbers earlier
 - Implementation branch: `feat/kupony-tadzia-daily-20261220`; PR #360 merged to main as `45ecae110afc0f48aa06f4c5bec3d0f24103a16f`. PR CI #2787 and post-merge CI #2788 passed. Cloudflare production deploy #1547 succeeded; Worker version `7975e5ab-23f4-4c40-a728-fefb9447e2f2` is live. Production health `ok=true`; all four D1 databases are ready with 16/16 migrations. Vercel free-quota failure is non-production and does not affect the Cloudflare release.
 - Operational acceptance remains pending: user-authenticated Android `/mecze` check to confirm one generated TADZIA coupon if three extra eligible fixtures with fresh quotes and per-leg EV >=+5% exist; verify exactly 3 unique fixtures, €5 virtual stake, and separate Kupony/Dashboard/Statistics display. The app can reuse an existing completed same-day scan; no repeat paid scan should be run unnecessarily. Do not claim a TADZIA coupon exists or has improved hit rate until authenticated verification and settled results are observed.
 - Evaluation: keep TADZIA hit rate, Brier, ROI and sample size separate. No claim of improved accuracy until a meaningful settled sample demonstrates it; this experimental strategy is not a guarantee of winning.
+
+
+## D1 scan resource-window overload recovery — 2026-12-20
+- Android scan error at 22:03: D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window; odds cursor showed 34/49. The exact error is a D1 CPU/memory resource-window rate limit. The repair addresses repeated scanner DML and non-indexed read hot paths; a single offending SQL statement was not isolated.
+- PR #374 merged as 7e2305184c96979abe2c3337cad8ffc06fc2ac21; migration 0017 adds scan/query indexes, scanner writes are paced/batched, unchanged fixture updates are skipped, and archive/fresh-quote/current-match lookup paths are index-aware. Coupon/probability/EV/odds gates were not changed.
+- Production CI run 50680809374 and deploy run 50680809370 SUCCESS. Worker version abf8abbc-3af1-4bab-a7c8-a4b1589c2772; all four D1 databases live at 17/17 migrations, no missing tables; live health ok=true, schema_ready=true; production archive EXPLAIN smoke passed.
+- PR #375 merged as 945520fa9e5d3a6e508938986c0fabb96700c453; the D1 rescue workflow is now manual-only and serialized with production deploy. PR CI run 50680987822 SUCCESS. An earlier diagnostic run failed only because it queried the old 16/16 Worker health just before deployment; the deployed Worker subsequently reported 17/17.
+- Authenticated Android /mecze acceptance remains pending. Preserve local browser storage/key, reload the page, press Continue once, and inspect the new result. Previous cursor was 34/49. No claim that the overload is fully resolved until runtime scan succeeds.
+- Automatic results sync partial / Highlightly blocked are separate provider/result issues; D1 production_cutover=false remains. No hit-rate or profitability improvement is claimed.
+- Detailed checkpoint: docs/checkpoints/CP_D1_SCAN_RESOURCE_BUDGET_2026-12-20.md.
