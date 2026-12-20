@@ -25,6 +25,7 @@ function Statystyki(){
   {type:"MAIN",title:"MAIN",description:"Kupony pojedyncze"},
   {type:"MEGA",title:"MEGA",description:"Kupony AKO"},
   {type:"JACKPOT",title:"JACKPOT",description:"Kupony wysokiego AKO"},
+  {type:"TADZIA",title:"KUPONY TADZIA",description:"Autorski kupon · 3 mecze · EV ≥5%"},
   {type:"TEST",title:"TEST",description:"Kupony testowe"},
  ] as const;
  return <div><PageHeader eyebrow="Wyniki decyzji i finanse" title="Statystyki" description="Skuteczność prognoz, jakość decyzji i wynik finansowy w oparciu o zapisane oraz zweryfikowane dane." actions={<Button variant="outline" onClick={()=>void q.refetch()} disabled={q.isFetching}>Odśwież</Button>}/>
@@ -50,7 +51,7 @@ function Statystyki(){
     </div>
     <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
      {couponGroups.map(group=>{
-      const rows=couponRows.filter(c=>couponMatchesExactGroup(c.coupon_type,group.type as "MAIN"|"MEGA"|"JACKPOT"|"TEST"));
+      const rows=couponRows.filter(c=>couponMatchesExactGroup(c.coupon_type,group.type as "MAIN"|"MEGA"|"JACKPOT"|"TADZIA"|"TEST"));
       const stats=summarizeCoupons(rows);
       const typeMonthlyTrend=buildMonthlyCouponTrend(rows,6);
       const width=Math.max(0,Math.min(100,stats.winRate??0));

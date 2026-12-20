@@ -40,6 +40,8 @@ describe("coupon analytics", () => {
     expect(couponMatchesExactGroup("EXTRA", "EXTRA")).toBe(true);
     expect(couponMatchesExactGroup("EXTRA", "MEGA")).toBe(false);
     expect(couponMatchesExactGroup("JACKPOT", "JACKPOT")).toBe(true);
+    expect(couponMatchesExactGroup("TADZIA", "TADZIA")).toBe(true);
+    expect(couponMatchesExactGroup("TADZIA", "OTHER")).toBe(false);
     expect(couponMatchesExactGroup("TEST", "TEST")).toBe(true);
     expect(couponMatchesExactGroup("LEGACY", "OTHER")).toBe(true);
     expect(couponMatchesExactGroup("TEST", "OTHER")).toBe(false);
@@ -50,6 +52,9 @@ describe("coupon analytics", () => {
     expect(couponMatchesAnalyticsFilter("EXTRA", "MEGA")).toBe(true);
     expect(couponMatchesAnalyticsFilter("TEST", "MEGA")).toBe(false);
     expect(getCouponAnalyticsType("TEST")).toBe("OTHER");
+    expect(getCouponAnalyticsType("TADZIA")).toBe("TADZIA");
+    expect(couponMatchesAnalyticsFilter("TADZIA", "TADZIA")).toBe(true);
+    expect(couponMatchesAnalyticsFilter("TADZIA", "MEGA")).toBe(false);
   });
 
   it("excludes pending, void and cancelled coupons from hit rate", () => {

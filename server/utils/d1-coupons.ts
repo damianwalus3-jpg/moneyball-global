@@ -1,4 +1,4 @@
-export type MoneyballNewCouponType = "MAIN" | "MEGA" | "JACKPOT";
+export type MoneyballNewCouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
 export interface MoneyballCouponCreateRequest {
   request_id: string;
@@ -42,7 +42,7 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   }
   if (
     (targetLegs === 1 && couponType !== "MAIN") ||
-    (targetLegs === 3 && couponType !== "MEGA" && couponType !== "JACKPOT")
+    (targetLegs === 3 && couponType !== "MEGA" && couponType !== "JACKPOT" && couponType !== "TADZIA")
   ) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
@@ -73,6 +73,9 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   const rawCoupons = input["coupons"];
   if (!Array.isArray(rawCoupons) || rawCoupons.length < 1 || rawCoupons.length > 10) {
     throw new Error("Jedno żądanie może zapisać od 1 do 10 kuponów.");
+  }
+  if (couponType === "TADZIA" && rawCoupons.length !== 1) {
+    throw new Error("Kupony Tadzia pozwalają zapisać maksymalnie jeden kupon dziennie.");
   }
   const allIds: string[] = [];
   const coupons = rawCoupons.map((raw, index) => {

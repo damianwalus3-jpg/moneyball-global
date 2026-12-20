@@ -47,6 +47,14 @@ describe("selectFreshCurrentCouponQuote", () => {
       .toBe("unibet-qualified");
   });
 
+  it("supports a stricter +5% EV threshold for Kupony Tadzia", () => {
+    const bwin = { ...fresh, id: "bwin-below-five", bookmaker: "Bwin", odds: 1.48 };
+    const unibet = { ...fresh, id: "unibet-five-plus", bookmaker: "Unibet", odds: 1.51 };
+    const pinnacle = { ...fresh, id: "pinnacle-high", bookmaker: "Pinnacle", odds: 1.8 };
+    expect(selectFreshCouponQuoteForExpectedValue([bwin, pinnacle, unibet], 70, now, 0.05)?.id)
+      .toBe("unibet-five-plus");
+  });
+
   it("keeps Bwin when its current price clears +3% despite a higher fallback price", () => {
     const bwin = { ...fresh, id: "bwin-qualified", bookmaker: "Bwin", odds: 1.6 };
     const unibet = { ...fresh, id: "unibet-higher", bookmaker: "Unibet", odds: 1.9 };

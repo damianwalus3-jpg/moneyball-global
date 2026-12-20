@@ -8,15 +8,15 @@ export interface CouponAnalyticsRecord {
   settled_at?: string | null;
 }
 
-export type CouponAnalyticsType = "MAIN" | "MEGA" | "JACKPOT" | "OTHER";
+export type CouponAnalyticsType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA" | "OTHER";
 export type CouponAnalyticsFilter = "ALL" | CouponAnalyticsType;
 
-export type CouponAnalyticsGroup = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT" | "TEST" | "OTHER";
+export type CouponAnalyticsGroup = "MAIN" | "MEGA" | "EXTRA" | "JACKPOT" | "TADZIA" | "TEST" | "OTHER";
 
 /** Exact raw coupon type grouping for the dedicated per-type statistics panels. */
 export function couponMatchesExactGroup(value: unknown, group: CouponAnalyticsGroup): boolean {
   const type = String(value ?? "").trim().toUpperCase();
-  if (group === "OTHER") return !["MAIN", "MEGA", "EXTRA", "JACKPOT", "TEST"].includes(type);
+  if (group === "OTHER") return !["MAIN", "MEGA", "EXTRA", "JACKPOT", "TADZIA", "TEST"].includes(type);
   return type === group;
 }
 
@@ -42,6 +42,7 @@ export function getCouponAnalyticsType(value: unknown): CouponAnalyticsType {
   if (type === "MAIN") return "MAIN";
   if (type === "MEGA" || type === "EXTRA") return "MEGA";
   if (type === "JACKPOT") return "JACKPOT";
+  if (type === "TADZIA") return "TADZIA";
   return "OTHER";
 }
 

@@ -44,6 +44,30 @@ describe("D1 transactional coupon request validation", () => {
     })).toThrow("Typ kuponu");
   });
 
+  it("accepts Kupony Tadzia only as an exact three-leg coupon", () => {
+    const parsed = parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA, predictionB, predictionC]],
+      options: { namePrefix: "MONEYBALL AUTO TADZIA", couponType: "TADZIA", targetLegs: 3, stake: 5 },
+    });
+    expect(parsed.options.couponType).toBe("TADZIA");
+    expect(parsed.coupons[0]).toHaveLength(3);
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      coupons: [[predictionA]],
+      options: { namePrefix: "TADZIA", couponType: "TADZIA", targetLegs: 1, stake: 5 },
+    })).toThrow("Typ kuponu");
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      coupons: [[predictionA, predictionB, predictionC], [
+        "40000000-0000-4000-8000-000000000004",
+        "50000000-0000-4000-8000-000000000005",
+        "60000000-0000-4000-8000-000000000006",
+      ]],
+      options: { namePrefix: "TADZIA", couponType: "TADZIA", targetLegs: 3, stake: 5 },
+    })).toThrow(/maksymalnie jeden kupon dziennie/);
+  });
+
   it("accepts a JACKPOT coupon with a variable number of legs and AKO near 3.00", () => {
     const parsed = parseMoneyballCouponCreateRequest({
       request_id: requestId,

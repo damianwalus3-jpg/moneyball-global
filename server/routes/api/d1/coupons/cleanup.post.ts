@@ -10,7 +10,7 @@ import {
 
 const CONFIRMATION = "CLEAR_COUPON_HISTORY_FROM_2026_12_17";
 const DELETE_FILTER =
-  "(created_at < ? OR UPPER(TRIM(COALESCE(coupon_type, ''))) NOT IN ('MAIN', 'MEGA', 'JACKPOT', 'TEST'))";
+  "(created_at < ? OR UPPER(TRIM(COALESCE(coupon_type, ''))) NOT IN ('MAIN', 'MEGA', 'JACKPOT', 'TADZIA', 'TEST'))";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -35,7 +35,7 @@ export default defineHandler(async (event) => {
         "SELECT COUNT(*) AS total, " +
           "SUM(CASE WHEN created_at < ? THEN 1 ELSE 0 END) AS before_start, " +
           "SUM(CASE WHEN UPPER(TRIM(COALESCE(coupon_type, ''))) = 'EXTRA' THEN 1 ELSE 0 END) AS extra, " +
-          "SUM(CASE WHEN UPPER(TRIM(COALESCE(coupon_type, ''))) NOT IN ('MAIN', 'MEGA', 'EXTRA', 'JACKPOT', 'TEST') THEN 1 ELSE 0 END) AS other, " +
+          "SUM(CASE WHEN UPPER(TRIM(COALESCE(coupon_type, ''))) NOT IN ('MAIN', 'MEGA', 'EXTRA', 'JACKPOT', 'TADZIA', 'TEST') THEN 1 ELSE 0 END) AS other, " +
           "SUM((SELECT COUNT(*) FROM coupon_legs l WHERE l.owner_id = c.owner_id AND l.coupon_id = c.id)) AS coupon_legs, " +
           "SUM((SELECT COUNT(*) FROM moneyball_jackpot_entries j WHERE j.owner_id = c.owner_id AND j.coupon_id = c.id)) AS jackpot_entries " +
           "FROM coupons c WHERE c.owner_id = ? AND " + DELETE_FILTER,
@@ -61,6 +61,9 @@ export default defineHandler(async (event) => {
     }
 
     const preview = results[0]?.results?.[0] ?? {};
+    const tadziaPreserved = await db.prepare(
+      "SELECT COUNT(*) AS tadzia_preserved FROM coupons WHERE owner_id = ? AND UPPER(TRIM(COALESCE(coupon_type, ''))) = 'TADZIA'",
+    ).bind(user.id).first<Record<string, unknown>>().catch(() => null);
     const asCount = (value: unknown) => Math.max(0, Number(value ?? 0) || 0);
     return jsonResponse({
       ok: true,
@@ -68,6 +71,7 @@ export default defineHandler(async (event) => {
       deleted_coupons: asCount(results[3]?.meta?.changes),
       before_start: asCount(preview["before_start"]),
       extra: asCount(preview["extra"]),
+      tadzia_preserved: asCount(tadziaPreserved?.["tadzia_preserved"]),
       other: asCount(preview["other"]),
       deleted_coupon_legs: asCount(preview["coupon_legs"]),
       jackpot_entries_deleted: asCount(results[2]?.meta?.changes),

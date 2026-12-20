@@ -65,7 +65,7 @@ function statusLabel(value: string) {
 
 function couponTypeLabel(value: unknown) {
   const type = String(value ?? "").trim().toUpperCase();
-  return ["MAIN", "MEGA", "JACKPOT", "TEST"].includes(type) ? type : "—";
+  return type === "TADZIA" ? "Kupony Tadzia" : ["MAIN", "MEGA", "JACKPOT", "TEST"].includes(type) ? type : "—";
 }
 
 function couponMarketLabel(value: unknown) {
@@ -197,9 +197,9 @@ function Kupony() {
     success: (result) =>
       "Usunięto " +
       result.deleted_coupons +
-      " kuponów i " +
+      " kuponów. Zachowane Kupony Tadzia: " + (result.tadzia_preserved ?? 0) + ". Wpisy rejestru JACKPOT: " +
       result.jackpot_entries_deleted +
-      " powiązanych wpisów JACKPOT. Stawki, zwroty, saldo i historia portfela zachowane.",
+      ". Stawki, zwroty, saldo i historia portfela zachowane.",
     onDone: () => setCleanupDialogOpen(false),
   });
 
@@ -229,7 +229,7 @@ function Kupony() {
       <PageHeader
         eyebrow="Historia kuponów · czas belgijski"
         title="Kupony"
-        description="Czysta historia od 17 grudnia 2026 r. · MAIN, MEGA, JACKPOT i TEST."
+        description="Czysta historia od 17 grudnia 2026 r. · MAIN, MEGA, JACKPOT, Kupony Tadzia i TEST."
         actions={
           <div className="flex flex-wrap gap-2">
             <AlertDialog open={cleanupDialogOpen} onOpenChange={setCleanupDialogOpen}>
@@ -262,6 +262,10 @@ function Kupony() {
                     <strong>{cleanupPreview.extra}</strong>
                   </div>
                   <div className="mt-1 flex justify-between gap-3">
+                    <span>Kupony Tadzia w historii</span>
+                    <strong>{cleanupPreview.tadzia}</strong>
+                  </div>
+                  <div className="mt-1 flex justify-between gap-3">
                     <span>INNE</span>
                     <strong>{cleanupPreview.other}</strong>
                   </div>
@@ -271,7 +275,7 @@ function Kupony() {
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  MAIN, MEGA, JACKPOT i TEST od 17 grudnia pozostaną. Wpisy portfela, stawki,
+                  MAIN, MEGA, JACKPOT, Kupony Tadzia i TEST od 17 grudnia pozostaną. Wpisy portfela, stawki,
                   zwroty, kwoty i saldo nie zostaną zmienione — zostanie odłączone tylko techniczne
                   powiązanie wpisu z usuwanym kuponem. Powiązane wpisy rejestru JACKPOT zostaną usunięte,
                   aby nie blokowały kasowania kuponów. Prognozy, mecze i wyniki pozostają nietknięte.

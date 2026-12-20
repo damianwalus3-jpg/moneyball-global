@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FIXED_STAKE_EUR } from "./domain";
-import { getCouponSourceClass, isFixedCouponStake, shouldRecordCouponStake, validateNewCouponType } from "./coupons";
+import { getCouponSourceClass, isFixedCouponStake, saveCouponBatch, shouldRecordCouponStake, validateNewCouponType } from "./coupons";
 
 describe("coupon finance source classification", () => {
   it("classifies TEST coupons as PAPER and model coupon sections as MODEL", () => {
@@ -25,9 +25,11 @@ describe("new coupon type and leg-count guard", () => {
     expect(() => validateNewCouponType("MAIN", 1)).not.toThrow();
     expect(() => validateNewCouponType("MEGA", 3)).not.toThrow();
     expect(() => validateNewCouponType("JACKPOT", 3)).not.toThrow();
-    expect(() => validateNewCouponType("EXTRA", 3)).toThrow(/MEGA or JACKPOT/);
+    expect(() => validateNewCouponType("TADZIA", 3)).not.toThrow();
+    expect(() => validateNewCouponType("EXTRA", 3)).toThrow(/MEGA, JACKPOT or TADZIA/);
     expect(() => validateNewCouponType("MAIN", 3)).toThrow();
     expect(() => validateNewCouponType("MEGA", 1)).toThrow();
+    expect(() => validateNewCouponType("TADZIA", 1)).toThrow();
   });
 
   it("rejects every new TEST coupon while historical TEST classification remains readable", () => {
@@ -39,6 +41,12 @@ describe("new coupon type and leg-count guard", () => {
 
 
 describe("fixed EUR stake for new coupons", () => {
+  it("keeps TADZIA writes on the EV-guarded D1 endpoint, not the legacy Supabase writer", async () => {
+    await expect(saveCouponBatch([[{} as never]], {
+      namePrefix: "MONEYBALL AUTO TADZIA", couponType: "TADZIA", stake: 5, targetLegs: 3,
+    })).rejects.toThrow(/D1 endpoint/);
+  });
+
   it("uses exactly five euros and rejects the previous four-euro default", () => {
     expect(FIXED_STAKE_EUR).toBe(5);
     expect(isFixedCouponStake(5)).toBe(true);

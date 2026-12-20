@@ -28,6 +28,7 @@ The active UI uses the D1 API and D1 query layer. Keep new active routes on this
 - Prediction engine MONEYBALL GLOBAL 3.8 with explicit data coverage and missing-data reporting
 - 1X2 probabilities, Double Chance derived from 1X2, and a separate Poisson goals model
 - Automatic MAIN/MEGA/JACKPOT virtual coupon generation using eligible candidates with probability strictly above 65%, EV at least +3%, and fresh confirmed pre-match odds
+- A separate optional daily `TADZIA` coupon: exactly three distinct European senior-men fixtures, each with model probability >65%, fresh confirmed pre-match odds and server-enforced EV >= +5%; generated only after standard daily groups and only when three additional eligible fixtures remain. No weakened fallback is permitted; if the full three-leg candidate does not pass all quote checks, no TADZIA coupon is saved.
 - Result and coupon settlement. Automatic result settlement requires an exact fixture match and agreement between independent FootyNomad and ESPN results; differing status, missing scores or conflicting scores are not settled
 - Fixed €5 virtual analytical stake for every selected pick and generated coupon; the app does not place real-money bets
 - The first confirmed, unsuspended pre-match quote from any named bookmaker returned by API-Football is frozen per match/market/selection; subsequent scans reuse the locked price
@@ -100,3 +101,4 @@ The production target is the existing Cloudflare Worker `moneyball-global`, conf
 - Preview and history show every coupon event separately, including match, selection, model probability, accepted leg price and locked bookmaker/source when recorded.
 - Coupon totals use the originally stored combined price and gross return first. If those are absent, they are calculated only when every leg has a real odds value. Missing historical prices remain unavailable; the UI must never invent `0.00` odds or returns.
 - Fixed virtual stake remains €5; no real-money betting is performed.
+- `TADZIA` is a separately tracked D1-only coupon type with one daily idempotency key and separate dashboard/statistics grouping. It is not a relabelled MAIN, MEGA or JACKPOT coupon. The legacy Supabase coupon writer must not be used for this type.
