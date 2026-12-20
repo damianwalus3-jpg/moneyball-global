@@ -539,6 +539,12 @@ function Mecze(){
           metrics:comparison.baseline,
           hit_change:null as number|null,
           brier_improvement:null as number|null,
+          validation_paired:0,
+          validation_hit_change:null as number|null,
+          validation_brier:null as number|null,
+          holdout_paired:0,
+          holdout_hit_change:null as number|null,
+          holdout_brier:null as number|null,
          },
          ...comparison.candidates.map(candidate=>({
           model_id:candidate.model_id,
