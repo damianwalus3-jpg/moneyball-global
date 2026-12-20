@@ -105,7 +105,7 @@ function validQuote(row: MarketConsensusQuote, nowMs: number): ValidQuote | null
   const priced = freshTime(row.price_timestamp, nowMs);
   const isUnsuspended = row.suspended === false || Number(row.suspended) === 0;
   if (!row.match_id || !odds || !bookmaker || !provider ||
-      /^(unknown|n\\/a|none|null)$/i.test(bookmaker) ||
+      /^(unknown|n\/a|none|null)$/i.test(bookmaker) ||
       /(tipsaudit|fair.?market|strikerapi)/i.test(provider) ||
       String(row.phase ?? "").trim().toLowerCase() !== "prematch" ||
       !isUnsuspended ||
