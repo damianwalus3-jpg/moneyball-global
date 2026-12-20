@@ -63,6 +63,7 @@ const groups = [
   { type: "MAIN", title: "MAIN", subtitle: "Kupony pojedyncze" },
   { type: "MEGA", title: "MEGA", subtitle: "Kupony AKO" },
   { type: "JACKPOT", title: "JACKPOT", subtitle: "Kupony wysokiego AKO" },
+  { type: "TADZIA", title: "KU PONY TADZIA", subtitle: "Autorski kupon · 3 mecze · EV ≥5%" },
 ] as const;
 function statusLabel(status: string) {
   return ({ pending: "W grze", open: "W grze", in_play: "W grze", won: "Wygrany", lost: "Przegrany", void: "Zwrot", cancelled: "Anulowany" } as Record<string, string>)[status] ?? status;
