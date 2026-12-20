@@ -28,7 +28,7 @@ export function buildD1ApiFootballCircuitBreakerQuery(): string {
         " AS blocked_until_ms, 'results_sync' AS source, 'RATE_LIMIT' AS failure_code " +
       "FROM moneyball_result_sync_runs " +
       "WHERE status <> 'running' AND completed_at IS NOT NULL " +
-        "AND instr(COALESCE(provider_errors, ''), 'RATE_LIMIT') > 0 " +
+        "AND json_extract(summary, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
       "UNION ALL " +
       "SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 AS blocked_until_ms, " +
         "'archive_catalog' AS source, 'RATE_LIMIT' AS failure_code " +
