@@ -35,7 +35,7 @@ describe("coupon Brussels date filter", () => {
 
 describe("coupon navigation search", () => {
   it("accepts each supported type and all-history date filter", () => {
-    for (const couponType of ["MAIN", "MEGA", "EXTRA", "JACKPOT", "TEST", "OTHER"]) {
+    for (const couponType of ["MAIN", "MEGA", "EXTRA", "JACKPOT", "TADZIA", "TEST", "OTHER"]) {
       expect(normalizeCouponNavigationSearch({ couponType, couponDate: "all" })).toEqual({ couponType, couponDate: "all" });
     }
   });
