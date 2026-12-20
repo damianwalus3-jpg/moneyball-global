@@ -570,11 +570,12 @@ async function importOddsPapi(
     }
   }
 
-  // D1 allows at most 100 bound parameters; 4 × 23 columns = 92.
+  // D1 allows at most 100 bound parameters; 4 × 24 columns = 96.
+  const quoteWrites: ReturnType<D1DatabaseBinding["prepare"]>[] = [];
   for (let offset = 0; offset < rows.length; offset += 4) {
     const chunk = rows.slice(offset, offset + 4);
     const values = chunk.map(() => "(" + columns.map(() => "?").join(",") + ")").join(",");
-    await oddsDb.prepare(
+    quoteWrites.push(oddsDb.prepare(
       "INSERT INTO provider_odds (" + columns.join(",") + ") VALUES " + values +
       " ON CONFLICT(id) DO UPDATE SET " +
       "owner_id=excluded.owner_id,match_id=excluded.match_id,provider_fixture_id=excluded.provider_fixture_id," +
@@ -583,8 +584,9 @@ async function importOddsPapi(
       "selection_handicap=excluded.selection_handicap,odds=excluded.odds,suspended=excluded.suspended,phase=excluded.phase," +
       "price_timestamp=excluded.price_timestamp,provider_polled_at=excluded.provider_polled_at,captured_at=excluded.captured_at," +
       "raw_quote=excluded.raw_quote,mapped_market=excluded.mapped_market,mapped_selection=excluded.mapped_selection"
-    ).bind(...chunk.flat()).run();
+    ).bind(...chunk.flat()));
   }
+  await runD1StatementBatches(oddsDb, quoteWrites, { batchSize: 40, pauseMs: 100 });
 
   return {
     status: rows.length > 0 ? "imported" : "no_quotes",
