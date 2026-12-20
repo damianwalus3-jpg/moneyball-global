@@ -22,7 +22,17 @@ export interface CouponPackageComparisonBlock {
   brier_improvement: number | null;
 }
 
+export interface CouponPackageThresholdSweepItem {
+  threshold_probability_percent: number;
+  eligible_days: number;
+  days_with_nine_eligible_picks: number;
+  development: CouponPackageMetrics;
+  validation: CouponPackageMetrics;
+  holdout: CouponPackageMetrics;
+}
+
 export interface CouponPackageBacktest {
+  threshold_probability_percent: number;
   eligible_days: number;
   days_with_nine_eligible_picks: number;
   development: CouponPackageComparisonBlock;
@@ -170,14 +180,18 @@ function blockMetrics(
  */
 export function evaluateThreeLegMegaPackageBacktest(
   picksInput: CouponPackageHistoricalPick[],
+  minimumProbabilityPercent = 65,
 ): CouponPackageBacktest {
+  if (!Number.isFinite(minimumProbabilityPercent) || minimumProbabilityPercent < 65 || minimumProbabilityPercent > 95) {
+    throw new Error("Threshold musi mieścić się w zakresie 65–95%.");
+  }
   const picksByDate = new Map<string, CouponPackageHistoricalPick[]>();
   const bestByFixture = new Map<number, CouponPackageHistoricalPick>();
   for (const pick of picksInput) {
     if (!Number.isSafeInteger(pick.fixture_id) || pick.fixture_id === 0 ||
         !Number.isSafeInteger(pick.league_id) || pick.league_id === 0 ||
         !Number.isFinite(pick.probability_percent) ||
-        pick.probability_percent <= 65 || pick.probability_percent > 100 ||
+        pick.probability_percent <= minimumProbabilityPercent || pick.probability_percent > 100 ||
         typeof pick.hit !== "boolean") continue;
     const date = brusselsDayKey(pick.kickoff_at);
     if (!date) continue;
@@ -222,6 +236,7 @@ export function evaluateThreeLegMegaPackageBacktest(
     gateReason = "Wariant spełnił wstępny próg statystyczny; nadal wymaga testu ze świeżymi kursami, EV i rzeczywistym zapisem kuponów przed promocją.";
   }
   return {
+    threshold_probability_percent: minimumProbabilityPercent,
     eligible_days: orderedDates.length,
     days_with_nine_eligible_picks: orderedDates.filter((date) => (picksByDate.get(date)?.length ?? 0) >= 9).length,
     development,
@@ -229,7 +244,30 @@ export function evaluateThreeLegMegaPackageBacktest(
     holdout,
     league_diversified_promotion_gate_passed: gatePassed,
     promotion_gate_reason: gateReason,
-    methodology: "Dla każdej daty Europe/Brussels najpierw rezerwujemy trzy najwyższe prognozy P>65% dla MAIN, zgodnie z kolejnością live. Z pozostałej puli wybieramy sześć unikalnych meczów dla dwóch kuponów MEGA po trzy zdarzenia. Baseline sortuje pozostałe typy według P i dzieli je 3+3. Kandydat preferuje różne ligi w ramach każdego MEGA, a brakujące miejsca uzupełnia najwyższym P. Do symulacji dwóch MEGA potrzeba co najmniej dziewięciu unikalnych kwalifikujących się meczów w dniu. Daty są dzielone chronologicznie 60/20/20; porównanie jest parowane na identycznych datach.",
+    methodology: "Dla każdej daty Europe/Brussels bierzemy prognozy ściśle powyżej " + minimumProbabilityPercent + "%. Trzy najwyższe rezerwujemy dla MAIN, a następne sześć unikalnych meczów tworzy dwa kupony MEGA po trzy zdarzenia. Baseline dzieli je według P 3+3; wariant eksperymentalny preferuje różne ligi. Do pełnych dwóch MEGA potrzeba co najmniej dziewięciu kwalifikujących się spotkań. Daty są dzielone chronologicznie 60/20/20.",
     limitations: "To symulacja jakości trzech połączonych prognoz, nie pełne odtworzenie kuponów na prawdziwych kursach. Archiwum nie zawiera wiarygodnych historycznych kursów, więc nie odtwarza świeżości, EV>=+3%, dostępności bukmachera, dokładnych składów pakietów live, kursu łącznego ani ROI. Wyniki nie uzasadniają zmiany produkcyjnego generatora bez kolejnego testu na świeżych kursach.",
   };
+
+/** Read-only sweep of stricter probability cutoffs; does not change live coupon thresholds. */
+export function evaluateThreeLegMegaPackageThresholdSweep(
+  picksInput: CouponPackageHistoricalPick[],
+  thresholds: number[] = [65, 70, 75],
+): CouponPackageThresholdSweepItem[] {
+  const unique = [...new Set(thresholds)];
+  if (unique.length === 0 || unique.some((value) =>
+    !Number.isFinite(value) || value < 65 || value > 95)) {
+    throw new Error("Sweep progów musi zawierać wartości w zakresie 65–95%.");
+  }
+  return unique.sort((a, b) => a - b).map((threshold) => {
+    const result = evaluateThreeLegMegaPackageBacktest(picksInput, threshold);
+    return {
+      threshold_probability_percent: threshold,
+      eligible_days: result.eligible_days,
+      days_with_nine_eligible_picks: result.days_with_nine_eligible_picks,
+      development: result.development.baseline,
+      validation: result.validation.baseline,
+      holdout: result.holdout.baseline,
+    };
+  });
+}
 }
