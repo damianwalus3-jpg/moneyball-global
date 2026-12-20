@@ -1,6 +1,7 @@
 import {
   compareProviderQuotes,
   isFreshConfirmedProviderQuote,
+  selectProviderQuoteForMinimumExpectedValue,
   isFreshConfirmedManualQuote,
 } from "./provider-odds-validation.ts";
 
@@ -54,6 +55,48 @@ Deno.test("uses the freshest quote and then the highest price within the same bo
   }
   if (!(compareProviderQuotes(sameTimeBetterPrice, newerBwin) < 0)) {
     throw new Error("The higher executable price must win when timestamps tie.");
+  }
+});
+
+Deno.test("falls back from Bwin when its current price fails EV but a Belgian alternative clears +3%", () => {
+  const bwin = { ...fresh, bookmaker: "Bwin Belgium", odds: 1.4 };
+  const unibet = { ...fresh, bookmaker: "Unibet", odds: 1.5 };
+  const pinnacle = { ...fresh, bookmaker: "Pinnacle", odds: 1.8 };
+  const selected = selectProviderQuoteForMinimumExpectedValue(
+    [bwin, pinnacle, unibet],
+    70,
+    0.03,
+    now,
+  );
+  if (selected?.bookmaker !== "Unibet") {
+    throw new Error("A +5% Belgian alternative should be selected when Bwin fails the +3% EV gate.");
+  }
+});
+
+Deno.test("keeps Bwin priority when its fresh price already clears the EV gate", () => {
+  const bwin = { ...fresh, bookmaker: "Bwin Belgium", odds: 1.6 };
+  const unibet = { ...fresh, bookmaker: "Unibet", odds: 1.9 };
+  const selected = selectProviderQuoteForMinimumExpectedValue([unibet, bwin], 70, 0.03, now);
+  if (selected?.bookmaker !== "Bwin Belgium") {
+    throw new Error("Bwin must remain preferred when its own fresh price clears +3% EV.");
+  }
+});
+
+Deno.test("uses the highest qualifying EV within the same bookmaker tier", () => {
+  const lower = { ...fresh, bookmaker: "Unibet", odds: 1.5, captured_at: "2026-11-18T07:20:00.000Z" };
+  const higher = { ...fresh, bookmaker: "Ladbrokes", odds: 1.6, captured_at: "2026-11-18T07:20:00.000Z" };
+  const selected = selectProviderQuoteForMinimumExpectedValue([lower, higher], 70, 0.03, now);
+  if (selected?.bookmaker !== "Ladbrokes") {
+    throw new Error("Among equally ranked Belgian alternatives, choose the highest qualifying EV.");
+  }
+});
+
+Deno.test("returns preferred fresh quote when no provider meets EV so the caller can reject transparently", () => {
+  const bwin = { ...fresh, bookmaker: "Bwin", odds: 1.2 };
+  const unibet = { ...fresh, bookmaker: "Unibet", odds: 1.25 };
+  const selected = selectProviderQuoteForMinimumExpectedValue([unibet, bwin], 70, 0.03, now);
+  if (selected?.bookmaker !== "Bwin") {
+    throw new Error("When no price clears EV, retain preferred Bwin quote for explicit rejection.");
   }
 });
 
