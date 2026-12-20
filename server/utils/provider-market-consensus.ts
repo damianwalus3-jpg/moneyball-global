@@ -59,6 +59,7 @@ interface BookFairProbability {
   selection: string;
   bookmaker_key: string;
   bookmaker: string;
+  provider_key: string;
   probability: number;
   captured_ms: number;
 }
@@ -159,9 +160,6 @@ function buildBookFairProbabilities(rows: ValidQuote[]): { fair: BookFairProbabi
     }
     const selected = [...latestBySelection.values()];
     if (selected.length < 2) continue;
-    const oldest = Math.min(...selected.map((row) => row.captured_ms));
-    const newest = Math.max(...selected.map((row) => row.captured_ms));
-    if (newest - oldest > MAX_SNAPSHOT_SPREAD_MS) continue;
 
     const outcomeSets = marketOutcomes(market, selected);
     for (const outcomes of outcomeSets) {
@@ -170,11 +168,17 @@ function buildBookFairProbabilities(rows: ValidQuote[]): { fair: BookFairProbabi
       ]));
       const outcomeQuotes = outcomes.map((selection) => quoteBySelection.get(selection));
       if (outcomeQuotes.some((quote) => !quote)) continue;
-      const inverse = outcomeQuotes.map((quote) => 1 / Number(quote!.odds_value));
+      const typedQuotes = outcomeQuotes.filter((quote): quote is ValidQuote => Boolean(quote));
+      const oldest = Math.min(...typedQuotes.map((quote) => quote.captured_ms));
+      const newest = Math.max(...typedQuotes.map((quote) => quote.captured_ms));
+      // Synchronization is checked per mutually-exclusive outcome set. One stale
+      // goal line must not invalidate a separate, freshly updated line.
+      if (newest - oldest > MAX_SNAPSHOT_SPREAD_MS) continue;
+      const inverse = typedQuotes.map((quote) => 1 / quote.odds_value);
       const overround = inverse.reduce((sum, value) => sum + value, 0);
       if (!Number.isFinite(overround) || overround <= 0) continue;
       completeGroups++;
-      const exemplar = outcomeQuotes[0]!;
+      const exemplar = typedQuotes[0]!;
       const probabilities: Record<string, number> = {};
       outcomes.forEach((selection, index) => {
         probabilities[selection] = (inverse[index] ?? 0) / overround;
@@ -184,6 +188,7 @@ function buildBookFairProbabilities(rows: ValidQuote[]): { fair: BookFairProbabi
           selection,
           bookmaker_key: exemplar.bookmaker_key,
           bookmaker: String(exemplar.bookmaker ?? ""),
+          provider_key: exemplar.provider_key,
           probability: probabilities[selection] ?? 0,
           captured_ms: newest,
         });
@@ -201,8 +206,10 @@ function buildBookFairProbabilities(rows: ValidQuote[]): { fair: BookFairProbabi
   for (const [bookKey, vector] of fairOneXTwoByBook) {
     const [matchId, bookmakerKey] = bookKey.split("|");
     if (!matchId || !bookmakerKey) continue;
+    const providerKey = bookKey.split("|")[2];
     const exemplar = fair.find((row) =>
-      row.match_id === matchId && row.bookmaker_key === bookmakerKey && row.market === "1X2");
+      row.match_id === matchId && row.bookmaker_key === bookmakerKey &&
+      row.provider_key === providerKey && row.market === "1X2");
     if (!exemplar) continue;
     const p1 = vector["1"] ?? 0;
     const px = vector["X"] ?? 0;
