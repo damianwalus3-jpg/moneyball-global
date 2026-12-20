@@ -197,6 +197,42 @@ function buildBaselinePackages(picks: CouponPackageHistoricalPick[]): PackageOut
   return packages;
 }
 
+function portfolioMetrics(
+  dates: string[],
+  picksByDate: Map<string, CouponPackageHistoricalPick[]>,
+  buildCandidate: (picks: CouponPackageHistoricalPick[]) => PackageOutcome[],
+): CouponPackagePortfolioMetrics {
+  let daysWithAtLeastOneWin = 0;
+  let daysWithExactlyOneWin = 0;
+  let daysWithTwoWins = 0;
+  let totalWins = 0;
+  let eligibleDays = 0;
+  for (const date of dates) {
+    const picks = picksByDate.get(date) ?? [];
+    if (picks.length < 9) continue;
+    const packages = buildCandidate(picks);
+    if (packages.length !== 2) continue;
+    eligibleDays += 1;
+    const wins = packages.filter((item) => item.hit).length;
+    totalWins += wins;
+    if (wins >= 1) daysWithAtLeastOneWin += 1;
+    if (wins === 1) daysWithExactlyOneWin += 1;
+    if (wins === 2) daysWithTwoWins += 1;
+  }
+  return {
+    eligible_days: eligibleDays,
+    days_with_at_least_one_win: daysWithAtLeastOneWin,
+    days_with_exactly_one_win: daysWithExactlyOneWin,
+    days_with_two_wins: daysWithTwoWins,
+    at_least_one_win_day_rate_percent: eligibleDays
+      ? Math.round((daysWithAtLeastOneWin / eligibleDays) * 1000) / 10
+      : null,
+    mean_wins_per_day: eligibleDays
+      ? Math.round((totalWins / eligibleDays) * 1000) / 1000
+      : null,
+  };
+}
+
 function buildRankPartitionPackages(
   picks: CouponPackageHistoricalPick[],
   firstCouponRanks: [number, number, number],
@@ -532,6 +568,11 @@ export function evaluateThreeLegMegaPackageBacktest(
       picksByDate,
       (picks) => buildRankPartitionPackages(picks, partition),
     ),
+    development_portfolio: portfolioMetrics(
+      balancedDevelopmentDates,
+      picksByDate,
+      (picks) => buildRankPartitionPackages(picks, partition),
+    ),
   }));
   const selectedRankPartition = rankPartitionCandidates
     .filter((candidate) =>
@@ -541,6 +582,10 @@ export function evaluateThreeLegMegaPackageBacktest(
       candidate.development.brier_improvement != null
     )
     .sort((left, right) =>
+      (right.development_portfolio.at_least_one_win_day_rate_percent ?? -Infinity) -
+        (left.development_portfolio.at_least_one_win_day_rate_percent ?? -Infinity) ||
+      (right.development_portfolio.mean_wins_per_day ?? -Infinity) -
+        (left.development_portfolio.mean_wins_per_day ?? -Infinity) ||
       (right.development.hit_rate_change_percentage_points ?? -Infinity) -
         (left.development.hit_rate_change_percentage_points ?? -Infinity) ||
       (right.development.brier_improvement ?? -Infinity) -
@@ -561,27 +606,54 @@ export function evaluateThreeLegMegaPackageBacktest(
         (picks) => buildRankPartitionPackages(picks, selectedRankPartition.first_coupon_ranks),
       )
     : null;
+  const rankPartitionValidationPortfolio = selectedRankPartition
+    ? portfolioMetrics(
+        balancedValidationDates,
+        picksByDate,
+        (picks) => buildRankPartitionPackages(picks, selectedRankPartition.first_coupon_ranks),
+      )
+    : null;
+  const rankPartitionHoldoutPortfolio = selectedRankPartition
+    ? portfolioMetrics(
+        balancedHoldoutDates,
+        picksByDate,
+        (picks) => buildRankPartitionPackages(picks, selectedRankPartition.first_coupon_ranks),
+      )
+    : null;
+  const rankPartitionBaselineValidationPortfolio = portfolioMetrics(
+    balancedValidationDates, picksByDate, buildBaselinePackages,
+  );
+  const rankPartitionBaselineHoldoutPortfolio = portfolioMetrics(
+    balancedHoldoutDates, picksByDate, buildBaselinePackages,
+  );
   const rankPartitionSamplesSufficient = Boolean(selectedRankPartition &&
     rankPartitionValidation && rankPartitionHoldout &&
     selectedRankPartition.development.paired_packages >= 30 &&
     rankPartitionValidation.paired_packages >= 30 &&
-    rankPartitionHoldout.paired_packages >= 30);
+    rankPartitionHoldout.paired_packages >= 30 &&
+    selectedRankPartition.development_portfolio.eligible_days >= 20 &&
+    (rankPartitionValidationPortfolio?.eligible_days ?? 0) >= 20 &&
+    (rankPartitionHoldoutPortfolio?.eligible_days ?? 0) >= 20);
   const rankPartitionGatePassed = Boolean(rankPartitionSamplesSufficient &&
-    rankPartitionValidation?.hit_rate_change_percentage_points != null &&
-    rankPartitionValidation.hit_rate_change_percentage_points > 0 &&
-    rankPartitionHoldout?.hit_rate_change_percentage_points != null &&
-    rankPartitionHoldout.hit_rate_change_percentage_points > 0 &&
-    rankPartitionValidation.brier_improvement != null &&
+    rankPartitionValidationPortfolio?.at_least_one_win_day_rate_percent != null &&
+    rankPartitionBaselineValidationPortfolio.at_least_one_win_day_rate_percent != null &&
+    rankPartitionValidationPortfolio.at_least_one_win_day_rate_percent >
+      rankPartitionBaselineValidationPortfolio.at_least_one_win_day_rate_percent &&
+    rankPartitionHoldoutPortfolio?.at_least_one_win_day_rate_percent != null &&
+    rankPartitionBaselineHoldoutPortfolio.at_least_one_win_day_rate_percent != null &&
+    rankPartitionHoldoutPortfolio.at_least_one_win_day_rate_percent >
+      rankPartitionBaselineHoldoutPortfolio.at_least_one_win_day_rate_percent &&
+    rankPartitionValidation?.brier_improvement != null &&
     rankPartitionValidation.brier_improvement >= -0.01 &&
-    rankPartitionHoldout.brier_improvement != null &&
+    rankPartitionHoldout?.brier_improvement != null &&
     rankPartitionHoldout.brier_improvement >= -0.01);
   const rankPartitionGateReason = !selectedRankPartition
-    ? "Żaden alternatywny podział nie poprawił trafności w development przy minimum 30 parowanych kuponach."
+    ? "Brak alternatywnego podziału, który poprawił dzienną szansę co najmniej jednego MEGA na development."
     : !rankPartitionSamplesSufficient
-      ? "Za mało parowanych kuponów w validation lub untouched holdout (minimum 30)."
+      ? "Za mało parowanych kuponów lub pełnych dni (minimum 30 kuponów i 20 dni w każdym bloku)."
       : !rankPartitionGatePassed
-        ? "Podział wybrany wyłącznie w development nie poprawił obu późniejszych bloków przy bezpiecznym Brier."
-        : "Podział poprawił pełne MEGA w validation i holdoucie przy wymaganej próbie i dopuszczalnym Brier.";
+        ? "Podział wybrany na development nie poprawił odsetka dni z co najmniej jednym wygranym MEGA jednocześnie na validation i holdoucie albo pogorszył Brier."
+        : "Podział poprawił dzienną skuteczność pary MEGA na validation i holdoucie przy bezpiecznym Brier.";
 
   const minimumBalancedPackages = 30;
   const balancedBlocks = [
@@ -647,8 +719,11 @@ export function evaluateThreeLegMegaPackageBacktest(
       candidates: rankPartitionCandidates,
       selected_first_coupon_ranks: selectedRankPartition?.first_coupon_ranks ?? null,
       selected_development: selectedRankPartition?.development ?? null,
+      development_portfolio: selectedRankPartition?.development_portfolio ?? null,
       validation: rankPartitionValidation,
+      validation_portfolio: rankPartitionValidationPortfolio,
       holdout: rankPartitionHoldout,
+      holdout_portfolio: rankPartitionHoldoutPortfolio,
       promotion_gate_passed: rankPartitionGatePassed,
       promotion_gate_reason: rankPartitionGateReason,
     },
