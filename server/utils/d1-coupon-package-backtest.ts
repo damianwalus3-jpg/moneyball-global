@@ -98,8 +98,11 @@ function buildBaselinePackages(picks: CouponPackageHistoricalPick[]): PackageOut
 }
 
 function buildLeagueDiversifiedPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
+  // MAIN reserves the three highest-probability fixtures. Unlike the baseline,
+  // the diversified candidate may search the entire remaining pool so it can
+  // replace correlated same-league picks with lower-ranked alternatives.
   let remaining = [...picks].sort((a, b) =>
-    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id).slice(3, 9);
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id).slice(3);
   const packages: PackageOutcome[] = [];
   for (let packageIndex = 0; packageIndex < 2; packageIndex += 1) {
     const selected: CouponPackageHistoricalPick[] = [];
