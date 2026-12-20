@@ -122,6 +122,7 @@ async function findCurrentProviderCouponQuote(
   ownerId: string,
   prediction: Pick<D1PredictionRow, "match_id" | "market" | "selection" | "probability">,
   nowMs: number,
+  minimumExpectedValue = 0.03,
 ): Promise<AcceptedCouponQuote | null> {
   if (!oddsDb) return null;
   const result = await oddsDb.prepare(
@@ -143,6 +144,7 @@ async function findCurrentProviderCouponQuote(
     result.results ?? [],
     Number(prediction.probability),
     nowMs,
+    minimumExpectedValue,
   );
   if (!quote) return null;
   return {
@@ -242,7 +244,8 @@ export default defineHandler(async (event) => {
     }
 
     const nowMs = Date.now();
-    // MAIN, MEGA and JACKPOT are written in separate requests. Check against
+    const minimumExpectedValue = input.options.couponType === "TADZIA" ? 0.05 : 0.03;
+    // MAIN, MEGA, JACKPOT and TADZIA are written in separate requests. Check against
     // previously saved active coupons and all same-day automatic coupon legs.
     const priorLegRows = await db.prepare(
       "SELECT m.*, c.name AS linked_coupon_name, c.status AS linked_coupon_status, c.created_at AS linked_coupon_created_at " +
@@ -323,7 +326,7 @@ export default defineHandler(async (event) => {
             bookmaker: String(coverage["odds_bookmaker"] ?? ""),
             capturedAt: String(coverage["odds_captured_at"] ?? ""),
           }
-        : await findCurrentProviderCouponQuote(env?.ODDS, user.id, prediction, nowMs);
+        : await findCurrentProviderCouponQuote(env?.ODDS, user.id, prediction, nowMs, minimumExpectedValue);
       if (!currentQuote) {
         return jsonResponse({
           ok: false,
@@ -332,12 +335,14 @@ export default defineHandler(async (event) => {
           message: "Nie znaleziono świeżego, potwierdzonego kursu dla tego samego meczu i rynku. Zachowany kurs historyczny nie wystarcza do nowego kuponu.",
         }, 409);
       }
-      if (!hasMinimumCouponExpectedValue({ ...prediction, odds: currentQuote.odds } as never)) {
+      if (!hasMinimumCouponExpectedValue({ ...prediction, odds: currentQuote.odds } as never, minimumExpectedValue)) {
         return jsonResponse({
           ok: false,
           error: "EXPECTED_VALUE_TOO_LOW",
           prediction_id: predictionId,
-          message: "Aktualny kurs nie zapewnia minimalnej wartości oczekiwanej +3%.",
+          message: minimumExpectedValue >= 0.05
+            ? "Kupony Tadzia wymagają EV co najmniej +5% dla każdego zdarzenia."
+            : "Aktualny kurs nie zapewnia minimalnej wartości oczekiwanej +3%.",
         }, 409);
       }
       currentQuoteByPredictionId.set(predictionId, currentQuote);
