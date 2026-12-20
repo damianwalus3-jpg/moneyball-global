@@ -271,6 +271,11 @@ describe("balanced allocation of two MEGA coupons", () => {
     expect(balanced.validation.hit_rate_change_percentage_points).toBe(50);
     expect(balanced.holdout.hit_rate_change_percentage_points).toBe(50);
     expect(balanced.promotion_gate_passed).toBe(true);
+    expect(result.rank_partition_sweep.candidates).toHaveLength(9);
+    expect(result.rank_partition_sweep.selected_first_coupon_ranks).toEqual([0, 3, 4]);
+    expect(result.rank_partition_sweep.validation?.hit_rate_change_percentage_points).toBe(50);
+    expect(result.rank_partition_sweep.holdout?.hit_rate_change_percentage_points).toBe(50);
+    expect(result.rank_partition_sweep.promotion_gate_passed).toBe(true);
   });
 
   it("does not claim promotion when validation and holdout are underpowered", () => {
@@ -285,5 +290,7 @@ describe("balanced allocation of two MEGA coupons", () => {
     expect(result.balanced_allocation.holdout.paired_packages).toBe(28);
     expect(result.balanced_allocation.promotion_gate_passed).toBe(false);
     expect(result.balanced_allocation.promotion_gate_reason).toContain("minimum 30");
+    expect(result.rank_partition_sweep.promotion_gate_passed).toBe(false);
+    expect(result.rank_partition_sweep.promotion_gate_reason).toContain("minimum 30");
   });
 });
