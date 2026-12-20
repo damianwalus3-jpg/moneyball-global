@@ -70,11 +70,20 @@ export interface CouponPackageRankPartitionSweep {
   candidates: Array<{
     first_coupon_ranks: [number, number, number];
     development: CouponPackageStrategyComparisonBlock;
+    development_portfolio: CouponPackagePortfolioMetrics;
   }>;
   selected_first_coupon_ranks: [number, number, number] | null;
   selected_development: CouponPackageStrategyComparisonBlock | null;
+  development_portfolio: CouponPackagePortfolioMetrics | null;
+  baseline_portfolio: {
+    development: CouponPackagePortfolioMetrics;
+    validation: CouponPackagePortfolioMetrics;
+    holdout: CouponPackagePortfolioMetrics;
+  };
   validation: CouponPackageStrategyComparisonBlock | null;
+  validation_portfolio: CouponPackagePortfolioMetrics | null;
   holdout: CouponPackageStrategyComparisonBlock | null;
+  holdout_portfolio: CouponPackagePortfolioMetrics | null;
   promotion_gate_passed: boolean;
   promotion_gate_reason: string;
 }
@@ -574,12 +583,18 @@ export function evaluateThreeLegMegaPackageBacktest(
       (picks) => buildRankPartitionPackages(picks, partition),
     ),
   }));
+  const rankPartitionBaselineDevelopmentPortfolio = portfolioMetrics(
+    balancedDevelopmentDates, picksByDate, buildBaselinePackages,
+  );
   const selectedRankPartition = rankPartitionCandidates
     .filter((candidate) =>
       candidate.development.paired_packages >= 30 &&
-      candidate.development.hit_rate_change_percentage_points != null &&
-      candidate.development.hit_rate_change_percentage_points > 0 &&
-      candidate.development.brier_improvement != null
+      candidate.development.brier_improvement != null &&
+      candidate.development_portfolio.eligible_days >= 20 &&
+      candidate.development_portfolio.at_least_one_win_day_rate_percent != null &&
+      rankPartitionBaselineDevelopmentPortfolio.at_least_one_win_day_rate_percent != null &&
+      candidate.development_portfolio.at_least_one_win_day_rate_percent >
+        rankPartitionBaselineDevelopmentPortfolio.at_least_one_win_day_rate_percent
     )
     .sort((left, right) =>
       (right.development_portfolio.at_least_one_win_day_rate_percent ?? -Infinity) -
