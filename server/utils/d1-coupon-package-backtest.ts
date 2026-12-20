@@ -53,6 +53,19 @@ export interface CouponPackageSoftDiversificationSweep {
   promotion_gate_reason: string;
 }
 
+export interface CouponPackageRankPartitionSweep {
+  candidates: Array<{
+    first_coupon_ranks: [number, number, number];
+    development: CouponPackageStrategyComparisonBlock;
+  }>;
+  selected_first_coupon_ranks: [number, number, number] | null;
+  selected_development: CouponPackageStrategyComparisonBlock | null;
+  validation: CouponPackageStrategyComparisonBlock | null;
+  holdout: CouponPackageStrategyComparisonBlock | null;
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+}
+
 export interface CouponPackageBalancedAllocationComparison {
   development: CouponPackageStrategyComparisonBlock;
   validation: CouponPackageStrategyComparisonBlock;
@@ -75,6 +88,7 @@ export interface CouponPackageBacktest {
   holdout: CouponPackageComparisonBlock;
   soft_diversification_sweep: CouponPackageSoftDiversificationSweep;
   balanced_allocation: CouponPackageBalancedAllocationComparison;
+  rank_partition_sweep: CouponPackageRankPartitionSweep;
   league_diversified_promotion_gate_passed: boolean;
   promotion_gate_reason: string;
   methodology: string;
@@ -142,6 +156,22 @@ function buildBaselinePackages(picks: CouponPackageHistoricalPick[]): PackageOut
     if (next) packages.push(next);
   }
   return packages;
+}
+
+function buildRankPartitionPackages(
+  picks: CouponPackageHistoricalPick[],
+  firstCouponRanks: [number, number, number],
+): PackageOutcome[] {
+  const ordered = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  const megaPool = ordered.slice(3, 9);
+  if (megaPool.length < 6) return [];
+  const selected = new Set(firstCouponRanks);
+  if (selected.size !== 3 || [...selected].some((rank) => !Number.isInteger(rank) || rank < 0 || rank > 5)) return [];
+  const first = megaPool.filter((_pick, index) => selected.has(index));
+  const second = megaPool.filter((_pick, index) => !selected.has(index));
+  const packages = [buildPackage(first), buildPackage(second)];
+  return packages.flatMap((next) => next ? [next] : []);
 }
 
 /** Keep the same six fixtures after MAIN, but balance the predicted hit chance of the two MEGA groups. */
@@ -424,6 +454,72 @@ export function evaluateThreeLegMegaPackageBacktest(
       holdout: balancedHoldoutDates.length,
     },
   };
+  const rankPartitions: [number, number, number][] = [];
+  for (let first = 1; first < 5; first += 1) {
+    for (let second = first + 1; second < 6; second += 1) {
+      const partition: [number, number, number] = [0, first, second];
+      if (first === 1 && second === 2) continue; // Existing contiguous 3+3 baseline.
+      rankPartitions.push(partition);
+    }
+  }
+  const rankPartitionCandidates = rankPartitions.map((partition) => ({
+    first_coupon_ranks: partition,
+    development: comparePackageBlock(
+      balancedDevelopmentDates,
+      picksByDate,
+      (picks) => buildRankPartitionPackages(picks, partition),
+    ),
+  }));
+  const selectedRankPartition = rankPartitionCandidates
+    .filter((candidate) =>
+      candidate.development.paired_packages >= 30 &&
+      candidate.development.hit_rate_change_percentage_points != null &&
+      candidate.development.hit_rate_change_percentage_points > 0 &&
+      candidate.development.brier_improvement != null
+    )
+    .sort((left, right) =>
+      (right.development.hit_rate_change_percentage_points ?? -Infinity) -
+        (left.development.hit_rate_change_percentage_points ?? -Infinity) ||
+      (right.development.brier_improvement ?? -Infinity) -
+        (left.development.brier_improvement ?? -Infinity) ||
+      left.first_coupon_ranks.join(",").localeCompare(right.first_coupon_ranks.join(","))
+    )[0] ?? null;
+  const rankPartitionValidation = selectedRankPartition
+    ? comparePackageBlock(
+        balancedValidationDates,
+        picksByDate,
+        (picks) => buildRankPartitionPackages(picks, selectedRankPartition.first_coupon_ranks),
+      )
+    : null;
+  const rankPartitionHoldout = selectedRankPartition
+    ? comparePackageBlock(
+        balancedHoldoutDates,
+        picksByDate,
+        (picks) => buildRankPartitionPackages(picks, selectedRankPartition.first_coupon_ranks),
+      )
+    : null;
+  const rankPartitionSamplesSufficient = Boolean(selectedRankPartition &&
+    rankPartitionValidation && rankPartitionHoldout &&
+    selectedRankPartition.development.paired_packages >= 30 &&
+    rankPartitionValidation.paired_packages >= 30 &&
+    rankPartitionHoldout.paired_packages >= 30);
+  const rankPartitionGatePassed = Boolean(rankPartitionSamplesSufficient &&
+    rankPartitionValidation?.hit_rate_change_percentage_points != null &&
+    rankPartitionValidation.hit_rate_change_percentage_points > 0 &&
+    rankPartitionHoldout?.hit_rate_change_percentage_points != null &&
+    rankPartitionHoldout.hit_rate_change_percentage_points > 0 &&
+    rankPartitionValidation.brier_improvement != null &&
+    rankPartitionValidation.brier_improvement >= -0.01 &&
+    rankPartitionHoldout.brier_improvement != null &&
+    rankPartitionHoldout.brier_improvement >= -0.01);
+  const rankPartitionGateReason = !selectedRankPartition
+    ? "Żaden alternatywny podział nie poprawił trafności w development przy minimum 30 parowanych kuponach."
+    : !rankPartitionSamplesSufficient
+      ? "Za mało parowanych kuponów w validation lub untouched holdout (minimum 30)."
+      : !rankPartitionGatePassed
+        ? "Podział wybrany wyłącznie w development nie poprawił obu późniejszych bloków przy bezpiecznym Brier."
+        : "Podział poprawił pełne MEGA w validation i holdoucie przy wymaganej próbie i dopuszczalnym Brier.";
+
   const minimumBalancedPackages = 30;
   const balancedBlocks = [
     balancedAllocation.development,
@@ -483,6 +579,15 @@ export function evaluateThreeLegMegaPackageBacktest(
       ...balancedAllocation,
       promotion_gate_passed: balancedAllocationGatePassed,
       promotion_gate_reason: balancedAllocationGateReason,
+    },
+    rank_partition_sweep: {
+      candidates: rankPartitionCandidates,
+      selected_first_coupon_ranks: selectedRankPartition?.first_coupon_ranks ?? null,
+      selected_development: selectedRankPartition?.development ?? null,
+      validation: rankPartitionValidation,
+      holdout: rankPartitionHoldout,
+      promotion_gate_passed: rankPartitionGatePassed,
+      promotion_gate_reason: rankPartitionGateReason,
     },
     league_diversified_promotion_gate_passed: gatePassed,
     promotion_gate_reason: gateReason,
