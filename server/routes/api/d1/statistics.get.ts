@@ -62,7 +62,7 @@ async function loadMainValueShadowBacktest(
   const locked=coverage["odds_locked"]===true||String(coverage["odds_locked"]??"").toLowerCase()==="true";
   const suspended=coverage["odds_suspended"]===true||String(coverage["odds_suspended"]??"").toLowerCase()==="true";
   if(!source||/tipsaudit|fair.?market|fair.?odds|strikerapi/i.test(source)||
-    !bookmaker||/^(unknown|n\\/a|none|null)$/i.test(bookmaker)||phase!=="prematch"||status!=="CONFIRMED"||!locked||suspended)continue;
+    !bookmaker||/^(unknown|n\/a|none|null)$/i.test(bookmaker)||phase!=="prematch"||status!=="CONFIRMED"||!locked||suspended)continue;
   const kickoff=String(match["kickoff_at"]??"");
   const home=normalizeTeam(match["home_team"]),away=normalizeTeam(match["away_team"]);
   if(!kickoff||!home||!away)continue;
