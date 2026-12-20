@@ -3,6 +3,7 @@ import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
 import { runD1EuropeanArchiveBatch } from "./d1-european-season-archive";
 import {
   parseEuropeanArchiveLeagueSeasons,
+  europeanArchiveLeagueCatalogPath,
   parseEuropeanArchiveFixtures,
   parseEuropeanArchiveStandings,
   parseEuropeanArchiveFixtureStatistics,
@@ -74,6 +75,12 @@ describe("European league season archive parsing", () => {
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN).toBe(1);
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN * 4 * 24).toBe(96);
   });
+  it("queries the /leagues catalogue by season without the unsupported page parameter", () => {
+    expect(europeanArchiveLeagueCatalogPath(2024)).toBe("/leagues?season=2024");
+    expect(europeanArchiveLeagueCatalogPath(2025)).toBe("/leagues?season=2025");
+    expect(() => europeanArchiveLeagueCatalogPath(2023)).toThrow("INVALID_EUROPEAN_ARCHIVE_SEASON");
+  });
+
   it("keeps European domestic senior leagues and preserves every advertised season", () => {
     const rows = parseEuropeanArchiveLeagueSeasons([
       {
