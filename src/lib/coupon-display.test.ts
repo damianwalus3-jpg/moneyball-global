@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCouponSelection, getCouponDisplayTotals, parseCouponCurrentOddsEvidence } from "./coupon-display";
+import { couponLegExpectedValuePercent, formatCouponSelection, getCouponDisplayTotals, getCouponOddsIntegrity, parseCouponCurrentOddsEvidence } from "./coupon-display";
 import type { Coupon } from "./types";
 
 const coupon = (overrides: Partial<Coupon> = {}) => ({
@@ -138,5 +138,57 @@ describe("coupon current-odds evidence", () => {
       { match_id: "missing-bookmaker", odds: 1.9, provider: "API-Football", captured_at: "2026-12-18T09:55:00.000Z" },
       { match_id: "invalid-price", odds: 1, provider: "API-Football", bookmaker: "Bet365", captured_at: "2026-12-18T09:55:00.000Z" },
     ]))).toEqual([]);
+  });
+});
+
+
+describe("coupon odds integrity", () => {
+  it("accepts a stored AKO that matches the actual three leg prices", () => {
+    expect(getCouponOddsIntegrity(coupon({
+      combined_odds: 3.07,
+      total_odds: 3.07,
+    }), [
+      { odds: 1.3 },
+      { odds: 1.34 },
+      { odds: 1.76 },
+    ])).toEqual({
+      storedCombinedOdds: 3.07,
+      calculatedCombinedOdds: 3.066,
+      hasMismatch: false,
+    });
+  });
+
+  it("flags a stored AKO that does not match the saved leg prices", () => {
+    expect(getCouponOddsIntegrity(coupon({
+      combined_odds: 2.08,
+      total_odds: 2.08,
+    }), [
+      { odds: 1.3 },
+      { odds: 1.34 },
+      { odds: 1.76 },
+    ])).toEqual({
+      storedCombinedOdds: 2.08,
+      calculatedCombinedOdds: 3.066,
+      hasMismatch: true,
+    });
+  });
+
+  it("does not claim integrity when a leg price is unavailable", () => {
+    expect(getCouponOddsIntegrity(coupon({ combined_odds: 2.08 }), [
+      { odds: 1.3 },
+      { odds: null },
+      { odds: 1.76 },
+    ])).toEqual({
+      storedCombinedOdds: 2.08,
+      calculatedCombinedOdds: null,
+      hasMismatch: false,
+    });
+  });
+
+  it("calculates EV from the exact probability and saved coupon-leg price", () => {
+    expect(couponLegExpectedValuePercent(85, 1.24)).toBe(5.4);
+    expect(couponLegExpectedValuePercent(70, 1.24)).toBe(-13.2);
+    expect(couponLegExpectedValuePercent(null, 1.5)).toBeNull();
+    expect(couponLegExpectedValuePercent(70, null)).toBeNull();
   });
 });
