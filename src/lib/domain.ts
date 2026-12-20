@@ -465,6 +465,22 @@ export function stakeBalances(existing: BankrollTransaction[], stake: number, co
   return Array.from({ length: count }, () => (balance = Math.round((balance - Math.abs(stake)) * 100) / 100));
 }
 
+/**
+ * Keep alternate market selections from the same fixture available when the
+ * server rejects only one prediction. A fixture is excluded only when it has
+ * already been used or the server rejects the match itself.
+ */
+export function isCouponCandidateAvailable<T extends { id: string; match_id: string }>(
+  candidate: T,
+  usedMatchIds: ReadonlySet<string>,
+  rejectedPredictionIds: ReadonlySet<string>,
+  rejectedMatchIds: ReadonlySet<string>,
+): boolean {
+  return !usedMatchIds.has(candidate.match_id) &&
+    !rejectedMatchIds.has(candidate.match_id) &&
+    !rejectedPredictionIds.has(candidate.id);
+}
+
 export function buildCouponBatch<T extends { match_id: string; probability: number | null }>(
   candidates: T[],
   count: number,
