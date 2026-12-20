@@ -406,9 +406,16 @@ async function requestApiFootball(
   return { payload, pagesTotal };
 }
 
-function retryAt(code: string, now: Date): string {
-  const delay = code === "RATE_LIMIT" ? RATE_LIMIT_RETRY_DELAY_MS : RETRY_DELAY_MS;
-  return new Date(now.getTime() + delay).toISOString();
+export function europeanArchiveRetryAt(code: string, detail: string | null, now: Date): string {
+  if (code === "RATE_LIMIT") {
+    const normalized = String(detail ?? "").toLowerCase();
+    // A provider per-minute throttle is transient. Do not park the season for
+    // the same 12-hour window used for a genuinely exhausted daily allowance.
+    const perMinuteThrottle = /per minute|requests per minute|minute rate.?limit|too many requests/.test(normalized);
+    const delay = perMinuteThrottle ? 30 * 60 * 1000 : RATE_LIMIT_RETRY_DELAY_MS;
+    return new Date(now.getTime() + delay).toISOString();
+  }
+  return new Date(now.getTime() + RETRY_DELAY_MS).toISOString();
 }
 
 function assertBatchSuccess(results: Array<{ success: boolean }>): void {
@@ -533,7 +540,7 @@ async function saveFixtureStatisticsError(
     now.toISOString(),
     failure.code === "PLAN_ACCESS" ? new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
       : failure.code === "INVALID_REQUEST" ? new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()
-      : retryAt(failure.code, now),
+      : europeanArchiveRetryAt(failure.code, failure.detail, now),
     failure.code,
   ).run();
 }
@@ -624,7 +631,7 @@ export async function runD1EuropeanArchiveBatch(
         summary.errors.push(failure);
         await db.prepare(
           "UPDATE mb_european_archive_catalog SET status='error',next_attempt_at=?,last_error_code=?,last_error_detail=?,updated_at=? WHERE season=?",
-        ).bind(retryAt(failure.code,now),failure.code,failure.detail,nowIso,catalog.season).run();
+        ).bind(europeanArchiveRetryAt(failure.code,failure.detail,now),failure.code,failure.detail,nowIso,catalog.season).run();
         break;
       }
     }
@@ -705,7 +712,7 @@ export async function runD1EuropeanArchiveBatch(
         summary.errors.push(failure);
         await db.prepare(
           "UPDATE mb_european_archive_seasons SET standings_status='error',standings_next_attempt_at=?,standings_last_error_code=?,standings_last_error_detail=?,updated_at=? WHERE league_id=? AND season=?",
-        ).bind(retryAt(failure.code,now),failure.code,failure.detail,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+        ).bind(europeanArchiveRetryAt(failure.code,failure.detail,now),failure.code,failure.detail,nowIso,leagueSeason.league_id,leagueSeason.season).run();
         break;
       }
       continue;
@@ -747,7 +754,7 @@ export async function runD1EuropeanArchiveBatch(
       summary.errors.push(failure);
       await db.prepare(
         "UPDATE mb_european_archive_seasons SET status='error',next_attempt_at=?,last_error_code=?,last_error_detail=?,updated_at=? WHERE league_id=? AND season=?",
-      ).bind(retryAt(failure.code,now),failure.code,failure.detail,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+      ).bind(europeanArchiveRetryAt(failure.code,failure.detail,now),failure.code,failure.detail,nowIso,leagueSeason.league_id,leagueSeason.season).run();
       break;
     }
   }
