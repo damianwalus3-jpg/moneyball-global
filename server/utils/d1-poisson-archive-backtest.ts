@@ -1290,6 +1290,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   archiveFixturesAvailable?: number;
   archiveResultsAvailable?: number;
   generatedAt?: string;
+  modelOptions?: PoissonModelOptions;
 }): EuropeanArchiveBacktestResponse {
   const generatedAt = args.generatedAt ? new Date(args.generatedAt) : new Date();
   const historyStartAt = Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT);
@@ -1312,11 +1313,23 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     if (targetArchive.length) targetsWithArchiveHistory += 1;
     archiveHistoryLinks += targetArchive.length;
     const baselineHistory = args.baselineHistoryByTarget?.get(target.fixture_id) ?? args.ownerHistory;
-    const baseline = scorePrediction(target.fixture_id, target, baselineHistory);
+    const baseline = scorePrediction(
+      target.fixture_id,
+      target,
+      baselineHistory,
+      EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+      args.modelOptions,
+    );
     if (baseline) baselineRows.push(baseline);
 
     const merged = mergeEuropeanArchiveHistory(args.ownerHistory, targetArchive);
-    const augmented = scorePrediction(target.fixture_id, target, merged.rows);
+    const augmented = scorePrediction(
+      target.fixture_id,
+      target,
+      merged.rows,
+      EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+      args.modelOptions,
+    );
     if (augmented) {
       archiveRows.push(augmented);
       archiveHistoryMatchesUsed += augmented.archive_matches_used;
@@ -1348,6 +1361,9 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
       ? "Wersja bazowa to kontrolowana symulacja: do czterech wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
       : "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
     "Obie wersje stosują minimum 4 wcześniejsze mecze na drużynę, dane od 2025-01-01, limit do 80 meczów na drużynę i ten sam wzór Poissona.",
+    args.modelOptions?.recency_half_life_days === 730
+      ? "Porównanie używa tej samej konfiguracji Poissona co skaner produkcyjny Moneyball: ważenie wykładnicze historii z okresem półtrwania 730 dni."
+      : "Porównanie używa domyślnych, równych wag historii; nie jest to konfiguracja produkcyjnego skanera, jeśli przekazano inną wagę świeżości.",
     "Brier, log loss i błąd kalibracji są lepsze, gdy są niższe. Dokładność jest lepsza, gdy jest wyższa.",
     "To test prawdopodobieństw 1X2. Bez historycznych kursów nie wyliczamy ROI ani rentowności EV.",
   ];
@@ -1543,6 +1559,7 @@ export async function runD1EuropeanArchiveBacktest(
       archiveHistory,
       baselineHistoryByTarget,
       baselineMode,
+      modelOptions: {recency_half_life_days: 730},
       archiveFixturesAvailable: Number.isFinite(archiveFixturesAvailable) ? archiveFixturesAvailable : 0,
       archiveResultsAvailable: Number.isFinite(archiveResultsAvailable) ? archiveResultsAvailable : 0,
       generatedAt,

@@ -402,8 +402,11 @@ describe("chronological European archive Poisson backtest", () => {
       archiveFixturesAvailable: 1000,
       archiveResultsAvailable: 850,
       generatedAt: "2026-12-18T12:00:00.000Z",
+      modelOptions: {recency_half_life_days: 730},
     });
 
+    expect(result.notes.some((note) => note.includes("konfiguracji Poissona co skaner produkcyjny") &&
+      note.includes("730 dni"))).toBe(true);
     expect(result.status).toBe("completed");
     expect(result.target_fixtures).toBe(1);
     expect(result.archive_history_matches_used).toBe(9);
@@ -749,6 +752,8 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.archive_history_matches_used).toBe(9);
     expect(result.history_read_strategy).toBe("indexed_candidates");
     expect(result.history_read_fallback_batches).toBe(0);
+    expect(result.notes.some((note) => note.includes("konfiguracji Poissona co skaner produkcyjny") &&
+      note.includes("730 dni"))).toBe(true);
     expect(result.notes.some((note) => note.includes("zapasową metodą per mecz"))).toBe(false);
   });
 
