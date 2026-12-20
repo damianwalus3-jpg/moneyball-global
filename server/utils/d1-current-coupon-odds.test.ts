@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { selectFreshCurrentCouponQuote } from "./d1-current-coupon-odds";
+import {
+  selectFreshCurrentCouponQuote,
+  selectFreshCouponQuoteForExpectedValue,
+} from "./d1-current-coupon-odds";
 
 const now = Date.parse("2026-12-18T10:00:00.000Z");
 const fresh = {
@@ -34,6 +37,28 @@ describe("selectFreshCurrentCouponQuote", () => {
     const lower = { ...fresh, id: "lower", bookmaker: "Unibet", odds: 1.8 };
     const higher = { ...fresh, id: "higher", bookmaker: "Ladbrokes", odds: 1.9 };
     expect(selectFreshCurrentCouponQuote([lower, higher], now)?.id).toBe("higher");
+  });
+
+  it("chooses a Belgian current quote when Bwin no longer meets the +3% EV gate", () => {
+    const bwin = { ...fresh, id: "bwin-low-ev", bookmaker: "Bwin Belgium", odds: 1.4 };
+    const unibet = { ...fresh, id: "unibet-qualified", bookmaker: "Unibet", odds: 1.5 };
+    const pinnacle = { ...fresh, id: "pinnacle-higher-ev", bookmaker: "Pinnacle", odds: 1.8 };
+    expect(selectFreshCouponQuoteForExpectedValue([bwin, pinnacle, unibet], 70, now)?.id)
+      .toBe("unibet-qualified");
+  });
+
+  it("keeps Bwin when its current price clears +3% despite a higher fallback price", () => {
+    const bwin = { ...fresh, id: "bwin-qualified", bookmaker: "Bwin", odds: 1.6 };
+    const unibet = { ...fresh, id: "unibet-higher", bookmaker: "Unibet", odds: 1.9 };
+    expect(selectFreshCouponQuoteForExpectedValue([unibet, bwin], 70, now)?.id)
+      .toBe("bwin-qualified");
+  });
+
+  it("retains the preferred fresh price for a transparent rejection when no price clears EV", () => {
+    const bwin = { ...fresh, id: "bwin-no-value", bookmaker: "Bwin", odds: 1.2 };
+    const unibet = { ...fresh, id: "unibet-no-value", bookmaker: "Unibet", odds: 1.25 };
+    expect(selectFreshCouponQuoteForExpectedValue([unibet, bwin], 70, now)?.id)
+      .toBe("bwin-no-value");
   });
 
   it("does not mistake stale, future, suspended, fair-market or incomplete quotes for current prices", () => {
