@@ -257,6 +257,40 @@ async function main(): Promise<void> {
   const selectedCouponValidation = couponModelById(validation, selectedCouponModelOnDevelopment?.model_id ?? null);
   const selectedCouponHoldout = couponModelById(holdout, selectedCouponModelOnDevelopment?.model_id ?? null);
   const couponPackageThresholdSweep = fullComparison.coupon_package_threshold_sweep;
+  const balancedMega = fullComparison.coupon_package_comparison.balanced_allocation;
+  const balancedMegaTable = () => {
+    const rows = [
+      ["Development", balancedMega.development],
+      ["Validation", balancedMega.validation],
+      ["Untouched holdout", balancedMega.holdout],
+    ] as const;
+    const metricCell = (value: typeof balancedMega.development.baseline) =>
+      value.packages === 0
+        ? "—"
+        : value.wins + "/" + value.packages + " (" + percentage(value.hit_rate_percent) +
+          ", Brier " + metric(value.brier_score) + ")";
+    return [
+      "#### MEGA — wyrównany podział prawdopodobieństwa dwóch kuponów",
+      "- Najpierw rezerwujemy 3 MAIN, a następnie bierzemy dokładnie te same 6 najwyższych pozostałych meczów co baseline.",
+      "- Kandydat nie zmienia typów ani nie dobiera słabszych spotkań: rozdziela tylko sześć zdarzeń między dwa MEGA, maksymalizując równowagę iloczynów prawdopodobieństw obu kuponów.",
+      "- Zestawienie dotyczy pełnych kuponów: trafienie wymaga poprawnych wszystkich trzech nóg.",
+      "",
+      "| Okres | Parowane kupony | Baseline: wygrane / N | Wyrównany: wygrane / N | Zmiana trafności | Poprawa Brier |",
+      "|---|---:|---:|---:|---:|---:|",
+      ...rows.map(([label, block]) =>
+        "| " + label + " | " + block.paired_packages +
+        " | " + metricCell(block.baseline) +
+        " | " + metricCell(block.candidate) +
+        " | " + (block.hit_rate_change_percentage_points == null ? "—" : block.hit_rate_change_percentage_points.toFixed(1) + " pp") +
+        " | " + metric(block.brier_improvement) + " |"),
+      "",
+      "Promotion gate: **" + (balancedMega.promotion_gate_passed ? "PASS" : "NOT PASSED") +
+        "** — " + balancedMega.promotion_gate_reason,
+      "",
+      "Ten test sprawdza skuteczność prognoz, nie ROI. Historyczne archiwum nie zawiera zamrożonych kursów, dlatego EV >= +3%, świeżość kursów i realne rozliczenie muszą pozostać niezależnymi bramkami produkcyjnymi.",
+      "",
+    ];
+  };
   const softMegaSweep = fullComparison.coupon_package_comparison.soft_diversification_sweep;
   const softMegaMetric = (value: typeof softMegaSweep.candidates[number]["development"]["candidate"]) =>
     value.packages === 0
@@ -609,6 +643,7 @@ async function main(): Promise<void> {
     "",
     ...couponPackageThresholdTable(),
     "",
+    ...balancedMegaTable(),
     ...softMegaTable(),
     "",
     "To historyczna analiza prawdopodobieństw. Bez historycznych kursów nie potwierdza EV >= +3%, świeżości kursów ani ROI. Progi pozostają eksperymentalne i nie zmieniają live P>65%.",
