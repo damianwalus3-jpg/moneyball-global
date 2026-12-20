@@ -659,7 +659,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.archive_history_matches_used).toBe(9);
   });
   it("uses one indexed shared archive snapshot for a larger chronological target sample", async () => {
-    const fixtures = Array.from({ length: 200 }, (_, index) => ({
+    const fixtures = Array.from({ length: 1800 }, (_, index) => ({
       fixture_id: 10000 + index,
       league_id: 39 + Math.floor(index / 7),
       competition: "League " + Math.floor(index / 7),
@@ -710,7 +710,7 @@ describe("chronological European archive Poisson backtest", () => {
     } as unknown as D1DatabaseBinding;
 
     const result = await runD1EuropeanArchiveBacktest(db, "owner-1", new Date("2026-12-18T12:00:00.000Z"));
-    expect(result.target_fixtures).toBe(200);
+    expect(result.target_fixtures).toBe(1800);
     expect(targetFixtureSql).toContain("PARTITION BY league_id,season");
     expect(archiveSnapshotQueries).toBe(1);
     expect(archiveSnapshotCountries).toEqual(["England", "France"]);
