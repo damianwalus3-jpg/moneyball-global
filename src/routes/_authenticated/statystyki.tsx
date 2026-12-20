@@ -76,11 +76,10 @@ function Statystyki(){
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3">
           <div><span className="text-xs text-muted-foreground">Wypłacone z wygranych</span><div className="num mt-1 text-base font-semibold">{stats.grossWinnings==null?"—":fmtMoney(stats.grossWinnings)}</div></div>
-          <div><span className="text-xs text-muted-foreground">Wpłacone stawki</span><div className="num mt-1 text-base font-semibold">{stats.totalStaked==null?"—":fmtMoney(stats.totalStaked)}</div></div>
+          <div><span className="text-xs text-muted-foreground">Stawki rozliczone</span><div className="num mt-1 text-base font-semibold">{stats.totalStaked==null?"—":fmtMoney(stats.totalStaked)}</div></div>
           <div><span className="text-xs text-muted-foreground">Stracone stawki</span><div className="num mt-1 text-base font-semibold">{stats.lostStakes==null?"—":fmtMoney(stats.lostStakes)}</div></div>
           <div><span className="text-xs text-muted-foreground">Zwroty (void / anulowane)</span><div className="num mt-1 text-base font-semibold">{stats.refunds==null?"—":fmtMoney(stats.refunds)}</div></div>
           <div><span className="text-xs text-muted-foreground">Wszystkie wypłaty i zwroty</span><div className="num mt-1 text-base font-semibold">{stats.totalReturned==null?"—":fmtMoney(stats.totalReturned)}</div></div>
-         </div></div>
          </div>
          <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm">
           <span className="font-semibold">Wynik netto</span>
