@@ -39,6 +39,13 @@ export function dailyCouponPackageRequestId(dateKey: string, couponType: Automat
 
 export const MIN_COUPON_EXPECTED_VALUE = 0.03;
 export const MIN_MAIN_SINGLE_ODDS = 1.4;
+export const JACKPOT_MIN_LEG_PROBABILITY = 75;
+export const JACKPOT_MIN_EXPECTED_VALUE = 0.05;
+
+export function hasMinimumJackpotLegProbability(probability: number | null | undefined): boolean {
+  const value = Number(probability);
+  return probability != null && Number.isFinite(value) && value >= JACKPOT_MIN_LEG_PROBABILITY && value <= 100;
+}
 
 export function hasMinimumMainSingleOdds(odds: number | null | undefined): boolean {
   const value = Number(odds);
@@ -651,14 +658,19 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
 }>(candidates: T[]): T[] {
   // The automatic save boundary expects exactly three JACKPOT legs.
   // A two-leg 2.80–3.00 combination is not a valid candidate for that endpoint.
-  const historicalQuoteCandidate = buildJackpotCoupon(candidates, COUPON_SIZE);
+  // JACKPOT is a high-risk, three-leg product: use a stricter per-leg
+  // probability floor before looking at any historical or live prices.
+  const highConfidenceCandidates = candidates.filter((candidate) =>
+    hasMinimumJackpotLegProbability(candidate.probability)
+  );
+  const historicalQuoteCandidate = buildJackpotCoupon(highConfidenceCandidates, COUPON_SIZE);
   if (historicalQuoteCandidate.length === COUPON_SIZE) return historicalQuoteCandidate;
 
   const bestByFixture = new Map<string, T>();
-  for (const candidate of candidates) {
+  for (const candidate of highConfidenceCandidates) {
     const probability = Number(candidate.probability);
     if (candidate.probability == null || !Number.isFinite(probability) ||
-        probability <= CANDIDATE_MIN_PROBABILITY || probability > 100) continue;
+        probability < JACKPOT_MIN_LEG_PROBABILITY || probability > 100) continue;
     const fixtureKey = couponFixtureKey(candidate);
     const current = bestByFixture.get(fixtureKey);
     if (!current || probability > Number(current.probability)) {
