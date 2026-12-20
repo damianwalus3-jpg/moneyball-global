@@ -1,0 +1,130 @@
+import { describe, expect, it, vi } from "vitest";
+import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
+import {
+  buildD1ApiFootballCircuitBreakerQuery,
+  D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS,
+  D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
+  readD1ApiFootballCircuitBreaker,
+  shouldPauseD1ApiFootballAfterError,
+  shouldSkipD1ApiFootballRequest,
+} from "./d1-api-football-circuit-breaker";
+
+function mockDatabase(
+  row: Record<string, unknown> | null = null,
+  error?: Error,
+): { db: D1DatabaseBinding; query: () => string; bindings: () => unknown[] } {
+  let sql = "";
+  let values: unknown[] = [];
+  const statement = {
+    bind(...args: unknown[]) {
+      values = args;
+      return this;
+    },
+    async first<T>() {
+      if (error) throw error;
+      return row as T | null;
+    },
+    async all<T>() {
+      return { results: row ? [row as T] : [], success: true };
+    },
+    async run() {
+      return { success: true };
+    },
+  };
+  return {
+    db: {
+      prepare(query: string) {
+        sql = query;
+        return statement as unknown as D1Statement;
+      },
+      async batch() {
+        return [];
+      },
+    },
+    query: () => sql,
+    bindings: () => values,
+  };
+}
+
+describe("shared API-Football rate-limit circuit breaker", () => {
+  const now = new Date("2026-12-20T10:00:00.000Z");
+
+  it("checks all existing durable result and archive cooldown sources in one read-only query", () => {
+    const sql = buildD1ApiFootballCircuitBreakerQuery();
+    expect(sql).toContain("moneyball_result_sync_runs");
+    expect(sql).toContain("mb_european_archive_catalog");
+    expect(sql).toContain("mb_european_archive_seasons");
+    expect(sql).toContain("mb_european_archive_fixture_stats");
+    expect(sql).toContain("standings_last_error_code = 'RATE_LIMIT'");
+    expect(sql).toContain("last_error_code = 'RATE_LIMIT'");
+    expect(sql).toContain("provider_errors");
+    expect(sql).toContain("ORDER BY blocked_until_ms DESC LIMIT 1");
+    expect(sql).not.toContain("INSERT");
+    expect(sql).not.toContain("UPDATE");
+    expect(sql).not.toContain("DELETE");
+  });
+
+  it("uses the last completed result-sync RATE_LIMIT for one scheduled interval", () => {
+    const { db, query, bindings } = mockDatabase({
+      blocked_until_ms: now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
+      source: "results_sync",
+      failure_code: "RATE_LIMIT",
+    });
+    const promise = readD1ApiFootballCircuitBreaker(db, now);
+    return promise.then((state) => {
+      expect(state).toEqual({
+        blocked: true,
+        blocked_until: "2026-12-20T10:30:00.000Z",
+        source: "results_sync",
+        failure_code: "RATE_LIMIT",
+      });
+      expect(query()).toContain(String(D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS));
+      expect(bindings()).toEqual([now.getTime()]);
+    });
+  });
+
+  it("honours a longer archive retry window across catalog, fixture, standings and xG jobs", async () => {
+    const blockedUntil = "2026-12-20T22:00:00.000Z";
+    const { db } = mockDatabase({
+      blocked_until_ms: Date.parse(blockedUntil),
+      source: "archive_xg_statistics",
+      failure_code: "RATE_LIMIT",
+    });
+    const state = await readD1ApiFootballCircuitBreaker(db, now);
+    expect(state).toMatchObject({
+      blocked: true,
+      blocked_until: blockedUntil,
+      source: "archive_xg_statistics",
+      failure_code: "RATE_LIMIT",
+    });
+  });
+
+  it("allows requests when no unexpired provider limit exists", async () => {
+    const { db } = mockDatabase(null);
+    await expect(readD1ApiFootballCircuitBreaker(db, now)).resolves.toEqual({
+      blocked: false,
+      blocked_until: null,
+      source: null,
+      failure_code: null,
+    });
+  });
+
+  it("fails closed briefly when the D1 cooldown state cannot be read", async () => {
+    const { db } = mockDatabase(null, new Error("D1 unavailable"));
+    await expect(readD1ApiFootballCircuitBreaker(db, now)).resolves.toEqual({
+      blocked: true,
+      blocked_until: new Date(now.getTime() + D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS).toISOString(),
+      source: "cooldown_state_unavailable",
+      failure_code: "COOLDOWN_STATE_UNAVAILABLE",
+    });
+  });
+
+  it("stops requests after a provider rate limit but does not stop public feeds", () => {
+    expect(shouldPauseD1ApiFootballAfterError("RATE_LIMIT")).toBe(true);
+    expect(shouldPauseD1ApiFootballAfterError("PROVIDER_UNAVAILABLE")).toBe(false);
+    expect(shouldPauseD1ApiFootballAfterError(null)).toBe(false);
+    expect(shouldSkipD1ApiFootballRequest(true, false)).toBe(true);
+    expect(shouldSkipD1ApiFootballRequest(false, true)).toBe(true);
+    expect(shouldSkipD1ApiFootballRequest(false, false)).toBe(false);
+  });
+});
