@@ -161,8 +161,10 @@ export function settleGoalsPick(selection: Selection, home: number, away: number
   }
 }
 
-export function couponStatus(legs: (Settlement | null | undefined)[]): Settlement {
-  if (legs.length < 1 || legs.length > JACKPOT_MAX_LEGS) return "pending";
+export function couponStatus(legs: (Settlement | null | undefined)[], allowVariableLegCount = false): Settlement {
+  const validStandardCount = legs.length === 1 || legs.length === COUPON_SIZE;
+  const validVariableCount = allowVariableLegCount && legs.length >= JACKPOT_MIN_LEGS && legs.length <= JACKPOT_MAX_LEGS;
+  if (!validStandardCount && !validVariableCount) return "pending";
   const statuses = legs.map((status) => status ?? "pending");
   if (statuses.includes("lost")) return "lost";
   if (statuses.includes("pending")) return "pending";
@@ -1024,9 +1026,11 @@ export function bankrollBalance(transactions: BankrollTransaction[]): number | n
 export function couponPayout(
   stake: number | null,
   legs: Pick<CouponLeg, "odds" | "status">[],
+  allowVariableLegCount = false,
 ): number | null {
-  if (stake == null || legs.length < 1 || legs.length > JACKPOT_MAX_LEGS) return null;
-  const status = couponStatus(legs.map((leg) => leg.status));
+  if (stake == null || (legs.length !== 1 && legs.length !== COUPON_SIZE &&
+      !(allowVariableLegCount && legs.length >= JACKPOT_MIN_LEGS && legs.length <= JACKPOT_MAX_LEGS))) return null;
+  const status = couponStatus(legs.map((leg) => leg.status), allowVariableLegCount);
   if (status === "lost") return 0;
   if (status === "void") return Number(stake);
   if (status !== "won") return null;
