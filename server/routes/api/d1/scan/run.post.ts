@@ -4,7 +4,7 @@ import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/f
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
-import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_HISTORY_START_DATE, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
@@ -1011,7 +1011,12 @@ export default defineHandler(async(event)=>{
           continue;
         }
 
-        const quote=pick.probability==null?null:available.find(q=>String(q.mapped_market).toUpperCase()===pick.market&&String(q.mapped_selection).toUpperCase()===pick.selection)??null;
+        const matchingQuotes=available.filter(q=>
+          String(q.mapped_market).toUpperCase()===pick.market&&
+          String(q.mapped_selection).toUpperCase()===pick.selection
+        );
+        const quote=pick.probability==null?null:
+          selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
         if(quote&&pick.probability!=null&&pick.selection!=="—"){
           modelMarketsWithQuotes++;
           const tier=bookmakerPreferenceTier(quote.bookmaker);
@@ -1041,7 +1046,7 @@ export default defineHandler(async(event)=>{
           home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
           odds_source:quote?String(quote.provider):null,odds_bookmaker:quote?String(quote.bookmaker):null,
           odds_bookmaker_preference:quote?(bookmakerPreferenceTier(quote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(quote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
-          odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
+          odds_selection_policy:"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
           odds_captured_at:quote?String(quote.captured_at):null,odds_provider_polled_at:quote?String(quote.provider_polled_at):null,
           odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,
           odds_suspended:quote?false:null,odds_source_url:null,

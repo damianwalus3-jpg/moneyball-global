@@ -142,6 +142,23 @@ describe("automatic six-coupon package", () => {
   });
 
 
+  it("maximizes combined hit probability before closeness to the 2.90 jackpot target", () => {
+    const picks = [
+      { match_id: "near-target-1", probability: 70, odds: 1.7 },
+      { match_id: "near-target-2", probability: 70, odds: 1.7 },
+      { match_id: "higher-hit-1", probability: 90, odds: 1.72 },
+      { match_id: "higher-hit-2", probability: 90, odds: 1.72 },
+    ];
+    const jackpot = buildJackpotCoupon(picks);
+    expect(new Set(jackpot.map((pick) => pick.match_id))).toEqual(
+      new Set(["higher-hit-1", "higher-hit-2"]),
+    );
+    const combinedOdds = jackpot.reduce((total, pick) => total * pick.odds, 1);
+    expect(combinedOdds).toBeGreaterThanOrEqual(2.8);
+    expect(combinedOdds).toBeLessThanOrEqual(3.0);
+    expect(jackpot.reduce((total, pick) => total * pick.probability / 100, 1)).toBeCloseTo(0.81, 8);
+  });
+
   it("builds only missing coupon groups without reusing fixtures already taken by earlier groups", () => {
     const result = buildAutomaticCouponPackage(packageCandidates(), { main: 2, mega: 1, jackpot: 0 });
     expect(result).not.toBeNull();
