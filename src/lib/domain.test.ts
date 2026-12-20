@@ -21,6 +21,8 @@ import {
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
   hasMinimumMainSingleOdds,
+  hasMinimumJackpotLegProbability,
+  JACKPOT_MIN_EXPECTED_VALUE,
   dailyCouponRequestId,
   dailyCouponPackageRequestId,
   hasSufficientPredictionEvidence,
@@ -1485,6 +1487,29 @@ describe("separate model pick from bookmaker coupon readiness", () => {
   });
 });
 
+
+describe("JACKPOT high-confidence leg gate", () => {
+  it("accepts only model probabilities from 75% to 100%", () => {
+    expect(hasMinimumJackpotLegProbability(75)).toBe(true);
+    expect(hasMinimumJackpotLegProbability(91)).toBe(true);
+    expect(hasMinimumJackpotLegProbability(74.99)).toBe(false);
+    expect(hasMinimumJackpotLegProbability(101)).toBe(false);
+    expect(hasMinimumJackpotLegProbability(null)).toBe(false);
+    expect(hasMinimumCouponExpectedValue({ probability: 75, odds: 1.4 }, JACKPOT_MIN_EXPECTED_VALUE)).toBe(true);
+    expect(hasMinimumCouponExpectedValue({ probability: 75, odds: 1.39 }, JACKPOT_MIN_EXPECTED_VALUE)).toBe(false);
+  });
+
+  it("does not select a sub-75% leg even when its historical odds fit the jackpot band", () => {
+    const selected = buildJackpotCouponCandidatesForLiveQuotes([
+      { match_id: "strong-1", probability: 82, odds: 1.42 },
+      { match_id: "strong-2", probability: 80, odds: 1.42 },
+      { match_id: "weak-3", probability: 74, odds: 1.42 },
+      { match_id: "strong-4", probability: 78, odds: 1.42 },
+    ]);
+    expect(selected.map((pick) => pick.match_id)).toEqual(["strong-1", "strong-2", "strong-4"]);
+    expect(selected.every((pick) => Number(pick.probability) >= 75)).toBe(true);
+  });
+});
 
 describe("JACKPOT coupon selection around AKO 3.00", () => {
   it("finds the closest confirmed-odds combination within 2.80–3.00 and maximizes probability on a tie", () => {

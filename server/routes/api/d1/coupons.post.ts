@@ -20,6 +20,8 @@ import {
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
   hasMinimumMainSingleOdds,
+  hasMinimumJackpotLegProbability,
+  JACKPOT_MIN_EXPECTED_VALUE,
   isEligibleCouponPrediction,
   isEligibleEuropeanMatch,
   isFinishedStatus,
@@ -266,7 +268,7 @@ export default defineHandler(async (event) => {
     }
 
     const nowMs = Date.now();
-    const minimumExpectedValue = input.options.couponType === "TADZIA" ? 0.05 : 0.03;
+    const minimumExpectedValue = input.options.couponType === "TADZIA" ? 0.05 : input.options.couponType === "JACKPOT" ? JACKPOT_MIN_EXPECTED_VALUE : 0.03;
     // MAIN, MEGA, JACKPOT and TADZIA are written in separate requests. Check against
     // previously saved active coupons and all same-day automatic coupon legs.
     const priorLegRows = await db.prepare(
@@ -355,6 +357,14 @@ export default defineHandler(async (event) => {
           error: "ODDS_NOT_CURRENT",
           prediction_id: predictionId,
           message: "Nie znaleziono świeżego, potwierdzonego kursu dla tego samego meczu i rynku. Zachowany kurs historyczny nie wystarcza do nowego kuponu.",
+        }, 409);
+      }
+      if (input.options.couponType === "JACKPOT" && !hasMinimumJackpotLegProbability(prediction.probability)) {
+        return jsonResponse({
+          ok: false,
+          error: "JACKPOT_PROBABILITY_TOO_LOW",
+          prediction_id: predictionId,
+          message: "Każda noga JACKPOT wymaga prawdopodobieństwa modelu co najmniej 75%.",
         }, 409);
       }
       if (input.options.couponType === "MAIN" && !hasMinimumMainSingleOdds(currentQuote.odds)) {
