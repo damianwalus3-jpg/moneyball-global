@@ -1023,7 +1023,7 @@ export function couponPayout(
   stake: number | null,
   legs: Pick<CouponLeg, "odds" | "status">[],
 ): number | null {
-  if (stake == null || (legs.length !== 1 && legs.length !== COUPON_SIZE)) return null;
+  if (stake == null || legs.length < 1 || legs.length > JACKPOT_MAX_LEGS) return null;
   const status = couponStatus(legs.map((leg) => leg.status));
   if (status === "lost") return 0;
   if (status === "void") return Number(stake);
