@@ -505,8 +505,8 @@ export const JACKPOT_MAX_ODDS = 3.0;
 
 /**
  * Select distinct matches whose frozen odds produce an AKO in the requested 2.80–3.00 band.
- * Among combinations inside the target band, prefer the closest total price,
- * then the highest combined model probability, then fewer legs.
+ * When requiredLegs is supplied, return only combinations with exactly that many legs.
+ * Among valid combinations, maximize combined model probability; price distance breaks ties.
  */
 export function buildJackpotCoupon<T extends {
   match_id: string;
