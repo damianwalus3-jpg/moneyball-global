@@ -1,3 +1,4 @@
+import { splitBalancedThreeLegCoupons } from "../../supabase/functions/_shared/mega-allocation.ts";
 export interface CouponPackageHistoricalPick {
   fixture_id: number;
   league_id: number;
@@ -31,12 +32,25 @@ export interface CouponPackageThresholdSweepItem {
   holdout: CouponPackageMetrics;
 }
 
+export interface CouponPackagePortfolioMetrics {
+  days: number;
+  days_with_at_least_one_win: number;
+  days_with_exactly_one_win: number;
+  days_with_two_wins: number;
+  at_least_one_win_day_rate_percent: number | null;
+  mean_wins_per_day: number | null;
+}
+
 export interface CouponPackageStrategyComparisonBlock {
   paired_packages: number;
   baseline: CouponPackageMetrics;
   candidate: CouponPackageMetrics;
   hit_rate_change_percentage_points: number | null;
   brier_improvement: number | null;
+  baseline_portfolio: CouponPackagePortfolioMetrics;
+  candidate_portfolio: CouponPackagePortfolioMetrics;
+  at_least_one_win_day_rate_change_percentage_points: number | null;
+  mean_wins_per_day_change: number | null;
 }
 
 export interface CouponPackageSoftDiversificationSweep {
@@ -52,6 +66,31 @@ export interface CouponPackageSoftDiversificationSweep {
   promotion_gate_reason: string;
 }
 
+export interface CouponPackageRankPartitionSweep {
+  candidates: Array<{
+    first_coupon_ranks: [number, number, number];
+    development: CouponPackageStrategyComparisonBlock;
+  }>;
+  selected_first_coupon_ranks: [number, number, number] | null;
+  selected_development: CouponPackageStrategyComparisonBlock | null;
+  validation: CouponPackageStrategyComparisonBlock | null;
+  holdout: CouponPackageStrategyComparisonBlock | null;
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+}
+export interface CouponPackageBalancedAllocationComparison {
+  development: CouponPackageStrategyComparisonBlock;
+  validation: CouponPackageStrategyComparisonBlock;
+  holdout: CouponPackageStrategyComparisonBlock;
+  eligible_package_days: {
+    development: number;
+    validation: number;
+    holdout: number;
+  };
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+}
+
 export interface CouponPackageBacktest {
   threshold_probability_percent: number;
   eligible_days: number;
@@ -60,6 +99,8 @@ export interface CouponPackageBacktest {
   validation: CouponPackageComparisonBlock;
   holdout: CouponPackageComparisonBlock;
   soft_diversification_sweep: CouponPackageSoftDiversificationSweep;
+  balanced_allocation: CouponPackageBalancedAllocationComparison;
+  rank_partition_sweep: CouponPackageRankPartitionSweep;
   league_diversified_promotion_gate_passed: boolean;
   promotion_gate_reason: string;
   methodology: string;
@@ -109,6 +150,32 @@ function metric(rows: PackageOutcome[]): CouponPackageMetrics {
   };
 }
 
+function portfolioMetric(rowsByDay: PackageOutcome[][]): CouponPackagePortfolioMetrics {
+  if (!rowsByDay.length) {
+    return {
+      days: 0,
+      days_with_at_least_one_win: 0,
+      days_with_exactly_one_win: 0,
+      days_with_two_wins: 0,
+      at_least_one_win_day_rate_percent: null,
+      mean_wins_per_day: null,
+    };
+  }
+  const winsPerDay = rowsByDay.map((rows) => rows.filter((row) => row.hit).length);
+  const daysWithAtLeastOneWin = winsPerDay.filter((wins) => wins >= 1).length;
+  const daysWithExactlyOneWin = winsPerDay.filter((wins) => wins === 1).length;
+  const daysWithTwoWins = winsPerDay.filter((wins) => wins === 2).length;
+  const totalWins = winsPerDay.reduce((sum, wins) => sum + wins, 0);
+  return {
+    days: rowsByDay.length,
+    days_with_at_least_one_win: daysWithAtLeastOneWin,
+    days_with_exactly_one_win: daysWithExactlyOneWin,
+    days_with_two_wins: daysWithTwoWins,
+    at_least_one_win_day_rate_percent: Math.round((daysWithAtLeastOneWin / rowsByDay.length) * 1000) / 10,
+    mean_wins_per_day: Math.round((totalWins / rowsByDay.length) * 1000) / 1000,
+  };
+}
+
 function buildPackage(picks: CouponPackageHistoricalPick[]): PackageOutcome | null {
   if (picks.length !== 3) return null;
   return {
@@ -127,6 +194,36 @@ function buildBaselinePackages(picks: CouponPackageHistoricalPick[]): PackageOut
     if (next) packages.push(next);
   }
   return packages;
+}
+
+function buildRankPartitionPackages(
+  picks: CouponPackageHistoricalPick[],
+  firstCouponRanks: [number, number, number],
+): PackageOutcome[] {
+  const ordered = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  const megaPool = ordered.slice(3, 9);
+  if (megaPool.length < 6) return [];
+  const selected = new Set(firstCouponRanks);
+  if (selected.size !== 3 || [...selected].some((rank) => !Number.isInteger(rank) || rank < 0 || rank > 5)) return [];
+  const first = megaPool.filter((_pick, index) => selected.has(index));
+  const second = megaPool.filter((_pick, index) => !selected.has(index));
+  const packages = [buildPackage(first), buildPackage(second)];
+  return packages.flatMap((next) => next ? [next] : []);
+}
+
+/** Keep the same six fixtures after MAIN, but balance the predicted hit chance of the two MEGA groups. */
+function buildBalancedPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
+  const ordered = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  const megaPool = ordered.slice(3, 9);
+  const balanced = splitBalancedThreeLegCoupons(
+    megaPool.map((pick) => ({ probability: pick.probability_percent, pick })),
+  );
+  return balanced.flatMap((group) => {
+    const next = buildPackage(group.map((item) => item.pick));
+    return next ? [next] : [];
+  });
 }
 
 function buildLeagueDiversifiedPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
@@ -214,29 +311,53 @@ function comparePackageBlock(
 ): CouponPackageStrategyComparisonBlock {
   const baseline: PackageOutcome[] = [];
   const candidate: PackageOutcome[] = [];
+  const baselineByDay: PackageOutcome[][] = [];
+  const candidateByDay: PackageOutcome[][] = [];
   for (const date of dates) {
     const picks = picksByDate.get(date) ?? [];
     if (picks.length < 9) continue;
-    baseline.push(...buildBaselinePackages(picks));
-    candidate.push(...buildCandidate(picks));
+    const baselineDay = buildBaselinePackages(picks);
+    const candidateDay = buildCandidate(picks);
+    // Compare daily portfolios only when both strategies produce the exact
+    // same package count: two complete, three-leg MEGA coupons for the day.
+    if (baselineDay.length !== 2 || candidateDay.length !== 2) continue;
+    baseline.push(...baselineDay);
+    candidate.push(...candidateDay);
+    baselineByDay.push(baselineDay);
+    candidateByDay.push(candidateDay);
   }
   const pairedPackages = Math.min(baseline.length, candidate.length);
   const pairedBaseline = baseline.slice(0, pairedPackages);
   const pairedCandidate = candidate.slice(0, pairedPackages);
   const baselineMetric = metric(pairedBaseline);
   const candidateMetric = metric(pairedCandidate);
+  const baselinePortfolio = portfolioMetric(baselineByDay);
+  const candidatePortfolio = portfolioMetric(candidateByDay);
   const hitChange = baselineMetric.hit_rate_percent == null || candidateMetric.hit_rate_percent == null
     ? null
     : Math.round((candidateMetric.hit_rate_percent - baselineMetric.hit_rate_percent) * 10) / 10;
   const brierImprovement = baselineMetric.brier_score == null || candidateMetric.brier_score == null
     ? null
     : Math.round((baselineMetric.brier_score - candidateMetric.brier_score) * 10000) / 10000;
+  const atLeastOneWinDayRateChange = baselinePortfolio.at_least_one_win_day_rate_percent == null ||
+      candidatePortfolio.at_least_one_win_day_rate_percent == null
+    ? null
+    : Math.round((candidatePortfolio.at_least_one_win_day_rate_percent -
+      baselinePortfolio.at_least_one_win_day_rate_percent) * 10) / 10;
+  const meanWinsPerDayChange = baselinePortfolio.mean_wins_per_day == null ||
+      candidatePortfolio.mean_wins_per_day == null
+    ? null
+    : Math.round((candidatePortfolio.mean_wins_per_day - baselinePortfolio.mean_wins_per_day) * 1000) / 1000;
   return {
     paired_packages: pairedPackages,
     baseline: baselineMetric,
     candidate: candidateMetric,
     hit_rate_change_percentage_points: hitChange,
     brier_improvement: brierImprovement,
+    baseline_portfolio: baselinePortfolio,
+    candidate_portfolio: candidatePortfolio,
+    at_least_one_win_day_rate_change_percentage_points: atLeastOneWinDayRateChange,
+    mean_wins_per_day_change: meanWinsPerDayChange,
   };
 }
 
@@ -373,6 +494,135 @@ export function evaluateThreeLegMegaPackageBacktest(
   const softDiversificationSweep = evaluateSoftDiversificationSweep(
     developmentDates, validationDates, holdoutDates, picksByDate,
   );
+  // For a package-generation test, dates without nine unique eligible picks
+  // are not observable package opportunities. Split only complete-package
+  // dates chronologically so sparse non-generatable days cannot starve the
+  // validation and untouched holdout samples.
+  const balancedEligibleDates = orderedDates.filter((date) =>
+    (picksByDate.get(date)?.length ?? 0) >= 9
+  );
+  const balancedDevelopmentEnd = Math.floor(balancedEligibleDates.length * 0.6);
+  const balancedValidationEnd = Math.floor(balancedEligibleDates.length * 0.8);
+  const balancedDevelopmentDates = balancedEligibleDates.slice(0, balancedDevelopmentEnd);
+  const balancedValidationDates = balancedEligibleDates.slice(balancedDevelopmentEnd, balancedValidationEnd);
+  const balancedHoldoutDates = balancedEligibleDates.slice(balancedValidationEnd);
+  const balancedAllocation = {
+    development: comparePackageBlock(balancedDevelopmentDates, picksByDate, buildBalancedPackages),
+    validation: comparePackageBlock(balancedValidationDates, picksByDate, buildBalancedPackages),
+    holdout: comparePackageBlock(balancedHoldoutDates, picksByDate, buildBalancedPackages),
+    eligible_package_days: {
+      development: balancedDevelopmentDates.length,
+      validation: balancedValidationDates.length,
+      holdout: balancedHoldoutDates.length,
+    },
+  };
+  const rankPartitions: [number, number, number][] = [];
+  for (let first = 1; first < 5; first += 1) {
+    for (let second = first + 1; second < 6; second += 1) {
+      const partition: [number, number, number] = [0, first, second];
+      if (first === 1 && second === 2) continue; // Existing contiguous 3+3 baseline.
+      rankPartitions.push(partition);
+    }
+  }
+  const rankPartitionCandidates = rankPartitions.map((partition) => ({
+    first_coupon_ranks: partition,
+    development: comparePackageBlock(
+      balancedDevelopmentDates,
+      picksByDate,
+      (picks) => buildRankPartitionPackages(picks, partition),
+    ),
+  }));
+  const selectedRankPartition = rankPartitionCandidates
+    .filter((candidate) =>
+      candidate.development.paired_packages >= 30 &&
+      candidate.development.baseline_portfolio.days >= 20 &&
+      candidate.development.candidate_portfolio.days >= 20 &&
+      candidate.development.at_least_one_win_day_rate_change_percentage_points != null &&
+      candidate.development.at_least_one_win_day_rate_change_percentage_points > 0 &&
+      candidate.development.brier_improvement != null &&
+      candidate.development.brier_improvement >= -0.01
+    )
+    .sort((left, right) =>
+      (right.development.at_least_one_win_day_rate_change_percentage_points ?? -Infinity) -
+        (left.development.at_least_one_win_day_rate_change_percentage_points ?? -Infinity) ||
+      (right.development.mean_wins_per_day_change ?? -Infinity) -
+        (left.development.mean_wins_per_day_change ?? -Infinity) ||
+      (right.development.hit_rate_change_percentage_points ?? -Infinity) -
+        (left.development.hit_rate_change_percentage_points ?? -Infinity) ||
+      (right.development.brier_improvement ?? -Infinity) -
+        (left.development.brier_improvement ?? -Infinity) ||
+      left.first_coupon_ranks.join(",").localeCompare(right.first_coupon_ranks.join(","))
+    )[0] ?? null;
+  const rankPartitionValidation = selectedRankPartition
+    ? comparePackageBlock(
+        balancedValidationDates,
+        picksByDate,
+        (picks) => buildRankPartitionPackages(picks, selectedRankPartition.first_coupon_ranks),
+      )
+    : null;
+  const rankPartitionHoldout = selectedRankPartition
+    ? comparePackageBlock(
+        balancedHoldoutDates,
+        picksByDate,
+        (picks) => buildRankPartitionPackages(picks, selectedRankPartition.first_coupon_ranks),
+      )
+    : null;
+  const rankPartitionSamplesSufficient = Boolean(selectedRankPartition &&
+    rankPartitionValidation && rankPartitionHoldout &&
+    selectedRankPartition.development.paired_packages >= 30 &&
+    rankPartitionValidation.paired_packages >= 30 &&
+    rankPartitionHoldout.paired_packages >= 30 &&
+    selectedRankPartition.development.baseline_portfolio.days >= 20 &&
+    selectedRankPartition.development.candidate_portfolio.days >= 20 &&
+    rankPartitionValidation.baseline_portfolio.days >= 20 &&
+    rankPartitionValidation.candidate_portfolio.days >= 20 &&
+    rankPartitionHoldout.baseline_portfolio.days >= 20 &&
+    rankPartitionHoldout.candidate_portfolio.days >= 20);
+  const rankPartitionGatePassed = Boolean(rankPartitionSamplesSufficient &&
+    rankPartitionValidation?.at_least_one_win_day_rate_change_percentage_points != null &&
+    rankPartitionValidation.at_least_one_win_day_rate_change_percentage_points > 0 &&
+    rankPartitionHoldout?.at_least_one_win_day_rate_change_percentage_points != null &&
+    rankPartitionHoldout.at_least_one_win_day_rate_change_percentage_points > 0 &&
+    rankPartitionValidation.brier_improvement != null &&
+    rankPartitionValidation.brier_improvement >= -0.01 &&
+    rankPartitionHoldout.brier_improvement != null &&
+    rankPartitionHoldout.brier_improvement >= -0.01);
+  const rankPartitionGateReason = !selectedRankPartition
+    ? "Żaden alternatywny podział nie poprawił dziennej skuteczności pary MEGA na development przy bezpiecznym Brier."
+    : !rankPartitionSamplesSufficient
+      ? "Za mało parowanych kuponów lub pełnych dni (minimum 30 kuponów i 20 dni w każdym bloku)."
+      : !rankPartitionGatePassed
+        ? "Podział wybrany na development nie poprawił odsetka dni z co najmniej jednym wygranym MEGA jednocześnie na validation i holdoucie albo pogorszył Brier."
+        : "Podział poprawił dzienną skuteczność pary MEGA na validation i holdoucie przy bezpiecznym Brier.";
+
+  const minimumBalancedPackages = 30;
+  const balancedBlocks = [
+    balancedAllocation.development,
+    balancedAllocation.validation,
+    balancedAllocation.holdout,
+  ];
+  const balancedSampleSufficient = balancedBlocks.every((block) =>
+    block.paired_packages >= minimumBalancedPackages &&
+    block.hit_rate_change_percentage_points != null &&
+    block.brier_improvement != null
+  );
+  const balancedAllocationGatePassed = balancedSampleSufficient &&
+    balancedAllocation.development.hit_rate_change_percentage_points! >= 0 &&
+    balancedAllocation.validation.hit_rate_change_percentage_points! > 0 &&
+    balancedAllocation.holdout.hit_rate_change_percentage_points! > 0 &&
+    balancedAllocation.validation.brier_improvement! >= -0.01 &&
+    balancedAllocation.holdout.brier_improvement! >= -0.01;
+  const balancedAllocationGateReason = !balancedSampleSufficient
+    ? "Za mało parowanych pełnych MEGA (minimum 30 w każdym bloku 60/20/20), aby zmienić generator."
+    : balancedAllocation.development.hit_rate_change_percentage_points! < 0
+      ? "Wyrównany podział obniżył trafność w development."
+      : balancedAllocation.validation.hit_rate_change_percentage_points! <= 0 ||
+          balancedAllocation.holdout.hit_rate_change_percentage_points! <= 0
+        ? "Wyrównany podział nie poprawił trafności pełnych MEGA jednocześnie na validation i untouched holdout."
+        : balancedAllocation.validation.brier_improvement! < -0.01 ||
+            balancedAllocation.holdout.brier_improvement! < -0.01
+          ? "Brier pełnych kuponów pogorszył się o więcej niż 0,01 na validation lub holdout."
+          : "Wyrównany podział poprawił pełne kupony na validation i holdout przy wymaganej próbie i dopuszczalnym Brier.";
   const minimumPackages = 30;
   const gatePassed = validation.paired_packages >= minimumPackages &&
     holdout.paired_packages >= minimumPackages &&
@@ -400,9 +650,23 @@ export function evaluateThreeLegMegaPackageBacktest(
     validation,
     holdout,
     soft_diversification_sweep: softDiversificationSweep,
+    balanced_allocation: {
+      ...balancedAllocation,
+      promotion_gate_passed: balancedAllocationGatePassed,
+      promotion_gate_reason: balancedAllocationGateReason,
+    },
+    rank_partition_sweep: {
+      candidates: rankPartitionCandidates,
+      selected_first_coupon_ranks: selectedRankPartition?.first_coupon_ranks ?? null,
+      selected_development: selectedRankPartition?.development ?? null,
+      validation: rankPartitionValidation,
+      holdout: rankPartitionHoldout,
+      promotion_gate_passed: rankPartitionGatePassed,
+      promotion_gate_reason: rankPartitionGateReason,
+    },
     league_diversified_promotion_gate_passed: gatePassed,
     promotion_gate_reason: gateReason,
-    methodology: "Dla każdej daty Europe/Brussels bierzemy prognozy ściśle powyżej " + minimumProbabilityPercent + "%. Trzy najwyższe rezerwujemy dla MAIN, a następne sześć unikalnych meczów tworzy dwa kupony MEGA po trzy zdarzenia. Baseline dzieli je według P 3+3; wariant eksperymentalny preferuje różne ligi. Osobny soft sweep wybiera na development dopuszczalny spadek P o 1/2/3/5/8 pp i dopiero wybrany wariant sprawdza na validation oraz nietkniętym holdoucie. Do pełnych dwóch MEGA potrzeba co najmniej dziewięciu kwalifikujących się spotkań. Daty są dzielone chronologicznie 60/20/20.",
+    methodology: "Dla każdej daty Europe/Brussels bierzemy prognozy ściśle powyżej " + minimumProbabilityPercent + "%. Trzy najwyższe rezerwujemy dla MAIN, a następne sześć unikalnych meczów tworzy dwa kupony MEGA po trzy zdarzenia. Baseline dzieli je według P 3+3. Testy miękkiej dywersyfikacji i progu są osobne. Wyrównany podział prawdopodobieństwa oraz dziewięć alternatywnych układów pozycji 1–6 są oceniane na identycznych dniach z kompletną podażą (minimum 9 spotkań), podziałem chronologicznym 60/20/20. Dla sweepu pozycji wariant jest wybierany wyłącznie na development i sprawdzany bez zmian na validation oraz nietkniętym holdoucie.",
     limitations: "To symulacja jakości trzech połączonych prognoz, nie pełne odtworzenie kuponów na prawdziwych kursach. Archiwum nie zawiera wiarygodnych historycznych kursów, więc nie odtwarza świeżości, EV>=+3%, dostępności bukmachera, dokładnych składów pakietów live, kursu łącznego ani ROI. Wyniki nie uzasadniają zmiany produkcyjnego generatora bez kolejnego testu na świeżych kursach.",
   };
 }

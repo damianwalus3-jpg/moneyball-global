@@ -257,6 +257,110 @@ async function main(): Promise<void> {
   const selectedCouponValidation = couponModelById(validation, selectedCouponModelOnDevelopment?.model_id ?? null);
   const selectedCouponHoldout = couponModelById(holdout, selectedCouponModelOnDevelopment?.model_id ?? null);
   const couponPackageThresholdSweep = fullComparison.coupon_package_threshold_sweep;
+  const balancedMega = fullComparison.coupon_package_comparison.balanced_allocation;
+  const rankPartitionSweep = fullComparison.coupon_package_comparison.rank_partition_sweep;
+  const portfolioCell = (value: typeof rankPartitionSweep.candidates[number]["development"]["candidate_portfolio"]) =>
+    value.days === 0
+      ? "—"
+      : value.days_with_at_least_one_win + "/" + value.days + " dni (" +
+        percentage(value.at_least_one_win_day_rate_percent) + "), " +
+        (value.mean_wins_per_day == null ? "—" : value.mean_wins_per_day.toFixed(3)) + " wygrane/dzień";
+  const portfolioDelta = (
+    candidate: typeof rankPartitionSweep.candidates[number]["development"]["candidate_portfolio"],
+    baseline: typeof rankPartitionSweep.candidates[number]["development"]["baseline_portfolio"],
+  ) => candidate.at_least_one_win_day_rate_percent == null ||
+       baseline.at_least_one_win_day_rate_percent == null
+      ? "—"
+      : (candidate.at_least_one_win_day_rate_percent - baseline.at_least_one_win_day_rate_percent).toFixed(1) + " pp";
+  const rankPartitionTable = () => {
+    const cell = (value: typeof rankPartitionSweep.candidates[number]["development"]["candidate"]) =>
+      value.packages === 0
+        ? "—"
+        : value.wins + "/" + value.packages + " (" + percentage(value.hit_rate_percent) + ")";
+    return [
+      "#### MEGA — alternatywne podziały oceniane po wyniku całej pary kuponów",
+      "- Testujemy wszystkie 9 alternatywnych podziałów pozycji 1–6 na dwie trójki; historyczne 1–3 / 4–6 jest baseline i nie jest kandydatem.",
+      "- Wariant jest wybierany wyłącznie na development według odsetka dni, w których przynajmniej jeden z dwóch MEGA trafił; średnia liczba wygranych MEGA/dzień jest tie-breakiem. Następnie układ zostaje zamrożony na validation i untouched holdout.",
+      "",
+      "| Pozycje w pierwszym MEGA | MEGA trafione/N — development | Dni z >=1 wygranym MEGA — development |",
+      "|---|---:|---:|",
+      ...rankPartitionSweep.candidates.map((candidate) =>
+        "| " + candidate.first_coupon_ranks.map((rank) => rank + 1).join(", ") +
+        " | " + cell(candidate.development.candidate) +
+        " | " + portfolioCell(candidate.development.candidate_portfolio) + " |"),
+      "",
+      "Wybrany na development: **" + (rankPartitionSweep.selected_first_coupon_ranks
+        ? rankPartitionSweep.selected_first_coupon_ranks.map((rank) => rank + 1).join(", ")
+        : "brak — żadna alternatywa nie poprawiła dziennej skuteczności development") + "**.",
+      "Development — dni z co najmniej jednym wygranym MEGA: baseline " +
+        portfolioCell(rankPartitionSweep.selected_development?.baseline_portfolio ?? rankPartitionSweep.candidates[0]!.development.baseline_portfolio) +
+        "; kandydat " + portfolioCell(rankPartitionSweep.selected_development?.candidate_portfolio ?? rankPartitionSweep.candidates[0]!.development.baseline_portfolio) +
+        "; Δ " + (rankPartitionSweep.selected_development
+          ? portfolioDelta(rankPartitionSweep.selected_development.candidate_portfolio,rankPartitionSweep.selected_development.baseline_portfolio)
+          : "—") + ".",
+      "Validation — dni z co najmniej jednym wygranym MEGA: " + (rankPartitionSweep.validation
+        ? "baseline " + portfolioCell(rankPartitionSweep.validation.baseline_portfolio) +
+          "; kandydat " + portfolioCell(rankPartitionSweep.validation.candidate_portfolio) +
+          "; Δ " + (rankPartitionSweep.validation.at_least_one_win_day_rate_change_percentage_points == null
+            ? "—" : rankPartitionSweep.validation.at_least_one_win_day_rate_change_percentage_points.toFixed(1) + " pp")
+        : "brak wybranego wariantu") + ".",
+      "Untouched holdout — dni z co najmniej jednym wygranym MEGA: " + (rankPartitionSweep.holdout
+        ? "baseline " + portfolioCell(rankPartitionSweep.holdout.baseline_portfolio) +
+          "; kandydat " + portfolioCell(rankPartitionSweep.holdout.candidate_portfolio) +
+          "; Δ " + (rankPartitionSweep.holdout.at_least_one_win_day_rate_change_percentage_points == null
+            ? "—" : rankPartitionSweep.holdout.at_least_one_win_day_rate_change_percentage_points.toFixed(1) + " pp")
+        : "brak wybranego wariantu") + ".",
+      "Validation kupony osobno: " + (rankPartitionSweep.validation
+        ? "baseline " + cell(rankPartitionSweep.validation.baseline) +
+          ", kandydat " + cell(rankPartitionSweep.validation.candidate) +
+          ", Δ " + (rankPartitionSweep.validation.hit_rate_change_percentage_points == null ? "—" : rankPartitionSweep.validation.hit_rate_change_percentage_points.toFixed(1) + " pp")
+        : "brak wybranego wariantu") + ".",
+      "Holdout kupony osobno: " + (rankPartitionSweep.holdout
+        ? "baseline " + cell(rankPartitionSweep.holdout.baseline) +
+          ", kandydat " + cell(rankPartitionSweep.holdout.candidate) +
+          ", Δ " + (rankPartitionSweep.holdout.hit_rate_change_percentage_points == null ? "—" : rankPartitionSweep.holdout.hit_rate_change_percentage_points.toFixed(1) + " pp")
+        : "brak wybranego wariantu") + ".",
+      "Promotion gate: **" + (rankPartitionSweep.promotion_gate_passed ? "PASS" : "NOT PASSED") +
+        "** — " + rankPartitionSweep.promotion_gate_reason,
+      "",
+    ];
+  };
+  const balancedMegaTable = () => {
+    const rows = [
+      ["Development", balancedMega.development, balancedMega.eligible_package_days.development],
+      ["Validation", balancedMega.validation, balancedMega.eligible_package_days.validation],
+      ["Untouched holdout", balancedMega.holdout, balancedMega.eligible_package_days.holdout],
+    ] as const;
+    const metricCell = (value: typeof balancedMega.development.baseline) =>
+      value.packages === 0
+        ? "—"
+        : value.wins + "/" + value.packages + " (" + percentage(value.hit_rate_percent) +
+          ", Brier " + metric(value.brier_score) + ")";
+    return [
+      "#### MEGA — wyrównany podział prawdopodobieństwa dwóch kuponów",
+      "- Najpierw rezerwujemy 3 MAIN, a następnie bierzemy dokładnie te same 6 najwyższych pozostałych meczów co baseline.",
+      "- Kandydat nie zmienia typów ani nie dobiera słabszych spotkań: rozdziela tylko sześć zdarzeń między dwa MEGA, maksymalizując równowagę iloczynów prawdopodobieństw obu kuponów.",
+      "- Zestawienie liczy zarówno trafność pojedynczego pełnego kuponu, jak i dzienny portfel dwóch MEGA (czy przynajmniej jeden z dwóch kuponów trafił). Nie zakłada niezależności między kuponami.",
+      "",
+      "| Okres | Dni z pełną podażą | Kupony | Baseline: wygrane / N | Wyrównany: wygrane / N | Baseline: dni z >=1 MEGA | Wyrównany: dni z >=1 MEGA | Δ dni | Zmiana trafności kuponu | Poprawa Brier |",
+      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+      ...rows.map(([label, block, eligibleDays]) =>
+        "| " + label + " | " + eligibleDays + " | " + block.paired_packages +
+        " | " + metricCell(block.baseline) +
+        " | " + metricCell(block.candidate) +
+        " | " + portfolioCell(block.baseline_portfolio) +
+        " | " + portfolioCell(block.candidate_portfolio) +
+        " | " + (block.at_least_one_win_day_rate_change_percentage_points == null ? "—" : block.at_least_one_win_day_rate_change_percentage_points.toFixed(1) + " pp") +
+        " | " + (block.hit_rate_change_percentage_points == null ? "—" : block.hit_rate_change_percentage_points.toFixed(1) + " pp") +
+        " | " + metric(block.brier_improvement) + " |"),
+      "",
+      "Promotion gate: **" + (balancedMega.promotion_gate_passed ? "PASS" : "NOT PASSED") +
+        "** — " + balancedMega.promotion_gate_reason,
+      "",
+      "Ten test sprawdza skuteczność prognoz, nie ROI. Historyczne archiwum nie zawiera zamrożonych kursów, dlatego EV >= +3%, świeżość kursów i realne rozliczenie muszą pozostać niezależnymi bramkami produkcyjnymi.",
+      "",
+    ];
+  };
   const softMegaSweep = fullComparison.coupon_package_comparison.soft_diversification_sweep;
   const softMegaMetric = (value: typeof softMegaSweep.candidates[number]["development"]["candidate"]) =>
     value.packages === 0
@@ -609,6 +713,8 @@ async function main(): Promise<void> {
     "",
     ...couponPackageThresholdTable(),
     "",
+    ...balancedMegaTable(),
+    ...rankPartitionTable(),
     ...softMegaTable(),
     "",
     "To historyczna analiza prawdopodobieństw. Bez historycznych kursów nie potwierdza EV >= +3%, świeżości kursów ani ROI. Progi pozostają eksperymentalne i nie zmieniają live P>65%.",

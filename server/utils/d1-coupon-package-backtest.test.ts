@@ -3,6 +3,7 @@ import {
   evaluateThreeLegMegaHistoryQualitySweep,
   evaluateThreeLegMegaPackageBacktest,
   evaluateThreeLegMegaPackageThresholdSweep,
+  type CouponPackageHistoricalPick,
 } from "./d1-coupon-package-backtest";
 
 const date = "2026-03-01T12:00:00.000Z";
@@ -229,5 +230,77 @@ describe("MEGA minimum-history quality gate", () => {
     expect(sweep.promotion_gate_passed).toBe(false);
     expect(sweep.candidates[0]?.validation.paired_packages).toBe(0);
     expect(sweep.candidates[0]?.holdout.paired_packages).toBe(0);
+  });
+});
+
+
+describe("balanced allocation of two MEGA coupons", () => {
+  function syntheticDailyPicks(): CouponPackageHistoricalPick[] {
+    const picks: CouponPackageHistoricalPick[] = [];
+    for (let day = 0; day < 100; day += 1) {
+      const kickoff = new Date(Date.UTC(2026, 0, 1 + day, 12)).toISOString();
+      const probabilities = [99, 98, 97, 90, 88, 86, 80, 78, 76];
+      probabilities.forEach((probability, index) => {
+        // The hit pattern matches a balanced group [90, 80, 78], but neither
+        // contiguous baseline group [90, 88, 86] / [80, 78, 76].
+        const hit = index === 3 || index === 6 || index === 7;
+        picks.push({
+          fixture_id: day * 20 + index + 1,
+          league_id: 100 + index,
+          kickoff_at: kickoff,
+          probability_percent: probability,
+          hit,
+        });
+      });
+    }
+    return picks;
+  }
+
+  it("measures complete three-leg coupon outcomes on fixed chronological blocks", () => {
+    const result = evaluateThreeLegMegaPackageBacktest(syntheticDailyPicks());
+    const balanced = result.balanced_allocation;
+
+    expect(balanced.development.paired_packages).toBe(120);
+    expect(balanced.validation.paired_packages).toBe(40);
+    expect(balanced.holdout.paired_packages).toBe(40);
+    expect(balanced.development.baseline.wins).toBe(0);
+    expect(balanced.development.candidate.wins).toBe(60);
+    expect(balanced.validation.candidate.wins).toBe(20);
+    expect(balanced.holdout.candidate.wins).toBe(20);
+    expect(balanced.development.hit_rate_change_percentage_points).toBe(50);
+    expect(balanced.validation.hit_rate_change_percentage_points).toBe(50);
+    expect(balanced.holdout.hit_rate_change_percentage_points).toBe(50);
+    expect(balanced.promotion_gate_passed).toBe(true);
+    expect(balanced.development.baseline_portfolio.days).toBe(60);
+    expect(balanced.development.baseline_portfolio.days_with_at_least_one_win).toBe(0);
+    expect(balanced.development.candidate_portfolio.days_with_at_least_one_win).toBe(60);
+    expect(balanced.development.candidate_portfolio.days_with_exactly_one_win).toBe(60);
+    expect(balanced.development.candidate_portfolio.days_with_two_wins).toBe(0);
+    expect(balanced.development.candidate_portfolio.mean_wins_per_day).toBe(1);
+    expect(balanced.development.at_least_one_win_day_rate_change_percentage_points).toBe(100);
+    expect(result.rank_partition_sweep.candidates).toHaveLength(9);
+    expect(result.rank_partition_sweep.selected_first_coupon_ranks).toEqual([0, 3, 4]);
+    expect(result.rank_partition_sweep.validation?.hit_rate_change_percentage_points).toBe(50);
+    expect(result.rank_partition_sweep.holdout?.hit_rate_change_percentage_points).toBe(50);
+    expect(result.rank_partition_sweep.validation?.baseline_portfolio.days_with_at_least_one_win).toBe(0);
+    expect(result.rank_partition_sweep.validation?.candidate_portfolio.days_with_at_least_one_win).toBe(20);
+    expect(result.rank_partition_sweep.validation?.mean_wins_per_day_change).toBe(1);
+    expect(result.rank_partition_sweep.promotion_gate_passed).toBe(true);
+  });
+
+  it("does not claim promotion when validation and holdout are underpowered", () => {
+    const incomplete = syntheticDailyPicks().filter((pick) => {
+      const day = Math.floor((pick.fixture_id - 1) / 20);
+      return day < 70;
+    });
+    const result = evaluateThreeLegMegaPackageBacktest(incomplete);
+    expect(result.balanced_allocation.eligible_package_days.validation).toBe(14);
+    expect(result.balanced_allocation.eligible_package_days.holdout).toBe(14);
+    expect(result.balanced_allocation.validation.paired_packages).toBe(28);
+    expect(result.balanced_allocation.holdout.paired_packages).toBe(28);
+    expect(result.balanced_allocation.promotion_gate_passed).toBe(false);
+    expect(result.balanced_allocation.promotion_gate_reason).toContain("minimum 30");
+    expect(result.rank_partition_sweep.promotion_gate_passed).toBe(false);
+    expect(result.rank_partition_sweep.promotion_gate_reason).toContain("minimum 30");
   });
 });

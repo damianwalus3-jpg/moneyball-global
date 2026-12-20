@@ -1153,6 +1153,23 @@ describe("coupon generator rules", () => {
     expect(stakeBalances(ledger, 4, 2)).toEqual([96, 92]);
     expect(stakeBalances([], 4, 1)).toEqual([-4]);
   });
+  it("keeps live MEGA ranking on the existing contiguous 3+3 split until an alternative passes archive validation", () => {
+    const probabilities = [90, 88, 86, 80, 78, 76, 74, 72];
+    const candidates = probabilities.map((probability, index) =>
+      prediction("baseline-" + index, "baseline-match-" + index, probability)
+    );
+    const batch = buildCouponBatch(candidates, 2);
+    expect(batch).toHaveLength(2);
+    expect(batch.map((coupon) => coupon.map((leg) => leg.match_id))).toEqual([
+      ["baseline-match-0", "baseline-match-1", "baseline-match-2"],
+      ["baseline-match-3", "baseline-match-4", "baseline-match-5"],
+    ]);
+    const ids = batch.flat().map((leg) => leg.match_id);
+    expect(new Set(ids).size).toBe(6);
+    expect(ids).not.toContain("baseline-match-6");
+    expect(ids).not.toContain("baseline-match-7");
+  });
+
   it("builds coupons of 3 distinct matches with no reuse across coupons", () => {
     const batch = buildCouponBatch(
       ["m1", "m2", "m3", "m4", "m5", "m6", "m1"].map((m, i) => prediction("p" + i, m, 90 - i)),
