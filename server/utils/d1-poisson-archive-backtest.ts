@@ -1,8 +1,12 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
+  evaluateThreeLegMegaHistoryQualitySweep,
   evaluateThreeLegMegaPackageBacktest,
   evaluateThreeLegMegaPackageThresholdSweep,
+  type CouponHistoryGatePool,
+  type CouponHistoryGateSweep,
   type CouponPackageBacktest,
+  type CouponPackageHistoricalPick,
   type CouponPackageThresholdSweepItem,
 } from "./d1-coupon-package-backtest";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
@@ -182,6 +186,7 @@ export interface EuropeanArchiveHistoryDepthComparison {
   coupon_model_enhancement_comparison: CouponModelEnhancementComparison;
   coupon_package_comparison: CouponPackageBacktest;
   coupon_package_threshold_sweep: CouponPackageThresholdSweepItem[];
+  coupon_history_quality_sweep?: CouponHistoryGateSweep;
   league_strength_comparison?: {
     baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
     eligible_targets: number;
@@ -518,14 +523,21 @@ function scorePrediction(
   maxMatches = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
   modelOptions?: PoissonModelOptions,
   preparedForms?: PreparedTeamForms,
+  qualityGate?: { minimumHistoryMatchesPerTeam?: number; minimumModelCoverage?: number },
 ): ScoredPrediction | null {
   // One chronological form summary per team/fixture is reused by every
   // experimental parameter. Only the Poisson rates change between candidates.
   const {home, away} = preparedForms ?? prepareTeamForms(target, history, maxMatches);
   const coverage = modelCoverage(home, away);
-  if (home.matches < MIN_HISTORY_MATCHES_PER_TEAM ||
-      away.matches < MIN_HISTORY_MATCHES_PER_TEAM ||
-      coverage < 55) return null;
+  const minimumHistoryMatches = Number.isSafeInteger(qualityGate?.minimumHistoryMatchesPerTeam)
+    ? Math.max(3, Math.min(80, qualityGate?.minimumHistoryMatchesPerTeam ?? MIN_HISTORY_MATCHES_PER_TEAM))
+    : MIN_HISTORY_MATCHES_PER_TEAM;
+  const minimumCoverage = Number.isFinite(qualityGate?.minimumModelCoverage)
+    ? Math.max(0, Math.min(100, qualityGate?.minimumModelCoverage ?? 55))
+    : 55;
+  if (home.matches < minimumHistoryMatches ||
+      away.matches < minimumHistoryMatches ||
+      coverage < minimumCoverage) return null;
 
   const picks = calculatePoissonPicks(home, away, modelOptions);
   const couponPick = bestCouponPick(target, picks);
@@ -676,7 +688,11 @@ function couponSelectionMetricsForRows(
 export function evaluateEuropeanArchiveHistoryDepthBacktest(
   targetsInput: EuropeanArchiveBacktestTarget[],
   archiveHistory: Map<number, HistoricalMatchRow[]>,
-  options: { includeLeagueStrength?: boolean; includeElo?: boolean } = {},
+  options: {
+    includeLeagueStrength?: boolean;
+    includeElo?: boolean;
+    includeCouponHistoryQuality?: boolean;
+  } = {},
 ): EuropeanArchiveHistoryDepthComparison {
   const targets = [...targetsInput].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
@@ -703,6 +719,10 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   let leagueStrengthEligibleTargets = 0;
   let archiveMatchesUsed10 = 0;
   let archiveMatchesUsed80 = 0;
+  const historyQualityMatches = [4, 5, 6, 8, 10] as const;
+  const historyQualityPicks = new Map<number, CouponPackageHistoricalPick[]>(
+    historyQualityMatches.map((minimum) => [minimum, []]),
+  );
 
   for (const target of targets) {
     const history = eligibleArchiveHistoryForTarget(
@@ -711,6 +731,28 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     );
     const prepared10 = prepareTeamForms(target, history, 10);
     const prepared80 = prepareTeamForms(target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
+    if (options.includeCouponHistoryQuality) {
+      for (const minimumHistoryMatches of historyQualityMatches) {
+        const qualityRow = scorePrediction(
+          target.fixture_id,
+          target,
+          history,
+          EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+          { recency_half_life_days: 730, venue_shrinkage_matches: 4 },
+          prepared80,
+          { minimumHistoryMatchesPerTeam: minimumHistoryMatches, minimumModelCoverage: 55 },
+        );
+        if (qualityRow?.coupon_pick) {
+          historyQualityPicks.get(minimumHistoryMatches)?.push({
+            fixture_id: target.fixture_id,
+            league_id: target.league_id,
+            kickoff_at: target.kickoff_at,
+            probability_percent: qualityRow.coupon_pick.probability * 100,
+            hit: qualityRow.coupon_pick.hit,
+          });
+        }
+      }
+    }
     if (prepared80.home.xg_matches >= 4 && prepared80.away.xg_matches >= 4 &&
         prepared80.home.avg_xg_for != null && prepared80.home.avg_xg_against != null &&
         prepared80.away.avg_xg_for != null && prepared80.away.avg_xg_against != null) {
@@ -1018,6 +1060,15 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   });
   const couponPackageComparison = evaluateThreeLegMegaPackageBacktest(couponPackagePicks);
   const couponPackageThresholdSweep = evaluateThreeLegMegaPackageThresholdSweep(couponPackagePicks);
+  const couponHistoryQualitySweep = options.includeCouponHistoryQuality
+    ? evaluateThreeLegMegaHistoryQualitySweep(
+        historyQualityPicks.get(4) ?? [],
+        historyQualityMatches.filter((minimum) => minimum > 4).map((minimum): CouponHistoryGatePool => ({
+          minimum_history_matches_per_team: minimum,
+          picks: historyQualityPicks.get(minimum) ?? [],
+        })),
+      )
+    : undefined;
 
   const calibrationCandidates = probabilityTemperatures.map((temperature) => {
     const candidateByFixture = new Map((calibrationRows.get(temperature) ?? []).map((row) => [row.fixture_id, row]));
@@ -1160,6 +1211,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     coupon_model_enhancement_comparison: couponModelEnhancementComparison,
     coupon_package_comparison: couponPackageComparison,
     coupon_package_threshold_sweep: couponPackageThresholdSweep,
+    ...(couponHistoryQualitySweep ? { coupon_history_quality_sweep: couponHistoryQualitySweep } : {}),
     ...(options.includeElo ? {
       elo_blend_comparison: {
         baseline_equal_weighted_80: eloBaselineMetrics,
