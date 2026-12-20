@@ -91,6 +91,43 @@ export function compareBelgianProviderQuotes(left: ProviderOddsQuote, right: Pro
   return compareProviderQuotes(left, right);
 }
 
+/**
+ * Select an executable quote using the actual model probability:
+ * - Prefer Bwin when its current price clears the EV gate.
+ * - Otherwise fall back to a Belgian alternative that clears the gate.
+ * - Only then use another named bookmaker as a fallback.
+ * If no quote clears the gate, return the preferred fresh quote so the caller
+ * can persist a transparent rejection reason rather than silently dropping it.
+ *
+ * minimumExpectedValue is decimal EV (0.03 = +3%).
+ */
+export function selectProviderQuoteForMinimumExpectedValue<T extends ProviderOddsQuote>(
+  rows: readonly T[],
+  probabilityPercent: number,
+  minimumExpectedValue = 0.03,
+  nowMs = Date.now(),
+): T | null {
+  if (!Number.isFinite(probabilityPercent) || probabilityPercent <= 0 ||
+      probabilityPercent > 100 || !Number.isFinite(minimumExpectedValue) ||
+      minimumExpectedValue < 0) return null;
+  const valid = rows.filter((row) => isFreshConfirmedProviderQuote(row, nowMs));
+  if (!valid.length) return null;
+  const expectedValue = (quote: ProviderOddsQuote) =>
+    (probabilityPercent / 100) * Number(quote.odds) - 1;
+  const eligible = valid.filter((quote) =>
+    expectedValue(quote) + Number.EPSILON >= minimumExpectedValue
+  );
+  const pool = eligible.length ? eligible : valid;
+  pool.sort((left, right) => {
+    const tierDelta = bookmakerPreferenceTier(left.bookmaker) - bookmakerPreferenceTier(right.bookmaker);
+    if (tierDelta !== 0) return tierDelta;
+    const valueDelta = expectedValue(right) - expectedValue(left);
+    if (Math.abs(valueDelta) > Number.EPSILON) return valueDelta;
+    return compareProviderQuotes(left, right);
+  });
+  return pool[0] ?? null;
+}
+
 /** Legacy priority helper: all named bookmakers now have equal priority. */
 export function belgianBookmakerPriority(value: unknown): number {
   return hasBookmaker(value) ? 0 : Number.MAX_SAFE_INTEGER;
