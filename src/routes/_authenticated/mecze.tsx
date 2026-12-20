@@ -270,7 +270,11 @@ function Mecze(){
  const scan=useMutation({
   mutationFn:runD1DailyScan,
   onSuccess:(result:D1ScanResult)=>{
-   toast.success("Skan zakończony: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych propozycji rynkowych."+
+   const oddsTier=result.selected_odds_by_bookmaker_tier;
+   const oddsSummary=oddsTier
+    ?" · kursy: Bwin "+oddsTier.bwin+", inne belgijskie "+oddsTier.belgian_alternatives+", pozostałe "+oddsTier.other_fallback
+    :"";
+   toast.success("Skan zakończony: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych propozycji rynkowych."+oddsSummary+
     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
    // The scan request has completed. Refreshes and coupon generation are
    // post-scan work and must not keep the primary scan button in its pending state.
