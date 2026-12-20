@@ -963,7 +963,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     paired_fixtures: liveCouponBaselineByFixture.size,
     baseline: couponSelectionMetricsForRows([...liveCouponBaselineByFixture.values()], liveCouponBaselineByFixture.size),
     candidates: couponEnhancementCandidates,
-    methodology: "Każdy kandydat jest dodatkiem do aktualnego modelu produkcyjnego Poisson z half-life 730 dni i prioru venue 4. Mierzymy najwyższy typ P > 65% na mecz, bez kursów historycznych. Kandydat i baseline są parowane na tych samych targetach; wybór tylko na pierwszym bloku chronologicznym, a walidacja i końcowy holdout pozostają nietknięte.",
+    methodology: "Chronologiczny podział identycznych targetów: pierwsze 60% development (wybór kandydatów), kolejne 20% validation, ostatnie 20% końcowy holdout. Każdy blok raportuje osobno baseline i kandydata, na tych samych meczach. W każdym meczu wybieramy najwyższy typ P > 65%, maksymalnie jeden typ na mecz; bez historycznych kursów nie mierzymy EV ani ROI.",
   };
 
   const calibrationCandidates = probabilityTemperatures.map((temperature) => {
