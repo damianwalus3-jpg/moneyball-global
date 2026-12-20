@@ -1038,37 +1038,6 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     }
   }
 
-  const calibrationBlock = (
-    rowsByStrength: Map<number, ScoredPrediction[]>,
-    start: number,
-    end: number,
-  ): CouponCalibrationRankingBlock => {
-    const blockTargets = targets.slice(start, end);
-    const fixtureIds = blockTargets.flatMap((target) =>
-      liveCouponBaselineByFixture.has(target.fixture_id) ? [target.fixture_id] : []);
-    const baselineRows = fixtureIds.flatMap((fixtureId) => {
-      const row = liveCouponBaselineByFixture.get(fixtureId);
-      return row ? [row] : [];
-    });
-    const penalizedByFixture = new Map((rowsByStrength.values().next().value ?? [])
-      .map((row) => [row.fixture_id, row]));
-    const strengthRows = rowsByStrength.get([...rowsByStrength.keys()][0] ?? 0);
-    void penalizedByFixture;
-    void strengthRows;
-    return {
-      paired_fixtures: fixtureIds.length,
-      baseline: couponSelectionMetricsForRows(baselineRows, fixtureIds.length),
-      calibrated: { overall: { eligible_picks: 0, wins: 0, hit_rate_percent: null, coverage_percent: 0, mean_probability_percent: null, brier_score: null, calibration_gap_percentage_points: null },
-        markets: {
-          "1X2": { eligible_picks: 0, wins: 0, hit_rate_percent: null, coverage_percent: 0, mean_probability_percent: null, brier_score: null, calibration_gap_percentage_points: null },
-          "DOUBLE_CHANCE": { eligible_picks: 0, wins: 0, hit_rate_percent: null, coverage_percent: 0, mean_probability_percent: null, brier_score: null, calibration_gap_percentage_points: null },
-          "GOALS": { eligible_picks: 0, wins: 0, hit_rate_percent: null, coverage_percent: 0, mean_probability_percent: null, brier_score: null, calibration_gap_percentage_points: null },
-        }},
-      hit_rate_change_percentage_points: null,
-      brier_improvement: null,
-      coverage_change_percentage_points: null,
-    };
-  };
   const calibrationBlockForStrength = (strength: number, start: number, end: number): CouponCalibrationRankingBlock => {
     const blockTargets = targets.slice(start, end);
     const rowsByFixture = new Map((calibratedRowsByStrength.get(strength) ?? []).map((row) => [row.fixture_id, row]));
