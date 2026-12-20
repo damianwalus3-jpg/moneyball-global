@@ -512,7 +512,9 @@ export function buildJackpotCoupon<T extends {
   match_id: string;
   probability: number | null;
   odds: number | null;
-}>(candidates: T[]): T[] {
+}>(candidates: T[], requiredLegs?: number): T[] {
+  if (requiredLegs != null &&
+      (!Number.isSafeInteger(requiredLegs) || requiredLegs < 1 || requiredLegs > 20)) return [];
   const bestByMatch = new Map<string, T>();
   for (const candidate of candidates) {
     const probability = Number(candidate.probability);
@@ -572,6 +574,7 @@ export function buildJackpotCoupon<T extends {
   }
 
   const qualified = states.filter((state) =>
+    (requiredLegs == null || state.legs.length === requiredLegs) &&
     state.odds >= JACKPOT_MIN_ODDS && state.odds <= JACKPOT_MAX_ODDS
   );
   // The target price is a constraint, not the objective. Inside the allowed
@@ -596,8 +599,10 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
   probability: number | null;
   odds: number | null;
 }>(candidates: T[]): T[] {
-  const historicalQuoteCandidate = buildJackpotCoupon(candidates);
-  if (historicalQuoteCandidate.length) return historicalQuoteCandidate;
+  // The automatic save boundary expects exactly three JACKPOT legs.
+  // A two-leg 2.80–3.00 combination is not a valid candidate for that endpoint.
+  const historicalQuoteCandidate = buildJackpotCoupon(candidates, COUPON_SIZE);
+  if (historicalQuoteCandidate.length === COUPON_SIZE) return historicalQuoteCandidate;
 
   const bestByMatch = new Map<string, T>();
   for (const candidate of candidates) {
@@ -695,7 +700,7 @@ export function buildAutomaticCouponPackage<T extends {
   mega.flat().forEach((candidate) => usedMatchIds.add(candidate.match_id));
 
   const afterMega = eligible.filter((candidate) => !usedMatchIds.has(candidate.match_id));
-  const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega) : [];
+  const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega, COUPON_SIZE) : [];
   if (jackpotCount === 1 && !jackpot.length) return null;
   if (jackpot.some((candidate) => usedMatchIds.has(candidate.match_id))) return null;
 
