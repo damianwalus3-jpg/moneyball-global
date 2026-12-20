@@ -23,6 +23,12 @@ export interface D1ApiFootballCircuitBreakerState {
 export function buildD1ApiFootballCircuitBreakerQuery(): string {
   return (
     "SELECT blocked_until_ms, source, failure_code FROM (" +
+      "SELECT CAST(strftime('%s', json_extract(summary, '$.api_football_cooldown_until')) AS INTEGER) * 1000 " +
+        "AS blocked_until_ms, 'results_sync_in_progress' AS source, 'RATE_LIMIT' AS failure_code " +
+      "FROM moneyball_result_sync_runs " +
+      "WHERE status = 'running' " +
+        "AND json_extract(summary, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
+      "UNION ALL " +
       "SELECT CAST(strftime('%s', completed_at) AS INTEGER) * 1000 + " +
         D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS +
         " AS blocked_until_ms, 'results_sync' AS source, 'RATE_LIMIT' AS failure_code " +
@@ -159,5 +165,27 @@ export async function readD1BrowserApiFootballCooldown(
       source: "browser_scan_state_unavailable",
       failure_code: "COOLDOWN_STATE_UNAVAILABLE",
     };
+  }
+}
+
+/** Persist a 429 marker immediately so the 15-minute archive cron sees it even
+ * while the 30-minute results scheduler is still processing other date feeds. */
+export async function recordD1ApiFootballRateLimitDuringRun(
+  db: D1DatabaseBinding,
+  now = new Date(),
+): Promise<boolean> {
+  const blockedUntil = new Date(now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS).toISOString();
+  try {
+    const result = await db.prepare(
+      "UPDATE moneyball_result_sync_runs SET summary = json_set(" +
+        "COALESCE(summary, '{}'), " +
+        "'$.api_football_cooldown_source', 'current_results_sync_rate_limit', " +
+        "'$.api_football_cooldown_until', ?) " +
+      "WHERE id = (SELECT id FROM moneyball_result_sync_runs " +
+        "WHERE status = 'running' ORDER BY scheduled_at DESC, id DESC LIMIT 1)"
+    ).bind(blockedUntil).run();
+    return result.success;
+  } catch {
+    return false;
   }
 }
