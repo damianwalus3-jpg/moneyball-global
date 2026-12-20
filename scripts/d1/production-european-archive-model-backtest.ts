@@ -281,6 +281,30 @@ async function main(): Promise<void> {
       "",
     ]);
   };
+  const couponPackageComparison = fullComparison.coupon_package_comparison;
+  const couponPackageTable = () => {
+    const rows = [
+      { label: "Development · 60%", value: couponPackageComparison.development },
+      { label: "Validation · 20%", value: couponPackageComparison.validation },
+      { label: "Untouched holdout · 20%", value: couponPackageComparison.holdout },
+    ];
+    return [
+      "| Okres | Pary kuponów | Baseline: wygrane / N | Trafność | Brier | Różne ligi: wygrane / N | Trafność | Brier | Δ trafności |",
+      "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+      ...rows.map(({ label, value }) =>
+        "| " + label +
+        " | " + value.paired_packages +
+        " | " + value.baseline.wins + " / " + value.baseline.packages +
+        " | " + percentage(value.baseline.hit_rate_percent) +
+        " | " + metric(value.baseline.brier_score) +
+        " | " + value.league_diversified.wins + " / " + value.league_diversified.packages +
+        " | " + percentage(value.league_diversified.hit_rate_percent) +
+        " | " + metric(value.league_diversified.brier_score) +
+        " | " + (value.hit_rate_change_percentage_points == null ? "n/a" : value.hit_rate_change_percentage_points.toFixed(1) + " pp") +
+        " |"),
+    ];
+  };
+
   const couponPromotionGate = (() => {
     const baselineValidation = couponModelById(validation, "equal_weighted_80")?.metrics ?? null;
     const baselineHoldout = couponModelById(holdout, "equal_weighted_80")?.metrics ?? null;
@@ -441,6 +465,21 @@ async function main(): Promise<void> {
     ...couponSelectionTable(holdout),
     "##### Full sample (descriptive only)",
     ...couponSelectionTable(fullComparison),
+    "",
+    "#### Kupony MEGA — porównanie całych pakietów 3-zdarzeniowych",
+    "- Odtworzenie baseline: trzy najlepsze unikalne mecze są zarezerwowane dla MAIN; następne sześć tworzy dwa MEGA po trzy zdarzenia.",
+    "- Wariant alternatywny szuka różnych lig w całej puli po rezerwacji MAIN, zachowując P >65% i nieużywanie tego samego meczu.",
+    "- Wygrana pakietu oznacza trafienie wszystkich trzech nóg. Prawdopodobieństwo łączone jest iloczynem trzech prawdopodobieństw; bez kursów historycznych nie jest to symulacja EV ani ROI.",
+    "- Dni z wystarczającą podażą (3 MAIN + 6 MEGA): **" + couponPackageComparison.days_with_nine_eligible_picks + " / " + couponPackageComparison.eligible_days + "**.",
+    "",
+    ...couponPackageTable(),
+    "",
+    "MEGA diversification gate: **" + (couponPackageComparison.league_diversified_promotion_gate_passed ? "PASS" : "NOT PASSED") +
+      "** — " + couponPackageComparison.promotion_gate_reason,
+    "",
+    couponPackageComparison.methodology,
+    couponPackageComparison.limitations,
+    "",
     "Development-selected coupon model: **" + (selectedCouponModelOnDevelopment?.label ?? "none — insufficient sample") + "**.",
     "Selected model on validation: " + (selectedCouponValidation
       ? "N " + selectedCouponValidation.metrics.eligible_picks + ", wins " + selectedCouponValidation.metrics.wins + ", hit rate " + percentage(selectedCouponValidation.metrics.hit_rate_percent) + ", coverage " + percentage(selectedCouponValidation.metrics.coverage_percent) + ", Brier " + metric(selectedCouponValidation.metrics.brier_score)
@@ -600,6 +639,7 @@ async function main(): Promise<void> {
       history_80: fullComparison.history_80,
       recency_candidates: fullComparison.recency_weighting_comparison.candidates,
       coupon_selection_comparison: fullComparison.coupon_selection_comparison,
+      coupon_package_comparison: fullComparison.coupon_package_comparison,
       coupon_model_enhancement_comparison: fullComparison.coupon_model_enhancement_comparison,
       league_strength_comparison: fullComparison.league_strength_comparison,
       probability_calibration_candidates: fullComparison.probability_calibration_comparison.candidates,
