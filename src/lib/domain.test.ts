@@ -1534,9 +1534,9 @@ describe("variable-leg JACKPOT settlement helpers", () => {
   it("calculates AKO, combined probability, payout and settlement for four JACKPOT legs", () => {
     expect(totalOdds([1.3, 1.3, 1.3, 1.3])).toBeCloseTo(2.856, 3);
     expect(combinedProbability([90, 90, 90, 90])).toBeCloseTo(65.61, 2);
-    expect(couponPayout(5, [1, 2, 3, 4].map(() => ({ odds: 1.3, status: "won" as const })))).toBeCloseTo(14.28, 2);
-    expect(couponStatus(["won", "won", "won", "won"])).toBe("won");
-    expect(couponStatus(["won", "pending", "won", "lost"])).toBe("lost");
+    expect(couponPayout(5, [1, 2, 3, 4].map(() => ({ odds: 1.3, status: "won" as const })), true)).toBeCloseTo(14.28, 2);
+    expect(couponStatus(["won", "won", "won", "won"], true)).toBe("won");
+    expect(couponStatus(["won", "pending", "won", "lost"], true)).toBe("lost");
   });
 });
 
