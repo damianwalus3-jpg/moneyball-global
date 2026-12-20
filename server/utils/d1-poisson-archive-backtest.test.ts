@@ -144,9 +144,14 @@ describe("chronological European archive Poisson backtest", () => {
     expect(comparison.candidates.some((candidate) => candidate.model_id === "temperature_recency_730d_0.7")).toBe(true);
     expect(comparison.candidates.some((candidate) => candidate.model_id === "elo_recency_730d_weight_0.1")).toBe(true);
     expect(comparison.candidates.every((candidate) => candidate.options.recency_half_life_days === 730)).toBe(true);
-    expect(comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
-    expect(comparison.candidates.every((candidate) => candidate.baseline_metrics.overall.eligible_picks >= 0)).toBe(true);
-    expect(comparison.methodology).toContain("tych samych targetach");
+    // With one chronological target the first 60% development block is empty;
+    // the single observation must remain in the final holdout, never leak into selection.
+    expect(comparison.candidates.every((candidate) => candidate.paired_fixtures === 0)).toBe(true);
+    expect(comparison.candidates.every((candidate) => candidate.validation_paired_fixtures === 0)).toBe(true);
+    expect(comparison.candidates.every((candidate) => candidate.holdout_paired_fixtures === 1)).toBe(true);
+    expect(comparison.candidates.every((candidate) => candidate.baseline_metrics.overall.eligible_picks === 0)).toBe(true);
+    expect(comparison.methodology).toContain("pierwsze 60% development");
+    expect(comparison.methodology).toContain("ostatnie 20% końcowy holdout");
   });
 
   it("rebuilds same-league Elo only from results strictly before kickoff", () => {
