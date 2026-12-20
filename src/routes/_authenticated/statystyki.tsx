@@ -39,7 +39,7 @@ function Statystyki(){
   </div>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
-    <div><h2 className="font-bold uppercase">Historia i skuteczność kuponów</h2><p className="mt-1 max-w-2xl text-xs text-muted-foreground">Każdy zapisany kupon liczony jest jeden raz. Skuteczność = wygrane ÷ (wygrane + przegrane). Kupony w grze, zwroty i anulowane nie zmieniają tego procentu.</p></div>
+    <div><h2 className="font-bold uppercase">Historia, skuteczność i finanse kuponów</h2><p className="mt-1 max-w-2xl text-xs text-muted-foreground">Każdy kupon jest liczony jeden raz. Skuteczność = wygrane ÷ (wygrane + przegrane). Kwoty finansowe pochodzą z rzeczywistych transakcji wypłat i zwrotów w rejestrze bankrolla, nie z przewidywanych kursów. Kupony w grze nie są doliczane do bilansu.</p></div>
     <Button size="sm" variant="outline" asChild><Link to="/kupony" search={{couponType:"ALL",couponDate:"all"}}>Otwórz pełną historię</Link></Button>
    </div>
    {couponQuery.isPending?<p className="mt-4 text-sm text-muted-foreground">Ładowanie historii kuponów…</p>:couponQuery.isError?<div role="alert" className="mt-4 text-sm text-destructive">Nie udało się pobrać historii kuponów: {couponQuery.error instanceof Error?couponQuery.error.message:"błąd odczytu D1"} <Button className="ml-2" size="sm" variant="outline" onClick={()=>void couponQuery.refetch()}>Ponów</Button></div>:<>
@@ -75,17 +75,19 @@ function Statystyki(){
          <span className={`rounded-full border border-current/20 px-2.5 py-1 text-[10px] font-bold ${financeTone}`}>{financeState}</span>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3">
-         <div><span className="text-xs text-muted-foreground">Wypłaty z wygranych brutto</span><div className="num mt-1 text-base font-semibold">{stats.totalReturned==null?"—":fmtMoney(stats.totalReturned)}</div></div>
-         <div><span className="text-xs text-muted-foreground">Stawki rozliczone</span><div className="num mt-1 text-base font-semibold">{stats.totalStaked==null?"—":fmtMoney(stats.totalStaked)}</div></div>
+          <div><span className="text-xs text-muted-foreground">Wypłacone z wygranych</span><div className="num mt-1 text-base font-semibold">{stats.grossWinnings==null?"—":fmtMoney(stats.grossWinnings)}</div></div>
+          <div><span className="text-xs text-muted-foreground">Zwroty (void / anulowane)</span><div className="num mt-1 text-base font-semibold">{stats.refunds==null?"—":fmtMoney(stats.refunds)}</div></div>
+          <div><span className="text-xs text-muted-foreground">Wszystkie wypłaty i zwroty</span><div className="num mt-1 text-base font-semibold">{stats.totalReturned==null?"—":fmtMoney(stats.totalReturned)}</div></div>
+          <div><span className="text-xs text-muted-foreground">Stawki rozliczone</span><div className="num mt-1 text-base font-semibold">{stats.totalStaked==null?"—":fmtMoney(stats.totalStaked)}</div></div>
+         </div>
+         <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm">
+          <span className="font-semibold">Wynik netto</span>
+          <strong className={`num text-lg ${financeTone}`}>{stats.netProfit==null?"—":fmtMoney(stats.netProfit)}</strong>
+         </div>
+         <div className="mt-2 flex items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">ROI</span><strong className="num">{fmtPct(stats.roi)}</strong></div>
+         <p className="mt-2 text-[10px] text-muted-foreground">Liczymy tylko faktyczne wpisy typu return powiązane z kuponem. Zwroty anulowanych i void kuponów są oddzielone od wypłat z wygranych. Brakującej kwoty nie szacujemy.</p>
         </div>
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm">
-         <span className="font-semibold">Wynik netto</span>
-         <strong className={`num text-lg ${financeTone}`}>{stats.netProfit==null?"—":fmtMoney(stats.netProfit)}</strong>
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">ROI</span><strong className="num">{fmtPct(stats.roi)}</strong></div>
-        <p className="mt-2 text-[10px] text-muted-foreground">Wypłata brutto zawiera zwróconą stawkę. Wynik netto odejmuje stawki wygranych i przegranych kuponów; void/anulowane nie są liczone jako wygrana.</p>
-       </div>
-       <div className="mt-4 border-t border-border pt-3">
+        <div className="mt-4 border-t border-border pt-3">
         <h4 className="text-xs font-bold uppercase text-muted-foreground">Historia skuteczności · {group.title}</h4>
         {typeMonthlyTrend.length===0?<p className="mt-2 text-xs text-muted-foreground">Brak rozliczonych kuponów tego rodzaju w historii miesięcznej.</p>:<div className="mt-3 space-y-2">
          {typeMonthlyTrend.map(month=><div key={month.key} className="grid grid-cols-[48px_1fr_auto] items-center gap-2">
@@ -98,14 +100,14 @@ function Statystyki(){
          </div>)}
         </div>}
        </div>
-       {stats.financialRecordsMissing>0&&<p className="mt-2 text-xs text-warning">Brakuje danych finansowych dla {stats.financialRecordsMissing} kuponów. ROI nie jest szacowane.</p>}
+       {stats.financialRecordsMissing>0&&<p className="mt-2 text-xs text-warning">Brakuje stawki lub wymaganej transakcji wypłaty/zwrotu dla {stats.financialRecordsMissing} rozliczonych kuponów. Bilans netto i ROI nie są szacowane.</p>}
       </article>;
      })}
     </div>
     {couponSummary.otherStatus>0&&<p className="mt-3 text-xs text-muted-foreground">Poza standardowymi statusami: {couponSummary.otherStatus} rekordów. Zostają wyłączone ze skuteczności.</p>}
 
 
-    <p className="mt-3 text-xs text-muted-foreground">Historia kuponów w tym zestawieniu obejmuje wyłącznie MAIN, MEGA, JACKPOT i TEST utworzone od 17 grudnia 2026 r. Analizy prognoz pozostają osobnym obszarem.</p>
+    <p className="mt-3 text-xs text-muted-foreground">Historia kuponów w tym zestawieniu obejmuje MAIN, MEGA, JACKPOT, TADZIA i TEST utworzone od 17 grudnia 2026 r. Analizy prognoz pozostają osobnym obszarem.</p>
    </>}
   </section>
   <section className="surface-hero analytics-section mt-4 p-4 sm:p-5">
