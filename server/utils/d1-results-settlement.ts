@@ -135,6 +135,17 @@ export function isD1PendingSettlementStatus(value: unknown): boolean {
 }
 
 /**
+ * Rejected model candidates are retained for audit, but they are not active
+ * selections and must not enter the pending result-settlement queue.
+ * Keep terminal rows eligible for replay before applying this predicate.
+ */
+export function isD1RejectedPredictionForSettlement(verdict: unknown, decisionStatus: unknown): boolean {
+  const normalizedVerdict = String(verdict ?? "").trim().toUpperCase();
+  const normalizedDecision = String(decisionStatus ?? "").trim().toUpperCase();
+  return normalizedVerdict === "ODRZUCONY" || normalizedDecision === "REJECTED";
+}
+
+/**
  * Coupon legs can be imported from older stores with non-canonical active
  * labels. Only the three explicit financial outcomes are terminal; unknown
  * labels must remain pending until a verified match result resolves them.

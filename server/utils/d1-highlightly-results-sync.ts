@@ -410,6 +410,7 @@ export interface HighlightlySyncSummary {
   coupons_settled?: number;
   predictions_found?: number;
   pending_predictions_seen?: number;
+  rejected_pending_predictions_ignored?: number;
   unsupported_pending_predictions?: number;
   unsupported_pending_market_selections?: Record<string, number>;
   coupon_leg_snapshot_settlements?: number;
@@ -528,7 +529,7 @@ export async function runD1HighlightlyResultsSync(
     provider_pages_fetched: 0, provider_matches_available: 0,
     matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
     predictions_settled: 0, coupons_settled: 0,
-    predictions_found: 0, pending_predictions_seen: 0, unsupported_pending_predictions: 0,
+    predictions_found: 0, pending_predictions_seen: 0, rejected_pending_predictions_ignored: 0, unsupported_pending_predictions: 0,
     unsupported_pending_market_selections: {}, coupon_leg_snapshot_settlements: 0,
     coupon_legs_found: 0, pending_coupon_legs_seen: 0, coupons_examined: 0, provider_errors: [],
   };
@@ -653,6 +654,7 @@ export async function runD1HighlightlyResultsSync(
       summary.coupons_settled = Number(summary.coupons_settled) + processed.coupons;
       summary.predictions_found = Number(summary.predictions_found) + processed.predictionsFound;
       summary.pending_predictions_seen = Number(summary.pending_predictions_seen) + processed.pendingPredictionsBefore;
+      summary.rejected_pending_predictions_ignored = Number(summary.rejected_pending_predictions_ignored) + processed.rejectedPendingIgnored;
       summary.unsupported_pending_predictions = Number(summary.unsupported_pending_predictions) + processed.unsupportedPendingPredictions;
       const unsupportedSelections = summary.unsupported_pending_market_selections ?? {};
       for (const [key, count] of Object.entries(processed.unsupportedMarketSelections)) {
