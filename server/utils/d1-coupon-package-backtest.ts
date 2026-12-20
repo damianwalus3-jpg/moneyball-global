@@ -24,7 +24,7 @@ export interface CouponPackageComparisonBlock {
 
 export interface CouponPackageBacktest {
   eligible_days: number;
-  days_with_six_eligible_picks: number;
+  days_with_nine_eligible_picks: number;
   development: CouponPackageComparisonBlock;
   validation: CouponPackageComparisonBlock;
   holdout: CouponPackageComparisonBlock;
@@ -88,9 +88,10 @@ function buildPackage(picks: CouponPackageHistoricalPick[]): PackageOutcome | nu
 function buildBaselinePackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
   const ordered = [...picks].sort((a, b) =>
     b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  const megaPool = ordered.slice(3, 9);
   const packages: PackageOutcome[] = [];
-  for (let index = 0; index + 3 <= Math.min(ordered.length, 6); index += 3) {
-    const next = buildPackage(ordered.slice(index, index + 3));
+  for (let index = 0; index + 3 <= megaPool.length; index += 3) {
+    const next = buildPackage(megaPool.slice(index, index + 3));
     if (next) packages.push(next);
   }
   return packages;
@@ -98,7 +99,7 @@ function buildBaselinePackages(picks: CouponPackageHistoricalPick[]): PackageOut
 
 function buildLeagueDiversifiedPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
   let remaining = [...picks].sort((a, b) =>
-    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id).slice(3, 9);
   const packages: PackageOutcome[] = [];
   for (let packageIndex = 0; packageIndex < 2; packageIndex += 1) {
     const selected: CouponPackageHistoricalPick[] = [];
@@ -135,7 +136,7 @@ function blockMetrics(
   const diversified: PackageOutcome[] = [];
   for (const date of dates) {
     const picks = picksByDate.get(date) ?? [];
-    if (picks.length < 6) continue;
+    if (picks.length < 9) continue;
     baseline.push(...buildBaselinePackages(picks));
     diversified.push(...buildLeagueDiversifiedPackages(picks));
   }
@@ -219,7 +220,7 @@ export function evaluateThreeLegMegaPackageBacktest(
   }
   return {
     eligible_days: orderedDates.length,
-    days_with_six_eligible_picks: orderedDates.filter((date) => (picksByDate.get(date)?.length ?? 0) >= 6).length,
+    days_with_nine_eligible_picks: orderedDates.filter((date) => (picksByDate.get(date)?.length ?? 0) >= 9).length,
     development,
     validation,
     holdout,
