@@ -250,6 +250,44 @@ async function main(): Promise<void> {
   const selectedCouponValidation = couponModelById(validation, selectedCouponModelOnDevelopment?.model_id ?? null);
   const selectedCouponHoldout = couponModelById(holdout, selectedCouponModelOnDevelopment?.model_id ?? null);
   const couponPackageThresholdSweep = fullComparison.coupon_package_threshold_sweep;
+  const softMegaSweep = fullComparison.coupon_package_comparison.soft_diversification_sweep;
+  const softMegaMetric = (value: typeof softMegaSweep.candidates[number]["development"]["candidate"]) =>
+    value.packages === 0
+      ? "—"
+      : value.wins + "/" + value.packages + " (" + percentage(value.hit_rate_percent) + ", Brier " + metric(value.brier_score) + ")";
+  const softMegaTable = () => [
+    "#### MEGA — miękka dywersyfikacja z limitem utraty prawdopodobieństwa",
+    "- Najpierw rezerwujemy 3 MAIN. Dla MEGA wybieramy inne ligi tylko wtedy, gdy ich P jest nie niższe niż najlepszy dostępny typ minus ustalony margines.",
+    "- Margines jest wybierany wyłącznie na development: trafność, potem Brier. Ten sam wybrany margines jest sprawdzany na validation i nietkniętym holdoucie.",
+    "",
+    "| Maksymalny spadek P | Development baseline | Development kandydat | Zmiana trafności | Poprawa Brier |",
+    "|---:|---:|---:|---:|---:|",
+    ...softMegaSweep.candidates.map((row) =>
+      "| " + row.max_probability_drop_percentage_points + " pp | " +
+      softMegaMetric(row.development.baseline) + " | " +
+      softMegaMetric(row.development.candidate) + " | " +
+      (row.development.hit_rate_change_percentage_points == null ? "—" : row.development.hit_rate_change_percentage_points.toFixed(1) + " pp") + " | " +
+      metric(row.development.brier_improvement) + " |"),
+    "",
+    "Wybrany na development: **" + (softMegaSweep.selected_max_probability_drop_percentage_points == null
+      ? "brak — za mała próba"
+      : softMegaSweep.selected_max_probability_drop_percentage_points + " pp") + "**.",
+    "Validation: " + (softMegaSweep.validation
+      ? "N=" + softMegaSweep.validation.paired_packages +
+        ", baseline " + softMegaMetric(softMegaSweep.validation.baseline) +
+        ", kandydat " + softMegaMetric(softMegaSweep.validation.candidate) +
+        ", zmiana " + (softMegaSweep.validation.hit_rate_change_percentage_points == null ? "—" : softMegaSweep.validation.hit_rate_change_percentage_points.toFixed(1) + " pp")
+      : "brak wybranego wariantu") + ".",
+    "Untouched holdout: " + (softMegaSweep.holdout
+      ? "N=" + softMegaSweep.holdout.paired_packages +
+        ", baseline " + softMegaMetric(softMegaSweep.holdout.baseline) +
+        ", kandydat " + softMegaMetric(softMegaSweep.holdout.candidate) +
+        ", zmiana " + (softMegaSweep.holdout.hit_rate_change_percentage_points == null ? "—" : softMegaSweep.holdout.hit_rate_change_percentage_points.toFixed(1) + " pp")
+      : "brak wybranego wariantu") + ".",
+    "Promotion gate: **" + (softMegaSweep.promotion_gate_passed ? "PASS" : "NOT PASSED") + "** — " + softMegaSweep.promotion_gate_reason,
+    "",
+    "To nadal test prognoz, nie historycznych kursów: przed jakąkolwiek zmianą live wymagane jest osobne sprawdzenie świeżych kursów, EV >= +3% i rzeczywistego zapisu kuponów.",
+  ];
   const couponPackageThresholdTable = () => [
     "| Minimalny próg P | Dni z 9 unikalnymi meczami | Development | Validation | Nietknięty holdout |",
     "|---:|---:|---:|---:|---:|",
@@ -463,6 +501,8 @@ async function main(): Promise<void> {
     "",
     ...couponPackageThresholdTable(),
     "",
+    ...softMegaTable(),
+    "",
     "To historyczna analiza prawdopodobieństw. Bez historycznych kursów nie potwierdza EV >= +3%, świeżości kursów ani ROI. Progi pozostają eksperymentalne i nie zmieniają live P>65%.",
     "",
     "Development-selected coupon model: **" + (selectedCouponModelOnDevelopment?.label ?? "none — insufficient sample") + "**.",
@@ -625,6 +665,7 @@ async function main(): Promise<void> {
       recency_candidates: fullComparison.recency_weighting_comparison.candidates,
       coupon_selection_comparison: fullComparison.coupon_selection_comparison,
       coupon_package_comparison: fullComparison.coupon_package_comparison,
+      soft_mega_diversification_sweep: fullComparison.coupon_package_comparison.soft_diversification_sweep,
       coupon_package_threshold_sweep: fullComparison.coupon_package_threshold_sweep,
       coupon_model_enhancement_comparison: fullComparison.coupon_model_enhancement_comparison,
       league_strength_comparison: fullComparison.league_strength_comparison,
