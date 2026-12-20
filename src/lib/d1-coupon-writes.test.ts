@@ -44,6 +44,21 @@ describe("D1 transactional coupon request validation", () => {
     })).toThrow("Typ kuponu");
   });
 
+  it("accepts Kupony Tadzia only as an exact three-leg coupon", () => {
+    const parsed = parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA, predictionB, predictionC]],
+      options: { namePrefix: "MONEYBALL AUTO TADZIA", couponType: "TADZIA", targetLegs: 3, stake: 5 },
+    });
+    expect(parsed.options.couponType).toBe("TADZIA");
+    expect(parsed.coupons[0]).toHaveLength(3);
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      coupons: [[predictionA]],
+      options: { namePrefix: "TADZIA", couponType: "TADZIA", targetLegs: 1, stake: 5 },
+    })).toThrow("Typ kuponu");
+  });
+
   it("accepts a JACKPOT coupon with a variable number of legs and AKO near 3.00", () => {
     const parsed = parseMoneyballCouponCreateRequest({
       request_id: requestId,
