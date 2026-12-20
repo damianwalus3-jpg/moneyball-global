@@ -95,6 +95,53 @@ describe("three-leg MEGA package benchmark", () => {
     expect(sweep.promotion_gate_passed).toBe(true);
   });
 
+  it("benchmarks market preference only within a small same-fixture probability loss", () => {
+    const picks = Array.from({ length: 100 }, (_, dayIndex) => {
+      const kickoff = new Date(Date.parse(date) + dayIndex * 86_400_000).toISOString();
+      const day = dayIndex * 12;
+      const main = [
+        { fixture_id: day + 1, league_id: 1, kickoff_at: kickoff, probability_percent: 99, hit: true, market: "DOUBLE_CHANCE" as const, market_alternatives: [{ market: "DOUBLE_CHANCE" as const, probability_percent: 99, hit: true }] },
+        { fixture_id: day + 2, league_id: 2, kickoff_at: kickoff, probability_percent: 98, hit: true, market: "DOUBLE_CHANCE" as const, market_alternatives: [{ market: "DOUBLE_CHANCE" as const, probability_percent: 98, hit: true }] },
+        { fixture_id: day + 3, league_id: 3, kickoff_at: kickoff, probability_percent: 97, hit: true, market: "DOUBLE_CHANCE" as const, market_alternatives: [{ market: "DOUBLE_CHANCE" as const, probability_percent: 97, hit: true }] },
+      ];
+      const mega = Array.from({ length: 6 }, (_, index) => {
+        const probability = 90 - index;
+        return {
+          fixture_id: day + 4 + index,
+          league_id: 10,
+          kickoff_at: kickoff,
+          probability_percent: probability,
+          hit: false,
+          market: "1X2" as const,
+          market_alternatives: [
+            { market: "1X2" as const, probability_percent: probability, hit: false },
+            { market: "DOUBLE_CHANCE" as const, probability_percent: probability - 1, hit: true },
+            { market: "GOALS" as const, probability_percent: probability - 2, hit: false },
+          ],
+        };
+      });
+      const reserve = [
+        { fixture_id: day + 10, league_id: 20, kickoff_at: kickoff, probability_percent: 83, hit: false, market: "1X2" as const, market_alternatives: [{ market: "1X2" as const, probability_percent: 83, hit: false }] },
+        { fixture_id: day + 11, league_id: 21, kickoff_at: kickoff, probability_percent: 82, hit: false, market: "1X2" as const, market_alternatives: [{ market: "1X2" as const, probability_percent: 82, hit: false }] },
+        { fixture_id: day + 12, league_id: 22, kickoff_at: kickoff, probability_percent: 81, hit: false, market: "1X2" as const, market_alternatives: [{ market: "1X2" as const, probability_percent: 81, hit: false }] },
+      ];
+      return [...main, ...mega, ...reserve];
+    }).flat();
+
+    const result = evaluateThreeLegMegaPackageBacktest(picks);
+    const sweep = result.market_selection_sweep;
+    expect(sweep.candidates).toHaveLength(12);
+    expect(sweep.selected_preferred_market_order).toEqual(["DOUBLE_CHANCE", "GOALS", "1X2"]);
+    expect(sweep.selected_max_probability_drop_percentage_points).toBe(1);
+    expect(sweep.selected_development?.paired_packages).toBeGreaterThanOrEqual(30);
+    expect(sweep.selected_development?.hit_rate_change_percentage_points).toBeGreaterThan(0);
+    expect(sweep.validation?.paired_packages).toBeGreaterThanOrEqual(30);
+    expect(sweep.holdout?.paired_packages).toBeGreaterThanOrEqual(30);
+    expect(sweep.validation?.hit_rate_change_percentage_points).toBeGreaterThan(0);
+    expect(sweep.holdout?.hit_rate_change_percentage_points).toBeGreaterThan(0);
+    expect(sweep.promotion_gate_passed).toBe(true);
+  });
+
   it("accepts negative signed D1 fixture and league identifiers", () => {
     const result = evaluateThreeLegMegaPackageBacktest([
       { fixture_id: -1, league_id: -10, kickoff_at: date, probability_percent: 95, hit: true },

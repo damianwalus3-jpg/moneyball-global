@@ -626,6 +626,23 @@ export interface D1CouponPackageSoftDiversificationSweep {
   promotion_gate_reason: string;
 }
 
+export type D1CouponPackageMarket = "1X2" | "DOUBLE_CHANCE" | "GOALS";
+
+export interface D1CouponPackageMarketSelectionSweep {
+  candidates: Array<{
+    preferred_market_order: D1CouponPackageMarket[];
+    max_probability_drop_percentage_points: number;
+    development: D1CouponPackageStrategyComparisonBlock;
+  }>;
+  selected_preferred_market_order: D1CouponPackageMarket[] | null;
+  selected_max_probability_drop_percentage_points: number | null;
+  selected_development: D1CouponPackageStrategyComparisonBlock | null;
+  validation: D1CouponPackageStrategyComparisonBlock | null;
+  holdout: D1CouponPackageStrategyComparisonBlock | null;
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+}
+
 export interface D1CouponPackageBacktest {
   threshold_probability_percent: number;
   eligible_days: number;
@@ -634,6 +651,7 @@ export interface D1CouponPackageBacktest {
   validation: D1CouponPackageComparisonBlock;
   holdout: D1CouponPackageComparisonBlock;
   soft_diversification_sweep: D1CouponPackageSoftDiversificationSweep;
+  market_selection_sweep: D1CouponPackageMarketSelectionSweep;
   league_diversified_promotion_gate_passed: boolean;
   promotion_gate_reason: string;
   methodology: string;

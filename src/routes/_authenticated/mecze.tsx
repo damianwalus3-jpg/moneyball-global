@@ -668,6 +668,92 @@ function Mecze(){
          <p className="mt-1 text-[11px] text-muted-foreground">Ten eksperyment nie zmienia live. Publiczne archiwum nie zawiera historycznych kursów — przed wdrożeniem wymagany jest osobny shadow test na świeżych kursach i EV ≥ +3%.</p>
         </div>;
        })()}
+       {depth.coupon_package_comparison?.market_selection_sweep&&(()=> {
+        const sweep=depth.coupon_package_comparison.market_selection_sweep;
+        const packageCell=(value:{packages:number;wins:number;hit_rate_percent:number|null;brier_score:number|null})=>
+         value.packages===0?"—":value.wins+"/"+value.packages+" · "+percent(value.hit_rate_percent)+" · Brier "+metric(value.brier_score);
+        const comparisonLine=(label:string,value:typeof sweep.validation)=>
+         value?<div className="grid grid-cols-[1.15fr_1fr_1fr_.7fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+          <div>{label} · N={value.paired_packages}</div>
+          <div className="num">{packageCell(value.baseline)}</div>
+          <div className="num">{packageCell(value.candidate)}</div>
+          <div className="num">{value.hit_rate_change_percentage_points==null?"—":signed(value.hit_rate_change_percentage_points," pp")}</div>
+         </div>:null;
+        return <div className="mt-3 rounded-lg border border-primary/20 p-3">
+         <div className="font-semibold text-sm">MEGA — wybór rynku przy podobnym P</div>
+         <p className="mt-1 text-xs text-muted-foreground">Baseline używa najwyższego P spośród 1X2, Double Chance i GOALS. Kandydat najpierw rezerwuje trzy najlepsze mecze dla MAIN, a dla MEGA preferuje wskazany rynek tylko wtedy, gdy jego P jest najwyżej o wybrany margines niższe od najlepszego rynku tego samego spotkania. Margines i kolejność rynków wybierane są tylko na development.</p>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[850px]">
+           <div className="grid grid-cols-[1.25fr_.65fr_1fr_1fr_.7fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Preferencja rynku</div><div>Spadek P</div><div>Development baseline</div><div>Development kandydat</div><div>Zmiana</div>
+           </div>
+           {sweep.candidates.map((row,index)=><div key={row.preferred_market_order.join("-")+"-"+row.max_probability_drop_percentage_points+"-"+index} className="grid grid-cols-[1.25fr_.65fr_1fr_1fr_.7fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+            <div>{row.preferred_market_order.join(" → ")}</div>
+            <div className="num">{row.max_probability_drop_percentage_points} pp</div>
+            <div className="num">{packageCell(row.development.baseline)}</div>
+            <div className="num">{packageCell(row.development.candidate)}</div>
+            <div className="num">{row.development.hit_rate_change_percentage_points==null?"—":signed(row.development.hit_rate_change_percentage_points," pp")}</div>
+           </div>)}
+          </div>
+         </div>
+         <div className="mt-3 text-xs font-semibold">Niezależna kontrola wybranego wariantu</div>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[700px]">
+           <div className="grid grid-cols-[1.15fr_1fr_1fr_.7fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Okres</div><div>Baseline</div><div>Kandydat</div><div>Zmiana</div>
+           </div>
+           {comparisonLine("Walidacja",sweep.validation)}
+           {comparisonLine("Holdout",sweep.holdout)}
+          </div>
+         </div>
+         <p className="mt-2 text-xs font-semibold">Wybrany na development: {sweep.selected_preferred_market_order?sweep.selected_preferred_market_order.join(" → ")+" / "+sweep.selected_max_probability_drop_percentage_points+" pp":"brak — za mała próba"}. {sweep.promotion_gate_passed?"Wariant spełnił wstępny próg testu.":"Nie ma potwierdzenia do zmiany generatora."} {sweep.promotion_gate_reason}</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">To porównanie prognoz, nie kursów historycznych. Nie potwierdza EV ≥ +3%, świeżości kursów ani ROI. Żadna zmiana live nie następuje bez przejścia walidacji, holdoutu i dodatkowego shadow testu.</p>
+        </div>;
+       })()}
+       {depth.coupon_package_comparison?.market_selection_sweep&&(()=> {
+        const sweep=depth.coupon_package_comparison.market_selection_sweep;
+        const packageCell=(value:{packages:number;wins:number;hit_rate_percent:number|null;brier_score:number|null})=>
+         value.packages===0?"—":value.wins+"/"+value.packages+" · "+percent(value.hit_rate_percent)+" · Brier "+metric(value.brier_score);
+        const comparisonLine=(label:string,value:typeof sweep.validation)=>
+         value?<div className="grid grid-cols-[1.2fr_1fr_1fr_.7fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+          <div>{label} · N={value.paired_packages}</div>
+          <div className="num">{packageCell(value.baseline)}</div>
+          <div className="num">{packageCell(value.candidate)}</div>
+          <div className="num">{value.hit_rate_change_percentage_points==null?"—":signed(value.hit_rate_change_percentage_points," pp")}</div>
+         </div>:null;
+        const marketLabel=(markets:string[]|null)=>markets?markets.map(m=>m==="DOUBLE_CHANCE"?"Double Chance":m==="GOALS"?"Gole":"1X2").join(" → "):"brak";
+        return <div className="mt-3 rounded-lg border border-border p-3">
+         <div className="font-semibold text-sm">MEGA — dobór rynku przy podobnym P</div>
+         <p className="mt-1 text-xs text-muted-foreground">Dla każdego meczu porównujemy 1X2, Double Chance i GOALS. Trzy najlepsze mecze są rezerwowane dla MAIN. W pozostałych MEGA alternatywny rynek jest wybierany tylko wtedy, gdy jego P jest najwyżej o wskazany margines niższe od najlepszego P w tym samym meczu. Kolejność rynków i margines wybieramy tylko na development, a następnie sprawdzamy na walidacji i nietkniętym holdoucie.</p>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[760px]">
+           <div className="grid grid-cols-[1.2fr_.7fr_1fr_1fr_.7fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Priorytet rynku</div><div>Spadek P</div><div>Development baseline</div><div>Kandydat</div><div>Zmiana</div>
+           </div>
+           {sweep.candidates.map((row,index)=><div key={marketLabel(row.preferred_market_order)+"-"+row.max_probability_drop_percentage_points+"-"+index} className="grid grid-cols-[1.2fr_.7fr_1fr_1fr_.7fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+            <div>{marketLabel(row.preferred_market_order)}</div>
+            <div className="num">{row.max_probability_drop_percentage_points} pp</div>
+            <div className="num">{packageCell(row.development.baseline)}</div>
+            <div className="num">{packageCell(row.development.candidate)}</div>
+            <div className="num">{row.development.hit_rate_change_percentage_points==null?"—":signed(row.development.hit_rate_change_percentage_points," pp")}</div>
+           </div>)}
+          </div>
+         </div>
+         <div className="mt-3 text-xs font-semibold">Niezależna kontrola wybranego wariantu</div>
+         <p className="mt-1 text-[11px] text-muted-foreground">Wybrany na development: {marketLabel(sweep.selected_preferred_market_order)} / {sweep.selected_max_probability_drop_percentage_points==null?"brak":sweep.selected_max_probability_drop_percentage_points+" pp"}.</p>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[700px]">
+           <div className="grid grid-cols-[1.2fr_1fr_1fr_.7fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Okres</div><div>Baseline</div><div>Kandydat</div><div>Zmiana</div>
+           </div>
+           {comparisonLine("Walidacja",sweep.validation)}
+           {comparisonLine("Holdout",sweep.holdout)}
+          </div>
+         </div>
+         <p className="mt-2 text-xs font-semibold">{sweep.promotion_gate_passed?"Wariant spełnił wstępny próg testu.":"Nie ma potwierdzenia do zmiany generatora."} {sweep.promotion_gate_reason}</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">Archiwum nie zawiera historycznych kursów, więc wynik nie potwierdza EV ≥ +3%, świeżości kursów ani ROI. Ten test nie zmienia produkcyjnych kuponów.</p>
+        </div>;
+       })()}
        {depth.coupon_package_threshold_sweep&&depth.coupon_package_threshold_sweep.length>0&&(()=> {
         const rows=depth.coupon_package_threshold_sweep;
         const packageCell=(value:{packages:number;wins:number;hit_rate_percent:number|null})=>

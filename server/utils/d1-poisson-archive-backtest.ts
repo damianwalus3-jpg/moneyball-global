@@ -1008,12 +1008,22 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const couponPackagePicks = targets.flatMap((target) => {
     const row = liveCouponBaselineByFixture.get(target.fixture_id);
     if (!row?.coupon_pick) return [];
+    const markets = ["1X2", "DOUBLE_CHANCE", "GOALS"] as const;
     return [{
       fixture_id: target.fixture_id,
       league_id: target.league_id,
       kickoff_at: target.kickoff_at,
       probability_percent: row.coupon_pick.probability * 100,
       hit: row.coupon_pick.hit,
+      market: row.coupon_pick.market,
+      market_alternatives: markets.flatMap((market) => {
+        const alternative = row.coupon_market_picks[market];
+        return alternative ? [{
+          market,
+          probability_percent: alternative.probability * 100,
+          hit: alternative.hit,
+        }] : [];
+      }),
     }];
   });
   const couponPackageComparison = evaluateThreeLegMegaPackageBacktest(couponPackagePicks);

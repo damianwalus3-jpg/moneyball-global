@@ -1,9 +1,19 @@
+export type CouponPackageMarket = "1X2" | "DOUBLE_CHANCE" | "GOALS";
+
+export interface CouponPackageMarketAlternative {
+  market: CouponPackageMarket;
+  probability_percent: number;
+  hit: boolean;
+}
+
 export interface CouponPackageHistoricalPick {
   fixture_id: number;
   league_id: number;
   kickoff_at: string;
   probability_percent: number;
   hit: boolean;
+  market?: CouponPackageMarket;
+  market_alternatives?: CouponPackageMarketAlternative[];
 }
 
 export interface CouponPackageMetrics {
@@ -52,6 +62,21 @@ export interface CouponPackageSoftDiversificationSweep {
   promotion_gate_reason: string;
 }
 
+export interface CouponPackageMarketSelectionSweep {
+  candidates: Array<{
+    preferred_market_order: CouponPackageMarket[];
+    max_probability_drop_percentage_points: number;
+    development: CouponPackageStrategyComparisonBlock;
+  }>;
+  selected_preferred_market_order: CouponPackageMarket[] | null;
+  selected_max_probability_drop_percentage_points: number | null;
+  selected_development: CouponPackageStrategyComparisonBlock | null;
+  validation: CouponPackageStrategyComparisonBlock | null;
+  holdout: CouponPackageStrategyComparisonBlock | null;
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+}
+
 export interface CouponPackageBacktest {
   threshold_probability_percent: number;
   eligible_days: number;
@@ -60,6 +85,7 @@ export interface CouponPackageBacktest {
   validation: CouponPackageComparisonBlock;
   holdout: CouponPackageComparisonBlock;
   soft_diversification_sweep: CouponPackageSoftDiversificationSweep;
+  market_selection_sweep: CouponPackageMarketSelectionSweep;
   league_diversified_promotion_gate_passed: boolean;
   promotion_gate_reason: string;
   methodology: string;
@@ -254,6 +280,134 @@ function blockMetrics(
   };
 }
 
+function buildMarketAwarePackages(
+  picks: CouponPackageHistoricalPick[],
+  preferredMarkets: CouponPackageMarket[],
+  maxProbabilityDrop: number,
+): PackageOutcome[] {
+  // Preserve the live package order: reserve the three top overall fixtures
+  // for MAIN before any MEGA market substitution is attempted.
+  const ordered = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  const remaining = ordered.slice(3);
+  const selected = remaining.map((pick) => {
+    // Compare each alternative with the highest market probability for the
+    // same fixture, not with another fixture's probability.
+    const minimumProbability = Math.max(65, pick.probability_percent - maxProbabilityDrop);
+    const alternatives = pick.market_alternatives ?? [];
+    for (const market of preferredMarkets) {
+      const alternative = alternatives.find((candidate) =>
+        candidate.market === market &&
+        Number.isFinite(candidate.probability_percent) &&
+        candidate.probability_percent > 65 &&
+        candidate.probability_percent <= 100 &&
+        candidate.probability_percent >= minimumProbability);
+      if (alternative) {
+        return {
+          ...pick,
+          probability_percent: alternative.probability_percent,
+          hit: alternative.hit,
+          market: alternative.market,
+        };
+      }
+    }
+    return pick;
+  }).sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+
+  const packages: PackageOutcome[] = [];
+  for (let index = 0; index + 3 <= selected.length && packages.length < 2; index += 3) {
+    const next = buildPackage(selected.slice(index, index + 3));
+    if (next) packages.push(next);
+  }
+  return packages;
+}
+
+function evaluateMarketSelectionSweep(
+  developmentDates: string[],
+  validationDates: string[],
+  holdoutDates: string[],
+  picksByDate: Map<string, CouponPackageHistoricalPick[]>,
+  probabilityDrops: number[] = [0, 1, 2, 3, 5, 8],
+): CouponPackageMarketSelectionSweep {
+  const marketOrders: CouponPackageMarket[][] = [
+    ["DOUBLE_CHANCE", "GOALS", "1X2"],
+    ["GOALS", "DOUBLE_CHANCE", "1X2"],
+  ];
+  const candidates = marketOrders.flatMap((order) => probabilityDrops.map((drop) => ({
+    preferred_market_order: order,
+    max_probability_drop_percentage_points: drop,
+    development: comparePackageBlock(
+      developmentDates,
+      picksByDate,
+      (picks) => buildMarketAwarePackages(picks, order, drop),
+    ),
+  })));
+
+  const minimumPackages = 30;
+  const selected = candidates
+    .filter((candidate) =>
+      candidate.development.paired_packages >= minimumPackages &&
+      candidate.development.candidate.hit_rate_percent != null &&
+      candidate.development.candidate.brier_score != null)
+    .sort((left, right) =>
+      (right.development.candidate.hit_rate_percent ?? -Infinity) -
+        (left.development.candidate.hit_rate_percent ?? -Infinity) ||
+      (left.development.candidate.brier_score ?? Infinity) -
+        (right.development.candidate.brier_score ?? Infinity) ||
+      left.max_probability_drop_percentage_points - right.max_probability_drop_percentage_points ||
+      left.preferred_market_order.join(",").localeCompare(right.preferred_market_order.join(","))
+    )[0] ?? null;
+
+  const validation = selected
+    ? comparePackageBlock(validationDates, picksByDate,
+      (picks) => buildMarketAwarePackages(
+        picks, selected.preferred_market_order, selected.max_probability_drop_percentage_points,
+      ))
+    : null;
+  const holdout = selected
+    ? comparePackageBlock(holdoutDates, picksByDate,
+      (picks) => buildMarketAwarePackages(
+        picks, selected.preferred_market_order, selected.max_probability_drop_percentage_points,
+      ))
+    : null;
+
+  const gatePassed = Boolean(selected && validation && holdout &&
+    validation.paired_packages >= minimumPackages &&
+    holdout.paired_packages >= minimumPackages &&
+    validation.hit_rate_change_percentage_points != null &&
+    validation.hit_rate_change_percentage_points > 0 &&
+    validation.brier_improvement != null &&
+    validation.brier_improvement >= -0.01 &&
+    holdout.hit_rate_change_percentage_points != null &&
+    holdout.hit_rate_change_percentage_points > 0 &&
+    holdout.brier_improvement != null &&
+    holdout.brier_improvement >= -0.01);
+
+  let reason = "Brak wystarczających danych do wyboru wariantu na development.";
+  if (!selected) {
+    reason = "Development wymaga co najmniej 30 parowanych kuponów dla kandydata.";
+  } else if (!validation || !holdout ||
+      validation.paired_packages < minimumPackages || holdout.paired_packages < minimumPackages) {
+    reason = "Walidacja i nietknięty holdout wymagają co najmniej 30 parowanych kuponów każdy.";
+  } else if (!gatePassed) {
+    reason = "Preferowanie innego rynku przy zbliżonym P nie poprawiło trafności jednocześnie na walidacji i holdoucie przy Brier nie gorszym o więcej niż 0,01.";
+  } else {
+    reason = "Wybrany na development porządek rynków poprawił trafność w walidacji i holdoucie; nadal wymaga testu ze świeżymi kursami, EV i rzeczywistymi zapisami kuponów.";
+  }
+
+  return {
+    candidates,
+    selected_preferred_market_order: selected?.preferred_market_order ?? null,
+    selected_max_probability_drop_percentage_points: selected?.max_probability_drop_percentage_points ?? null,
+    selected_development: selected?.development ?? null,
+    validation,
+    holdout,
+    promotion_gate_passed: gatePassed,
+    promotion_gate_reason: reason,
+  };
+}
+
 function evaluateSoftDiversificationSweep(
   developmentDates: string[],
   validationDates: string[],
@@ -373,6 +527,9 @@ export function evaluateThreeLegMegaPackageBacktest(
   const softDiversificationSweep = evaluateSoftDiversificationSweep(
     developmentDates, validationDates, holdoutDates, picksByDate,
   );
+  const marketSelectionSweep = evaluateMarketSelectionSweep(
+    developmentDates, validationDates, holdoutDates, picksByDate,
+  );
   const minimumPackages = 30;
   const gatePassed = validation.paired_packages >= minimumPackages &&
     holdout.paired_packages >= minimumPackages &&
@@ -400,9 +557,10 @@ export function evaluateThreeLegMegaPackageBacktest(
     validation,
     holdout,
     soft_diversification_sweep: softDiversificationSweep,
+    market_selection_sweep: marketSelectionSweep,
     league_diversified_promotion_gate_passed: gatePassed,
     promotion_gate_reason: gateReason,
-    methodology: "Dla każdej daty Europe/Brussels bierzemy prognozy ściśle powyżej " + minimumProbabilityPercent + "%. Trzy najwyższe rezerwujemy dla MAIN, a następne sześć unikalnych meczów tworzy dwa kupony MEGA po trzy zdarzenia. Baseline dzieli je według P 3+3; wariant eksperymentalny preferuje różne ligi. Osobny soft sweep wybiera na development dopuszczalny spadek P o 1/2/3/5/8 pp i dopiero wybrany wariant sprawdza na validation oraz nietkniętym holdoucie. Do pełnych dwóch MEGA potrzeba co najmniej dziewięciu kwalifikujących się spotkań. Daty są dzielone chronologicznie 60/20/20.",
+    methodology: "Dla każdej daty Europe/Brussels bierzemy prognozy ściśle powyżej " + minimumProbabilityPercent + "%. Trzy najwyższe rezerwujemy dla MAIN, a następne sześć unikalnych meczów tworzy dwa kupony MEGA po trzy zdarzenia. Baseline dzieli je według P 3+3; wariant eksperymentalny preferuje różne ligi. Osobny soft sweep wybiera na development dopuszczalny spadek P o 1/2/3/5/8 pp i sprawdza wybrany wariant na validation oraz holdoucie. Dodatkowy sweep porównuje priorytet rynku Double Chance/GOALS/1X2 przy maksymalnym spadku P 0/1/2/3/5/8 pp; trzy MAIN pozostają zarezerwowane według najwyższego ogólnego P. Oba warianty są wybierane tylko na development, a oceniane na tych samych okresach validation i holdout. Do pełnych dwóch MEGA potrzeba co najmniej dziewięciu kwalifikujących się spotkań. Daty są dzielone chronologicznie 60/20/20.",
     limitations: "To symulacja jakości trzech połączonych prognoz, nie pełne odtworzenie kuponów na prawdziwych kursach. Archiwum nie zawiera wiarygodnych historycznych kursów, więc nie odtwarza świeżości, EV>=+3%, dostępności bukmachera, dokładnych składów pakietów live, kursu łącznego ani ROI. Wyniki nie uzasadniają zmiany produkcyjnego generatora bez kolejnego testu na świeżych kursach.",
   };
 }
