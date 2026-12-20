@@ -271,10 +271,20 @@ describe("balanced allocation of two MEGA coupons", () => {
     expect(balanced.validation.hit_rate_change_percentage_points).toBe(50);
     expect(balanced.holdout.hit_rate_change_percentage_points).toBe(50);
     expect(balanced.promotion_gate_passed).toBe(true);
+    expect(balanced.development.baseline_portfolio.days).toBe(60);
+    expect(balanced.development.baseline_portfolio.days_with_at_least_one_win).toBe(0);
+    expect(balanced.development.candidate_portfolio.days_with_at_least_one_win).toBe(60);
+    expect(balanced.development.candidate_portfolio.days_with_exactly_one_win).toBe(60);
+    expect(balanced.development.candidate_portfolio.days_with_two_wins).toBe(0);
+    expect(balanced.development.candidate_portfolio.mean_wins_per_day).toBe(1);
+    expect(balanced.development.at_least_one_win_day_rate_change_percentage_points).toBe(100);
     expect(result.rank_partition_sweep.candidates).toHaveLength(9);
     expect(result.rank_partition_sweep.selected_first_coupon_ranks).toEqual([0, 3, 4]);
     expect(result.rank_partition_sweep.validation?.hit_rate_change_percentage_points).toBe(50);
     expect(result.rank_partition_sweep.holdout?.hit_rate_change_percentage_points).toBe(50);
+    expect(result.rank_partition_sweep.validation?.baseline_portfolio.days_with_at_least_one_win).toBe(0);
+    expect(result.rank_partition_sweep.validation?.candidate_portfolio.days_with_at_least_one_win).toBe(20);
+    expect(result.rank_partition_sweep.validation?.mean_wins_per_day_change).toBe(1);
     expect(result.rank_partition_sweep.promotion_gate_passed).toBe(true);
   });
 
