@@ -627,6 +627,30 @@ function Mecze(){
          <p className="mt-1 text-[11px] text-muted-foreground">Ograniczenie: brak wiarygodnych historycznych kursów — test nie odtwarza EV ≥ +3%, świeżości kursów, dostępności ofert ani ROI. Nawet zaliczony test nie wystarcza samodzielnie do wdrożenia bez dodatkowego testu na świeżych kursach.</p>
         </div>;
        })()}
+       {depth.coupon_package_threshold_sweep&&depth.coupon_package_threshold_sweep.length>0&&(()=> {
+        const rows=depth.coupon_package_threshold_sweep;
+        const packageCell=(value:{packages:number;wins:number;hit_rate_percent:number|null})=>
+         value.packages===0?"—":value.wins+"/"+value.packages+" · "+percent(value.hit_rate_percent);
+        return <div className="mt-3 rounded-lg border border-border p-3">
+         <div className="font-semibold text-sm">Próg skuteczności MEGA — porównanie selekcji</div>
+         <p className="mt-1 text-xs text-muted-foreground">Sprawdzamy, czy ostrzejszy próg P zwiększa trafność kompletnych kuponów 3-zdarzeniowych i ile dni nadal ma podaż 3 MAIN + 6 MEGA. To test historyczny; live pozostaje przy P&gt;65% do czasu potwierdzenia wyniku z kursami.</p>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[760px]">
+           <div className="grid grid-cols-[.65fr_.8fr_1.25fr_1.25fr_1.25fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Próg P</div><div>Dni z 9 meczami</div><div>Development · trafione/N</div><div>Walidacja · trafione/N</div><div>Holdout · trafione/N</div>
+           </div>
+           {rows.map(row=><div key={row.threshold_probability_percent} className="grid grid-cols-[.65fr_.8fr_1.25fr_1.25fr_1.25fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+            <div className="num font-semibold">&gt;{row.threshold_probability_percent}%</div>
+            <div className="num">{row.days_with_nine_eligible_picks}/{row.eligible_days}</div>
+            <div className="num">{packageCell(row.development)}</div>
+            <div className="num">{packageCell(row.validation)}</div>
+            <div className="num">{packageCell(row.holdout)}</div>
+           </div>)}
+          </div>
+         </div>
+         <p className="mt-2 text-[11px] text-muted-foreground">Liczba kuponów jest równie ważna jak procent trafień: przy wyższym progu część dni nie dostarcza dziewięciu różnych typów, więc nie da się utworzyć dwóch MEGA bez obniżenia wymagań.</p>
+        </div>;
+       })()}
        {depth.coupon_model_enhancement_comparison&&(()=> {
         const comparison=depth.coupon_model_enhancement_comparison;
         const rows=[
