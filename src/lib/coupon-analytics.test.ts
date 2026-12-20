@@ -79,11 +79,13 @@ describe("coupon analytics", () => {
     });
   });
 
-  it("calculates net result and ROI from stored stake and payout", () => {
+  it("calculates net result and ROI from the actual return ledger", () => {
     expect(summarizeCoupons([
-      coupon("1", "MEGA", "won", 5, 12),
-      coupon("2", "MEGA", "lost", 5, 0),
+      coupon("1", "MEGA", "won", 5, 12, 12, 1),
+      coupon("2", "MEGA", "lost", 5, 0, null, 0),
     ])).toMatchObject({
+      grossWinnings: 12,
+      refunds: 0,
       totalReturned: 12,
       totalStaked: 10,
       netProfit: 2,
@@ -91,21 +93,23 @@ describe("coupon analytics", () => {
     });
   });
 
-  it("reports gross paid winnings separately from net profit and excludes void refunds", () => {
+  it("separates actual winning payouts from void/cancel refunds in the net result", () => {
     expect(summarizeCoupons([
-      coupon("won", "MEGA", "won", 5, 12.5),
-      coupon("lost", "MEGA", "lost", 5, 0),
-      coupon("void", "MEGA", "void", 5, 5),
-      coupon("cancelled", "MEGA", "cancelled", 5, 5),
+      coupon("won", "MEGA", "won", 5, 12.5, 12.5, 1),
+      coupon("lost", "MEGA", "lost", 5, 0, null, 0),
+      coupon("void", "MEGA", "void", 5, 5, 5, 1),
+      coupon("cancelled", "MEGA", "cancelled", 5, 5, 5, 1),
     ])).toMatchObject({
       won: 1,
       lost: 1,
       void: 1,
       cancelled: 1,
-      totalReturned: 12.5,
-      totalStaked: 10,
+      grossWinnings: 12.5,
+      refunds: 10,
+      totalReturned: 22.5,
+      totalStaked: 20,
       netProfit: 2.5,
-      roi: 25,
+      roi: 12.5,
       financialRecordsMissing: 0,
     });
   });
