@@ -174,8 +174,8 @@ export function evaluateThreeLegMegaPackageBacktest(
   const picksByDate = new Map<string, CouponPackageHistoricalPick[]>();
   const bestByFixture = new Map<number, CouponPackageHistoricalPick>();
   for (const pick of picksInput) {
-    if (!Number.isSafeInteger(pick.fixture_id) || pick.fixture_id <= 0 ||
-        !Number.isSafeInteger(pick.league_id) || pick.league_id <= 0 ||
+    if (!Number.isSafeInteger(pick.fixture_id) || pick.fixture_id === 0 ||
+        !Number.isSafeInteger(pick.league_id) || pick.league_id === 0 ||
         !Number.isFinite(pick.probability_percent) ||
         pick.probability_percent <= 65 || pick.probability_percent > 100 ||
         typeof pick.hit !== "boolean") continue;
