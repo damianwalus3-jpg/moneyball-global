@@ -21,7 +21,6 @@ import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-re
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { fetchD1ApiFootballResults, getExactD1ApiFootballFixture } from "./d1-results-api-football";
 import {
-  D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
   readD1ApiFootballCircuitBreaker,
   shouldPauseD1ApiFootballAfterError,
   shouldSkipD1ApiFootballRequest,
