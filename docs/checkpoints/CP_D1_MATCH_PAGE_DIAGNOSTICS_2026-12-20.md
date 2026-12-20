@@ -45,3 +45,12 @@ Date: 2026-12-20 (Europe/Brussels)
 - Branch `fix/bound-browser-odds-scan-duration-20261220` caps odds pagination to 5 pages per scan. The existing local cursor preserves the next page, and the UI already exposes a continuation action when more pages remain.
 - Daily and per-minute API quotas, freshness rules, fixture scope, model thresholds, and coupon logic are unchanged.
 - This bounds one part of the scan. The full authenticated end-to-end scan still needs confirmation on the user's Android browser after deployment.
+
+
+## Follow-up — API-Football archive catalogue parameter bug (2026-12-20)
+
+- User screenshots show API-Football archive import failing for seasons 2025 with `page: The Page field do not exist`, and 2024/2026 with rate-limit errors. The archive dashboard reports 46 OpenFootball league-seasons / 11,259 matches, but zero API-Football league-seasons, zero standings rows, and zero xG rows.
+- Official API-Football v3 documentation lists `season` as a supported `/leagues` query parameter and does not list `page`; this endpoint returns the filtered league catalogue in one response. Pagination is documented for endpoints such as `/players` and `/odds/mapping`, not `/leagues`. Source: https://www.api-football.com/documentation_v3
+- Branch `fix/api-football-league-catalog-pagination-20261220` removes the unsupported `page` parameter from `/leagues?season=YYYY` and marks that filtered catalogue response complete in one request. A regression test asserts the exact supported path.
+- This does not bypass API rate limits. Existing shared cooldown and request budget remain in force. Once the cooldown expires, the importer can retry the season catalogues correctly.
+- This does not yet populate standings/fixtures/xG; those remain separate importer stages and must be verified from production archive counts.
