@@ -70,3 +70,16 @@ Branch: `benchmark/three-leg-mega-package-selection-20261220`
 - Corrected `coupon_live_promotion_gate`: **NOT PASSED** — development retained the live 730-day model. The previous apparent 365-day PASS compared against equal-weighted-80 and must not be used as evidence for production promotion.
 - The separate 730-day model-enhancement gate also remained NOT PASSED; no temperature/Dixon-Coles/xG/Elo candidate was promoted.
 - CI #2723 passed, and the archive-only benchmark run #41 passed. This PR changes benchmark reporting logic and workflow branch allowlist only; no live model or coupons changed.
+
+## MEGA threshold sweep — expanded production archive run #46
+
+- Run #46: `50628388725`, SUCCESS. CI #2729: SUCCESS.
+- Read-only production D1 extraction: 11,259 archived fixtures/results, 3,935 chronological target fixtures, 8,024 history rows, no complete paired xG rows.
+- Daily package simulation mirrors the live sequence: reserve the three highest probability unique fixtures for MAIN; split the next six into two three-leg MEGA packages. The sweep evaluates thresholds strictly above 65%, 70% and 75%; live remains unchanged at >65%.
+- **P >65%:** development 88/176 = 50.0%; validation 32/52 = 61.5%; untouched holdout 26/40 = 65.0%. Supply: 134 of 271 eligible days had at least nine unique picks.
+- **P >70%:** exactly the same package counts and outcomes as >65% in this historical sample. It did not change the actual MEGA package selection.
+- **P >75%:** development 81/158 = 51.3%; validation 32/52 = 61.5%; untouched holdout 23/36 = 63.9%. Supply fell to 123 of 267 eligible days with nine unique picks.
+- The >75% result is not a robust improvement: validation is unchanged and holdout is lower (63.9% vs 65.0%), with fewer packages; development Brier is worse (0.2561 vs 0.2542), although validation Brier is unchanged and holdout Brier is slightly better (0.2405 vs 0.2443). No threshold promotion gate is met.
+- Across all blocks, >65% yielded 146/268 package wins (54.5%); >75% yielded 136/246 (55.3%). This descriptive pooled difference is not sufficient to override the validation/holdout decision.
+- Decision: keep the live P >65% rule. Do not raise it to 70% (no selection effect in this sample) or 75% (no consistent validation/holdout improvement and lower supply).
+- The test still cannot reconstruct actual historical quote freshness, EV >= +3%, bookmaker selection, or ROI because the archive has no historic prices. Treat these as model-only package proxies, not true live coupon settlement records.
