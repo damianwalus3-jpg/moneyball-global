@@ -25,7 +25,7 @@ function Statystyki(){
   {type:"MAIN",title:"MAIN",description:"Kupony pojedyncze"},
   {type:"MEGA",title:"MEGA",description:"Kupony AKO"},
   {type:"JACKPOT",title:"JACKPOT",description:"Kupony wysokiego AKO"},
-  {type:"TADZIA",title:"KU PONY TADZIA",description:"Autorski kupon · 3 mecze · EV ≥5%"},
+  {type:"TADZIA",title:"KUPONY TADZIA",description:"Autorski kupon · 3 mecze · EV ≥5%"},
   {type:"TEST",title:"TEST",description:"Kupony testowe"},
  ] as const;
  return <div><PageHeader eyebrow="Wyniki decyzji i finanse" title="Statystyki" description="Skuteczność prognoz, jakość decyzji i wynik finansowy w oparciu o zapisane oraz zweryfikowane dane." actions={<Button variant="outline" onClick={()=>void q.refetch()} disabled={q.isFetching}>Odśwież</Button>}/>
