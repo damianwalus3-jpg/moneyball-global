@@ -3,6 +3,7 @@ import { brusselsDateKey } from "./api-football-browser";
 import {
   createD1CouponBatch,
   fetchD1Bankroll,
+  fetchD1MatchPage,
   saveD1BankrollTransaction,
   deleteD1BankrollTransaction,
   fetchD1CouponPageData,
@@ -45,6 +46,14 @@ describe("D1 read client", () => {
     expect(url).toBe("/api/d1/coupon-page-data");
     expect(init.credentials).toBe("same-origin");
     expect(init.cache).toBe("no-store");
+  });
+
+  it("shows which D1 endpoint had a browser-level network failure", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    await expect(fetchD1MatchPage()).rejects.toThrow(
+      "/api/d1/matches; TypeError: Failed to fetch",
+    );
   });
 
   it("returns null for an expired D1 session rather than treating it as a network error", async () => {
