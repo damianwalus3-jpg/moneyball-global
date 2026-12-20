@@ -100,6 +100,10 @@ export interface Coupon {
   created_at: string;
   settled_at: string | null;
   notes: string | null;
+  /** Actual return amount recorded in bankroll_transactions for this coupon. */
+  recorded_return?: number | null;
+  /** Number of return transactions recorded for this coupon. */
+  return_transaction_count?: number;
   total_odds?: number | null;
   combined_probability?: number | null;
   source_class?: SourceClass | null;

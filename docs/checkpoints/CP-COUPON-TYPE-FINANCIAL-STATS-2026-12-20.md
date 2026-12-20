@@ -2,34 +2,45 @@
 
 Date: 2026-12-20 (Europe/Brussels)
 
-## Change
+## Current implementation
 
-The authenticated Statistics page now reports financial totals separately for each active coupon type:
-- MAIN
-- MEGA
-- JACKPOT
-- TADZIA
-- TEST
+The authenticated Statistics page separates MAIN, MEGA, JACKPOT, TADZIA and TEST.
+Each type card displays:
+- actual gross payouts from won coupons;
+- actual refunds from void/cancelled coupons, separately from winnings;
+- total actual returns/refunds and settled stakes;
+- net profit/loss and ROI;
+- positive, negative, breakeven or insufficient-data state.
 
-Each card displays gross payouts from winning coupons, settled stakes, net profit/loss, ROI, and a clear positive/negative/breakeven/insufficient-data label.
+## Financial source of truth
 
-## Financial definitions
+Money already paid is sourced from owner-scoped `bankroll_transactions` rows where `transaction_type='return'` and `coupon_id` identifies the coupon.
 
-- Gross payout is the stored settled winning coupon `potential_return`. It includes the original stake, so it is a return amount, not pure profit.
-- Settled stakes include only coupons with a decisive result (`won` or `lost`).
-- Net profit is gross payouts minus the stakes of all decisive coupons. A lost coupon contributes a full stake loss; a won coupon contributes payout minus its stake.
-- Void and cancelled coupons do not count as wins, losses, gross winning payouts or risked stakes because their stakes are refunded.
-- When any decisive coupon is missing a required stake or winning payout, the financial totals for that coupon type are shown as unavailable rather than estimated.
-- Pending coupons do not enter settled financial totals.
+The coupons endpoint returns the count and total amount of these return transactions for each coupon. The Statistics calculation deliberately does **not** substitute `coupons.potential_return` for actual cash received.
 
-## Scope and data safety
+- For a won coupon, exactly one positive/zero-valid return transaction is required; that value is gross winnings (including the returned stake).
+- For a lost coupon, no return transaction is expected; the full stake is a loss.
+- For void/cancelled coupons, one return transaction is treated as a stake refund and displayed separately from winnings. These rows offset the stake in net profit but do not enter hit rate.
+- A zero-stake void/cancelled coupon may have no return transaction.
+- PAPER coupons are excluded from official financial totals.
+- Pending coupons are excluded from settled finance.
+- Missing stakes or required return transactions make net profit and ROI unavailable rather than estimated.
 
-- Uses existing owner-scoped D1 coupon records and the existing per-type Statistics grouping.
-- No D1 schema migration, new API provider request, coupon write, bankroll transaction, settlement or historical-data rewrite.
-- Existing win-rate denominator, P>65%, EV>=+3%, bookmaker freshness and coupon construction rules are unchanged.
-- The display is descriptive accounting of recorded virtual coupons, not evidence of future profitability.
+Definitions:
+- Gross winnings = actual recorded returns from won coupons.
+- Refunds = actual recorded returns from void/cancelled coupons.
+- Total returned = gross winnings + refunds.
+- Net profit = total actual returned − settled stakes.
+- ROI = net profit ÷ settled stakes × 100.
+- Hit rate remains won ÷ (won + lost); pending, void and cancelled statuses are excluded.
+
+## Data safety
+
+- Read-only reporting: no coupon, bankroll, settlement or historical user data is modified.
+- No D1 migration or external provider request is needed.
+- The query is scoped to the authenticated owner.
+- Existing coupon creation rules and virtual stakes are unchanged.
 
 ## Verification
 
-- Added unit coverage distinguishing gross winning payout from net profit and ensuring void/cancelled refunds are not counted as wins.
-- Full Moneyball CI and Cloudflare production deployment must pass before this checkpoint is considered live.
+This checkpoint describes the intended corrected implementation. It becomes a live-production checkpoint only after PR CI and the Cloudflare deployment/health checks pass.
