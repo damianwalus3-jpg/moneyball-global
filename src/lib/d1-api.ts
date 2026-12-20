@@ -990,7 +990,10 @@ export async function runD1DailyScan():Promise<D1ScanResult>{
   const next=cooldown.blocked_until
    ?new Date(cooldown.blocked_until).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"})
    :"za kilka minut";
-  throw new Error("Skan API-Football wstrzymany do "+next+" z powodu limitu 429. Inne źródła synchronizacji działają niezależnie; nie ponawiaj skanu wcześniej.");
+  const reason=cooldown.failure_code==="RATE_LIMIT"
+   ?"dostawca zwrócił limit 429"
+   :"nie udało się potwierdzić stanu limitu";
+  throw new Error("Skan API-Football wstrzymany do "+next+": "+reason+". Inne źródła synchronizacji działają niezależnie; nie ponawiaj skanu wcześniej.");
  }
  const providerInput=await prepareBrowserApiFootballScanInput();
  return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
