@@ -43,11 +43,19 @@ The normal Moneyball daily groups already reserve and consume their own matches.
 - Daily idempotency key has a distinct suffix from MAIN/MEGA/JACKPOT and other dates.
 - Analytics and clean-history tests keep TADZIA separate.
 
-## Safety and verification state
-- Implementation branch: `feat/kupony-tadzia-daily-20261220`.
-- Pending PR review, complete CI, and Cloudflare release verification.
-- No claim is made that this feature is already live, that a coupon has been created, or that its hit rate is improved.
-- After deployment, one user-authenticated Android scan is required to verify the additional TADZIA group, exact three distinct fixtures, source/quote timestamps, per-leg EV >= +5%, and one EUR 5 virtual stake.
+## Verification and release — 2026-12-20
+- PR #360 merged into `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/360
+- Production merge commit: `45ecae110afc0f48aa06f4c5bec3d0f24103a16f`.
+- PR-head CI #2787 passed after correcting one test fixture; all tests, TypeScript, build, Cron bundle verification and Wrangler dry-run passed.
+- Post-merge CI #2788 passed.
+- Cloudflare production deploy #1547 passed, including deploy, read-only production SQL smoke tests and four-database schema verification.
+- Production Worker: https://moneyball-global.damianwalus3.workers.dev
+- Production Worker version: `7975e5ab-23f4-4c40-a728-fefb9447e2f2`.
+- Production health after release: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds databases all ready with 16/16 migrations and no missing tables.
+- Vercel's optional preview/deployment check remains failed only because its free deployment quota is exhausted. Vercel is not the production target; the Cloudflare production deploy succeeded.
+- No production coupon, historic record, balance or bankroll was created/changed by the release.
+- **Still pending operational acceptance:** one user-authenticated Android `/mecze` check to verify TADZIA generation from the completed Brussels-day scan, exactly three distinct real fixtures, accepted quote source and capture time, EV >= +5% on each leg, exact EUR 5 stake, and its separate display in Kupony, Dashboard and Statistics. The app already checks the existing completed same-day scan when `/mecze` opens, so a new paid API scan is not automatically required if today's scan is already present.
+- No claim is made that a TADZIA coupon has already been created or that hit rate/profitability has improved.
 - Future performance must be tracked separately using settled hit rate, Brier score, sample size and recorded ROI. No accuracy or profit guarantee.
 
 ## Do not change
