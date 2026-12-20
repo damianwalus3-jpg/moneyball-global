@@ -13,7 +13,7 @@ describe("clean coupon history from 17 December 2026 Brussels midnight", () => {
   });
 
   it("keeps only MAIN, MEGA, JACKPOT and TEST from the start date", () => {
-    for (const coupon_type of ["MAIN", "MEGA", "JACKPOT", "TEST"]) {
+    for (const coupon_type of ["MAIN", "MEGA", "JACKPOT", "TADZIA", "TEST"]) {
       expect(isCouponInCleanHistory({ created_at: "2026-12-17T00:00:00+01:00", coupon_type })).toBe(true);
     }
     for (const coupon_type of ["EXTRA", "OTHER", "legacy", ""]) {
@@ -23,6 +23,7 @@ describe("clean coupon history from 17 December 2026 Brussels midnight", () => {
 
   it("previews overlapping deletion reasons without double-counting rows", () => {
     const rows = [
+      { created_at: "2026-12-17T12:00:00+01:00", coupon_type: "TADZIA" },
       { created_at: "2026-12-16T22:00:00.000Z", coupon_type: "MAIN" },
       { created_at: "2026-12-17T10:00:00.000Z", coupon_type: "EXTRA" },
       { created_at: "2026-12-17T11:00:00.000Z", coupon_type: "legacy" },
@@ -34,6 +35,7 @@ describe("clean coupon history from 17 December 2026 Brussels midnight", () => {
       beforeStart: 2,
       extra: 2,
       other: 1,
+      tadzia: 1,
     });
   });
 });
