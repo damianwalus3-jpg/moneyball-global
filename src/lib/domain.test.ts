@@ -44,7 +44,6 @@ import {
   outcomeFromScore,
   validateBatch,
   validateCoupon,
-  isCouponCandidateAvailable,
 } from "./domain";
 import type { BankrollTransaction, Match, Prediction } from "./types";
 
