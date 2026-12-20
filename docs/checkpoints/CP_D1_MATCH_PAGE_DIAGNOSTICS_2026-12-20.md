@@ -54,3 +54,12 @@ Date: 2026-12-20 (Europe/Brussels)
 - Branch `fix/api-football-league-catalog-pagination-20261220` removes the unsupported `page` parameter from `/leagues?season=YYYY` and marks that filtered catalogue response complete in one request. A regression test asserts the exact supported path.
 - This does not bypass API rate limits. Existing shared cooldown and request budget remain in force. Once the cooldown expires, the importer can retry the season catalogues correctly.
 - This does not yet populate standings/fixtures/xG; those remain separate importer stages and must be verified from production archive counts.
+
+
+## Follow-up — distinguish API minute throttles from exhausted daily quota
+
+- The Android archive screenshot records API-Football's explicit message: `You have exceeded the limit of requests per minute of your subscription.`
+- The archive importer previously mapped every `RATE_LIMIT` to a 12-hour retry delay. That was unnecessarily long for a minute-level throttle and left API-Football catalogue seasons queued for much of the day.
+- Branch `fix/archive-rate-limit-retry-window-20261220` sets a 30-minute retry for explicit per-minute throttles, keeps 12 hours for other rate-limit errors (including daily allowance exhaustion), and 6 hours for ordinary provider failures.
+- Existing shared circuit-breaker cooldowns, one API request per 15-minute importer run, 96/day maximum, and no-fabricated-data policy are unchanged.
+- Regression tests cover minute throttles, daily quota exhaustion, and generic provider failure.
