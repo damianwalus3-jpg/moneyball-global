@@ -226,7 +226,7 @@ export function evaluateThreeLegMegaPackageBacktest(
     holdout,
     league_diversified_promotion_gate_passed: gatePassed,
     promotion_gate_reason: gateReason,
-    methodology: "Dla każdej daty Europe/Brussels wybieramy maksymalnie sześć unikalnych meczów z P>65%, czyli pulę dla dwóch kuponów MEGA po trzy zdarzenia. Baseline odtwarza bieżący generator: sortowanie według najwyższego P i podział 3+3. Kandydat wybiera w każdym kuponie najwyższe P z różnych lig, jeśli są dostępne, a brakujące miejsca uzupełnia najwyższym P. Daty są dzielone chronologicznie 60/20/20; porównanie jest parowane na identycznych datach.",
+    methodology: "Dla każdej daty Europe/Brussels najpierw rezerwujemy trzy najwyższe prognozy P>65% dla MAIN, zgodnie z kolejnością live. Z pozostałej puli wybieramy sześć unikalnych meczów dla dwóch kuponów MEGA po trzy zdarzenia. Baseline sortuje pozostałe typy według P i dzieli je 3+3. Kandydat preferuje różne ligi w ramach każdego MEGA, a brakujące miejsca uzupełnia najwyższym P. Do symulacji dwóch MEGA potrzeba co najmniej dziewięciu unikalnych kwalifikujących się meczów w dniu. Daty są dzielone chronologicznie 60/20/20; porównanie jest parowane na identycznych datach.",
     limitations: "To symulacja jakości trzech połączonych prognoz, nie pełne odtworzenie kuponów na prawdziwych kursach. Archiwum nie zawiera wiarygodnych historycznych kursów, więc nie odtwarza świeżości, EV>=+3%, dostępności bukmachera, dokładnych składów pakietów live, kursu łącznego ani ROI. Wyniki nie uzasadniają zmiany produkcyjnego generatora bez kolejnego testu na świeżych kursach.",
   };
 }
