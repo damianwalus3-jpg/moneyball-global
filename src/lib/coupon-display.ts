@@ -68,6 +68,58 @@ function validOdds(value: unknown): number | null {
     : numeric;
 }
 
+
+export interface CouponOddsIntegrity {
+  storedCombinedOdds: number | null;
+  calculatedCombinedOdds: number | null;
+  hasMismatch: boolean;
+}
+
+/** Compare the saved AKO against the product of the actual persisted coupon-leg prices. */
+export function getCouponOddsIntegrity(
+  coupon: Pick<Coupon, "combined_odds" | "total_odds" | "target_legs"> &
+    Partial<Pick<Coupon, "coupon_type">>,
+  legs: CouponDisplayLegPrice[],
+): CouponOddsIntegrity {
+  const combinedColumn = validOdds(coupon.combined_odds);
+  const legacyTotalColumn = validOdds(coupon.total_odds);
+  const storedCombinedOdds = combinedColumn ?? legacyTotalColumn;
+  const legPrices = legs.map((leg) => validOdds(leg.odds) ?? validOdds(leg.prediction_odds));
+  const expectedLegCount = coupon.coupon_type === "JACKPOT" ? legs.length : coupon.target_legs;
+  const completeLegPrices = legs.length > 0 &&
+    legs.length === expectedLegCount &&
+    legPrices.every((price) => price != null);
+  const calculatedCombinedOdds = completeLegPrices
+    ? Math.round((legPrices as number[]).reduce((total, price) => total * price, 1) * 1000) / 1000
+    : null;
+  const storedColumnsMismatch = combinedColumn != null &&
+    legacyTotalColumn != null &&
+    Math.abs(combinedColumn - legacyTotalColumn) > 0.015;
+  const legProductMismatch = storedCombinedOdds != null &&
+    calculatedCombinedOdds != null &&
+    Math.abs(storedCombinedOdds - calculatedCombinedOdds) > 0.015;
+
+  return {
+    storedCombinedOdds,
+    calculatedCombinedOdds,
+    hasMismatch: storedColumnsMismatch || legProductMismatch,
+  };
+}
+
+/** Calculate EV (%) from the model probability and the saved coupon-leg price. */
+export function couponLegExpectedValuePercent(
+  probabilityValue: unknown,
+  oddsValue: unknown,
+): number | null {
+  if (probabilityValue == null || oddsValue == null) return null;
+  const probability = Number(probabilityValue);
+  const odds = validOdds(oddsValue);
+  if (!Number.isFinite(probability) || probability <= 0 || probability > 100 || odds == null) {
+    return null;
+  }
+  return Math.round(((probability / 100) * odds - 1) * 1000) / 10;
+}
+
 function validMoney(value: unknown): number | null {
   const numeric = Number(value);
   return value == null || value === "" || !Number.isFinite(numeric) || numeric < 0

@@ -27,7 +27,9 @@ import { d1CouponPageDataQuery } from "@/lib/queries";
 import { fmtMoney, fmtOdds, matchLabel } from "@/lib/format";
 import {
   formatCouponSelection,
+  couponLegExpectedValuePercent,
   getCouponDisplayTotals,
+  getCouponOddsIntegrity,
   parseCouponCurrentOddsEvidence,
 } from "@/lib/coupon-display";
 import { useAction } from "@/lib/use-action";
@@ -390,13 +392,12 @@ function Kupony() {
               const currentOddsByMatch = new Map(
                 parseCouponCurrentOddsEvidence(coupon.notes).map((item) => [item.match_id, item]),
               );
-              const totals = getCouponDisplayTotals(
-                coupon,
-                couponLegs.map((leg) => ({
-                  odds: leg.odds,
-                  prediction_odds: predictionById.get(leg.prediction_id)?.odds ?? null,
-                })),
-              );
+              const displayLegPrices = couponLegs.map((leg) => ({
+                odds: leg.odds,
+                prediction_odds: predictionById.get(leg.prediction_id)?.odds ?? null,
+              }));
+              const totals = getCouponDisplayTotals(coupon, displayLegPrices);
+              const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices);
 
               return (
                 <article key={coupon.id} className="surface-card coupon-ticket-card p-4 sm:p-5">
@@ -435,6 +436,14 @@ function Kupony() {
                     {new Date(coupon.created_at).toLocaleString("pl-BE")} ·{" "}
                     {couponTypeLabel(coupon.coupon_type)} · {couponLegs.length} zdarzenia
                   </div>
+                  {oddsIntegrity.hasMismatch && (
+                    <div className="mt-2 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                      <strong>NIEZGODNOŚĆ KURSÓW.</strong>{" "}
+                      AKO zapisane: {fmtOdds(oddsIntegrity.storedCombinedOdds)} ·
+                      iloczyn zapisanych kursów zdarzeń: {fmtOdds(oddsIntegrity.calculatedCombinedOdds)}.
+                      Dane kuponu wymagają kontroli; nie traktuj kwoty zwrotu jako niezależnie zweryfikowanej.
+                    </div>
+                  )}
 
                   <div className="mt-3 grid gap-2">
                     {couponLegs.map((leg, index) => {
@@ -482,6 +491,22 @@ function Kupony() {
                               {couponSelection(market, selection)}
                             </div>
                           </div>
+                          {leg.probability != null || prediction?.probability != null ? (
+                            <div className="mt-2 text-xs text-muted-foreground">
+                              P modelu:{" "}
+                              <strong>{Number(leg.probability ?? prediction?.probability).toFixed(1)}%</strong>
+                              {couponLegExpectedValuePercent(leg.probability ?? prediction?.probability, price) != null && (
+                                <>
+                                  {" · "}EV przy zapisanym kursie:{" "}
+                                  <strong>{couponLegExpectedValuePercent(leg.probability ?? prediction?.probability, price)!.toFixed(1)}%</strong>
+                                </>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="mt-2 text-xs text-muted-foreground">
+                              P modelu i EV: brak zapisanych danych.
+                            </div>
+                          )}
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
                             <span>Kurs kuponu <strong>{fmtOdds(price)}</strong></span>
                             <span className="text-muted-foreground">
