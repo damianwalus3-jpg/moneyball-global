@@ -1067,6 +1067,26 @@ describe("automatic coupon package supply", () => {
     expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 1, mega: 1, jackpot: 0 })).toBe(4);
     expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 0, mega: 0, jackpot: 0 })).toBe(0);
   });
+
+  it("requires 12 distinct fixtures for a complete 3 MAIN, 2 MEGA and 1 JACKPOT package", () => {
+    const candidates = Array.from({ length: 12 }, (_, index) => ({
+      match_id: "match-" + index,
+      probability: 90 - index,
+      odds: 1.43,
+    }));
+    expect(buildAutomaticCouponPackage(candidates.slice(0, 11))).toBeNull();
+
+    const packageResult = buildAutomaticCouponPackage(candidates);
+    expect(packageResult).not.toBeNull();
+    expect(packageResult?.main).toHaveLength(3);
+    expect(packageResult?.mega).toHaveLength(2);
+    expect(packageResult?.jackpot).toHaveLength(3);
+    expect(new Set([
+      ...packageResult?.main.flat().map((pick) => pick.match_id) ?? [],
+      ...packageResult?.mega.flat().map((pick) => pick.match_id) ?? [],
+      ...packageResult?.jackpot.map((pick) => pick.match_id) ?? [],
+    ]).size).toBe(12);
+  });
 });
 
 describe("coupon generator rules", () => {
