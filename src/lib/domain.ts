@@ -569,6 +569,38 @@ export function buildJackpotCoupon<T extends {
   return qualified[0]?.legs ?? [];
 }
 
+/**
+ * Prepare a JACKPOT candidate even when the immutable historical prediction
+ * quote cannot form the target band. The creation endpoint rechecks exact
+ * fresh provider quotes, EV >= +3%, and the 2.80–3.00 combined-odds band.
+ * Historical odds are only a search hint, never a creation gate.
+ */
+export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
+  match_id: string;
+  probability: number | null;
+  odds: number | null;
+}>(candidates: T[]): T[] {
+  const historicalQuoteCandidate = buildJackpotCoupon(candidates);
+  if (historicalQuoteCandidate.length) return historicalQuoteCandidate;
+
+  const bestByMatch = new Map<string, T>();
+  for (const candidate of candidates) {
+    const probability = Number(candidate.probability);
+    if (candidate.probability == null || !Number.isFinite(probability) ||
+        probability <= CANDIDATE_MIN_PROBABILITY || probability > 100) continue;
+    const current = bestByMatch.get(candidate.match_id);
+    if (!current || probability > Number(current.probability)) {
+      bestByMatch.set(candidate.match_id, candidate);
+    }
+  }
+
+  // This is a quote-discovery attempt, not a coupon approval. The API rechecks
+  // every price and rejects the combination if the fresh total is out of band.
+  return [...bestByMatch.values()]
+    .sort((left, right) => Number(right.probability) - Number(left.probability))
+    .slice(0, 3);
+}
+
 export function buildSingleCouponBatch<T extends { match_id: string; probability: number | null }>(
   candidates: T[],
   count: number,
