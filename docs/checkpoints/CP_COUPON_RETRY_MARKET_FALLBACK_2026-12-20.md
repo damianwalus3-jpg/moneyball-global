@@ -35,3 +35,20 @@ That caused every alternative market prediction for the same fixture to be disca
 - Cloudflare reported the PR preview as `Building` in the latest observed status. No deployed preview URL or production rollout was verified at checkpoint time; authenticated live-app E2E remains unverified.
 - This change does not alter model probabilities or the deployed Poisson 730-day settings.
 - A production improvement in hit rate is not claimed until actual settled results confirm it.
+
+
+## Post-deployment verification — 2026-12-20
+
+- Main documentation commit `b177572167608cfd4d16473f4ac8bf4e138be5b6` includes the merged PR #332.
+- Cloudflare production deploy workflow #1521 (run ID `50614166533`) completed **SUCCESS**. The production deploy job passed:
+  - apply additive D1 migrations to all four production databases;
+  - full geographic scope tests, Deno Edge type-check, tests, TypeScript and Cloudflare Worker build;
+  - deploy to Cloudflare Workers;
+  - read-only production SQL smoke tests for the archive backtest;
+  - verification of all four production D1 databases and sixteen migrations.
+- Moneyball CI #2689 (run ID `50614166641`) completed **SUCCESS**.
+- Live public `/api/d1/health` returned `ok=true`, `auth_crypto_ready=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds each reported `ready=true`, 16/16 migrations and no missing tables.
+- Live public `/login` returned the Moneyball login page. `/panel` is an authenticated/private view; no signed-in Moneyball browser session was available for automated end-to-end verification.
+- Latest health snapshot showed automatic results sync `partial` (95 verified results saved; API-Football fail-closed cooldown-state unavailable and one unmapped ESPN competition); separate Highlightly sync was `blocked` by its 200/440 page budget. These result-provider diagnostics do not undo or invalidate the successful coupon-code deployment. They remain separate operational items; no result or coupon settlement was fabricated.
+- Production cutover remains `false` by design. Do not mark the overall migration/cutover complete based only on schema health.
+- Outstanding user-account verification: run one scan while signed into the app on the user's Android browser and inspect fresh quote count, generated coupon set, retry outcomes and rejection reasons. Never request the user's password or API key in chat.
