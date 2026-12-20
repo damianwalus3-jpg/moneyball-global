@@ -596,6 +596,37 @@ function Mecze(){
          <p className="mt-1 text-[11px] text-muted-foreground">Ograniczenie: archiwum nie zawiera historycznych kursów bukmacherskich, więc test nie odtwarza EV ≥ +3%, świeżości kursów, finalnych zestawów kuponów ani ROI. Mierzy skuteczność prawdopodobieństw w puli typów, nie gwarantuje wygranej.</p>
         </div>;
        })()}
+       {depth.coupon_package_comparison&&(()=> {
+        const comparison=depth.coupon_package_comparison;
+        const rows=[
+         {label:"Development · 60%",value:comparison.development},
+         {label:"Walidacja · 20%",value:comparison.validation},
+         {label:"Holdout · 20%",value:comparison.holdout},
+        ];
+        return <div className="mt-3 rounded-lg border border-border p-3">
+         <div className="font-semibold text-sm">Test rzeczywistej trafności kuponów MEGA · 3 zdarzenia</div>
+         <p className="mt-1 text-xs text-muted-foreground">Porównanie obecnego wyboru sześciu typów według najwyższego P z wariantem, który w miarę możliwości rozkłada trzy zdarzenia każdego MEGA między różne ligi. Dwa kupony na dzień, maksymalnie sześć unikalnych meczów.</p>
+         <div className="mt-2 overflow-x-auto">
+          <div className="min-w-[700px]">
+           <div className="grid grid-cols-[1.25fr_.55fr_.75fr_.85fr_.7fr_.85fr_.85fr] gap-2 border-b border-border pb-1 text-[10px] font-semibold text-muted-foreground">
+            <div>Okres</div><div>Kupony</div><div>Baseline</div><div>Różne ligi</div><div>Zmiana</div><div>Brier bazowy</div><div>Brier różne ligi</div>
+           </div>
+           {rows.map(row=><div key={row.label} className="grid grid-cols-[1.25fr_.55fr_.75fr_.85fr_.7fr_.85fr_.85fr] gap-2 border-b border-border/60 py-1.5 text-[11px]">
+            <div>{row.label}</div><div className="num">{row.value.paired_packages}</div>
+            <div className="num">{percent(row.value.baseline.hit_rate_percent)}</div>
+            <div className="num">{percent(row.value.league_diversified.hit_rate_percent)}</div>
+            <div className="num">{row.value.hit_rate_change_percentage_points==null?"—":signed(row.value.hit_rate_change_percentage_points," pp")}</div>
+            <div className="num">{metric(row.value.baseline.brier_score)}</div>
+            <div className="num">{metric(row.value.league_diversified.brier_score)}</div>
+           </div>)}
+          </div>
+         </div>
+         <p className="mt-2 text-xs font-semibold">{comparison.league_diversified_promotion_gate_passed?"Wariant spełnił wstępny próg testu.":"Nie ma potwierdzenia do zmiany generatora."} {comparison.promotion_gate_reason}</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">Dni z co najmniej sześcioma kwalifikującymi się prognozami: {comparison.days_with_six_eligible_picks} / {comparison.eligible_days} analizowanych dni.</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">{comparison.methodology}</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">Ograniczenie: brak wiarygodnych historycznych kursów — test nie odtwarza EV ≥ +3%, świeżości kursów, dostępności ofert ani ROI. Nawet zaliczony test nie wystarcza samodzielnie do wdrożenia bez dodatkowego testu na świeżych kursach.</p>
+        </div>;
+       })()}
        {depth.coupon_model_enhancement_comparison&&(()=> {
         const comparison=depth.coupon_model_enhancement_comparison;
         const rows=[
