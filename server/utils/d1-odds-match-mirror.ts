@@ -38,7 +38,13 @@ export async function mirrorD1MatchesToOdds(
     "home_team=excluded.home_team, away_team=excluded.away_team, " +
     "kickoff_at=excluded.kickoff_at, status=excluded.status, " +
     "updated_at=excluded.updated_at, league=excluded.league, kickoff_date=excluded.kickoff_date " +
-    "WHERE matches.owner_id=excluded.owner_id";
+    "WHERE matches.owner_id=excluded.owner_id AND (" +
+    "matches.external_id IS NOT excluded.external_id OR matches.source IS NOT excluded.source OR " +
+    "matches.competition IS NOT excluded.competition OR matches.country IS NOT excluded.country OR " +
+    "matches.gender IS NOT excluded.gender OR matches.home_team IS NOT excluded.home_team OR " +
+    "matches.away_team IS NOT excluded.away_team OR matches.kickoff_at IS NOT excluded.kickoff_at OR " +
+    "matches.status IS NOT excluded.status OR matches.league IS NOT excluded.league OR " +
+    "matches.kickoff_date IS NOT excluded.kickoff_date)";
 
   const statements = matches.map((match) => oddsDb.prepare(sql).bind(
     match.id,
