@@ -40,3 +40,23 @@ The incorrect preflight could allow a 10- or 11-fixture supply to pass. MAIN and
 - Full Moneyball CI, including tests, type-check, build and Cloudflare validation.
 - Post-merge Cloudflare deploy and four-D1 verification.
 - Authenticated Android E2E is still needed to verify real current-day supply and actual fresh bookmaker quotes; no claim about live hit rate is made from this code fix.
+
+
+## Final verification and production deployment — 2026-12-20
+
+- The first CI attempt exposed an outdated package fixture in the test suite: the test supplied only 11 fixtures and expected an 11-leg package with a two-leg JACKPOT. That test data did not match the live API contract (`targetLegs: 3` for JACKPOT).
+- The regression fixture was corrected to provide 12 unique matches. The three JACKPOT quotes are each 1.42, yielding a combined price of 1.42³ = 2.863, inside the existing 2.80–3.00 band.
+- The corrected complete-package test now verifies:
+  - 11 unique fixtures: no complete package is returned;
+  - 12 unique fixtures: exactly 3 MAIN singles, 2 MEGA triples and 1 JACKPOT triple;
+  - all 12 fixture IDs are unique across the full package.
+- PR #349 merged to `main` as commit `06a911caab2afcbfb7803a06c694e97fc0356f23`.
+- Post-merge Moneyball CI #2743 (run `50632385932`): **SUCCESS**, all 30 job steps completed, no failed steps.
+- Cloudflare Deploy #1536 (run `50632386014`): **SUCCESS**, all 20 job steps completed, including deployment, read-only production SQL smoke tests and verification of all four production D1 databases with 16/16 migrations.
+- Production Worker version: `c832450d-c1ae-45eb-b04f-d93707418bdf`.
+- Production URL: `https://moneyball-global.damianwalus3.workers.dev`.
+- Verified `main` HEAD: `06a911caab2afcbfb7803a06c694e97fc0356f23`.
+
+## Remaining real-world verification
+
+The code-level supply preflight and package structure are fixed and deployed. An authenticated scan from the user's Android browser is still needed to verify the current day's actual unique-fixture supply, fresh confirmed provider quotes and whether the live server accepts the complete six-coupon set. No improvement in coupon hit rate or profitability is claimed from this code fix.
