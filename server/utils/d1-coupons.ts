@@ -74,6 +74,9 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   if (!Array.isArray(rawCoupons) || rawCoupons.length < 1 || rawCoupons.length > 10) {
     throw new Error("Jedno żądanie może zapisać od 1 do 10 kuponów.");
   }
+  if (couponType === "TADZIA" && rawCoupons.length !== 1) {
+    throw new Error("Kupony Tadzia pozwalają zapisać maksymalnie jeden kupon dziennie.");
+  }
   const allIds: string[] = [];
   const coupons = rawCoupons.map((raw, index) => {
     const validLegCount = couponType === "JACKPOT"
