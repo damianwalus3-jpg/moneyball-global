@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
 import {
   buildD1ApiFootballCircuitBreakerQuery,
