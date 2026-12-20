@@ -251,6 +251,45 @@ async function main(): Promise<void> {
   const selectedCouponHoldout = couponModelById(holdout, selectedCouponModelOnDevelopment?.model_id ?? null);
   const couponPackageThresholdSweep = fullComparison.coupon_package_threshold_sweep;
   const softMegaSweep = fullComparison.coupon_package_comparison.soft_diversification_sweep;
+  const marketMegaSweep = fullComparison.coupon_package_comparison.market_selection_sweep;
+  const marketMegaMetric = (value: typeof marketMegaSweep.candidates[number]["development"]["candidate"]) =>
+    value.packages === 0
+      ? "—"
+      : value.wins + "/" + value.packages + " (" + percentage(value.hit_rate_percent) + ", Brier " + metric(value.brier_score) + ")";
+  const marketMegaTable = () => [
+    "#### MEGA — wybór rynku przy podobnym prawdopodobieństwie",
+    "- Baseline używa najwyższego P z 1X2/DC/GOALS. Kandydat najpierw rezerwuje 3 najwyższe mecze dla MAIN, a dla pozostałych MEGA preferuje wskazany rynek tylko wtedy, gdy jego P jest najwyżej o wybrany margines niższe od najlepszego rynku tego samego meczu.",
+    "- Porządek rynku i margines wybieramy wyłącznie na development. Wybrany wariant jest sprawdzany bez zmian na validation i nietkniętym holdoucie.",
+    "",
+    "| Preferencja rynku | Maks. spadek P | Development baseline | Kandydat | Zmiana trafności | Poprawa Brier |",
+    "|---|---:|---:|---:|---:|---:|",
+    ...marketMegaSweep.candidates.map((row) =>
+      "| " + row.preferred_market_order.join(" → ") + " | " +
+      row.max_probability_drop_percentage_points + " pp | " +
+      marketMegaMetric(row.development.baseline) + " | " +
+      marketMegaMetric(row.development.candidate) + " | " +
+      (row.development.hit_rate_change_percentage_points == null ? "—" : row.development.hit_rate_change_percentage_points.toFixed(1) + " pp") + " | " +
+      metric(row.development.brier_improvement) + " |"),
+    "",
+    "Wybrany na development: **" + (marketMegaSweep.selected_preferred_market_order
+      ? marketMegaSweep.selected_preferred_market_order.join(" → ") + " / " + marketMegaSweep.selected_max_probability_drop_percentage_points + " pp"
+      : "brak — za mała próba") + "**.",
+    "Validation: " + (marketMegaSweep.validation
+      ? "N=" + marketMegaSweep.validation.paired_packages +
+        ", baseline " + marketMegaMetric(marketMegaSweep.validation.baseline) +
+        ", kandydat " + marketMegaMetric(marketMegaSweep.validation.candidate) +
+        ", zmiana " + (marketMegaSweep.validation.hit_rate_change_percentage_points == null ? "—" : marketMegaSweep.validation.hit_rate_change_percentage_points.toFixed(1) + " pp")
+      : "brak wybranego wariantu") + ".",
+    "Untouched holdout: " + (marketMegaSweep.holdout
+      ? "N=" + marketMegaSweep.holdout.paired_packages +
+        ", baseline " + marketMegaMetric(marketMegaSweep.holdout.baseline) +
+        ", kandydat " + marketMegaMetric(marketMegaSweep.holdout.candidate) +
+        ", zmiana " + (marketMegaSweep.holdout.hit_rate_change_percentage_points == null ? "—" : marketMegaSweep.holdout.hit_rate_change_percentage_points.toFixed(1) + " pp")
+      : "brak wybranego wariantu") + ".",
+    "Promotion gate: **" + (marketMegaSweep.promotion_gate_passed ? "PASS" : "NOT PASSED") + "** — " + marketMegaSweep.promotion_gate_reason,
+    "",
+    "Ograniczenie: to ocena jakości prognoz rynków, a nie symulacja historycznego EV. Archiwum nie zawiera historycznych kursów; przed zmianą live konieczny jest shadow test na świeżych kursach, EV >= +3% i przyszłych rozliczonych kuponach.",
+  ];
   const softMegaMetric = (value: typeof softMegaSweep.candidates[number]["development"]["candidate"]) =>
     value.packages === 0
       ? "—"
@@ -503,6 +542,8 @@ async function main(): Promise<void> {
     "",
     ...softMegaTable(),
     "",
+    ...marketMegaTable(),
+    "",
     "To historyczna analiza prawdopodobieństw. Bez historycznych kursów nie potwierdza EV >= +3%, świeżości kursów ani ROI. Progi pozostają eksperymentalne i nie zmieniają live P>65%.",
     "",
     "Development-selected coupon model: **" + (selectedCouponModelOnDevelopment?.label ?? "none — insufficient sample") + "**.",
@@ -666,6 +707,7 @@ async function main(): Promise<void> {
       coupon_selection_comparison: fullComparison.coupon_selection_comparison,
       coupon_package_comparison: fullComparison.coupon_package_comparison,
       soft_mega_diversification_sweep: fullComparison.coupon_package_comparison.soft_diversification_sweep,
+      market_aware_mega_selection_sweep: fullComparison.coupon_package_comparison.market_selection_sweep,
       coupon_package_threshold_sweep: fullComparison.coupon_package_threshold_sweep,
       coupon_model_enhancement_comparison: fullComparison.coupon_model_enhancement_comparison,
       league_strength_comparison: fullComparison.league_strength_comparison,
