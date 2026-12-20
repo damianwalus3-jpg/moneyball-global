@@ -17,8 +17,8 @@ export interface D1ApiFootballCircuitBreakerState {
 
 /**
  * Read the latest active API-Football backoff from existing durable D1 records.
- * No extra table/migration is needed: the result-sync run stores provider errors,
- * while each archive queue stores a RATE_LIMIT next_attempt_at.
+ * No extra table/migration is needed: the result-sync run stores its exact
+ * cooldown marker in summary, while each archive queue stores next_attempt_at.
  */
 export function buildD1ApiFootballCircuitBreakerQuery(): string {
   return (
@@ -29,9 +29,8 @@ export function buildD1ApiFootballCircuitBreakerQuery(): string {
       "WHERE status = 'running' " +
         "AND json_extract(summary, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
       "UNION ALL " +
-      "SELECT CAST(strftime('%s', completed_at) AS INTEGER) * 1000 + " +
-        D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS +
-        " AS blocked_until_ms, 'results_sync' AS source, 'RATE_LIMIT' AS failure_code " +
+      "SELECT CAST(strftime('%s', json_extract(summary, '$.api_football_cooldown_until')) AS INTEGER) * 1000 " +
+        "AS blocked_until_ms, 'results_sync' AS source, 'RATE_LIMIT' AS failure_code " +
       "FROM moneyball_result_sync_runs " +
       "WHERE status <> 'running' AND completed_at IS NOT NULL " +
         "AND json_extract(summary, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
