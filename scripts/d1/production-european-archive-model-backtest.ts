@@ -442,19 +442,28 @@ async function main(): Promise<void> {
     "##### Full sample (descriptive only)",
     ...couponSelectionTable(fullComparison),
     "",
-    "#### Walk-forward calibration ranking (per market and selection)",
-    "Każdy mecz używa wyłącznie kalibracji z wcześniejszych targetów. Skorygowane P służy wyłącznie do rankingu; P >65% pozostaje wymagane, a surowe P nie jest zmieniane.",
-    "Promotion gate: **" + (fullComparison.coupon_calibration_ranking_comparison.promotion_gate.eligible ? "PASS" : "NOT PASSED") +
+    "#### Walk-forward overconfidence-only coupon ranking",
+    "Każdy mecz używa wyłącznie historii wcześniejszych typów danego rynku i wyboru. Kara nie podbija niedoszacowanych rynków; skorygowane P zmienia tylko ranking, a surowe P pozostaje używane do EV i oceny Brier.",
+    "Wariant wybrany na development: **" + (fullComparison.coupon_calibration_ranking_comparison.selected_penalty_strength == null
+      ? "brak — żaden wariant nie przeszedł development"
+      : Math.round(fullComparison.coupon_calibration_ranking_comparison.selected_penalty_strength * 100) + "% kary") + "**.",
+    "Gate promocji: **" + (fullComparison.coupon_calibration_ranking_comparison.promotion_gate.eligible ? "PASS" : "NOT PASSED") +
       "** — " + fullComparison.coupon_calibration_ranking_comparison.promotion_gate.reason,
-    ...(["development", "validation", "holdout"] as const).map((block) => {
-      const row = fullComparison.coupon_calibration_ranking_comparison[block];
-      return block + ": baseline " + row.baseline.overall.wins + "/" + row.baseline.overall.eligible_picks +
-        " (" + percentage(row.baseline.overall.hit_rate_percent) + ", Brier " + metric(row.baseline.overall.brier_score) +
-        ") → calibrated " + row.calibrated.overall.wins + "/" + row.calibrated.overall.eligible_picks +
-        " (" + percentage(row.calibrated.overall.hit_rate_percent) + ", Brier " + metric(row.calibrated.overall.brier_score) +
-        "); Δ hit " + percentage(row.hit_rate_change_percentage_points) + ", Δ Brier improvement " + metric(row.brier_improvement) + ".";
-    }),
-    "Calibration minimum: 30 wcześniejszych obserwacji dla wyboru i 10 w przedziale 5 pp; kandydat musi zachować co najmniej 80% bazowego pokrycia.",
+    ...fullComparison.coupon_calibration_ranking_comparison.candidates.flatMap((candidate) => [
+      "##### Kara " + Math.round(candidate.penalty_strength * 100) + "%",
+      ...(["development", "validation", "holdout"] as const).map((block) => {
+        const row = candidate[block];
+        return block + ": baseline " + row.baseline.overall.wins + "/" + row.baseline.overall.eligible_picks +
+          " (" + percentage(row.baseline.overall.hit_rate_percent) + ", Brier " + metric(row.baseline.overall.brier_score) +
+          ") → ranked " + row.calibrated.overall.wins + "/" + row.calibrated.overall.eligible_picks +
+          " (" + percentage(row.calibrated.overall.hit_rate_percent) + ", Brier " + metric(row.calibrated.overall.brier_score) +
+          "); Δ hit " + percentage(row.hit_rate_change_percentage_points) + ", Δ Brier improvement " + metric(row.brier_improvement) + ".";
+      }),
+      "Development gate: " + (candidate.development_gate ? "PASS" : "FAIL") +
+        "; full promotion gate: " + (candidate.promotion_gate.eligible ? "PASS" : "FAIL") +
+        " — " + candidate.promotion_gate.reason,
+    ]),
+    "Minimum historii: 30 wcześniejszych obserwacji dla wyboru i 10 w przedziale 5 pp; pokrycie co najmniej 80% baseline.",
     "Ograniczenie: brak historycznych kursów oznacza, że test nie odtwarza historycznego filtra EV >= +3% ani ROI.",
     "Development-selected coupon model: **" + (selectedCouponModelOnDevelopment?.label ?? "none — insufficient sample") + "**.",
     "Selected model on validation: " + (selectedCouponValidation
