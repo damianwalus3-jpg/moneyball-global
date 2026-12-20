@@ -456,6 +456,22 @@ export interface CouponHistoryGateCandidate {
   holdout: CouponHistoryGateComparisonBlock;
 }
 
+export interface CouponPackageModelComparisonBlock {
+  paired_packages: number;
+  baseline: CouponPackageMetrics;
+  candidate: CouponPackageMetrics;
+  hit_rate_change_percentage_points: number | null;
+  brier_improvement: number | null;
+  baseline_full_package_days: number;
+  candidate_full_package_days: number;
+}
+
+export interface CouponPackageModelComparison {
+  development: CouponPackageModelComparisonBlock;
+  validation: CouponPackageModelComparisonBlock;
+  holdout: CouponPackageModelComparisonBlock;
+}
+
 export interface CouponHistoryGateSweep {
   baseline_minimum_history_matches_per_team: number;
   baseline_eligible_picks: number;
@@ -497,6 +513,72 @@ function normalizedHistoryGatePicks(
       right.probability_percent - left.probability_percent || left.fixture_id - right.fixture_id);
   }
   return byDate;
+}
+
+/**
+ * Compare two model-selection variants on identical Brussels dates and only
+ * when both can form the complete two-MEGA package (nine unique fixtures).
+ * The chronological split is fixed by the baseline date series, not by the
+ * candidate's coverage, so dropping days cannot shift the holdout window.
+ */
+export function compareThreeLegMegaPackageModels(
+  baselinePicksInput: CouponPackageHistoricalPick[],
+  candidatePicksInput: CouponPackageHistoricalPick[],
+): CouponPackageModelComparison {
+  const baselineByDate = normalizedHistoryGatePicks(baselinePicksInput);
+  const candidateByDate = normalizedHistoryGatePicks(candidatePicksInput);
+  const orderedDates = [...baselineByDate.keys()].sort();
+  const developmentEnd = Math.floor(orderedDates.length * 0.6);
+  const validationEnd = Math.floor(orderedDates.length * 0.8);
+  const blocks = {
+    development: orderedDates.slice(0, developmentEnd),
+    validation: orderedDates.slice(developmentEnd, validationEnd),
+    holdout: orderedDates.slice(validationEnd),
+  };
+
+  const compareBlock = (dates: string[]): CouponPackageModelComparisonBlock => {
+    const baselinePackages: PackageOutcome[] = [];
+    const candidatePackages: PackageOutcome[] = [];
+    let baselineFullDays = 0;
+    let candidateFullDays = 0;
+    for (const date of dates) {
+      const baselineRows = baselineByDate.get(date) ?? [];
+      const candidateRows = candidateByDate.get(date) ?? [];
+      const baselineComplete = baselineRows.length >= 9;
+      const candidateComplete = candidateRows.length >= 9;
+      if (baselineComplete) baselineFullDays += 1;
+      if (candidateComplete) candidateFullDays += 1;
+      if (!baselineComplete || !candidateComplete) continue;
+      const baselineDayPackages = buildBaselinePackages(baselineRows);
+      const candidateDayPackages = buildBaselinePackages(candidateRows);
+      const paired = Math.min(baselineDayPackages.length, candidateDayPackages.length);
+      baselinePackages.push(...baselineDayPackages.slice(0, paired));
+      candidatePackages.push(...candidateDayPackages.slice(0, paired));
+    }
+    const baseline = metric(baselinePackages);
+    const candidate = metric(candidatePackages);
+    return {
+      paired_packages: baselinePackages.length,
+      baseline,
+      candidate,
+      hit_rate_change_percentage_points:
+        baseline.hit_rate_percent == null || candidate.hit_rate_percent == null
+          ? null
+          : Math.round((candidate.hit_rate_percent - baseline.hit_rate_percent) * 10) / 10,
+      brier_improvement:
+        baseline.brier_score == null || candidate.brier_score == null
+          ? null
+          : Math.round((baseline.brier_score - candidate.brier_score) * 10000) / 10000,
+      baseline_full_package_days: baselineFullDays,
+      candidate_full_package_days: candidateFullDays,
+    };
+  };
+
+  return {
+    development: compareBlock(blocks.development),
+    validation: compareBlock(blocks.validation),
+    holdout: compareBlock(blocks.holdout),
+  };
 }
 
 /**
