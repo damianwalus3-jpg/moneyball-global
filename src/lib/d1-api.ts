@@ -798,6 +798,9 @@ export async function createD1CouponBatch(
   options: D1CouponWriteOptions,
 ): Promise<D1CouponWriteResult> {
   if (!batches.length) throw new Error("Brak kuponów do zapisania.");
+  if (options.couponType === "TADZIA" && batches.length !== 1) {
+    throw new Error("Kupony Tadzia pozwalają zapisać maksymalnie jeden kupon dziennie.");
+  }
   if (options.stake !== 5) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 €.");
   if ((options.targetLegs === 1 && options.couponType !== "MAIN") ||
       (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "JACKPOT" && options.couponType !== "TADZIA")) {
