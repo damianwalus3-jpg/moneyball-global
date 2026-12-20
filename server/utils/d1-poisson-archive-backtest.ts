@@ -20,8 +20,10 @@ import {
 } from "./d1-prediction-engine";
 
 export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = EUROPEAN_ARCHIVE_HISTORY_START_DATE;
-export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
-export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON = 8;
+// Broader chronological targets are required for meaningful whole-coupon samples.
+// The 200-target / 8-per-league-season cap produced only 6 MEGA coupons per split.
+export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 1800;
+export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON = 60;
 const MIN_HISTORY_MATCHES_PER_TEAM = 4;
 // Keep up to 80 chronological results per team, starting with 2025-01-01.
 const MAX_ARCHIVE_MATCHES_PER_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
@@ -1270,6 +1272,18 @@ function archiveCandidatesByTarget(
     Date.parse(right.kickoff_at ?? "") - Date.parse(left.kickoff_at ?? "") ||
     String(left.id).localeCompare(String(right.id)));
 
+  // Pre-index once by normalized country. The previous nested target × all
+  // archive rows scan repeated Unicode country normalization for every target,
+  // making a larger chronological sample unnecessarily expensive.
+  const candidatesByCountry = new Map<string, HistoricalMatchRow[]>();
+  for (const row of candidates) {
+    const countryKey = normalizeCountry(row.country ?? "");
+    if (!countryKey) continue;
+    const bucket = candidatesByCountry.get(countryKey) ?? [];
+    bucket.push(row);
+    candidatesByCountry.set(countryKey, bucket);
+  }
+
   const result = new Map<number, HistoricalMatchRow[]>();
   const lowerBound = Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT);
   for (const target of targets) {
@@ -1279,12 +1293,15 @@ function archiveCandidatesByTarget(
     const selectedIds = new Set<string>();
     let homeAppearances = 0;
     let awayAppearances = 0;
+    if (!Number.isFinite(cutoff)) {
+      result.set(target.fixture_id, selected);
+      continue;
+    }
 
-    for (const row of candidates) {
+    // Country buckets retain the global newest-first order.
+    for (const row of candidatesByCountry.get(expectedCountry) ?? []) {
       const kickoff = Date.parse(String(row.kickoff_at ?? ""));
-      if (!Number.isFinite(cutoff) || !Number.isFinite(kickoff) ||
-          kickoff < lowerBound || kickoff >= cutoff ||
-          normalizeCountry(row.country ?? "") !== expectedCountry) continue;
+      if (!Number.isFinite(kickoff) || kickoff < lowerBound || kickoff >= cutoff) continue;
 
       const isHomeTeam = teamNamesMatch(row.home_team, target.home_team) ||
         teamNamesMatch(row.away_team, target.home_team);
@@ -1454,7 +1471,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   const hasPairedPredictions = pairedBaseline.length > 0;
   const notes = [
     "Test walk-forward: mecze są oceniane chronologicznie, a historia każdego meczu jest odcinana na jego godzinie rozpoczęcia.",
-    "Cele testowe pochodzą ze wszystkich dostępnych zakończonych meczów od 2025-01-01, maksymalnie 8 spotkań na ligę i sezon, do 200 łącznie.",
+    "Cele testowe są dobierane z zakończonych meczów od 2025-01-01, maksymalnie 60 spotkań na ligę i sezon, do 1800 łącznie; większa próba ma zapewnić wystarczającą liczbę pełnych dni do testu kuponów.",
     args.baselineMode === "synthetic_limited_archive"
       ? "Wersja bazowa to kontrolowana symulacja: do czterech wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
       : "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
