@@ -402,7 +402,8 @@ export function hasFreshConfirmedOdds(prediction: Prediction, nowMs: number): bo
 export function isCouponCandidate(prediction: Prediction, match: Match | undefined, nowMs: number): boolean {
   if (!match || !isEligibleEuropeanMatch(match)) return false;
   if (prediction.verdict !== "WYBRANY" || prediction.settlement_status !== "pending") return false;
-  if (prediction.probability == null || !Number.isFinite(Number(prediction.probability)) || Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY) return false;
+  if (prediction.probability == null || !Number.isFinite(Number(prediction.probability)) ||
+      Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY || Number(prediction.probability) > 100) return false;
   if (String(match.status ?? "").toLowerCase() !== "scheduled") return false;
   if (!match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs) return false;
   return hasSufficientPredictionEvidence(prediction) && prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
@@ -422,7 +423,8 @@ export function canPromoteManualOdds(
 ): boolean {
   if (!match || prediction.verdict !== "ODRZUCONY") return false;
   if (!isMissingOddsRejectionReason(prediction.rejection_reason)) return false;
-  if (prediction.probability == null || !Number.isFinite(Number(prediction.probability)) || Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY) return false;
+  if (prediction.probability == null || !Number.isFinite(Number(prediction.probability)) ||
+      Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY || Number(prediction.probability) > 100) return false;
   const promoted = quote ? {
     ...prediction,
     verdict: "WYBRANY" as const,
@@ -453,6 +455,7 @@ export function isEligibleCouponPrediction(
     && prediction.probability != null
     && Number.isFinite(Number(prediction.probability))
     && Number(prediction.probability) > CANDIDATE_MIN_PROBABILITY
+    && Number(prediction.probability) <= 100
     && hasSufficientPredictionEvidence(prediction);
 }
 
@@ -484,18 +487,26 @@ export function isCouponCandidateAvailable<T extends { id: string; match_id: str
     !rejectedMatchIds.has(candidate.match_id) &&
     !rejectedPredictionIds.has(candidate.id);
 }
-export function buildCouponBatch<T extends { match_id: string; probability: number | null }>(
+function couponFixtureKey(candidate: { match_id: string; fixture_key?: string }): string {
+  const fixtureKey = typeof candidate.fixture_key === "string" ? candidate.fixture_key.trim() : "";
+  return fixtureKey || candidate.match_id;
+}
+
+export function buildCouponBatch<T extends { match_id: string; fixture_key?: string; probability: number | null }>(
   candidates: T[],
   count: number,
 ): T[][] {
-  const bestByMatch = new Map<string, T>();
+  const bestByFixture = new Map<string, T>();
   for (const candidate of candidates) {
-    if (candidate.probability == null || Number(candidate.probability) <= CANDIDATE_MIN_PROBABILITY) continue;
-    const current = bestByMatch.get(candidate.match_id);
-    if (!current || Number(candidate.probability) > Number(current.probability))
-      bestByMatch.set(candidate.match_id, candidate);
+    const probability = Number(candidate.probability);
+    if (candidate.probability == null || !Number.isFinite(probability) ||
+        probability <= CANDIDATE_MIN_PROBABILITY || probability > 100) continue;
+    const fixtureKey = couponFixtureKey(candidate);
+    const current = bestByFixture.get(fixtureKey);
+    if (!current || probability > Number(current.probability))
+      bestByFixture.set(fixtureKey, candidate);
   }
-  const sorted = [...bestByMatch.values()].sort((a, b) => Number(b.probability) - Number(a.probability));
+  const sorted = [...bestByFixture.values()].sort((a, b) => Number(b.probability) - Number(a.probability));
   const result: T[][] = [];
   for (let index = 0; index + COUPON_SIZE <= sorted.length && result.length < count; index += COUPON_SIZE)
     result.push(sorted.slice(index, index + COUPON_SIZE));
@@ -513,23 +524,25 @@ export const JACKPOT_MAX_ODDS = 3.0;
  */
 export function buildJackpotCoupon<T extends {
   match_id: string;
+  fixture_key?: string;
   probability: number | null;
   odds: number | null;
 }>(candidates: T[], requiredLegs?: number): T[] {
   if (requiredLegs != null &&
       (!Number.isSafeInteger(requiredLegs) || requiredLegs < 1 || requiredLegs > 20)) return [];
-  const bestByMatch = new Map<string, T>();
+  const bestByFixture = new Map<string, T>();
   for (const candidate of candidates) {
     const probability = Number(candidate.probability);
     const odds = Number(candidate.odds);
     if (candidate.probability == null || !Number.isFinite(probability) ||
         probability <= CANDIDATE_MIN_PROBABILITY || probability > 100 ||
         candidate.odds == null || !Number.isFinite(odds) || odds <= 1) continue;
-    const current = bestByMatch.get(candidate.match_id);
-    if (!current || probability > Number(current.probability)) bestByMatch.set(candidate.match_id, candidate);
+    const fixtureKey = couponFixtureKey(candidate);
+    const current = bestByFixture.get(fixtureKey);
+    if (!current || probability > Number(current.probability)) bestByFixture.set(fixtureKey, candidate);
   }
 
-  const pool = [...bestByMatch.values()].sort((a, b) =>
+  const pool = [...bestByFixture.values()].sort((a, b) =>
     Number(b.probability) - Number(a.probability)
   );
   type State = { legs: T[]; odds: number; probability: number };
@@ -624,6 +637,7 @@ export function buildJackpotCoupon<T extends {
  */
 export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
   match_id: string;
+  fixture_key?: string;
   probability: number | null;
   odds: number | null;
 }>(candidates: T[]): T[] {
@@ -632,36 +646,40 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
   const historicalQuoteCandidate = buildJackpotCoupon(candidates, COUPON_SIZE);
   if (historicalQuoteCandidate.length === COUPON_SIZE) return historicalQuoteCandidate;
 
-  const bestByMatch = new Map<string, T>();
+  const bestByFixture = new Map<string, T>();
   for (const candidate of candidates) {
     const probability = Number(candidate.probability);
     if (candidate.probability == null || !Number.isFinite(probability) ||
         probability <= CANDIDATE_MIN_PROBABILITY || probability > 100) continue;
-    const current = bestByMatch.get(candidate.match_id);
+    const fixtureKey = couponFixtureKey(candidate);
+    const current = bestByFixture.get(fixtureKey);
     if (!current || probability > Number(current.probability)) {
-      bestByMatch.set(candidate.match_id, candidate);
+      bestByFixture.set(fixtureKey, candidate);
     }
   }
 
   // This is a quote-discovery attempt, not a coupon approval. The API rechecks
   // every price and rejects the combination if the fresh total is out of band.
-  return [...bestByMatch.values()]
+  return [...bestByFixture.values()]
     .sort((left, right) => Number(right.probability) - Number(left.probability))
     .slice(0, 3);
 }
 
-export function buildSingleCouponBatch<T extends { match_id: string; probability: number | null }>(
+export function buildSingleCouponBatch<T extends { match_id: string; fixture_key?: string; probability: number | null }>(
   candidates: T[],
   count: number,
 ): T[][] {
-  const bestByMatch = new Map<string, T>();
+  const bestByFixture = new Map<string, T>();
   for (const candidate of candidates) {
-    if (candidate.probability == null || Number(candidate.probability) <= CANDIDATE_MIN_PROBABILITY) continue;
-    const current = bestByMatch.get(candidate.match_id);
-    if (!current || Number(candidate.probability) > Number(current.probability))
-      bestByMatch.set(candidate.match_id, candidate);
+    const probability = Number(candidate.probability);
+    if (candidate.probability == null || !Number.isFinite(probability) ||
+        probability <= CANDIDATE_MIN_PROBABILITY || probability > 100) continue;
+    const fixtureKey = couponFixtureKey(candidate);
+    const current = bestByFixture.get(fixtureKey);
+    if (!current || probability > Number(current.probability))
+      bestByFixture.set(fixtureKey, candidate);
   }
-  return [...bestByMatch.values()]
+  return [...bestByFixture.values()]
     .sort((a, b) => Number(b.probability) - Number(a.probability))
     .slice(0, Math.max(0, Math.floor(count)))
     .map((candidate) => [candidate]);
@@ -692,6 +710,7 @@ export function requiredUniqueMatchesForAutomaticCouponPackage(
 /** Build only the missing groups of the daily package while keeping every fixture unique. */
 export function buildAutomaticCouponPackage<T extends {
   match_id: string;
+  fixture_key?: string;
   probability: number | null;
   odds: number | null;
 }>(
@@ -716,21 +735,21 @@ export function buildAutomaticCouponPackage<T extends {
     mega: megaCount,
     jackpot: jackpotCount,
   });
-  if (new Set(eligible.map((candidate) => candidate.match_id)).size < requiredMatches) return null;
+  if (new Set(eligible.map(couponFixtureKey)).size < requiredMatches) return null;
 
   const main = buildSingleCouponBatch(eligible, mainCount);
   if (main.length !== mainCount) return null;
 
-  const usedMatchIds = new Set(main.flat().map((candidate) => candidate.match_id));
-  const afterMain = eligible.filter((candidate) => !usedMatchIds.has(candidate.match_id));
+  const usedFixtureKeys = new Set(main.flat().map(couponFixtureKey));
+  const afterMain = eligible.filter((candidate) => !usedFixtureKeys.has(couponFixtureKey(candidate)));
   const mega = buildCouponBatch(afterMain, megaCount);
   if (mega.length !== megaCount) return null;
-  mega.flat().forEach((candidate) => usedMatchIds.add(candidate.match_id));
+  mega.flat().forEach((candidate) => usedFixtureKeys.add(couponFixtureKey(candidate)));
 
-  const afterMega = eligible.filter((candidate) => !usedMatchIds.has(candidate.match_id));
+  const afterMega = eligible.filter((candidate) => !usedFixtureKeys.has(couponFixtureKey(candidate)));
   const jackpot = jackpotCount === 1 ? buildJackpotCoupon(afterMega, COUPON_SIZE) : [];
   if (jackpotCount === 1 && !jackpot.length) return null;
-  if (jackpot.some((candidate) => usedMatchIds.has(candidate.match_id))) return null;
+  if (jackpot.some((candidate) => usedFixtureKeys.has(couponFixtureKey(candidate)))) return null;
 
   return { main, mega, jackpot };
 }
