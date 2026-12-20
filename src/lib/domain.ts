@@ -568,6 +568,9 @@ export function buildJackpotCoupon<T extends {
   type State = { legs: T[]; odds: number; probability: number };
   let states: State[] = [{ legs: [], odds: 1, probability: 1 }];
   const maxStates = 8000;
+  const maxStatesPerLegCount = requiredLegs == null
+    ? Math.max(100, Math.floor(maxStates / JACKPOT_MAX_LEGS))
+    : maxStates;
 
   for (const candidate of pool) {
     const price = Number(candidate.odds);
@@ -628,7 +631,7 @@ export function buildJackpotCoupon<T extends {
               Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
             b.probability - a.probability
           );
-          return bucket.slice(0, maxStates);
+          return bucket.slice(0, maxStatesPerLegCount);
         });
       }
     }
