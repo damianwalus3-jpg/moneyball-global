@@ -622,7 +622,7 @@ function Mecze(){
           </div>
          </div>
          <p className="mt-2 text-xs font-semibold">{comparison.league_diversified_promotion_gate_passed?"Wariant spełnił wstępny próg testu.":"Nie ma potwierdzenia do zmiany generatora."} {comparison.promotion_gate_reason}</p>
-         <p className="mt-1 text-[11px] text-muted-foreground">Dni z co najmniej sześcioma kwalifikującymi się prognozami: {comparison.days_with_six_eligible_picks} / {comparison.eligible_days} analizowanych dni.</p>
+         <p className="mt-1 text-[11px] text-muted-foreground">Dni z co najmniej dziewięcioma kwalifikującymi się prognozami (3 MAIN + 6 MEGA): {comparison.days_with_nine_eligible_picks} / {comparison.eligible_days} analizowanych dni.</p>
          <p className="mt-1 text-[11px] text-muted-foreground">{comparison.methodology}</p>
          <p className="mt-1 text-[11px] text-muted-foreground">Ograniczenie: brak wiarygodnych historycznych kursów — test nie odtwarza EV ≥ +3%, świeżości kursów, dostępności ofert ani ROI. Nawet zaliczony test nie wystarcza samodzielnie do wdrożenia bez dodatkowego testu na świeżych kursach.</p>
         </div>;
