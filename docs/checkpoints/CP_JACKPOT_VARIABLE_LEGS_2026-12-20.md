@@ -32,5 +32,17 @@ Pozwolić automatycznemu JACKPOT dobierać więcej niż trzy zdarzenia, gdy jest
 ## Ważne ograniczenie
 Większa liczba nóg nie oznacza automatycznie większej skuteczności kuponu. Przy niezależności zdarzeń łączna szansa trafienia to iloczyn prawdopodobieństw nóg, więc każda dodatkowa noga obniża szansę pełnego trafienia. Celem zmiany jest dopasowanie AKO bez wymuszania dokładnie trzech nóg, a nie obietnica wygranej. Skuteczność oceniamy na rzeczywistych, rozliczonych kuponach.
 
-## Status
-Zmiany są na branch `feat/jackpot-variable-legs-ako-20261220`. Wymagają pełnego Moneyball CI, review/merge, Cloudflare deployment oraz odświeżenia i testu zalogowanej aplikacji na Androidzie. Do czasu potwierdzenia tych kroków nie są uznawane za produkcyjne.
+## Final merge and production release — 2026-12-20
+
+- PR #370 merged to `main` as commit `2a00f5b4ac3d584fa71a0af9b1a21a8c232c2c19`.
+- Final PR CI #50677331412: **SUCCESS**. Tests, TypeScript, build, Cron handler validation and Wrangler dry run passed.
+- Post-merge Main CI #50677441822: **SUCCESS**.
+- Cloudflare Deploy #50677441826: **SUCCESS**. Additive migrations, full tests, TypeScript, Cloudflare Worker build, deployment, read-only SQL smoke tests and four-D1 verification all passed.
+- Production Worker version: `5b345be4-94ba-4d8e-8d83-9fdd2b14c52d`.
+- Public production health endpoint returned `ok=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds each reported `ready=true`, 16/16 migrations and no missing tables. The public `/login` page loaded successfully.
+- Production cutover remains `false`; this coupon release does not mark the staged Supabase-to-D1 cutover complete.
+
+## Remaining authenticated verification
+The public endpoint and deployment are verified, but a signed-in Android session was not available for a live coupon-generation E2E. After refreshing the app, run the daily scan while signed in and verify that JACKPOT can extend beyond three legs, uses the current fresh prices, remains in AKO 2.80–3.00, and saves only when every leg passes P >=75% and EV >=+5%. No hit-rate or profitability improvement is claimed before settled-coupon evidence.
+
+The live health snapshot also reported automatic result synchronization as `partial` because of a shared API-Football cooldown-state issue and some external result-provider mapping/rate-limit errors. This is separate from the JACKPOT coupon-generation deployment.
