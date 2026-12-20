@@ -2,6 +2,7 @@ import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding } from "../../../utils/d1-auth";
 import { approvedUnselectedMarketStatistics, approvedUnselectedStatistics, type ApprovedMarketAggregate } from "../../../utils/selection-analytics";
 import { buildMarketSelectionCalibration, compareProviderForecasts, type ProviderForecastInput, type SettledPredictionQualityRow } from "../../../utils/prediction-quality";
+import { buildMarketOddsShadowReport, type MarketConsensusPrediction, type MarketConsensusQuote } from "../../../utils/provider-market-consensus";
 type Aggregate={total:number;approved:number;rejected:number;pending:number;won:number;lost:number;approved_pending:number;approved_won:number;approved_lost:number;approved_void:number};
 type SelectionAggregate=Aggregate & {selected:number;approved_unselected:number;rejected_unselected:number};
 const empty=():Aggregate=>({total:0,approved:0,rejected:0,pending:0,won:0,lost:0,approved_pending:0,approved_won:0,approved_lost:0,approved_void:0});
@@ -189,6 +190,54 @@ export default defineHandler(async(event)=>{
    }];
   });
   const providerComparison=compareProviderForecasts(providerComparisonInputs);
+
+  // Read only fresh, named-bookmaker pre-match quotes from the existing D1 odds cache.
+  // No API call is made here; the helper requires complete same-bookmaker markets
+  // and at least two bookmakers before reporting a market consensus.
+  const marketNowMs=Date.now();
+  const marketFrom=new Date(marketNowMs-6*60*60*1000).toISOString();
+  const marketTo=new Date(marketNowMs).toISOString();
+  const [marketQuoteResult,marketPredictionBatches]=await Promise.all([
+   odds.prepare(
+    "SELECT match_id,provider,bookmaker,odds,suspended,phase,mapped_market,mapped_selection,"+
+    "captured_at,provider_polled_at,price_timestamp FROM provider_odds "+
+    "WHERE owner_id=? AND captured_at>=? AND captured_at<=? "+
+    "ORDER BY captured_at DESC LIMIT 12000"
+   ).bind(user.id,marketFrom,marketTo).all<MarketConsensusQuote>(),
+   Promise.all(predictionStores.map(async(store)=>{
+    const result=await store.prepare(
+     "SELECT match_id,market,selection,probability,verdict,settlement_status,created_at "+
+     "FROM predictions WHERE owner_id=? AND verdict='WYBRANY' AND settlement_status='pending' "+
+     "AND probability IS NOT NULL AND CAST(probability AS REAL)>65 "+
+     "AND market IN ('1X2','DOUBLE_CHANCE','GOALS') "+
+     "AND (model_version='MONEYBALL GLOBAL 3.8' OR model_version LIKE 'MANUAL%' OR model_version LIKE 'MONEYBALL D1 POISSON%') "+
+     "ORDER BY created_at DESC LIMIT 2000"
+    ).bind(user.id).all<MarketConsensusPrediction>();
+    return result.results??[];
+   }))
+  ]);
+  const marketCandidateRows=marketPredictionBatches.flat();
+  const marketCandidateMatchIds=[...new Set(marketCandidateRows.map(row=>String(row.match_id??"")).filter(Boolean))];
+  const futureScheduledMatchIds=new Set<string>();
+  for(let offset=0;offset<marketCandidateMatchIds.length;offset+=80){
+   const chunk=marketCandidateMatchIds.slice(offset,offset+80);
+   if(!chunk.length)continue;
+   const result=await db.prepare(
+    "SELECT id,kickoff_at,status FROM matches WHERE owner_id=? AND id IN ("+
+    chunk.map(()=>"?").join(",")+")"
+   ).bind(user.id,...chunk).all<Record<string,unknown>>();
+   for(const row of result.results??[]){
+    const matchId=String(row["id"]??"");
+    const kickoff=Date.parse(String(row["kickoff_at"]??""));
+    if(matchId&&String(row["status"]??"").toLowerCase()==="scheduled"&&
+       Number.isFinite(kickoff)&&kickoff>marketNowMs)futureScheduledMatchIds.add(matchId);
+   }
+  }
+  const marketOddsShadow=buildMarketOddsShadowReport(
+   marketQuoteResult.results??[],
+   marketCandidateRows.filter(row=>futureScheduledMatchIds.has(String(row.match_id??""))),
+   marketNowMs
+  );
   const providerForecastCounts={
    available:Number(providerStatusCounts.get("available")??0),
    no_data:Number(providerStatusCounts.get("no_data")??0)
@@ -200,6 +249,6 @@ export default defineHandler(async(event)=>{
     rejected_unselected:{total:rejectedUnselected}},
    coupons:{total:Number(coupons?.["total"]??0),pending:Number(coupons?.["pending"]??0),won:Number(coupons?.["won"]??0),lost:Number(coupons?.["lost"]??0),void:Number(coupons?.["void"]??0)},
    finance:{total_staked:Math.round(staked*100)/100,total_returned:Math.round(returned*100)/100,net_profit:Math.round((returned-staked)*100)/100,bankroll:balance?.balance_after??null,currency:"EUR"},
-   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
+   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
  }catch(error){console.error("[d1-statistics] query failed",error instanceof Error?error.message:String(error));return jsonResponse({ok:false,error:"STATISTICS_QUERY_FAILED"},503);}
 });
