@@ -28,6 +28,10 @@ That caused every alternative market prediction for the same fixture to be disca
 
 ## Verification
 
-- Unit/regression tests added; run status is pending CI.
+- Moneyball CI #2687 (run ID `50613988026`) completed with **SUCCESS**.
+- Regression/unit tests: PASS; TypeScript: PASS; build: PASS; generated Cloudflare Cron handler check: PASS; Wrangler Worker bindings dry run: PASS.
+- PR #332 merged into `main` on 2026-12-20 as commit `4d2881c5ea6bb563e934cd90cd7103b8f6540031`; `main` HEAD was verified at that commit.
+- Vercel's status check failed because the free daily deployment quota was exhausted (`api-deployments-free-per-day`). This did not fail the Moneyball CI build.
+- Cloudflare reported the PR preview as `Building` in the latest observed status. No deployed preview URL or production rollout was verified at checkpoint time; authenticated live-app E2E remains unverified.
 - This change does not alter model probabilities or the deployed Poisson 730-day settings.
 - A production improvement in hit rate is not claimed until actual settled results confirm it.
