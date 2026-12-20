@@ -259,6 +259,12 @@ async function main(): Promise<void> {
   const couponPackageThresholdSweep = fullComparison.coupon_package_threshold_sweep;
   const balancedMega = fullComparison.coupon_package_comparison.balanced_allocation;
   const rankPartitionSweep = fullComparison.coupon_package_comparison.rank_partition_sweep;
+  const portfolioCell = (value: typeof rankPartitionSweep.candidates[number]["development"]["candidate_portfolio"]) =>
+    value.days === 0
+      ? "—"
+      : value.days_with_at_least_one_win + "/" + value.days + " dni (" +
+        percentage(value.at_least_one_win_day_rate_percent) + "), " +
+        (value.mean_wins_per_day == null ? "—" : value.mean_wins_per_day.toFixed(3)) + " wygrane/dzień";
   const rankPartitionTable = () => {
     const cell = (value: typeof rankPartitionSweep.candidates[number]["development"]["candidate"]) =>
       value.packages === 0
@@ -291,6 +297,18 @@ async function main(): Promise<void> {
           ", candidate " + cell(rankPartitionSweep.holdout.candidate) +
           ", Δ " + (rankPartitionSweep.holdout.hit_rate_change_percentage_points == null ? "—" : rankPartitionSweep.holdout.hit_rate_change_percentage_points.toFixed(1) + " pp")
         : "brak wybranego wariantu") + ".",
+      "Validation — dni z co najmniej jednym wygranym MEGA: " + (rankPartitionSweep.validation
+        ? "baseline " + portfolioCell(rankPartitionSweep.validation.baseline_portfolio) +
+          "; kandydat " + portfolioCell(rankPartitionSweep.validation.candidate_portfolio) +
+          "; Δ " + (rankPartitionSweep.validation.at_least_one_win_day_rate_change_percentage_points == null
+            ? "—" : rankPartitionSweep.validation.at_least_one_win_day_rate_change_percentage_points.toFixed(1) + " pp")
+        : "brak danych") + ".",
+      "Holdout — dni z co najmniej jednym wygranym MEGA: " + (rankPartitionSweep.holdout
+        ? "baseline " + portfolioCell(rankPartitionSweep.holdout.baseline_portfolio) +
+          "; kandydat " + portfolioCell(rankPartitionSweep.holdout.candidate_portfolio) +
+          "; Δ " + (rankPartitionSweep.holdout.at_least_one_win_day_rate_change_percentage_points == null
+            ? "—" : rankPartitionSweep.holdout.at_least_one_win_day_rate_change_percentage_points.toFixed(1) + " pp")
+        : "brak danych") + ".",
       "Promotion gate: **" + (rankPartitionSweep.promotion_gate_passed ? "PASS" : "NOT PASSED") +
         "** — " + rankPartitionSweep.promotion_gate_reason,
       "",
@@ -311,14 +329,17 @@ async function main(): Promise<void> {
       "#### MEGA — wyrównany podział prawdopodobieństwa dwóch kuponów",
       "- Najpierw rezerwujemy 3 MAIN, a następnie bierzemy dokładnie te same 6 najwyższych pozostałych meczów co baseline.",
       "- Kandydat nie zmienia typów ani nie dobiera słabszych spotkań: rozdziela tylko sześć zdarzeń między dwa MEGA, maksymalizując równowagę iloczynów prawdopodobieństw obu kuponów.",
-      "- Zestawienie dotyczy pełnych kuponów: trafienie wymaga poprawnych wszystkich trzech nóg.",
+      "- Zestawienie liczy zarówno trafność pojedynczego pełnego kuponu, jak i dzienny portfel dwóch MEGA (czy przynajmniej jeden z dwóch kuponów trafił). Nie zakłada niezależności między kuponami.",
       "",
-      "| Okres | Dni z pełną podażą | Parowane kupony | Baseline: wygrane / N | Wyrównany: wygrane / N | Zmiana trafności | Poprawa Brier |",
-      "|---|---:|---:|---:|---:|---:|---:|",
+      "| Okres | Dni z pełną podażą | Kupony | Baseline: wygrane / N | Wyrównany: wygrane / N | Baseline: dni z >=1 MEGA | Wyrównany: dni z >=1 MEGA | Δ dni | Zmiana trafności kuponu | Poprawa Brier |",
+      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
       ...rows.map(([label, block, eligibleDays]) =>
         "| " + label + " | " + eligibleDays + " | " + block.paired_packages +
         " | " + metricCell(block.baseline) +
         " | " + metricCell(block.candidate) +
+        " | " + portfolioCell(block.baseline_portfolio) +
+        " | " + portfolioCell(block.candidate_portfolio) +
+        " | " + (block.at_least_one_win_day_rate_change_percentage_points == null ? "—" : block.at_least_one_win_day_rate_change_percentage_points.toFixed(1) + " pp") +
         " | " + (block.hit_rate_change_percentage_points == null ? "—" : block.hit_rate_change_percentage_points.toFixed(1) + " pp") +
         " | " + metric(block.brier_improvement) + " |"),
       "",
