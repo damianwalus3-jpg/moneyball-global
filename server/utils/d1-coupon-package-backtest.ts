@@ -53,6 +53,8 @@ export interface CouponPackageSoftDiversificationSweep {
 }
 
 export interface CouponPackageBacktest {
+  balanced_rank_allocation: CouponPackageStrategyComparisonBlock;
+  balanced_rank_allocation_promotion_gate_passed: boolean;
   threshold_probability_percent: number;
   eligible_days: number;
   days_with_nine_eligible_picks: number;
@@ -127,6 +129,18 @@ function buildBaselinePackages(picks: CouponPackageHistoricalPick[]): PackageOut
     if (next) packages.push(next);
   }
   return packages;
+}
+
+function buildBalancedRankPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
+  // Reserve the same three MAIN picks as production, then spread the next
+  // six MEGA-ranked fixtures alternately: ranks 4/6/8 and 5/7/9.
+  const ordered = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  const megaPool = ordered.slice(3, 9);
+  if (megaPool.length !== 6) return [];
+  const first = buildPackage([megaPool[0]!, megaPool[2]!, megaPool[4]!]);
+  const second = buildPackage([megaPool[1]!, megaPool[3]!, megaPool[5]!]);
+  return [first, second].filter((item): item is PackageOutcome => item != null);
 }
 
 function buildLeagueDiversifiedPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
@@ -367,6 +381,11 @@ export function evaluateThreeLegMegaPackageBacktest(
   const developmentDates = orderedDates.slice(0, developmentEnd);
   const validationDates = orderedDates.slice(developmentEnd, validationEnd);
   const holdoutDates = orderedDates.slice(validationEnd);
+  const balancedRankAllocation = comparePackageBlock(
+    developmentDates.concat(validationDates, holdoutDates),
+    picksByDate,
+    buildBalancedRankPackages,
+  );
   const development = blockMetrics(developmentDates, picksByDate);
   const validation = blockMetrics(validationDates, picksByDate);
   const holdout = blockMetrics(holdoutDates, picksByDate);
@@ -392,7 +411,22 @@ export function evaluateThreeLegMegaPackageBacktest(
   } else {
     gateReason = "Wariant spełnił wstępny próg statystyczny; nadal wymaga testu ze świeżymi kursami, EV i rzeczywistym zapisem kuponów przed promocją.";
   }
+  const balancedRankValidation = comparePackageBlock(validationDates, picksByDate, buildBalancedRankPackages);
+  const balancedRankHoldout = comparePackageBlock(holdoutDates, picksByDate, buildBalancedRankPackages);
+  const balancedRankGatePassed =
+    balancedRankValidation.paired_packages >= minimumPackages &&
+    balancedRankHoldout.paired_packages >= minimumPackages &&
+    balancedRankValidation.hit_rate_change_percentage_points != null &&
+    balancedRankValidation.hit_rate_change_percentage_points > 0 &&
+    balancedRankValidation.brier_improvement != null &&
+    balancedRankValidation.brier_improvement >= -0.01 &&
+    balancedRankHoldout.hit_rate_change_percentage_points != null &&
+    balancedRankHoldout.hit_rate_change_percentage_points > 0 &&
+    balancedRankHoldout.brier_improvement != null &&
+    balancedRankHoldout.brier_improvement >= -0.01;
   return {
+    balanced_rank_allocation: balancedRankAllocation,
+    balanced_rank_allocation_promotion_gate_passed: balancedRankGatePassed,
     threshold_probability_percent: minimumProbabilityPercent,
     eligible_days: orderedDates.length,
     days_with_nine_eligible_picks: orderedDates.filter((date) => (picksByDate.get(date)?.length ?? 0) >= 9).length,
