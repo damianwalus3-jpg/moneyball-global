@@ -51,6 +51,8 @@ interface ValidQuote extends MarketConsensusQuote {
   bookmaker_key: string;
   provider_key: string;
   captured_ms: number;
+  polled_ms: number;
+  price_ms: number;
 }
 
 interface BookFairProbability {
@@ -80,7 +82,15 @@ function freshTime(value: unknown, nowMs: number): number | null {
     : null;
 }
 
-function keyPart(value: unknown): string {
+function bookmakerKeyPart(value: unknown): string {
+  const name = String(value ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    .trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\\s+/g, " ");
+  for (const brand of ["bwin", "unibet", "ladbrokes", "circus", "betfirst"]) {
+    if (new RegExp("(^|\\\\s)" + brand + "($|\\\\s)").test(name)) return brand;
+  }
+  return name;
+}
+function providerKeyPart(value: unknown): string {
   return String(value ?? "").trim().toLowerCase().replace(/\\s+/g, " ");
 }
 
@@ -104,9 +114,11 @@ function validQuote(row: MarketConsensusQuote, nowMs: number): ValidQuote | null
   return {
     ...row,
     odds_value: odds,
-    bookmaker_key: keyPart(bookmaker),
-    provider_key: keyPart(provider),
+    bookmaker_key: bookmakerKeyPart(bookmaker),
+    provider_key: providerKeyPart(provider),
     captured_ms: captured,
+    polled_ms: polled,
+    price_ms: priced,
   };
 }
 
@@ -169,11 +181,17 @@ function buildBookFairProbabilities(rows: ValidQuote[]): { fair: BookFairProbabi
       const outcomeQuotes = outcomes.map((selection) => quoteBySelection.get(selection));
       if (outcomeQuotes.some((quote) => !quote)) continue;
       const typedQuotes = outcomeQuotes.filter((quote): quote is ValidQuote => Boolean(quote));
-      const oldest = Math.min(...typedQuotes.map((quote) => quote.captured_ms));
       const newest = Math.max(...typedQuotes.map((quote) => quote.captured_ms));
+      const capturedSpread = newest - Math.min(...typedQuotes.map((quote) => quote.captured_ms));
+      const polledSpread = Math.max(...typedQuotes.map((quote) => quote.polled_ms)) -
+        Math.min(...typedQuotes.map((quote) => quote.polled_ms));
+      const priceSpread = Math.max(...typedQuotes.map((quote) => quote.price_ms)) -
+        Math.min(...typedQuotes.map((quote) => quote.price_ms));
       // Synchronization is checked per mutually-exclusive outcome set. One stale
       // goal line must not invalidate a separate, freshly updated line.
-      if (newest - oldest > MAX_SNAPSHOT_SPREAD_MS) continue;
+      if (capturedSpread > MAX_SNAPSHOT_SPREAD_MS ||
+          polledSpread > MAX_SNAPSHOT_SPREAD_MS ||
+          priceSpread > MAX_SNAPSHOT_SPREAD_MS) continue;
       const inverse = typedQuotes.map((quote) => 1 / quote.odds_value);
       const overround = inverse.reduce((sum, value) => sum + value, 0);
       if (!Number.isFinite(overround) || overround <= 0) continue;
@@ -307,7 +325,7 @@ export function buildMarketOddsShadowReport(
       market: market ?? "UNKNOWN",
       selection: selection ?? "UNKNOWN",
       sample: rows.length,
-      bookmakers: Math.round(rows.reduce((sum, row) => sum + row.bookmakers, 0) / rows.length),
+      bookmakers: Math.min(...rows.map((row) => row.bookmakers)),
       mean_model_probability_percent: Math.round(meanModel * 10) / 10,
       mean_market_probability_percent: Math.round(meanMarket * 10) / 10,
       mean_edge_percentage_points: Math.round(meanEdge * 10) / 10,
