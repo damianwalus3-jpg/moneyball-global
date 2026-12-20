@@ -144,6 +144,33 @@ function Statystyki(){
   </section>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">Shadow · bez wpływu na kupony</div><h2 className="mt-1 font-bold uppercase">Moneyball vs konsensus rynku</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Prawdopodobieństwa rynku są liczone z kompletnych zestawów świeżych kursów prematch, po usunięciu marży bukmachera. Wymagamy co najmniej dwóch różnych bukmacherów. Double Chance jest wyprowadzane z pozbawionego marży 1X2, a rynki GOALS są normalizowane osobno dla każdej pary.</p></div>
+    <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Typy porównane</div><div className="num text-2xl font-bold">{s.market_odds_shadow.predictions_with_consensus}/{s.market_odds_shadow.predictions_reviewed}</div></div>
+   </div>
+   <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Świeże kursy</div><div className="num mt-1 text-xl font-bold">{s.market_odds_shadow.quote_rows_considered}</div></div>
+    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Kompletne zestawy</div><div className="num mt-1 text-xl font-bold">{s.market_odds_shadow.complete_bookmaker_markets}</div></div>
+    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Typy z konsensusem</div><div className="num mt-1 text-xl font-bold">{s.market_odds_shadow.predictions_with_consensus}</div></div>
+    <div className="rounded-lg border border-border p-3"><div className="eyebrow">Brak konsensusu</div><div className="num mt-1 text-xl font-bold">{s.market_odds_shadow.predictions_without_consensus}</div></div>
+   </div>
+   {s.market_odds_shadow.status==="insufficient_quotes"?<p className="mt-3 text-sm text-muted-foreground">Brak świeżych, kompletnych kursów prematch. Nie wykorzystujemy archiwalnych kursów ani syntetycznych cen.</p>:s.market_odds_shadow.status==="insufficient_bookmakers"?<p className="mt-3 text-sm text-muted-foreground">Kursy istnieją, ale brakuje kompletnych zestawów od co najmniej {s.market_odds_shadow.minimum_bookmakers} bukmacherów na tych samych meczach. Konsensus nie został wyliczony.</p>:<div className="mt-3 overflow-x-auto">
+    <table className="w-full min-w-[690px] text-sm">
+     <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="py-2 pr-3">Rynek / typ</th><th className="py-2 pr-3 text-right">N</th><th className="py-2 pr-3 text-right">Bukmacherzy</th><th className="py-2 pr-3 text-right">P Moneyball</th><th className="py-2 pr-3 text-right">P rynku</th><th className="py-2 pr-3 text-right">Przewaga</th><th className="py-2 text-right">M / rynek</th></tr></thead>
+     <tbody>{s.market_odds_shadow.groups.map(group=><tr key={group.market+"|"+group.selection} className="border-b border-border/70">
+      <td className="py-2 pr-3 font-medium">{group.market==="1X2"?"1X2":group.market==="DOUBLE_CHANCE"?"Double Chance":"Gole / BTTS"} · {group.selection}</td>
+      <td className="num py-2 pr-3 text-right">{group.sample}</td>
+      <td className="num py-2 pr-3 text-right">{group.bookmakers}</td>
+      <td className="num py-2 pr-3 text-right">{fmtPct(group.mean_model_probability_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{fmtPct(group.mean_market_probability_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{group.mean_edge_percentage_points>0?"+":""}{group.mean_edge_percentage_points.toFixed(1)} pp</td>
+      <td className="num py-2 text-right">{group.model_above_market}/{group.model_below_market}</td>
+     </tr>)}</tbody>
+    </table>
+   </div>}
+   <p className="mt-3 text-[11px] text-muted-foreground">{s.market_odds_shadow.note} Średnia przewaga nie oznacza zysku ani trafności; raport jest wyłącznie porównaniem sygnałów. Nie wpływa na typy, kursy, MEGA, bankroll ani rozliczenia.</p>
+  </section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
     <div><div className="eyebrow text-primary">Kontrola błędu prognoz</div><h2 className="mt-1 font-bold uppercase">Kalibracja według rynku i wyboru</h2><p className="mt-1 text-xs text-muted-foreground">Średnie prawdopodobieństwo zestawiamy z faktycznym odsetkiem trafień. Brier i log loss mierzą błąd probabilistyczny — niższa wartość jest lepsza.</p></div>
     <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Zweryfikowane typy</div><div className="num text-2xl font-bold">{s.market_calibration.sample}</div></div>
    </div>
