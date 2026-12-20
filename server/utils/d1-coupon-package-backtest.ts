@@ -449,6 +449,8 @@ export interface CouponHistoryGateComparisonBlock {
 
 export interface CouponHistoryGateCandidate {
   minimum_history_matches_per_team: number;
+  eligible_picks: number;
+  eligible_days: number;
   development: CouponHistoryGateComparisonBlock;
   validation: CouponHistoryGateComparisonBlock;
   holdout: CouponHistoryGateComparisonBlock;
@@ -456,6 +458,8 @@ export interface CouponHistoryGateCandidate {
 
 export interface CouponHistoryGateSweep {
   baseline_minimum_history_matches_per_team: number;
+  baseline_eligible_picks: number;
+  baseline_eligible_days: number;
   minimum_paired_packages_per_period: number;
   candidates: CouponHistoryGateCandidate[];
   selected_minimum_history_matches_per_team: number | null;
@@ -568,6 +572,8 @@ export function evaluateThreeLegMegaHistoryQualitySweep(
       const candidateByDate = normalizedHistoryGatePicks(pool.picks);
       return {
         minimum_history_matches_per_team: pool.minimum_history_matches_per_team,
+        eligible_picks: [...candidateByDate.values()].reduce((sum, rows) => sum + rows.length, 0),
+        eligible_days: candidateByDate.size,
         development: compareBlock(blocks.development, candidateByDate),
         validation: compareBlock(blocks.validation, candidateByDate),
         holdout: compareBlock(blocks.holdout, candidateByDate),
@@ -615,6 +621,8 @@ export function evaluateThreeLegMegaHistoryQualitySweep(
   }
   return {
     baseline_minimum_history_matches_per_team: 4,
+    baseline_eligible_picks: [...baselineByDate.values()].reduce((sum, rows) => sum + rows.length, 0),
+    baseline_eligible_days: baselineByDate.size,
     minimum_paired_packages_per_period: minimumPairedPackagesPerPeriod,
     candidates,
     selected_minimum_history_matches_per_team: selected?.minimum_history_matches_per_team ?? null,
