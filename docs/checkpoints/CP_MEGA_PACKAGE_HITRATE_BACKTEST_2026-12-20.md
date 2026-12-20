@@ -59,3 +59,12 @@ Branch: `benchmark/three-leg-mega-package-selection-20261220`
 - Added allowlisted push branch `bench/mega-package-hit-rate-20261220` to `.github/workflows/league-strength-archive-benchmark.yml`. Pushing this branch triggers the existing read-only Wrangler extraction from the production D1 public archive using repository-managed Cloudflare secrets, then runs the chronological benchmark. No secrets are copied into source or chat.
 - The simulation still has no bookmaker quotes and cannot reconstruct EV >= +3%, quote freshness, exact live bookmaker approvals or ROI. It is a historical probability/package-selection proxy.
 - Run result is pending. Do not report any hit-rate percentage or promotion status until the workflow log prints the package-level metrics.
+
+
+## Benchmark extraction correction — signed archive identifiers
+
+- The first full production benchmark run successfully read 11,259 archived fixtures/results, 1,472 targets and 8,024 history rows, but reported zero MEGA-eligible days.
+- Inspection of the actual D1 rows shows fixture and league IDs can be negative safe JavaScript integers (for example the archive sample contains negative fixture_id and league_id values).
+- The package helper incorrectly assumed IDs must be positive, dropping every production target before date grouping. This is a benchmark-only validation bug; it did not affect the live generator or stored coupons.
+- The helper now accepts any non-zero safe integer identifier, positive or negative. A regression test uses negative fixture and league IDs to mirror production D1.
+- The first zero-package run is invalid and must not be interpreted as a real hit-rate result. Re-running the full production archive-only workflow after this correction.
