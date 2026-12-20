@@ -91,7 +91,7 @@ function bookmakerKeyPart(value: unknown): string {
   return name;
 }
 function providerKeyPart(value: unknown): string {
-  return String(value ?? "").trim().toLowerCase().replace(/\\s+/g, " ");
+  return String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 function validQuote(row: MarketConsensusQuote, nowMs: number): ValidQuote | null {
