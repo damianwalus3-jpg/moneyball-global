@@ -25,9 +25,11 @@ describe("new coupon type and leg-count guard", () => {
     expect(() => validateNewCouponType("MAIN", 1)).not.toThrow();
     expect(() => validateNewCouponType("MEGA", 3)).not.toThrow();
     expect(() => validateNewCouponType("JACKPOT", 3)).not.toThrow();
+    expect(() => validateNewCouponType("TADZIA", 3)).not.toThrow();
     expect(() => validateNewCouponType("EXTRA", 3)).toThrow(/MEGA or JACKPOT/);
     expect(() => validateNewCouponType("MAIN", 3)).toThrow();
     expect(() => validateNewCouponType("MEGA", 1)).toThrow();
+    expect(() => validateNewCouponType("TADZIA", 1)).toThrow();
   });
 
   it("rejects every new TEST coupon while historical TEST classification remains readable", () => {
