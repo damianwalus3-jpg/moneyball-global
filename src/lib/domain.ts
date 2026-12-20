@@ -537,7 +537,8 @@ export const JACKPOT_MAX_ODDS = 3.0;
 /**
  * Select distinct matches whose frozen odds produce an AKO in the requested 2.80–3.00 band.
  * When requiredLegs is supplied, return only combinations with exactly that many legs.
- * Among valid combinations, maximize combined model probability; price distance breaks ties.
+ * Otherwise require minimumLegs (default 1), up to 20 legs. Among valid combinations,
+ * maximize combined model probability; price distance and leg count break ties.
  */
 export function buildJackpotCoupon<T extends {
   match_id: string;
@@ -649,7 +650,7 @@ export function buildJackpotCoupon<T extends {
 /**
  * Prepare a JACKPOT candidate even when the immutable historical prediction
  * quote cannot form the target band. The creation endpoint rechecks exact
- * fresh provider quotes, EV >= +3%, and the 2.80–3.00 combined-odds band.
+ * fresh provider quotes, JACKPOT EV >= +5% per leg, and the 2.80–3.00 combined-odds band.
  * Historical odds are only a search hint, never a creation gate.
  */
 export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
