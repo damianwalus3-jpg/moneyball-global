@@ -18,7 +18,7 @@ The error class is confirmed; the incident did not provide a query trace identif
 - PR CI run `50680652262`: SUCCESS.
 - Main CI run `50680809374`: SUCCESS.
 - Production deploy run `50680809370`: SUCCESS.
-- Worker version published: `abf8abbc-3af1-4bab-a7c8-a4b1589c2772`.
+- Worker version published after PR #374: `abf8abbc-3af1-4bab-a7c8-a4b1589c2772`. PR #375 was workflow-only; its post-merge main CI run `50681126177` and deploy run `50681126195` also succeeded. Final Worker version after that redeploy: `c5c87cf7-8e21-406a-8703-a80438957cdf`.
 
 ### D1 write pressure reduced
 - Added `server/utils/d1-write-batches.ts`: bounded `db.batch()` writes (40 statements per batch), short pauses between batches, result validation, and no unsafe automatic retries after ambiguous write failures.
@@ -73,7 +73,7 @@ The one-time D1 rescue workflow ran concurrently with the production deploy and 
 - Rescue diagnostics are now manual-only and share the production deploy concurrency group.
 - The direct SQL ledger check remains strict at 17 migrations; its Worker health check accepts a consistent old 16/16 or current 17/17 response so a manual pre-deploy diagnostic does not fail merely because the currently published Worker is older.
 - PR #375 CI run `50680987822`: SUCCESS.
-- Post-merge main CI/deploy after PR #375 were pending at the time this checkpoint was written; the application commit `7e230518...` was already deployed and live-health verified.
+- Post-merge main CI `50681126177`: SUCCESS. Post-merge Cloudflare deploy `50681126195`: SUCCESS. All four D1 databases again reported 17/17 migrations and no missing tables; production EXPLAIN smoke passed. Latest Worker version: `c5c87cf7-8e21-406a-8703-a80438957cdf`.
 
 ## Remaining acceptance test
 Authenticated Android end-to-end testing has not been performed from this session. The user must:
