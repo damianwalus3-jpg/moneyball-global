@@ -381,7 +381,7 @@ export default defineHandler(async (event) => {
           error: "EXPECTED_VALUE_TOO_LOW",
           prediction_id: predictionId,
           message: minimumExpectedValue >= 0.05
-            ? "Kupony Tadzia wymagają EV co najmniej +5% dla każdego zdarzenia."
+            ? "Każda noga JACKPOT/TADZIA wymaga EV co najmniej +5% na świeżym kursie."
             : "Aktualny kurs nie zapewnia minimalnej wartości oczekiwanej +3%.",
         }, 409);
       }
