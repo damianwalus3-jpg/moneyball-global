@@ -1,6 +1,7 @@
 import {
   compareProviderQuotes,
   isFreshConfirmedProviderQuote,
+  selectProviderQuoteForMinimumExpectedValue,
   type ProviderOddsQuote,
 } from "../../supabase/functions/_shared/provider-odds-validation";
 
@@ -22,4 +23,21 @@ export function selectFreshCurrentCouponQuote<T extends ProviderOddsQuote>(
     .sort(compareProviderQuotes);
 
   return valid[0] ?? null;
+}
+
+/**
+ * Select a current quote that passes the prediction's EV gate where possible.
+ * A fresh preferred Bwin price is kept when it clears the gate; otherwise a
+ * qualifying Belgian or other fallback quote can make the pick executable.
+ */
+export function selectFreshCouponQuoteForExpectedValue<T extends ProviderOddsQuote>(
+  rows: readonly T[],
+  probabilityPercent: number,
+  nowMs = Date.now(),
+): T | null {
+  const normalized = rows.map((row) => ({
+    ...row,
+    suspended: !(row.suspended === false || Number(row.suspended) === 0),
+  }) as T);
+  return selectProviderQuoteForMinimumExpectedValue(normalized, probabilityPercent, 0.03, nowMs);
 }
