@@ -1,3 +1,4 @@
+import { splitBalancedThreeLegCoupons } from "../../supabase/functions/_shared/mega-allocation.ts";
 export interface CouponPackageHistoricalPick {
   fixture_id: number;
   league_id: number;
@@ -52,6 +53,14 @@ export interface CouponPackageSoftDiversificationSweep {
   promotion_gate_reason: string;
 }
 
+export interface CouponPackageBalancedAllocationComparison {
+  development: CouponPackageStrategyComparisonBlock;
+  validation: CouponPackageStrategyComparisonBlock;
+  holdout: CouponPackageStrategyComparisonBlock;
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+}
+
 export interface CouponPackageBacktest {
   threshold_probability_percent: number;
   eligible_days: number;
@@ -60,6 +69,7 @@ export interface CouponPackageBacktest {
   validation: CouponPackageComparisonBlock;
   holdout: CouponPackageComparisonBlock;
   soft_diversification_sweep: CouponPackageSoftDiversificationSweep;
+  balanced_allocation: CouponPackageBalancedAllocationComparison;
   league_diversified_promotion_gate_passed: boolean;
   promotion_gate_reason: string;
   methodology: string;
@@ -127,6 +137,20 @@ function buildBaselinePackages(picks: CouponPackageHistoricalPick[]): PackageOut
     if (next) packages.push(next);
   }
   return packages;
+}
+
+/** Keep the same six fixtures after MAIN, but balance the predicted hit chance of the two MEGA groups. */
+function buildBalancedPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
+  const ordered = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  const megaPool = ordered.slice(3, 9);
+  const balanced = splitBalancedThreeLegCoupons(
+    megaPool.map((pick) => ({ probability: pick.probability_percent, pick })),
+  );
+  return balanced.flatMap((group) => {
+    const next = buildPackage(group.map((item) => item.pick));
+    return next ? [next] : [];
+  });
 }
 
 function buildLeagueDiversifiedPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
@@ -373,6 +397,39 @@ export function evaluateThreeLegMegaPackageBacktest(
   const softDiversificationSweep = evaluateSoftDiversificationSweep(
     developmentDates, validationDates, holdoutDates, picksByDate,
   );
+  const balancedAllocation = {
+    development: comparePackageBlock(developmentDates, picksByDate, buildBalancedPackages),
+    validation: comparePackageBlock(validationDates, picksByDate, buildBalancedPackages),
+    holdout: comparePackageBlock(holdoutDates, picksByDate, buildBalancedPackages),
+  };
+  const minimumBalancedPackages = 30;
+  const balancedBlocks = [
+    balancedAllocation.development,
+    balancedAllocation.validation,
+    balancedAllocation.holdout,
+  ];
+  const balancedSampleSufficient = balancedBlocks.every((block) =>
+    block.paired_packages >= minimumBalancedPackages &&
+    block.hit_rate_change_percentage_points != null &&
+    block.brier_improvement != null
+  );
+  const balancedAllocationGatePassed = balancedSampleSufficient &&
+    balancedAllocation.development.hit_rate_change_percentage_points! >= 0 &&
+    balancedAllocation.validation.hit_rate_change_percentage_points! > 0 &&
+    balancedAllocation.holdout.hit_rate_change_percentage_points! > 0 &&
+    balancedAllocation.validation.brier_improvement! >= -0.01 &&
+    balancedAllocation.holdout.brier_improvement! >= -0.01;
+  const balancedAllocationGateReason = !balancedSampleSufficient
+    ? "Za mało parowanych pełnych MEGA (minimum 30 w każdym bloku 60/20/20), aby zmienić generator."
+    : balancedAllocation.development.hit_rate_change_percentage_points! < 0
+      ? "Wyrównany podział obniżył trafność w development."
+      : balancedAllocation.validation.hit_rate_change_percentage_points! <= 0 ||
+          balancedAllocation.holdout.hit_rate_change_percentage_points! <= 0
+        ? "Wyrównany podział nie poprawił trafności pełnych MEGA jednocześnie na validation i untouched holdout."
+        : balancedAllocation.validation.brier_improvement! < -0.01 ||
+            balancedAllocation.holdout.brier_improvement! < -0.01
+          ? "Brier pełnych kuponów pogorszył się o więcej niż 0,01 na validation lub holdout."
+          : "Wyrównany podział poprawił pełne kupony na validation i holdout przy wymaganej próbie i dopuszczalnym Brier.";
   const minimumPackages = 30;
   const gatePassed = validation.paired_packages >= minimumPackages &&
     holdout.paired_packages >= minimumPackages &&
@@ -400,6 +457,11 @@ export function evaluateThreeLegMegaPackageBacktest(
     validation,
     holdout,
     soft_diversification_sweep: softDiversificationSweep,
+    balanced_allocation: {
+      ...balancedAllocation,
+      promotion_gate_passed: balancedAllocationGatePassed,
+      promotion_gate_reason: balancedAllocationGateReason,
+    },
     league_diversified_promotion_gate_passed: gatePassed,
     promotion_gate_reason: gateReason,
     methodology: "Dla każdej daty Europe/Brussels bierzemy prognozy ściśle powyżej " + minimumProbabilityPercent + "%. Trzy najwyższe rezerwujemy dla MAIN, a następne sześć unikalnych meczów tworzy dwa kupony MEGA po trzy zdarzenia. Baseline dzieli je według P 3+3; wariant eksperymentalny preferuje różne ligi. Osobny soft sweep wybiera na development dopuszczalny spadek P o 1/2/3/5/8 pp i dopiero wybrany wariant sprawdza na validation oraz nietkniętym holdoucie. Do pełnych dwóch MEGA potrzeba co najmniej dziewięciu kwalifikujących się spotkań. Daty są dzielone chronologicznie 60/20/20.",
