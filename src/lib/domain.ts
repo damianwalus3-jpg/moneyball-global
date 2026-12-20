@@ -558,9 +558,12 @@ export function buildJackpotCoupon<T extends {
   const qualified = states.filter((state) =>
     state.odds >= JACKPOT_MIN_ODDS && state.odds <= JACKPOT_MAX_ODDS
   );
+  // The target price is a constraint, not the objective. Inside the allowed
+  // 2.80–3.00 band, maximize the model's combined hit probability first.
+  // Distance from the 2.90 target only breaks equal-probability ties.
   qualified.sort((a, b) =>
-    Math.abs(a.odds - JACKPOT_TARGET_ODDS) - Math.abs(b.odds - JACKPOT_TARGET_ODDS) ||
     b.probability - a.probability ||
+    Math.abs(a.odds - JACKPOT_TARGET_ODDS) - Math.abs(b.odds - JACKPOT_TARGET_ODDS) ||
     a.legs.length - b.legs.length
   );
   return qualified[0]?.legs ?? [];
