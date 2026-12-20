@@ -568,6 +568,11 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.history_start_date).toBe("2025-01-01");
     expect(result.history_lookback_days).toBeGreaterThan(240);
     expect(result.target_fixtures).toBe(1);
+    expect(result.baseline_mode).toBe("synthetic_limited_archive");
+    expect(result.baseline.predictions).toBe(1);
+    expect(result.with_archive.predictions).toBe(1);
+    expect(result.paired.fixtures).toBe(1);
+    expect(result.notes.some((note) => note.includes("kontrolowana symulacja"))).toBe(true);
     expect(targetSql).toContain("ROW_NUMBER() OVER (PARTITION BY league_id,season");
     expect(targetSql).toContain("league_rank<=8");
     expect(targetSql).toContain("LIMIT 200");
