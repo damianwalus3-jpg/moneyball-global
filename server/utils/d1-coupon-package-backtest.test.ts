@@ -14,13 +14,13 @@ describe("three-leg MEGA package benchmark", () => {
       { fixture_id: 4, league_id: 20, kickoff_at: date, probability_percent: 87, hit: true },
       { fixture_id: 5, league_id: 20, kickoff_at: date, probability_percent: 86, hit: false },
       { fixture_id: 6, league_id: 20, kickoff_at: date, probability_percent: 85, hit: false },
-      { fixture_id: 7, league_id: 30, kickoff_at: date, probability_percent: 84, hit: true },
-      { fixture_id: 8, league_id: 40, kickoff_at: date, probability_percent: 83, hit: true },
-      { fixture_id: 9, league_id: 50, kickoff_at: date, probability_percent: 82, hit: false },
-      // Lower-probability alternatives let the league-diversity strategy be tested.
-      { fixture_id: 10, league_id: 60, kickoff_at: date, probability_percent: 81, hit: true },
-      { fixture_id: 11, league_id: 70, kickoff_at: date, probability_percent: 80, hit: true },
-      { fixture_id: 12, league_id: 80, kickoff_at: date, probability_percent: 79, hit: true },
+      { fixture_id: 7, league_id: 20, kickoff_at: date, probability_percent: 84, hit: false },
+      { fixture_id: 8, league_id: 20, kickoff_at: date, probability_percent: 83, hit: false },
+      { fixture_id: 9, league_id: 20, kickoff_at: date, probability_percent: 82, hit: false },
+      // The diversified candidate must search beyond the current top six MEGA picks.
+      { fixture_id: 10, league_id: 30, kickoff_at: date, probability_percent: 81, hit: true },
+      { fixture_id: 11, league_id: 40, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 12, league_id: 50, kickoff_at: date, probability_percent: 79, hit: true },
     ]);
 
     expect(result.eligible_days).toBe(1);
