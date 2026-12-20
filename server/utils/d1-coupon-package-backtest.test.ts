@@ -60,6 +60,41 @@ describe("three-leg MEGA package benchmark", () => {
     expect(sweep[2]?.holdout.packages).toBe(0);
   });
 
+  it("selects a soft-diversification margin on development and checks it on untouched periods", () => {
+    const picks = Array.from({ length: 100 }, (_, dayIndex) => {
+      const kickoff = new Date(Date.parse(date) + dayIndex * 86_400_000).toISOString();
+      const day = dayIndex * 12;
+      return [
+        { fixture_id: day + 1, league_id: 1, kickoff_at: kickoff, probability_percent: 99, hit: true },
+        { fixture_id: day + 2, league_id: 2, kickoff_at: kickoff, probability_percent: 98, hit: true },
+        { fixture_id: day + 3, league_id: 3, kickoff_at: kickoff, probability_percent: 97, hit: true },
+        // Baseline MEGA picks remain in one league and produce two losing packages.
+        { fixture_id: day + 4, league_id: 10, kickoff_at: kickoff, probability_percent: 90, hit: true },
+        { fixture_id: day + 5, league_id: 10, kickoff_at: kickoff, probability_percent: 89, hit: false },
+        { fixture_id: day + 6, league_id: 10, kickoff_at: kickoff, probability_percent: 88, hit: false },
+        { fixture_id: day + 7, league_id: 10, kickoff_at: kickoff, probability_percent: 87, hit: false },
+        { fixture_id: day + 8, league_id: 10, kickoff_at: kickoff, probability_percent: 86, hit: false },
+        { fixture_id: day + 9, league_id: 10, kickoff_at: kickoff, probability_percent: 85, hit: false },
+        // Within an 8pp probability margin, other leagues provide better outcomes.
+        { fixture_id: day + 10, league_id: 20, kickoff_at: kickoff, probability_percent: 84, hit: true },
+        { fixture_id: day + 11, league_id: 30, kickoff_at: kickoff, probability_percent: 83, hit: true },
+        { fixture_id: day + 12, league_id: 40, kickoff_at: kickoff, probability_percent: 82, hit: true },
+      ];
+    }).flat();
+
+    const result = evaluateThreeLegMegaPackageBacktest(picks);
+    const sweep = result.soft_diversification_sweep;
+    expect(sweep.candidates.map((candidate) => candidate.max_probability_drop_percentage_points)).toEqual([1, 2, 3, 5, 8]);
+    expect(sweep.selected_max_probability_drop_percentage_points).toBe(8);
+    expect(sweep.selected_development?.paired_packages).toBeGreaterThanOrEqual(30);
+    expect(sweep.selected_development?.hit_rate_change_percentage_points).toBeGreaterThan(0);
+    expect(sweep.validation?.paired_packages).toBeGreaterThanOrEqual(30);
+    expect(sweep.holdout?.paired_packages).toBeGreaterThanOrEqual(30);
+    expect(sweep.validation?.hit_rate_change_percentage_points).toBeGreaterThan(0);
+    expect(sweep.holdout?.hit_rate_change_percentage_points).toBeGreaterThan(0);
+    expect(sweep.promotion_gate_passed).toBe(true);
+  });
+
   it("accepts negative signed D1 fixture and league identifiers", () => {
     const result = evaluateThreeLegMegaPackageBacktest([
       { fixture_id: -1, league_id: -10, kickoff_at: date, probability_percent: 95, hit: true },
