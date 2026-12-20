@@ -46,10 +46,16 @@ LIMIT 1600;
 
 SELECT f.fixture_id, f.league_id, f.season, ls.league_name AS competition,
   ls.country, f.kickoff_at, f.home_team, f.away_team,
-  f.fulltime_home, f.fulltime_away
+  f.fulltime_home, f.fulltime_away,
+  xg.home_expected_goals, xg.away_expected_goals
 FROM mb_european_archive_fixtures f
 INNER JOIN mb_european_archive_seasons ls
   ON ls.league_id = f.league_id AND ls.season = f.season
+LEFT JOIN mb_european_archive_fixture_stats xg
+  ON xg.fixture_id = f.fixture_id
+  AND xg.status = 'available'
+  AND xg.home_expected_goals IS NOT NULL
+  AND xg.away_expected_goals IS NOT NULL
 WHERE f.season >= 2024
   AND f.kickoff_at >= '2025-01-01T00:00:00.000Z'
   AND f.kickoff_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')
