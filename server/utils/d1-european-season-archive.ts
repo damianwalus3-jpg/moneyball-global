@@ -201,6 +201,14 @@ function readCoverage(season: RecordValue, key: string): boolean | null {
 }
 
 /** Parse only provider catalogues explicitly classified as European domestic senior men's leagues. */
+/** API-Football /leagues accepts season filters but does not support page pagination. */
+export function europeanArchiveLeagueCatalogPath(seasonYear: number): string {
+  if (!Number.isInteger(seasonYear) || seasonYear < 1900 || seasonYear > 2200) {
+    throw new Error("INVALID_EUROPEAN_ARCHIVE_SEASON");
+  }
+  return "/leagues?season=" + seasonYear;
+}
+
 export function parseEuropeanArchiveLeagueSeasons(raw: unknown, seasonYear: number): EuropeanArchiveLeagueSeason[] {
   if (!Array.isArray(raw)) return [];
   const output = new Map<number, EuropeanArchiveLeagueSeason>();
@@ -592,19 +600,19 @@ export async function runD1EuropeanArchiveBatch(
         if (lastRequestAt) await new Promise<void>((resolve)=>setTimeout(resolve,API_REQUEST_GAP_MS));
         lastRequestAt=Date.now();
         const page=Math.max(1,Number(catalog.next_page)||1);
-        const result=await requestApiFootball(env,"/leagues?season="+catalog.season+"&page="+page);
+        const result=await requestApiFootball(env,europeanArchiveLeagueCatalogPath(catalog.season));
         summary.api_requests++;
         const parsed=parseEuropeanArchiveLeagueSeasons(result.payload["response"],Number(catalog.season));
         await saveCatalogPage(db,Number(catalog.season),parsed,nowIso);
         const importedCount=await db.prepare(
           "SELECT COUNT(*) AS count FROM mb_european_archive_seasons WHERE season=?",
         ).bind(catalog.season).first<{count:number}>();
-        const paging=isRecord(result.payload["paging"])?result.payload["paging"]:{};
-        const pageCurrent=Math.max(1,asInt(paging["current"])??page);
-        const complete=pageCurrent>=result.pagesTotal;
+        // /leagues returns the full filtered catalogue in one response; unlike
+        // /odds and /fixtures, it does not accept a page query parameter.
+        const complete=true;
         await db.prepare(
           "UPDATE mb_european_archive_catalog SET status=?,next_page=?,pages_total=?,leagues_seen=leagues_seen+?,leagues_imported=?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,last_error_detail=NULL,updated_at=? WHERE season=?",
-        ).bind(complete?"complete":"queued",complete?page:pageCurrent+1,result.pagesTotal,
+        ).bind(complete?"complete":"queued",page,result.pagesTotal,
           Array.isArray(result.payload["response"])?result.payload["response"].length:0,
           Number(importedCount?.count??0),nowIso,nowIso,catalog.season).run();
         summary.catalog_pages_saved++;
