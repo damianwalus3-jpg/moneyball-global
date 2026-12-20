@@ -33,7 +33,8 @@ export function isFreshConfirmedProviderQuote(quote: ProviderOddsQuote, nowMs = 
   const captured = quote.captured_at;
   const polled = quote.provider_polled_at;
   const priced = quote.price_timestamp;
-  return Number(quote.odds) > 1
+  return Number.isFinite(Number(quote.odds))
+    && Number(quote.odds) > 1
     && hasBookmaker(quote.bookmaker)
     && provider.length > 0
     && !/(tipsaudit|fair.?market|strikerapi)/i.test(provider)
