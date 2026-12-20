@@ -156,24 +156,25 @@ describe("automatic six-coupon package", () => {
       probability: 90 - index,
       odds: 1.2,
     })),
-    { id: "pick-10", match_id: "match-10", probability: 70, odds: 1.7 },
-    { id: "pick-11", match_id: "match-11", probability: 69, odds: 1.7 },
+    { id: "pick-10", match_id: "match-10", probability: 81, odds: 1.42 },
+    { id: "pick-11", match_id: "match-11", probability: 80, odds: 1.42 },
+    { id: "pick-12", match_id: "match-12", probability: 79, odds: 1.42 },
   ];
 
-  it("builds 3 single MAIN, 2 three-leg MEGA and one 2.80–3.00 JACKPOT", () => {
+  it("builds 3 single MAIN, 2 three-leg MEGA and one three-leg 2.80–3.00 JACKPOT", () => {
     const result = buildAutomaticCouponPackage(packageCandidates());
     expect(result).not.toBeNull();
     expect(result?.main).toHaveLength(3);
     expect(result?.main.every((coupon) => coupon.length === 1)).toBe(true);
     expect(result?.mega).toHaveLength(2);
     expect(result?.mega.every((coupon) => coupon.length === 3)).toBe(true);
-    expect(result?.jackpot.length).toBeGreaterThan(0);
+    expect(result?.jackpot).toHaveLength(3);
     const allLegs = [...(result?.main.flat() ?? []), ...(result?.mega.flat() ?? []), ...(result?.jackpot ?? [])];
     expect(new Set(allLegs.map((pick) => pick.match_id)).size).toBe(allLegs.length);
     const jackpotOdds = (result?.jackpot ?? []).reduce((total, pick) => total * Number(pick.odds), 1);
     expect(jackpotOdds).toBeGreaterThanOrEqual(2.8);
     expect(jackpotOdds).toBeLessThanOrEqual(3.0);
-    expect(allLegs).toHaveLength(11);
+    expect(allLegs).toHaveLength(12);
   });
 
 
