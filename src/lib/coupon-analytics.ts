@@ -133,7 +133,7 @@ export function summarizeCoupons(
     if (status === "won") {
       if (returnCount === 1 && validReturn) {
         payout = recordedReturn;
-        grossWinnings += recordedReturn;
+        grossWinnings += recordedReturn!;
       } else {
         winningReturnsMissing += 1;
       }
@@ -144,7 +144,7 @@ export function summarizeCoupons(
         payout = 0;
       } else if (returnCount === 1 && validReturn) {
         payout = recordedReturn;
-        refunds += recordedReturn;
+        refunds += recordedReturn!;
       } else {
         refundRecordsMissing += 1;
       }
