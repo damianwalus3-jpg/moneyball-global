@@ -175,6 +175,20 @@ describe("canonical European fixture identity for coupon selection", () => {
     const candidate = { id: "prediction-2", match_id: "provider-match-2", fixture_key: "2026-12-20|celtavigo|atleticomadrid|men" };
     expect(isCouponCandidateAvailable(candidate, new Set([candidate.fixture_key]), new Set(), new Set())).toBe(false);
   });
+  it("blocks every provider alias after a fixture-level rejection", () => {
+    const rejectedFixtureKey = "2026-12-20|celtavigo|atleticomadrid|men";
+    const alternateProviderPick = {
+      id: "prediction-from-other-feed",
+      match_id: "different-provider-match-id",
+      fixture_key: rejectedFixtureKey,
+    };
+    expect(isCouponCandidateAvailable(
+      alternateProviderPick,
+      new Set(),
+      new Set(),
+      new Set([rejectedFixtureKey]),
+    )).toBe(false);
+  });
 });
 
 describe("automatic six-coupon package", () => {
