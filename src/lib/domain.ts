@@ -647,6 +647,15 @@ export interface AutomaticCouponPackageCounts {
   jackpot: 0 | 1;
 }
 
+/** Count distinct fixtures needed to fill all remaining groups: MAIN is single, MEGA and JACKPOT have three legs. */
+export function requiredUniqueMatchesForAutomaticCouponPackage(
+  counts: AutomaticCouponPackageCounts,
+): number {
+  return Math.max(0, Math.floor(counts.main)) +
+    Math.max(0, Math.floor(counts.mega)) * COUPON_SIZE +
+    Math.max(0, Math.floor(counts.jackpot)) * COUPON_SIZE;
+}
+
 /** Build only the missing groups of the daily package while keeping every fixture unique. */
 export function buildAutomaticCouponPackage<T extends {
   match_id: string;
