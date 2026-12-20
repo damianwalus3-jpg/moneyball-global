@@ -118,6 +118,24 @@ describe("D1 coupon write idempotency", () => {
 });
 
 describe("browser-direct API-Football scan transport", () => {
+  it("does not call API-Football again while this user's browser key is rate-limited", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      ok: true,
+      blocked: true,
+      blocked_until: "2026-12-20T10:30:00.000Z",
+      source: "browser_scan",
+      failure_code: "RATE_LIMIT",
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan()).rejects.toThrow("dostawca zwrócił limit 429");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
+  });
+
   it("fetches fixtures and odds in the browser, then sends provider data without sending the saved key", async () => {
     const key = "test-api-football-key-123456789012345";
     window.localStorage.setItem("moneyball.apiFootball.browserKey.v1", key);
@@ -126,6 +144,9 @@ describe("browser-direct API-Football scan transport", () => {
     const kickoff = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
     const update = new Date().toISOString();
     const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true, blocked: false, blocked_until: null, source: null, failure_code: null,
+      }), { status: 200, headers: { "content-type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         errors: [],
         response: [{
@@ -174,21 +195,22 @@ describe("browser-direct API-Football scan transport", () => {
 
     const result = await runD1DailyScan();
     expect(result.scan_id).toBe("scan-1");
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
+    const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures");
     expect(new Headers(fixturesInit.headers).get("x-apisports-key")).toBe(key);
-    const [catalogUrl, catalogInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    const [catalogUrl, catalogInit] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(String(catalogUrl)).toContain("v3.football.api-sports.io/leagues?season=" + scanSeason);
     expect(new Headers(catalogInit.headers).get("x-apisports-key")).toBe(key);
-    const [accountUrl, accountInit] = fetchMock.mock.calls[2] as [string, RequestInit];
+    const [accountUrl, accountInit] = fetchMock.mock.calls[3] as [string, RequestInit];
     expect(String(accountUrl)).toBe("https://v3.football.api-sports.io/status");
     expect(new Headers(accountInit.headers).get("x-apisports-key")).toBe(key);
-    const [oddsUrl, oddsInit] = fetchMock.mock.calls[3] as [string, RequestInit];
+    const [oddsUrl, oddsInit] = fetchMock.mock.calls[4] as [string, RequestInit];
     expect(String(oddsUrl)).toContain("v3.football.api-sports.io/odds");
     expect(String(oddsUrl)).not.toContain("bookmaker=");
     expect(new Headers(oddsInit.headers).get("x-apisports-key")).toBe(key);
-    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[4] as [string, RequestInit];
+    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[5] as [string, RequestInit];
     expect(moneyballUrl).toBe("/api/d1/scan/run");
     const body = String(moneyballInit.body);
     expect(body).toContain('"api_football_source":"browser"');
