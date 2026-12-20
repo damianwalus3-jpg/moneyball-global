@@ -41,6 +41,7 @@ import {
   outcomeFromScore,
   validateBatch,
   validateCoupon,
+  isCouponCandidateAvailable,
 } from "./domain";
 import type { BankrollTransaction, Match, Prediction } from "./types";
 
@@ -111,6 +112,38 @@ describe("expanded automatic package request IDs", () => {
     expect(ids[0]).not.toBe(dailyCouponRequestId("2026-12-18", "MAIN"));
     expect(ids[0]).toBe(dailyCouponPackageRequestId("2026-12-18", "MAIN"));
     expect(ids[0]).not.toBe(dailyCouponPackageRequestId("2026-12-19", "MAIN"));
+  });
+});
+
+describe("automatic coupon retry candidate availability", () => {
+  it("keeps alternate markets from the same match after one prediction is rejected", () => {
+    const candidates = [
+      { id: "prediction-1", match_id: "match-1" },
+      { id: "prediction-2", match_id: "match-1" },
+      { id: "prediction-3", match_id: "match-2" },
+    ];
+    const available = candidates.filter((candidate) => isCouponCandidateAvailable(
+      candidate,
+      new Set<string>(),
+      new Set(["prediction-1"]),
+      new Set<string>(),
+    ));
+    expect(available.map((candidate) => candidate.id)).toEqual(["prediction-2", "prediction-3"]);
+  });
+
+  it("excludes every market for a match rejected by the server or already used", () => {
+    const candidates = [
+      { id: "prediction-1", match_id: "match-1" },
+      { id: "prediction-2", match_id: "match-1" },
+      { id: "prediction-3", match_id: "match-2" },
+    ];
+    const available = candidates.filter((candidate) => isCouponCandidateAvailable(
+      candidate,
+      new Set(["match-2"]),
+      new Set<string>(),
+      new Set(["match-1"]),
+    ));
+    expect(available).toEqual([]);
   });
 });
 
