@@ -38,6 +38,7 @@ export async function saveCouponBatch(coupons: Prediction[][], options: SaveBatc
   if (targetLegs !== 1 && targetLegs !== 3) throw new Error("MONEYBALL zapisuje wyłącznie single albo kupony 3-zdarzeniowe.");
   const couponType = options.couponType ?? (targetLegs === 1 ? "MAIN" : "MEGA");
   validateNewCouponType(couponType, targetLegs);
+  if (couponType === "TADZIA") throw new Error("Kupony Tadzia zapisuje wyłącznie aktywny D1 endpoint z osobną kontrolą EV +5%; legacy Supabase writer jest wyłączony dla tego typu.");
   const sourceClass = getCouponSourceClass(couponType);
   const recordStake = shouldRecordCouponStake(couponType, options.recordStake ?? true);
   if (!recordStake) throw new Error("Każdy nowy kupon MAIN/AKO musi zapisać dokładnie jedną stawkę w bankrollu.");
