@@ -125,6 +125,18 @@ describe("chronological European archive Poisson backtest", () => {
     expect(comparison.candidates.map((candidate) => candidate.half_life_days)).toEqual([180, 365, 730]);
     expect(comparison.candidates.every((candidate) => candidate.paired_fixtures === 1)).toBe(true);
     expect(comparison.limitations).toContain("historycznych kursów");
+
+    const ranking = result.coupon_calibration_ranking_comparison;
+    expect(ranking.threshold_probability_percent).toBe(65);
+    expect(ranking.paired_fixtures).toBe(1);
+    // The target's own result cannot train its calibration: with one target,
+    // the same raw selection must survive unchanged in the untouched holdout.
+    expect(ranking.development.paired_fixtures).toBe(0);
+    expect(ranking.validation.paired_fixtures).toBe(0);
+    expect(ranking.holdout.paired_fixtures).toBe(1);
+    expect(ranking.holdout.calibrated.overall.hit_rate_percent)
+      .toBe(ranking.holdout.baseline.overall.hit_rate_percent);
+    expect(ranking.promotion_gate.eligible).toBe(false);
   });
 
   it("compares coupon-focused model refinements against the deployed 730-day recency baseline", () => {
