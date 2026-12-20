@@ -311,7 +311,31 @@ function Mecze(){
   },
   onError:(e:Error)=>toast.error(e.message),
  });
- const startScan=()=>{if(oddsContinuation.blockedReason==="DAILY_LIMIT"){toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; kursy można wznowić po odnowieniu limitu.");return;}if(oddsContinuation.blockedReason==="MINUTE_LIMIT"){toast.info("Limit minutowy API-Football. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; odczekaj chwilę przed wznowieniem.");return;}try{const current=readBrowserApiFootballKey();if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}autoScanAttemptedDate.current=today;scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){saveBrowserApiFootballKey(apiKeyInput);setApiKeySaved(true);}if(!readBrowserApiFootballKey()){toast.error("Najpierw wklej i zapisz klucz API-Football.");return;}autoScanAttemptedDate.current=today;scan.mutate();}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");}};
+ const startScan=()=>{
+  if(oddsContinuation.blockedReason==="DAILY_LIMIT"){
+   toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; kursy można wznowić po odnowieniu limitu.");
+   return;
+  }
+  if(oddsContinuation.blockedReason==="MINUTE_LIMIT"){
+   toast.info("Limit minutowy API-Football. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; odczekaj chwilę przed wznowieniem.");
+   return;
+  }
+  try{
+   const current=readBrowserApiFootballKey();
+   if(apiKeyInput.trim()&&apiKeyInput.trim()!==current){
+    saveBrowserApiFootballKey(apiKeyInput);
+    setApiKeySaved(true);
+   }
+   if(!readBrowserApiFootballKey()){
+    toast.error("Najpierw wklej i zapisz klucz API-Football.");
+    return;
+   }
+   autoScanAttemptedDate.current=today;
+   scan.mutate();
+  }catch(e){
+   toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");
+  }
+ };
  useEffect(()=>{
   if(!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   const lastScan=latestScanQuery.data;
