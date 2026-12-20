@@ -533,7 +533,28 @@ describe("chronological European archive Poisson backtest", () => {
                     fulltime_away: TARGET.away_score,
                   }] as T[] };
                 }
-                if (sql.includes("FROM match_results")) return { results: [] as T[] };
+                if (sql.includes("FROM match_results")) return { results: [
+                  {
+                    id: "owner-arsenal-one",
+                    home_team: "Arsenal",
+                    away_team: "Everton",
+                    competition: TARGET.competition,
+                    country: TARGET.country,
+                    kickoff_at: "2026-12-01T18:00:00.000Z",
+                    home_score: 2,
+                    away_score: 0,
+                  },
+                  {
+                    id: "owner-chelsea-one",
+                    home_team: "Newcastle",
+                    away_team: "Chelsea",
+                    competition: TARGET.competition,
+                    country: TARGET.country,
+                    kickoff_at: "2026-11-30T18:00:00.000Z",
+                    home_score: 1,
+                    away_score: 1,
+                  },
+                ] as T[] };
                 if (sql.includes("mb_european_archive_seasons_country_league_idx") && sql.includes("mb_european_archive_fixtures f")) {
                   return { results: archiveHistory().filter((row) => row.source_type === "EUROPEAN_ARCHIVE").map((row, index) => ({
                     fixture_id: 1000 + index,
@@ -568,7 +589,11 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.history_start_date).toBe("2025-01-01");
     expect(result.history_lookback_days).toBeGreaterThan(240);
     expect(result.target_fixtures).toBe(1);
+    // Two personal result rows exist, but are insufficient to forecast either team.
+    // The fallback must be based on forecast eligibility rather than row count.
     expect(result.baseline_mode).toBe("synthetic_limited_archive");
+    expect(result.owner_history_predictions_available).toBe(0);
+    expect(result.owner_history_minimum_predictions_required).toBe(1);
     expect(result.baseline.predictions).toBe(1);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.paired.fixtures).toBe(1);
