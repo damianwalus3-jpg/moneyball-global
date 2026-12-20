@@ -231,3 +231,54 @@ describe("MEGA minimum-history quality gate", () => {
     expect(sweep.candidates[0]?.holdout.paired_packages).toBe(0);
   });
 });
+
+
+describe("balanced allocation of two MEGA coupons", () => {
+  function syntheticDailyPicks() {
+    const picks = [];
+    for (let day = 0; day < 100; day += 1) {
+      const kickoff = new Date(Date.UTC(2026, 0, 1 + day, 12)).toISOString();
+      const probabilities = [99, 98, 97, 90, 88, 86, 80, 78, 76];
+      probabilities.forEach((probability, index) => {
+        // The hit pattern matches a balanced group [90, 80, 78], but neither
+        // contiguous baseline group [90, 88, 86] / [80, 78, 76].
+        const hit = index === 3 || index === 6 || index === 7;
+        picks.push({
+          fixture_id: day * 20 + index + 1,
+          league_id: 100 + index,
+          kickoff_at: kickoff,
+          probability_percent: probability,
+          hit,
+        });
+      });
+    }
+    return picks;
+  }
+
+  it("measures complete three-leg coupon outcomes on fixed chronological blocks", () => {
+    const result = evaluateThreeLegMegaPackageBacktest(syntheticDailyPicks());
+    const balanced = result.balanced_allocation;
+
+    expect(balanced.development.paired_packages).toBe(120);
+    expect(balanced.validation.paired_packages).toBe(40);
+    expect(balanced.holdout.paired_packages).toBe(40);
+    expect(balanced.development.baseline.wins).toBe(0);
+    expect(balanced.development.candidate.wins).toBe(60);
+    expect(balanced.validation.candidate.wins).toBe(20);
+    expect(balanced.holdout.candidate.wins).toBe(20);
+    expect(balanced.development.hit_rate_change_percentage_points).toBe(50);
+    expect(balanced.validation.hit_rate_change_percentage_points).toBe(50);
+    expect(balanced.holdout.hit_rate_change_percentage_points).toBe(50);
+    expect(balanced.promotion_gate_passed).toBe(true);
+  });
+
+  it("does not claim promotion when validation and holdout are underpowered", () => {
+    const incomplete = syntheticDailyPicks().filter((pick) => {
+      const day = Math.floor((pick.fixture_id - 1) / 20);
+      return day < 70;
+    });
+    const result = evaluateThreeLegMegaPackageBacktest(incomplete);
+    expect(result.balanced_allocation.promotion_gate_passed).toBe(false);
+    expect(result.balanced_allocation.promotion_gate_reason).toContain("minimum 30");
+  });
+});
