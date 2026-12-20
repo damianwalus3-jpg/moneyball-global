@@ -1346,6 +1346,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       methodology: "Chronologiczna próba tych samych targetów i historia do 80 wyników; wagi wykładnicze z połowicznym zanikiem 180/365/730 dni i kurczenie statystyk dom/wyjazd do średniej całej drużyny. To eksperyment, nie zmiana skanera produkcyjnego.",
     },
     coupon_selection_comparison: couponSelectionComparison,
+    coupon_calibration_ranking_comparison: couponCalibrationRankingComparison,
     coupon_model_enhancement_comparison: couponModelEnhancementComparison,
     ...(options.includeElo ? {
       elo_blend_comparison: {
