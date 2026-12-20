@@ -3,6 +3,7 @@ import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding 
 import { approvedUnselectedMarketStatistics, approvedUnselectedStatistics, type ApprovedMarketAggregate } from "../../../utils/selection-analytics";
 import { buildMarketSelectionCalibration, compareProviderForecasts, type ProviderForecastInput, type SettledPredictionQualityRow } from "../../../utils/prediction-quality";
 import { buildMarketOddsShadowReport, type MarketConsensusPrediction, type MarketConsensusQuote } from "../../../utils/provider-market-consensus";
+import { buildMainValueShadowBacktest, type MainValueHistoricalPick } from "../../../utils/d1-main-value-shadow-backtest";
 type Aggregate={total:number;approved:number;rejected:number;pending:number;won:number;lost:number;approved_pending:number;approved_won:number;approved_lost:number;approved_void:number};
 type SelectionAggregate=Aggregate & {selected:number;approved_unselected:number;rejected_unselected:number};
 const empty=():Aggregate=>({total:0,approved:0,rejected:0,pending:0,won:0,lost:0,approved_pending:0,approved_won:0,approved_lost:0,approved_void:0});
@@ -14,6 +15,70 @@ async function aggregate(db:D1DatabaseBinding,ownerId:string,ids?:string[]):Prom
  const result=empty();
  for(let offset=0;offset<ids.length;offset+=80){const chunk=ids.slice(offset,offset+80);if(!chunk.length)continue;const row=await db.prepare(base+" AND id IN ("+chunk.map(()=>"?").join(",")+")").bind(ownerId,...chunk).first<Aggregate>();add(result,row??{});}
  return result;
+}
+function parseCoverage(value:unknown):Record<string,unknown>|null{
+ if(value&&typeof value==="object"&&!Array.isArray(value))return value as Record<string,unknown>;
+ if(typeof value!=="string"||!value)return null;
+ try{const parsed:unknown=JSON.parse(value);return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed as Record<string,unknown>:null;}catch{return null;}
+}
+function normalizeTeam(value:unknown):string{
+ return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+  .replace(/\b(fc|cf|sc|ac|club|football|sporting)\b/g,"").replace(/[^a-z0-9]+/g," ").trim();
+}
+async function loadMainValueShadowBacktest(
+ stores:D1DatabaseBinding[],db:D1DatabaseBinding,ownerId:string,
+):Promise<ReturnType<typeof buildMainValueShadowBacktest>>{
+ const batches=await Promise.all(stores.map(async(store)=>{
+  const result=await store.prepare(
+   "SELECT id,match_id,model_version,market,selection,probability,odds,settlement_status,verified,data_coverage,source_class "+
+   "FROM predictions WHERE owner_id=? AND verdict='WYBRANY' AND verified=1 AND COALESCE(source_class,'MODEL')<>'PAPER' "+
+   "AND settlement_status IN ('won','lost') AND probability IS NOT NULL "+
+   "AND CAST(probability AS REAL)>65 AND odds IS NOT NULL AND CAST(odds AS REAL)>1 "+
+   "AND (model_version='MONEYBALL GLOBAL 3.8' OR model_version LIKE 'MANUAL%' OR model_version LIKE 'MONEYBALL D1 POISSON%') "+
+   "ORDER BY created_at DESC LIMIT 10000"
+  ).bind(ownerId).all<Record<string,unknown>>();
+  return result.results??[];
+ }));
+ const rows=batches.flat();
+ const matchIds=[...new Set(rows.map(row=>String(row["match_id"]??"")).filter(Boolean))];
+ const matchById=new Map<string,Record<string,unknown>>();
+ for(let offset=0;offset<matchIds.length;offset+=80){
+  const chunk=matchIds.slice(offset,offset+80);
+  const result=await db.prepare(
+   "SELECT id,kickoff_at,home_team,away_team FROM matches WHERE owner_id=? AND id IN ("+chunk.map(()=>"?").join(",")+")"
+  ).bind(ownerId,...chunk).all<Record<string,unknown>>();
+  for(const match of result.results??[])matchById.set(String(match["id"]),match);
+ }
+ const picks:MainValueHistoricalPick[]=[];
+ for(const row of rows){
+  const match=matchById.get(String(row["match_id"]??""));
+  if(!match)continue;
+  const coverage=parseCoverage(row["data_coverage"]);
+  if(!coverage)continue;
+  const source=String(coverage["odds_source"]??"").trim();
+  const bookmaker=String(coverage["odds_bookmaker"]??"").trim();
+  const phase=String(coverage["odds_phase"]??"").toLowerCase();
+  const status=String(coverage["odds_status"]??"").toUpperCase();
+  const locked=coverage["odds_locked"]===true||String(coverage["odds_locked"]??"").toLowerCase()==="true";
+  const suspended=coverage["odds_suspended"]===true||String(coverage["odds_suspended"]??"").toLowerCase()==="true";
+  if(!source||/tipsaudit|fair.?market|fair.?odds|strikerapi/i.test(source)||
+    !bookmaker||/^(unknown|n\/a|none|null)$/i.test(bookmaker)||phase!=="prematch"||status!=="CONFIRMED"||!locked||suspended)continue;
+  const kickoff=String(match["kickoff_at"]??"");
+  const home=normalizeTeam(match["home_team"]),away=normalizeTeam(match["away_team"]);
+  if(!kickoff||!home||!away)continue;
+  const settlement=String(row["settlement_status"]??"");
+  picks.push({
+   fixture_key:home+"|"+away,
+   kickoff_at:kickoff,
+   probability_percent:Number(row["probability"]),
+   odds:Number(row["odds"]),
+   hit:settlement==="won",
+   odds_captured_at:String(coverage["odds_captured_at"]??""),
+   odds_provider_polled_at:String(coverage["odds_provider_polled_at"]??""),
+   odds_price_timestamp:String(coverage["odds_price_timestamp"]??""),
+  });
+ }
+ return buildMainValueShadowBacktest(picks);
 }
 async function aggregateApprovedByMarket(db:D1DatabaseBinding,ownerId:string,ids?:string[]):Promise<ApprovedMarketAggregate[]>{
  const base="SELECT market,COUNT(*) AS total,SUM(CASE WHEN settlement_status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN settlement_status='won' AND verified=1 THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN settlement_status='lost' AND verified=1 THEN 1 ELSE 0 END) AS lost,SUM(CASE WHEN settlement_status='void' THEN 1 ELSE 0 END) AS voided FROM predictions WHERE owner_id=? AND verdict='WYBRANY'";
@@ -102,6 +167,14 @@ export default defineHandler(async(event)=>{
    return result.results??[];
   }));
   const marketCalibration=buildMarketSelectionCalibration(calibrationBatches.flat());
+  // Read-only MAIN VALUE experiment must never make the existing Statistics endpoint unavailable.
+  let mainValueShadow:ReturnType<typeof buildMainValueShadowBacktest>;
+  try{
+   mainValueShadow=await loadMainValueShadowBacktest(predictionStores,db,user.id);
+  }catch(error){
+   console.error("[d1-statistics] MAIN VALUE shadow skipped",error instanceof Error?error.message:String(error));
+   mainValueShadow=buildMainValueShadowBacktest([]);
+  }
 
   // Read only pre-kickoff API-Football Pro forecasts for fixtures with an independently verified result.
   const [providerFixtureResult,providerStatusResult]=await Promise.all([
@@ -249,6 +322,6 @@ export default defineHandler(async(event)=>{
     rejected_unselected:{total:rejectedUnselected}},
    coupons:{total:Number(coupons?.["total"]??0),pending:Number(coupons?.["pending"]??0),won:Number(coupons?.["won"]??0),lost:Number(coupons?.["lost"]??0),void:Number(coupons?.["void"]??0)},
    finance:{total_staked:Math.round(staked*100)/100,total_returned:Math.round(returned*100)/100,net_profit:Math.round((returned-staked)*100)/100,bankroll:balance?.balance_after??null,currency:"EUR"},
-   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
+   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,main_value_shadow:mainValueShadow,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
  }catch(error){console.error("[d1-statistics] query failed",error instanceof Error?error.message:String(error));return jsonResponse({ok:false,error:"STATISTICS_QUERY_FAILED"},503);}
 });

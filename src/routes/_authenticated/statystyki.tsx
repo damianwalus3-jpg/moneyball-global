@@ -111,6 +111,26 @@ function Statystyki(){
     <p className="mt-3 text-xs text-muted-foreground">Historia kuponów w tym zestawieniu obejmuje MAIN, MEGA, JACKPOT, TADZIA i TEST utworzone od 17 grudnia 2026 r. Analizy prognoz pozostają osobnym obszarem.</p>
    </>}
   </section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">Eksperyment · shadow only</div><h2 className="mt-1 font-bold uppercase">MAIN vs MAIN VALUE</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Porównanie na tych samych dniach i tej samej puli zweryfikowanych prognoz. MAIN wybiera najwyższe P; MAIN VALUE wymaga dodatkowo kursu co najmniej 1,40 i szereguje typy według EV. Oba warianty zachowują P&gt;65%, EV≥+3%, potwierdzony kurs prematch maksymalnie 6 godzin przed kickoffem i testową stawkę 5 €.</p></div>
+    <span className="rounded-full border border-border px-3 py-1 text-xs font-bold">{s.main_value_shadow.eligible_days} dni sparowanych</span>
+   </div>
+   <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="rounded-lg border border-border p-3"><div className="eyebrow">MAIN · ROI</div><div className="num mt-1 text-xl font-bold">{fmtPct(s.main_value_shadow.development.baseline.roi_percent)}</div><div className="mt-1 text-[11px] text-muted-foreground">Development · {s.main_value_shadow.development.baseline.picks} typów</div></div>
+    <div className="rounded-lg border border-border p-3"><div className="eyebrow">VALUE · ROI</div><div className="num mt-1 text-xl font-bold">{fmtPct(s.main_value_shadow.development.value.roi_percent)}</div><div className="mt-1 text-[11px] text-muted-foreground">Development · {s.main_value_shadow.development.value.picks} typów</div></div>
+    <div className="rounded-lg border border-border p-3"><div className="eyebrow">MAIN · zysk netto</div><div className="num mt-1 text-xl font-bold">{fmtMoney(s.main_value_shadow.development.baseline.net_profit_eur)}</div><div className="mt-1 text-[11px] text-muted-foreground">Średni kurs {s.main_value_shadow.development.baseline.average_odds?.toFixed(2)??"—"}</div></div>
+    <div className="rounded-lg border border-border p-3"><div className="eyebrow">VALUE · zysk netto</div><div className="num mt-1 text-xl font-bold">{fmtMoney(s.main_value_shadow.development.value.net_profit_eur)}</div><div className="mt-1 text-[11px] text-muted-foreground">Średni kurs {s.main_value_shadow.development.value.average_odds?.toFixed(2)??"—"}</div></div>
+   </div>
+   <div className="mt-3 overflow-x-auto">
+    <table className="w-full min-w-[560px] text-sm">
+     <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="py-2 pr-3">Okres</th><th className="py-2 pr-3 text-right">Dni</th><th className="py-2 pr-3 text-right">MAIN ROI</th><th className="py-2 pr-3 text-right">VALUE ROI</th><th className="py-2 pr-3 text-right">MAIN zysk</th><th className="py-2 text-right">VALUE zysk</th></tr></thead>
+     <tbody>{(["development","validation","holdout"] as const).map(key=>{const row=s.main_value_shadow[key];return <tr key={key} className="border-b border-border/70"><td className="py-2 pr-3 font-medium">{key==="development"?"Rozwojowy":key==="validation"?"Walidacyjny":"Holdout · nietknięty"}</td><td className="num py-2 pr-3 text-right">{row.days}</td><td className="num py-2 pr-3 text-right">{fmtPct(row.baseline.roi_percent)}</td><td className="num py-2 pr-3 text-right">{fmtPct(row.value.roi_percent)}</td><td className="num py-2 pr-3 text-right">{fmtMoney(row.baseline.net_profit_eur)}</td><td className="num py-2 text-right">{fmtMoney(row.value.net_profit_eur)}</td></tr>;})}</tbody>
+    </table>
+   </div>
+   <p className="mt-3 text-xs text-warning">{s.main_value_shadow.promotion_gate_reason}</p>
+   <p className="mt-1 text-[11px] text-muted-foreground">{s.main_value_shadow.note} Ten test nie tworzy kuponów, nie blokuje meczów i nie zmienia bankrolla ani generatora MAIN.</p>
+  </section>
   <section className="surface-hero analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
     <div><div className="eyebrow text-primary">Pula kontrolna · poza kuponami</div><h2 className="mt-1 text-xl font-bold">Prognozy zatwierdzone, ale niewybrane</h2><p className="mt-1 max-w-2xl text-sm text-muted-foreground">Śledzimy wszystkie zaakceptowane przez MONEYBALL typy, które nie zostały dodane do żadnego kuponu. To niezależny pomiar jakości prognoz — nie wpływa na bankroll ani wynik kuponów.</p></div>
