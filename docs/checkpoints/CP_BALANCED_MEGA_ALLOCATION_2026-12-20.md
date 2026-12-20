@@ -26,5 +26,7 @@ Test the exact follow-up identified by CP_GOALS_CALIBRATION_MEGA_2026-12-20: whe
 ## Status
 - Implementation and synthetic regression test committed on branch `bench/balanced-mega-rank-allocation-20261220`.
 - Results are reported separately for development, validation and untouched holdout; the promotion gate also requires at least 30 packages in development, validation and holdout.
-- Awaiting CI and a new read-only production archive run.
+- Pull request: #359 — https://github.com/damianwalus3-jpg/moneyball-global/pull/359 (open, not merged).
+- GitHub Actions workflow runs for the PR head were not returned; combined commit status currently exposes only the Vercel free-deployment-quota failure. Vercel is not the production target.
+- No read-only production archive run has yet been executed for this new variant; therefore there are no historical performance results yet.
 - No production coupon behavior has changed.
