@@ -593,7 +593,7 @@ export function buildJackpotCoupon<T extends {
       // Exact-leg automatic selection must retain separate partial states for
       // each leg count; otherwise a two-leg state can erase a valid three-leg
       // state with a nearly identical combined price.
-      const key = requiredLegs == null ? String(bucket) : state.legs.length + ":" + bucket;
+      const key = requiredLegs == null && minimumLegs === 1 ? String(bucket) : state.legs.length + ":" + bucket;
       const current = byPrice.get(key);
       if (!current || state.probability > current.probability ||
           (state.probability === current.probability && state.legs.length < current.legs.length)) {
@@ -602,7 +602,7 @@ export function buildJackpotCoupon<T extends {
     }
     states = [...byPrice.values()];
     if (states.length > maxStates) {
-      if (requiredLegs == null) {
+      if (requiredLegs == null && minimumLegs === 1) {
         states.sort((a, b) =>
           Math.abs(Math.log(a.odds / JACKPOT_TARGET_ODDS)) -
             Math.abs(Math.log(b.odds / JACKPOT_TARGET_ODDS)) ||
