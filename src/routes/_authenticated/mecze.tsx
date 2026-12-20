@@ -402,7 +402,7 @@ function Mecze(){
      <div className="min-w-0">
       <div className="eyebrow text-primary">Kontrola jakości · test chronologiczny</div>
       <h2 className="mt-1 font-bold">Czy archiwum poprawia prognozy?</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Chronologiczny test na zakończonych meczach ze wszystkich dostępnych sezonów od 01.01.2025 (maksymalnie 8 spotkań na ligę i sezon, do 200 łącznie). Porównujemy model bez archiwum i z archiwum oraz historię 10 vs 80 wcześniejszych wyników. Każdy mecz korzysta wyłącznie z danych sprzed rozpoczęcia. Test jest tylko do odczytu — nie tworzy prognoz, kuponów ani zapytań API-Football.</p>
+      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Chronologiczny test na zakończonych meczach od 01.01.2025 (maksymalnie 8 spotkań na ligę i sezon, do 200 łącznie). Porównujemy zweryfikowaną historię konta — a gdy jej brakuje, jawny wariant kontrolny z 4 wcześniejszych publicznych wyników na drużynę — z rozszerzoną historią archiwum do 80 wyników. Dodatkowo testujemy historię 10 vs 80. Każdy mecz korzysta wyłącznie z danych sprzed rozpoczęcia. Test jest tylko do odczytu — nie tworzy prognoz, kuponów ani zapytań API-Football.</p>
      </div>
     </div>
     <Button size="sm" onClick={()=>archiveBacktest.mutate()} disabled={archiveBacktest.isPending}>
@@ -417,6 +417,9 @@ function Mecze(){
     const signed=(value:number|null,suffix="")=>value==null?"—":(value>0?"+":"")+value.toFixed(2)+suffix;
     const quality=result.reliability==="large_sample"?"duża próba":result.reliability==="moderate_sample"?"średnia próba":"mała próba";
     const paired=result.paired;
+    const syntheticBaseline=result.baseline_mode==="synthetic_limited_archive";
+    const baselineLabel=syntheticBaseline?"Baza · 4 mecze":"Historia konta";
+    const archiveLabel=syntheticBaseline?"Archiwum · do 80":"Historia + archiwum";
     return <div className="mt-4 space-y-3">
      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
       <Badge variant={result.status==="completed"?"success":"secondary"}>{result.status==="completed"?"BACKTEST WYKONANY":"ZA MAŁO DANYCH"}</Badge>
@@ -430,7 +433,7 @@ function Mecze(){
      </div>
      <div className="overflow-hidden rounded-lg border border-border">
       <div className="grid grid-cols-[1.05fr_1fr_1fr] gap-2 bg-muted/50 px-3 py-2 text-xs font-semibold">
-       <div>Wskaźnik</div><div>Bez archiwum</div><div>Z archiwum</div>
+       <div>Wskaźnik</div><div>{baselineLabel}</div><div>{archiveLabel}</div>
       </div>
       {([
        ["Pokrycie prognoz",percent(result.baseline.coverage_percent),percent(result.with_archive.coverage_percent)],
@@ -444,7 +447,7 @@ function Mecze(){
      </div>
      <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
       <div className="font-semibold text-sm">Porównanie tych samych meczów ({paired.fixtures})</div>
-      <p className="mt-1 text-xs text-muted-foreground">To najuczciwsze porównanie wpływu archiwum: obie wersje oceniono dokładnie na tych samych spotkaniach.</p>
+      <p className="mt-1 text-xs text-muted-foreground">{syntheticBaseline?"Wariant bazowy to kontrolowana symulacja z maksymalnie 4 wcześniejszych publicznych wyników na drużynę; wariant rozszerzony korzysta z historii archiwum do 80 meczów. Nie jest to historia konta.":"Obie wersje używają tej samej zweryfikowanej historii konta; druga dodatkowo wykorzystuje wcześniejsze wyniki wspólnego archiwum."} Porównanie obejmuje wyłącznie mecze, na których obie wersje mogły wygenerować prognozę.</p>
       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
        <div><div className="text-muted-foreground">Zmiana dokładności</div><div className="num mt-1 font-semibold">{signed(paired.accuracy_change_percentage_points," pp")}</div></div>
        <div><div className="text-muted-foreground">Poprawa Brier</div><div className="num mt-1 font-semibold">{signed(paired.brier_improvement)}</div></div>
