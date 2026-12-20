@@ -57,6 +57,11 @@ export interface CouponPackageBalancedAllocationComparison {
   development: CouponPackageStrategyComparisonBlock;
   validation: CouponPackageStrategyComparisonBlock;
   holdout: CouponPackageStrategyComparisonBlock;
+  eligible_package_days: {
+    development: number;
+    validation: number;
+    holdout: number;
+  };
   promotion_gate_passed: boolean;
   promotion_gate_reason: string;
 }
@@ -397,10 +402,27 @@ export function evaluateThreeLegMegaPackageBacktest(
   const softDiversificationSweep = evaluateSoftDiversificationSweep(
     developmentDates, validationDates, holdoutDates, picksByDate,
   );
+  // For a package-generation test, dates without nine unique eligible picks
+  // are not observable package opportunities. Split only complete-package
+  // dates chronologically so sparse non-generatable days cannot starve the
+  // validation and untouched holdout samples.
+  const balancedEligibleDates = orderedDates.filter((date) =>
+    (picksByDate.get(date)?.length ?? 0) >= 9
+  );
+  const balancedDevelopmentEnd = Math.floor(balancedEligibleDates.length * 0.6);
+  const balancedValidationEnd = Math.floor(balancedEligibleDates.length * 0.8);
+  const balancedDevelopmentDates = balancedEligibleDates.slice(0, balancedDevelopmentEnd);
+  const balancedValidationDates = balancedEligibleDates.slice(balancedDevelopmentEnd, balancedValidationEnd);
+  const balancedHoldoutDates = balancedEligibleDates.slice(balancedValidationEnd);
   const balancedAllocation = {
-    development: comparePackageBlock(developmentDates, picksByDate, buildBalancedPackages),
-    validation: comparePackageBlock(validationDates, picksByDate, buildBalancedPackages),
-    holdout: comparePackageBlock(holdoutDates, picksByDate, buildBalancedPackages),
+    development: comparePackageBlock(balancedDevelopmentDates, picksByDate, buildBalancedPackages),
+    validation: comparePackageBlock(balancedValidationDates, picksByDate, buildBalancedPackages),
+    holdout: comparePackageBlock(balancedHoldoutDates, picksByDate, buildBalancedPackages),
+    eligible_package_days: {
+      development: balancedDevelopmentDates.length,
+      validation: balancedValidationDates.length,
+      holdout: balancedHoldoutDates.length,
+    },
   };
   const minimumBalancedPackages = 30;
   const balancedBlocks = [
