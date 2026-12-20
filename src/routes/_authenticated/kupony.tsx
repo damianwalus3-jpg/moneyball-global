@@ -197,9 +197,9 @@ function Kupony() {
     success: (result) =>
       "Usunięto " +
       result.deleted_coupons +
-      " kuponów. Zachowane Kupony Tadzia: " + (result.tadzia_preserved ?? 0) + ". Powiązane wpisy JACKPOT: " +
+      " kuponów. Zachowane Kupony Tadzia: " + (result.tadzia_preserved ?? 0) + ". Wpisy rejestru JACKPOT: " +
       result.jackpot_entries_deleted +
-      " powiązanych wpisów JACKPOT. Stawki, zwroty, saldo i historia portfela zachowane.",
+      ". Stawki, zwroty, saldo i historia portfela zachowane.",
     onDone: () => setCleanupDialogOpen(false),
   });
 
