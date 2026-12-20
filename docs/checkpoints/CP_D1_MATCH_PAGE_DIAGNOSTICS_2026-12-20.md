@@ -1,0 +1,38 @@
+# MONEYBALL — D1 match page failure diagnostics
+
+Date: 2026-12-20 (Europe/Brussels)
+
+## User-visible incident
+
+- The Android screenshot at 11:47 shows the authenticated "Terminarz / Mecze" route rendering: "Nie udało się pobrać meczów z D1."
+- This is a match-page read failure, not evidence that the football prediction model or coupon generator failed.
+- The previous public D1 health check (`ok=true`, four databases ready, 16/16 migrations) is insufficient to prove that the authenticated `GET /api/d1/matches` route can read every required table and shard.
+
+## Code findings
+
+- Frontend source: `src/routes/_authenticated/mecze.tsx` uses `liveD1MatchPageQuery()`, which calls `GET /api/d1/matches`.
+- Before this repair, the page displayed a fixed generic message and discarded `query.error.message`.
+- Server source: `server/routes/api/d1/matches.get.ts` previously converted every exception in its read path to `MATCHES_QUERY_FAILED` without logging the exception or identifying the failing phase.
+- The route performs several independent reads: session lookup, today's matches, predictions in main / predictions A / predictions B, API-Football forecast snapshots, and latest scan metadata.
+- Therefore, the earlier health check did not validate the path that failed in the user's screenshot.
+
+## Diagnostic improvement in this branch
+
+- Add a safe stage marker for session lookup, match query, each predictions database, provider forecasts and latest scan.
+- Log the underlying exception in Worker logs with the stage; do not return SQL text, user data or secrets to the browser.
+- Return only a safe diagnostic stage and exception class to the authenticated client.
+- Display the API's actual safe error message in the Mecze error panel instead of hiding it.
+- Keep the Europe/Brussels date validation behavior unchanged.
+
+## Safety and scope
+
+- No changes to prediction probabilities, Poisson settings, eligibility thresholds, EV gates, bookmaker prices, coupon construction or fixed €5 virtual stake.
+- No production records, coupons, settlements, bankroll transactions or D1 schemas are modified.
+- This is a diagnostics/observability repair, not yet proof that the underlying production database error has been fixed.
+- The underlying cause still requires a real authenticated request or the corresponding Cloudflare Worker log entry.
+
+## Verification
+
+- Branch: `fix/diagnose-d1-match-page-errors-20261220`.
+- CI and deployment status: pending until PR verification and merge.
+- Live Cloudflare log access was attempted, but the metered browser run did not start because its separate wallet balance was $0.00. No production settings were changed.
