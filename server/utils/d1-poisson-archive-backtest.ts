@@ -1548,7 +1548,11 @@ export async function runD1EuropeanArchiveBacktest(
 
   const archiveFixturesAvailable = Number(archiveCounts?.["fixtures_count"] ?? 0);
   const archiveResultsAvailable = Number(archiveCounts?.["results_count"] ?? 0);
-  const baselineMode = options.baselineMode ?? "owner_verified";
+  // When the account has no verified result history, compare a clearly
+  // labelled synthetic four-match baseline with the fuller shared archive.
+  // This avoids reporting 0% baseline coverage and zero paired fixtures.
+  const baselineMode = options.baselineMode ??
+    (ownerHistory.length > 0 ? "owner_verified" : "synthetic_limited_archive");
   const baselineHistoryByTarget = baselineMode === "synthetic_limited_archive"
     ? buildSyntheticLimitedArchiveBaseline(targets, archiveHistory, 4)
     : undefined;
