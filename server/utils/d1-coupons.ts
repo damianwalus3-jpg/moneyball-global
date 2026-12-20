@@ -1,4 +1,4 @@
-export type MoneyballNewCouponType = "MAIN" | "MEGA" | "JACKPOT";
+export type MoneyballNewCouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
 export interface MoneyballCouponCreateRequest {
   request_id: string;
@@ -42,7 +42,7 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   }
   if (
     (targetLegs === 1 && couponType !== "MAIN") ||
-    (targetLegs === 3 && couponType !== "MEGA" && couponType !== "JACKPOT")
+    (targetLegs === 3 && couponType !== "MEGA" && couponType !== "JACKPOT" && couponType !== "TADZIA")
   ) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
