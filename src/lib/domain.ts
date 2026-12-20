@@ -75,9 +75,11 @@ export function calibratedCouponRankingProbability(
   market: string,
   selection: string,
   groups: readonly CouponSelectionCalibrationGroup[],
+  penaltyStrength = 0.5,
 ): number | null {
   const raw = Number(probability);
   if (probability == null || !Number.isFinite(raw) || raw < 0 || raw > 100) return null;
+  if (!Number.isFinite(penaltyStrength) || penaltyStrength < 0 || penaltyStrength > 1) return raw;
   const group = groups.find((candidate) =>
     candidate.market === market && candidate.selection === selection
   );
@@ -87,7 +89,6 @@ export function calibratedCouponRankingProbability(
   }
 
   const lower = Math.min(95, Math.floor(raw / 5) * 5);
-  const upper = lower + 5;
   const bin = group.bins.find((candidate) =>
     candidate.lower_percent === lower &&
     (raw < candidate.upper_percent || (candidate.upper_percent === 100 && raw <= 100))
@@ -98,9 +99,12 @@ export function calibratedCouponRankingProbability(
   const mean = useBin ? Number(bin?.mean_probability_percent) : group.mean_probability_percent;
   if (!Number.isFinite(sample) || sample <= 0 || !Number.isFinite(observed) || !Number.isFinite(mean)) return raw;
 
+  // Penalize only historical overconfidence. Never boost a market/selection
+  // simply because its observed hit rate happened to exceed its mean P.
+  const overconfidenceGap = Math.max(0, mean - observed);
   const priorWeight = useBin ? 20 : 30;
   const shrinkage = sample / (sample + priorWeight);
-  const adjusted = Math.max(0, Math.min(100, raw + shrinkage * (observed - mean)));
+  const adjusted = Math.max(0, Math.min(100, raw - penaltyStrength * shrinkage * overconfidenceGap));
   return Math.round(adjusted * 10) / 10;
 }
 
