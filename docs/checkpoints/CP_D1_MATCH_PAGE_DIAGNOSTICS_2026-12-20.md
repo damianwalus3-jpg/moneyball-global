@@ -36,3 +36,12 @@ Date: 2026-12-20 (Europe/Brussels)
 - Branch: `fix/diagnose-d1-match-page-errors-20261220`.
 - CI and deployment status: pending until PR verification and merge.
 - Live Cloudflare log access was attempted, but the metered browser run did not start because its separate wallet balance was $0.00. No production settings were changed.
+
+
+## Follow-up — scan duration on mobile (2026-12-20)
+
+- User reports that the manual scan button remains at "Analizuję…" and does not complete.
+- Code audit found that one browser scan could consume up to 100 paginated odds requests in a single mutation. Each provider request has a 25-second timeout and requests are paced sequentially. This could leave the Android UI pending for an excessively long time.
+- Branch `fix/bound-browser-odds-scan-duration-20261220` caps odds pagination to 5 pages per scan. The existing local cursor preserves the next page, and the UI already exposes a continuation action when more pages remain.
+- Daily and per-minute API quotas, freshness rules, fixture scope, model thresholds, and coupon logic are unchanged.
+- This bounds one part of the scan. The full authenticated end-to-end scan still needs confirmation on the user's Android browser after deployment.
