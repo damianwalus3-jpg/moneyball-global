@@ -11,7 +11,6 @@ import type {
   TransactionType,
 } from "./types";
 import { brusselsDayKey } from "./time";
-import { splitBalancedThreeLegCoupons } from "../../supabase/functions/_shared/mega-allocation.ts";
 import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stake.ts";
 export { FIXED_STAKE_EUR };
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
@@ -497,7 +496,6 @@ export function buildCouponBatch<T extends { match_id: string; probability: numb
       bestByMatch.set(candidate.match_id, candidate);
   }
   const sorted = [...bestByMatch.values()].sort((a, b) => Number(b.probability) - Number(a.probability));
-  if (count === 2) return splitBalancedThreeLegCoupons(sorted);
   const result: T[][] = [];
   for (let index = 0; index + COUPON_SIZE <= sorted.length && result.length < count; index += COUPON_SIZE)
     result.push(sorted.slice(index, index + COUPON_SIZE));
