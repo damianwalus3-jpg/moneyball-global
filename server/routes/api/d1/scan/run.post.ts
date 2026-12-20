@@ -808,8 +808,17 @@ export default defineHandler(async(event)=>{
   try{
     const [fixtures,existing]=await Promise.all([
       hasBrowserFixturePayload?Promise.resolve(browserFixtures??[]):readFixtures(day),
-      db.prepare("SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status FROM matches WHERE owner_id=? AND ((kickoff_date=? OR substr(kickoff_at,1,10)=?) OR source='API-Football')")
-        .bind(user.id,day,day).all<Record<string,unknown>>(),
+      db.prepare(
+        "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "FROM matches WHERE owner_id=? AND kickoff_date=? " +
+        "UNION " +
+        "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "FROM matches WHERE owner_id=? AND substr(kickoff_at,1,10)=? " +
+        "UNION " +
+        "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "FROM matches WHERE owner_id=? AND source='API-Football'"
+      )
+        .bind(user.id,day,user.id,day,user.id).all<Record<string,unknown>>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
     // Persist the provider's independent forecast against the fixture itself.
