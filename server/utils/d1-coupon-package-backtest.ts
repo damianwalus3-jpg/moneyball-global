@@ -590,6 +590,7 @@ export function evaluateThreeLegMegaPackageBacktest(
     .filter((candidate) =>
       candidate.development.paired_packages >= 30 &&
       candidate.development.brier_improvement != null &&
+      candidate.development.brier_improvement >= -0.01 &&
       candidate.development_portfolio.eligible_days >= 20 &&
       candidate.development_portfolio.at_least_one_win_day_rate_percent != null &&
       rankPartitionBaselineDevelopmentPortfolio.at_least_one_win_day_rate_percent != null &&
