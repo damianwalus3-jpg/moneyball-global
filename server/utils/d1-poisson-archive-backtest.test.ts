@@ -559,7 +559,6 @@ describe("chronological European archive Poisson backtest", () => {
     const historySql = sqlStatements.find((sql) => sql.includes("mb_european_archive_seasons_country_league_idx") && sql.includes("mb_european_archive_fixtures f")) ?? "";
     const targetBinds = bindingsBySql.get(targetSql) ?? [];
     const historyBinds = bindingsBySql.get(historySql) ?? [];
-    const searchEntries = JSON.parse(String(historyBinds[historyBinds.length - 1])) as Array<{ country: string; term: string }>;
 
     expect(result.window_days).toBeGreaterThan(365);
     expect(result.window_start_date).toBe("2025-01-01");
