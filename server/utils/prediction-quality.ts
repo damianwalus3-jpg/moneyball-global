@@ -38,6 +38,7 @@ export interface ProviderForecastInput {
   match_id: string;
   kickoff_at: string;
   captured_at: string;
+  moneyball_captured_at: string;
   home_score: number | string | null;
   away_score: number | string | null;
   moneyball_home: number | string | null;
@@ -201,15 +202,15 @@ export function buildMarketSelectionCalibration(
 type Outcome = "1" | "X" | "2";
 
 function normalizedVector(values: readonly unknown[]): [number, number, number] | null {
-  const parsed = values.map(finitePercent);
-  if (parsed.some((value) => value == null)) return null;
-  const numeric = parsed as number[];
-  const sum = numeric.reduce((total, value) => total + value, 0);
+  if (values.length !== 3) return null;
+  const [first, second, third] = values.map(finitePercent);
+  if (first == null || second == null || third == null) return null;
+  const sum = first + second + third;
   if (!Number.isFinite(sum) || Math.abs(sum - 100) > 1) return null;
   return [
-    numeric[0] / sum,
-    numeric[1] / sum,
-    numeric[2] / sum,
+    first / sum,
+    second / sum,
+    third / sum,
   ];
 }
 
@@ -269,11 +270,12 @@ export function compareProviderForecasts(
   for (const row of rows) {
     const kickoff = Date.parse(row.kickoff_at);
     const captured = Date.parse(row.captured_at);
+    const moneyballCaptured = Date.parse(row.moneyball_captured_at);
     if (row.home_score == null || row.away_score == null) continue;
     const homeScore = Number(row.home_score);
     const awayScore = Number(row.away_score);
     if (!row.match_id || !Number.isFinite(kickoff) || !Number.isFinite(captured) ||
-        captured >= kickoff || !Number.isSafeInteger(homeScore) || homeScore < 0 ||
+        !Number.isFinite(moneyballCaptured) || captured >= kickoff || moneyballCaptured >= kickoff || !Number.isSafeInteger(homeScore) || homeScore < 0 ||
         !Number.isSafeInteger(awayScore) || awayScore < 0) continue;
     const moneyball = normalizedVector([row.moneyball_home, row.moneyball_draw, row.moneyball_away]);
     const provider = normalizedVector([row.provider_home, row.provider_draw, row.provider_away]);

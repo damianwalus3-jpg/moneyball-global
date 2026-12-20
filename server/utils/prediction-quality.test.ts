@@ -50,6 +50,7 @@ describe("same-fixture API-Football Pro comparison", () => {
     match_id: "m1",
     kickoff_at: "2026-12-01T18:00:00.000Z",
     captured_at: "2026-12-01T17:00:00.000Z",
+    moneyball_captured_at: "2026-12-01T17:00:00.000Z",
     home_score: 2,
     away_score: 0,
     moneyball_home: 50,
@@ -73,6 +74,7 @@ describe("same-fixture API-Football Pro comparison", () => {
   it("rejects post-kickoff, incomplete and non-normalized forecasts", () => {
     const result = compareProviderForecasts([
       row({ match_id: "late", captured_at: "2026-12-01T18:00:00.000Z" }),
+      row({ match_id: "moneyball-late", moneyball_captured_at: "2026-12-01T18:01:00.000Z" }),
       row({ match_id: "incomplete", provider_draw: null }),
       row({ match_id: "bad-sum", provider_home: 60, provider_draw: 20, provider_away: 10 }),
       row({ match_id: "bad-score", home_score: -1 }),

@@ -2,10 +2,10 @@
 Date: 2026-12-20 (Europe/Brussels)
 
 ## Scope
-This change adds measurement only. It does not change the live Poisson probabilities, model thresholds, EV gate, bookmaker selection, coupon package, stake, or settlement.
+This change adds measurement only. It does not change live Poisson probabilities, model thresholds, EV gate, bookmaker selection, coupon package, stake, or settlement.
 
 ## Market-selection calibration
-- Read only the active production model's approved, verified, settled predictions from the main and two prediction shards.
+- Read only accepted, verified and settled forecasts of the active D1 Poisson model from the main database and both prediction shards.
 - Report each market/selection separately, not a pooled number that could let the eight GOALS selections dominate 1X2.
 - Deduplicate by match + market + selection, keeping the latest recorded prediction.
 - Report sample size, verified wins/losses, observed hit rate, mean predicted probability, binary Brier, log loss, and 5-point probability bands from 65% to 100%.
@@ -13,6 +13,7 @@ This change adds measurement only. It does not change the live Poisson probabili
 
 ## API-Football Pro comparison
 - Compare complete Moneyball 1X2 vectors with API-Football Pro home/draw/away percentages for the exact same fixtures.
+- All three Moneyball outcomes must come from the same scan_run_id, and each prediction timestamp must be strictly before kickoff.
 - Require a verified final result, a complete normalized probability vector, and a provider snapshot captured strictly before kickoff.
 - Require a unique highest-probability outcome for both sources; ambiguous or malformed forecasts are excluded.
 - Report accuracy, multiclass Brier, log loss and top-probability calibration on the paired sample.
@@ -26,4 +27,4 @@ This change adds measurement only. It does not change the live Poisson probabili
 - Existing Poisson 730-day live model and coupon constraints remain unchanged.
 
 ## Tests
-The helper tests cover verified-settlement filtering, duplicate prevention, market/selection isolation, calibration score calculations, strict pre-kickoff forecast snapshots, normalized vectors, incomplete data, and minimum paired sample handling.
+The helper tests cover verified-settlement filtering, duplicate prevention, market/selection isolation, calibration score calculations, strict pre-kickoff Moneyball and provider snapshots, same-fixture scoring, normalized vectors, incomplete data, and minimum paired sample handling.

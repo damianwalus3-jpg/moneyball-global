@@ -131,7 +131,7 @@ export default defineHandler(async(event)=>{
     if(!chunk.length)continue;
     const placeholders=chunk.map(()=>"?").join(",");
     const result=await store.prepare(
-     "SELECT match_id,selection,probability,created_at FROM predictions " +
+     "SELECT match_id,selection,probability,created_at,scan_run_id FROM predictions " +
      "WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' AND market='1X2' " +
      "AND selection IN ('1','X','2') AND verified=1 AND settlement_status IN ('won','lost') " +
      "AND probability IS NOT NULL AND match_id IN ("+placeholders+") " +
@@ -140,30 +140,49 @@ export default defineHandler(async(event)=>{
     providerPredictionRows.push(...(result.results??[]));
    }
   }
-  const moneyballSelectionsByMatch=new Map<string,Record<string,{probability:number;createdAt:number}>>();
+  // A 1X2 vector is valid only when all three outcomes come from the same
+  // scan run and all three snapshots were written before kickoff.
+  const kickoffByMatch=new Map(providerFixtures.map(row=>[
+   String(row["match_id"]??""),Date.parse(String(row["kickoff_at"]??""))
+  ]));
+  const vectorsByScan=new Map<string,{matchId:string;scanId:string;items:Record<string,{probability:number;createdAt:number}>}>();
   for(const row of providerPredictionRows){
-   const matchId=String(row["match_id"]??""),selection=String(row["selection"]??"");
-   const probability=Number(row["probability"]),createdAt=Date.parse(String(row["created_at"]??""));
-   if(!matchId||!["1","X","2"].includes(selection)||!Number.isFinite(probability)||probability<0||probability>100)continue;
-   const vector=moneyballSelectionsByMatch.get(matchId)??{};
-   const current=vector[selection];
-   if(!current||(Number.isFinite(createdAt)&&(!Number.isFinite(current.createdAt)||createdAt>current.createdAt))){
-    vector[selection]={probability,createdAt};
+   const matchId=String(row["match_id"]??""),scanId=String(row["scan_run_id"]??"");
+   const selection=String(row["selection"]??""),probability=Number(row["probability"]);
+   const createdAt=Date.parse(String(row["created_at"]??""));
+   const kickoff=kickoffByMatch.get(matchId);
+   if(!matchId||!scanId||!["1","X","2"].includes(selection)||
+      !Number.isFinite(probability)||probability<0||probability>100||
+      !Number.isFinite(createdAt)||kickoff==null||!Number.isFinite(kickoff)||createdAt>=kickoff)continue;
+   const key=matchId+"|"+scanId;
+   const group=vectorsByScan.get(key)??{matchId,scanId,items:{}};
+   const current=group.items[selection];
+   if(!current||createdAt>current.createdAt)group.items[selection]={probability,createdAt};
+   vectorsByScan.set(key,group);
+  }
+  const latestCompleteVectorByMatch=new Map<string,{scanId:string;items:Record<string,{probability:number;createdAt:number}>;latestAt:number}>();
+  for(const group of vectorsByScan.values()){
+   const one=group.items["1"],draw=group.items["X"],two=group.items["2"];
+   if(!one||!draw||!two)continue;
+   const latestAt=Math.max(one.createdAt,draw.createdAt,two.createdAt);
+   const current=latestCompleteVectorByMatch.get(group.matchId);
+   if(!current||latestAt>current.latestAt){
+    latestCompleteVectorByMatch.set(group.matchId,{scanId:group.scanId,items:group.items,latestAt});
    }
-   moneyballSelectionsByMatch.set(matchId,vector);
   }
   const providerComparisonInputs:ProviderForecastInput[]=providerFixtures.flatMap(row=>{
-   const matchId=String(row["match_id"]??""),vector=moneyballSelectionsByMatch.get(matchId);
-   if(!vector||vector["1"]===undefined||vector["X"]===undefined||vector["2"]===undefined)return [];
+   const matchId=String(row["match_id"]??""),vector=latestCompleteVectorByMatch.get(matchId);
+   if(!vector)return [];
    return [{
     match_id:matchId,
     kickoff_at:String(row["kickoff_at"]??""),
     captured_at:String(row["captured_at"]??""),
+    moneyball_captured_at:new Date(vector.latestAt).toISOString(),
     home_score:row["home_score"] as number|string|null,
     away_score:row["away_score"] as number|string|null,
-    moneyball_home:vector["1"].probability,
-    moneyball_draw:vector["X"].probability,
-    moneyball_away:vector["2"].probability,
+    moneyball_home:vector.items["1"]!.probability,
+    moneyball_draw:vector.items["X"]!.probability,
+    moneyball_away:vector.items["2"]!.probability,
     provider_home:row["home_percent"] as number|string|null,
     provider_draw:row["draw_percent"] as number|string|null,
     provider_away:row["away_percent"] as number|string|null
