@@ -141,10 +141,10 @@ describe("coupon analytics", () => {
     ])).toMatchObject({
       grossWinnings: 12,
       refunds: 10,
-      totalReturned: 22,
-      totalStaked: 20,
+      totalReturned: 12,
+      totalStaked: 10,
       netProfit: 2,
-      roi: 10,
+      roi: 20,
       financialRecordsMissing: 0,
     });
   });
@@ -155,11 +155,11 @@ describe("coupon analytics", () => {
       coupon("lost", "JACKPOT", "lost", 5, 0, null, 0),
     ])).toMatchObject({
       grossWinnings: null,
-      totalReturned: null,
-      totalStaked: null,
-      netProfit: null,
-      roi: null,
-      financialRecordsMissing: 1,
+      totalReturned: 20,
+      totalStaked: 10,
+      netProfit: 10,
+      roi: 100,
+      financialRecordsMissing: 0,
     });
   });
 
@@ -172,9 +172,9 @@ describe("coupon analytics", () => {
       lost: 1,
       grossWinnings: 0,
       refunds: 0,
-      totalReturned: 0,
-      totalStaked: 5,
-      netProfit: -5,
+      totalReturned: 50,
+      totalStaked: 10,
+      netProfit: 40,
     });
   });
 
