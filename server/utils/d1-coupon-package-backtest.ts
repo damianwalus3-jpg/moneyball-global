@@ -32,12 +32,25 @@ export interface CouponPackageThresholdSweepItem {
   holdout: CouponPackageMetrics;
 }
 
+export interface CouponPackagePortfolioMetrics {
+  days: number;
+  days_with_at_least_one_win: number;
+  days_with_exactly_one_win: number;
+  days_with_two_wins: number;
+  at_least_one_win_day_rate_percent: number | null;
+  mean_wins_per_day: number | null;
+}
+
 export interface CouponPackageStrategyComparisonBlock {
   paired_packages: number;
   baseline: CouponPackageMetrics;
   candidate: CouponPackageMetrics;
   hit_rate_change_percentage_points: number | null;
   brier_improvement: number | null;
+  baseline_portfolio: CouponPackagePortfolioMetrics;
+  candidate_portfolio: CouponPackagePortfolioMetrics;
+  at_least_one_win_day_rate_change_percentage_points: number | null;
+  mean_wins_per_day_change: number | null;
 }
 
 export interface CouponPackageSoftDiversificationSweep {
@@ -135,6 +148,32 @@ function metric(rows: PackageOutcome[]): CouponPackageMetrics {
     hit_rate_percent: Math.round((wins / rows.length) * 1000) / 10,
     mean_predicted_combined_probability_percent: Math.round(meanProbability * 1000) / 10,
     brier_score: Math.round(brier * 10000) / 10000,
+  };
+}
+
+function portfolioMetric(rowsByDay: PackageOutcome[][]): CouponPackagePortfolioMetrics {
+  if (!rowsByDay.length) {
+    return {
+      days: 0,
+      days_with_at_least_one_win: 0,
+      days_with_exactly_one_win: 0,
+      days_with_two_wins: 0,
+      at_least_one_win_day_rate_percent: null,
+      mean_wins_per_day: null,
+    };
+  }
+  const winsPerDay = rowsByDay.map((rows) => rows.filter((row) => row.hit).length);
+  const daysWithAtLeastOneWin = winsPerDay.filter((wins) => wins >= 1).length;
+  const daysWithExactlyOneWin = winsPerDay.filter((wins) => wins === 1).length;
+  const daysWithTwoWins = winsPerDay.filter((wins) => wins === 2).length;
+  const totalWins = winsPerDay.reduce((sum, wins) => sum + wins, 0);
+  return {
+    days: rowsByDay.length,
+    days_with_at_least_one_win: daysWithAtLeastOneWin,
+    days_with_exactly_one_win: daysWithExactlyOneWin,
+    days_with_two_wins: daysWithTwoWins,
+    at_least_one_win_day_rate_percent: Math.round((daysWithAtLeastOneWin / rowsByDay.length) * 1000) / 10,
+    mean_wins_per_day: Math.round((totalWins / rowsByDay.length) * 1000) / 1000,
   };
 }
 
@@ -273,29 +312,53 @@ function comparePackageBlock(
 ): CouponPackageStrategyComparisonBlock {
   const baseline: PackageOutcome[] = [];
   const candidate: PackageOutcome[] = [];
+  const baselineByDay: PackageOutcome[][] = [];
+  const candidateByDay: PackageOutcome[][] = [];
   for (const date of dates) {
     const picks = picksByDate.get(date) ?? [];
     if (picks.length < 9) continue;
-    baseline.push(...buildBaselinePackages(picks));
-    candidate.push(...buildCandidate(picks));
+    const baselineDay = buildBaselinePackages(picks);
+    const candidateDay = buildCandidate(picks);
+    // Compare daily portfolios only when both strategies produce the exact
+    // same package count: two complete, three-leg MEGA coupons for the day.
+    if (baselineDay.length !== 2 || candidateDay.length !== 2) continue;
+    baseline.push(...baselineDay);
+    candidate.push(...candidateDay);
+    baselineByDay.push(baselineDay);
+    candidateByDay.push(candidateDay);
   }
   const pairedPackages = Math.min(baseline.length, candidate.length);
   const pairedBaseline = baseline.slice(0, pairedPackages);
   const pairedCandidate = candidate.slice(0, pairedPackages);
   const baselineMetric = metric(pairedBaseline);
   const candidateMetric = metric(pairedCandidate);
+  const baselinePortfolio = portfolioMetric(baselineByDay);
+  const candidatePortfolio = portfolioMetric(candidateByDay);
   const hitChange = baselineMetric.hit_rate_percent == null || candidateMetric.hit_rate_percent == null
     ? null
     : Math.round((candidateMetric.hit_rate_percent - baselineMetric.hit_rate_percent) * 10) / 10;
   const brierImprovement = baselineMetric.brier_score == null || candidateMetric.brier_score == null
     ? null
     : Math.round((baselineMetric.brier_score - candidateMetric.brier_score) * 10000) / 10000;
+  const atLeastOneWinDayRateChange = baselinePortfolio.at_least_one_win_day_rate_percent == null ||
+      candidatePortfolio.at_least_one_win_day_rate_percent == null
+    ? null
+    : Math.round((candidatePortfolio.at_least_one_win_day_rate_percent -
+      baselinePortfolio.at_least_one_win_day_rate_percent) * 10) / 10;
+  const meanWinsPerDayChange = baselinePortfolio.mean_wins_per_day == null ||
+      candidatePortfolio.mean_wins_per_day == null
+    ? null
+    : Math.round((candidatePortfolio.mean_wins_per_day - baselinePortfolio.mean_wins_per_day) * 1000) / 1000;
   return {
     paired_packages: pairedPackages,
     baseline: baselineMetric,
     candidate: candidateMetric,
     hit_rate_change_percentage_points: hitChange,
     brier_improvement: brierImprovement,
+    baseline_portfolio: baselinePortfolio,
+    candidate_portfolio: candidatePortfolio,
+    at_least_one_win_day_rate_change_percentage_points: atLeastOneWinDayRateChange,
+    mean_wins_per_day_change: meanWinsPerDayChange,
   };
 }
 
