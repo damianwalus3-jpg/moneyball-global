@@ -25,7 +25,7 @@ export function filterCouponsByBrusselsDay<T extends { created_at: string }>(
 }
 
 
-export type CouponNavigationTypeFilter = "ALL" | "MAIN" | "MEGA" | "EXTRA" | "JACKPOT" | "TEST" | "OTHER";
+export type CouponNavigationTypeFilter = "ALL" | "MAIN" | "MEGA" | "EXTRA" | "JACKPOT" | "TADZIA" | "TEST" | "OTHER";
 
 export interface CouponNavigationSearch {
   couponType: CouponNavigationTypeFilter;
@@ -35,7 +35,7 @@ export interface CouponNavigationSearch {
 /** Validate deep links from statistics without changing the regular Kupony defaults. */
 export function normalizeCouponNavigationSearch(value: Record<string, unknown>): CouponNavigationSearch {
   const allowedTypes: readonly CouponNavigationTypeFilter[] = [
-    "ALL", "MAIN", "MEGA", "EXTRA", "JACKPOT", "TEST", "OTHER",
+    "ALL", "MAIN", "MEGA", "EXTRA", "JACKPOT", "TADZIA", "TEST", "OTHER",
   ];
   const requestedType = String(value["couponType"] ?? "").trim().toUpperCase();
   const requestedDate = value["couponDate"];
