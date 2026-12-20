@@ -1146,6 +1146,28 @@ describe("coupon generator rules", () => {
     expect(stakeBalances(ledger, 4, 2)).toEqual([96, 92]);
     expect(stakeBalances([], 4, 1)).toEqual([-4]);
   });
+  it("balances the two MEGA hit probabilities while keeping the six highest-ranked fixtures", () => {
+    const probabilities = [90, 88, 86, 80, 78, 76, 74, 72];
+    const candidates = probabilities.map((probability, index) =>
+      prediction("balanced-" + index, "balanced-match-" + index, probability)
+    );
+    const batch = buildCouponBatch(candidates, 2);
+    expect(batch).toHaveLength(2);
+    expect(batch.map((coupon) => coupon.map((leg) => leg.match_id))).toEqual([
+      ["balanced-match-0", "balanced-match-3", "balanced-match-4"],
+      ["balanced-match-1", "balanced-match-2", "balanced-match-5"],
+    ]);
+    const selectedIds = batch.flat().map((leg) => leg.match_id);
+    expect(new Set(selectedIds).size).toBe(6);
+    expect(selectedIds).not.toContain("balanced-match-6");
+    expect(selectedIds).not.toContain("balanced-match-7");
+
+    const products = batch.map((coupon) =>
+      coupon.reduce((product, leg) => product * Number(leg.probability) / 100, 1)
+    );
+    expect(Math.abs(Math.log(products[0]!) - Math.log(products[1]!))).toBeLessThan(0.03);
+  });
+
   it("builds coupons of 3 distinct matches with no reuse across coupons", () => {
     const batch = buildCouponBatch(
       ["m1", "m2", "m3", "m4", "m5", "m6", "m1"].map((m, i) => prediction("p" + i, m, 90 - i)),
