@@ -563,8 +563,6 @@ export function buildCouponBatch<T extends {
   return result;
 }
 
-export const JACKPOT_TARGET_ODDS
-
 export const JACKPOT_TARGET_ODDS = 2.9;
 export const JACKPOT_MIN_ODDS = 2.8;
 export const JACKPOT_MAX_ODDS = 3.0;
