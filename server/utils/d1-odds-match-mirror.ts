@@ -1,4 +1,5 @@
 import type { D1DatabaseBinding } from "./d1-auth";
+import { runD1StatementBatches } from "./d1-write-batches";
 
 export interface D1OddsMirrorMatch {
   id: string;
@@ -39,30 +40,28 @@ export async function mirrorD1MatchesToOdds(
     "updated_at=excluded.updated_at, league=excluded.league, kickoff_date=excluded.kickoff_date " +
     "WHERE matches.owner_id=excluded.owner_id";
 
-  for (let offset = 0; offset < matches.length; offset += 40) {
-    const chunk = matches.slice(offset, offset + 40);
-    const statements = chunk.map((match) => oddsDb.prepare(sql).bind(
-      match.id,
-      match.owner_id,
-      null,
-      match.external_id,
-      match.source,
-      match.competition,
-      match.country,
-      match.gender,
-      match.home_team,
-      match.away_team,
-      match.kickoff_at,
-      match.status,
-      now,
-      now,
-      match.competition,
-      match.kickoff_date,
-    ));
-    const results = await oddsDb.batch(statements);
-    if (results.length !== statements.length || results.some((result) => !result.success)) {
-      throw new Error("Nie udało się zsynchronizować meczów z bazą kursów D1.");
-    }
+  const statements = matches.map((match) => oddsDb.prepare(sql).bind(
+    match.id,
+    match.owner_id,
+    null,
+    match.external_id,
+    match.source,
+    match.competition,
+    match.country,
+    match.gender,
+    match.home_team,
+    match.away_team,
+    match.kickoff_at,
+    match.status,
+    now,
+    now,
+    match.competition,
+    match.kickoff_date,
+  ));
+  try {
+    await runD1StatementBatches(oddsDb, statements, { batchSize: 40, pauseMs: 75 });
+  } catch {
+    throw new Error("Nie udało się zsynchronizować meczów z bazą kursów D1.");
   }
 
   return matches.length;
