@@ -59,7 +59,11 @@ describe("D1 transactional coupon request validation", () => {
     })).toThrow("Typ kuponu");
     expect(() => parseMoneyballCouponCreateRequest({
       request_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-      coupons: [[predictionA, predictionB, predictionC], [predictionD, predictionE, predictionF]],
+      coupons: [[predictionA, predictionB, predictionC], [
+        "40000000-0000-4000-8000-000000000004",
+        "50000000-0000-4000-8000-000000000005",
+        "60000000-0000-4000-8000-000000000006",
+      ]],
       options: { namePrefix: "TADZIA", couponType: "TADZIA", targetLegs: 3, stake: 5 },
     })).toThrow(/maksymalnie jeden kupon dziennie/);
   });
