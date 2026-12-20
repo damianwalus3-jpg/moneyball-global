@@ -247,6 +247,7 @@ export function evaluateThreeLegMegaPackageBacktest(
     methodology: "Dla każdej daty Europe/Brussels bierzemy prognozy ściśle powyżej " + minimumProbabilityPercent + "%. Trzy najwyższe rezerwujemy dla MAIN, a następne sześć unikalnych meczów tworzy dwa kupony MEGA po trzy zdarzenia. Baseline dzieli je według P 3+3; wariant eksperymentalny preferuje różne ligi. Do pełnych dwóch MEGA potrzeba co najmniej dziewięciu kwalifikujących się spotkań. Daty są dzielone chronologicznie 60/20/20.",
     limitations: "To symulacja jakości trzech połączonych prognoz, nie pełne odtworzenie kuponów na prawdziwych kursach. Archiwum nie zawiera wiarygodnych historycznych kursów, więc nie odtwarza świeżości, EV>=+3%, dostępności bukmachera, dokładnych składów pakietów live, kursu łącznego ani ROI. Wyniki nie uzasadniają zmiany produkcyjnego generatora bez kolejnego testu na świeżych kursach.",
   };
+}
 
 /** Read-only sweep of stricter probability cutoffs; does not change live coupon thresholds. */
 export function evaluateThreeLegMegaPackageThresholdSweep(
@@ -270,4 +271,4 @@ export function evaluateThreeLegMegaPackageThresholdSweep(
     };
   });
 }
-}
+
