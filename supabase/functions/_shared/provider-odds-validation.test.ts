@@ -22,6 +22,7 @@ Deno.test("accepts fresh confirmed pre-match odds from any named bookmaker", () 
   if (isFreshConfirmedProviderQuote({ ...fresh, phase: "inplay" }, now)) throw new Error("In-play quote must be rejected.");
   if (isFreshConfirmedProviderQuote({ ...fresh, suspended: true }, now)) throw new Error("Suspended quote must be rejected.");
   if (isFreshConfirmedProviderQuote({ ...fresh, odds: 1 }, now)) throw new Error("Invalid price must be rejected.");
+  if (isFreshConfirmedProviderQuote({ ...fresh, odds: "Infinity" }, now)) throw new Error("Non-finite price must be rejected.");
   if (isFreshConfirmedProviderQuote({ ...fresh, captured_at: "2026-11-18T01:00:00.000Z" }, now)) throw new Error("Stale quote must be rejected.");
   if (isFreshConfirmedProviderQuote({ ...fresh, captured_at: "2026-11-18T08:01:00.000Z" }, now)) throw new Error("Future capture must be rejected.");
   if (isFreshConfirmedProviderQuote({ ...fresh, provider: "TipsAudit fair market" }, now)) throw new Error("Fair-market source must not be treated as payout odds.");
