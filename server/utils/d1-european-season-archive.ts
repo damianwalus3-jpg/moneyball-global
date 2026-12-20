@@ -12,6 +12,7 @@ import {
   safeApiFootballErrorDetail,
 } from "./api-football";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
+import { readD1ApiFootballCircuitBreaker } from "./d1-api-football-circuit-breaker";
 
 export const EUROPEAN_ARCHIVE_CRON = "5,20,35,50 * * * *";
 // One API request every 15 minutes preserves the previous 4/hour (96/day) budget.
@@ -103,6 +104,9 @@ export interface EuropeanArchiveBatchSummary {
   xg_fixtures_partial: number;
   xg_fixtures_no_data: number;
   fixture_statistics_errors: number;
+  api_football_deferred?: boolean;
+  api_football_cooldown_until?: string | null;
+  api_football_cooldown_source?: string | null;
   errors: ArchiveProviderError[];
 }
 
@@ -549,7 +553,8 @@ export async function runD1EuropeanArchiveBatch(
     ok: true,api_requests:0,catalog_pages_saved:0,competitions_registered:0,
     fixture_pages_saved:0,fixtures_saved:0,fixture_statistics_saved:0,
     xg_fixtures_available:0,xg_fixtures_partial:0,xg_fixtures_no_data:0,
-    fixture_statistics_errors:0,errors:[],
+    fixture_statistics_errors:0,api_football_deferred:false,
+    api_football_cooldown_until:null,api_football_cooldown_source:null,errors:[],
   };
   if (!db) throw new Error("EUROPEAN_ARCHIVE_D1_UNAVAILABLE");
   if (!(env.API_FOOTBALL_API_KEY || env.API_FOOTBALL_KEY || (env.API_FOOTBALL_PROXY_URL && env.API_FOOTBALL_PROXY_TOKEN && env.API_FOOTBALL_PROXY_TOKEN.length >= 32))) {
@@ -559,6 +564,18 @@ export async function runD1EuropeanArchiveBatch(
   }
 
   await refreshDueCurrentSeasons(db,now);
+
+  // The results sync and archive importer share the same API-Football key.
+  // Respect durable RATE_LIMIT state before requesting catalogue, fixtures,
+  // standings or xG statistics; never move to another row after a global limit.
+  const apiFootballCooldown = await readD1ApiFootballCircuitBreaker(db,now);
+  if (apiFootballCooldown.blocked) {
+    summary.api_football_deferred = true;
+    summary.api_football_cooldown_until = apiFootballCooldown.blocked_until;
+    summary.api_football_cooldown_source = apiFootballCooldown.source;
+    return summary;
+  }
+
   let lastRequestAt=0;
   let catalogRequests=0;
   for (let requestNumber=0;requestNumber<EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN;requestNumber++) {

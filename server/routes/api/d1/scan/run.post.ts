@@ -637,6 +637,12 @@ export default defineHandler(async(event)=>{
     ?scanInput.api_football_fixture_error as Record<string,unknown>:null;
   const browserOddsError=scanInput.api_football_error&&typeof scanInput.api_football_error==="object"
     ?scanInput.api_football_error as Record<string,unknown>:null;
+  const browserAccountError=scanInput.api_football_account_error&&typeof scanInput.api_football_account_error==="object"
+    ?scanInput.api_football_account_error as Record<string,unknown>:null;
+  const providerPredictionStatsForRateLimit=browserMode&&scanInput.api_football_prediction_stats&&typeof scanInput.api_football_prediction_stats==="object"
+    ?scanInput.api_football_prediction_stats as Record<string,unknown>:null;
+  const providerPredictionError=providerPredictionStatsForRateLimit?.["error"]&&typeof providerPredictionStatsForRateLimit["error"]==="object"
+    ?providerPredictionStatsForRateLimit["error"] as Record<string,unknown>:null;
   const hasBrowserFixturePayload=browserMode&&scanInput.api_football_fixture_source==="api-football"
     &&Array.isArray(scanInput.api_football_fixtures);
   const hasCanonicalBrowserFixtures=hasBrowserFixturePayload&&!browserFixtureError;
@@ -866,7 +872,12 @@ export default defineHandler(async(event)=>{
     let oddsProviderStats:OddsPapiImportStats|null=null;
     const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
     if(browserMode){
-      const browserError=browserFixtureError??(browserOddsError&&String(browserOddsError["code"])!=="PAGINATION_LIMIT"?browserOddsError:null);
+      const browserError=[
+        browserFixtureError,
+        browserOddsError&&String(browserOddsError["code"])!=="PAGINATION_LIMIT"?browserOddsError:null,
+        browserAccountError&&String(browserAccountError["code"])==="RATE_LIMIT"?browserAccountError:null,
+        providerPredictionError&&String(providerPredictionError["code"])==="RATE_LIMIT"?providerPredictionError:null,
+      ].find((candidate)=>candidate!=null)??null;
       if(browserError){
         const code=String(browserError["code"]??"PROVIDER_ERROR");
         const safeMessages:Record<string,string>={

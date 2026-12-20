@@ -967,7 +967,34 @@ export interface D1Statistics {
  fresh_quotes:number;
 }
 export async function fetchD1MatchPage():Promise<D1MatchPage>{return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches");}
+export interface D1ApiFootballCooldown {
+ blocked: boolean;
+ blocked_until: string | null;
+ source: string | null;
+ failure_code: string | null;
+}
+
+export async function fetchD1ApiFootballCooldown():Promise<D1ApiFootballCooldown>{
+ const result=await d1Request<D1ApiEnvelope&D1ApiFootballCooldown>("/api/d1/api-football/cooldown");
+ return {
+  blocked:result.blocked===true,
+  blocked_until:typeof result.blocked_until==="string"?result.blocked_until:null,
+  source:typeof result.source==="string"?result.source:null,
+  failure_code:typeof result.failure_code==="string"?result.failure_code:null,
+ };
+}
+
 export async function runD1DailyScan():Promise<D1ScanResult>{
+ const cooldown=await fetchD1ApiFootballCooldown();
+ if(cooldown.blocked){
+  const next=cooldown.blocked_until
+   ?new Date(cooldown.blocked_until).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"})
+   :"za kilka minut";
+  const reason=cooldown.failure_code==="RATE_LIMIT"
+   ?"dostawca zwrócił limit 429"
+   :"nie udało się potwierdzić stanu limitu";
+  throw new Error("Skan API-Football wstrzymany do "+next+": "+reason+". Inne źródła synchronizacji działają niezależnie; nie ponawiaj skanu wcześniej.");
+ }
  const providerInput=await prepareBrowserApiFootballScanInput();
  return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
 }

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
+import { runD1EuropeanArchiveBatch } from "./d1-european-season-archive";
 import {
   parseEuropeanArchiveLeagueSeasons,
   parseEuropeanArchiveFixtures,
@@ -7,6 +9,64 @@ import {
   EUROPEAN_ARCHIVE_CRON,
   EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN,
 } from "./d1-european-season-archive";
+
+describe("European archive shared API-Football cooldown", () => {
+  it("does not issue catalogue, fixture, standings or xG API requests while a shared cooldown is active", async () => {
+    const now = new Date("2026-12-20T10:00:00.000Z");
+    const blockedUntil = "2026-12-20T10:30:00.000Z";
+    const fetchMock = async () => {
+      throw new Error("API-Football must not be called while the shared cooldown is active.");
+    };
+
+    const db = {
+      prepare(query: string) {
+        const statement = {
+          bind() {
+            return this;
+          },
+          async first<T>() {
+            if (query.includes("SELECT blocked_until_ms")) {
+              return {
+                blocked_until_ms: Date.parse(blockedUntil),
+                source: "results_sync",
+                failure_code: "RATE_LIMIT",
+              } as T;
+            }
+            return null;
+          },
+          async all<T>() {
+            return { results: [] as T[], success: true };
+          },
+          async run() {
+            return { success: true };
+          },
+        };
+        return statement as unknown as D1Statement;
+      },
+      async batch() {
+        return [];
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const result = await runD1EuropeanArchiveBatch({
+        DB: db,
+        API_FOOTBALL_KEY: "test-key",
+      }, now);
+      expect(result).toMatchObject({
+        ok: true,
+        api_requests: 0,
+        api_football_deferred: true,
+        api_football_cooldown_until: blockedUntil,
+        api_football_cooldown_source: "results_sync",
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
 
 describe("European league season archive parsing", () => {
   it("spreads the unchanged 96-request daily API budget across four runs per hour", () => {
