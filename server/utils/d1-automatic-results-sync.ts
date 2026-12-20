@@ -1019,7 +1019,7 @@ export async function processMatchResult(
     : null;
   const isVoid = state === "void";
   if (state !== "finished" && !isVoid) return { predictions: 0, coupons: 0, status: state, predictionsFound: 0, pendingPredictionsBefore: 0, rejectedPendingIgnored: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
-  if (state === "finished" && !score) return { predictions: 0, coupons: 0, status: "finished_without_verified_score", predictionsFound: 0, pendingPredictionsBefore: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
+  if (state === "finished" && !score) return { predictions: 0, coupons: 0, status: "finished_without_verified_score", predictionsFound: 0, pendingPredictionsBefore: 0, rejectedPendingIgnored: 0, unsupportedPendingPredictions: 0, unsupportedMarketSelections: {}, couponLegsFound: 0, pendingCouponLegsBefore: 0, couponLegSnapshotSettlements: 0, couponsExamined: 0 };
 
   if (score) {
     const resultId = crypto.randomUUID();
@@ -1361,6 +1361,7 @@ export async function runD1AutomaticResultSync(
     coupons_settled: 0,
     predictions_found: 0,
     pending_predictions_seen: 0,
+    rejected_pending_predictions_ignored: 0,
     unsupported_pending_predictions: 0,
     unsupported_pending_market_selections: {},
     coupon_legs_found: 0,
