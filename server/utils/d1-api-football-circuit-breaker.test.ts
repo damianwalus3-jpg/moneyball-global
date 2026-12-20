@@ -6,6 +6,7 @@ import {
   D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
   readD1ApiFootballCircuitBreaker,
   readD1BrowserApiFootballCooldown,
+  recordD1ApiFootballRateLimitDuringRun,
   shouldPauseD1ApiFootballAfterError,
   shouldSkipD1ApiFootballRequest,
 } from "./d1-api-football-circuit-breaker";
@@ -60,11 +61,23 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(sql).toContain("last_error_code = 'RATE_LIMIT'");
     expect(sql).toContain("json_extract(summary, '$.api_football_cooldown_source')");
     expect(sql).toContain("'current_results_sync_rate_limit'");
+    expect(sql).toContain("status = 'running'");
+    expect(sql).toContain("results_sync_in_progress");
+    expect(sql).toContain("json_extract(summary, '$.api_football_cooldown_until')");
     expect(sql).not.toContain("instr(COALESCE(provider_errors");
     expect(sql).toContain("ORDER BY blocked_until_ms DESC LIMIT 1");
     expect(sql).not.toContain("INSERT");
     expect(sql).not.toContain("UPDATE");
     expect(sql).not.toContain("DELETE");
+  });
+
+  it("persists an immediate active-run marker so concurrent archive batches can see a 429", async () => {
+    const { db, query, bindings } = mockDatabase();
+    const recorded = await recordD1ApiFootballRateLimitDuringRun(db, now);
+    expect(recorded).toBe(true);
+    expect(query()).toContain("UPDATE moneyball_result_sync_runs SET summary = json_set");
+    expect(query()).toContain("WHERE status = 'running'");
+    expect(bindings()).toEqual(["2026-12-20T10:30:00.000Z"]);
   });
 
   it("uses the last completed result-sync RATE_LIMIT for one scheduled interval", () => {
