@@ -30,6 +30,8 @@ export interface CouponAnalyticsSummary {
   cancelled: number;
   otherStatus: number;
   winRate: number | null;
+  /** Gross payouts from winning coupons; includes returned stake. */
+  totalReturned: number | null;
   netProfit: number | null;
   totalStaked: number | null;
   roi: number | null;
@@ -93,25 +95,34 @@ export function summarizeCoupons(
   });
 
   let totalStaked = 0;
+  let totalReturned = 0;
   let netProfit = 0;
   let financialRecordsMissing = 0;
 
   for (const coupon of decisive) {
+    const status = String(coupon.status ?? "").trim().toLowerCase();
     const stake = coupon.stake == null ? null : Number(coupon.stake);
     const payout = coupon.potential_return == null ? null : Number(coupon.potential_return);
     const validStake = stake !== null && Number.isFinite(stake) && stake >= 0;
     const validPayout = payout !== null && Number.isFinite(payout) && payout >= 0;
 
-    if (!validStake || (coupon.status === "won" && !validPayout)) {
+    if (!validStake || (status === "won" && !validPayout)) {
       financialRecordsMissing += 1;
       continue;
     }
 
     totalStaked += stake!;
-    netProfit += coupon.status === "won" ? payout! - stake! : -stake!;
+    if (status === "won") {
+      // potential_return is the gross payout (stake included), not pure profit.
+      totalReturned += payout!;
+      netProfit += payout! - stake!;
+    } else {
+      netProfit -= stake!;
+    }
   }
 
   const financeComplete = settled > 0 && financialRecordsMissing === 0;
+  const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
   return {
     total: coupons.length,
     settled,
@@ -122,8 +133,9 @@ export function summarizeCoupons(
     cancelled,
     otherStatus,
     winRate: settled > 0 ? (won / settled) * 100 : null,
-    netProfit: financeComplete ? netProfit : null,
-    totalStaked: financeComplete ? totalStaked : null,
+    totalReturned: financeComplete ? money(totalReturned) : null,
+    netProfit: financeComplete ? money(netProfit) : null,
+    totalStaked: financeComplete ? money(totalStaked) : null,
     roi: financeComplete && totalStaked > 0 ? (netProfit / totalStaked) * 100 : null,
     financialRecordsMissing,
   };
