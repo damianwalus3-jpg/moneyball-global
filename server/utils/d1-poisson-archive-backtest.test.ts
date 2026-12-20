@@ -639,8 +639,8 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.paired.fixtures).toBe(1);
     expect(result.notes.some((note) => note.includes("kontrolowana symulacja"))).toBe(true);
     expect(targetSql).toContain("ROW_NUMBER() OVER (PARTITION BY league_id,season");
-    expect(targetSql).toContain("league_rank<=8");
-    expect(targetSql).toContain("LIMIT 200");
+    expect(targetSql).toContain("league_rank<=60");
+    expect(targetSql).toContain("LIMIT 1800");
     expect(historySql).toContain("FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx");
     expect(historySql).toContain("CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx");
     expect(historySql).toContain("ls.country IN (?)");
@@ -658,7 +658,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.archive_history_links).toBe(9);
     expect(result.archive_history_matches_used).toBe(9);
   });
-  it("uses one indexed shared archive snapshot for a full 200-target backtest", async () => {
+  it("uses one indexed shared archive snapshot for a larger chronological target sample", async () => {
     const fixtures = Array.from({ length: 200 }, (_, index) => ({
       fixture_id: 10000 + index,
       league_id: 39 + Math.floor(index / 7),
