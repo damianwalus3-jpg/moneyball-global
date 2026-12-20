@@ -678,6 +678,13 @@ export function buildAutomaticCouponPackage<T extends {
     Number.isFinite(Number(candidate.odds)) &&
     Number(candidate.odds) > 1
   );
+  const requiredMatches = requiredUniqueMatchesForAutomaticCouponPackage({
+    main: mainCount,
+    mega: megaCount,
+    jackpot: jackpotCount,
+  });
+  if (new Set(eligible.map((candidate) => candidate.match_id)).size < requiredMatches) return null;
+
   const main = buildSingleCouponBatch(eligible, mainCount);
   if (main.length !== mainCount) return null;
 
