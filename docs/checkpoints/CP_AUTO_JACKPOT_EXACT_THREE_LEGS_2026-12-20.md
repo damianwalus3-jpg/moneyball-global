@@ -48,3 +48,24 @@ This branch completes the JACKPOT leg-count contract after that preflight correc
 - Authenticated Android E2E to confirm live current-day quotes can form and save a complete six-coupon package.
 
 This is a coupon-construction correctness fix, not evidence of a higher historical hit rate or profitability.
+
+
+## Final verification and production deployment — 2026-12-20
+
+- PR #350 merged to `main` as `f8e346229913c3371aab91234f435094dd7fe601`.
+- Post-merge Moneyball CI #2746 (run `50633014763`): **SUCCESS**, all 30 job steps completed, no failed steps.
+- Cloudflare Deploy #1538 (run `50633014853`): **SUCCESS**, all 20 job steps completed, including deployment, read-only production SQL smoke tests and verification of all four production D1 databases with 16/16 migrations.
+- Production Worker version: `5d1d07df-4044-4178-aba2-2794427cf82e`.
+- Production URL: `https://moneyball-global.damianwalus3.workers.dev`.
+- Verified `main` HEAD: `f8e346229913c3371aab91234f435094dd7fe601`.
+
+## Final automated JACKPOT behavior
+
+- When the automatic generator has a historical quote combination within 2.80–3.00, it returns it only if it contains exactly three legs.
+- If there is only a two-leg 2.80–3.00 combination, it is not passed to the three-leg save endpoint. The generator instead supplies three distinct high-probability candidates for fresh-quote discovery; the server remains the final authority and still enforces the current fresh-price, EV and total-odds rules.
+- The generic `buildJackpotCoupon(candidates)` behavior remains unchanged when no required leg count is passed. The automatic path explicitly calls the exact-three-leg mode.
+- Exact-leg dynamic-programming states are retained separately by leg count so a two-leg combination cannot erase a valid three-leg combination with a similar total price.
+
+## End-to-end limitation
+
+The code-level generator and package-structure fixes are merged and deployed. A user-authenticated Android run is still needed to verify that the current day's real fixture supply and fresh bookmaker prices can actually build and save a complete six-coupon set. No improvement in hit rate, EV or profitability is claimed from these correctness fixes alone.
