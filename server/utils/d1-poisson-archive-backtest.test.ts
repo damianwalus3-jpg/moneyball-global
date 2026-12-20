@@ -1,5 +1,58 @@
+describe("paired MEGA model-package comparison", () => {
+  function packagePicks(candidateMode: boolean): CouponPackageHistoricalPick[] {
+    const picks: CouponPackageHistoricalPick[] = [];
+    for (let day = 0; day < 100; day += 1) {
+      const kickoff = new Date(Date.UTC(2026, 0, 1 + day, 12)).toISOString();
+      for (let leg = 0; leg < 9; leg += 1) {
+        picks.push({
+          fixture_id: day * 20 + leg + 1,
+          league_id: 100 + leg,
+          kickoff_at: kickoff,
+          probability_percent: 90 - leg,
+          hit: candidateMode ? leg >= 3 : false,
+        });
+      }
+    }
+    return picks;
+  }
+
+  it("compares baseline and candidate on the same Brussels dates and fixed 60/20/20 blocks", () => {
+    const result = compareThreeLegMegaPackageModels(
+      packagePicks(false),
+      packagePicks(true),
+    );
+    expect(result.development.paired_packages).toBe(120);
+    expect(result.validation.paired_packages).toBe(40);
+    expect(result.holdout.paired_packages).toBe(40);
+    expect(result.development.baseline.wins).toBe(0);
+    expect(result.development.candidate.wins).toBe(120);
+    expect(result.validation.hit_rate_change_percentage_points).toBe(100);
+    expect(result.holdout.hit_rate_change_percentage_points).toBe(100);
+    expect(result.development.baseline_full_package_days).toBe(60);
+    expect(result.development.candidate_full_package_days).toBe(60);
+  });
+
+  it("does not shift the holdout window when the candidate lacks complete package supply", () => {
+    const baseline = packagePicks(false);
+    const candidate = packagePicks(true).filter((pick) => {
+      const day = Math.floor((pick.fixture_id - 1) / 20);
+      return day < 70;
+    });
+    const result = compareThreeLegMegaPackageModels(baseline, candidate);
+    expect(result.development.baseline_full_package_days).toBe(60);
+    expect(result.development.candidate_full_package_days).toBe(60);
+    expect(result.validation.candidate_full_package_days).toBe(10);
+    expect(result.holdout.candidate_full_package_days).toBe(0);
+    expect(result.holdout.paired_packages).toBe(0);
+  });
+});
+
 import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding } from "./d1-auth";
+import {
+  compareThreeLegMegaPackageModels,
+  type CouponPackageHistoricalPick,
+} from "./d1-coupon-package-backtest";
 import {
   buildSyntheticLimitedArchiveBaseline,
   evaluateChronologicalEuropeanArchiveBacktest,
