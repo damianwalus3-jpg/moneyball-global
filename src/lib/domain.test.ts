@@ -206,8 +206,24 @@ describe("historically calibrated coupon ranking", () => {
     }],
   };
 
-  it("uses a sufficiently populated selection bin and shrinks its observed gap", () => {
-    expect(calibratedCouponRankingProbability(78, "DOUBLE_CHANCE", "1X", [group])).toBe(69.3);
+  it("applies only an overconfidence penalty at the requested conservative strength", () => {
+    expect(calibratedCouponRankingProbability(78, "DOUBLE_CHANCE", "1X", [group], 0.25)).toBe(75.8);
+    expect(calibratedCouponRankingProbability(78, "DOUBLE_CHANCE", "1X", [group], 0.5)).toBe(73.6);
+    expect(calibratedCouponRankingProbability(78, "DOUBLE_CHANCE", "1X", [group], 0.75)).toBe(71.4);
+  });
+
+  it("never boosts a selection that historically underperformed its model probability in reverse", () => {
+    const underconfident = {
+      ...group,
+      hit_rate_percent: 90,
+      mean_probability_percent: 75,
+      bins: [{
+        label: "75–80%", lower_percent: 75, upper_percent: 80, sample: 20,
+        mean_probability_percent: 77.5, observed_hit_rate_percent: 90,
+        calibration_gap_percentage_points: 12.5,
+      }],
+    };
+    expect(calibratedCouponRankingProbability(78, "DOUBLE_CHANCE", "1X", [underconfident], 0.75)).toBe(78);
   });
 
   it("falls back to raw model probability when selection history is too small", () => {
