@@ -1,10 +1,14 @@
 /**
- * Split the six highest-ranked eligible picks into two three-leg MEGA coupons.
+ * Split the six highest-ranked eligible picks into two three-leg MEGA coupons
+ * while maximizing the weaker coupon's model-implied hit probability.
  *
- * With independent leg probabilities and the same six fixtures in both
- * allocations, the probability of at least one MEGA winning is maximized
- * when the two coupon hit probabilities are as close as possible:
- * P(A wins OR B wins) = P(A) + P(B) - P(A)P(B).
+ * For independent legs and a fixed set of six fixtures, P(A) * P(B) is
+ * constant across every 3+3 partition. Making P(A) and P(B) equal therefore
+ * maximizes min(P(A), P(B)), but it does NOT maximize P(A wins OR B wins):
+ * by AM-GM, equal products minimize P(A) + P(B), and thus minimize the
+ * probability that at least one of the two coupons wins. This is a balancing
+ * objective, not an overall portfolio-hit-rate objective; it must only be
+ * adopted if chronological out-of-sample package results support it.
  *
  * The search is deliberately limited to the top six picks. It never replaces
  * a higher-ranked prediction with a lower-ranked fixture and never duplicates
@@ -39,8 +43,8 @@ export function splitBalancedThreeLegCoupons<T extends { probability: number | n
       const secondProduct = complement.reduce((product, index) => product * (probabilities[index] ?? 0), 1);
       if (firstProduct <= 0 || secondProduct <= 0) continue;
 
-      // Equal products maximize P(A wins OR B wins), because their product
-      // P(A)P(B) is constant across all partitions of the same six legs.
+      // Minimize the gap between the two coupon probabilities. This
+      // maximizes the weaker coupon's probability, not P(A OR B).
       const balanceScore = -Math.abs(Math.log(firstProduct) - Math.log(secondProduct));
       if (balanceScore > bestBalanceScore + 1e-12) {
         bestBalanceScore = balanceScore;
