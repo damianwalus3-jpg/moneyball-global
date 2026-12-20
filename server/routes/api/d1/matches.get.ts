@@ -41,7 +41,7 @@ export default defineHandler(async (event) => {
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
     const day = new URL(request.url).searchParams.get("date") ?? dayKey();
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
       return jsonResponse({ ok: false, error: "INVALID_DATE" }, 400);
     }
 
