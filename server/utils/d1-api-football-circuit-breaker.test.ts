@@ -57,7 +57,9 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(sql).toContain("mb_european_archive_fixture_stats");
     expect(sql).toContain("standings_last_error_code = 'RATE_LIMIT'");
     expect(sql).toContain("last_error_code = 'RATE_LIMIT'");
-    expect(sql).toContain("provider_errors");
+    expect(sql).toContain("json_extract(summary, '$.api_football_cooldown_source')");
+    expect(sql).toContain("'current_results_sync_rate_limit'");
+    expect(sql).not.toContain("instr(COALESCE(provider_errors");
     expect(sql).toContain("ORDER BY blocked_until_ms DESC LIMIT 1");
     expect(sql).not.toContain("INSERT");
     expect(sql).not.toContain("UPDATE");
