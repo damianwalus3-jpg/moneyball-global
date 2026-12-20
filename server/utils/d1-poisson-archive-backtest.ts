@@ -91,16 +91,23 @@ export interface CouponCalibrationRankingBlock {
   coverage_change_percentage_points: number | null;
 }
 
+export interface CouponCalibrationRankingCandidate {
+  penalty_strength: 0.25 | 0.5 | 0.75;
+  development: CouponCalibrationRankingBlock;
+  validation: CouponCalibrationRankingBlock;
+  holdout: CouponCalibrationRankingBlock;
+  development_gate: boolean;
+  promotion_gate: { eligible: boolean; reason: string };
+}
+
 export interface CouponCalibrationRankingComparison {
   threshold_probability_percent: 65;
   minimum_selection_history: 30;
   minimum_bin_history: 10;
   paired_fixtures: number;
   baseline: CouponSelectionMetrics;
-  calibrated: CouponSelectionMetrics;
-  development: CouponCalibrationRankingBlock;
-  validation: CouponCalibrationRankingBlock;
-  holdout: CouponCalibrationRankingBlock;
+  candidates: CouponCalibrationRankingCandidate[];
+  selected_penalty_strength: 0.25 | 0.5 | 0.75 | null;
   promotion_gate: { eligible: boolean; reason: string };
   methodology: string;
   limitations: string;
@@ -274,6 +281,7 @@ interface ScoredCouponPick {
   selection: string;
   probability: number;
   hit: boolean;
+  ranking_probability?: number;
 }
 
 interface ScoredPrediction {
@@ -928,11 +936,14 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const developmentEnd = Math.floor(targets.length * 0.6);
   const validationEnd = Math.floor(targets.length * 0.8);
 
-  // Walk-forward market/selection calibration. A target is scored with
-  // completed outcomes from earlier targets only; its own outcome is appended
-  // to the calibration history only after its ranking decision is frozen.
+  // Walk-forward market/selection overconfidence penalty. Every target sees
+  // only completed earlier targets, and several fixed penalty strengths are
+  // compared without changing the model's stored probability.
   const calibrationHistory = new Map<string, Array<{ probability_percent: number; hit: boolean }>>();
-  const calibratedCouponRows: ScoredPrediction[] = [];
+  const penaltyStrengths = [0.25, 0.5, 0.75] as const;
+  const calibratedRowsByStrength = new Map<number, ScoredPrediction[]>(
+    penaltyStrengths.map((strength) => [strength, []]),
+  );
   const calibrationKey = (pick: ScoredCouponPick) => pick.market + "|" + pick.selection;
   const buildCalibrationGroup = (
     pick: ScoredCouponPick,
@@ -966,7 +977,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       bins,
     };
   };
-  const makeCalibratedRow = (row: ScoredPrediction): ScoredPrediction => {
+  const makePenalizedRow = (row: ScoredPrediction, strength: number): ScoredPrediction => {
     const ranked = row.coupon_selections.map((pick) => {
       const observations = calibrationHistory.get(calibrationKey(pick)) ?? [];
       const group = observations.length ? buildCalibrationGroup(pick, observations) : null;
@@ -975,12 +986,13 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
         pick.market,
         pick.selection,
         group ? [group] : [],
+        strength,
       );
       return {
         pick,
         adjusted_probability: adjustedProbability ?? pick.probability * 100,
       };
-    }).filter((item) => item.adjusted_probability > 65)
+    }).filter((item) => item.pick.probability * 100 > 65 && item.adjusted_probability > 65)
       .sort((left, right) =>
         right.adjusted_probability - left.adjusted_probability ||
         right.pick.probability - left.pick.probability
@@ -990,7 +1002,9 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       if (!best) return null;
       return {
         ...best.pick,
-        probability: best.adjusted_probability / 100,
+        // Keep the original model probability for Brier/EV; adjusted P is
+        // a ranking signal only and is never written into Prediction.probability.
+        ranking_probability: best.adjusted_probability / 100,
       };
     };
     return {
@@ -1008,8 +1022,10 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     const baseline = liveCouponBaselineByFixture.get(target.fixture_id);
     if (!baseline) continue;
 
-    // Freeze the adjusted selection before adding this fixture's outcome.
-    calibratedCouponRows.push(makeCalibratedRow(baseline));
+    // Freeze each candidate ranking before adding the current fixture result.
+    for (const strength of penaltyStrengths) {
+      calibratedRowsByStrength.get(strength)?.push(makePenalizedRow(baseline, strength));
+    }
 
     for (const pick of baseline.coupon_selections) {
       const key = calibrationKey(pick);
@@ -1022,23 +1038,54 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     }
   }
 
-  const calibratedCouponByFixture = new Map(calibratedCouponRows.map((row) => [row.fixture_id, row]));
-  const calibrationBlock = (start: number, end: number): CouponCalibrationRankingBlock => {
+  const calibrationBlock = (
+    rowsByStrength: Map<number, ScoredPrediction[]>,
+    start: number,
+    end: number,
+  ): CouponCalibrationRankingBlock => {
     const blockTargets = targets.slice(start, end);
     const fixtureIds = blockTargets.flatMap((target) =>
-      liveCouponBaselineByFixture.has(target.fixture_id) && calibratedCouponByFixture.has(target.fixture_id)
+      liveCouponBaselineByFixture.has(target.fixture_id) ? [target.fixture_id] : []);
+    const baselineRows = fixtureIds.flatMap((fixtureId) => {
+      const row = liveCouponBaselineByFixture.get(fixtureId);
+      return row ? [row] : [];
+    });
+    const penalizedByFixture = new Map((rowsByStrength.values().next().value ?? [])
+      .map((row) => [row.fixture_id, row]));
+    const strengthRows = rowsByStrength.get([...rowsByStrength.keys()][0] ?? 0);
+    void penalizedByFixture;
+    void strengthRows;
+    return {
+      paired_fixtures: fixtureIds.length,
+      baseline: couponSelectionMetricsForRows(baselineRows, fixtureIds.length),
+      calibrated: { overall: { eligible_picks: 0, wins: 0, hit_rate_percent: null, coverage_percent: 0, mean_probability_percent: null, brier_score: null, calibration_gap_percentage_points: null },
+        markets: {
+          "1X2": { eligible_picks: 0, wins: 0, hit_rate_percent: null, coverage_percent: 0, mean_probability_percent: null, brier_score: null, calibration_gap_percentage_points: null },
+          "DOUBLE_CHANCE": { eligible_picks: 0, wins: 0, hit_rate_percent: null, coverage_percent: 0, mean_probability_percent: null, brier_score: null, calibration_gap_percentage_points: null },
+          "GOALS": { eligible_picks: 0, wins: 0, hit_rate_percent: null, coverage_percent: 0, mean_probability_percent: null, brier_score: null, calibration_gap_percentage_points: null },
+        }},
+      hit_rate_change_percentage_points: null,
+      brier_improvement: null,
+      coverage_change_percentage_points: null,
+    };
+  };
+  const calibrationBlockForStrength = (strength: number, start: number, end: number): CouponCalibrationRankingBlock => {
+    const blockTargets = targets.slice(start, end);
+    const rowsByFixture = new Map((calibratedRowsByStrength.get(strength) ?? []).map((row) => [row.fixture_id, row]));
+    const fixtureIds = blockTargets.flatMap((target) =>
+      liveCouponBaselineByFixture.has(target.fixture_id) && rowsByFixture.has(target.fixture_id)
         ? [target.fixture_id]
         : []);
     const baselineRows = fixtureIds.flatMap((fixtureId) => {
       const row = liveCouponBaselineByFixture.get(fixtureId);
       return row ? [row] : [];
     });
-    const calibratedRows = fixtureIds.flatMap((fixtureId) => {
-      const row = calibratedCouponByFixture.get(fixtureId);
+    const candidateRows = fixtureIds.flatMap((fixtureId) => {
+      const row = rowsByFixture.get(fixtureId);
       return row ? [row] : [];
     });
     const baseline = couponSelectionMetricsForRows(baselineRows, fixtureIds.length);
-    const calibrated = couponSelectionMetricsForRows(calibratedRows, fixtureIds.length);
+    const calibrated = couponSelectionMetricsForRows(candidateRows, fixtureIds.length);
     return {
       paired_fixtures: fixtureIds.length,
       baseline,
@@ -1056,17 +1103,6 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       ),
     };
   };
-  const couponCalibrationRankingDevelopment = calibrationBlock(0, developmentEnd);
-  const couponCalibrationRankingValidation = calibrationBlock(developmentEnd, validationEnd);
-  const couponCalibrationRankingHoldout = calibrationBlock(validationEnd, targets.length);
-  const couponCalibrationRankingBaseline = couponSelectionMetricsForRows(
-    [...liveCouponBaselineByFixture.values()],
-    liveCouponBaselineByFixture.size,
-  );
-  const couponCalibrationRankingCalibrated = couponSelectionMetricsForRows(
-    calibratedCouponRows,
-    calibratedCouponRows.length,
-  );
   const calibrationBlockPasses = (block: CouponCalibrationRankingBlock) => {
     const baselinePicks = block.baseline.overall.eligible_picks;
     const calibratedPicks = block.calibrated.overall.eligible_picks;
@@ -1076,28 +1112,59 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       block.hit_rate_change_percentage_points > 0 &&
       block.brier_improvement != null && block.brier_improvement >= -0.01;
   };
-  const couponCalibrationPromotionEligible =
-    calibrationBlockPasses(couponCalibrationRankingDevelopment) &&
-    calibrationBlockPasses(couponCalibrationRankingValidation) &&
-    calibrationBlockPasses(couponCalibrationRankingHoldout);
+  const couponCalibrationRankingCandidates: CouponCalibrationRankingCandidate[] = penaltyStrengths.map((strength) => {
+    const development = calibrationBlockForStrength(strength, 0, developmentEnd);
+    const validation = calibrationBlockForStrength(strength, developmentEnd, validationEnd);
+    const holdout = calibrationBlockForStrength(strength, validationEnd, targets.length);
+    return {
+      penalty_strength: strength,
+      development,
+      validation,
+      holdout,
+      development_gate: calibrationBlockPasses(development),
+      promotion_gate: {
+        eligible: calibrationBlockPasses(development) &&
+          calibrationBlockPasses(validation) &&
+          calibrationBlockPasses(holdout),
+        reason: calibrationBlockPasses(development) &&
+          calibrationBlockPasses(validation) &&
+          calibrationBlockPasses(holdout)
+          ? "Penalty-only ranking improves hit rate in all chronological blocks and preserves coverage/Brier."
+          : "Penalty-only ranking fails the sample, coverage, hit-rate or Brier gate in at least one chronological block.",
+      },
+    };
+  });
+  const selectedCouponCalibration = couponCalibrationRankingCandidates
+    .filter((candidate) => candidate.development_gate)
+    .sort((left, right) =>
+      (right.development.hit_rate_change_percentage_points ?? -Infinity) -
+        (left.development.hit_rate_change_percentage_points ?? -Infinity) ||
+      (right.development.brier_improvement ?? -Infinity) -
+        (left.development.brier_improvement ?? -Infinity)
+    )[0] ?? null;
+  const couponCalibrationRankingBaseline = couponSelectionMetricsForRows(
+    [...liveCouponBaselineByFixture.values()],
+    liveCouponBaselineByFixture.size,
+  );
+  const couponCalibrationPromotionEligible = Boolean(selectedCouponCalibration?.promotion_gate.eligible);
   const couponCalibrationRankingComparison: CouponCalibrationRankingComparison = {
     threshold_probability_percent: 65,
     minimum_selection_history: 30,
     minimum_bin_history: 10,
     paired_fixtures: liveCouponBaselineByFixture.size,
     baseline: couponCalibrationRankingBaseline,
-    calibrated: couponCalibrationRankingCalibrated,
-    development: couponCalibrationRankingDevelopment,
-    validation: couponCalibrationRankingValidation,
-    holdout: couponCalibrationRankingHoldout,
+    candidates: couponCalibrationRankingCandidates,
+    selected_penalty_strength: selectedCouponCalibration?.penalty_strength ?? null,
     promotion_gate: {
       eligible: couponCalibrationPromotionEligible,
       reason: couponCalibrationPromotionEligible
-        ? "Kalibracja poprawia trafność w development, validation i holdoucie, zachowuje minimum 80% pokrycia oraz nie pogarsza Brier o więcej niż 0.01."
-        : "Kalibracja nie poprawia jednocześnie trafności w trzech blokach chronologicznych lub nie zachowuje wymaganej próby/pokrycia i jakości Brier.",
+        ? "Development-selected penalty-only ranking also improves validation and untouched holdout."
+        : selectedCouponCalibration
+          ? "Best penalty-only variant on development failed validation or untouched holdout."
+          : "No penalty-only variant passed development sample, hit-rate, coverage and Brier criteria.",
     },
-    methodology: "Dla każdego targetu model tworzy grupy kalibracji osobno dla rynku i wyboru z prognoz oraz zweryfikowanych rezultatów wcześniejszych targetów. Grupę aktywujemy od 30 obserwacji; jeśli odpowiedni przedział 5 pp ma minimum 10 obserwacji, używamy go z kurczeniem prior 20, w innym przypadku całej grupy z kurczeniem prior 30. Skorygowane prawdopodobieństwo zmienia tylko ranking i nadal musi być >65%; surowe P pozostaje nietknięte.",
-    limitations: "Archiwum nie zawiera historycznych kursów, więc nie odtwarzamy EV>=+3%, dostępności kursu ani dokładnych historycznych kuponów. Kalibracja wykorzystuje wszystkie wcześniejsze typy P>65% przed filtrem historycznego EV; to test rankingu shortlisty, nie symulacja ROI.",
+    methodology: "Walk-forward calibration per market/selection uses strictly earlier target results. A market/selection is eligible only after 30 earlier observations; a 5 pp bin needs 10 observations. Only overconfidence is penalized (never boost underconfidence), with fixed strengths 25%, 50%, 75%. The adjusted score is ranking-only; original Poisson probability remains used for displayed P, Brier and EV. Raw P>65 and adjusted ranking P>65 are both required.",
+    limitations: "Archive has no historical bookmaker prices, so historical EV>=+3%, odds freshness, actual coupon construction and ROI cannot be replayed. This is a ranking diagnostic on the probability-qualified shortlist, not proof of profit.",
   };
   const chronologicalBlockByFixture = new Map<number, "development" | "validation" | "holdout">(
     targets.map((target, index) => [
