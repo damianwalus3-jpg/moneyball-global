@@ -868,6 +868,8 @@ export interface D1ScanResult {
  odds_provider_key_configured?:boolean;
  odds_provider_status?:"imported"|"no_quotes"|"no_key"|"provider_error"|"not_configured";
  odds_provider_quotes_imported?:number;
+ odds_selection_policy?:"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK";
+ selected_odds_by_bookmaker_tier?:{bwin:number;belgian_alternatives:number;other_fallback:number};
  odds_provider_diagnostic?:{code:string;message:string}|null;
  odds_provider_import_diagnostics?:{
   status:"imported"|"no_quotes"|"no_key"|"provider_error";requests:number;tournaments_checked:number;
