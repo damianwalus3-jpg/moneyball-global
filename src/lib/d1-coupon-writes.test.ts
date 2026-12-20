@@ -57,6 +57,11 @@ describe("D1 transactional coupon request validation", () => {
       coupons: [[predictionA]],
       options: { namePrefix: "TADZIA", couponType: "TADZIA", targetLegs: 1, stake: 5 },
     })).toThrow("Typ kuponu");
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      coupons: [[predictionA, predictionB, predictionC], [predictionD, predictionE, predictionF]],
+      options: { namePrefix: "TADZIA", couponType: "TADZIA", targetLegs: 3, stake: 5 },
+    })).toThrow(/maksymalnie jeden kupon dziennie/);
   });
 
   it("accepts a JACKPOT coupon with a variable number of legs and AKO near 3.00", () => {
