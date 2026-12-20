@@ -8,6 +8,7 @@ on:
       - bench/chronological-elo-1x2-20261219
       - bench/coupon-threshold-selection-20261219
       - bench/coupon-model-enhancements-20261219
+      - bench/mega-package-hit-rate-20261220
       - fix/xg-benchmark-extractor-20261220
   workflow_dispatch:
 
