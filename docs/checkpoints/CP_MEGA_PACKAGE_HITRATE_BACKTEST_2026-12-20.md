@@ -59,3 +59,14 @@ Branch: `benchmark/three-leg-mega-package-selection-20261220`
 - PR branch `fix/signed-d1-archive-ids-mega-backtest-20261220` changes validation to reject only zero/non-safe integers and adds a regression test with negative fixture and league IDs.
 - This fix affects the report's archive input validation only. It does not change model predictions, coupons, thresholds, or bankroll.
 - Pending PR CI, merge and Cloudflare production deploy.
+
+## Corrected recency live-promotion gate — full archive run #41
+
+- PR #345 corrects the legacy recency model promotion gate: development-selected 180/365/730-day candidates are now compared directly against `recency_730d` (the current production live baseline) on the same validation and untouched holdout samples. The equal-weighted-80 model remains only a descriptive comparator.
+- Run #41 (`50626599856`) completed SUCCESS using read-only production D1 extraction, 11,259 archive results and 3,935 sampled targets (development 2,361; validation 787; holdout 787).
+- Development selected the existing live baseline: `recency_730d`, 705/883 = 79.8%, Brier 0.1588.
+- Validation selected the same live baseline: 265/294 = 90.1%, Brier 0.1009.
+- Untouched holdout selected the same live baseline: 241/289 = 83.4%, Brier 0.1364.
+- Corrected `coupon_live_promotion_gate`: **NOT PASSED** — development retained the live 730-day model. The previous apparent 365-day PASS compared against equal-weighted-80 and must not be used as evidence for production promotion.
+- The separate 730-day model-enhancement gate also remained NOT PASSED; no temperature/Dixon-Coles/xG/Elo candidate was promoted.
+- CI #2723 passed, and the archive-only benchmark run #41 passed. This PR changes benchmark reporting logic and workflow branch allowlist only; no live model or coupons changed.

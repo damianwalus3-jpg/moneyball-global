@@ -282,8 +282,8 @@ async function main(): Promise<void> {
     ]);
   };
   const couponPromotionGate = (() => {
-    const baselineValidation = couponModelById(validation, "equal_weighted_80")?.metrics ?? null;
-    const baselineHoldout = couponModelById(holdout, "equal_weighted_80")?.metrics ?? null;
+    const baselineValidation = couponModelById(validation, "recency_730d")?.metrics ?? null;
+    const baselineHoldout = couponModelById(holdout, "recency_730d")?.metrics ?? null;
     const candidateValidation = selectedCouponValidation?.metrics ?? null;
     const candidateHoldout = selectedCouponHoldout?.metrics ?? null;
     if (!selectedCouponModelOnDevelopment || !baselineValidation || !baselineHoldout ||
@@ -300,14 +300,14 @@ async function main(): Promise<void> {
     const brierSafe = candidateValidation.brier_score <= baselineValidation.brier_score + 0.01 &&
       candidateHoldout.brier_score <= baselineHoldout.brier_score + 0.01;
     return {
-      eligible: selectedCouponModelOnDevelopment.model_id !== "equal_weighted_80" && improvesHitRate && brierSafe,
-      reason: selectedCouponModelOnDevelopment.model_id === "equal_weighted_80"
-        ? "Development wybrał model bazowy."
+      eligible: selectedCouponModelOnDevelopment.model_id !== "recency_730d" && improvesHitRate && brierSafe,
+      reason: selectedCouponModelOnDevelopment.model_id === "recency_730d"
+        ? "Development wybrał aktualny live baseline Poisson 730 dni."
         : !improvesHitRate
-          ? "Model wybrany na development nie poprawił trafności jednocześnie na validation i nietkniętym holdoucie."
+          ? "Model wybrany na development nie poprawił trafności względem aktualnego live baseline Poisson 730 dni jednocześnie na validation i nietkniętym holdoucie."
           : !brierSafe
-            ? "Model wybrany na development pogorszył Brier o więcej niż 0,01 na validation lub holdoucie."
-            : "Model poprawił trafność na validation i holdoucie, zachowując dopuszczalny Brier.",
+            ? "Model wybrany na development pogorszył Brier o więcej niż 0,01 względem live baseline Poisson 730 dni na validation lub holdoucie."
+            : "Model poprawił trafność względem live baseline Poisson 730 dni na validation i holdoucie, zachowując dopuszczalny Brier.",
     };
   })();
   const couponEnhancementModels = (comparison: ReturnType<typeof evaluateEuropeanArchiveHistoryDepthBacktest>) => {
