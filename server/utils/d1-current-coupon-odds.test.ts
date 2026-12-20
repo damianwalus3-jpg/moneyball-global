@@ -18,10 +18,22 @@ const fresh = {
 };
 
 describe("selectFreshCurrentCouponQuote", () => {
-  it("uses the newest valid quote regardless of bookmaker", () => {
+  it("prefers a fresh Bwin quote over a newer quote from another bookmaker", () => {
     const older = { ...fresh, id: "older", bookmaker: "Bwin", captured_at: "2026-12-18T09:40:00.000Z" };
     const newer = { ...fresh, id: "newer", bookmaker: "Bet365", captured_at: "2026-12-18T09:58:00.000Z" };
-    expect(selectFreshCurrentCouponQuote([older, newer], now)?.id).toBe("newer");
+    expect(selectFreshCurrentCouponQuote([newer, older], now)?.id).toBe("older");
+  });
+
+  it("falls back to the configured Belgian books before other providers", () => {
+    const unibet = { ...fresh, id: "unibet", bookmaker: "Unibet", captured_at: "2026-12-18T09:40:00.000Z" };
+    const newerPinnacle = { ...fresh, id: "pinnacle", bookmaker: "Pinnacle", captured_at: "2026-12-18T09:58:00.000Z" };
+    expect(selectFreshCurrentCouponQuote([newerPinnacle, unibet], now)?.id).toBe("unibet");
+  });
+
+  it("uses the highest price when preferred-tier quotes have the same timestamp", () => {
+    const lower = { ...fresh, id: "lower", bookmaker: "Unibet", odds: 1.8 };
+    const higher = { ...fresh, id: "higher", bookmaker: "Ladbrokes", odds: 1.9 };
+    expect(selectFreshCurrentCouponQuote([lower, higher], now)?.id).toBe("higher");
   });
 
   it("does not mistake stale, future, suspended, fair-market or incomplete quotes for current prices", () => {

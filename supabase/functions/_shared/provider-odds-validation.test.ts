@@ -29,10 +29,32 @@ Deno.test("accepts fresh confirmed pre-match odds from any named bookmaker", () 
   if (isFreshConfirmedProviderQuote({ ...fresh, provider_polled_at: undefined }, now)) throw new Error("Missing provider poll timestamp must be rejected.");
 });
 
-Deno.test("uses the freshest valid bookmaker quote without bookmaker preference", () => {
-  const olderBwin = { ...fresh, bookmaker: "Bwin", captured_at: "2026-11-18T07:20:00.000Z" };
+Deno.test("prefers Bwin over a newer non-Belgian quote while the Bwin price remains fresh", () => {
+  const olderBwin = { ...fresh, bookmaker: "Bwin Belgium", captured_at: "2026-11-18T07:20:00.000Z" };
   const newerBet365 = { ...fresh, bookmaker: "Bet365", captured_at: "2026-11-18T07:45:00.000Z" };
-  if (!(compareProviderQuotes(newerBet365, olderBwin) < 0)) throw new Error("The more recent price must be preferred regardless of bookmaker.");
+  if (!(compareProviderQuotes(olderBwin, newerBet365) < 0)) {
+    throw new Error("A fresh Bwin quote must outrank a newer non-Belgian quote.");
+  }
+});
+
+Deno.test("prefers configured Belgian alternatives over other fallback bookmakers", () => {
+  const unibet = { ...fresh, bookmaker: "Unibet", captured_at: "2026-11-18T07:20:00.000Z" };
+  const newerPinnacle = { ...fresh, bookmaker: "Pinnacle", captured_at: "2026-11-18T07:45:00.000Z" };
+  if (!(compareProviderQuotes(unibet, newerPinnacle) < 0)) {
+    throw new Error("A named Belgian alternative must outrank a non-Belgian fallback.");
+  }
+});
+
+Deno.test("uses the freshest quote and then the highest price within the same bookmaker tier", () => {
+  const olderBwin = { ...fresh, bookmaker: "Bwin", odds: 2.0, captured_at: "2026-11-18T07:20:00.000Z" };
+  const newerBwin = { ...fresh, bookmaker: "Bwin Belgium", odds: 2.05, captured_at: "2026-11-18T07:45:00.000Z" };
+  const sameTimeBetterPrice = { ...newerBwin, odds: 2.15 };
+  if (!(compareProviderQuotes(newerBwin, olderBwin) < 0)) {
+    throw new Error("Freshness must decide between quotes in the same tier.");
+  }
+  if (!(compareProviderQuotes(sameTimeBetterPrice, newerBwin) < 0)) {
+    throw new Error("The higher executable price must win when timestamps tie.");
+  }
 });
 
 Deno.test("manual payout quotes accept any named bookmaker with valid confirmation and timestamp", () => {

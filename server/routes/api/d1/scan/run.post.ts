@@ -4,7 +4,7 @@ import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/f
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
-import { compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_HISTORY_START_DATE, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
@@ -944,6 +944,7 @@ export default defineHandler(async(event)=>{
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
     let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0;
+    let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0;
     const withoutHistorySamples:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];
     const withoutQuoteSamples:Array<{home:string;away:string;competition:string}>=[];
@@ -1011,7 +1012,13 @@ export default defineHandler(async(event)=>{
         }
 
         const quote=pick.probability==null?null:available.find(q=>String(q.mapped_market).toUpperCase()===pick.market&&String(q.mapped_selection).toUpperCase()===pick.selection)??null;
-        if(quote&&pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
+        if(quote&&pick.probability!=null&&pick.selection!=="—"){
+          modelMarketsWithQuotes++;
+          const tier=bookmakerPreferenceTier(quote.bookmaker);
+          if(tier===0)bwinQuotesSelected++;
+          else if(tier===1)belgianAlternativeQuotesSelected++;
+          else otherBookmakerFallbackQuotesSelected++;
+        }
         if(!quote&&hasPriorUnpricedPrediction(previous,match.id,pick.market,pick.selection)){
           duplicateUnpricedSkipped++;
           rejected++;
@@ -1033,6 +1040,8 @@ export default defineHandler(async(event)=>{
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
           home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
           odds_source:quote?String(quote.provider):null,odds_bookmaker:quote?String(quote.bookmaker):null,
+          odds_bookmaker_preference:quote?(bookmakerPreferenceTier(quote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(quote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
+          odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
           odds_captured_at:quote?String(quote.captured_at):null,odds_provider_polled_at:quote?String(quote.provider_polled_at):null,
           odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,
           odds_suspended:quote?false:null,odds_source_url:null,
@@ -1097,6 +1106,9 @@ export default defineHandler(async(event)=>{
         +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
+        +"; wybrane kursy: Bwin="+bwinQuotesSelected
+        +", pozostali belgijscy="+belgianAlternativeQuotesSelected
+        +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected
         +(historySync
           ?"; historia drużyn: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
             +"; cache="+historySync.cached_teams
@@ -1147,6 +1159,8 @@ export default defineHandler(async(event)=>{
       odds_provider_import_diagnostics:oddsProviderStats,
       locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
+      odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
+      selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
       fixture_coverage:{analyzed:fixturesAnalyzed,with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
        archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
        stake_per_coupon:STAKE,history_source:archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
