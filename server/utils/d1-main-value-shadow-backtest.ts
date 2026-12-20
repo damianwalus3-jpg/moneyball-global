@@ -128,31 +128,40 @@ function compareDays(days: DailyOutcome[]): MainValueSplit {
 export function buildMainValueShadowBacktest(
   input: readonly MainValueHistoricalPick[],
 ): MainValueShadowBacktest {
-  const byDay = new Map<string, Map<string, MainValueHistoricalPick>>();
+  const byDay = new Map<string, Map<string, MainValueHistoricalPick[]>>();
   for (const pick of input) {
     if (!isValidHistoricalPick(pick)) continue;
     const day = brusselsDayKey(pick.kickoff_at);
     if (!day) continue;
-    const dayRows = byDay.get(day) ?? new Map<string, MainValueHistoricalPick>();
-    const current = dayRows.get(pick.fixture_key);
-    if (!current || pick.probability_percent > current.probability_percent)
-      dayRows.set(pick.fixture_key, pick);
+    const dayRows = byDay.get(day) ?? new Map<string, MainValueHistoricalPick[]>();
+    const fixtureRows = dayRows.get(pick.fixture_key) ?? [];
+    fixtureRows.push(pick);
+    dayRows.set(pick.fixture_key, fixtureRows);
     byDay.set(day, dayRows);
   }
 
   const daily: Array<{ day: string; outcome: DailyOutcome }> = [];
-  for (const [day, rows] of [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const candidates = [...rows.values()].filter((pick) =>
-      (pick.probability_percent / 100) * pick.odds - 1 + Number.EPSILON >= 0.03);
-    const baseline = [...candidates]
-      .sort((a, b) => b.probability_percent - a.probability_percent || a.fixture_key.localeCompare(b.fixture_key))
-      .slice(0, 3);
-    const value = candidates.filter((pick) => pick.odds >= 1.4)
-      .sort((a, b) =>
+  for (const [day, fixtureRows] of [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    // First choose one market/selection per fixture independently for each policy.
+    const baselinePool: MainValueHistoricalPick[] = [];
+    const valuePool: MainValueHistoricalPick[] = [];
+    for (const rows of fixtureRows.values()) {
+      const eligible = rows.filter((pick) =>
+        (pick.probability_percent / 100) * pick.odds - 1 + Number.EPSILON >= 0.03);
+      const bestProbability = [...eligible].sort((a, b) =>
+        b.probability_percent - a.probability_percent || a.fixture_key.localeCompare(b.fixture_key))[0];
+      if (bestProbability) baselinePool.push(bestProbability);
+      const bestValue = eligible.filter((pick) => pick.odds >= 1.4).sort((a, b) =>
         ((b.probability_percent / 100) * b.odds) - ((a.probability_percent / 100) * a.odds) ||
-        b.probability_percent - a.probability_percent ||
-        a.fixture_key.localeCompare(b.fixture_key))
-      .slice(0, 3);
+        b.probability_percent - a.probability_percent)[0];
+      if (bestValue) valuePool.push(bestValue);
+    }
+    const baseline = baselinePool.sort((a, b) =>
+      b.probability_percent - a.probability_percent || a.fixture_key.localeCompare(b.fixture_key)).slice(0, 3);
+    const value = valuePool.sort((a, b) =>
+      ((b.probability_percent / 100) * b.odds) - ((a.probability_percent / 100) * a.odds) ||
+      b.probability_percent - a.probability_percent ||
+      a.fixture_key.localeCompare(b.fixture_key)).slice(0, 3);
     if (baseline.length === 3 && value.length === 3) daily.push({ day, outcome: { baseline, value } });
   }
 
