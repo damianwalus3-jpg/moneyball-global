@@ -321,7 +321,11 @@ function Mecze(){
   }
  },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  if(query.isPending)return <PageLoader/>;
- if(query.isError||!query.data)return <div className="surface-card p-5 text-sm text-destructive">Nie udało się pobrać meczów z D1. <Button variant="outline" size="sm" onClick={()=>void query.refetch()}>Spróbuj ponownie</Button></div>;
+ if(query.isError||!query.data)return <div role="alert" className="surface-card p-5 text-sm text-destructive">
+  <div className="font-semibold">Nie udało się pobrać meczów z D1.</div>
+  <p className="mt-2 text-xs break-words">{query.error instanceof Error?query.error.message:"Serwer nie zwrócił szczegółów błędu. Odśwież stronę i spróbuj ponownie."}</p>
+  <Button className="mt-3" variant="outline" size="sm" onClick={()=>void query.refetch()}>Spróbuj ponownie</Button>
+ </div>;
  const data=query.data,matches=data.matches as R[],predictions=data.predictions as R[];
  const providerForecastRows=(Array.isArray(data.api_football_forecasts)?data.api_football_forecasts:[]) as R[];
  const providerForecastByMatch=new Map(providerForecastRows.map(row=>[String(row["match_id"]??""),row]));
