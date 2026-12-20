@@ -80,11 +80,11 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   const allIds: string[] = [];
   const coupons = rawCoupons.map((raw, index) => {
     const validLegCount = couponType === "JACKPOT"
-      ? Array.isArray(raw) && raw.length >= 1 && raw.length <= 20
+      ? Array.isArray(raw) && raw.length >= 3 && raw.length <= 20
       : Array.isArray(raw) && raw.length === targetLegs;
     if (!validLegCount) {
       throw new Error(couponType === "JACKPOT"
-        ? "Kupon Jackpot " + (index + 1) + " musi zawierać od 1 do 20 zdarzeń."
+        ? "Kupon Jackpot " + (index + 1) + " musi zawierać od 3 do 20 zdarzeń."
         : "Kupon " + (index + 1) + " musi zawierać dokładnie " + targetLegs + " zdarzenie/zdarzenia.");
     }
     const ids = raw.map((id: unknown) => {
