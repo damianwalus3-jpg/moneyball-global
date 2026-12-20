@@ -9,6 +9,9 @@ import {
   prepareBrowserApiFootballScanInput,
   readBrowserApiFootballKey,
   saveBrowserApiFootballKey,
+  reconcileBrowserApiFootballOddsCursor,
+  restoreBrowserApiFootballOddsCursor,
+  snapshotBrowserApiFootballOddsCursor,
 } from "./api-football-browser";
 
 const KEY = "test-api-football-key-123456789012345";
@@ -503,6 +506,50 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1") ?? "{}")).toMatchObject({
       date, nextPage: 6, pagesTotal: 7, pagesFetched: 5,
     });
+  });
+
+  it("rewinds a local odds cursor to the last partial page committed to D1", () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-20";
+    window.localStorage.setItem("moneyball.apiFootball.oddsCursor.v1", JSON.stringify({
+      date, nextPage: 35, pagesTotal: 49, pagesFetched: 34,
+    }));
+
+    expect(reconcileBrowserApiFootballOddsCursor({
+      date,
+      status: "completed",
+      notes: "Mecze: 18; API-Football: checked_partial; kursy strony: 24/47 (częściowo).",
+    })).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1") ?? "{}"))
+      .toMatchObject({ date, nextPage: 25, pagesTotal: 47, pagesFetched: 24 });
+  });
+
+  it("does not rewind an odds cursor from a running or failed scan", () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-20";
+    const cursor = { date, nextPage: 35, pagesTotal: 49, pagesFetched: 34 };
+    window.localStorage.setItem("moneyball.apiFootball.oddsCursor.v1", JSON.stringify(cursor));
+
+    expect(reconcileBrowserApiFootballOddsCursor({
+      date, status: "started", notes: null,
+    })).toBe(false);
+    expect(reconcileBrowserApiFootballOddsCursor({
+      date, status: "failed", notes: "API-Football: checked_partial; kursy strony: 24/47 (częściowo).",
+    })).toBe(false);
+    expect(snapshotBrowserApiFootballOddsCursor()).toEqual(cursor);
+  });
+
+  it("restores the odds cursor when the D1 commit is rejected", () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-20";
+    const committed = { date, nextPage: 25, pagesTotal: 47, pagesFetched: 24 };
+    window.localStorage.setItem("moneyball.apiFootball.oddsCursor.v1", JSON.stringify(committed));
+    const snapshot = snapshotBrowserApiFootballOddsCursor();
+
+    restoreBrowserApiFootballOddsCursor({ date, nextPage: 35, pagesTotal: 49, pagesFetched: 34 });
+    restoreBrowserApiFootballOddsCursor(snapshot);
+
+    expect(snapshotBrowserApiFootballOddsCursor()).toEqual(committed);
   });
 
   it("explains a pending odds cursor when the cached daily quota is exhausted", () => {
