@@ -130,11 +130,12 @@ function archiveHistorySql(countryCount: number): string {
       "SELECT f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
       "xg.home_expected_goals,xg.away_expected_goals " +
-      "FROM mb_european_archive_fixtures f " +
-      "INNER JOIN mb_european_archive_seasons s ON s.league_id=f.league_id AND s.season=f.season " +
+      "FROM mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_league_idx " +
+      "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
       "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
       "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
       "WHERE s.season>=2024 AND s.country IN (" + countryPlaceholders + ") " +
+      "AND f.league_id=s.league_id AND f.season=s.season " +
       "AND f.kickoff_at>=? AND f.kickoff_at<? " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
