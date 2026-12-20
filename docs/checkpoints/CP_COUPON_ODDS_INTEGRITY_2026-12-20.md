@@ -27,5 +27,20 @@ The screenshots alone do not prove which persisted database column or row is inc
 - No existing coupon, coupon leg, result, settlement or bankroll record was modified.
 - No hit-rate or profitability improvement is claimed.
 
-## Verification status
-Pending branch CI and review. A passing build is not proof that the user's production D1 coupon rows have been repaired; the new warning is intended to expose the discrepancy on the next deployed read.
+## Verification and deployment — completed 2026-12-20
+
+- PR #351 merged into `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/351
+- Feature commit: `fbea17fd98244ff4338a37e6a2d9e9521bac771f`.
+- Merge commit: `ebbdd2e5d41de3e517b5bdf26251a104526fa773`.
+- PR CI #2748 and post-merge Main CI #2749: SUCCESS. Tests, TypeScript, production build, generated Cron handler check and Wrangler Worker bindings dry-run all passed.
+- Cloudflare Deploy #1540: SUCCESS. Worker deployment, read-only production SQL smoke tests and health verification completed.
+- Production Worker version: `1dbab053-802a-4e02-b5f9-4c41fae7c5e5`.
+- Production URL: https://moneyball-global.damianwalus3.workers.dev
+- All four production D1 databases (main, predictions_a, predictions_b, odds) verified ready with 16/16 migrations and no missing tables.
+
+### Remaining authenticated verification
+The updated Kupony screen is deployed, but the user's signed-in Android session has not yet been refreshed against this version. Refresh the app and inspect the MEGA cards:
+- the per-leg P and EV should now be visible where saved probability exists;
+- if the saved AKO differs from the product of saved leg prices, the card should show **NIEZGODNOŚĆ KURSÓW** with both values.
+
+This release does not rewrite or repair existing production coupon rows. It makes inconsistencies visible; any underlying D1 data correction requires a separate read-only diagnosis and an explicit, narrowly scoped repair. No model hit-rate or profitability improvement is claimed.
