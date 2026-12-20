@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { evaluateThreeLegMegaPackageBacktest } from "./d1-coupon-package-backtest";
+import {
+  evaluateThreeLegMegaPackageBacktest,
+  evaluateThreeLegMegaPackageThresholdSweep,
+} from "./d1-coupon-package-backtest";
 
 const date = "2026-03-01T12:00:00.000Z";
 
@@ -30,6 +33,31 @@ describe("three-leg MEGA package benchmark", () => {
     expect(result.holdout.league_diversified.hit_rate_percent).toBe(50);
     expect(result.holdout.hit_rate_change_percentage_points).toBe(50);
     expect(result.league_diversified_promotion_gate_passed).toBe(false);
+  });
+
+  it("measures stricter P thresholds without changing the live P>65 baseline", () => {
+    const picks = [
+      { fixture_id: 1, league_id: 1, kickoff_at: date, probability_percent: 95, hit: true },
+      { fixture_id: 2, league_id: 2, kickoff_at: date, probability_percent: 90, hit: true },
+      { fixture_id: 3, league_id: 3, kickoff_at: date, probability_percent: 88, hit: true },
+      { fixture_id: 4, league_id: 4, kickoff_at: date, probability_percent: 86, hit: true },
+      { fixture_id: 5, league_id: 5, kickoff_at: date, probability_percent: 84, hit: false },
+      { fixture_id: 6, league_id: 6, kickoff_at: date, probability_percent: 82, hit: true },
+      { fixture_id: 7, league_id: 7, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 8, league_id: 8, kickoff_at: date, probability_percent: 78, hit: true },
+      { fixture_id: 9, league_id: 9, kickoff_at: date, probability_percent: 76, hit: true },
+      { fixture_id: 10, league_id: 10, kickoff_at: date, probability_percent: 74, hit: true },
+      { fixture_id: 11, league_id: 11, kickoff_at: date, probability_percent: 72, hit: true },
+      { fixture_id: 12, league_id: 12, kickoff_at: date, probability_percent: 70, hit: true },
+    ];
+    const sweep = evaluateThreeLegMegaPackageThresholdSweep(picks);
+    expect(sweep.map((row) => row.threshold_probability_percent)).toEqual([65, 70, 75]);
+    expect(sweep[0]?.days_with_nine_eligible_picks).toBe(1);
+    expect(sweep[0]?.holdout.packages).toBe(2);
+    expect(sweep[1]?.days_with_nine_eligible_picks).toBe(1);
+    expect(sweep[1]?.holdout.packages).toBe(2);
+    expect(sweep[2]?.days_with_nine_eligible_picks).toBe(0);
+    expect(sweep[2]?.holdout.packages).toBe(0);
   });
 
   it("accepts negative signed D1 fixture and league identifiers", () => {
