@@ -931,12 +931,29 @@ export interface D1HistoryResult {
   predictions: Array<Record<string, unknown>>;
   next_cursor: D1HistoryCursor | null;
 }
+export interface D1MarketSelectionCalibration {
+ market:string;selection:string;sample:number;wins:number;losses:number;hit_rate_percent:number;
+ mean_probability_percent:number;brier_score:number;log_loss:number;sample_warning:boolean;
+ bins:Array<{label:string;lower_percent:number;upper_percent:number;sample:number;mean_probability_percent:number;observed_hit_rate_percent:number;calibration_gap_percentage_points:number}>;
+}
+export interface D1ForecastQualityMetrics {
+ accuracy_percent:number;brier_score:number;log_loss:number;mean_top_probability_percent:number;
+ top_probability_hit_rate_percent:number;top_probability_calibration_gap_percentage_points:number;
+}
+export interface D1ProviderForecastComparison {
+ paired_fixtures:number;minimum_sample_size:number;status:"insufficient_sample"|"reviewable";
+ moneyball:D1ForecastQualityMetrics|null;api_football:D1ForecastQualityMetrics|null;
+ api_football_accuracy_delta_percentage_points:number|null;api_football_brier_delta:number|null;
+ api_football_log_loss_delta:number|null;note:string;snapshots_available:number;snapshots_no_data:number;
+}
 export interface D1Statistics {
  predictions:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};
  selection_groups:{selected:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};approved_unselected:{total:number;won:number;lost:number;pending:number;void:number;win_rate:number|null};rejected_unselected:{total:number}};
  coupons:{total:number;pending:number;won:number;lost:number;void:number};
  finance:{total_staked:number;total_returned:number;net_profit:number;bankroll:number|null;currency:string};
  markets:Array<{market:string;total:number;approved:number;rejected:number;approved_unselected?:{total:number;pending:number;won:number;lost:number;void:number;win_rate:number|null}|null}>;
+ market_calibration:{sample:number;minimum_sample_size:number;groups:D1MarketSelectionCalibration[]};
+ provider_forecast_comparison:D1ProviderForecastComparison;
  fresh_quotes:number;
 }
 export async function fetchD1MatchPage():Promise<D1MatchPage>{return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches");}

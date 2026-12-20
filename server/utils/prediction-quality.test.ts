@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildMarketSelectionCalibration,
+  compareProviderForecasts,
+  type ProviderForecastInput,
+  type SettledPredictionQualityRow,
+} from "./prediction-quality";
+
+describe("market-selection calibration", () => {
+  it("uses only approved verified settled picks and deduplicates one match/selection", () => {
+    const rows: SettledPredictionQualityRow[] = [
+      { id: "1", match_id: "m1", market: "GOALS", selection: "OVER_2.5", probability: 80, verdict: "WYBRANY", settlement_status: "won", verified: 1, created_at: "2026-01-01T10:00:00Z" },
+      { id: "2", match_id: "m1", market: "GOALS", selection: "OVER_2.5", probability: 90, verdict: "WYBRANY", settlement_status: "won", verified: 1, created_at: "2026-01-01T11:00:00Z" },
+      { id: "3", match_id: "m2", market: "GOALS", selection: "OVER_2.5", probability: 70, verdict: "WYBRANY", settlement_status: "lost", verified: 1, created_at: "2026-01-02T10:00:00Z" },
+      { id: "4", match_id: "m3", market: "GOALS", selection: "OVER_2.5", probability: 95, verdict: "ODRZUCONY", settlement_status: "won", verified: 1 },
+      { id: "5", match_id: "m4", market: "GOALS", selection: "OVER_2.5", probability: 85, verdict: "WYBRANY", settlement_status: "won", verified: 0 },
+      { id: "6", match_id: "m5", market: "GOALS", selection: "OVER_2.5", probability: 60, verdict: "WYBRANY", settlement_status: "won", verified: 1 },
+      { id: "7", match_id: "m6", market: "GOALS", selection: "OVER_2.5", probability: "NaN", verdict: "WYBRANY", settlement_status: "won", verified: 1 },
+    ];
+
+    const report = buildMarketSelectionCalibration(rows);
+    expect(report.sample).toBe(2);
+    expect(report.groups).toHaveLength(1);
+    expect(report.groups[0]).toMatchObject({
+      market: "GOALS",
+      selection: "OVER_2.5",
+      sample: 2,
+      wins: 1,
+      losses: 1,
+      hit_rate_percent: 50,
+      mean_probability_percent: 80,
+      sample_warning: true,
+    });
+    expect(report.groups[0]?.bins.map((bin) => bin.label)).toEqual(["70–75%", "90–95%"]);
+    expect(report.groups[0]?.brier_score).toBeCloseTo(0.25, 4);
+  });
+
+  it("keeps selections and markets separated", () => {
+    const rows: SettledPredictionQualityRow[] = [
+      { id: "1", match_id: "m1", market: "1X2", selection: "1", probability: 70, verdict: "WYBRANY", settlement_status: "won", verified: true },
+      { id: "2", match_id: "m2", market: "DOUBLE_CHANCE", selection: "1X", probability: 75, verdict: "WYBRANY", settlement_status: "lost", verified: true },
+    ];
+    expect(buildMarketSelectionCalibration(rows).groups.map((item) => item.market + ":" + item.selection))
+      .toEqual(["1X2:1", "DOUBLE_CHANCE:1X"]);
+  });
+});
+
+describe("same-fixture API-Football Pro comparison", () => {
+  const row = (overrides: Partial<ProviderForecastInput> = {}): ProviderForecastInput => ({
+    match_id: "m1",
+    kickoff_at: "2026-12-01T18:00:00.000Z",
+    captured_at: "2026-12-01T17:00:00.000Z",
+    moneyball_captured_at: "2026-12-01T17:00:00.000Z",
+    home_score: 2,
+    away_score: 0,
+    moneyball_home: 50,
+    moneyball_draw: 30,
+    moneyball_away: 20,
+    provider_home: 60,
+    provider_draw: 20,
+    provider_away: 20,
+    ...overrides,
+  });
+
+  it("compares both models on the same fixtures and reports a reviewable sample only after 30", () => {
+    const rows = Array.from({ length: 30 }, (_, index) => row({ match_id: "m" + index }));
+    const result = compareProviderForecasts(rows);
+    expect(result).toMatchObject({ paired_fixtures: 30, status: "reviewable" });
+    expect(result.moneyball?.accuracy_percent).toBe(100);
+    expect(result.api_football?.accuracy_percent).toBe(100);
+    expect(result.api_football_accuracy_delta_percentage_points).toBe(0);
+  });
+
+  it("rejects post-kickoff, incomplete and non-normalized forecasts", () => {
+    const result = compareProviderForecasts([
+      row({ match_id: "late", captured_at: "2026-12-01T18:00:00.000Z" }),
+      row({ match_id: "moneyball-late", moneyball_captured_at: "2026-12-01T18:01:00.000Z" }),
+      row({ match_id: "incomplete", provider_draw: null }),
+      row({ match_id: "bad-sum", provider_home: 60, provider_draw: 20, provider_away: 10 }),
+      row({ match_id: "bad-score", home_score: -1 }),
+    ]);
+    expect(result).toMatchObject({
+      paired_fixtures: 0,
+      status: "insufficient_sample",
+      moneyball: null,
+      api_football: null,
+    });
+  });
+
+  it("does not count a tied top probability as a directional forecast", () => {
+    const result = compareProviderForecasts([
+      row({ moneyball_home: 40, moneyball_draw: 40, moneyball_away: 20 }),
+    ]);
+    expect(result.paired_fixtures).toBe(0);
+  });
+});
