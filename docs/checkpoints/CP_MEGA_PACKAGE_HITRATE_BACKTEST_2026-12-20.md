@@ -68,3 +68,23 @@ Branch: `benchmark/three-leg-mega-package-selection-20261220`
 - The package helper incorrectly assumed IDs must be positive, dropping every production target before date grouping. This is a benchmark-only validation bug; it did not affect the live generator or stored coupons.
 - The helper now accepts any non-zero safe integer identifier, positive or negative. A regression test uses negative fixture and league IDs to mirror production D1.
 - The first zero-package run is invalid and must not be interpreted as a real hit-rate result. Re-running the full production archive-only workflow after this correction.
+
+
+## First valid MEGA package proxy result — 1,472 targets
+
+Workflow run #38 completed successfully after allowing signed negative D1 IDs. The first valid package-level run was still underpowered for promotion:
+
+- Archive input: 11,259 completed results; 1,472 chronological targets; 8,024 rows available as candidate history.
+- 125 dates had at least one qualifying pick; only 50 dates had the nine unique picks needed to construct the three MAIN + six MEGA supply.
+- Development: baseline 33/62 packages = 53.2%; league-diversified 31/62 = 50.0% (−3.2 pp).
+- Validation: 14/18 = 77.8% for both variants (0 pp); Brier improved from 0.2085 to 0.2012.
+- Untouched holdout: baseline 9/20 = 45.0%; league-diversified 11/20 = 55.0% (+10 pp); Brier improved from 0.2572 to 0.2446.
+- Promotion gate: NOT PASSED because validation and holdout each had fewer than 30 paired packages. This is not a proven improvement; the development result was worse and the later-block samples were too small.
+- Historical prices are absent; this is a P-only package proxy, not a reconstruction of current EV/fresh-quote approval or ROI.
+
+## Expanded sample rerun
+
+- New branch: `bench/mega-package-hit-rate-expanded-20261220`.
+- The read-only SQL target sample is expanded from max 32 to max 96 finished targets per league-season and from 1,600 to 5,000 targets overall. The full completed archive history remains strictly pre-kickoff-filtered in the model.
+- The expansion is intended to increase the number of dates with at least nine eligible fixtures and obtain at least 30 paired MEGA packages in both validation and untouched holdout.
+- No live scanner, coupons, model settings, stakes or bankroll records are changed.
