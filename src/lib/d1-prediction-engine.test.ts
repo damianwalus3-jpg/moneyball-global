@@ -344,8 +344,8 @@ describe("D1 Poisson prediction engine", () => {
         kickoff_at: new Date(Date.parse(kickoff) - (index + 1) * 5 * 86400000).toISOString(),
         home_score: 3,
         away_score: 0,
-        home_expected_goals: 2.7,
-        away_expected_goals: 0.4,
+        home_expected_goals: 1.8,
+        away_expected_goals: 0.9,
         source_type: "EUROPEAN_ARCHIVE" as const,
       })),
       ...Array.from({ length: 5 }, (_, index) => ({
@@ -356,8 +356,8 @@ describe("D1 Poisson prediction engine", () => {
         kickoff_at: new Date(Date.parse(kickoff) - (index + 2) * 5 * 86400000).toISOString(),
         home_score: 0,
         away_score: 2,
-        home_expected_goals: 0.3,
-        away_expected_goals: 2.2,
+        home_expected_goals: 0.9,
+        away_expected_goals: 1.0,
         source_type: "EUROPEAN_ARCHIVE" as const,
       })),
       {
@@ -387,8 +387,8 @@ describe("D1 Poisson prediction engine", () => {
 
     expect(home.xg_matches).toBe(5);
     expect(away.xg_matches).toBe(5);
-    expect(home.avg_xg_for).toBeCloseTo(2.7, 8);
-    expect(away.avg_xg_for).toBeCloseTo(2.2, 8);
+    expect(home.avg_xg_for).toBeCloseTo(1.8, 8);
+    expect(away.avg_xg_for).toBeCloseTo(1.0, 8);
     expect(experimental).toHaveLength(14);
     expect(experimental).not.toEqual(baseline);
     expect(experimental.every((pick) => pick.model_method === "POISSON_XG_EXPERIMENT")).toBe(true);

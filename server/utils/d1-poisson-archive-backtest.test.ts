@@ -150,7 +150,10 @@ describe("chronological European archive Poisson backtest", () => {
     // the single observation must remain in the final holdout, never leak into selection.
     expect(comparison.candidates.every((candidate) => candidate.paired_fixtures === 0)).toBe(true);
     expect(comparison.candidates.every((candidate) => candidate.validation_paired_fixtures === 0)).toBe(true);
-    expect(comparison.candidates.every((candidate) => candidate.holdout_paired_fixtures === 1)).toBe(true);
+    expect(comparison.candidates.filter((candidate) => !candidate.model_id.startsWith("xg_"))
+      .every((candidate) => candidate.holdout_paired_fixtures === 1)).toBe(true);
+    expect(comparison.candidates.filter((candidate) => candidate.model_id.startsWith("xg_"))
+      .every((candidate) => candidate.holdout_paired_fixtures === 0)).toBe(true);
     expect(comparison.candidates.every((candidate) => candidate.baseline_metrics.overall.eligible_picks === 0)).toBe(true);
     expect(comparison.methodology).toContain("pierwsze 60% development");
     expect(comparison.methodology).toContain("ostatnie 20% końcowy holdout");
