@@ -4,6 +4,7 @@ import {
   type EuropeanArchiveBacktestTarget,
 } from "../../server/utils/d1-poisson-archive-backtest";
 import type { HistoricalMatchRow } from "../../server/utils/d1-prediction-engine";
+import { parseEuropeanArchiveBenchmarkRows } from "./european-archive-benchmark-parser";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -81,34 +82,6 @@ function parseTargets(rows: JsonRecord[]): EuropeanArchiveBacktestTarget[] {
   });
 }
 
-function parseArchiveRows(rows: JsonRecord[]): HistoricalMatchRow[] {
-  return rows.flatMap((row) => {
-    const fixtureId = safeNumber(row["fixture_id"]);
-    const leagueId = safeNumber(row["league_id"]);
-    const home = safeText(row["home_team"]);
-    const away = safeText(row["away_team"]);
-    const country = safeText(row["country"]);
-    const competition = safeText(row["competition"]);
-    const kickoff = safeText(row["kickoff_at"]);
-    const homeScore = safeNumber(row["fulltime_home"]);
-    const awayScore = safeNumber(row["fulltime_away"]);
-    if (fixtureId == null || fixtureId === 0 || leagueId == null || leagueId === 0 || !home || !away || home === away ||
-        !country || !competition || !kickoff || !Number.isFinite(Date.parse(kickoff)) ||
-        homeScore == null || homeScore < 0 || awayScore == null || awayScore < 0) return [];
-    return [{
-      id: "EUROPEAN_ARCHIVE:" + fixtureId,
-      league_id: leagueId,
-      home_team: home,
-      away_team: away,
-      country,
-      competition,
-      kickoff_at: new Date(kickoff).toISOString(),
-      home_score: homeScore,
-      away_score: awayScore,
-      source_type: "EUROPEAN_ARCHIVE" as const,
-    }];
-  });
-}
 
 function metric(value: number | null): string {
   return value == null ? "n/a" : value.toFixed(4);
@@ -145,7 +118,10 @@ async function main(): Promise<void> {
   const archiveFixtures = safeNumber(counts["archive_fixtures"]) ?? 0;
   const archiveResults = safeNumber(counts["archive_results"]) ?? 0;
   const targets = parseTargets(resultSets[1] ?? []);
-  const archiveRows = parseArchiveRows(resultSets[2] ?? []);
+  const archiveRows = parseEuropeanArchiveBenchmarkRows(resultSets[2] ?? []);
+  const archiveRowsWithXg = archiveRows.filter((row) =>
+    row.home_expected_goals != null && row.away_expected_goals != null
+  ).length;
   if (!archiveResults || !targets.length || !archiveRows.length) {
     throw new Error("Production archive benchmark data is insufficient: counts=" +
       JSON.stringify({ archiveFixtures, archiveResults, targets: targets.length, archiveRows: archiveRows.length }) +
@@ -555,6 +531,7 @@ async function main(): Promise<void> {
     target_start: firstDate,
     target_end: lastDate,
     archive_rows_loaded: archiveRows.length,
+    archive_rows_with_complete_xg: archiveRowsWithXg,
     development: {
       targets: developmentTargets.length,
       start: developmentTargets[0]?.kickoff_at,
