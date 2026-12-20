@@ -639,10 +639,10 @@ export default defineHandler(async(event)=>{
     ?scanInput.api_football_error as Record<string,unknown>:null;
   const browserAccountError=scanInput.api_football_account_error&&typeof scanInput.api_football_account_error==="object"
     ?scanInput.api_football_account_error as Record<string,unknown>:null;
-  const providerPredictionStatsInput=browserMode&&scanInput.api_football_prediction_stats&&typeof scanInput.api_football_prediction_stats==="object"
+  const providerPredictionStatsForRateLimit=browserMode&&scanInput.api_football_prediction_stats&&typeof scanInput.api_football_prediction_stats==="object"
     ?scanInput.api_football_prediction_stats as Record<string,unknown>:null;
-  const providerPredictionError=providerPredictionStatsInput?.["error"]&&typeof providerPredictionStatsInput["error"]==="object"
-    ?providerPredictionStatsInput["error"] as Record<string,unknown>:null;
+  const providerPredictionError=providerPredictionStatsForRateLimit?.["error"]&&typeof providerPredictionStatsForRateLimit["error"]==="object"
+    ?providerPredictionStatsForRateLimit["error"] as Record<string,unknown>:null;
   const hasBrowserFixturePayload=browserMode&&scanInput.api_football_fixture_source==="api-football"
     &&Array.isArray(scanInput.api_football_fixtures);
   const hasCanonicalBrowserFixtures=hasBrowserFixturePayload&&!browserFixtureError;
