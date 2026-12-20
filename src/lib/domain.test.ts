@@ -8,6 +8,7 @@ import {
   buildJackpotCoupon,
   buildJackpotCouponCandidatesForLiveQuotes,
   buildAutomaticCouponPackage,
+  requiredUniqueMatchesForAutomaticCouponPackage,
   couponPayout,
   couponStatus,
   effectiveOdds,
@@ -155,24 +156,25 @@ describe("automatic six-coupon package", () => {
       probability: 90 - index,
       odds: 1.2,
     })),
-    { id: "pick-10", match_id: "match-10", probability: 70, odds: 1.7 },
-    { id: "pick-11", match_id: "match-11", probability: 69, odds: 1.7 },
+    { id: "pick-10", match_id: "match-10", probability: 81, odds: 1.42 },
+    { id: "pick-11", match_id: "match-11", probability: 80, odds: 1.42 },
+    { id: "pick-12", match_id: "match-12", probability: 79, odds: 1.42 },
   ];
 
-  it("builds 3 single MAIN, 2 three-leg MEGA and one 2.80–3.00 JACKPOT", () => {
+  it("builds 3 single MAIN, 2 three-leg MEGA and one three-leg 2.80–3.00 JACKPOT", () => {
     const result = buildAutomaticCouponPackage(packageCandidates());
     expect(result).not.toBeNull();
     expect(result?.main).toHaveLength(3);
     expect(result?.main.every((coupon) => coupon.length === 1)).toBe(true);
     expect(result?.mega).toHaveLength(2);
     expect(result?.mega.every((coupon) => coupon.length === 3)).toBe(true);
-    expect(result?.jackpot.length).toBeGreaterThan(0);
+    expect(result?.jackpot).toHaveLength(3);
     const allLegs = [...(result?.main.flat() ?? []), ...(result?.mega.flat() ?? []), ...(result?.jackpot ?? [])];
     expect(new Set(allLegs.map((pick) => pick.match_id)).size).toBe(allLegs.length);
     const jackpotOdds = (result?.jackpot ?? []).reduce((total, pick) => total * Number(pick.odds), 1);
     expect(jackpotOdds).toBeGreaterThanOrEqual(2.8);
     expect(jackpotOdds).toBeLessThanOrEqual(3.0);
-    expect(allLegs).toHaveLength(11);
+    expect(allLegs).toHaveLength(12);
   });
 
 
@@ -1056,6 +1058,35 @@ describe("overall model hit rate (Panel)", () => {
   it("does not relax coupon rules: ODRZUCONY is still not a candidate", () => {
     const now = Date.parse("2026-11-10T12:00:00Z");
     expect(isCouponCandidate(prediction("p", "m1", 90, { verdict: "ODRZUCONY" }), match("m1"), now)).toBe(false);
+  });
+});
+
+describe("automatic coupon package supply", () => {
+  it("counts JACKPOT as a three-leg coupon in the unique-fixture preflight", () => {
+    expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 3, mega: 2, jackpot: 1 })).toBe(12);
+    expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 0, mega: 0, jackpot: 1 })).toBe(3);
+    expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 1, mega: 1, jackpot: 0 })).toBe(4);
+    expect(requiredUniqueMatchesForAutomaticCouponPackage({ main: 0, mega: 0, jackpot: 0 })).toBe(0);
+  });
+
+  it("requires 12 distinct fixtures for a complete 3 MAIN, 2 MEGA and 1 JACKPOT package", () => {
+    const candidates = Array.from({ length: 12 }, (_, index) => ({
+      match_id: "match-" + index,
+      probability: 90 - index,
+      odds: 1.43,
+    }));
+    expect(buildAutomaticCouponPackage(candidates.slice(0, 11))).toBeNull();
+
+    const packageResult = buildAutomaticCouponPackage(candidates);
+    expect(packageResult).not.toBeNull();
+    expect(packageResult?.main).toHaveLength(3);
+    expect(packageResult?.mega).toHaveLength(2);
+    expect(packageResult?.jackpot).toHaveLength(3);
+    expect(new Set([
+      ...packageResult?.main.flat().map((pick) => pick.match_id) ?? [],
+      ...packageResult?.mega.flat().map((pick) => pick.match_id) ?? [],
+      ...packageResult?.jackpot.map((pick) => pick.match_id) ?? [],
+    ]).size).toBe(12);
   });
 });
 
