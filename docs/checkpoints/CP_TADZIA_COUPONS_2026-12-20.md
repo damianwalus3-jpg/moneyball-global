@@ -14,7 +14,7 @@ Create an independently tracked series named **Kupony Tadzia**. The series is au
 - The D1 server enforces the +5% threshold independently for each leg, including a manual quote only if it passes the same freshness and confirmation checks. Existing coupon types keep their original +3% EV gate.
 - Fixed virtual stake is exactly EUR 5 for the coupon. No real-money bets are placed.
 - If three additional unique eligible fixtures do not remain, or any of the three legs fails the current quote / EV checks, do not save a TADZIA coupon. No lower-probability forced fill, stale price, or weakened EV fallback.
-- A dedicated daily idempotency request ID prevents a second TADZIA coupon for the same Brussels day.
+- A dedicated daily idempotency request ID prevents a second TADZIA coupon for the same Brussels day. The D1 server requires the canonical Brussels-day request ID, rejects requests containing more than one TADZIA coupon, and checks prior TADZIA records for that owner/day before writing.
 
 ## Why this construction
 The normal Moneyball daily groups already reserve and consume their own matches. TADZIA is deliberately an additional coupon built from the remaining independent candidates. This limits overlap and provides a separate record of the assistant-authored selection policy. The >5% per-leg EV threshold is stricter than the standard minimum and is meant to demand better current pricing, not to promise a win.
