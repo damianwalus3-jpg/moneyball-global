@@ -21,6 +21,7 @@ import {
   hasMinimumCouponExpectedValue,
   hasMinimumMainSingleOdds,
   hasMinimumJackpotLegProbability,
+  JACKPOT_MIN_EXPECTED_VALUE,
   isEligibleCouponPrediction,
   isEligibleEuropeanMatch,
   isFinishedStatus,
@@ -267,7 +268,7 @@ export default defineHandler(async (event) => {
     }
 
     const nowMs = Date.now();
-    const minimumExpectedValue = input.options.couponType === "TADZIA" || input.options.couponType === "JACKPOT" ? 0.05 : 0.03;
+    const minimumExpectedValue = input.options.couponType === "TADZIA" ? 0.05 : input.options.couponType === "JACKPOT" ? JACKPOT_MIN_EXPECTED_VALUE : 0.03;
     // MAIN, MEGA, JACKPOT and TADZIA are written in separate requests. Check against
     // previously saved active coupons and all same-day automatic coupon legs.
     const priorLegRows = await db.prepare(
