@@ -203,7 +203,7 @@ function readCoverage(season: RecordValue, key: string): boolean | null {
 /** Parse only provider catalogues explicitly classified as European domestic senior men's leagues. */
 /** API-Football /leagues accepts season filters but does not support page pagination. */
 export function europeanArchiveLeagueCatalogPath(seasonYear: number): string {
-  if (!Number.isInteger(seasonYear) || seasonYear < 1900 || seasonYear > 2200) {
+  if (!Number.isInteger(seasonYear) || seasonYear < 2024 || seasonYear > 2200) {
     throw new Error("INVALID_EUROPEAN_ARCHIVE_SEASON");
   }
   return "/leagues?season=" + seasonYear;
