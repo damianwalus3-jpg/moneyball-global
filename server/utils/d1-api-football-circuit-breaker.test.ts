@@ -77,7 +77,9 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(recorded).toBe(true);
     expect(query()).toContain("UPDATE moneyball_result_sync_runs SET summary = json_set");
     expect(query()).toContain("WHERE status = 'running'");
-    expect(bindings()).toEqual(["2026-12-20T10:30:00.000Z"]);
+    expect(bindings()).toEqual([
+      new Date(now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS).toISOString(),
+    ]);
   });
 
   it("uses the last completed result-sync RATE_LIMIT for one scheduled interval", () => {
@@ -94,7 +96,7 @@ describe("shared API-Football rate-limit circuit breaker", () => {
         source: "results_sync",
         failure_code: "RATE_LIMIT",
       });
-      expect(query()).toContain(String(D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS));
+      expect(query()).toContain("json_extract(summary, '$.api_football_cooldown_until')");
       expect(bindings()).toEqual([now.getTime()]);
     });
   });
