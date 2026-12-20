@@ -3,6 +3,7 @@ import {
   evaluateThreeLegMegaHistoryQualitySweep,
   evaluateThreeLegMegaPackageBacktest,
   evaluateThreeLegMegaPackageThresholdSweep,
+  type CouponPackageHistoricalPick,
 } from "./d1-coupon-package-backtest";
 
 const date = "2026-03-01T12:00:00.000Z";
@@ -234,8 +235,8 @@ describe("MEGA minimum-history quality gate", () => {
 
 
 describe("balanced allocation of two MEGA coupons", () => {
-  function syntheticDailyPicks() {
-    const picks = [];
+  function syntheticDailyPicks(): CouponPackageHistoricalPick[] {
+    const picks: CouponPackageHistoricalPick[] = [];
     for (let day = 0; day < 100; day += 1) {
       const kickoff = new Date(Date.UTC(2026, 0, 1 + day, 12)).toISOString();
       const probabilities = [99, 98, 97, 90, 88, 86, 80, 78, 76];
