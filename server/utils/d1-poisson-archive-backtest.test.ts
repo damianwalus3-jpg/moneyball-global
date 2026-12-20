@@ -129,13 +129,17 @@ describe("chronological European archive Poisson backtest", () => {
     const ranking = result.coupon_calibration_ranking_comparison;
     expect(ranking.threshold_probability_percent).toBe(65);
     expect(ranking.paired_fixtures).toBe(1);
+    expect(ranking.candidates.map((candidate) => candidate.penalty_strength)).toEqual([0.25, 0.5, 0.75]);
     // The target's own result cannot train its calibration: with one target,
-    // the same raw selection must survive unchanged in the untouched holdout.
-    expect(ranking.development.paired_fixtures).toBe(0);
-    expect(ranking.validation.paired_fixtures).toBe(0);
-    expect(ranking.holdout.paired_fixtures).toBe(1);
-    expect(ranking.holdout.calibrated.overall.hit_rate_percent)
-      .toBe(ranking.holdout.baseline.overall.hit_rate_percent);
+    // every penalty candidate keeps the same original selection probability.
+    for (const candidate of ranking.candidates) {
+      expect(candidate.development.paired_fixtures).toBe(0);
+      expect(candidate.validation.paired_fixtures).toBe(0);
+      expect(candidate.holdout.paired_fixtures).toBe(1);
+      expect(candidate.holdout.development_gate).toBe(false);
+      expect(candidate.holdout.calibrated.overall.hit_rate_percent)
+        .toBe(candidate.holdout.baseline.overall.hit_rate_percent);
+    }
     expect(ranking.promotion_gate.eligible).toBe(false);
   });
 
