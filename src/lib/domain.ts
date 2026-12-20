@@ -680,6 +680,7 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
 
   // Quote discovery only: include up to 20 candidates so fresh server-side
   // prices can determine the final AKO without weakening any odds/EV checks.
+  if (bestByFixture.size < minimumLegs) return [];
   return [...bestByFixture.values()]
     .sort((left, right) => Number(right.probability) - Number(left.probability))
     .slice(0, JACKPOT_MAX_LEGS);
