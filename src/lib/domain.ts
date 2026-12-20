@@ -538,7 +538,8 @@ export function buildJackpotCoupon<T extends {
     const probability = Number(candidate.probability) / 100;
     const additions: State[] = [];
     for (const state of states) {
-      if (state.legs.length >= 20) continue;
+      const maximumLegs = requiredLegs ?? 20;
+      if (state.legs.length >= maximumLegs) continue;
       const combined = state.odds * price;
       if (combined <= JACKPOT_MAX_ODDS) {
         additions.push({
@@ -551,14 +552,18 @@ export function buildJackpotCoupon<T extends {
     states = [...states, ...additions];
 
     // Collapse nearly identical prices, retaining the more likely combination.
-    const byPrice = new Map<number, State>();
+    const byPrice = new Map<string, State>();
     for (const state of states) {
       if (state.legs.length === 0) continue;
       const bucket = Math.round(Math.log(state.odds) * 5000);
-      const current = byPrice.get(bucket);
+      // Exact-leg automatic selection must retain separate partial states for
+      // each leg count; otherwise a two-leg state can erase a valid three-leg
+      // state with a nearly identical combined price.
+      const key = requiredLegs == null ? String(bucket) : state.legs.length + ":" + bucket;
+      const current = byPrice.get(key);
       if (!current || state.probability > current.probability ||
           (state.probability === current.probability && state.legs.length < current.legs.length)) {
-        byPrice.set(bucket, state);
+        byPrice.set(key, state);
       }
     }
     states = [...byPrice.values()];
