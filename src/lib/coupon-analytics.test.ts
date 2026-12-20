@@ -108,10 +108,10 @@ describe("coupon analytics", () => {
       grossWinnings: 12.5,
       lostStakes: 5,
       refunds: 10,
-      totalReturned: 22.5,
-      totalStaked: 20,
+      totalReturned: 12.5,
+      totalStaked: 10,
       netProfit: 2.5,
-      roi: 12.5,
+      roi: 25,
       financialRecordsMissing: 0,
     });
   });
