@@ -30,8 +30,8 @@ async function loadMainValueShadowBacktest(
 ):Promise<ReturnType<typeof buildMainValueShadowBacktest>>{
  const batches=await Promise.all(stores.map(async(store)=>{
   const result=await store.prepare(
-   "SELECT id,match_id,model_version,market,selection,probability,odds,settlement_status,verified,data_coverage "+
-   "FROM predictions WHERE owner_id=? AND verdict='WYBRANY' AND verified=1 "+
+   "SELECT id,match_id,model_version,market,selection,probability,odds,settlement_status,verified,data_coverage,source_class "+
+   "FROM predictions WHERE owner_id=? AND verdict='WYBRANY' AND verified=1 AND COALESCE(source_class,'MODEL')<>'PAPER' "+
    "AND settlement_status IN ('won','lost') AND probability IS NOT NULL "+
    "AND CAST(probability AS REAL)>65 AND odds IS NOT NULL AND CAST(odds AS REAL)>1 "+
    "AND (model_version='MONEYBALL GLOBAL 3.8' OR model_version LIKE 'MANUAL%' OR model_version LIKE 'MONEYBALL D1 POISSON%') "+
