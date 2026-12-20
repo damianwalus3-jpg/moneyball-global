@@ -5,6 +5,7 @@ import {
   calculateTeamHistoryRequestBudget,
   clearBrowserApiFootballKey,
   hasPendingBrowserApiFootballOdds,
+  getBrowserApiFootballOddsContinuationState,
   prepareBrowserApiFootballScanInput,
   readBrowserApiFootballKey,
   saveBrowserApiFootballKey,
@@ -502,6 +503,41 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1") ?? "{}")).toMatchObject({
       date, nextPage: 6, pagesTotal: 7, pagesFetched: 5,
     });
+  });
+
+  it("explains a pending odds cursor when the cached daily quota is exhausted", () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-20";
+    window.localStorage.setItem("moneyball.apiFootball.oddsCursor.v1", JSON.stringify({
+      date, nextPage: 6, pagesTotal: 7, pagesFetched: 5,
+    }));
+    window.localStorage.setItem("moneyball.apiFootball.accountStatus.v1", JSON.stringify({
+      cachedAt: Date.parse("2026-12-20T12:00:00.000Z"),
+      value: {
+        plan: "Pro", subscription_active: true,
+        requests_remaining: 0, requests_per_minute_remaining: 100,
+      },
+    }));
+    expect(getBrowserApiFootballOddsContinuationState(date, Date.parse("2026-12-20T12:01:00.000Z")))
+      .toMatchObject({ pending: true, nextPage: 6, pagesTotal: 7, blockedReason: "DAILY_LIMIT" });
+  });
+
+  it("marks a minute quota block temporarily and releases it after a safe wait", () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-20";
+    const cachedAt = Date.parse("2026-12-20T12:00:00.000Z");
+    window.localStorage.setItem("moneyball.apiFootball.oddsCursor.v1", JSON.stringify({
+      date, nextPage: 6, pagesTotal: 7, pagesFetched: 5,
+    }));
+    window.localStorage.setItem("moneyball.apiFootball.accountStatus.v1", JSON.stringify({
+      cachedAt,
+      value: {
+        plan: "Pro", subscription_active: true,
+        requests_remaining: 50, requests_per_minute_remaining: 0,
+      },
+    }));
+    expect(getBrowserApiFootballOddsContinuationState(date, cachedAt + 30_000).blockedReason).toBe("MINUTE_LIMIT");
+    expect(getBrowserApiFootballOddsContinuationState(date, cachedAt + 66_000).blockedReason).toBeNull();
   });
 
   it("resumes a partial odds scan at the next page instead of repeating page one", async () => {
