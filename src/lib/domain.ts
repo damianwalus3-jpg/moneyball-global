@@ -51,6 +51,80 @@ export function hasMinimumCouponExpectedValue(
       !Number.isFinite(minimum) || minimum < 0) return false;
   return (probability / 100) * odds - 1 + Number.EPSILON >= minimum;
 }
+export interface CouponSelectionCalibrationGroup {
+  market: string;
+  selection: string;
+  sample: number;
+  hit_rate_percent: number;
+  mean_probability_percent: number;
+  bins: Array<{
+    lower_percent: number;
+    upper_percent: number;
+    sample: number;
+    mean_probability_percent: number;
+    observed_hit_rate_percent: number;
+  }>;
+}
+
+const MIN_COUPON_CALIBRATION_SAMPLE = 30;
+const MIN_COUPON_CALIBRATION_BIN_SAMPLE = 10;
+
+/** Empirical per-market ranking adjustment; raw Prediction.probability is never modified. */
+export function calibratedCouponRankingProbability(
+  probability: number | null | undefined,
+  market: string,
+  selection: string,
+  groups: readonly CouponSelectionCalibrationGroup[],
+): number | null {
+  const raw = Number(probability);
+  if (probability == null || !Number.isFinite(raw) || raw < 0 || raw > 100) return null;
+  const group = groups.find((candidate) =>
+    candidate.market === market && candidate.selection === selection
+  );
+  if (!group || !Number.isFinite(group.sample) || group.sample < MIN_COUPON_CALIBRATION_SAMPLE ||
+      !Number.isFinite(group.hit_rate_percent) || !Number.isFinite(group.mean_probability_percent)) {
+    return raw;
+  }
+
+  const lower = Math.min(95, Math.floor(raw / 5) * 5);
+  const upper = lower + 5;
+  const bin = group.bins.find((candidate) =>
+    candidate.lower_percent === lower &&
+    (raw < candidate.upper_percent || (candidate.upper_percent === 100 && raw <= 100))
+  );
+  const useBin = Boolean(bin && bin.sample >= MIN_COUPON_CALIBRATION_BIN_SAMPLE);
+  const sample = useBin ? Number(bin?.sample) : group.sample;
+  const observed = useBin ? Number(bin?.observed_hit_rate_percent) : group.hit_rate_percent;
+  const mean = useBin ? Number(bin?.mean_probability_percent) : group.mean_probability_percent;
+  if (!Number.isFinite(sample) || sample <= 0 || !Number.isFinite(observed) || !Number.isFinite(mean)) return raw;
+
+  const priorWeight = useBin ? 20 : 30;
+  const shrinkage = sample / (sample + priorWeight);
+  const adjusted = Math.max(0, Math.min(100, raw + shrinkage * (observed - mean)));
+  return Math.round(adjusted * 10) / 10;
+}
+
+function couponRankingProbability(candidate: {
+  probability: number | null;
+  coupon_rank_probability?: number | null;
+}): number {
+  const adjusted = Number(candidate.coupon_rank_probability);
+  return candidate.coupon_rank_probability != null && Number.isFinite(adjusted)
+    ? adjusted
+    : Number(candidate.probability ?? Number.NEGATIVE_INFINITY);
+}
+
+function isCouponRankingEligible(candidate: {
+  probability: number | null;
+  coupon_rank_probability?: number | null;
+}): boolean {
+  const raw = Number(candidate.probability);
+  const ranked = couponRankingProbability(candidate);
+  return candidate.probability != null &&
+    Number.isFinite(raw) && raw > CANDIDATE_MIN_PROBABILITY && raw <= 100 &&
+    Number.isFinite(ranked) && ranked > CANDIDATE_MIN_PROBABILITY && ranked <= 100;
+}
+
 
 export function isActivePredictionVersion(version: string | null | undefined): boolean {
   return version === ACTIVE_MODEL_VERSION || (version ?? "").startsWith("MANUAL") || (version ?? "").startsWith("MONEYBALL D1 POISSON");
@@ -465,23 +539,31 @@ export function stakeBalances(existing: BankrollTransaction[], stake: number, co
   return Array.from({ length: count }, () => (balance = Math.round((balance - Math.abs(stake)) * 100) / 100));
 }
 
-export function buildCouponBatch<T extends { match_id: string; probability: number | null }>(
+export function buildCouponBatch<T extends {
+  match_id: string;
+  probability: number | null;
+  coupon_rank_probability?: number | null;
+}>(
   candidates: T[],
   count: number,
 ): T[][] {
   const bestByMatch = new Map<string, T>();
   for (const candidate of candidates) {
-    if (candidate.probability == null || Number(candidate.probability) <= CANDIDATE_MIN_PROBABILITY) continue;
+    if (!isCouponRankingEligible(candidate)) continue;
     const current = bestByMatch.get(candidate.match_id);
-    if (!current || Number(candidate.probability) > Number(current.probability))
+    if (!current || couponRankingProbability(candidate) > couponRankingProbability(current))
       bestByMatch.set(candidate.match_id, candidate);
   }
-  const sorted = [...bestByMatch.values()].sort((a, b) => Number(b.probability) - Number(a.probability));
+  const sorted = [...bestByMatch.values()].sort((a, b) =>
+    couponRankingProbability(b) - couponRankingProbability(a)
+  );
   const result: T[][] = [];
   for (let index = 0; index + COUPON_SIZE <= sorted.length && result.length < count; index += COUPON_SIZE)
     result.push(sorted.slice(index, index + COUPON_SIZE));
   return result;
 }
+
+export const JACKPOT_TARGET_ODDS
 
 export const JACKPOT_TARGET_ODDS = 2.9;
 export const JACKPOT_MIN_ODDS = 2.8;
@@ -496,20 +578,21 @@ export function buildJackpotCoupon<T extends {
   match_id: string;
   probability: number | null;
   odds: number | null;
+  coupon_rank_probability?: number | null;
 }>(candidates: T[]): T[] {
   const bestByMatch = new Map<string, T>();
   for (const candidate of candidates) {
     const probability = Number(candidate.probability);
     const odds = Number(candidate.odds);
-    if (candidate.probability == null || !Number.isFinite(probability) ||
-        probability <= CANDIDATE_MIN_PROBABILITY || probability > 100 ||
+    if (!isCouponRankingEligible(candidate) || !Number.isFinite(probability) ||
         candidate.odds == null || !Number.isFinite(odds) || odds <= 1) continue;
     const current = bestByMatch.get(candidate.match_id);
-    if (!current || probability > Number(current.probability)) bestByMatch.set(candidate.match_id, candidate);
+    if (!current || couponRankingProbability(candidate) > couponRankingProbability(current))
+      bestByMatch.set(candidate.match_id, candidate);
   }
 
   const pool = [...bestByMatch.values()].sort((a, b) =>
-    Number(b.probability) - Number(a.probability)
+    couponRankingProbability(b) - couponRankingProbability(a)
   );
   type State = { legs: T[]; odds: number; probability: number };
   let states: State[] = [{ legs: [], odds: 1, probability: 1 }];
@@ -517,7 +600,7 @@ export function buildJackpotCoupon<T extends {
 
   for (const candidate of pool) {
     const price = Number(candidate.odds);
-    const probability = Number(candidate.probability) / 100;
+    const probability = couponRankingProbability(candidate) / 100;
     const additions: State[] = [];
     for (const state of states) {
       if (state.legs.length >= 20) continue;
@@ -569,22 +652,28 @@ export function buildJackpotCoupon<T extends {
   return qualified[0]?.legs ?? [];
 }
 
-export function buildSingleCouponBatch<T extends { match_id: string; probability: number | null }>(
+export function buildSingleCouponBatch<T extends {
+  match_id: string;
+  probability: number | null;
+  coupon_rank_probability?: number | null;
+}>(
   candidates: T[],
   count: number,
 ): T[][] {
   const bestByMatch = new Map<string, T>();
   for (const candidate of candidates) {
-    if (candidate.probability == null || Number(candidate.probability) <= CANDIDATE_MIN_PROBABILITY) continue;
+    if (!isCouponRankingEligible(candidate)) continue;
     const current = bestByMatch.get(candidate.match_id);
-    if (!current || Number(candidate.probability) > Number(current.probability))
+    if (!current || couponRankingProbability(candidate) > couponRankingProbability(current))
       bestByMatch.set(candidate.match_id, candidate);
   }
   return [...bestByMatch.values()]
-    .sort((a, b) => Number(b.probability) - Number(a.probability))
+    .sort((a, b) => couponRankingProbability(b) - couponRankingProbability(a))
     .slice(0, Math.max(0, Math.floor(count)))
     .map((candidate) => [candidate]);
 }
+
+
 
 /** Build the complete daily package without reusing any fixture across coupons. */
 export interface AutomaticCouponPackage<T> {
@@ -604,6 +693,7 @@ export function buildAutomaticCouponPackage<T extends {
   match_id: string;
   probability: number | null;
   odds: number | null;
+  coupon_rank_probability?: number | null;
 }>(
   candidates: T[],
   counts: AutomaticCouponPackageCounts = { main: 3, mega: 2, jackpot: 1 },
@@ -617,6 +707,7 @@ export function buildAutomaticCouponPackage<T extends {
     Number.isFinite(Number(candidate.probability)) &&
     Number(candidate.probability) > CANDIDATE_MIN_PROBABILITY &&
     Number(candidate.probability) <= 100 &&
+    isCouponRankingEligible(candidate) &&
     candidate.odds != null &&
     Number.isFinite(Number(candidate.odds)) &&
     Number(candidate.odds) > 1
