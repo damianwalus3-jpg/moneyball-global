@@ -1,0 +1,232 @@
+export interface CouponPackageHistoricalPick {
+  fixture_id: number;
+  league_id: number;
+  kickoff_at: string;
+  probability_percent: number;
+  hit: boolean;
+}
+
+export interface CouponPackageMetrics {
+  packages: number;
+  wins: number;
+  hit_rate_percent: number | null;
+  mean_predicted_combined_probability_percent: number | null;
+  brier_score: number | null;
+}
+
+export interface CouponPackageComparisonBlock {
+  paired_packages: number;
+  baseline: CouponPackageMetrics;
+  league_diversified: CouponPackageMetrics;
+  hit_rate_change_percentage_points: number | null;
+  brier_improvement: number | null;
+}
+
+export interface CouponPackageBacktest {
+  eligible_days: number;
+  days_with_nine_eligible_picks: number;
+  development: CouponPackageComparisonBlock;
+  validation: CouponPackageComparisonBlock;
+  holdout: CouponPackageComparisonBlock;
+  league_diversified_promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+  methodology: string;
+  limitations: string;
+}
+
+interface PackageOutcome {
+  probability: number;
+  hit: boolean;
+}
+
+function brusselsDayKey(value: string): string | null {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Brussels",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(timestamp));
+  const values = new Map(parts.map((part) => [part.type, part.value]));
+  const year = values.get("year");
+  const month = values.get("month");
+  const day = values.get("day");
+  return year && month && day ? year + "-" + month + "-" + day : null;
+}
+
+function metric(rows: PackageOutcome[]): CouponPackageMetrics {
+  if (!rows.length) {
+    return {
+      packages: 0,
+      wins: 0,
+      hit_rate_percent: null,
+      mean_predicted_combined_probability_percent: null,
+      brier_score: null,
+    };
+  }
+  const wins = rows.filter((row) => row.hit).length;
+  const meanProbability = rows.reduce((sum, row) => sum + row.probability, 0) / rows.length;
+  const brier = rows.reduce((sum, row) => sum + (row.probability - (row.hit ? 1 : 0)) ** 2, 0) / rows.length;
+  return {
+    packages: rows.length,
+    wins,
+    hit_rate_percent: Math.round((wins / rows.length) * 1000) / 10,
+    mean_predicted_combined_probability_percent: Math.round(meanProbability * 1000) / 10,
+    brier_score: Math.round(brier * 10000) / 10000,
+  };
+}
+
+function buildPackage(picks: CouponPackageHistoricalPick[]): PackageOutcome | null {
+  if (picks.length !== 3) return null;
+  return {
+    probability: picks.reduce((probability, pick) => probability * (pick.probability_percent / 100), 1),
+    hit: picks.every((pick) => pick.hit),
+  };
+}
+
+function buildBaselinePackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
+  const ordered = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  const megaPool = ordered.slice(3, 9);
+  const packages: PackageOutcome[] = [];
+  for (let index = 0; index + 3 <= megaPool.length; index += 3) {
+    const next = buildPackage(megaPool.slice(index, index + 3));
+    if (next) packages.push(next);
+  }
+  return packages;
+}
+
+function buildLeagueDiversifiedPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
+  let remaining = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id).slice(3, 9);
+  const packages: PackageOutcome[] = [];
+  for (let packageIndex = 0; packageIndex < 2; packageIndex += 1) {
+    const selected: CouponPackageHistoricalPick[] = [];
+    const leagues = new Set<number>();
+    for (const pick of remaining) {
+      if (leagues.has(pick.league_id)) continue;
+      selected.push(pick);
+      leagues.add(pick.league_id);
+      if (selected.length === 3) break;
+    }
+    // When fewer than three leagues are represented, fill remaining places
+    // with the highest-probability unused fixtures. Never fabricate diversity.
+    if (selected.length < 3) {
+      for (const pick of remaining) {
+        if (selected.some((item) => item.fixture_id === pick.fixture_id)) continue;
+        selected.push(pick);
+        if (selected.length === 3) break;
+      }
+    }
+    if (selected.length < 3) break;
+    const next = buildPackage(selected);
+    if (next) packages.push(next);
+    const usedIds = new Set(selected.map((pick) => pick.fixture_id));
+    remaining = remaining.filter((pick) => !usedIds.has(pick.fixture_id));
+  }
+  return packages;
+}
+
+function blockMetrics(
+  dates: string[],
+  picksByDate: Map<string, CouponPackageHistoricalPick[]>,
+): CouponPackageComparisonBlock {
+  const baseline: PackageOutcome[] = [];
+  const diversified: PackageOutcome[] = [];
+  for (const date of dates) {
+    const picks = picksByDate.get(date) ?? [];
+    if (picks.length < 9) continue;
+    baseline.push(...buildBaselinePackages(picks));
+    diversified.push(...buildLeagueDiversifiedPackages(picks));
+  }
+  const pairedPackages = Math.min(baseline.length, diversified.length);
+  const pairedBaseline = baseline.slice(0, pairedPackages);
+  const pairedDiversified = diversified.slice(0, pairedPackages);
+  const baselineMetric = metric(pairedBaseline);
+  const diversifiedMetric = metric(pairedDiversified);
+  const hitChange = baselineMetric.hit_rate_percent == null || diversifiedMetric.hit_rate_percent == null
+    ? null
+    : Math.round((diversifiedMetric.hit_rate_percent - baselineMetric.hit_rate_percent) * 10) / 10;
+  const brierImprovement = baselineMetric.brier_score == null || diversifiedMetric.brier_score == null
+    ? null
+    : Math.round((baselineMetric.brier_score - diversifiedMetric.brier_score) * 10000) / 10000;
+  return {
+    paired_packages: pairedPackages,
+    baseline: baselineMetric,
+    league_diversified: diversifiedMetric,
+    hit_rate_change_percentage_points: hitChange,
+    brier_improvement: brierImprovement,
+  };
+}
+
+/**
+ * Read-only simulation of the current daily MEGA supply rule (up to two
+ * three-leg coupons per Brussels date) versus a league-diversified variant.
+ * Historical bookmaker prices are unavailable, so this is not an EV/ROI test.
+ */
+export function evaluateThreeLegMegaPackageBacktest(
+  picksInput: CouponPackageHistoricalPick[],
+): CouponPackageBacktest {
+  const picksByDate = new Map<string, CouponPackageHistoricalPick[]>();
+  const bestByFixture = new Map<number, CouponPackageHistoricalPick>();
+  for (const pick of picksInput) {
+    if (!Number.isSafeInteger(pick.fixture_id) || pick.fixture_id <= 0 ||
+        !Number.isSafeInteger(pick.league_id) || pick.league_id <= 0 ||
+        !Number.isFinite(pick.probability_percent) ||
+        pick.probability_percent <= 65 || pick.probability_percent > 100 ||
+        typeof pick.hit !== "boolean") continue;
+    const date = brusselsDayKey(pick.kickoff_at);
+    if (!date) continue;
+    const current = bestByFixture.get(pick.fixture_id);
+    if (!current || pick.probability_percent > current.probability_percent) {
+      bestByFixture.set(pick.fixture_id, pick);
+    }
+  }
+  for (const pick of bestByFixture.values()) {
+    const date = brusselsDayKey(pick.kickoff_at);
+    if (!date) continue;
+    const rows = picksByDate.get(date) ?? [];
+    rows.push(pick);
+    picksByDate.set(date, rows);
+  }
+  const orderedDates = [...picksByDate.keys()].sort();
+  const developmentEnd = Math.floor(orderedDates.length * 0.6);
+  const validationEnd = Math.floor(orderedDates.length * 0.8);
+  const developmentDates = orderedDates.slice(0, developmentEnd);
+  const validationDates = orderedDates.slice(developmentEnd, validationEnd);
+  const holdoutDates = orderedDates.slice(validationEnd);
+  const development = blockMetrics(developmentDates, picksByDate);
+  const validation = blockMetrics(validationDates, picksByDate);
+  const holdout = blockMetrics(holdoutDates, picksByDate);
+  const minimumPackages = 30;
+  const gatePassed = validation.paired_packages >= minimumPackages &&
+    holdout.paired_packages >= minimumPackages &&
+    validation.hit_rate_change_percentage_points != null &&
+    validation.hit_rate_change_percentage_points > 0 &&
+    validation.brier_improvement != null &&
+    validation.brier_improvement >= -0.01 &&
+    holdout.hit_rate_change_percentage_points != null &&
+    holdout.hit_rate_change_percentage_points > 0 &&
+    holdout.brier_improvement != null &&
+    holdout.brier_improvement >= -0.01;
+  let gateReason = "Brak wystarczających danych do promocji wariantu.";
+  if (validation.paired_packages < minimumPackages || holdout.paired_packages < minimumPackages) {
+    gateReason = "Walidacja i nietknięty holdout wymagają co najmniej 30 parowanych kuponów każdy.";
+  } else if (!gatePassed) {
+    gateReason = "Wariant z różnymi ligami nie poprawił jednocześnie trafności w walidacji i holdoucie bez istotnego pogorszenia Brier.";
+  } else {
+    gateReason = "Wariant spełnił wstępny próg statystyczny; nadal wymaga testu ze świeżymi kursami, EV i rzeczywistym zapisem kuponów przed promocją.";
+  }
+  return {
+    eligible_days: orderedDates.length,
+    days_with_nine_eligible_picks: orderedDates.filter((date) => (picksByDate.get(date)?.length ?? 0) >= 9).length,
+    development,
+    validation,
+    holdout,
+    league_diversified_promotion_gate_passed: gatePassed,
+    promotion_gate_reason: gateReason,
+    methodology: "Dla każdej daty Europe/Brussels najpierw rezerwujemy trzy najwyższe prognozy P>65% dla MAIN, zgodnie z kolejnością live. Z pozostałej puli wybieramy sześć unikalnych meczów dla dwóch kuponów MEGA po trzy zdarzenia. Baseline sortuje pozostałe typy według P i dzieli je 3+3. Kandydat preferuje różne ligi w ramach każdego MEGA, a brakujące miejsca uzupełnia najwyższym P. Do symulacji dwóch MEGA potrzeba co najmniej dziewięciu unikalnych kwalifikujących się meczów w dniu. Daty są dzielone chronologicznie 60/20/20; porównanie jest parowane na identycznych datach.",
+    limitations: "To symulacja jakości trzech połączonych prognoz, nie pełne odtworzenie kuponów na prawdziwych kursach. Archiwum nie zawiera wiarygodnych historycznych kursów, więc nie odtwarza świeżości, EV>=+3%, dostępności bukmachera, dokładnych składów pakietów live, kursu łącznego ani ROI. Wyniki nie uzasadniają zmiany produkcyjnego generatora bez kolejnego testu na świeżych kursach.",
+  };
+}

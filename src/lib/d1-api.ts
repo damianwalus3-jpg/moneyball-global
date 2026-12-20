@@ -580,6 +580,34 @@ export interface D1CouponModelEnhancementCandidate {
   holdout_brier_improvement: number | null;
 }
 
+export interface D1CouponPackageMetrics {
+  packages: number;
+  wins: number;
+  hit_rate_percent: number | null;
+  mean_predicted_combined_probability_percent: number | null;
+  brier_score: number | null;
+}
+
+export interface D1CouponPackageComparisonBlock {
+  paired_packages: number;
+  baseline: D1CouponPackageMetrics;
+  league_diversified: D1CouponPackageMetrics;
+  hit_rate_change_percentage_points: number | null;
+  brier_improvement: number | null;
+}
+
+export interface D1CouponPackageBacktest {
+  eligible_days: number;
+  days_with_nine_eligible_picks: number;
+  development: D1CouponPackageComparisonBlock;
+  validation: D1CouponPackageComparisonBlock;
+  holdout: D1CouponPackageComparisonBlock;
+  league_diversified_promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+  methodology: string;
+  limitations: string;
+}
+
 export interface D1CouponModelEnhancementComparison {
   baseline_model_id: string;
   baseline_label: string;
@@ -663,6 +691,7 @@ export interface D1EuropeanArchiveBacktestResult {
       methodology: string;
     };
     coupon_model_enhancement_comparison?: D1CouponModelEnhancementComparison;
+    coupon_package_comparison?: D1CouponPackageBacktest;
     coupon_selection_comparison?: {
       threshold_probability_percent: number;
       paired_fixtures: number;

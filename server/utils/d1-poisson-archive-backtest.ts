@@ -1,4 +1,8 @@
 import type { D1DatabaseBinding } from "./d1-auth";
+import {
+  evaluateThreeLegMegaPackageBacktest,
+  type CouponPackageBacktest,
+} from "./d1-coupon-package-backtest";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 import {
   EUROPEAN_ARCHIVE_HISTORY_START_AT,
@@ -174,6 +178,7 @@ export interface EuropeanArchiveHistoryDepthComparison {
   };
   coupon_selection_comparison: CouponSelectionComparison;
   coupon_model_enhancement_comparison: CouponModelEnhancementComparison;
+  coupon_package_comparison: CouponPackageBacktest;
   league_strength_comparison?: {
     baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
     eligible_targets: number;
@@ -997,6 +1002,19 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     methodology: "Chronologiczny podział identycznych targetów: pierwsze 60% development (wybór kandydatów), kolejne 20% validation, ostatnie 20% końcowy holdout. Każdy blok raportuje osobno baseline i kandydata, na tych samych meczach. W każdym meczu wybieramy najwyższy typ P > 65%, maksymalnie jeden typ na mecz; bez historycznych kursów nie mierzymy EV ani ROI.",
   };
 
+  const couponPackagePicks = targets.flatMap((target) => {
+    const row = liveCouponBaselineByFixture.get(target.fixture_id);
+    if (!row?.coupon_pick) return [];
+    return [{
+      fixture_id: target.fixture_id,
+      league_id: target.league_id,
+      kickoff_at: target.kickoff_at,
+      probability_percent: row.coupon_pick.probability * 100,
+      hit: row.coupon_pick.hit,
+    }];
+  });
+  const couponPackageComparison = evaluateThreeLegMegaPackageBacktest(couponPackagePicks);
+
   const calibrationCandidates = probabilityTemperatures.map((temperature) => {
     const candidateByFixture = new Map((calibrationRows.get(temperature) ?? []).map((row) => [row.fixture_id, row]));
     const pairedBaselineRows: ScoredPrediction[] = [];
@@ -1136,6 +1154,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     },
     coupon_selection_comparison: couponSelectionComparison,
     coupon_model_enhancement_comparison: couponModelEnhancementComparison,
+    coupon_package_comparison: couponPackageComparison,
     ...(options.includeElo ? {
       elo_blend_comparison: {
         baseline_equal_weighted_80: eloBaselineMetrics,

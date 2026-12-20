@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { evaluateThreeLegMegaPackageBacktest } from "./d1-coupon-package-backtest";
+
+const date = "2026-03-01T12:00:00.000Z";
+
+describe("three-leg MEGA package benchmark", () => {
+  it("reserves the three MAIN selections before comparing current and league-diverse MEGA grouping", () => {
+    const result = evaluateThreeLegMegaPackageBacktest([
+      // The three highest-probability picks are reserved for MAIN.
+      { fixture_id: 1, league_id: 10, kickoff_at: date, probability_percent: 95, hit: true },
+      { fixture_id: 2, league_id: 10, kickoff_at: date, probability_percent: 94, hit: true },
+      { fixture_id: 3, league_id: 10, kickoff_at: date, probability_percent: 93, hit: true },
+      // Current MEGA baseline picks the next six by probability.
+      { fixture_id: 4, league_id: 20, kickoff_at: date, probability_percent: 87, hit: true },
+      { fixture_id: 5, league_id: 20, kickoff_at: date, probability_percent: 86, hit: false },
+      { fixture_id: 6, league_id: 20, kickoff_at: date, probability_percent: 85, hit: false },
+      { fixture_id: 7, league_id: 30, kickoff_at: date, probability_percent: 84, hit: true },
+      { fixture_id: 8, league_id: 40, kickoff_at: date, probability_percent: 83, hit: true },
+      { fixture_id: 9, league_id: 50, kickoff_at: date, probability_percent: 82, hit: false },
+      // Lower-probability alternatives let the league-diversity strategy be tested.
+      { fixture_id: 10, league_id: 60, kickoff_at: date, probability_percent: 81, hit: true },
+      { fixture_id: 11, league_id: 70, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 12, league_id: 80, kickoff_at: date, probability_percent: 79, hit: true },
+    ]);
+
+    expect(result.eligible_days).toBe(1);
+    expect(result.days_with_nine_eligible_picks).toBe(1);
+    expect(result.holdout.paired_packages).toBe(2);
+    expect(result.holdout.baseline.hit_rate_percent).toBe(0);
+    expect(result.holdout.league_diversified.hit_rate_percent).toBe(50);
+    expect(result.holdout.hit_rate_change_percentage_points).toBe(50);
+    expect(result.league_diversified_promotion_gate_passed).toBe(false);
+  });
+
+  it("uses Brussels calendar dates rather than UTC date boundaries", () => {
+    const result = evaluateThreeLegMegaPackageBacktest([
+      { fixture_id: 1, league_id: 1, kickoff_at: "2026-03-01T23:30:00.000Z", probability_percent: 95, hit: true },
+      { fixture_id: 2, league_id: 2, kickoff_at: "2026-03-01T23:35:00.000Z", probability_percent: 94, hit: true },
+      { fixture_id: 3, league_id: 3, kickoff_at: "2026-03-01T23:40:00.000Z", probability_percent: 93, hit: true },
+      { fixture_id: 4, league_id: 4, kickoff_at: "2026-03-01T23:45:00.000Z", probability_percent: 87, hit: true },
+      { fixture_id: 5, league_id: 5, kickoff_at: "2026-03-01T23:50:00.000Z", probability_percent: 86, hit: true },
+      { fixture_id: 6, league_id: 6, kickoff_at: "2026-03-01T23:55:00.000Z", probability_percent: 85, hit: true },
+      { fixture_id: 7, league_id: 7, kickoff_at: "2026-03-02T00:05:00.000Z", probability_percent: 84, hit: true },
+      { fixture_id: 8, league_id: 8, kickoff_at: "2026-03-02T00:10:00.000Z", probability_percent: 83, hit: true },
+      { fixture_id: 9, league_id: 9, kickoff_at: "2026-03-02T00:15:00.000Z", probability_percent: 82, hit: true },
+    ]);
+
+    expect(result.eligible_days).toBe(1);
+    expect(result.days_with_nine_eligible_picks).toBe(1);
+    expect(result.holdout.paired_packages).toBe(2);
+  });
+
+  it("requires nine unique eligible fixtures: three MAIN and six MEGA selections", () => {
+    const result = evaluateThreeLegMegaPackageBacktest([
+      { fixture_id: 1, league_id: 1, kickoff_at: date, probability_percent: 90, hit: true },
+      { fixture_id: 2, league_id: 2, kickoff_at: date, probability_percent: 89, hit: true },
+      { fixture_id: 3, league_id: 3, kickoff_at: date, probability_percent: 88, hit: true },
+      { fixture_id: 4, league_id: 4, kickoff_at: date, probability_percent: 85, hit: true },
+      { fixture_id: 5, league_id: 5, kickoff_at: date, probability_percent: 84, hit: true },
+      { fixture_id: 6, league_id: 6, kickoff_at: date, probability_percent: 83, hit: true },
+      { fixture_id: 7, league_id: 7, kickoff_at: date, probability_percent: 82, hit: true },
+      { fixture_id: 8, league_id: 8, kickoff_at: date, probability_percent: 65, hit: true },
+    ]);
+
+    expect(result.days_with_nine_eligible_picks).toBe(0);
+    expect(result.holdout.paired_packages).toBe(0);
+    expect(result.holdout.baseline.hit_rate_percent).toBeNull();
+  });
+
+  it("ignores duplicate fixtures and invalid or ineligible predictions", () => {
+    const result = evaluateThreeLegMegaPackageBacktest([
+      { fixture_id: 1, league_id: 1, kickoff_at: date, probability_percent: 90, hit: true },
+      { fixture_id: 1, league_id: 1, kickoff_at: date, probability_percent: 91, hit: false },
+      { fixture_id: 2, league_id: 2, kickoff_at: date, probability_percent: 70, hit: true },
+      { fixture_id: 3, league_id: 3, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 4, league_id: 4, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 5, league_id: 5, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 6, league_id: 6, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 7, league_id: 7, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 8, league_id: 8, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 9, league_id: 9, kickoff_at: date, probability_percent: 80, hit: true },
+      { fixture_id: 10, league_id: 10, kickoff_at: "invalid", probability_percent: 99, hit: true },
+      { fixture_id: 11, league_id: 11, kickoff_at: date, probability_percent: 110, hit: true },
+    ]);
+
+    expect(result.days_with_nine_eligible_picks).toBe(1);
+    expect(result.holdout.paired_packages).toBe(2);
+  });
+});
