@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  evaluateThreeLegMegaHistoryQualitySweep,
   evaluateThreeLegMegaPackageBacktest,
   evaluateThreeLegMegaPackageThresholdSweep,
 } from "./d1-coupon-package-backtest";
@@ -171,5 +172,62 @@ describe("three-leg MEGA package benchmark", () => {
 
     expect(result.days_with_nine_eligible_picks).toBe(1);
     expect(result.holdout.paired_packages).toBe(2);
+  });
+});
+
+
+describe("MEGA minimum-history quality gate", () => {
+  const makePicks = (days: number, includeCandidate: (day: number) => boolean) => {
+    const baseline: Array<{ fixture_id: number; league_id: number; kickoff_at: string; probability_percent: number; hit: boolean }> = [];
+    const candidate: typeof baseline = [];
+    for (let day = 0; day < days; day += 1) {
+      const kickoff = new Date(Date.parse(date) + day * 86_400_000).toISOString();
+      const base = day * 20;
+      // The three highest P picks are reserved for MAIN and remain eligible in both pools.
+      const main = [99, 98, 97].map((probability, index) => ({
+        fixture_id: base + index + 1, league_id: index + 1, kickoff_at: kickoff,
+        probability_percent: probability, hit: true,
+      }));
+      // The baseline's next six picks all lose.
+      const weakMega = [96, 95, 94, 93, 92, 91].map((probability, index) => ({
+        fixture_id: base + index + 4, league_id: index + 10, kickoff_at: kickoff,
+        probability_percent: probability, hit: false,
+      }));
+      // A stricter history gate admits these six lower-probability but correct picks.
+      const strongMega = [90, 89, 88, 87, 86, 85].map((probability, index) => ({
+        fixture_id: base + index + 10, league_id: index + 20, kickoff_at: kickoff,
+        probability_percent: probability, hit: true,
+      }));
+      baseline.push(...main, ...weakMega, ...strongMega);
+      if (includeCandidate(day)) candidate.push(...main, ...strongMega);
+    }
+    return { baseline, candidate };
+  };
+
+  it("compares strict history on identical dates and selects only a validation/holdout winner", () => {
+    const { baseline, candidate } = makePicks(100, () => true);
+    const sweep = evaluateThreeLegMegaHistoryQualitySweep(baseline, [
+      { minimum_history_matches_per_team: 6, picks: candidate },
+    ]);
+    const result = sweep.candidates[0];
+    expect(result?.development.paired_packages).toBe(120);
+    expect(result?.validation.paired_packages).toBe(40);
+    expect(result?.holdout.paired_packages).toBe(40);
+    expect(result?.development.hit_rate_change_percentage_points).toBe(100);
+    expect(result?.validation.hit_rate_change_percentage_points).toBe(100);
+    expect(result?.holdout.hit_rate_change_percentage_points).toBe(100);
+    expect(sweep.selected_minimum_history_matches_per_team).toBe(6);
+    expect(sweep.promotion_gate_passed).toBe(true);
+  });
+
+  it("does not promote a history gate that has insufficient complete validation/holdout supply", () => {
+    const { baseline, candidate } = makePicks(100, (day) => day < 10);
+    const sweep = evaluateThreeLegMegaHistoryQualitySweep(baseline, [
+      { minimum_history_matches_per_team: 8, picks: candidate },
+    ]);
+    expect(sweep.selected_minimum_history_matches_per_team).toBeNull();
+    expect(sweep.promotion_gate_passed).toBe(false);
+    expect(sweep.candidates[0]?.validation.paired_packages).toBe(0);
+    expect(sweep.candidates[0]?.holdout.paired_packages).toBe(0);
   });
 });

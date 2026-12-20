@@ -1,8 +1,12 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
+  evaluateThreeLegMegaHistoryQualitySweep,
   evaluateThreeLegMegaPackageBacktest,
   evaluateThreeLegMegaPackageThresholdSweep,
+  type CouponHistoryGatePool,
+  type CouponHistoryGateSweep,
   type CouponPackageBacktest,
+  type CouponPackageHistoricalPick,
   type CouponPackageThresholdSweepItem,
 } from "./d1-coupon-package-backtest";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
@@ -182,6 +186,7 @@ export interface EuropeanArchiveHistoryDepthComparison {
   coupon_model_enhancement_comparison: CouponModelEnhancementComparison;
   coupon_package_comparison: CouponPackageBacktest;
   coupon_package_threshold_sweep: CouponPackageThresholdSweepItem[];
+  coupon_history_quality_sweep?: CouponHistoryGateSweep;
   league_strength_comparison?: {
     baseline_equal_weighted_80: EuropeanArchiveBacktestMetrics;
     eligible_targets: number;
@@ -257,6 +262,8 @@ interface ScoredCouponPick {
 
 interface ScoredPrediction {
   fixture_id: number;
+  home_history_matches: number;
+  away_history_matches: number;
   archive_matches_used: number;
   actual: "1" | "X" | "2";
   predicted: "1" | "X" | "2";
@@ -557,6 +564,8 @@ function scorePrediction(
 
   return {
     fixture_id: fixtureId,
+    home_history_matches: home.matches,
+    away_history_matches: away.matches,
     archive_matches_used: archiveMatchesUsed,
     actual: actualOutcome(target.home_score, target.away_score),
     predicted,
@@ -676,7 +685,11 @@ function couponSelectionMetricsForRows(
 export function evaluateEuropeanArchiveHistoryDepthBacktest(
   targetsInput: EuropeanArchiveBacktestTarget[],
   archiveHistory: Map<number, HistoricalMatchRow[]>,
-  options: { includeLeagueStrength?: boolean; includeElo?: boolean } = {},
+  options: {
+    includeLeagueStrength?: boolean;
+    includeElo?: boolean;
+    includeCouponHistoryQuality?: boolean;
+  } = {},
 ): EuropeanArchiveHistoryDepthComparison {
   const targets = [...targetsInput].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
@@ -703,7 +716,6 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   let leagueStrengthEligibleTargets = 0;
   let archiveMatchesUsed10 = 0;
   let archiveMatchesUsed80 = 0;
-
   for (const target of targets) {
     const history = eligibleArchiveHistoryForTarget(
       target,
@@ -1018,6 +1030,21 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   });
   const couponPackageComparison = evaluateThreeLegMegaPackageBacktest(couponPackagePicks);
   const couponPackageThresholdSweep = evaluateThreeLegMegaPackageThresholdSweep(couponPackagePicks);
+  const historyMinimums = [5, 6, 8, 10] as const;
+  const couponHistoryQualitySweep = options.includeCouponHistoryQuality
+    ? evaluateThreeLegMegaHistoryQualitySweep(
+        couponPackagePicks,
+        historyMinimums.map((minimum): CouponHistoryGatePool => ({
+          minimum_history_matches_per_team: minimum,
+          picks: couponPackagePicks.filter((pick) => {
+            const row = liveCouponBaselineByFixture.get(pick.fixture_id);
+            return Boolean(row &&
+              row.home_history_matches >= minimum &&
+              row.away_history_matches >= minimum);
+          }),
+        })),
+      )
+    : undefined;
 
   const calibrationCandidates = probabilityTemperatures.map((temperature) => {
     const candidateByFixture = new Map((calibrationRows.get(temperature) ?? []).map((row) => [row.fixture_id, row]));
@@ -1160,6 +1187,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     coupon_model_enhancement_comparison: couponModelEnhancementComparison,
     coupon_package_comparison: couponPackageComparison,
     coupon_package_threshold_sweep: couponPackageThresholdSweep,
+    ...(couponHistoryQualitySweep ? { coupon_history_quality_sweep: couponHistoryQualitySweep } : {}),
     ...(options.includeElo ? {
       elo_blend_comparison: {
         baseline_equal_weighted_80: eloBaselineMetrics,

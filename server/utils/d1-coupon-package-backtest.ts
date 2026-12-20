@@ -430,3 +430,203 @@ export function evaluateThreeLegMegaPackageThresholdSweep(
   });
 }
 
+
+
+export interface CouponHistoryGatePool {
+  minimum_history_matches_per_team: number;
+  picks: CouponPackageHistoricalPick[];
+}
+
+export interface CouponHistoryGateComparisonBlock {
+  paired_packages: number;
+  baseline: CouponPackageMetrics;
+  candidate: CouponPackageMetrics;
+  hit_rate_change_percentage_points: number | null;
+  brier_improvement: number | null;
+  baseline_full_package_days: number;
+  candidate_full_package_days: number;
+}
+
+export interface CouponHistoryGateCandidate {
+  minimum_history_matches_per_team: number;
+  eligible_picks: number;
+  eligible_days: number;
+  development: CouponHistoryGateComparisonBlock;
+  validation: CouponHistoryGateComparisonBlock;
+  holdout: CouponHistoryGateComparisonBlock;
+}
+
+export interface CouponHistoryGateSweep {
+  baseline_minimum_history_matches_per_team: number;
+  baseline_eligible_picks: number;
+  baseline_eligible_days: number;
+  minimum_paired_packages_per_period: number;
+  candidates: CouponHistoryGateCandidate[];
+  selected_minimum_history_matches_per_team: number | null;
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+}
+
+function normalizedHistoryGatePicks(
+  input: CouponPackageHistoricalPick[],
+): Map<string, CouponPackageHistoricalPick[]> {
+  const bestByFixture = new Map<number, CouponPackageHistoricalPick>();
+  for (const pick of input) {
+    if (!Number.isSafeInteger(pick.fixture_id) || pick.fixture_id === 0 ||
+        !Number.isSafeInteger(pick.league_id) || pick.league_id === 0 ||
+        !Number.isFinite(pick.probability_percent) ||
+        pick.probability_percent <= 65 || pick.probability_percent > 100 ||
+        typeof pick.hit !== "boolean") continue;
+    const day = brusselsDayKey(pick.kickoff_at);
+    if (!day) continue;
+    const current = bestByFixture.get(pick.fixture_id);
+    if (!current || pick.probability_percent > current.probability_percent) {
+      bestByFixture.set(pick.fixture_id, pick);
+    }
+  }
+  const byDate = new Map<string, CouponPackageHistoricalPick[]>();
+  for (const pick of bestByFixture.values()) {
+    const day = brusselsDayKey(pick.kickoff_at);
+    if (!day) continue;
+    const rows = byDate.get(day) ?? [];
+    rows.push(pick);
+    byDate.set(day, rows);
+  }
+  for (const rows of byDate.values()) {
+    rows.sort((left, right) =>
+      right.probability_percent - left.probability_percent || left.fixture_id - right.fixture_id);
+  }
+  return byDate;
+}
+
+/**
+ * Compare stricter minimum-history filters with the current four-match gate.
+ * Both strategies are evaluated on the same Brussels dates and only dates
+ * where both can form the complete two-MEGA package (nine unique fixtures)
+ * contribute paired outcomes. Dates are split chronologically 60/20/20.
+ */
+export function evaluateThreeLegMegaHistoryQualitySweep(
+  baselinePicksInput: CouponPackageHistoricalPick[],
+  candidatePools: CouponHistoryGatePool[],
+  minimumPairedPackagesPerPeriod = 30,
+): CouponHistoryGateSweep {
+  if (!Number.isSafeInteger(minimumPairedPackagesPerPeriod) || minimumPairedPackagesPerPeriod < 1) {
+    throw new Error("Minimum parowanych kuponów musi być dodatnią liczbą całkowitą.");
+  }
+  const baselineByDate = normalizedHistoryGatePicks(baselinePicksInput);
+  const orderedDates = [...baselineByDate.keys()].sort();
+  const developmentEnd = Math.floor(orderedDates.length * 0.6);
+  const validationEnd = Math.floor(orderedDates.length * 0.8);
+  const blocks = {
+    development: orderedDates.slice(0, developmentEnd),
+    validation: orderedDates.slice(developmentEnd, validationEnd),
+    holdout: orderedDates.slice(validationEnd),
+  };
+
+  const compareBlock = (
+    dates: string[],
+    candidateByDate: Map<string, CouponPackageHistoricalPick[]>,
+  ): CouponHistoryGateComparisonBlock => {
+    const baselinePackages: PackageOutcome[] = [];
+    const candidatePackages: PackageOutcome[] = [];
+    let baselineFullDays = 0;
+    let candidateFullDays = 0;
+    for (const date of dates) {
+      const baselineRows = baselineByDate.get(date) ?? [];
+      const candidateRows = candidateByDate.get(date) ?? [];
+      const baselineIsComplete = baselineRows.length >= 9;
+      const candidateIsComplete = candidateRows.length >= 9;
+      if (baselineIsComplete) baselineFullDays += 1;
+      if (candidateIsComplete) candidateFullDays += 1;
+      if (!baselineIsComplete || !candidateIsComplete) continue;
+      const base = buildBaselinePackages(baselineRows);
+      const candidate = buildBaselinePackages(candidateRows);
+      if (base.length !== 2 || candidate.length !== 2) continue;
+      baselinePackages.push(...base);
+      candidatePackages.push(...candidate);
+    }
+    const baseline = metric(baselinePackages);
+    const candidate = metric(candidatePackages);
+    return {
+      paired_packages: baselinePackages.length,
+      baseline,
+      candidate,
+      hit_rate_change_percentage_points:
+        baseline.hit_rate_percent == null || candidate.hit_rate_percent == null
+          ? null
+          : Math.round((candidate.hit_rate_percent - baseline.hit_rate_percent) * 10) / 10,
+      brier_improvement:
+        baseline.brier_score == null || candidate.brier_score == null
+          ? null
+          : Math.round((baseline.brier_score - candidate.brier_score) * 10000) / 10000,
+      baseline_full_package_days: baselineFullDays,
+      candidate_full_package_days: candidateFullDays,
+    };
+  };
+
+  const candidates = candidatePools
+    .filter((pool) =>
+      Number.isSafeInteger(pool.minimum_history_matches_per_team) &&
+      pool.minimum_history_matches_per_team > 4)
+    .map((pool): CouponHistoryGateCandidate => {
+      const candidateByDate = normalizedHistoryGatePicks(pool.picks);
+      return {
+        minimum_history_matches_per_team: pool.minimum_history_matches_per_team,
+        eligible_picks: [...candidateByDate.values()].reduce((sum, rows) => sum + rows.length, 0),
+        eligible_days: candidateByDate.size,
+        development: compareBlock(blocks.development, candidateByDate),
+        validation: compareBlock(blocks.validation, candidateByDate),
+        holdout: compareBlock(blocks.holdout, candidateByDate),
+      };
+    });
+
+  const selected = candidates
+    .filter((candidate) =>
+      candidate.development.paired_packages >= minimumPairedPackagesPerPeriod &&
+      candidate.development.hit_rate_change_percentage_points != null &&
+      candidate.development.hit_rate_change_percentage_points > 0 &&
+      candidate.development.brier_improvement != null &&
+      candidate.development.brier_improvement >= -0.01)
+    .sort((left, right) =>
+      (right.development.hit_rate_change_percentage_points ?? -Infinity) -
+        (left.development.hit_rate_change_percentage_points ?? -Infinity) ||
+      (right.development.brier_improvement ?? -Infinity) -
+        (left.development.brier_improvement ?? -Infinity) ||
+      right.development.paired_packages - left.development.paired_packages
+    )[0] ?? null;
+
+  const validation = selected?.validation;
+  const holdout = selected?.holdout;
+  const gatePassed = Boolean(selected && validation && holdout &&
+    validation.paired_packages >= minimumPairedPackagesPerPeriod &&
+    holdout.paired_packages >= minimumPairedPackagesPerPeriod &&
+    validation.hit_rate_change_percentage_points != null &&
+    validation.hit_rate_change_percentage_points > 0 &&
+    validation.brier_improvement != null && validation.brier_improvement >= -0.01 &&
+    holdout.hit_rate_change_percentage_points != null &&
+    holdout.hit_rate_change_percentage_points > 0 &&
+    holdout.brier_improvement != null && holdout.brier_improvement >= -0.01);
+
+  let reason = "Development nie wskazał filtra historii z poprawą trafności i dopuszczalnym Brier.";
+  if (!selected) {
+    reason = "Żaden filtr historii nie poprawił MEGA na development przy wymaganej liczbie parowanych kuponów.";
+  } else if (!validation || !holdout ||
+      validation.paired_packages < minimumPairedPackagesPerPeriod ||
+      holdout.paired_packages < minimumPairedPackagesPerPeriod) {
+    reason = "Wybrany filtr ma za mało kompletnych, parowanych kuponów na validation lub untouched holdout.";
+  } else if (!gatePassed) {
+    reason = "Filtr wybrany na development nie poprawił jednocześnie trafności na validation i holdoucie przy Brier nie gorszym o więcej niż 0,01.";
+  } else {
+    reason = "Filtr poprawił trafność na validation i untouched holdout przy wystarczającej próbie; przed wdrożeniem wymagany jest shadow test z rzeczywistymi świeżymi kursami i EV.";
+  }
+  return {
+    baseline_minimum_history_matches_per_team: 4,
+    baseline_eligible_picks: [...baselineByDate.values()].reduce((sum, rows) => sum + rows.length, 0),
+    baseline_eligible_days: baselineByDate.size,
+    minimum_paired_packages_per_period: minimumPairedPackagesPerPeriod,
+    candidates,
+    selected_minimum_history_matches_per_team: selected?.minimum_history_matches_per_team ?? null,
+    promotion_gate_passed: gatePassed,
+    promotion_gate_reason: reason,
+  };
+}
