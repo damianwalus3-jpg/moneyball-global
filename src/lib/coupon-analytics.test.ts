@@ -14,8 +14,13 @@ function coupon(
   status: CouponAnalyticsRecord["status"],
   stake: number | null = 5,
   potential_return: number | null = 10,
+  recorded_return: number | null = String(status).toLowerCase() === "won"
+    ? potential_return
+    : ["void", "cancelled", "canceled"].includes(String(status).toLowerCase()) ? stake : null,
+  return_transaction_count = ["won", "void", "cancelled", "canceled"].includes(String(status).toLowerCase()) ? 1 : 0,
+  source_class: string | null = "USER",
 ): CouponAnalyticsRecord {
-  return { id, coupon_type, status, stake, potential_return };
+  return { id, coupon_type, status, stake, potential_return, recorded_return, return_transaction_count, source_class };
 }
 
 describe("coupon analytics", () => {
@@ -104,6 +109,69 @@ describe("coupon analytics", () => {
       financialRecordsMissing: 0,
     });
   });
+
+  it("uses the actual ledger return, not potential_return, for money already paid", () => {
+    expect(summarizeCoupons([
+      coupon("won", "MEGA", "won", 5, 10, 12.5, 1),
+      coupon("lost", "MEGA", "lost", 5, 0, null, 0),
+    ])).toMatchObject({
+      grossWinnings: 12.5,
+      refunds: 0,
+      totalReturned: 12.5,
+      totalStaked: 10,
+      netProfit: 2.5,
+      roi: 25,
+      financialRecordsMissing: 0,
+    });
+  });
+
+  it("counts void and cancelled returns as refunds, not as winnings", () => {
+    expect(summarizeCoupons([
+      coupon("won", "TADZIA", "won", 5, 15, 12, 1),
+      coupon("lost", "TADZIA", "lost", 5, 0, null, 0),
+      coupon("void", "TADZIA", "void", 5, 5, 5, 1),
+      coupon("cancelled", "TADZIA", "cancelled", 5, 5, 5, 1),
+    ])).toMatchObject({
+      grossWinnings: 12,
+      refunds: 10,
+      totalReturned: 22,
+      totalStaked: 20,
+      netProfit: 2,
+      roi: 10,
+      financialRecordsMissing: 0,
+    });
+  });
+
+  it("marks the financial result incomplete when the ledger payout is missing", () => {
+    expect(summarizeCoupons([
+      coupon("won", "JACKPOT", "won", 5, 20, null, 0),
+      coupon("lost", "JACKPOT", "lost", 5, 0, null, 0),
+    ])).toMatchObject({
+      grossWinnings: null,
+      totalReturned: null,
+      totalStaked: null,
+      netProfit: null,
+      roi: null,
+      financialRecordsMissing: 1,
+    });
+  });
+
+  it("does not include PAPER returns or stakes in official finance", () => {
+    expect(summarizeCoupons([
+      coupon("paper-win", "TEST", "won", 5, 50, 50, 1, "PAPER"),
+      coupon("official-loss", "TEST", "lost", 5, 0, null, 0, "USER"),
+    ])).toMatchObject({
+      won: 1,
+      lost: 1,
+      grossWinnings: 0,
+      refunds: 0,
+      totalReturned: 0,
+      totalStaked: 5,
+      netProfit: -5,
+    });
+  });
+
+
 
   it("does not invent a financial result when a winning payout is missing", () => {
     expect(summarizeCoupons([
