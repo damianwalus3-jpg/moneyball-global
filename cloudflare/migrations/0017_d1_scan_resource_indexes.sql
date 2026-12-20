@@ -11,4 +11,4 @@ CREATE INDEX IF NOT EXISTS scan_runs_owner_date_started_idx
 CREATE INDEX IF NOT EXISTS match_results_owner_verified_finished_idx
   ON match_results(owner_id, verified, finished_at DESC, match_id);
 CREATE INDEX IF NOT EXISTS provider_odds_owner_match_capture_idx
-  ON provider_odds(owner_id, match_id, captured_at DESC);
+  ON provider_odds(owner_id, match_id, captured_at DESC, id DESC);
