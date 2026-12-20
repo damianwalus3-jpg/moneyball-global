@@ -1,5 +1,6 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
+  compareThreeLegMegaPackageModels,
   evaluateThreeLegMegaHistoryQualitySweep,
   evaluateThreeLegMegaPackageBacktest,
   evaluateThreeLegMegaPackageThresholdSweep,
@@ -7,6 +8,7 @@ import {
   type CouponHistoryGateSweep,
   type CouponPackageBacktest,
   type CouponPackageHistoricalPick,
+  type CouponPackageModelComparison,
   type CouponPackageThresholdSweepItem,
 } from "./d1-coupon-package-backtest";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
@@ -108,6 +110,7 @@ export interface CouponModelEnhancementCandidate {
   holdout_metrics: CouponSelectionMetrics;
   holdout_hit_rate_change_percentage_points: number | null;
   holdout_brier_improvement: number | null;
+  package_comparison: CouponPackageModelComparison;
 }
 
 export interface CouponModelEnhancementComparison {
@@ -115,6 +118,7 @@ export interface CouponModelEnhancementComparison {
   baseline_label: string;
   paired_fixtures: number;
   baseline: CouponSelectionMetrics;
+  baseline_package_comparison: CouponPackageModelComparison;
   candidates: CouponModelEnhancementCandidate[];
   xg_eligible_targets: number;
   methodology: string;
@@ -702,6 +706,10 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const probabilityTemperatures = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2] as const;
   const calibrationRows = new Map<number, ScoredPrediction[]>(probabilityTemperatures.map((temperature) => [temperature, []]));
   const couponCalibrationRows = new Map<number, ScoredPrediction[]>(probabilityTemperatures.map((temperature) => [temperature, []]));
+  const goalProbabilityTemperatures = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2] as const;
+  const couponGoalCalibrationRows = new Map<number, ScoredPrediction[]>(
+    goalProbabilityTemperatures.map((temperature) => [temperature, []]),
+  );
   const couponDixonColesRows = new Map<number, ScoredPrediction[]>(dixonColesRhos.map((rho) => [rho, []]));
   const leagueStrengthRows = new Map<number, ScoredPrediction[]>(
     LEAGUE_STRENGTH_SHRINKAGE_CANDIDATES.map((prior) => [prior, []]),
@@ -751,6 +759,21 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       const couponCandidate = scorePrediction(target.fixture_id, target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
         {recency_half_life_days: 730, venue_shrinkage_matches: 4, probability_temperature: temperature}, prepared80);
       if (couponCandidate) couponCalibrationRows.get(temperature)?.push(couponCandidate);
+    }
+    for (const temperature of goalProbabilityTemperatures) {
+      const couponCandidate = scorePrediction(
+        target.fixture_id,
+        target,
+        history,
+        EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+        {
+          recency_half_life_days: 730,
+          venue_shrinkage_matches: 4,
+          goal_probability_temperature: temperature,
+        },
+        prepared80,
+      );
+      if (couponCandidate) couponGoalCalibrationRows.get(temperature)?.push(couponCandidate);
     }
     for (const weight of xgBlendWeights) {
       const candidate = scorePrediction(target.fixture_id, target, history,
@@ -906,6 +929,20 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   // weighting. Every candidate and its baseline are scored on the exact same
   // fixtures, and coupon metrics use the strict live threshold P > 65%.
   const liveCouponBaselineByFixture = new Map((recencyRows.get(730) ?? []).map((row) => [row.fixture_id, row]));
+  const archiveTargetByFixture = new Map(targets.map((target) => [target.fixture_id, target]));
+  const packagePicksForRows = (rows: ScoredPrediction[]): CouponPackageHistoricalPick[] =>
+    rows.flatMap((row) => {
+      const target = archiveTargetByFixture.get(row.fixture_id);
+      const pick = row.coupon_pick;
+      return target && pick ? [{
+        fixture_id: row.fixture_id,
+        league_id: target.league_id,
+        kickoff_at: target.kickoff_at,
+        probability_percent: pick.probability * 100,
+        hit: pick.hit,
+      }] : [];
+    });
+  const liveCouponPackagePicks = packagePicksForRows([...liveCouponBaselineByFixture.values()]);
   const developmentEnd = Math.floor(targets.length * 0.6);
   const validationEnd = Math.floor(targets.length * 0.8);
   const chronologicalBlockByFixture = new Map<number, "development" | "validation" | "holdout">(
@@ -979,6 +1016,10 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       holdout_metrics: holdout.metrics,
       holdout_hit_rate_change_percentage_points: holdout.hit_rate_change_percentage_points,
       holdout_brier_improvement: holdout.brier_improvement,
+      package_comparison: compareThreeLegMegaPackageModels(
+        liveCouponPackagePicks,
+        packagePicksForRows(candidateRows),
+      ),
     };
   };
   const couponEnhancementCandidates: CouponModelEnhancementCandidate[] = [
@@ -993,6 +1034,12 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       "Poisson 730 dni + kalibracja T=" + temperature,
       {recency_half_life_days: 730, venue_shrinkage_matches: 4, probability_temperature: temperature},
       couponCalibrationRows.get(temperature) ?? [],
+    )),
+    ...goalProbabilityTemperatures.map((temperature) => buildCouponEnhancementCandidate(
+      "goal_temperature_recency_730d_" + temperature,
+      "Poisson 730 dni + kalibracja GOALS T=" + temperature,
+      {recency_half_life_days: 730, venue_shrinkage_matches: 4, goal_probability_temperature: temperature},
+      couponGoalCalibrationRows.get(temperature) ?? [],
     )),
     ...xgBlendWeights.map((weight) => buildCouponEnhancementCandidate(
       "xg_recency_730d_weight_" + weight,
@@ -1012,22 +1059,16 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     baseline_label: "Poisson ze świeżością · 730 dni (model live)",
     paired_fixtures: liveCouponBaselineByFixture.size,
     baseline: couponSelectionMetricsForRows([...liveCouponBaselineByFixture.values()], liveCouponBaselineByFixture.size),
+    baseline_package_comparison: compareThreeLegMegaPackageModels(
+      liveCouponPackagePicks,
+      liveCouponPackagePicks,
+    ),
     candidates: couponEnhancementCandidates,
     xg_eligible_targets: xgEligibleTargets,
     methodology: "Chronologiczny podział identycznych targetów: pierwsze 60% development (wybór kandydatów), kolejne 20% validation, ostatnie 20% końcowy holdout. Każdy blok raportuje osobno baseline i kandydata, na tych samych meczach. W każdym meczu wybieramy najwyższy typ P > 65%, maksymalnie jeden typ na mecz; bez historycznych kursów nie mierzymy EV ani ROI.",
   };
 
-  const couponPackagePicks = targets.flatMap((target) => {
-    const row = liveCouponBaselineByFixture.get(target.fixture_id);
-    if (!row?.coupon_pick) return [];
-    return [{
-      fixture_id: target.fixture_id,
-      league_id: target.league_id,
-      kickoff_at: target.kickoff_at,
-      probability_percent: row.coupon_pick.probability * 100,
-      hit: row.coupon_pick.hit,
-    }];
-  });
+  const couponPackagePicks = liveCouponPackagePicks;
   const couponPackageComparison = evaluateThreeLegMegaPackageBacktest(couponPackagePicks);
   const couponPackageThresholdSweep = evaluateThreeLegMegaPackageThresholdSweep(couponPackagePicks);
   const historyMinimums = [5, 6, 8, 10] as const;
