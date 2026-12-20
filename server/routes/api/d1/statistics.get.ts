@@ -216,9 +216,26 @@ export default defineHandler(async(event)=>{
     return result.results??[];
    }))
   ]);
+  const marketCandidateRows=marketPredictionBatches.flat();
+  const marketCandidateMatchIds=[...new Set(marketCandidateRows.map(row=>String(row.match_id??"")).filter(Boolean))];
+  const futureScheduledMatchIds=new Set<string>();
+  for(let offset=0;offset<marketCandidateMatchIds.length;offset+=80){
+   const chunk=marketCandidateMatchIds.slice(offset,offset+80);
+   if(!chunk.length)continue;
+   const result=await db.prepare(
+    "SELECT id,kickoff_at,status FROM matches WHERE owner_id=? AND id IN ("+
+    chunk.map(()=>"?").join(",")+")"
+   ).bind(user.id,...chunk).all<Record<string,unknown>>();
+   for(const row of result.results??[]){
+    const matchId=String(row["id"]??"");
+    const kickoff=Date.parse(String(row["kickoff_at"]??""));
+    if(matchId&&String(row["status"]??"").toLowerCase()==="scheduled"&&
+       Number.isFinite(kickoff)&&kickoff>marketNowMs)futureScheduledMatchIds.add(matchId);
+   }
+  }
   const marketOddsShadow=buildMarketOddsShadowReport(
    marketQuoteResult.results??[],
-   marketPredictionBatches.flat(),
+   marketCandidateRows.filter(row=>futureScheduledMatchIds.has(String(row.match_id??""))),
    marketNowMs
   );
   const providerForecastCounts={
