@@ -432,6 +432,42 @@ export function evaluateThreeLegMegaPackageThresholdSweep(
 
 
 
+export interface CouponMegaAllocationDailyMetrics {
+  complete_days: number;
+  any_win_days: number;
+  any_win_rate_percent: number | null;
+  both_win_days: number;
+  both_win_rate_percent: number | null;
+  weaker_coupon_wins: number;
+  weaker_coupon_count: number;
+  weaker_coupon_hit_rate_percent: number | null;
+  mean_weaker_coupon_probability_percent: number | null;
+}
+
+export interface CouponMegaAllocationBlock {
+  paired_packages: number;
+  baseline: CouponPackageMetrics;
+  balanced: CouponPackageMetrics;
+  hit_rate_change_percentage_points: number | null;
+  brier_improvement: number | null;
+  baseline_daily: CouponMegaAllocationDailyMetrics;
+  balanced_daily: CouponMegaAllocationDailyMetrics;
+  weaker_coupon_hit_rate_change_percentage_points: number | null;
+}
+
+export interface CouponMegaAllocationBacktest {
+  threshold_probability_percent: number;
+  eligible_days: number;
+  days_with_nine_eligible_picks: number;
+  development: CouponMegaAllocationBlock;
+  validation: CouponMegaAllocationBlock;
+  holdout: CouponMegaAllocationBlock;
+  promotion_gate_passed: boolean;
+  promotion_gate_reason: string;
+  methodology: string;
+  limitations: string;
+}
+
 export interface CouponHistoryGatePool {
   minimum_history_matches_per_team: number;
   picks: CouponPackageHistoricalPick[];
@@ -482,6 +518,149 @@ export interface CouponHistoryGateSweep {
   promotion_gate_passed: boolean;
   promotion_gate_reason: string;
 }
+
+function buildBalancedMegaPackages(picks: CouponPackageHistoricalPick[]): PackageOutcome[] {
+  const ordered = [...picks].sort((a, b) =>
+    b.probability_percent - a.probability_percent || a.fixture_id - b.fixture_id);
+  const pool = ordered.slice(3, 9);
+  if (pool.length !== 6) return [];
+  let best: { first: CouponPackageHistoricalPick[]; second: CouponPackageHistoricalPick[]; weakest: number; total: number; gap: number } | null = null;
+  // Enumerate the ten unique 3+3 partitions. Fix rank 4 in the first group
+  // to avoid evaluating mirrored combinations twice.
+  for (let firstIndex = 1; firstIndex < pool.length - 1; firstIndex += 1) {
+    for (let secondIndex = firstIndex + 1; secondIndex < pool.length; secondIndex += 1) {
+      const firstIndexes = new Set([0, firstIndex, secondIndex]);
+      const first = pool.filter((_, index) => firstIndexes.has(index));
+      const second = pool.filter((_, index) => !firstIndexes.has(index));
+      const p1 = first.reduce((value, pick) => value * pick.probability_percent / 100, 1);
+      const p2 = second.reduce((value, pick) => value * pick.probability_percent / 100, 1);
+      const weakest = Math.min(p1, p2), total = p1 + p2, gap = Math.abs(p1 - p2);
+      if (!best || weakest > best.weakest + 1e-12 ||
+          (Math.abs(weakest - best.weakest) <= 1e-12 && total > best.total + 1e-12) ||
+          (Math.abs(weakest - best.weakest) <= 1e-12 &&
+           Math.abs(total - best.total) <= 1e-12 && gap < best.gap - 1e-12)) {
+        best = { first, second, weakest, total, gap };
+      }
+    }
+  }
+  if (!best) return [];
+  const first = buildPackage(best.first), second = buildPackage(best.second);
+  return first && second ? [first, second] : [];
+}
+
+function dailyAllocationMetrics(days: Array<{ packages: PackageOutcome[] }>): CouponMegaAllocationDailyMetrics {
+  if (!days.length) return {
+    complete_days: 0, any_win_days: 0, any_win_rate_percent: null,
+    both_win_days: 0, both_win_rate_percent: null,
+    weaker_coupon_wins: 0, weaker_coupon_count: 0,
+    weaker_coupon_hit_rate_percent: null, mean_weaker_coupon_probability_percent: null,
+  };
+  const any = days.filter((day) => day.packages.some((item) => item.hit)).length;
+  const both = days.filter((day) => day.packages.length === 2 && day.packages.every((item) => item.hit)).length;
+  const weaker = days.flatMap((day) => {
+    const ordered = [...day.packages].sort((a, b) => a.probability - b.probability);
+    return ordered[0] ? [ordered[0]] : [];
+  });
+  const weakerWins = weaker.filter((item) => item.hit).length;
+  const meanWeaker = weaker.length
+    ? weaker.reduce((sum, item) => sum + item.probability, 0) / weaker.length
+    : null;
+  return {
+    complete_days: days.length,
+    any_win_days: any,
+    any_win_rate_percent: Math.round(any / days.length * 1000) / 10,
+    both_win_days: both,
+    both_win_rate_percent: Math.round(both / days.length * 1000) / 10,
+    weaker_coupon_wins: weakerWins,
+    weaker_coupon_count: weaker.length,
+    weaker_coupon_hit_rate_percent: weaker.length ? Math.round(weakerWins / weaker.length * 1000) / 10 : null,
+    mean_weaker_coupon_probability_percent: meanWeaker == null ? null : Math.round(meanWeaker * 1000) / 10,
+  };
+}
+
+/**
+ * Compare contiguous ranks 4–6 / 7–9 against an exhaustive 3+3 allocation
+ * that maximizes the lower predicted coupon probability. The six fixtures are
+ * identical in both strategies; outcomes are never used to select the split.
+ */
+export function evaluateThreeLegMegaBalancedAllocationBacktest(
+  picksInput: CouponPackageHistoricalPick[],
+  minimumProbabilityPercent = 65,
+): CouponMegaAllocationBacktest {
+  if (!Number.isFinite(minimumProbabilityPercent) || minimumProbabilityPercent < 65 || minimumProbabilityPercent > 95) {
+    throw new Error("Threshold musi mieścić się w zakresie 65–95%.");
+  }
+  const eligibleInput = picksInput.filter((pick) => pick.probability_percent > minimumProbabilityPercent);
+  const picksByDate = normalizedHistoryGatePicks(eligibleInput);
+  const dates = [...picksByDate.keys()].sort();
+  const developmentEnd = Math.floor(dates.length * 0.6);
+  const validationEnd = Math.floor(dates.length * 0.8);
+  const blocks = {
+    development: dates.slice(0, developmentEnd),
+    validation: dates.slice(developmentEnd, validationEnd),
+    holdout: dates.slice(validationEnd),
+  };
+  const compare = (blockDates: string[]): CouponMegaAllocationBlock => {
+    const base: PackageOutcome[] = [], balanced: PackageOutcome[] = [];
+    const baseDays: Array<{ packages: PackageOutcome[] }> = [];
+    const balancedDays: Array<{ packages: PackageOutcome[] }> = [];
+    for (const date of blockDates) {
+      const picks = picksByDate.get(date) ?? [];
+      if (picks.length < 9) continue;
+      const basePackages = buildBaselinePackages(picks);
+      const balancedPackages = buildBalancedMegaPackages(picks);
+      if (basePackages.length !== 2 || balancedPackages.length !== 2) continue;
+      base.push(...basePackages); balanced.push(...balancedPackages);
+      baseDays.push({ packages: basePackages }); balancedDays.push({ packages: balancedPackages });
+    }
+    const baseline = metric(base), candidate = metric(balanced);
+    const baselineDaily = dailyAllocationMetrics(baseDays), balancedDaily = dailyAllocationMetrics(balancedDays);
+    return {
+      paired_packages: Math.min(base.length, balanced.length),
+      baseline, balanced: candidate,
+      hit_rate_change_percentage_points: baseline.hit_rate_percent == null || candidate.hit_rate_percent == null
+        ? null : Math.round((candidate.hit_rate_percent - baseline.hit_rate_percent) * 10) / 10,
+      brier_improvement: baseline.brier_score == null || candidate.brier_score == null
+        ? null : Math.round((baseline.brier_score - candidate.brier_score) * 10000) / 10000,
+      baseline_daily, balanced_daily,
+      weaker_coupon_hit_rate_change_percentage_points:
+        baselineDaily.weaker_coupon_hit_rate_percent == null || balancedDaily.weaker_coupon_hit_rate_percent == null
+          ? null : Math.round((balancedDaily.weaker_coupon_hit_rate_percent -
+            baselineDaily.weaker_coupon_hit_rate_percent) * 10) / 10,
+    };
+  };
+  const development = compare(blocks.development), validation = compare(blocks.validation), holdout = compare(blocks.holdout);
+  const enough = validation.paired_packages >= 30 && holdout.paired_packages >= 30;
+  const weakImproved = (b: CouponMegaAllocationBlock) =>
+    b.weaker_coupon_hit_rate_change_percentage_points != null &&
+    b.weaker_coupon_hit_rate_change_percentage_points > 0;
+  const averageSafe = (b: CouponMegaAllocationBlock) =>
+    b.hit_rate_change_percentage_points != null && b.hit_rate_change_percentage_points >= -1;
+  const brierSafe = (b: CouponMegaAllocationBlock) => b.brier_improvement != null && b.brier_improvement >= -0.01;
+  const passed = enough && weakImproved(validation) && weakImproved(holdout) &&
+    averageSafe(validation) && averageSafe(holdout) && brierSafe(validation) && brierSafe(holdout);
+  const reason = !enough
+    ? "Walidacja i nietknięty holdout wymagają co najmniej 30 parowanych kuponów każdy."
+    : !weakImproved(validation) || !weakImproved(holdout)
+      ? "Wyrównany podział nie poprawił trafności słabszego kuponu jednocześnie na walidacji i holdoucie."
+      : !averageSafe(validation) || !averageSafe(holdout)
+        ? "Łączna trafność wszystkich kuponów MEGA spadła o więcej niż 1 pp na walidacji lub holdoucie."
+        : !brierSafe(validation) || !brierSafe(holdout)
+          ? "Brier pełnych kuponów pogorszył się o więcej niż 0,01 na walidacji lub holdoucie."
+          : "Wyrównany podział poprawił słabszy kupon bez istotnego pogorszenia łącznej trafności i Brier.";
+  return {
+    threshold_probability_percent: minimumProbabilityPercent,
+    eligible_days: dates.length,
+    days_with_nine_eligible_picks: dates.filter((date) => (picksByDate.get(date)?.length ?? 0) >= 9).length,
+    development, validation, holdout,
+    promotion_gate_passed: passed,
+    promotion_gate_reason: reason,
+    methodology: "Dla każdego dnia wybieramy identyczne 3 MAIN i sześć kolejnych unikalnych typów >" +
+      minimumProbabilityPercent + "%. Baseline grupuje rankingi 4–6 i 7–9. Kandydat sprawdza wszystkie 10 unikalnych podziałów 3+3 i maksymalizuje niższe przewidywane prawdopodobieństwo kuponu; rozstrzyga wyższa suma. Wyniki nie uczestniczą w wyborze. Chronologiczny podział 60/20/20 jest ustalany na tych samych dniach.",
+    limitations: "Archiwum nie zawiera historycznych kursów, więc test nie odtwarza EV >= +3%, świeżości kursów ani ROI. To test rozdziału tych samych sześciu typów między dwa MEGA; przed wdrożeniem wymagany jest test z rzeczywistymi, świeżymi kursami.",
+  };
+}
+
 
 function normalizedHistoryGatePicks(
   input: CouponPackageHistoricalPick[],
