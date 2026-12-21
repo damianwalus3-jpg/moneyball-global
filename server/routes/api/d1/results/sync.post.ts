@@ -74,7 +74,7 @@ export default defineHandler(async (event) => {
     if (!startRecord.success) {
       return jsonResponse({ ok: false, error: "RESULT_SYNC_START_FAILED" }, 503);
     }
-    if (startRecord.meta.changes !== 1) {
+    if ((startRecord.meta?.changes ?? 0) !== 1) {
       return jsonResponse({ ok: false, error: "RESULT_SYNC_ALREADY_RUNNING" }, 409);
     }
 
