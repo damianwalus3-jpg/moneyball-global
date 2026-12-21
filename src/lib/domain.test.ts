@@ -10,6 +10,7 @@ import {
   buildJackpotCoupon,
   buildJackpotCouponCandidatesForLiveQuotes,
   buildAutomaticCouponPackage,
+  buildAutomaticCouponGenerationGroups,
   requiredUniqueMatchesForAutomaticCouponPackage,
   couponPayout,
   couponStatus,
@@ -142,6 +143,31 @@ describe("expanded automatic package request IDs", () => {
     expect(new Set([firstMain, secondMain, thirdMain]).size).toBe(3);
     expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", -1)).toThrow();
     expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", 99)).toThrow();
+  });
+});
+
+describe("automatic coupon allocation priority", () => {
+  it("reserves the high-confidence JACKPOT opportunity after MAIN and before MEGA consumes remaining fixtures", () => {
+    expect(buildAutomaticCouponGenerationGroups({
+      main: 3,
+      mega: 2,
+      jackpot: 1,
+      tadzia: 1,
+    })).toEqual([
+      { type: "MAIN", count: 3 },
+      { type: "JACKPOT", count: 1 },
+      { type: "MEGA", count: 2 },
+      { type: "TADZIA", count: 1 },
+    ]);
+  });
+
+  it("keeps partial groups ordered and removes missing or invalid counts", () => {
+    expect(buildAutomaticCouponGenerationGroups({
+      main: 0,
+      mega: 1.8,
+      jackpot: 0,
+      tadzia: -2,
+    })).toEqual([{ type: "MEGA", count: 1 }]);
   });
 });
 

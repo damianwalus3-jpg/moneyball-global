@@ -23,6 +23,34 @@ export const ACTIVE_MODEL_VERSION = "MONEYBALL GLOBAL 3.8";
 
 export type AutomaticCouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
+export interface AutomaticCouponGenerationCounts {
+  main: number;
+  mega: number;
+  jackpot: number;
+  tadzia: number;
+}
+
+/**
+ * Reserve strict, high-confidence JACKPOT candidates before MEGA consumes
+ * remaining fixtures. MAIN stays first; MEGA receives the residual pool.
+ */
+export function buildAutomaticCouponGenerationGroups(
+  counts: AutomaticCouponGenerationCounts,
+): Array<{ type: AutomaticCouponType; count: number }> {
+  const values: Array<{ type: AutomaticCouponType; count: number }> = [
+    { type: "MAIN", count: counts.main },
+    { type: "JACKPOT", count: counts.jackpot },
+    { type: "MEGA", count: counts.mega },
+    { type: "TADZIA", count: counts.tadzia },
+  ];
+  return values.flatMap(({ type, count }) => {
+    if (!Number.isFinite(count)) return [];
+    const safeCount = Math.max(0, Math.floor(count));
+    return safeCount > 0 ? [{ type, count: safeCount }] : [];
+  });
+}
+
+
 export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCouponType): string {
   const compactDate = dateKey.replace(/-/g, "");
   if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");

@@ -191,3 +191,11 @@ Data: 2026-12-21
 - Partial supply behavior remains: MAIN writes as many eligible singles as exist; MEGA writes only complete three-leg coupons; JACKPOT writes only when at least three eligible distinct fixtures and all fresh-price / P / EV / total-odds rules pass. No weak or incomplete MEGA is manufactured.
 - Added regression tests for three MAIN singles on distinct matches, disjoint MEGA fixture sets, a one-MEGA-only supply of exactly three fixtures, and preservation of an alternate market after a rejected prediction.
 - This is a package-diversity/integrity correction. It does not claim improved prediction accuracy or profitability. Full CI is required before considering Stage 2 code verification complete.
+
+
+## Stage 2 audit addendum — allocation priority for strict JACKPOT
+
+- Identified an allocation-order defect: the live generator previously filled two standard MEGA coupons before attempting JACKPOT. MEGA accepts calibrated P>65% / EV>=+3%, while JACKPOT requires calibrated P>=75% / EV>=+5% and AKO 2.80–3.00. With limited daily fixture supply, MEGA could reserve the strongest fixtures first and leave too few high-confidence fixtures for JACKPOT.
+- Added a shared, unit-tested daily group ordering helper: MAIN → JACKPOT → MEGA → TADZIA. MAIN remains first; JACKPOT now gets first access to the strictest candidate pool; MEGA then uses only fixtures not consumed by a successfully saved Jackpot. If Jackpot cannot be completed, its failed candidates are not fixture-reserved and MEGA still proceeds.
+- This is a risk-allocation/priority correction, not a claim that more Jackpot coupons or higher hit rate are guaranteed. Server validation, P/EV thresholds, fresh quote checks, AKO band and fixed €5 virtual stake remain unchanged.
+- Added tests for normal and partial group order. Full Moneyball CI required before verification is complete.
