@@ -1184,7 +1184,6 @@ function Mecze(){
         </div>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isLoading&&<p className="mt-1 text-[11px] text-muted-foreground">Pobieram kalibrację rynku…</p>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isError&&<p className="mt-1 text-[11px] text-warning">Nie udało się odczytać profilu kalibracji. P surowe nie jest tu przedstawiane jako prawdopodobieństwo po korekcie.</p>}
-        {odds!=null&&}
         <p className="mt-1 text-[11px] text-muted-foreground">Do bieżącej decyzji i EV wykorzystuje się tylko świeży, potwierdzony kurs. Pierwszy kurs pozostaje niezmienny jako zapis historyczny. Przy tworzeniu kuponu serwer ponownie pobiera aktualną cenę dla tego samego rynku.</p>
 
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{val(p["rejection_reason"]??p["rationale"])}</p>
