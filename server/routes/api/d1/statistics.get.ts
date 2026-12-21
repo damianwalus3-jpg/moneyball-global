@@ -350,16 +350,29 @@ export default defineHandler(async(event)=>{
   let couponPackageQuality:ReturnType<typeof buildCouponPackageQualityReport>;
   try{
    const couponPackageRows=await db.prepare(
-    "SELECT c.id,c.coupon_type,c.status,c.target_legs,c.combined_probability,c.source_class,c.created_at, "+
-    "(SELECT COUNT(*) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS leg_count, "+
-    "(SELECT SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='won' THEN 1 ELSE 0 END) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS won_legs, "+
-    "(SELECT SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='lost' THEN 1 ELSE 0 END) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS lost_legs, "+
-    "(SELECT SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='void' THEN 1 ELSE 0 END) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS void_legs, "+
-    "(SELECT SUM(CASE WHEN lower(trim(COALESCE(l.status,''))) IN ('pending','open','in_play') THEN 1 ELSE 0 END) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS pending_legs "+
-    "FROM coupons c WHERE c.owner_id=? AND c.created_at>=? "+
-    "AND upper(trim(COALESCE(c.coupon_type,''))) IN ('MAIN','MEGA','JACKPOT','TADZIA','TEST') "+
-    "AND lower(trim(COALESCE(c.status,''))) IN ('won','lost','void','cancelled','canceled','pending','open','in_play') "+
-    "ORDER BY c.created_at DESC LIMIT 5000"
+    "WITH coupon_scope AS ("+
+    " SELECT id,owner_id,coupon_type,status,target_legs,combined_probability,source_class,created_at "+
+    " FROM coupons WHERE owner_id=? AND created_at>=? "+
+    " AND upper(trim(COALESCE(coupon_type,''))) IN ('MAIN','MEGA','JACKPOT','TADZIA','TEST') "+
+    " AND lower(trim(COALESCE(status,''))) IN ('won','lost','void','cancelled','canceled','pending','open','in_play') "+
+    " ORDER BY created_at DESC LIMIT 5000"+
+    "), leg_summary AS ("+
+    " SELECT l.owner_id,l.coupon_id,COUNT(*) AS leg_count,"+
+    " SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='won' THEN 1 ELSE 0 END) AS won_legs,"+
+    " SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='lost' THEN 1 ELSE 0 END) AS lost_legs,"+
+    " SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='void' THEN 1 ELSE 0 END) AS void_legs,"+
+    " SUM(CASE WHEN lower(trim(COALESCE(l.status,''))) IN ('pending','open','in_play') THEN 1 ELSE 0 END) AS pending_legs"+
+    " FROM coupon_legs l INNER JOIN coupon_scope c ON c.owner_id=l.owner_id AND c.id=l.coupon_id"+
+    " GROUP BY l.owner_id,l.coupon_id"+
+    ") "+
+    "SELECT c.id,c.coupon_type,c.status,c.target_legs,c.combined_probability,c.source_class,c.created_at,"+
+    " COALESCE(ls.leg_count,0) AS leg_count,"+
+    " COALESCE(ls.won_legs,0) AS won_legs,"+
+    " COALESCE(ls.lost_legs,0) AS lost_legs,"+
+    " COALESCE(ls.void_legs,0) AS void_legs,"+
+    " COALESCE(ls.pending_legs,0) AS pending_legs "+
+    "FROM coupon_scope c LEFT JOIN leg_summary ls ON ls.owner_id=c.owner_id AND ls.coupon_id=c.id "+
+    "ORDER BY c.created_at DESC"
    ).bind(user.id,COUPON_HISTORY_START_UTC).all<SettledCouponPackageRow>();
    couponPackageQuality=buildCouponPackageQualityReport(couponPackageRows.results??[]);
   }catch(error){
