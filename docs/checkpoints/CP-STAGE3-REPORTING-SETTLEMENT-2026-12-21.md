@@ -7,7 +7,7 @@ Date: 2026-12-21 (Europe/Brussels)
 - Repository: `damianwalus3-jpg/moneyball-global`
 - Working branch: `fix/match-analysis-integrity-audit-20261221`
 - PR: #395 — **Harden full match analysis integrity and quote reuse**
-- Current verified branch head: `5c5f567cf362184ae673cccfca0daff391ed3a51`
+- Current verified branch head: `d9f8d72017885d7dfb790ac1f04e79c8070d0b90` (code); checkpoint documentation update follows in a separate commit.
 - PR #395 remains **open / Draft**. This checkpoint does not authorize or claim a merge or production deployment.
 - Reference policy: `docs/checkpoints/CP-COUPON-TYPE-FINANCIAL-STATS-2026-12-20.md` and `docs/D1_SETTLEMENT_RETRY_SAFETY_CHECKPOINT_2026-12-17.md`.
 
@@ -52,12 +52,12 @@ Date: 2026-12-21 (Europe/Brussels)
 
 ## Automated verification
 
-Latest verified head: `5c5f567cf362184ae673cccfca0daff391ed3a51`
+Latest verified code head: `d9f8d72017885d7dfb790ac1f04e79c8070d0b90`
 
-GitHub Actions PR CI run: [50874161410](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50874161410) — **SUCCESS**.
+GitHub Actions PR CI run: [50876965031](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50876965031) — **SUCCESS**.
 
 - Test files: **83 passed**
-- Tests: **845 passed**
+- Tests: **850 passed**
 - Supabase Edge Runtime type dependency and Edge Function type-check: PASS
 - D1 migration utilities and bounded/idempotent import validation: PASS
 - TypeScript `bunx tsc --noEmit`: PASS
@@ -82,3 +82,40 @@ GitHub Actions PR CI run: [50874161410](https://github.com/damianwalus3-jpg/mone
 ## Handoff
 
 Continue from this checkpoint and PR #395. Stage 3's code and automated CI are green at the head SHA above, but production deployment and authenticated end-to-end verification remain open gates. Preserve the existing historical data and do not fabricate or backfill missing historical payouts.
+
+
+## Follow-up verification — 2026-12-21 evening
+
+Verified code head: `d9f8d72017885d7dfb790ac1f04e79c8070d0b90`.
+
+Additional fixes included after the earlier 845-test checkpoint:
+
+- **Conflicting duplicate history snapshots:** status conflicts, finance-ledger conflicts and settlement-date conflicts are tracked separately. A conflicting financial snapshot makes financial totals unavailable; a status conflict is not guessed for hit-rate; a date-only conflict suppresses the ambiguous monthly bucket without discarding otherwise consistent all-time financial evidence.
+- **Immutable decision snapshot:** coupon history and page-data mapping no longer backfill market, selection, probability or odds from a mutable prediction row. The persisted coupon leg remains the decision record. A linked prediction may still be used only to recover canonical fixture identity for legacy rows.
+- **JACKPOT structure:** at least three saved legs are required before a combined AKO or potential return can be displayed. Partial two-leg coupons remain unavailable even when legacy combined odds or potential return columns are populated. Variable-leg JACKPOT uses the actual saved leg count, not the number of quote snapshots.
+- **Legacy cancellation status:** `cancelled` and `canceled` normalize consistently in the coupon list, hit-rate calculations, finance reports and refund validation.
+- **Idempotent return timestamp:** an existing coupon return upsert may correct the amount/note but does not rewrite `occurred_at`. Replaying an already-cancelled coupon therefore cannot move the historical refund into a later day/month. A regression assertion covers this.
+- **Health audit parity:** the aggregate finance-integrity query now flags a won positive-stake coupon when the return is not greater than the stake, as well as negative winning returns. This matches the shared ledger validator used by ROI and coupon cards.
+- **Refresh consistency:** coupon mutations invalidate coupon history and finance-summary queries; manual Statistics refresh refetches both forecast statistics and the coupon-history data used by the per-type cards.
+
+Latest PR CI: [50876965031](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50876965031) — **SUCCESS**.
+
+- Test files: **83 passed**
+- Tests: **850 passed**
+- Edge Function type-check: PASS
+- TypeScript: PASS
+- Production build: PASS
+- Cloudflare Cron/scheduled handler: PASS
+- Wrangler Worker bindings dry-run: PASS
+
+The current branch remains `fix/match-analysis-integrity-audit-20261221`; PR #395 remains open and Draft. No merge, production deployment, D1 migration or authenticated Android E2E was performed. No production coupon, result, transaction, bankroll or historical record was changed.
+
+## Remaining Stage 3 acceptance gates
+
+1. Review the complete PR #395 diff as one change set; the PR is still Draft and has broader Stage 1/2 code in addition to this Stage 3 work.
+2. After an approved merge, verify the exact merge SHA's Cloudflare deployment and production health for all four D1 databases.
+3. In the authenticated Android app, trace one genuinely due fixture from independent two-source final-result confirmation through prediction/coupon-leg settlement, exactly one stake and return (or loss/refund), balance rebuild, and matching Statistics/Tracker/Bankroll history.
+4. Inspect the deployed scheduled result-sync report after a run that actually processes at least one coupon-linked fixture. A scheduler run with no due matches is not settlement proof.
+5. Recheck the deployed Statistics, Coupons, Tracker and Bankroll pages. Only after these steps may Stage 3 be called production-complete.
+
+Automated code verification is green; production completion is **not** claimed until the above gates pass.
