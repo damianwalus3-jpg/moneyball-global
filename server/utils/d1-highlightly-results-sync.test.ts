@@ -430,6 +430,91 @@ describe("Highlightly sanitized recent-run health history", () => {
     expect(JSON.stringify(rows)).not.toContain("raw detail");
   });
 
+  it("preserves offset-200 resume and final offset-400 completion as separate auditable runs", () => {
+    const rows = summarizeD1HighlightlyRunHistory([
+      {
+        scheduled_at: "2026-12-21T23:15:26.000Z",
+        completed_at: "2026-12-21T23:15:44.000Z",
+        status: "partial",
+        due_matches: 407,
+        provider_dates_requested: 1,
+        matched_fixtures: 10,
+        verified_results_saved: 9,
+        provider_errors: "[]",
+        summary: JSON.stringify({
+          provider_date_selected: "2026-12-19",
+          provider_offset_start: 200,
+          provider_next_offset: 400,
+          provider_has_more_pages: true,
+          provider_cursor_resumed: true,
+          provider_quota_exhausted: false,
+          provider_pages_fetched: 2,
+          provider_matches_available: 439,
+          provider_events_parsed_for_date: 200,
+          cursor_date_matches_loaded: 111,
+        }),
+      },
+      {
+        scheduled_at: "2026-12-21T23:45:26.000Z",
+        completed_at: "2026-12-21T23:45:42.000Z",
+        status: "success",
+        due_matches: 407,
+        provider_dates_requested: 1,
+        matched_fixtures: 2,
+        verified_results_saved: 2,
+        provider_errors: "[]",
+        summary: JSON.stringify({
+          provider_date_selected: "2026-12-19",
+          provider_offset_start: 400,
+          provider_next_offset: null,
+          provider_has_more_pages: false,
+          provider_cursor_resumed: true,
+          provider_quota_exhausted: false,
+          provider_pages_fetched: 1,
+          provider_matches_available: 439,
+          provider_events_parsed_for_date: 39,
+          cursor_date_matches_loaded: 111,
+        }),
+      },
+    ]);
+    expect(rows).toMatchObject([
+      {
+        provider_offset_start: 200,
+        provider_next_offset: 400,
+        provider_has_more_pages: true,
+        provider_cursor_resumed: true,
+        provider_pages_fetched: 2,
+        provider_matches_available: 439,
+        provider_events_parsed_for_date: 200,
+      },
+      {
+        provider_offset_start: 400,
+        provider_next_offset: null,
+        provider_has_more_pages: false,
+        provider_cursor_resumed: true,
+        provider_pages_fetched: 1,
+        provider_matches_available: 439,
+        provider_events_parsed_for_date: 39,
+      },
+    ]);
+  });
+
+  it("reports only the number of stored provider errors", () => {
+    const rows = summarizeD1HighlightlyRunHistory([{
+      scheduled_at: "2026-12-21T23:15:26.000Z",
+      completed_at: "2026-12-21T23:15:44.000Z",
+      status: "partial",
+      due_matches: 1,
+      provider_dates_requested: 1,
+      matched_fixtures: 0,
+      verified_results_saved: 0,
+      provider_errors: JSON.stringify(["provider error detail A", "provider error detail B"]),
+      summary: JSON.stringify({ provider_offset_start: 200 }),
+    }]);
+    expect(rows[0]?.provider_errors_count).toBe(2);
+    expect(JSON.stringify(rows)).not.toContain("provider error detail");
+  });
+
   it("handles malformed summaries and missing optional pagination fields without throwing", () => {
     expect(summarizeD1HighlightlyRunHistory([{
       scheduled_at: null,
