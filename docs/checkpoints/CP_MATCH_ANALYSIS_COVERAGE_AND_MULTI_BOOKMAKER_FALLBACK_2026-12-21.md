@@ -224,3 +224,11 @@ Data: 2026-12-21
 - PAPER source labels are normalized case-insensitively and excluded from official finance.
 - Regression tests cover actual return differing from `potential_return`, missing and duplicate return rows, and refunds included in both cash-flow totals and ROI.
 - Further stage 3 checks (automatic reconciliation, lost-coupon unresolved legs and JACKPOT structure) are committed separately in the same Draft PR.
+
+
+## Stage 3 — source-of-truth finance endpoint (2026-12-21)
+
+- The legacy coupon-finance API now reads the owner-scoped, coupon-linked return transaction and transaction count from the bankroll ledger.
+- It no longer reconstructs cash payout from odds × stake. Odds remain informational; missing/duplicate/unexpected return rows return an incomplete payout instead of an estimate.
+- Cancelled coupons are included as refunds in this finance view while they remain outside the won/lost hit-rate denominator.
+- PAPER rows are excluded using case-insensitive, whitespace-normalized source classification.

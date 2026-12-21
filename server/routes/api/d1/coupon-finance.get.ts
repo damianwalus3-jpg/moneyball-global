@@ -1,8 +1,9 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding } from "../../../utils/d1-auth";
 import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
+import { getCouponLedgerFinancials } from "../../../../src/lib/coupon-analytics";
 
-type CouponRow = { id: string; name: string; coupon_type: string; status: string; stake: number | null; combined_odds: number | null; settled_at: string | null; created_at: string; source_class: string | null };
+type CouponRow = { id: string; name: string; coupon_type: string; status: string; stake: number | null; combined_odds: number | null; settled_at: string | null; created_at: string; source_class: string | null; recorded_return: number | null; return_transaction_count: number };
 type LegRow = { id: string; coupon_id: string; prediction_id: string | null; odds: number | null; status: string };
 type PredictionOdds = { id: string; odds: number | null };
 type FinanceRow = { id: string; name: string; coupon_type: string; status: "won" | "lost" | "void"; stake: number | null; odds: number | null; settled_at: string; payout: number | null; net: number | null };
@@ -53,8 +54,16 @@ export default defineHandler(async (event) => {
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
   try {
     const couponsResult = await db.prepare(
-      "SELECT id, name, coupon_type, status, stake, combined_odds, settled_at, created_at, source_class FROM coupons WHERE owner_id = ? AND lower(status) IN ('won','lost','void') AND COALESCE(source_class, 'UNCLASSIFIED') <> 'PAPER'",
-    ).bind(user.id).all<CouponRow>();
+      "WITH coupon_returns AS (" +
+      " SELECT owner_id, coupon_id, COUNT(*) AS return_transaction_count, ROUND(SUM(ABS(amount)), 2) AS recorded_return " +
+      " FROM bankroll_transactions WHERE owner_id = ? AND coupon_id IS NOT NULL AND lower(COALESCE(transaction_type, '')) = 'return' " +
+      " GROUP BY owner_id, coupon_id" +
+      ") SELECT c.id, c.name, c.coupon_type, c.status, c.stake, c.combined_odds, c.settled_at, c.created_at, c.source_class, " +
+      " COALESCE(cr.recorded_return, 0) AS recorded_return, COALESCE(cr.return_transaction_count, 0) AS return_transaction_count " +
+      "FROM coupons c LEFT JOIN coupon_returns cr ON cr.owner_id = c.owner_id AND cr.coupon_id = c.id " +
+      "WHERE c.owner_id = ? AND lower(c.status) IN ('won','lost','void','cancelled','canceled') " +
+      "AND upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER'",
+    ).bind(user.id,user.id).all<CouponRow>();
     const coupons = couponsResult.results ?? [];
     const couponIds = coupons.map((row) => row.id);
     const legs: LegRow[] = [];
@@ -81,16 +90,17 @@ export default defineHandler(async (event) => {
       const oddsComplete = legOdds.length > 0 && legOdds.every((value) => value != null && Number.isFinite(Number(value)) && Number(value) > 1);
       const activeOdds = oddsComplete ? legOdds.reduce<number>((product, value) => product * Number(value), 1) : null;
       const effectiveOdds = activeOdds ?? (coupon.combined_odds != null && coupon.combined_odds > 1 ? Number(coupon.combined_odds) : 1);
-      const status = String(coupon.status).toLowerCase() as "won" | "lost" | "void";
-      let payout: number | null = null;
-      if (coupon.stake == null) payout = null;
-      else if (Number(coupon.stake) === 0) payout = 0;
-      else if (status === "lost") payout = 0;
-      else if (status === "void") payout = Number(coupon.stake);
-      else if (status === "won" && [1, 3].includes(couponLegs.length) &&
-          (activeLegs.length === 0 || oddsComplete || Number(coupon.combined_odds ?? 0) > 1)) {
-        payout = money(Number(coupon.stake) * effectiveOdds);
-      }
+      const rawStatus = String(coupon.status).toLowerCase();
+      const status: "won" | "lost" | "void" =
+        rawStatus === "won" || rawStatus === "lost" ? rawStatus : "void";
+      const financial = getCouponLedgerFinancials({
+        status: rawStatus,
+        stake: coupon.stake,
+        recorded_return: coupon.recorded_return,
+        return_transaction_count: coupon.return_transaction_count,
+        source_class: coupon.source_class,
+      });
+      const payout = financial.payout;
       const settledAt = coupon.settled_at ?? coupon.created_at;
       return {
         id: coupon.id,
@@ -101,7 +111,7 @@ export default defineHandler(async (event) => {
         odds: coupon.combined_odds == null ? (activeOdds == null ? null : money(activeOdds)) : Number(coupon.combined_odds),
         settled_at: settledAt,
         payout,
-        net: payout == null || coupon.stake == null ? null : money(payout - Number(coupon.stake)),
+        net: financial.netProfit,
       };
     }).sort((left, right) => Date.parse(right.settled_at) - Date.parse(left.settled_at));
 
