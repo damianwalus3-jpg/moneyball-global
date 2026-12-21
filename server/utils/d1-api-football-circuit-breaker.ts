@@ -43,18 +43,18 @@ export function buildD1ApiFootballCircuitBreakerQuery(): string {
       "((" +
         "SELECT " + resultSyncBlockedUntil + " AS blocked_until_ms " +
         "FROM moneyball_result_sync_runs WHERE " + resultSyncWhere +
-        " ORDER BY blocked_until_ms DESC LIMIT 1" +
+        " ORDER BY blocked_until_ms DESC, scheduled_at DESC, id DESC LIMIT 1" +
       "), (" +
         "SELECT CASE WHEN summary IS NOT NULL AND json_valid(summary) = 0 " +
           "THEN 'results_sync_invalid_summary' " +
           "WHEN status = 'running' THEN 'results_sync_in_progress' ELSE 'results_sync' END " +
         "FROM moneyball_result_sync_runs WHERE " + resultSyncWhere +
-        " ORDER BY " + resultSyncBlockedUntil + " DESC LIMIT 1" +
+        " ORDER BY " + resultSyncBlockedUntil + " DESC, scheduled_at DESC, id DESC LIMIT 1" +
       "), (" +
         "SELECT CASE WHEN summary IS NOT NULL AND json_valid(summary) = 0 " +
           "THEN 'COOLDOWN_STATE_INVALID' ELSE 'RATE_LIMIT' END " +
         "FROM moneyball_result_sync_runs WHERE " + resultSyncWhere +
-        " ORDER BY " + resultSyncBlockedUntil + " DESC LIMIT 1" +
+        " ORDER BY " + resultSyncBlockedUntil + " DESC, scheduled_at DESC, id DESC LIMIT 1" +
       ")), " +
       "((SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 " +
         "FROM mb_european_archive_catalog " +
