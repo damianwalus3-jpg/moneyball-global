@@ -1,6 +1,11 @@
 import { defineHandler } from "nitro";
 import { isD1PendingSettlementStatus } from "../../../../utils/d1-results-settlement";
 import {
+  isOfficialD1CouponFinanceSource,
+  buildD1CouponStakeInsertSql,
+  buildD1CouponReturnUpsertSql,
+} from "../../../../utils/d1-coupon-finance";
+import {
   getD1Environment,
   getSessionUser,
   jsonResponse,
@@ -40,6 +45,33 @@ export default defineHandler(async (event) => {
 
     if (!coupon) return jsonResponse({ ok: false, error: "COUPON_NOT_FOUND" }, 404);
     if (coupon.status === "cancelled") {
+      if (isOfficialD1CouponFinanceSource(coupon.source_class)) {
+        const now = new Date().toISOString();
+        const repair = await db.batch([
+          db.prepare(buildD1CouponStakeInsertSql()).bind(
+            crypto.randomUUID(), now, "Stawka kuponu " + (coupon.name ?? "MONEYBALL"),
+            couponId, user.id, "cancelled",
+          ),
+          db.prepare(buildD1CouponReturnUpsertSql()).bind(
+            crypto.randomUUID(), Number(coupon.stake ?? 0), now,
+            "Zwrot anulowanego kuponu: " + (coupon.name ?? "MONEYBALL"),
+            couponId, user.id, "cancelled",
+          ),
+          db.prepare(
+            "WITH ledger AS (" +
+              " SELECT id, ROUND(SUM(CASE " +
+              " WHEN transaction_type IN ('deposit','return') THEN ABS(amount) " +
+              " WHEN transaction_type = 'adjustment' THEN amount ELSE -ABS(amount) END) " +
+              " OVER (ORDER BY occurred_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), 2) AS running_balance " +
+              " FROM bankroll_transactions WHERE owner_id = ?" +
+              ") UPDATE bankroll_transactions SET balance_after = " +
+              "(SELECT running_balance FROM ledger WHERE ledger.id = bankroll_transactions.id) WHERE owner_id = ?",
+          ).bind(user.id, user.id),
+        ]);
+        if (repair.some(result => !result.success)) {
+          return jsonResponse({ ok: false, error: "COUPON_CANCEL_FAILED" }, 503);
+        }
+      }
       const [currentBalance, existingRefund] = await Promise.all([
         db.prepare(
           "SELECT balance_after FROM bankroll_transactions WHERE owner_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 1",
@@ -52,7 +84,7 @@ export default defineHandler(async (event) => {
         ok: true,
         coupon_id: couponId,
         status: "cancelled",
-        refund: coupon.source_class === "PAPER" ? 0 : Number(existingRefund?.amount ?? 0),
+        refund: isOfficialD1CouponFinanceSource(coupon.source_class) ? Number(existingRefund?.amount ?? 0) : 0,
         balance: currentBalance?.balance_after ?? null,
         idempotent_replay: true,
       });
@@ -71,23 +103,14 @@ export default defineHandler(async (event) => {
           "WHERE owner_id = ? AND coupon_id = ? AND status <> 'void' " +
           "AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = 'cancelled')",
       ).bind(user.id, couponId, couponId, user.id),
-      db.prepare(
-        "INSERT INTO bankroll_transactions " +
-          "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
-          "SELECT ?, c.owner_id, 'return', c.stake, NULL, c.id, ?, ?, 'payout' " +
-          "FROM coupons c " +
-          "WHERE c.id = ? AND c.owner_id = ? AND c.status = 'cancelled' " +
-          "AND COALESCE(c.source_class, 'UNCLASSIFIED') <> 'PAPER' " +
-          "AND COALESCE(c.stake, 0) > 0 " +
-          "AND EXISTS (SELECT 1 FROM bankroll_transactions s WHERE s.owner_id = c.owner_id AND s.coupon_id = c.id AND s.transaction_type = 'stake') " +
-          "AND NOT EXISTS (SELECT 1 FROM bankroll_transactions r WHERE r.owner_id = c.owner_id AND r.coupon_id = c.id AND r.transaction_type = 'return') " +
-          "ON CONFLICT(coupon_id) WHERE coupon_id IS NOT NULL AND transaction_type = 'return' DO NOTHING",
-      ).bind(
-        crypto.randomUUID(),
-        now,
+      db.prepare(buildD1CouponStakeInsertSql()).bind(
+        crypto.randomUUID(), now, "Stawka kuponu " + (coupon.name ?? "MONEYBALL"),
+        couponId, user.id, "cancelled",
+      ),
+      db.prepare(buildD1CouponReturnUpsertSql()).bind(
+        crypto.randomUUID(), Number(coupon.stake ?? 0), now,
         "Zwrot anulowanego kuponu: " + (coupon.name ?? "MONEYBALL"),
-        couponId,
-        user.id,
+        couponId, user.id, "cancelled",
       ),
       db.prepare(
         "WITH ledger AS (" +
@@ -131,7 +154,7 @@ export default defineHandler(async (event) => {
       ok: true,
       coupon_id: couponId,
       status: "cancelled",
-      refund: coupon.source_class === "PAPER" ? 0 : Number(refund?.amount ?? 0),
+      refund: isOfficialD1CouponFinanceSource(coupon.source_class) ? Number(refund?.amount ?? 0) : 0,
       balance: balance?.balance_after ?? null,
       idempotent_replay: Number(results[0]?.meta?.changes ?? 0) === 0,
     });
