@@ -146,3 +146,20 @@ Still open:
 5. API-Football dedicated egress remains optional and requires explicit budget approval; current production transport is still `direct` and provider rate limits remain.
 
 No bankroll, coupon, result or transaction was manually edited or settled during this update. Do not set `production_cutover=true` or claim Stage 3 100% until the actual production settlement and Android gates pass.
+
+
+## Addendum — first real production date above 200 after PR #408 (2026-12-21 22:45 UTC)
+
+- Highlightly Cron scheduled `2026-12-21T22:45:26.000Z`, completed `22:45:47.743Z`, status `partial`.
+- Selected date: `2026-12-19`; it was a background rotation date, not an active-coupon priority date.
+- Production provider reported **439** results. Worker downloaded two 100-item pages (200 events), parsed 200 events and found 26 exact fixture matches among the current 111 D1 candidates for the selected date.
+- **25 verified results were saved** by the existing independent-source confirmation path; zero provider errors, zero ambiguous D1 matches, zero coupon legs processed in this date batch.
+- Summary fields: `provider_offset_start=0`, `provider_next_offset=200`, `provider_has_more_pages=true`, `provider_cursor_resumed=false`, `provider_quota_exhausted=false`, `cursor_date_matches_loaded=0`, `provider_pages_fetched=2`, `provider_events_parsed_for_date=200`, `matched_fixtures=26`, `verified_results_saved=25`, `provider_errors=[]`.
+- The new code path saves the next cursor only after result observations / processing succeeds. This invocation returned `ok=true` with no provider errors, so the save call did not report failure. The health endpoint reports the run summary, not a direct read of the cursor row; the next scheduled run remains the decisive resume proof.
+- Since totalCount is 439 and the per-run maximum stays at two 100-item pages, expected sequence is:
+  1. First run: offset 0 → next offset 200 (observed above).
+  2. Next Highlightly Cron at approximately `2026-12-21T23:15:26Z`: must report `provider_cursor_resumed=true`, `provider_offset_start=200`; with two pages it should return next offset 400.
+  3. Following Cron at approximately `2026-12-21T23:45:26Z`: should start at offset 400, read the remaining 39 records, and clear the cursor (`provider_next_offset=null`, `provider_has_more_pages=false`).
+- **Progress remains 85%.** The first half of the live cursor gate is now observed; do not credit the full gate until offset 200 is seen on the next Cron and offset 400 completes the date. The 2-page/100-item request cap has not been raised.
+
+The same health read still showed all four D1 databases ready at 17/17 migrations. Finance integrity remained clean (zero missing required returns, duplicate return coupons, wrong return amounts, stake-count mismatches, bankroll balance mismatches or missing balance values); the 24-hour official aggregate was two settled losses and zero wins, so there is still no actual production winning-coupon return example. `production_cutover=false` remains unchanged.
