@@ -1196,7 +1196,7 @@ export default defineHandler(async(event)=>{
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
-    let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0;
+    let approved=0,rejected=0,lockedPredictionsReused=0,refreshedUnpricedPredictions=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0;
     const marketRejectionBreakdown=createD1ScanMarketRejectionCounts();
     let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0;
@@ -1367,6 +1367,7 @@ export default defineHandler(async(event)=>{
                 reusableUnpriced.id,user.id,match.id,MODEL,pick.market,pick.selection,String(reusableUnpriced.rejection_reason??"")
               ),
             });
+            refreshedUnpricedPredictions++;
           }
         }else{
           statements.push(db.prepare(
@@ -1421,7 +1422,7 @@ export default defineHandler(async(event)=>{
         +"; niezależne prognozy API-Football zapisane: "+providerForecastStatements.length
         +"; prognozy odroczone do pełnych kursów: "+deferredUnpricedPredictions
         +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
-        +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
+        +"; odrzucone prognozy bez zablokowanego kursu odświeżone: "+refreshedUnpricedPredictions
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
         +"; wybrane kursy: Bwin="+bwinQuotesSelected
         +", pozostali belgijscy="+belgianAlternativeQuotesSelected
@@ -1484,7 +1485,7 @@ export default defineHandler(async(event)=>{
               ?{code:"ODDSPAPI_KEY_NOT_CONFIGURED",message:"Brak sekretu ODDSPAPI_API_KEY w Cloudflare. API-Football nadal pobiera kursy od innych dostępnych bukmacherów; OddsPapi uruchomi dodatkowy przegląd wielu bukmacherów po skonfigurowaniu sekretu."}
               :null,
       odds_provider_import_diagnostics:oddsProviderStats,
-      locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,deferred_unpriced_predictions:deferredUnpricedPredictions,
+      locked_predictions_reused:lockedPredictionsReused,refreshed_unpriced_predictions:refreshedUnpricedPredictions,deferred_unpriced_predictions:deferredUnpricedPredictions,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
