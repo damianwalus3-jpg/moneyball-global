@@ -15,6 +15,32 @@ export interface D1CouponPageData {
   results: MatchResult[];
 }
 
+export interface D1CouponLedgerAggregate {
+  coupon_id: string;
+  recorded_return: number | null;
+  return_transaction_count: number;
+  recorded_stake: number | null;
+  stake_transaction_count: number;
+}
+
+/** Attach owner-scoped, signed ledger totals to coupon rows before UI normalization. */
+export function attachD1CouponLedgerAggregates(
+  coupons: readonly Record<string, unknown>[],
+  ledgerRows: readonly D1CouponLedgerAggregate[],
+): Record<string, unknown>[] {
+  const ledgerByCoupon = new Map(ledgerRows.map((row) => [row.coupon_id, row]));
+  return coupons.map((coupon) => {
+    const ledger = ledgerByCoupon.get(String(coupon["id"] ?? ""));
+    return {
+      ...coupon,
+      recorded_return: ledger?.recorded_return == null ? 0 : Number(ledger.recorded_return),
+      return_transaction_count: Number(ledger?.return_transaction_count ?? 0),
+      recorded_stake: ledger?.recorded_stake == null ? 0 : Number(ledger.recorded_stake),
+      stake_transaction_count: Number(ledger?.stake_transaction_count ?? 0),
+    };
+  });
+}
+
 function parseCoverage(value: unknown): Record<string, unknown> | null {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     return value as Record<string, unknown>;
