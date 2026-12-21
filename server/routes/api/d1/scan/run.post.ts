@@ -1400,14 +1400,14 @@ export default defineHandler(async(event)=>{
               store:reusableStore,
               statement:reusableDb.prepare(
                 "UPDATE predictions SET model_version=?,probability=?,confidence=?,verdict=?,rationale=?,created_at=?,group_name='MODEL',odds=?,data_source=?,data_coverage=?,prediction_type=?,pick=?,selection_status=?,rejection_reason=?,scan_run_id=?,stake=?,potential_return=?,decision_status=?,source_class='MODEL' " +
-                "WHERE id=? AND owner_id=? AND match_id=? AND model_version=? AND market=? AND selection=? AND settlement_status='pending' AND verified=0 " +
-                "AND (odds IS NULL OR json_valid(data_coverage)!=1 OR json_extract(data_coverage,'$.odds_status')!='CONFIRMED' OR json_extract(data_coverage,'$.odds_phase')!='prematch' OR json_extract(data_coverage,'$.odds_source') IS NULL OR json_extract(data_coverage,'$.odds_bookmaker') IS NULL OR json_extract(data_coverage,'$.odds_captured_at') IS NULL OR (json_extract(data_coverage,'$.odds_source')!='manual' AND (json_extract(data_coverage,'$.odds_provider_polled_at') IS NULL OR json_extract(data_coverage,'$.odds_price_timestamp') IS NULL)))"
+                "WHERE id=? AND owner_id=? AND match_id=? AND model_version=? AND market=? AND selection=? " +
+                "AND settlement_status='pending' AND verified=0 AND verdict='ODRZUCONY' AND rejection_reason=?"
               ).bind(
                 MODEL,pick.probability,
                 null,
                 verdict,rationale,now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
                 verdict,rejection,scanId,STAKE,potentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED",
-                reusableUnpriced.id,user.id,match.id,MODEL,pick.market,pick.selection
+                reusableUnpriced.id,user.id,match.id,MODEL,pick.market,pick.selection,"Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji."
               ),
             });
           }
