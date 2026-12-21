@@ -44,3 +44,29 @@ Tests:
 - Branch changes and unit tests prepared.
 - Required CI, Cloudflare deploy and production D1 verification pending.
 - No claim that all 12 candidates will exist on every date; if the actual model has fewer than 12 safe fixtures after fresh quote and calibrated EV checks, the generator must still refuse incomplete or weak coupons.
+
+## Partial package generation (same branch, 2026-12-21)
+
+The user also reported that the preflight all-or-nothing gate returned zero coupons when fewer than the full 12 distinct fixtures were available. The gate was removed.
+
+The generator now processes each group independently, in priority order MAIN → MEGA → JACKPOT → TADZIA:
+- MAIN writes every available qualifying single (up to the daily remaining limit).
+- MEGA writes only complete three-leg coupons; if fewer complete coupons are available, it writes those and continues.
+- JACKPOT is attempted only when at least 3 distinct legs pass effective P>=75%; the live endpoint still checks per-leg EV>=+5% and final AKO 2.80–3.00.
+- TADZIA is attempted only if 3 additional distinct fixtures remain and all per-leg EV>=+5% checks pass.
+- A group without a complete qualifying coupon is skipped; it no longer blocks later groups. Unknown/server-fatal errors still stop further writes.
+- Retryable price/EV failures narrow the selected candidate, rebuild the batch, and reduce the target count if only fewer complete coupons remain.
+
+Sequential partial batches are now idempotent and do not overwrite previous batches:
+- The first batch for each day/type preserves the legacy request ID.
+- Later batches use unique sequence slots while keeping distinct MAIN/MEGA/JACKPOT/TADZIA namespaces.
+- `nameStartNumber` ensures continued names (e.g. MAIN #2 after an earlier MAIN #1).
+- Server parsing validates the sequence offset; legacy callers default to #1.
+
+Regression tests added for one available MAIN single, partial MEGA capacity, sequential request IDs, continuous numbering and invalid offsets.
+
+## Current release state
+- PR #385 Moneyball CI: SUCCESS (tests, Edge type-check, TypeScript, build, CRON and Wrangler dry-run).
+- Optional Vercel status fails because the free build-rate limit is exhausted; Vercel is not the production deployment target.
+- Merge and Cloudflare production deploy confirmation pending.
+- No eligibility thresholds, EV floors, odds requirements, leg counts, bankroll or stake have been relaxed.
