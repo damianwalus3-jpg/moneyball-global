@@ -32,6 +32,16 @@ export function buildD1CouponReturnUpsertSql(): string {
   );
 }
 
+/** Signed, owner-scoped return aggregation for coupon history/reporting. */
+export function buildD1CouponReturnAggregateSql(): string {
+  return (
+    "SELECT owner_id, coupon_id, COUNT(*) AS return_transaction_count, " +
+    "ROUND(SUM(amount), 2) AS recorded_return " +
+    "FROM bankroll_transactions WHERE owner_id = ? AND coupon_id IS NOT NULL " +
+    "AND transaction_type = 'return' GROUP BY owner_id, coupon_id"
+  );
+}
+
 export function buildD1CouponReturnDeleteSql(): string {
   return (
     "DELETE FROM bankroll_transactions WHERE owner_id = ? AND coupon_id = ? " +
