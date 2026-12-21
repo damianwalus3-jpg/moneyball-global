@@ -36,9 +36,18 @@ export function couponMatchesExactGroup(value: unknown, group: CouponAnalyticsGr
   return type === group;
 }
 
+function couponHistorySnapshotKey(record: CouponAnalyticsRecord): string {
+  const settledAt = record.settled_at == null || record.settled_at === ""
+    ? null
+    : Number.isFinite(Date.parse(record.settled_at))
+      ? new Date(record.settled_at).toISOString()
+      : String(record.settled_at).trim();
+  return JSON.stringify([normalizeCouponStatus(record.status), settledAt]);
+}
+
 function couponLedgerSnapshotKey(record: CouponAnalyticsRecord): string {
   const money = (value: number | null | undefined) => {
-    if (value == null || value === ("" as unknown)) return null;
+    if (value == null) return null;
     const numeric = Number(value);
     return Number.isFinite(numeric) ? Math.round((numeric + Number.EPSILON) * 100) / 100 : String(value);
   };
@@ -276,7 +285,7 @@ export function buildMonthlyCouponTrend(
     if (!id) continue;
     const previous = unique.get(id);
     if (!previous) unique.set(id, record);
-    else if (couponLedgerSnapshotKey(previous) !== couponLedgerSnapshotKey(record)) {
+    else if (couponHistorySnapshotKey(previous) !== couponHistorySnapshotKey(record)) {
       conflictingIds.add(id);
     }
   }
