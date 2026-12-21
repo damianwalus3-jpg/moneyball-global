@@ -1339,6 +1339,18 @@ describe("bankroll", () => {
       tx("stake", 10, "2026-01-02T10:00:00Z", 90),
     ])).toBe(90);
   });
+
+  it("uses the highest ID as the latest ledger balance when transaction timestamps tie", () => {
+    const timestamp = "2026-12-21T21:00:00.000Z";
+    const deposit = { ...tx("deposit", 100, timestamp, 100), id: "000-deposit" };
+    const stake = { ...tx("stake", 5, timestamp, 95), id: "100-stake" };
+    const payout = { ...tx("return", 13.7, timestamp, 108.7), id: "200-return" };
+
+    // The D1 endpoint returns DESC by timestamp and ID. The UI must still
+    // select the final ascending-ledger row after sorting the input itself.
+    expect(bankrollBalance([payout, stake, deposit])).toBe(108.7);
+    expect(bankrollBalance([stake, deposit, payout])).toBe(108.7);
+  });
 });
 
 
