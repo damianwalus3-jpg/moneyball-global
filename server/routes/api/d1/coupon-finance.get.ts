@@ -1,13 +1,21 @@
 import { defineHandler } from "nitro";
-import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding } from "../../../utils/d1-auth";
+import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
+import { buildD1CouponReturnAggregateSql } from "../../../utils/d1-coupon-finance";
 import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
 import { getCouponLedgerFinancials } from "../../../../src/lib/coupon-analytics";
 
-type CouponRow = { id: string; name: string; coupon_type: string; status: string; stake: number | null; combined_odds: number | null; settled_at: string | null; created_at: string; source_class: string | null; recorded_return: number | null; return_transaction_count: number };
-type LegRow = { id: string; coupon_id: string; prediction_id: string | null; odds: number | null; status: string };
-type PredictionOdds = { id: string; odds: number | null };
-type FinanceRow = { id: string; name: string; coupon_type: string; status: "won" | "lost" | "void"; stake: number | null; odds: number | null; settled_at: string; payout: number | null; net: number | null };
-type Period = { count: number; stake: number; payout: number; net: number | null; incomplete: number };
+type CouponRow = {
+  id: string; name: string; coupon_type: string; status: string; stake: number | null;
+  combined_odds: number | null; settled_at: string | null; created_at: string;
+  source_class: string | null; recorded_return: number | null; return_transaction_count: number;
+  recorded_stake: number | null; stake_transaction_count: number;
+};
+type LegRow = { id: string; coupon_id: string; odds: number | null; status: string };
+type FinanceRow = {
+  id: string; name: string; coupon_type: string; status: "won" | "lost" | "void";
+  stake: number | null; odds: number | null; settled_at: string | null; payout: number | null; net: number | null;
+};
+type Period = { count: number; stake: number | null; payout: number | null; net: number | null; incomplete: number };
 type TypePeriod = Period & { won: number; lost: number; void: number };
 type Summary = { day: Period; week: Period; month: Period; all: Period; by_type: Record<string, TypePeriod>; history: FinanceRow[] };
 const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -23,47 +31,41 @@ function addDays(day: string, amount: number): string {
   return new Date(Date.UTC(year, month - 1, date + amount)).toISOString().slice(0, 10);
 }
 function period(rows: FinanceRow[], minimum: number | null): Period {
-  const selected = minimum == null ? rows : rows.filter((row) => Date.parse(row.settled_at) >= minimum);
-  const incomplete = selected.filter((row) => row.payout == null).length;
-  const stake = money(selected.reduce((sum, row) => sum + Number(row.stake ?? 0), 0));
-  const payout = money(selected.reduce((sum, row) => sum + Number(row.payout ?? 0), 0));
-  return { count: selected.length, stake, payout, net: incomplete > 0 ? null : money(payout - stake), incomplete };
-}
-
-async function predictionOdds(stores: D1DatabaseBinding[], ownerId: string, ids: string[]): Promise<Map<string, number | null>> {
-  const found = new Map<string, number | null>();
-  const unique = [...new Set(ids.filter(Boolean))];
-  for (let offset = 0; offset < unique.length; offset += 80) {
-    const chunk = unique.slice(offset, offset + 80);
-    if (!chunk.length) continue;
-    const placeholders = chunk.map(() => "?").join(",");
-    const pages = await Promise.all(stores.map((store) => store.prepare(
-      "SELECT id, odds FROM predictions WHERE owner_id = ? AND id IN (" + placeholders + ")",
-    ).bind(ownerId, ...chunk).all<PredictionOdds>()));
-    for (const page of pages) for (const row of page.results ?? []) found.set(row.id, row.odds == null ? null : Number(row.odds));
-  }
-  return found;
+  const selected = minimum == null ? rows : rows.filter((row) => {
+    if (!row.settled_at) return false;
+    const timestamp = Date.parse(row.settled_at);
+    return Number.isFinite(timestamp) && timestamp >= minimum;
+  });
+  const incomplete = selected.filter((row) => row.payout == null || row.stake == null).length;
+  const knownStake = money(selected.reduce((sum, row) => sum + Number(row.stake ?? 0), 0));
+  const knownPayout = money(selected.reduce((sum, row) => sum + Number(row.payout ?? 0), 0));
+  const complete = incomplete === 0;
+  return {
+    count: selected.length,
+    stake: complete ? knownStake : null,
+    payout: complete ? knownPayout : null,
+    net: complete ? money(knownPayout - knownStake) : null,
+    incomplete,
+  };
 }
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
   const env = getD1Environment(request);
-  const db = env?.DB, a = env?.PREDICTIONS_A, b = env?.PREDICTIONS_B;
-  if (!db || !a || !b) return jsonResponse({ ok: false, error: "D1_SHARD_BINDING_UNAVAILABLE" }, 503);
+  const db = env?.DB;
+  if (!db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
   const user = await getSessionUser(db, request);
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
   try {
     const couponsResult = await db.prepare(
-      "WITH coupon_returns AS (" +
-      " SELECT owner_id, coupon_id, COUNT(*) AS return_transaction_count, ROUND(SUM(ABS(amount)), 2) AS recorded_return " +
-      " FROM bankroll_transactions WHERE owner_id = ? AND coupon_id IS NOT NULL AND lower(COALESCE(transaction_type, '')) = 'return' " +
-      " GROUP BY owner_id, coupon_id" +
-      ") SELECT c.id, c.name, c.coupon_type, c.status, c.stake, c.combined_odds, c.settled_at, c.created_at, c.source_class, " +
-      " COALESCE(cr.recorded_return, 0) AS recorded_return, COALESCE(cr.return_transaction_count, 0) AS return_transaction_count " +
-      "FROM coupons c LEFT JOIN coupon_returns cr ON cr.owner_id = c.owner_id AND cr.coupon_id = c.id " +
-      "WHERE c.owner_id = ? AND lower(c.status) IN ('won','lost','void','cancelled','canceled') " +
+      "WITH coupon_ledger AS (" + buildD1CouponReturnAggregateSql() + ") " +
+      "SELECT c.id, c.name, c.coupon_type, c.status, c.stake, c.combined_odds, c.settled_at, c.created_at, c.source_class, " +
+      "COALESCE(cl.recorded_return, 0) AS recorded_return, COALESCE(cl.return_transaction_count, 0) AS return_transaction_count, " +
+      "COALESCE(cl.recorded_stake, 0) AS recorded_stake, COALESCE(cl.stake_transaction_count, 0) AS stake_transaction_count " +
+      "FROM coupons c LEFT JOIN coupon_ledger cl ON cl.owner_id = c.owner_id AND cl.coupon_id = c.id " +
+      "WHERE c.owner_id = ? AND lower(trim(COALESCE(c.status, ''))) IN ('won','lost','void','cancelled','canceled') " +
       "AND upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER'",
-    ).bind(user.id,user.id).all<CouponRow>();
+    ).bind(user.id, user.id).all<CouponRow>();
     const coupons = couponsResult.results ?? [];
     const couponIds = coupons.map((row) => row.id);
     const legs: LegRow[] = [];
@@ -71,11 +73,10 @@ export default defineHandler(async (event) => {
       const chunk = couponIds.slice(offset, offset + 80);
       const placeholders = chunk.map(() => "?").join(",");
       const result = await db.prepare(
-        "SELECT id, coupon_id, prediction_id, odds, status FROM coupon_legs WHERE owner_id = ? AND coupon_id IN (" + placeholders + ")",
+        "SELECT id, coupon_id, odds, status FROM coupon_legs WHERE owner_id = ? AND coupon_id IN (" + placeholders + ")",
       ).bind(user.id, ...chunk).all<LegRow>();
       legs.push(...(result.results ?? []));
     }
-    const predictionMap = await predictionOdds([db, a, b], user.id, legs.map((leg) => String(leg.prediction_id ?? "")));
     const legsByCoupon = new Map<string, LegRow[]>();
     for (const leg of legs) {
       const rows = legsByCoupon.get(leg.coupon_id) ?? [];
@@ -86,11 +87,10 @@ export default defineHandler(async (event) => {
     const financial: FinanceRow[] = coupons.map((coupon) => {
       const couponLegs = legsByCoupon.get(coupon.id) ?? [];
       const activeLegs = couponLegs.filter((leg) => String(leg.status).toLowerCase() !== "void");
-      const legOdds = activeLegs.map((leg) => leg.odds ?? (leg.prediction_id ? predictionMap.get(leg.prediction_id) ?? null : null));
+      const legOdds = activeLegs.map((leg) => leg.odds);
       const oddsComplete = legOdds.length > 0 && legOdds.every((value) => value != null && Number.isFinite(Number(value)) && Number(value) > 1);
       const activeOdds = oddsComplete ? legOdds.reduce<number>((product, value) => product * Number(value), 1) : null;
-      const effectiveOdds = activeOdds ?? (coupon.combined_odds != null && coupon.combined_odds > 1 ? Number(coupon.combined_odds) : 1);
-      const rawStatus = String(coupon.status).toLowerCase();
+      const rawStatus = String(coupon.status).trim().toLowerCase();
       const status: "won" | "lost" | "void" =
         rawStatus === "won" || rawStatus === "lost" ? rawStatus : "void";
       const financial = getCouponLedgerFinancials({
@@ -98,10 +98,12 @@ export default defineHandler(async (event) => {
         stake: coupon.stake,
         recorded_return: coupon.recorded_return,
         return_transaction_count: coupon.return_transaction_count,
+        recorded_stake: coupon.recorded_stake,
+        stake_transaction_count: coupon.stake_transaction_count,
         source_class: coupon.source_class,
       });
       const payout = financial.payout;
-      const settledAt = coupon.settled_at ?? coupon.created_at;
+      const settledAt = coupon.settled_at;
       return {
         id: coupon.id,
         name: coupon.name,
@@ -113,7 +115,12 @@ export default defineHandler(async (event) => {
         payout,
         net: financial.netProfit,
       };
-    }).sort((left, right) => Date.parse(right.settled_at) - Date.parse(left.settled_at));
+    }).sort((left, right) => {
+      const leftDate = left.settled_at ? Date.parse(left.settled_at) : Number.NEGATIVE_INFINITY;
+      const rightDate = right.settled_at ? Date.parse(right.settled_at) : Number.NEGATIVE_INFINITY;
+      return (Number.isFinite(rightDate) ? rightDate : Number.NEGATIVE_INFINITY) -
+        (Number.isFinite(leftDate) ? leftDate : Number.NEGATIVE_INFINITY);
+    });
 
     const today = brusselsDayKey(new Date());
     const todayParts = today.split("-").map(Number);
@@ -125,7 +132,11 @@ export default defineHandler(async (event) => {
     const weekStart = addDays(today, -daysSinceMonday);
     const monthStart = today.slice(0, 8) + "01";
     const dayBoundary = boundary(today), weekBoundary = boundary(weekStart), monthBoundary = boundary(monthStart);
-    const periodKey = (minimum: number) => financial.filter((row) => Date.parse(row.settled_at) >= minimum);
+    const periodKey = (minimum: number) => financial.filter((row) => {
+      if (!row.settled_at) return false;
+      const timestamp = Date.parse(row.settled_at);
+      return Number.isFinite(timestamp) && timestamp >= minimum;
+    });
     const dayRows = periodKey(dayBoundary), weekRows = periodKey(weekBoundary), monthRows = periodKey(monthBoundary);
     const byType: Record<string, TypePeriod> = {};
     for (const row of financial) {
@@ -138,8 +149,8 @@ export default defineHandler(async (event) => {
       byType[row.coupon_type] = item;
     }
     for (const item of Object.values(byType)) {
-      item.stake = money(item.stake);
-      item.payout = money(item.payout);
+      item.stake = item.incomplete > 0 ? null : money(item.stake);
+      item.payout = item.incomplete > 0 ? null : money(item.payout);
       item.net = item.incomplete > 0 ? null : money(item.payout - item.stake);
     }
     const summary: Summary = {
@@ -154,7 +165,13 @@ export default defineHandler(async (event) => {
       // Recompute net as unknown payouts must remain explicitly incomplete.
       const source = bucket === summary.day ? dayRows : bucket === summary.week ? weekRows : bucket === summary.month ? monthRows : financial;
       bucket.incomplete = source.filter((row) => row.payout == null).length;
-      bucket.net = bucket.incomplete > 0 ? null : money(bucket.payout - bucket.stake);
+      if (bucket.incomplete > 0) {
+        bucket.stake = null;
+        bucket.payout = null;
+        bucket.net = null;
+      } else {
+        bucket.net = money(bucket.payout! - bucket.stake!);
+      }
     }
     return jsonResponse({ ok: true, summary });
   } catch (error) {
