@@ -30,10 +30,18 @@ export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCoupo
 }
 
 /** Separate idempotency namespace for the expanded six-coupon daily package. */
-export function dailyCouponPackageRequestId(dateKey: string, couponType: AutomaticCouponType): string {
+export function dailyCouponPackageRequestId(
+  dateKey: string,
+  couponType: AutomaticCouponType,
+  batchIndex = 0,
+): string {
   const compactDate = dateKey.replace(/-/g, "");
   if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
-  const suffix = couponType === "MAIN" ? "1001" : couponType === "MEGA" ? "1002" : couponType === "JACKPOT" ? "1003" : "1004";
+  if (!Number.isInteger(batchIndex) || batchIndex < 0 || batchIndex > 998) {
+    throw new Error("Nieprawidłowy numer częściowej paczki kuponów.");
+  }
+  const typeCode = couponType === "MAIN" ? "1" : couponType === "MEGA" ? "2" : couponType === "JACKPOT" ? "3" : "4";
+  const suffix = typeCode + String(batchIndex + 1).padStart(3, "0");
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
 
