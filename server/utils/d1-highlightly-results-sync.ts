@@ -596,6 +596,7 @@ export async function runD1HighlightlyResultsSync(
   if (!apiKey) return { ok: false, reason: "HIGHLIGHTLY_API_KEY_NOT_CONFIGURED" };
 
   const nowIso = now.toISOString();
+  const storedPaginationCursor = await readD1HighlightlyPaginationCursor(db, now);
   const candidateWindows = getD1HighlightlyCandidateWindows(now);
   const fromIso = candidateWindows.generalFromIso;
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
@@ -639,6 +640,7 @@ export async function runD1HighlightlyResultsSync(
     couponPendingRows,
   );
   if (candidates.length === 0) {
+    if (storedPaginationCursor) await clearD1HighlightlyPaginationCursor(db);
     return {
       ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0,
       coupon_pending_matches_loaded: couponPendingRows.length,
@@ -647,11 +649,14 @@ export async function runD1HighlightlyResultsSync(
   }
   const scoped = partitionD1ResultMatches(candidates);
   const due = scoped.eligible;
-  if (!due.length) return {
-    ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0,
-    coupon_pending_matches_loaded: couponPendingRows.length,
-    coupon_priority_dates_available: 0,
-  };
+  if (!due.length) {
+    if (storedPaginationCursor) await clearD1HighlightlyPaginationCursor(db);
+    return {
+      ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0,
+      coupon_pending_matches_loaded: couponPendingRows.length,
+      coupon_priority_dates_available: 0,
+    };
+  }
 
   const dueById = new Map(due.map((match) => [match.id, match]));
   const priorityCouponDates = [...new Set(oldestCouponMatchIds.flatMap((id) => {
@@ -669,12 +674,34 @@ export async function runD1HighlightlyResultsSync(
     byDate.set(date, list);
   }
   const dates = [...byDate.keys()].sort();
-  if (!dates.length) return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
+  if (!dates.length) {
+    if (storedPaginationCursor) await clearD1HighlightlyPaginationCursor(db);
+    return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
+  }
   // At most two pages per 30-minute run keeps the 100/day free tier within 96 requests/day.
   // Reserve alternating slots for the oldest active coupon dates so newer fixtures
   // cannot continuously outrank a saved coupon that still needs a result.
-  const date = selectD1HighlightlyResultDate(dates, priorityCouponDates, rotationSlot);
+  const resumableCursor = storedPaginationCursor && dates.includes(storedPaginationCursor.date)
+    ? storedPaginationCursor
+    : null;
+  if (storedPaginationCursor && !resumableCursor) await clearD1HighlightlyPaginationCursor(db);
+  if (resumableCursor?.notBefore && Date.parse(resumableCursor.notBefore) > now.getTime()) {
+    return {
+      ok: true,
+      reason: "HIGHLIGHTLY_DAILY_QUOTA_BACKOFF",
+      due_matches: due.length,
+      coupon_pending_matches_loaded: couponPendingRows.length,
+      coupon_priority_dates_available: priorityCouponDates.length,
+      provider_date_selected: resumableCursor.date,
+      provider_cursor_resumed: false,
+      provider_has_more_pages: true,
+      provider_errors: ["Highlightly daily quota exhausted; saved date cursor is paused until " + resumableCursor.notBefore],
+    };
+  }
+  const date = resumableCursor?.date ?? selectD1HighlightlyResultDate(dates, priorityCouponDates, rotationSlot);
   if (!date) return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
+  const startOffset = resumableCursor?.nextOffset ?? 0;
+  const expectedTotalCount = resumableCursor?.totalCount ?? null;
   const matches = byDate.get(date) ?? [];
   const summary: HighlightlySyncSummary = {
     ok: true, due_matches: due.length, provider_dates_requested: 1,
@@ -683,6 +710,8 @@ export async function runD1HighlightlyResultsSync(
     provider_date_selected: date,
     selected_date_is_coupon_priority: priorityCouponDates.includes(date),
     coupon_matches_selected_date: matches.filter((match) => oldestCouponMatchIds.includes(match.id)).length,
+    provider_offset_start: startOffset,
+    provider_cursor_resumed: startOffset > 0,
     provider_pages_fetched: 0, provider_matches_available: 0,
     matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
     predictions_settled: 0, coupons_settled: 0,
