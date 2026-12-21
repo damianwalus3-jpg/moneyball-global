@@ -44,6 +44,13 @@ describe("classifyD1ScanMarketDecision", () => {
     expect(classifyD1ScanMarketDecision({ ...complete, expectedValuePercent: 2.99 }))
       .toBe("EV_BELOW_THRESHOLD");
   });
+
+  it("does not round a sub-threshold raw EV up to an approval", () => {
+    expect(classifyD1ScanMarketDecision({ ...complete, expectedValuePercent: 2.9999 }))
+      .toBe("EV_BELOW_THRESHOLD");
+    expect(classifyD1ScanMarketDecision({ ...complete, expectedValuePercent: 3 }))
+      .toBeNull();
+  });
 });
 
 describe("createD1ScanMarketRejectionCounts", () => {
