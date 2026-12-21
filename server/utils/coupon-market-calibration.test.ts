@@ -3,7 +3,7 @@ import {
   buildCouponMarketCalibrationProfiles,
   calibrateCouponLegProbability,
   type CouponMarketCalibrationRow,
-} from "./coupon-market-calibration";
+} from "../../src/lib/coupon-market-calibration";
 
 const NOW = Date.parse("2026-12-21T12:00:00.000Z");
 
