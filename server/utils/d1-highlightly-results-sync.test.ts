@@ -277,16 +277,20 @@ describe("Highlightly pagination cursor validation", () => {
     });
   });
 
-  it("rejects malformed, unaligned, complete and stale cursors", () => {
+  it("rejects malformed, nonpositive, complete and stale cursors", () => {
     expect(parseD1HighlightlyPaginationCursor("not-json", now)).toBeNull();
     expect(parseD1HighlightlyPaginationCursor(JSON.stringify({
       date: "2026-02-31", nextOffset: 200, totalCount: 355, updatedAt: "2026-12-21T21:15:00.000Z",
     }), now)).toBeNull();
     expect(parseD1HighlightlyPaginationCursor(JSON.stringify({
-      date: "2026-12-20", nextOffset: 150, totalCount: 355, updatedAt: "2026-12-21T21:15:00.000Z",
+      date: "2026-12-20", nextOffset: 0, totalCount: 355, updatedAt: "2026-12-21T21:15:00.000Z",
     }), now)).toBeNull();
     expect(parseD1HighlightlyPaginationCursor(JSON.stringify({
       date: "2026-12-20", nextOffset: 355, totalCount: 355, updatedAt: "2026-12-21T21:15:00.000Z",
+    }), now)).toBeNull();
+    expect(parseD1HighlightlyPaginationCursor(JSON.stringify({
+      date: "2026-12-20", nextOffset: 200, totalCount: 355,
+      updatedAt: "2026-12-21T21:15:00.000Z", notBefore: "not-a-date",
     }), now)).toBeNull();
     expect(parseD1HighlightlyPaginationCursor(JSON.stringify({
       date: "2026-12-20", nextOffset: 200, totalCount: 355, updatedAt: "2026-12-19T00:00:00.000Z",
