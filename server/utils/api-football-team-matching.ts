@@ -138,7 +138,7 @@ export function sameFixtureCompetitionScope(
  * before fuzzy team-name and kickoff matching. This prevents a same-named fixture
  * in another league/country from inheriting the wrong match ID and its odds/history.
  */
-export function findMatchingTeamFixtureInScope<T extends Record<string, unknown> & {
+export function findMatchingTeamFixtureInScope<T extends {
   home_team: unknown;
   away_team: unknown;
   kickoff_at: unknown;

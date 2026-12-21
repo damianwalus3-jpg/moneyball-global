@@ -174,7 +174,15 @@ function frozenQuoteRow(frozen:FrozenPredictionQuote):QuoteRow{
     mapped_selection:frozen.selection,
   };
 }
-async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixtures:Fixture[],existing:Record<string,unknown>[]):Promise<MatchRow[]>{
+async function saveMatches(
+  db:D1DatabaseBinding,
+  owner:string,
+  scan:string,
+  fixtures:Fixture[],
+  existing:Array<Record<string,unknown>&{
+    home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
+  }>,
+):Promise<MatchRow[]>{
   const byExternal=new Map<string,Record<string,unknown>>();
   for(const row of existing){
     if(row["external_id"]!=null)byExternal.set(String(row["source"]??"")+":"+String(row["external_id"]),row);
@@ -1008,7 +1016,9 @@ export default defineHandler(async(event)=>{
         "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND source='API-Football'"
       )
-        .bind(user.id,day,user.id,day,user.id).all<Record<string,unknown>>(),
+        .bind(user.id,day,user.id,day,user.id).all<Record<string,unknown>&{
+          home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
+        }>(),
     ]);
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
     // Persist the provider's independent forecast against the fixture itself.

@@ -50,14 +50,7 @@ describe("cross-provider API-Football team matching", () => {
   });
 
   it("reconciles cross-provider matches only inside the same country and competition", () => {
-    const scoped: Array<Record<string, unknown> & {
-      id: string;
-      home_team: string;
-      away_team: string;
-      country: string;
-      competition: string;
-      kickoff_at: string;
-    }> = [
+    const scoped = [
       {
         id: "wrong-country",
         home_team: "Arsenal",
