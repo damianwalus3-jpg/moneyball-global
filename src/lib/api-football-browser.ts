@@ -1332,7 +1332,7 @@ function getFixtureOddsProbeCandidates(
     const kickoff = Date.parse(String(fixture["date"] ?? ""));
     const status = asFixtureRecord(fixture["status"]) ? String(fixture["status"]["short"] ?? "") : "";
     if (!Number.isSafeInteger(id) || id <= 0 ||
-        league["odds_coverage"] !== true ||
+        league["odds_coverage"] === false ||
         !Number.isFinite(kickoff) || kickoff <= nowMs ||
         !["NS", "TBD"].includes(status)) return [];
     const existing = existingByFixture.get(String(id));
