@@ -14,6 +14,7 @@ import { calibrateCouponLegProbability } from "@/lib/coupon-market-calibration";
 import { isActivePredictionVersion, isCouponCandidateForFreshQuote, isKickoffToday, buildSingleCouponBatch, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, dailyCouponPackageRequestId, isCouponCandidateAvailable, europeanFixtureKey } from "@/lib/domain";
 import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
+import { getRecentTeamMatches } from "@/lib/match-form-display";
 import { canGenerateAutomaticCouponsAfterScan, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -67,6 +68,13 @@ function pick(market:string,value:string){
 function form(value:unknown){
  const x=value&&typeof value==="object"?value as R:{};
  return String(x["wins"]??0)+"W · "+String(x["draws"]??0)+"R · "+String(x["losses"]??0)+"P";
+}
+function averageLabel(value:unknown){
+ const n=num(value);
+ return n==null?"—":n.toFixed(2);
+}
+function recentResultLabel(result:string){
+ return result==="W"?"Wygrana":result==="D"?"Remis":"Porażka";
 }
 type AutomaticCouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 type AutomaticCouponReport = {
@@ -1045,6 +1053,10 @@ function Mecze(){
      return coverage["api_football_pro_forecast"]&&typeof coverage["api_football_pro_forecast"]==="object"
       ?coverage["api_football_pro_forecast"] as R:null;
     }).find(Boolean) as R|undefined;
+    const matchCoverage=rows[0]?.["data_coverage"]&&typeof rows[0]["data_coverage"]==="object"
+     ?rows[0]["data_coverage"] as R:{};
+    const homeFormSnapshot=matchCoverage["home_form"]&&typeof matchCoverage["home_form"]==="object"?matchCoverage["home_form"] as R:{};
+    const awayFormSnapshot=matchCoverage["away_form"]&&typeof matchCoverage["away_form"]==="object"?matchCoverage["away_form"] as R:{};
     return <article key={String(match["id"])} data-status={String(match["status"] ?? "").toLowerCase()} className="surface-card match-card p-4">
      <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="mt-2 flex flex-wrap items-center gap-2"><span className="num text-xs text-muted-foreground">{when(match["kickoff_at"])}</span><Badge variant={matchStatusVariant(match["status"])}>{matchStatus(match["status"])}</Badge></div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
      {verifiedResult&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-muted/40 p-3"><Badge variant="success">WYNIK POTWIERDZONY</Badge><strong className="num text-2xl tabular-nums">{verifiedResult.homeScore}:{verifiedResult.awayScore}</strong><span className="text-xs text-muted-foreground">{verifiedResult.source?"Źródło: "+verifiedResult.source:"Źródło: potwierdzone"}{verifiedResult.finishedAt?" · "+when(verifiedResult.finishedAt):""}</span></div>}
@@ -1063,6 +1075,34 @@ function Mecze(){
       }
       <p className="mt-1 text-[10px] text-muted-foreground">Pobrano: {when(providerForecast["captured_at"])}</p>
      </div>}
+     {rows.length>0&&<div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {([
+       {label:val(match["home_team"]),snapshot:homeFormSnapshot,teamMatches:getRecentTeamMatches(homeFormSnapshot)},
+       {label:val(match["away_team"]),snapshot:awayFormSnapshot,teamMatches:getRecentTeamMatches(awayFormSnapshot)},
+      ] as const).map(team=>{
+       return <div key={team.label} className="rounded-lg border border-border bg-muted/30 p-3 text-xs">
+        <strong>{team.label}</strong>
+        <div className="mt-1 text-muted-foreground">Forma z maks. 10 meczów: {form(team.snapshot)}</div>
+        <div className="mt-1 text-muted-foreground">Historia: {val(team.snapshot["matches"],"0")} meczów · dom {val(team.snapshot["home_matches"],"0")} / wyjazd {val(team.snapshot["away_matches"],"0")}</div>
+        <div className="text-muted-foreground">Średnie gole: strzelone {averageLabel(team.snapshot["avg_goals_for"])} · stracone {averageLabel(team.snapshot["avg_goals_against"])}</div>
+        <details className="mt-2 rounded border border-border/70 p-2">
+         <summary className="cursor-pointer font-medium">Ostatnie 5 spotkań ({team.teamMatches.length})</summary>
+         {team.teamMatches.length===0
+          ?<p className="mt-2 text-muted-foreground">Brak poprawnych, zapisanych szczegółów ostatnich meczów.</p>
+          :<div className="mt-2 space-y-2">
+           {team.teamMatches.map((game,index)=><div key={game.date+"-"+game.opponent+"-"+index} className="border-t border-border/60 pt-2 first:border-0 first:pt-0">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+             <span className="text-muted-foreground">{when(game.date)} · {game.venue==="HOME"?"Dom":game.venue==="AWAY"?"Wyjazd":"Miejsce n/d"}</span>
+             <span className="font-semibold">{game.goalsFor}:{game.goalsAgainst} · {recentResultLabel(game.result)}</span>
+            </div>
+            <div>{game.opponent}</div>
+            <div className="text-muted-foreground">xG: {game.expectedGoalsFor==null?"n/d":game.expectedGoalsFor.toFixed(2)} : {game.expectedGoalsAgainst==null?"n/d":game.expectedGoalsAgainst.toFixed(2)}</div>
+           </div>)}
+          </div>}
+        </details>
+       </div>;
+      })}
+     </div>}
      {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
@@ -1077,7 +1117,7 @@ function Mecze(){
          <div><span className="text-muted-foreground">Zwrot z 5 €</span><div className="num font-semibold">{gross==null?"—":gross.toFixed(2)+" €"}</div></div>
         </div>
         {odds!=null&&<div className="mt-1 text-xs text-muted-foreground">{val(cov["odds_bookmaker"])} · kurs z {when(cov["odds_captured_at"])}</div>}
-        <div className="mt-2 grid grid-cols-2 gap-2 text-xs"><div className="rounded bg-muted/50 p-2"><strong>{val(match["home_team"])}</strong><div className="text-muted-foreground">{form(cov["home_form"])}</div></div><div className="rounded bg-muted/50 p-2"><strong>{val(match["away_team"])}</strong><div className="text-muted-foreground">{form(cov["away_form"])}</div></div></div>
+
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{val(p["rejection_reason"]??p["rationale"])}</p>
        </div>;
       })}
