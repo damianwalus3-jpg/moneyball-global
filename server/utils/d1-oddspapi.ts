@@ -2,6 +2,62 @@ export const ODDSPAPI_BASE_URL = "https://api.oddspapi.io/v4";
 export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
 export const BELGIAN_PREMATCH_ODDS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
+
+export interface OddsPapiAccountAccess {
+  subscription_id: string;
+  request_limit: number;
+  request_count: number;
+  bookmaker_slugs: string[];
+}
+
+/**
+ * Select the explicitly current active subscription and require its real quota
+ * and bookmaker access list. Missing account fields must never trigger guessed
+ * defaults that could overspend the provider plan.
+ */
+export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAccess | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const account = value as Record<string, unknown>;
+  const subscriptions = Array.isArray(account["subscriptions"])
+    ? account["subscriptions"].filter((item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === "object" && !Array.isArray(item))
+    : [];
+  const active = subscriptions.filter(item => item["is_active"] === true);
+  if (!active.length) return null;
+
+  const currentId = String(account["current_subscription_id"] ?? "").trim();
+  let selected: Record<string, unknown> | undefined;
+  if (currentId) {
+    selected = active.find(item => String(item["subscription_id"] ?? "").trim() === currentId);
+    if (!selected) return null;
+  } else {
+    // Without a current id, only a single active subscription is unambiguous.
+    if (active.length !== 1) return null;
+    selected = active[0];
+  }
+  if (!selected) return null;
+
+  const requestLimit = selected["request_limit"];
+  const requestCount = selected["request_count"];
+  if (typeof requestLimit !== "number" || !Number.isSafeInteger(requestLimit) || requestLimit <= 0 ||
+      typeof requestCount !== "number" || !Number.isSafeInteger(requestCount) ||
+      requestCount < 0 || requestCount > requestLimit) return null;
+
+  const bookmakers = selected["bookmakers"];
+  if (!bookmakers || typeof bookmakers !== "object" || Array.isArray(bookmakers)) return null;
+  const bookmakerSlugs = Object.keys(bookmakers as Record<string, unknown>)
+    .map(slug => slug.trim())
+    .filter(Boolean);
+  if (!bookmakerSlugs.length) return null;
+
+  return {
+    subscription_id: String(selected["subscription_id"] ?? currentId).trim(),
+    request_limit: requestLimit,
+    request_count: requestCount,
+    bookmaker_slugs: bookmakerSlugs,
+  };
+}
+
 export function isOddsPapiKeyConfigured(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
