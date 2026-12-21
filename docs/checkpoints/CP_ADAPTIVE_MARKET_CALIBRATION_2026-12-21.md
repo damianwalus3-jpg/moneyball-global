@@ -20,13 +20,20 @@ This is evidence that raw model P must not be used as the sole coupon acceptance
 
 Branch: `fix/adaptive-coupon-market-calibration-20261221`
 
-New helper:
+Shared calibration helper and test:
 - `src/lib/coupon-market-calibration.ts`
 - `server/utils/coupon-market-calibration.test.ts`
+
+Shared D1 loader and authenticated read-only ranking endpoint:
+- `server/utils/d1-coupon-market-calibration.ts`
+- `server/routes/api/d1/coupon-calibration.get.ts`
+- `src/lib/d1-api.ts`
 
 Authoritative integration:
 - `server/routes/api/d1/coupons.post.ts`
 - `src/routes/_authenticated/mecze.tsx`
+
+The authenticated Matches page now loads the same calibration profiles used by the coupon writer and ranks candidate predictions by effective calibrated P, not only raw Poisson P. Candidates whose effective P is 65% or lower are removed before MAIN/MEGA/TADZIA/JACKPOT assembly. The server independently recomputes the profile and repeats every relevant acceptance check before writing a coupon.
 
 The coupon writer now builds a per-owner reliability profile from the latest 365 days of prior, verified, settled `MONEYBALL D1 POISSON 1.0` forecasts across the main predictions database and both prediction shards. It includes both previously accepted and rejected forecasts so calibration does not depend on whether a quote happened to be available. Repeated scans of the same fixture/market/selection count once, using the latest prior forecast. Pending, unverified, void, paper and future rows are excluded.
 
