@@ -18,7 +18,7 @@ import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures"
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, hasPriorUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
-import { isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
+import { isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
@@ -530,28 +530,13 @@ async function importOddsPapi(
     requests++;
     // OddsPapi requires at least 500 ms between calls to /account and other endpoints.
     await oddsPapiDelay(550);
-    const account = accountPayload && typeof accountPayload === "object"
-      ? accountPayload as Record<string, unknown>
-      : {};
-    const subscriptions = Array.isArray(account["subscriptions"])
-      ? account["subscriptions"] as Array<Record<string, unknown>>
-      : [];
-    const activeSubscription = subscriptions.find(item => item["is_active"] === true) ?? subscriptions[0];
-    if (!activeSubscription || activeSubscription["is_active"] === false) {
-      throw new Error("ODDSPAPI_SUBSCRIPTION_NOT_ACTIVE");
+    const accountAccess = resolveOddsPapiAccountAccess(accountPayload);
+    if (!accountAccess) {
+      throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_QUOTA_OR_BOOKMAKERS_UNVERIFIED");
     }
-    const bookmakerAccess = activeSubscription["bookmakers"] &&
-      typeof activeSubscription["bookmakers"] === "object"
-      ? activeSubscription["bookmakers"] as Record<string, unknown>
-      : {};
-    const allowedBookmakers = new Set(Object.keys(bookmakerAccess));
-    if (!allowedBookmakers.size) throw new Error("ODDSPAPI_NO_BOOKMAKERS_IN_PLAN");
-    const monthlyRequestLimit = Number(activeSubscription["request_limit"] ?? 250);
-    const monthlyRequestCount = Number(activeSubscription["request_count"] ?? 0);
-    if (!Number.isSafeInteger(monthlyRequestLimit) || monthlyRequestLimit <= 0 ||
-        !Number.isSafeInteger(monthlyRequestCount) || monthlyRequestCount < 0) {
-      throw new Error("ODDSPAPI_INVALID_ACCOUNT_QUOTA");
-    }
+    const allowedBookmakers = new Set(accountAccess.bookmaker_slugs);
+    const monthlyRequestLimit = accountAccess.request_limit;
+    const monthlyRequestCount = accountAccess.request_count;
 
     // Query a broad UTC window around the Brussels day; fixture matching below applies
     // country, home/away order and a strict four-hour kickoff tolerance.
