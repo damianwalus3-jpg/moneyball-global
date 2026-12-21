@@ -117,6 +117,7 @@ function normalizeFixtureScope(value: unknown): string {
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .replace(/\s+/g, " ");
+}
 
 /** Exact country + competition scope required before a name/time fallback can bind odds. */
 export function sameFixtureCompetitionScope(
