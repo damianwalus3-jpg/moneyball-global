@@ -966,7 +966,7 @@ function Mecze(){
      <div className="mt-1">{result.archive_history.history_matches_used>0?"Główny model Poissona rzeczywiście wykorzystał również historię z archiwum.":"W tym skanie archiwum nie dostarczyło historii użytej przez prognozy; model zachował dotychczasową historię zweryfikowaną."}</div>
     </div>}
     <div className="mt-1 rounded-lg border border-border p-2 text-xs text-muted-foreground">
-     **Wyjaśnienie zapisu prognoz:** nowe prognozy: {result.predictions_created} · prognozy z niezmiennym kursem użyte ponownie: {result.locked_predictions_reused??0} · wcześniejsze odrzucone prognozy bez zablokowanego kursu odświeżone nową analizą: {result.refreshed_unpriced_predictions??0}.
+     **Wyjaśnienie zapisu prognoz:** nowe prognozy: {result.predictions_created} · prognozy z niezmiennym kursem użyte ponownie: {result.locked_predictions_reused??0} · odrzucone prognozy bez zablokowanego kursu odświeżone: {result.refreshed_unpriced_predictions??0} · odrzucone rynki z zachowanym kursem ponownie ocenione: {result.refreshed_locked_rejections??0}.
      <div className="mt-1">Rynki modelu z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0}. Ponowne użycie istniejącego typu chroni jego pierwszy potwierdzony kurs i nie tworzy drugiego rekordu.</div>
      {result.market_rejection_breakdown&&<div className="mt-2 rounded border border-border p-2 text-xs">
       <strong>Powody odrzuceń w nowych ocenionych rynkach (pierwsza niespełniona bramka)</strong>
