@@ -13,7 +13,7 @@ import { runD1DailyScan, fetchD1CouponPageData, createD1CouponBatch, startD1Euro
 import { isActivePredictionVersion, isCouponCandidate, isKickoffToday, buildSingleCouponBatch, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, dailyCouponPackageRequestId, isCouponCandidateAvailable, europeanFixtureKey, requiredUniqueMatchesForAutomaticCouponPackage } from "@/lib/domain";
 import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
-import { shouldRunEuropeDailyScan } from "@/lib/daily-scan";
+import { canGenerateAutomaticCouponsAfterScan, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -364,7 +364,18 @@ function Mecze(){
     client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
     client.invalidateQueries({queryKey:["live-d1-statistics"]}),
    ]);
-   void runAutomaticCouponGeneration(result.scan_id??null);
+   if(canGenerateAutomaticCouponsAfterScan({
+    oddsComplete:result.api_football_odds_complete,
+    historyComplete:result.history_sync?.complete,
+   })){
+    void runAutomaticCouponGeneration(result.scan_id??null);
+   }else{
+    const pendingReasons=[
+     result.api_football_odds_complete===false?"kursy bukmacherskie — "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??0)+" stron":""
+     ,result.history_sync?.complete===false?"historia drużyn — pozostało "+result.history_sync.teams_pending+" zespołów":""
+    ].filter(Boolean);
+    toast.info("Kupony odroczone do zakończenia pobierania danych: "+pendingReasons.join("; ")+". Dokończ pobieranie, a generator uruchomi się po pełnym skanie.");
+   }
   },
   onError:(e:Error)=>toast.error(e.message),
  });
