@@ -14,9 +14,9 @@ const coupon = (overrides: Partial<Coupon> = {}) => ({
 describe("coupon display totals", () => {
   it("keeps unavailable prices and returns blank instead of displaying false zeroes", () => {
     expect(getCouponDisplayTotals(coupon(), [
-      { odds: null, prediction_odds: null },
-      { odds: null, prediction_odds: null },
-      { odds: null, prediction_odds: null },
+      { odds: null, saved_quote_odds: null },
+      { odds: null, saved_quote_odds: null },
+      { odds: null, saved_quote_odds: null },
     ])).toEqual({
       stake: 5,
       combinedOdds: null,
