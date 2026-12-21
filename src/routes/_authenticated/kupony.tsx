@@ -28,6 +28,7 @@ import { fmtMoney, fmtOdds, matchLabel } from "@/lib/format";
 import {
   formatCouponSelection,
   couponLegExpectedValuePercent,
+  getCouponLedgerFinancials,
   getCouponDisplayTotals,
   getCouponOddsIntegrity,
   parseCouponCurrentOddsEvidence,
@@ -409,6 +410,18 @@ function Kupony() {
                 : undefined;
               const totals = getCouponDisplayTotals(coupon, displayLegPrices, expectedLegCount);
               const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices, expectedLegCount);
+              const normalizedCouponStatus = String(coupon.status ?? "").trim().toLowerCase();
+              const isCouponSettled = ["won", "lost", "void", "cancelled", "canceled"].includes(normalizedCouponStatus);
+              const ledgerFinancials = getCouponLedgerFinancials(coupon);
+              const displayedGrossReturn = isCouponSettled
+                ? ledgerFinancials.complete ? ledgerFinancials.payout : null
+                : totals.grossReturn;
+              const displayedNetProfit = isCouponSettled
+                ? ledgerFinancials.complete ? ledgerFinancials.netProfit : null
+                : totals.netProfit;
+              const grossReturnLabel = isCouponSettled
+                ? normalizedCouponStatus === "lost" ? "Zwrot z rejestru" : "Wypłata / zwrot z rejestru"
+                : "Potencjalny zwrot";
 
               return (
                 <article key={coupon.id} className="surface-card coupon-ticket-card p-4 sm:p-5">
@@ -581,38 +594,24 @@ function Kupony() {
                       <div className="num text-lg font-bold">{fmtOdds(totals.combinedOdds)}</div>
                     </div>
                     <div>
-                      <div className="eyebrow">Zwrot brutto</div>
-                      <div className="num text-lg font-bold">{fmtMoney(totals.grossReturn)}</div>
+                      <div className="eyebrow">{grossReturnLabel}</div>
+                      <div className="num text-lg font-bold">{fmtMoney(displayedGrossReturn)}</div>
                     </div>
                   </div>
 
-                  {totals.netProfit != null && (
+                  {displayedNetProfit != null && (
                     <div className="mt-1 text-xs text-muted-foreground">
-                      Zysk netto po odjęciu stawki:{" "}
-                      <strong className="text-foreground">{fmtMoney(totals.netProfit)}</strong>.
+                      Zysk netto według{" "}
+                      <strong className="text-foreground">
+                        {isCouponSettled ? "rzeczywistych transakcji bankrolla" : "zapisanego kursu kuponu"}
+                      </strong>: {fmtMoney(displayedNetProfit)}.
                     </div>
                   )}
-                  {coupon.status === "won" && (
-                    <div className="mt-2 rounded-md border border-border p-2 text-sm">
-                      <div>
-                        Wypłata brutto: <strong>{fmtMoney(coupon.potential_return)}</strong>
-                      </div>
-                      <div>
-                        Zysk netto:{" "}
-                        <strong>
-                          {fmtMoney(Number(coupon.potential_return ?? 0) - Number(coupon.stake ?? 5))}
-                        </strong>
-                      </div>
-                    </div>
-                  )}
-                  {coupon.status === "lost" && (
-                    <div className="mt-2 rounded-md border border-border p-2 text-sm">
-                      Strata kuponu: <strong>{fmtMoney(-Number(coupon.stake ?? 5))}</strong>
-                    </div>
-                  )}
-                  {coupon.status === "void" && (
-                    <div className="mt-2 rounded-md border border-border p-2 text-sm">
-                      Zwrot stawki: <strong>{fmtMoney(coupon.stake ?? 5)}</strong> · wynik netto 0,00 €
+                  {isCouponSettled && !ledgerFinancials.complete && (
+                    <div className="mt-2 rounded-md border border-warning/35 bg-warning/5 p-2 text-xs text-warning">
+                      <strong>NIEPEŁNE ROZLICZENIE FINANSOWE.</strong>{" "}
+                      Brakuje zgodnej transakcji stawki lub wymaganej wypłaty/zwrotu w rejestrze bankrolla.
+                      Nie pokazuję prognozowanego zwrotu jako otrzymanej wypłaty ani nie wyliczam ROI.
                     </div>
                   )}
                   {totals.combinedOdds == null && (
