@@ -460,7 +460,8 @@ export function isCouponCandidateForFreshQuote(
   const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." ||
-    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%."
+    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%." ||
+    prediction.rejection_reason === "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%."
   );
   if (!match || !isEligibleEuropeanMatch(match)) return false;
   if ((prediction.verdict !== "WYBRANY" && !retryablePriceRejection) ||
@@ -534,7 +535,8 @@ export function isEligibleCouponPredictionForFreshQuote(
   const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." ||
-    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%."
+    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%." ||
+    prediction.rejection_reason === "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%."
   );
   return (prediction.verdict === "WYBRANY" || retryablePriceRejection)
     && prediction.settlement_status === "pending"
