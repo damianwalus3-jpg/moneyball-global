@@ -1093,6 +1093,28 @@ export interface MainValueShadowSplit {
  days:number;baseline:MainValueShadowMetrics;value:MainValueShadowMetrics;paired_days:number;
  net_profit_change_eur:number;roi_change_percentage_points:number|null;hit_rate_change_percentage_points:number|null;
 }
+export interface D1CouponPackageQualityGroup {
+ coupon_type:"MAIN"|"MEGA"|"JACKPOT"|"TADZIA";
+ leg_count:number;
+ sample:number;
+ wins:number;
+ losses:number;
+ hit_rate_percent:number;
+ mean_predicted_probability_percent:number;
+ calibration_gap_percentage_points:number;
+ brier_score:number;
+ log_loss:number;
+ sample_warning:boolean;
+}
+export interface D1CouponPackageQualityReport {
+ status:"insufficient_sample"|"reviewable";
+ history_start_utc:string;
+ eligible_coupons:number;
+ excluded_coupons:number;
+ minimum_sample_size:number;
+ groups:D1CouponPackageQualityGroup[];
+ note:string;
+}
 export interface D1Statistics {
  predictions:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};
  selection_groups:{selected:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};approved_unselected:{total:number;won:number;lost:number;pending:number;void:number;win_rate:number|null};rejected_unselected:{total:number}};
@@ -1100,6 +1122,7 @@ export interface D1Statistics {
  finance:{total_staked:number;total_returned:number;net_profit:number;bankroll:number|null;currency:string};
  markets:Array<{market:string;total:number;approved:number;rejected:number;approved_unselected?:{total:number;pending:number;won:number;lost:number;void:number;win_rate:number|null}|null}>;
  market_calibration:{sample:number;minimum_sample_size:number;groups:D1MarketSelectionCalibration[]};
+ coupon_package_quality:D1CouponPackageQualityReport;
  market_consensus_settlement:D1MarketConsensusSettlementComparison;
  market_consensus_chronological:D1ChronologicalMarketConsensusReport;
  mega_package_market_backtest:D1MegaPackageMarketBacktest;
