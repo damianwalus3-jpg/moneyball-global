@@ -23,20 +23,27 @@ export async function handleD1ScheduledResults(
     throw new Error("D1_BINDING_UNAVAILABLE_AT_SCHEDULED_START");
   }
 
-  // Persist the invocation before external provider requests begin.
+  // Use the same atomic slot claim as manual sync. Cron must not start a
+  // second provider run while a manual or scheduled invocation is active.
+  const cutoff = new Date(Date.now() - 20 * 60 * 1000).toISOString();
   const startRecord = await db.prepare(
     "INSERT INTO moneyball_result_sync_runs " +
     "(id, scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
     "verified_results_saved, void_fixtures, predictions_settled, coupons_settled, provider_errors, summary) " +
-    "VALUES (?, ?, NULL, ?, 0, 0, 0, 0, 0, 0, ?, ?)",
+    "SELECT ?, ?, NULL, 'running', 0, 0, 0, 0, 0, 0, '[]', ? " +
+    "WHERE NOT EXISTS (SELECT 1 FROM moneyball_result_sync_runs " +
+    "WHERE status = 'running' AND scheduled_at >= ?)",
   ).bind(
     runId,
     scheduledAt,
-    "running",
-    "[]",
     JSON.stringify({ phase: "started", cron: controller.cron }),
+    cutoff,
   ).run();
   if (!startRecord.success) throw new Error("D1_SCHEDULER_START_RECORD_FAILED");
+  if ((startRecord.meta?.changes ?? 0) !== 1) {
+    console.log("[moneyball-d1-results-sync] skipped; another result sync owns the slot", JSON.stringify({ scheduledAt, cron: controller.cron }));
+    return;
+  }
 
   console.log("[moneyball-d1-results-sync] started", JSON.stringify({ runId, scheduledAt, cron: controller.cron }));
 
