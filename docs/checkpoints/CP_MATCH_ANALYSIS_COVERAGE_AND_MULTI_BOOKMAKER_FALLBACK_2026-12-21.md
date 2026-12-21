@@ -144,3 +144,29 @@ Data: 2026-12-21
 - TypeScript: PASS; production build: PASS; Cloudflare Cron/scheduled handler: PASS; Wrangler Worker bindings dry-run: PASS.
 - PR #395 nadal Draft; brak merge, wdrożenia Workera i uwierzytelnionego Android E2E.
 - Brak podstaw do stwierdzenia wzrostu skuteczności kuponów lub ROI. Potwierdzą to dopiero chronologiczne wyniki future/forward po rozliczeniu i z wiarygodnymi kursami prematch.
+
+
+## Spójność raportów po ponownej decyzji — PR #395
+
+Data: 2026-12-21
+
+### Co zostało doprecyzowane
+- Skan zapisuje osobny pakiet metadanych ostatniego kursu decyzyjnego: dostawca, bukmacher, ID, kurs, capture, polling, timestamp ceny, faza, stan zawieszenia, EV, potencjalny zwrot oraz odpowiadający mu snapshot konsensusu rynku.
+- Dodano `decision_quote_decided_at`, aby czas ostatniej decyzji był jawny i nie trzeba go odtwarzać z pola `created_at`. Pierwszy potwierdzony kurs historyczny i jego lock pozostają niezmienne.
+- Raport MAIN VALUE wykorzystuje najnowszy kurs decyzyjny, gdy istnieje; nie łączy odświeżonego prawdopodobieństwa z dawną ceną. Przy `NO_FRESH_QUOTE` typ jest wykluczany z raportu.
+- Weryfikacja świeżości respektuje różnicę źródeł: API-Football wymaga świeżego timestampu ceny, a OddsPapi może mieć starszy czas ostatniej zmiany tylko wtedy, gdy capture i polling były świeże przed kickoffem.
+- Raport MEGA wykorzystuje aktualny kurs i snapshot rynku odpowiadające tej samej decyzji. Jeśli nowa decyzja nie ma kompletnego snapshotu, raport nie wraca do starego konsensusu. Kurs i snapshot muszą poprzedzać jawny czas decyzji i kickoff.
+- Ekran Historii oraz szczegóły pojedynczego typu nazywają możliwy zwrot i zysk jako obliczone przy pierwszym kursie zapisanym, żeby nie sugerować, że to nadal aktualna cena.
+
+### Regresje i CI
+- Dodano testy dla późniejszej ponownej decyzji przy zachowanym historycznym locku, braku pierwotnego locka, kursu po czasie decyzji, decyzji po kickoffie, niekompletnego snapshotu oraz źródłowo zależnych timestampów OddsPapi/API-Football.
+- Kodowy commit: `92d3c51ccc7a0899720a993515621174a05b3eb0`.
+- Moneyball CI run [50854430628](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50854430628) — SUCCESS.
+- Testy: **83 pliki / 824 testy PASS**.
+- TypeScript: PASS; production build: PASS; trzy walidacje Cron/scheduled handler: PASS; Wrangler Cloudflare Worker bindings dry-run: PASS.
+- Dodatkowy workflow migracyjny D1 został pominięty (SKIPPED); nie uruchomiono migracji ani nie zmieniono produkcyjnych baz.
+
+### Status i ograniczenia
+- PR #395 pozostaje otwarty i Draft. Nie wykonano merge ani wdrożenia Workera.
+- Nie wykonano uwierzytelnionego live skanu Android E2E; aplikacja produkcyjna nadal wymaga testu po wdrożeniu.
+- Żaden z tych testów nie dowodzi wzrostu trafności typów lub ROI. Do tego potrzebna jest chronologiczna próba forward z rozliczonymi prognozami i potwierdzonymi kursami.
