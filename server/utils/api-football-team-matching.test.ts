@@ -4,6 +4,7 @@ import {
   hasSameTeamsNearKickoff,
   isUpcomingPreMatchFixture,
   normalizeTeamName,
+  sameFixtureCompetitionScope,
   teamNamesMatch,
 } from "./api-football-team-matching";
 
@@ -35,6 +36,16 @@ describe("cross-provider API-Football team matching", () => {
     expect(teamNamesMatch("Loznica", "Metalac")).toBe(false);
     expect(teamNamesMatch("Real Madrid", "Real Madrid Castilla")).toBe(false);
     expect(teamNamesMatch("Arsenal", "Arsenal U21")).toBe(false);
+  });
+
+  it("requires the same exact country and competition for name/time fallback odds matching", () => {
+    const match = { country: "England", competition: "Premier League" };
+    expect(sameFixtureCompetitionScope(match, "England", "Premier League")).toBe(true);
+    expect(sameFixtureCompetitionScope(match, " ENGLAND ", "Premier-League")).toBe(true);
+    expect(sameFixtureCompetitionScope(match, "Spain", "Premier League")).toBe(false);
+    expect(sameFixtureCompetitionScope(match, "England", "FA Cup")).toBe(false);
+    expect(sameFixtureCompetitionScope(match, "", "Premier League")).toBe(false);
+    expect(sameFixtureCompetitionScope({ country: "England" }, "England", "Premier League")).toBe(false);
   });
 
   it("matches provider fixtures using both ordered teams and kickoff", () => {
