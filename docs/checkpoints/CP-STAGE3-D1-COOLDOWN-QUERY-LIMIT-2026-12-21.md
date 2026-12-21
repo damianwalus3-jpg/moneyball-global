@@ -98,3 +98,16 @@ This reproduces the relevant D1 compound-select cap in local SQL tests. A post-d
 - Cloudflare deploy run completed successfully. Production Worker version: `5c1e5914-e648-4801-af3e-2193602ff067`.
 - All four D1 databases verified: 17/17 migrations, no missing tables.
 - The most recent recorded result-sync run in production health is still 21:00 UTC, which predates PR #401 deployment. The next 21:30 UTC scheduled result sync is the first production runtime verification of the new cooldown query.
+
+
+## First production result sync after PR #401 — 2026-12-21 21:30 UTC
+
+- Result sync completed `2026-12-21T21:31:46.698Z`, status `partial`, due 337.
+- API-Football made 2 requests and skipped the remaining 2 date requests.
+- It received an actual provider `RATE_LIMIT` response for 2026-12-20 and wrote a cooldown until `2026-12-21T22:00:46.851Z`.
+- Crucially, no `D1_COMPOUND_SELECT_LIMIT`, `D1_SQL_SCHEMA_ERROR`, or `COOLDOWN_STATE_UNAVAILABLE` appeared in the production summary. The cooldown lookup successfully returned the provider's real rate-limit state.
+- 39 results were verified/reused; 1 new dual-source confirmation. No predictions/coupons settled in that run.
+- TheSportsDB: 1 request before 429, 262 further requests skipped.
+- OpenMatchday rotation selected `HUN_1_nb-i`; the ALB/BIH folders were not selected in that run's eight-file budget.
+
+This is the first production evidence that the D1 five-term query fix actually works. API-Football is still subject to genuine provider 429 cooldowns; the SQL bug is fixed, while provider shared-egress/rate-limit behaviour remains separate.
