@@ -18,7 +18,9 @@ import {
   isValidPick,
   groupHitRates,
   isCouponCandidate,
+  isCouponCandidateForFreshQuote,
   isEligibleCouponPrediction,
+  isEligibleCouponPredictionForFreshQuote,
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
   hasMinimumMainSingleOdds,
@@ -919,6 +921,30 @@ describe("coupon candidates", () => {
   it("rejects ODRZUCONY predictions", () => {
     expect(isCouponCandidate(prediction("p", "m1", 90, { verdict: "ODRZUCONY" }), match("m1"), now)).toBe(false);
   });
+  it("allows only missing-odds and scan-time EV rejections to be retried with a fresh provider quote", () => {
+    const noOdds = prediction("no-odds", "m1", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+    });
+    const lowEv = prediction("low-ev", "m2", 78, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
+    });
+    const lowProbability = prediction("low-p", "m3", 65, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Prawdopodobieństwo modelu nie przekracza 65%.",
+    });
+    const poorHistory = prediction("poor-history", "m4", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Za mało zweryfikowanej historii: wymagane minimum 4 mecze każdej drużyny.",
+      data_coverage: { model_source_type: "D1_VERIFIED_HISTORY_POISSON", model_coverage: 30, home_history_matches: 2, away_history_matches: 3 },
+    });
+    expect(isCouponCandidateForFreshQuote(noOdds, match("m1"), now)).toBe(true);
+    expect(isCouponCandidateForFreshQuote(lowEv, match("m2"), now)).toBe(true);
+    expect(isCouponCandidateForFreshQuote(lowProbability, match("m3"), now)).toBe(false);
+    expect(isCouponCandidateForFreshQuote(poorHistory, match("m4"), now)).toBe(false);
+    expect(isCouponCandidate(noOdds, match("m1"), now)).toBe(false);
+  });
   it("rejects women competitions and non-men fixtures", () => {
     expect(isCouponCandidate(prediction("p", "m1", 90), { ...match("m1"), competition: "Frauen Bundesliga" }, now)).toBe(false);
     expect(isCouponCandidate(prediction("p", "m1", 90), { ...match("m1"), gender: "women" }, now)).toBe(false);
@@ -964,6 +990,24 @@ describe("coupon persistence eligibility", () => {
     expect(isEligibleCouponPrediction(prediction("c", "m3", 90, { verdict: "ODRZUCONY" }))).toBe(false);
     expect(isEligibleCouponPrediction(prediction("d", "m4", 90, { settlement_status: "won" }))).toBe(false);
     expect(isEligibleCouponPrediction(prediction("e", "m5", 90, { probability: null }))).toBe(false);
+  });
+  it("allows only provisional odds/EV rejection at the server fresh-quote boundary", () => {
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("a", "m1", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+    }))).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("b", "m2", 78, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
+    }))).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("c", "m3", 65, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Prawdopodobieństwo modelu nie przekracza 65%.",
+    }))).toBe(false);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("d", "m4", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Za mało zweryfikowanej historii.",
+    }))).toBe(false);
   });
 });
 
