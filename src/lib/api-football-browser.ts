@@ -1431,6 +1431,7 @@ async function fetchFixtureOddsProbes(
     let fixtureFound = false;
     let page = 1;
     let pagesForFixture = 1;
+    let pageCountRecorded = false;
     while (page <= pagesForFixture && requestsMade < probeBudget && remainingRequests > 1) {
       if (requestsAlreadyMade + requestsMade > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
@@ -1455,10 +1456,14 @@ async function fetchFixtureOddsProbes(
         odds.push(...compact);
         const total = Number(body.paging?.total ?? page);
         pagesForFixture = Number.isFinite(total) ? Math.max(page, Math.floor(total)) : page;
-        stats.pages_total += pagesForFixture === page ? 1 : 0;
+        if (!pageCountRecorded) {
+          stats.pages_total += pagesForFixture;
+          pageCountRecorded = true;
+        }
         page++;
       } catch (error) {
         stats.error = providerError(error);
+        stats.skipped_quota = Math.max(stats.skipped_quota, eligible.length - stats.attempted);
         return { odds, requestsMade, stats };
       }
     }
@@ -1466,7 +1471,7 @@ async function fetchFixtureOddsProbes(
     else stats.empty++;
     if (page <= pagesForFixture) {
       stats.deferred_for_pagination += 1;
-      stats.skipped_quota += eligible.length - stats.attempted;
+      stats.skipped_quota = Math.max(stats.skipped_quota, eligible.length - stats.attempted);
       break;
     }
   }
