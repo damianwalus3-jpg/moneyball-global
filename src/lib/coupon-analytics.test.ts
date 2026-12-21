@@ -48,6 +48,17 @@ describe("coupon analytics", () => {
     expect(isSettledCouponStatus("cancelled")).toBe(true);
     expect(isSettledCouponStatus("won")).toBe(true);
     expect(isSettledCouponStatus("in play")).toBe(false);
+    expect(summarizeCoupons([
+      coupon("legacy-cancelled", "MAIN", "CANCELED", 5, 5, 5, 1),
+    ])).toMatchObject({
+      cancelled: 1,
+      void: 0,
+      refunds: 5,
+      totalReturned: 5,
+      totalStaked: 5,
+      netProfit: 0,
+      financialRecordsMissing: 0,
+    });
   });
 
   it("counts unique coupon IDs only once", () => {
