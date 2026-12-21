@@ -26,6 +26,7 @@ describe("OddsPapi active subscription and quota validation", () => {
         request_limit: 500,
         request_count: 123,
         bookmakers: { "bwin.be": {}, "unibet.be": {} },
+        sport_ids: [10, 11],
       },
     ],
   };
@@ -36,6 +37,7 @@ describe("OddsPapi active subscription and quota validation", () => {
       request_limit: 500,
       request_count: 123,
       bookmaker_slugs: ["bwin.be", "unibet.be"],
+      sport_ids: [10, 11],
     });
   });
 
@@ -66,6 +68,18 @@ describe("OddsPapi active subscription and quota validation", () => {
         subscriptions: [{ ...current, ...patch }],
       })).toBeNull();
     }
+  });
+
+  it("requires the active subscription to include soccer sportId 10", () => {
+    const current = account.subscriptions[1]!;
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, sport_ids: [11, 12] }],
+    })).toBeNull();
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, sport_ids: undefined }],
+    })).toBeNull();
   });
 
   it("requires non-empty bookmaker access and rejects ambiguous active subscriptions", () => {
