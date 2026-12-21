@@ -459,6 +459,7 @@ export function isCouponCandidateForFreshQuote(
 ): boolean {
   const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
+    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." ||
     prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%."
   );
   if (!match || !isEligibleEuropeanMatch(match)) return false;
