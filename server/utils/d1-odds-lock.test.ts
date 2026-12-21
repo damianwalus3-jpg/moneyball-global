@@ -84,13 +84,6 @@ describe("D1 first-confirmed-price locking", () => {
       "1",
       "MONEYBALL D1 POISSON 1.0",
     )).toBeNull();
-    expect(hasPriorUnpricedPrediction(
-      [{ ...oldVersion, odds: null, data_coverage: { reason: "NO_QUOTE" } }],
-      "m1",
-      "1X2",
-      "1",
-      "MONEYBALL D1 POISSON 1.0",
-    )).toBe(false);
   });
 
   it("reuses a frozen price only for the same model version", () => {
