@@ -22,7 +22,7 @@ import {
   hasMinimumMainSingleOdds,
   hasMinimumJackpotLegProbability,
   JACKPOT_MIN_EXPECTED_VALUE,
-  isEligibleCouponPrediction,
+  isEligibleCouponPredictionForFreshQuote,
   isEligibleEuropeanMatch,
   isFinishedStatus,
   isKickoffToday,
@@ -44,6 +44,7 @@ interface D1PredictionRow extends Record<string, unknown> {
   probability: number | null;
   confidence: string | null;
   verdict: string;
+  rejection_reason: string | null;
   rationale: string | null;
   created_at: string;
   odds: number | null;
@@ -318,7 +319,7 @@ export default defineHandler(async (event) => {
     for (const predictionId of predictionIds) {
       const prediction = predictionById.get(predictionId)!;
       const match = matchById.get(prediction.match_id);
-      if (!isEligibleCouponPrediction(prediction as never)) {
+      if (!isEligibleCouponPredictionForFreshQuote(prediction as never)) {
         return jsonResponse({ ok: false, error: "PREDICTION_NOT_ELIGIBLE", prediction_id: predictionId }, 409);
       }
       const kickoffMs = match?.kickoff_at ? Date.parse(match.kickoff_at) : NaN;
