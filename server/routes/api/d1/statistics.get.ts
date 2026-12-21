@@ -1,5 +1,7 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding } from "../../../utils/d1-auth";
+import { getCouponLedgerFinancials } from "../../../../src/lib/coupon-analytics";
+import { buildD1CouponReturnAggregateSql } from "../../../utils/d1-coupon-finance";
 import { approvedUnselectedMarketStatistics, approvedUnselectedStatistics, type ApprovedMarketAggregate } from "../../../utils/selection-analytics";
 import { buildChronologicalMarketConsensusReport, buildMarketSelectionCalibration, buildSettledMarketConsensusComparison, compareProviderForecasts, type ChronologicalMarketConsensusRow, type ProviderForecastInput, type SettledPredictionQualityRow } from "../../../utils/prediction-quality";
 import { buildMegaPackageMarketBacktest, type SettledMegaCandidateRow } from "../../../utils/d1-mega-package-market-backtest";
@@ -147,7 +149,17 @@ export default defineHandler(async(event)=>{
    a.prepare("SELECT market,COUNT(*) AS total,SUM(CASE WHEN verdict='WYBRANY' THEN 1 ELSE 0 END) AS approved,SUM(CASE WHEN verdict='ODRZUCONY' THEN 1 ELSE 0 END) AS rejected FROM predictions WHERE owner_id=? GROUP BY market").bind(user.id).all<Record<string,unknown>>(),
    b.prepare("SELECT market,COUNT(*) AS total,SUM(CASE WHEN verdict='WYBRANY' THEN 1 ELSE 0 END) AS approved,SUM(CASE WHEN verdict='ODRZUCONY' THEN 1 ELSE 0 END) AS rejected FROM predictions WHERE owner_id=? GROUP BY market").bind(user.id).all<Record<string,unknown>>(),
    db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won,SUM(CASE WHEN status='lost' THEN 1 ELSE 0 END) AS lost,SUM(CASE WHEN status='void' THEN 1 ELSE 0 END) AS void FROM coupons WHERE owner_id=?").bind(user.id).first<Record<string,number>>(),
-   db.prepare("SELECT SUM(CASE WHEN transaction_type='stake' THEN ABS(amount) ELSE 0 END) AS total_staked,SUM(CASE WHEN transaction_type='return' THEN ABS(amount) ELSE 0 END) AS total_returned FROM bankroll_transactions WHERE owner_id=?").bind(user.id).first<Record<string,number>>(),
+   db.prepare(
+    "WITH coupon_ledger AS (" + buildD1CouponReturnAggregateSql() + ") " +
+    "SELECT c.id, c.stake, c.status, c.source_class, " +
+    "COALESCE(cl.recorded_return, 0) AS recorded_return, " +
+    "COALESCE(cl.return_transaction_count, 0) AS return_transaction_count, " +
+    "COALESCE(cl.recorded_stake, 0) AS recorded_stake, " +
+    "COALESCE(cl.stake_transaction_count, 0) AS stake_transaction_count " +
+    "FROM coupons c LEFT JOIN coupon_ledger cl ON cl.owner_id = c.owner_id AND cl.coupon_id = c.id " +
+    "WHERE c.owner_id = ? AND lower(trim(COALESCE(c.status, ''))) IN ('won','lost','void','cancelled','canceled') " +
+    "AND upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER'"
+   ).bind(user.id,user.id).all<Record<string,unknown>>(),
    db.prepare("SELECT balance_after FROM bankroll_transactions WHERE owner_id=? AND balance_after IS NOT NULL ORDER BY occurred_at DESC,id DESC LIMIT 1").bind(user.id).first<{balance_after:number|null}>(),
    odds.prepare("SELECT COUNT(*) AS count FROM provider_odds WHERE owner_id=? AND captured_at>=? AND captured_at<=? AND COALESCE(provider_polled_at,captured_at)>=? AND COALESCE(provider_polled_at,captured_at)<=? AND COALESCE(price_timestamp,provider_polled_at,captured_at)>=? AND COALESCE(price_timestamp,provider_polled_at,captured_at)<=? AND phase='prematch' AND suspended=0 AND odds>1 AND mapped_market IN ('1X2','DOUBLE_CHANCE','GOALS') AND trim(COALESCE(mapped_selection,''))<>'' AND trim(COALESCE(bookmaker,''))<>'' AND lower(trim(bookmaker)) NOT IN ('unknown','n/a','none','null') AND lower(COALESCE(provider,'')) NOT LIKE '%tipsaudit%' AND lower(COALESCE(provider,'')) NOT LIKE '%fair%market%' AND lower(COALESCE(provider,'')) NOT LIKE '%strikerapi%'").bind(user.id,...Array.from({length:3},()=>new Date(Date.now()-6*60*60*1000).toISOString()),...Array.from({length:3},()=>new Date().toISOString())).first<{count:number}>(),
    db.prepare("SELECT DISTINCT prediction_id FROM coupon_legs WHERE owner_id=?").bind(user.id).all<{prediction_id:string}>()
@@ -395,13 +407,35 @@ export default defineHandler(async(event)=>{
    couponPackageQuality=buildCouponPackageQualityReport([]);
   }
 
-  const staked=Number(ledger?.["total_staked"]??0),returned=Number(ledger?.["total_returned"]??0),settled=all.won+all.lost;
+  let staked = 0, returned = 0, ledgerIncomplete = 0;
+  for (const row of ledger.results ?? []) {
+   const financial = getCouponLedgerFinancials({
+    status: String(row["status"] ?? ""),
+    stake: row["stake"] == null ? null : Number(row["stake"]),
+    recorded_return: row["recorded_return"] == null ? null : Number(row["recorded_return"]),
+    return_transaction_count: Number(row["return_transaction_count"] ?? 0),
+    recorded_stake: row["recorded_stake"] == null ? null : Number(row["recorded_stake"]),
+    stake_transaction_count: Number(row["stake_transaction_count"] ?? 0),
+    source_class: row["source_class"] == null ? null : String(row["source_class"]),
+   });
+   if (!financial.complete || financial.payout == null || row["stake"] == null) {
+    ledgerIncomplete += 1;
+    continue;
+   }
+   staked += Number(row["stake"]);
+   returned += financial.payout;
+  }
+  const settled=all.won+all.lost;
+  const financeComplete = ledgerIncomplete === 0;
+  const totalStaked = financeComplete ? Math.round(staked*100)/100 : null;
+  const totalReturned = financeComplete ? Math.round(returned*100)/100 : null;
+  const netProfit = financeComplete ? Math.round((returned-staked)*100)/100 : null;
   return jsonResponse({ok:true,predictions:{...all,win_rate:settled?Math.round(all.won/settled*1000)/10:null},selection_tracking:tracked,
    selection_groups:{selected:{...selected,win_rate:selected.won+selected.lost?Math.round(selected.won/(selected.won+selected.lost)*1000)/10:null},
     approved_unselected:approvedUnselected,
     rejected_unselected:{total:rejectedUnselected}},
    coupons:{total:Number(coupons?.["total"]??0),pending:Number(coupons?.["pending"]??0),won:Number(coupons?.["won"]??0),lost:Number(coupons?.["lost"]??0),void:Number(coupons?.["void"]??0)},
-   finance:{total_staked:Math.round(staked*100)/100,total_returned:Math.round(returned*100)/100,net_profit:Math.round((returned-staked)*100)/100,bankroll:balance?.balance_after??null,currency:"EUR"},
+   finance:{total_staked:totalStaked,total_returned:totalReturned,net_profit:netProfit,ledger_incomplete:ledgerIncomplete,bankroll:balance?.balance_after??null,currency:"EUR"},
    markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,coupon_package_quality:couponPackageQuality,market_consensus_settlement:marketConsensusSettlement,market_consensus_chronological:marketConsensusChronological,mega_package_market_backtest:megaPackageMarketBacktest,main_value_shadow:mainValueShadow,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
  }catch(error){console.error("[d1-statistics] query failed",error instanceof Error?error.message:String(error));return jsonResponse({ok:false,error:"STATISTICS_QUERY_FAILED"},503);}
 });
