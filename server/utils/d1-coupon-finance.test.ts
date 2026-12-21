@@ -24,6 +24,9 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
     const sql = buildD1CouponFinanceIntegrityQuery();
     expect(sql).toContain("t.owner_id = c.owner_id AND t.coupon_id = c.id");
     expect(sql).toContain("lower(COALESCE(transaction_type, '')) = 'return'");
+    expect(sql).toContain("AS stake_transaction_count");
+    expect(sql).toContain("AS recorded_stake");
+    expect(sql).toContain("GROUP BY owner_id, coupon_id");
     expect(sql).toContain("lower(COALESCE(transaction_type, '')) = 'stake'");
   });
 
@@ -35,7 +38,8 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
     expect(sql).toContain("status IN ('void','cancelled','canceled') AND return_count = 1");
     expect(sql).toContain("status = 'lost' AND return_count = 0");
     expect(sql).toContain("COALESCE(stake, 0) = 0 AND return_count = 0");
-    expect(sql).toContain("(stake = 0 AND stake_count <> 0)");
+    expect(sql).toContain("(stake = 0 AND (stake_count <> 0 OR ABS(stake_amount) > 0.01))");
+    expect(sql).toContain("ABS(stake_amount - stake) > 0.01");
     expect(sql).toContain("duplicate_return_coupons_24h");
     expect(sql).toContain("return_amount_mismatches_24h");
   });
