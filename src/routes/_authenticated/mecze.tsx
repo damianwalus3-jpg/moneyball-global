@@ -11,6 +11,7 @@ import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
 import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, COUPON_MARKET_CALIBRATION_POLICY } from "@/lib/coupon-market-calibration";
+import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { isActivePredictionVersion, isCouponCandidateForFreshQuote, isKickoffToday, buildSingleCouponBatchSeries, buildCouponBatchSeries, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, dailyCouponPackageRequestId, isCouponCandidateAvailable, couponCandidateMarketSelectionKey, europeanFixtureKey, europeanFixtureMarketSelectionKey } from "@/lib/domain";
 import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
@@ -1160,19 +1161,40 @@ function Mecze(){
         const decisionOdds=decisionQuoteStatus
          ?decisionQuoteStatus==="FRESH_CONFIRMED"?num(cov["decision_quote_odds"]):null
          :odds;
-        const ev=num(cov["decision_quote_ev_percent"]??cov["ev_percent"]);
-        const quoteOddsLabel=decisionQuoteStatus==="FRESH_CONFIRMED"||decisionQuoteStatus==="NO_FRESH_QUOTE"
+        const historicalMetrics=calculateQuoteMetrics(prob,odds,5);
+        const decisionMetrics=decisionQuoteStatus==="FRESH_CONFIRMED"
+         ?calculateQuoteMetrics(prob,decisionOdds,5)
+         :null;
+        const ev=decisionQuoteStatus==="FRESH_CONFIRMED"
+         ?decisionMetrics?.ev_percent??null
+         :decisionQuoteStatus==="NO_FRESH_QUOTE"
+          ?null
+          :historicalMetrics.ev_percent;
+        const quoteOddsLabel=decisionQuoteStatus==="FRESH_CONFIRMED"
          ?"Świeży kurs do decyzji"
-         :"Kurs zapisany (historyczny)";
-        const evLabel=decisionQuoteStatus
-         ?"EV przy kursie do decyzji"
-         :"EV historyczne przy zapisanym kursie";
-        const returnLabel=decisionQuoteStatus
+         :decisionQuoteStatus==="NO_FRESH_QUOTE"
+          ?"Brak świeżego kursu"
+          :"Kurs zapisany (historyczny)";
+        const evLabel=decisionQuoteStatus==="FRESH_CONFIRMED"
+         ?"EV przy świeżym kursie · surowe P"
+         :decisionQuoteStatus==="NO_FRESH_QUOTE"
+          ?"EV bieżące — brak kursu"
+          :"EV historyczne przy zapisanym kursie";
+        const returnLabel=decisionQuoteStatus==="FRESH_CONFIRMED"
          ?"Zwrot brutto z 5 €"
-         :"Zwrot brutto przy zapisanym kursie";
-        const gross=decisionOdds==null?null:Math.round(5*decisionOdds*100)/100;
+         :decisionQuoteStatus==="NO_FRESH_QUOTE"
+          ?"Zwrot — brak kursu"
+          :"Zwrot brutto przy zapisanym kursie";
+        const gross=decisionQuoteStatus==="FRESH_CONFIRMED"
+         ?decisionMetrics?.potential_return??null
+         :decisionQuoteStatus==="NO_FRESH_QUOTE"
+          ?null
+          :historicalMetrics.potential_return;
        const modelCalibration=String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.data
         ?calibrateCouponLegProbability(Number(prob??0),String(p["market"]??""),String(p["selection"]??""),marketCalibrationQuery.data)
+        :null;
+       const calibratedDecisionEv=modelCalibration&&decisionOdds!=null
+        ?calculateQuoteMetrics(modelCalibration.effective_probability,decisionOdds,5).ev_percent
         :null;
        return <div key={String(p["id"])} className="match-prediction-card">
         <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={chosen?"success":"destructive"}>{chosen?"ZATWIERDZONY":"ODRZUCONY"}</Badge></div>
@@ -1187,13 +1209,14 @@ function Mecze(){
         {decisionQuoteStatus==="NO_FRESH_QUOTE"&&<div className="mt-1 text-xs text-warning">Brak aktualnego potwierdzonego kursu. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu.</div>}
         {modelCalibration&&<div className="mt-2 rounded-md border border-border/70 bg-muted/30 p-2 text-xs">
          <div className="font-semibold">P do doboru kuponu po korekcie wiarygodności rynku: {modelCalibration.effective_probability.toFixed(1)}%</div>
+         {decisionMetrics&&<div className="mt-1 font-semibold">EV po korekcie P do doboru kuponu: {calibratedDecisionEv==null?"—":(calibratedDecisionEv>0?"+":"")+calibratedDecisionEv.toFixed(2)+"%"}</div>}
          <div className="mt-0.5 text-muted-foreground">{modelCalibration.calibration_sample>=COUPON_MARKET_CALIBRATION_POLICY.minimum_sample_size
           ?"Korekta na podstawie "+modelCalibration.calibration_sample+" wcześniejszych, zweryfikowanych rozliczeń · obniżenie "+modelCalibration.haircut_percentage_points.toFixed(1)+" pp."
           :"Brak pełnej próby kalibracyjnej: "+modelCalibration.calibration_sample+"/"+COUPON_MARKET_CALIBRATION_POLICY.minimum_sample_size+" wymaganych rozliczeń · P pozostaje bez korekty."}</div>
         </div>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isLoading&&<p className="mt-1 text-[11px] text-muted-foreground">Pobieram kalibrację rynku…</p>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isError&&<p className="mt-1 text-[11px] text-warning">Nie udało się odczytać profilu kalibracji. P surowe nie jest tu przedstawiane jako prawdopodobieństwo po korekcie.</p>}
-        <p className="mt-1 text-[11px] text-muted-foreground">Do bieżącej decyzji i EV wykorzystuje się tylko świeży, potwierdzony kurs. Pierwszy kurs pozostaje niezmienny jako zapis historyczny. Przy tworzeniu kuponu serwer ponownie pobiera aktualną cenę dla tego samego rynku.</p>
+        <p className="mt-1 text-[11px] text-muted-foreground">EV przy świeżym kursie pokazuje wynik surowego P modelu. EV po korekcie pokazuje P używane przy doborze kuponu. Pierwszy kurs i jego historyczne EV pozostają niezmienne. Zapis kuponu ponownie weryfikuje aktualną cenę.</p>
 
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{val(p["rejection_reason"]??p["rationale"])}</p>
        </div>;
