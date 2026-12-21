@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildMarketSelectionCalibration,
+  buildSettledMarketConsensusComparison,
   compareProviderForecasts,
   type ProviderForecastInput,
   type SettledPredictionQualityRow,
@@ -92,5 +93,104 @@ describe("same-fixture API-Football Pro comparison", () => {
       row({ moneyball_home: 40, moneyball_draw: 40, moneyball_away: 20 }),
     ]);
     expect(result.paired_fixtures).toBe(0);
+  });
+});
+
+
+describe("settled no-vig market consensus comparison", () => {
+  const row = (overrides: Partial<SettledPredictionQualityRow> = {}): SettledPredictionQualityRow => ({
+    id: "p1",
+    match_id: "m1",
+    market: "1X2",
+    selection: "1",
+    probability: 80,
+    verdict: "WYBRANY",
+    settlement_status: "won",
+    verified: 1,
+    created_at: "2026-12-01T10:00:00.000Z",
+    data_coverage: {
+      market_consensus_snapshot: {
+        probability_percent: 60,
+        bookmakers: 2,
+        captured_at: "2026-12-01T09:59:00.000Z",
+        method: "PROPORTIONAL_NO_VIG_MEDIAN",
+      },
+    },
+    ...overrides,
+  });
+
+  it("compares Moneyball and the stored pre-match market probability on settled picks", () => {
+    const report = buildSettledMarketConsensusComparison([
+      row(),
+      row({
+        id: "p2",
+        match_id: "m2",
+        probability: 70,
+        settlement_status: "lost",
+        data_coverage: {
+          market_consensus_snapshot: {
+            probability_percent: 80,
+            bookmakers: 3,
+            captured_at: "2026-12-01T10:00:00.000Z",
+            method: "PROPORTIONAL_NO_VIG_MEDIAN",
+          },
+        },
+      }),
+    ]);
+    expect(report.sample).toBe(2);
+    expect(report.groups).toHaveLength(1);
+    expect(report.groups[0]).toMatchObject({
+      market: "1X2",
+      selection: "1",
+      sample: 2,
+      wins: 1,
+      hit_rate_percent: 50,
+      mean_model_probability_percent: 75,
+      mean_market_probability_percent: 70,
+      model_brier_score: 0.265,
+      market_brier_score: 0.5,
+      model_brier_improvement_vs_market: 0.235,
+      sample_warning: true,
+    });
+  });
+
+  it("excludes unverified, pending, rejected, one-bookmaker and post-prediction snapshots", () => {
+    const base = row();
+    const withoutSnapshot = row({ id: "none", match_id: "none", data_coverage: {} });
+    const oneBook = row({
+      id: "one", match_id: "one",
+      data_coverage: { market_consensus_snapshot: {
+        probability_percent: 60, bookmakers: 1, captured_at: "2026-12-01T09:59:00Z",
+        method: "PROPORTIONAL_NO_VIG_MEDIAN",
+      } },
+    });
+    const afterPrediction = row({
+      id: "late", match_id: "late",
+      data_coverage: { market_consensus_snapshot: {
+        probability_percent: 60, bookmakers: 2, captured_at: "2026-12-01T10:01:00Z",
+        method: "PROPORTIONAL_NO_VIG_MEDIAN",
+      } },
+    });
+    const result = buildSettledMarketConsensusComparison([
+      base,
+      withoutSnapshot,
+      oneBook,
+      afterPrediction,
+      row({ id: "pending", match_id: "pending", settlement_status: "pending" }),
+      row({ id: "rejected", match_id: "rejected", verdict: "ODRZUCONY" }),
+      row({ id: "unverified", match_id: "unverified", verified: 0 }),
+    ]);
+    expect(result.sample).toBe(1);
+    expect(result.groups[0]?.sample).toBe(1);
+  });
+
+  it("deduplicates the same match/market/selection to its latest prediction", () => {
+    const report = buildSettledMarketConsensusComparison([
+      row({ id: "old", created_at: "2026-12-01T09:00:00.000Z", probability: 90 }),
+      row({ id: "new", created_at: "2026-12-01T10:00:00.000Z", probability: 70, settlement_status: "lost" }),
+    ]);
+    expect(report.sample).toBe(1);
+    expect(report.groups[0]?.mean_model_probability_percent).toBe(70);
+    expect(report.groups[0]?.wins).toBe(0);
   });
 });
