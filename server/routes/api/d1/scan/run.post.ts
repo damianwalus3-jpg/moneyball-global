@@ -6,6 +6,7 @@ import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../.
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { buildMarketOddsFairSnapshot } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_HISTORY_START_DATE, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
@@ -980,7 +981,7 @@ export default defineHandler(async(event)=>{
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
-    let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0;
+    let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0,marketSnapshotsCaptured=0;
     let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0;
     const withoutHistorySamples:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];
@@ -1009,6 +1010,11 @@ export default defineHandler(async(event)=>{
         if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
         const predictionKey=match.id+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
         const previous=predictionByKey.get(predictionKey)??[];
+        // Capture market consensus only after all odds pages are present. A partial
+        // page set is not a coherent provider snapshot and must never be stored.
+        const marketSnapshot=oddsPaginationComplete&&pick.probability!=null&&pick.selection!=="—"
+          ?buildMarketOddsFairSnapshot(available,match.id,pick.market,pick.selection,Date.parse(now))
+          :null;
         const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection);
         if(frozen){
           if(pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
@@ -1023,12 +1029,16 @@ export default defineHandler(async(event)=>{
             Number.isFinite(existingLockAt)&&Number.isFinite(existingCaptureAt)&&existingLockAt>=existingCaptureAt;
           const shadowForecast=apiFootballPredictionByFixture.get(String(match.external_id??""));
           const needsShadowForecast=Boolean(shadowForecast&&!existingCoverage["api_football_pro_forecast"]);
-          if(!isLocked||needsShadowForecast){
+          const needsMarketSnapshot=Boolean(marketSnapshot&&!existingCoverage["market_consensus_snapshot"]);
+          if(!isLocked||needsShadowForecast||needsMarketSnapshot){
             const lockedCoverage={
               ...existingCoverage,
               ...(needsShadowForecast?{
                 api_football_pro_forecast:shadowForecast,
                 api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
+              }:{}),
+              ...(needsMarketSnapshot?{
+                market_consensus_snapshot:{...marketSnapshot,kickoff_at:match.kickoff_at},
               }:{}),
               odds_locked:true,
               odds_lock_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
@@ -1040,9 +1050,10 @@ export default defineHandler(async(event)=>{
               lockStatements.push({
                 store:frozen.storage??"main",
                 statement:storeDb.prepare(
-                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND json_valid(data_coverage)=1 AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1 OR json_extract(data_coverage,'$.api_football_pro_forecast') IS NULL)"
+                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND json_valid(data_coverage)=1 AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1 OR json_extract(data_coverage,'$.api_football_pro_forecast') IS NULL OR json_extract(data_coverage,'$.market_consensus_snapshot') IS NULL)"
                 ).bind(JSON.stringify(lockedCoverage),frozen.id,user.id,frozen.odds),
               });
+              if(needsMarketSnapshot)marketSnapshotsCaptured++;
             }
           }
           continue;
@@ -1097,7 +1108,9 @@ export default defineHandler(async(event)=>{
           injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
           api_football_pro_forecast:apiFootballPredictionByFixture.get(String(match.external_id??""))??null,
           api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
+          ...(marketSnapshot?{market_consensus_snapshot:{...marketSnapshot,kickoff_at:match.kickoff_at}}:{}),
         };
+        if(marketSnapshot)marketSnapshotsCaptured++;
         const marketType=pick.market==="DOUBLE_CHANCE"?"DC":pick.market,id=crypto.randomUUID();
         statements.push(db.prepare(
           "INSERT INTO predictions (id,owner_id,match_id,model_version,market,selection,probability,confidence,verdict,rationale,created_at,group_name,odds,settlement_status,verified,data_source,data_coverage,prediction_type,pick,selection_status,rejection_reason,result_status,scan_run_id,stake,potential_return,decision_status,source_class) " +
@@ -1150,6 +1163,7 @@ export default defineHandler(async(event)=>{
           :"")
         +"; niezależne prognozy API-Football zapisane: "+providerForecastStatements.length
         +"; prognozy odroczone do pełnych kursów: "+deferredUnpricedPredictions
+        +"; przedmeczowe migawki konsensusu rynku: "+marketSnapshotsCaptured
         +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
@@ -1204,7 +1218,7 @@ export default defineHandler(async(event)=>{
               ?{code:"ODDSPAPI_KEY_NOT_CONFIGURED",message:"Opcjonalne źródło zapasowe nie jest skonfigurowane. Kursy podstawowe pobiera API-Football od wszystkich dostępnych bukmacherów."}
               :null,
       odds_provider_import_diagnostics:oddsProviderStats,
-      locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,deferred_unpriced_predictions:deferredUnpricedPredictions,
+      locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,deferred_unpriced_predictions:deferredUnpricedPredictions,market_odds_snapshots_saved:marketSnapshotsCaptured,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
