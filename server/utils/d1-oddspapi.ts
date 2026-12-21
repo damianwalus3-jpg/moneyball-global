@@ -109,3 +109,15 @@ export function isFreshOddsPapiTimestamp(
   const timestamp = Date.parse(String(value ?? ""));
   return Number.isFinite(timestamp) && timestamp <= now && now - timestamp <= maxAgeMs;
 }
+
+/**
+ * OddsPapi changedAt/bookmakerChangedAt describe the last price movement.
+ * Its freshness documentation explicitly says an old timestamp is not stale
+ * while bookmakerIsActive, marketActive and price.active are all true.
+ * Validate the timestamp's shape and clock direction only; use the live active
+ * flags plus our just-captured snapshot time for quote freshness.
+ */
+export function isValidOddsPapiChangedAt(value: unknown, now = Date.now()): boolean {
+  const timestamp = Date.parse(String(value ?? ""));
+  return Number.isFinite(timestamp) && timestamp <= now;
+}
