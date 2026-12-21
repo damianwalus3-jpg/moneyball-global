@@ -111,7 +111,7 @@ describe("API-Football Pro transport", () => {
     expect(String(url)).toBe(
       "https://relay.example/v1/fixtures?date=2026-12-17&timezone=Europe%2FBrussels",
     );
-    expect((init.headers as Record<string, string>).authorization).toBe("Bearer " + relayToken);
+    expect((init.headers as Record<string, string>)["authorization"]).toBe("Bearer " + relayToken);
     expect((init.headers as Record<string, string>)["x-apisports-key"]).toBeUndefined();
   });
 
