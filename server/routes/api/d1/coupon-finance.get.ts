@@ -2,7 +2,7 @@ import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
 import { buildD1CouponReturnAggregateSql } from "../../../utils/d1-coupon-finance";
 import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
-import { getCouponLedgerFinancials } from "../../../../src/lib/coupon-analytics";
+import { getCouponLedgerFinancials, normalizeCouponStatus } from "../../../../src/lib/coupon-analytics";
 
 type CouponRow = {
   id: string; name: string; coupon_type: string; status: string; stake: number | null;
@@ -12,11 +12,11 @@ type CouponRow = {
 };
 type LegRow = { id: string; coupon_id: string; odds: number | null; status: string };
 type FinanceRow = {
-  id: string; name: string; coupon_type: string; status: "won" | "lost" | "void";
+  id: string; name: string; coupon_type: string; status: "won" | "lost" | "void" | "cancelled";
   stake: number | null; odds: number | null; settled_at: string | null; payout: number | null; net: number | null;
 };
 type Period = { count: number; stake: number | null; payout: number | null; net: number | null; incomplete: number };
-type TypePeriod = Period & { won: number; lost: number; void: number };
+type TypePeriod = Period & { won: number; lost: number; void: number; cancelled: number };
 type Summary = { day: Period; week: Period; month: Period; all: Period; by_type: Record<string, TypePeriod>; history: FinanceRow[] };
 const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 function boundary(day: string): number {
@@ -90,9 +90,11 @@ export default defineHandler(async (event) => {
       const legOdds = activeLegs.map((leg) => leg.odds);
       const oddsComplete = legOdds.length > 0 && legOdds.every((value) => value != null && Number.isFinite(Number(value)) && Number(value) > 1);
       const activeOdds = oddsComplete ? legOdds.reduce<number>((product, value) => product * Number(value), 1) : null;
-      const rawStatus = String(coupon.status).trim().toLowerCase();
-      const status: "won" | "lost" | "void" =
-        rawStatus === "won" || rawStatus === "lost" ? rawStatus : "void";
+      const rawStatus = normalizeCouponStatus(coupon.status);
+      const status: "won" | "lost" | "void" | "cancelled" =
+        rawStatus === "won" || rawStatus === "lost" || rawStatus === "void"
+          ? rawStatus
+          : rawStatus === "cancelled" || rawStatus === "canceled" ? "cancelled" : "void";
       const financial = getCouponLedgerFinancials({
         status: rawStatus,
         stake: coupon.stake,
@@ -141,7 +143,7 @@ export default defineHandler(async (event) => {
     const dayRows = periodKey(dayBoundary), weekRows = periodKey(weekBoundary), monthRows = periodKey(monthBoundary);
     const byType: Record<string, TypePeriod> = {};
     for (const row of financial) {
-      const item = byType[row.coupon_type] ?? { count: 0, stake: 0, payout: 0, net: 0, incomplete: 0, won: 0, lost: 0, void: 0 };
+      const item = byType[row.coupon_type] ?? { count: 0, stake: 0, payout: 0, net: 0, incomplete: 0, won: 0, lost: 0, void: 0, cancelled: 0 };
       item.count += 1;
       item.stake = Number(item.stake ?? 0) + Number(row.stake ?? 0);
       item.payout = Number(item.payout ?? 0) + Number(row.payout ?? 0);
