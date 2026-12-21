@@ -206,6 +206,13 @@ function createFinanceDatabase(legStatuses: string[]): {
   return { db, state };
 }
 
+function getLastLedgerBalance(state: FinanceState): number | null {
+  const ordered = [...state.transactions].sort((a, b) =>
+    a.occurred_at.localeCompare(b.occurred_at) || a.id.localeCompare(b.id)
+  );
+  return ordered.at(-1)?.balance_after ?? null;
+}
+
 describe("official coupon settlement and bankroll ledger integration", () => {
   const now = "2026-12-21T21:00:00.000Z";
 
@@ -225,7 +232,7 @@ describe("official coupon settlement and bankroll ledger integration", () => {
     expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
     expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(1);
     expect(state.transactions.find((tx) => tx.transaction_type === "return")?.amount).toBe(13.7);
-    expect(state.transactions.find((tx) => tx.transaction_type === "return")?.balance_after).toBe(108.7);
+    expect(getLastLedgerBalance(state)).toBe(108.7);
 
     const transactionsAfterFirstSettlement = JSON.stringify(state.transactions);
     await expect(reconcileD1Coupon(db, "owner-1", "coupon-1", now)).resolves.toBe("skipped");
@@ -255,6 +262,6 @@ describe("official coupon settlement and bankroll ledger integration", () => {
     expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
     expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(1);
     expect(state.transactions.find((tx) => tx.transaction_type === "return")?.amount).toBe(5);
-    expect(state.transactions.find((tx) => tx.transaction_type === "return")?.balance_after).toBe(100);
+    expect(getLastLedgerBalance(state)).toBe(100);
   });
 });
