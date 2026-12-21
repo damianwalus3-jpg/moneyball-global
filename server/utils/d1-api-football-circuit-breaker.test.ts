@@ -62,6 +62,9 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(sql).toContain("last_error_code = 'RATE_LIMIT'");
     expect(sql).toContain("json_valid(summary)");
     expect(sql).toContain("CASE WHEN json_valid(summary) THEN summary ELSE '{}' END");
+    expect(sql).toContain("results_sync_invalid_summary");
+    expect(sql).toContain("json_valid(summary) = 0");
+    expect(sql).toContain("COOLDOWN_STATE_INVALID");
     expect(sql).toContain("json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_source')");
     expect(sql).toContain("'current_results_sync_rate_limit'");
     expect(sql).toContain("status = 'running'");
@@ -104,6 +107,20 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     });
   });
 
+
+  it("fails closed for a recent malformed result-sync summary instead of ignoring it", async () => {
+    const { db } = mockDatabase({
+      blocked_until_ms: now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
+      source: "results_sync_invalid_summary",
+      failure_code: "COOLDOWN_STATE_INVALID",
+    });
+    await expect(readD1ApiFootballCircuitBreaker(db, now)).resolves.toMatchObject({
+      blocked: true,
+      source: "results_sync_invalid_summary",
+      failure_code: "COOLDOWN_STATE_INVALID",
+    });
+  });
+
   it("honours a longer archive retry window across catalog, fixture, standings and xG jobs", async () => {
     const blockedUntil = "2026-12-20T22:00:00.000Z";
     const { db } = mockDatabase({
@@ -140,7 +157,6 @@ describe("shared API-Football rate-limit circuit breaker", () => {
       diagnostic_code: "D1_READ_ERROR",
     });
   });
-
 
   it("classifies D1 errors without returning raw exception text", () => {
     expect(classifyD1ApiFootballCooldownReadError(new Error("malformed JSON"))).toBe("D1_MALFORMED_JSON");
