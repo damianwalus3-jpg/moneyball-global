@@ -110,7 +110,7 @@ describe("D1 first-confirmed-price locking", () => {
     const missingQuote = make({
       odds: null,
       verdict: "ODRZUCONY",
-      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
       settlement_status: "pending",
       verified: 0,
     });
