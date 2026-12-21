@@ -479,13 +479,20 @@ function oddsPapiFixtureMatchesApp(
   const sameHome = home && (home === oddsPapiTeamKey(providerHome) || teamNamesMatch(match.home_team, providerHome));
   const sameAway = away && (away === oddsPapiTeamKey(providerAway) || teamNamesMatch(match.away_team, providerAway));
   if (!sameHome || !sameAway) return false;
-  const appCountry = String(match.country ?? "").trim().toLowerCase();
-  const providerCountry = String(fixture["categoryName"] ?? "").trim().toLowerCase();
-  if (appCountry && providerCountry && appCountry !== providerCountry) return false;
+  // OddsPapi uses categoryName for country and tournamentName for league.
+  // Both are mandatory: a similar team pair in another competition must not
+  // receive this match's prices.
+  if (!sameFixtureCompetitionScope(
+    match,
+    fixture["categoryName"],
+    fixture["tournamentName"],
+  )) return false;
   const start = Date.parse(String(fixture["startTime"] ?? ""));
   const kickoff = Date.parse(match.kickoff_at);
+  // Both feeds expose UTC ISO timestamps; tolerate small provider rounding,
+  // not multi-hour differences that could bind a different event.
   if (!Number.isFinite(start) || !Number.isFinite(kickoff) ||
-      start <= nowMs || Math.abs(start - kickoff) > 4 * 60 * 60 * 1000) return false;
+      start <= nowMs || Math.abs(start - kickoff) > 30 * 60 * 1000) return false;
   const statusId = Number(fixture["statusId"]);
   const status = String(fixture["statusName"] ?? "").toLowerCase();
   return statusId === 0 || (!Number.isFinite(statusId) && (!status || status.includes("pre") || status.includes("upcoming")));
