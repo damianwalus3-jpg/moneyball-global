@@ -5,6 +5,7 @@ import {
   couponMatchesExactGroup,
   getCouponAnalyticsType,
   summarizeCoupons,
+  getCouponLedgerFinancials,
   type CouponAnalyticsRecord,
 } from "./coupon-analytics";
 
@@ -108,10 +109,10 @@ describe("coupon analytics", () => {
       grossWinnings: 12.5,
       lostStakes: 5,
       refunds: 10,
-      totalReturned: 12.5,
-      totalStaked: 10,
+      totalReturned: 22.5,
+      totalStaked: 20,
       netProfit: 2.5,
-      roi: 25,
+      roi: 12.5,
       financialRecordsMissing: 0,
     });
   });
@@ -124,10 +125,10 @@ describe("coupon analytics", () => {
       grossWinnings: 12.5,
       lostStakes: 5,
       refunds: 0,
-      totalReturned: 10,
+      totalReturned: 12.5,
       totalStaked: 10,
-      netProfit: 0,
-      roi: 0,
+      netProfit: 2.5,
+      roi: 25,
       financialRecordsMissing: 0,
     });
   });
@@ -141,10 +142,10 @@ describe("coupon analytics", () => {
     ])).toMatchObject({
       grossWinnings: 12,
       refunds: 10,
-      totalReturned: 15,
-      totalStaked: 10,
-      netProfit: 5,
-      roi: 50,
+      totalReturned: 22,
+      totalStaked: 20,
+      netProfit: 2,
+      roi: 10,
       financialRecordsMissing: 0,
     });
   });
@@ -155,11 +156,11 @@ describe("coupon analytics", () => {
       coupon("lost", "JACKPOT", "lost", 5, 0, null, 0),
     ])).toMatchObject({
       grossWinnings: null,
-      totalReturned: 20,
-      totalStaked: 10,
-      netProfit: 10,
-      roi: 100,
-      financialRecordsMissing: 0,
+      totalReturned: null,
+      totalStaked: null,
+      netProfit: null,
+      roi: null,
+      financialRecordsMissing: 1,
     });
   });
 
@@ -172,9 +173,9 @@ describe("coupon analytics", () => {
       lost: 1,
       grossWinnings: 0,
       refunds: 0,
-      totalReturned: 50,
-      totalStaked: 10,
-      netProfit: 40,
+      totalReturned: 0,
+      totalStaked: 5,
+      netProfit: -5,
     });
   });
 
@@ -193,6 +194,26 @@ describe("coupon analytics", () => {
       roi: null,
       financialRecordsMissing: 1,
     });
+  });
+
+  it("marks duplicate return transactions and a return on a lost coupon as incomplete", () => {
+    expect(summarizeCoupons([
+      coupon("duplicate-win", "MAIN", "won", 5, 15, 30, 2),
+      coupon("paid-loss", "MAIN", "lost", 5, 0, 5, 1),
+    ])).toMatchObject({
+      totalReturned: null, totalStaked: null, netProfit: null, roi: null, financialRecordsMissing: 2,
+    });
+  });
+
+  it("uses the actual ledger return, not potential_return, for a history-card payout", () => {
+    expect(getCouponLedgerFinancials({
+      status: "won", stake: 5, potential_return: 9, recorded_return: 12.5,
+      return_transaction_count: 1, source_class: "MODEL",
+    })).toEqual({ payout: 12.5, netProfit: 7.5, complete: true });
+    expect(getCouponLedgerFinancials({
+      status: "won", stake: 5, potential_return: 9, recorded_return: null,
+      return_transaction_count: 0, source_class: "MODEL",
+    })).toEqual({ payout: null, netProfit: null, complete: false });
   });
 
   it("shows an empty rate when no decisive coupon has settled", () => {

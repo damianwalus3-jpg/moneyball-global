@@ -65,89 +65,112 @@ export function couponMatchesAnalyticsFilter(
   return filter === "ALL" || getCouponAnalyticsType(value) === filter;
 }
 
+export interface CouponLedgerFinancialInput {
+  status: string;
+  stake: number | null;
+  recorded_return?: number | null;
+  return_transaction_count?: number;
+  source_class?: string | null;
+}
+
+export interface CouponLedgerFinancials {
+  payout: number | null;
+  netProfit: number | null;
+  complete: boolean;
+}
+
+/** Interpret the saved bankroll ledger only; never substitute forecast potential_return. */
+export function getCouponLedgerFinancials(coupon: CouponLedgerFinancialInput): CouponLedgerFinancials {
+  const status = String(coupon.status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+  if (String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER") {
+    return { payout: null, netProfit: null, complete: false };
+  }
+  const stake = coupon.stake == null ? null : Number(coupon.stake);
+  const count = coupon.return_transaction_count == null ? null : Number(coupon.return_transaction_count);
+  const returned = coupon.recorded_return == null ? null : Number(coupon.recorded_return);
+  const validStake = stake != null && Number.isFinite(stake) && stake >= 0;
+  const validCount = count != null && Number.isSafeInteger(count) && count >= 0;
+  const validReturn = returned != null && Number.isFinite(returned) && returned >= 0;
+  if (!validStake || !validCount) return { payout: null, netProfit: null, complete: false };
+
+  let payout: number | null = null;
+  if (status === "lost") {
+    if (count !== 0 || (returned != null && (!Number.isFinite(returned) || returned !== 0))) {
+      return { payout: null, netProfit: null, complete: false };
+    }
+    payout = 0;
+  } else if (status === "won") {
+    if (count !== 1 || !validReturn) return { payout: null, netProfit: null, complete: false };
+    payout = returned;
+  } else if (status === "void" || status === "cancelled" || status === "canceled") {
+    if (stake === 0 && count === 0) payout = 0;
+    else {
+      if (count !== 1 || !validReturn) return { payout: null, netProfit: null, complete: false };
+      payout = returned;
+    }
+  } else {
+    return { payout: null, netProfit: null, complete: false };
+  }
+  const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+  const roundedPayout = money(payout);
+  return { payout: roundedPayout, netProfit: money(roundedPayout - stake), complete: true };
+}
+
+
 /**
- * Keep the original settled-coupon ROI/net calculation unchanged.
- * The additional payout/refund/lost-stake fields are informational rows sourced
- * from the coupon-linked bankroll ledger; they do not replace existing metrics.
+ * Hit rate counts only won/lost coupons. Financial totals use actual recorded
+ * return transactions; void/cancelled refunds offset stakes but do not alter hit rate.
  */
-export function summarizeCoupons(
-  records: readonly CouponAnalyticsRecord[],
-): CouponAnalyticsSummary {
+export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): CouponAnalyticsSummary {
   const unique = new Map<string, CouponAnalyticsRecord>();
   for (const record of records) {
     const id = String(record.id ?? "").trim();
     if (id && !unique.has(id)) unique.set(id, record);
   }
   const coupons = [...unique.values()];
-  let won = 0, lost = 0, pending = 0, voided = 0, cancelled = 0, otherStatus = 0;
-  const statusOf = (coupon: CouponAnalyticsRecord) =>
-    String(coupon.status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+  let won=0,lost=0,pending=0,voided=0,cancelled=0,otherStatus=0;
+  const statusOf=(coupon:CouponAnalyticsRecord)=>String(coupon.status??"").trim().toLowerCase().replace(/[ -]+/g,"_");
   for (const coupon of coupons) {
-    const status = statusOf(coupon);
-    if (status === "won") won += 1;
-    else if (status === "lost") lost += 1;
-    else if (status === "void") voided += 1;
-    else if (status === "cancelled" || status === "canceled") cancelled += 1;
-    else if (status === "pending" || status === "open" || status === "in_play") pending += 1;
-    else otherStatus += 1;
+    const status=statusOf(coupon);
+    if(status==="won")won+=1;
+    else if(status==="lost")lost+=1;
+    else if(status==="void")voided+=1;
+    else if(status==="cancelled"||status==="canceled")cancelled+=1;
+    else if(status==="pending"||status==="open"||status==="in_play")pending+=1;
+    else otherStatus+=1;
   }
-  const settled = won + lost;
-  const decisive = coupons.filter((coupon) => ["won", "lost"].includes(statusOf(coupon)));
-  let totalStaked = 0, totalReturned = 0, netProfit = 0, financialRecordsMissing = 0;
-  for (const coupon of decisive) {
-    const status = statusOf(coupon);
-    const stake = coupon.stake == null ? null : Number(coupon.stake);
-    const payout = coupon.potential_return == null ? null : Number(coupon.potential_return);
-    const validStake = stake !== null && Number.isFinite(stake) && stake >= 0;
-    const validPayout = payout !== null && Number.isFinite(payout) && payout >= 0;
-    if (!validStake || (status === "won" && !validPayout)) {
-      financialRecordsMissing += 1;
+  const settled=won+lost;
+  const money=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
+  const officialSettled=coupons.filter(coupon=>
+    String(coupon.source_class??"UNCLASSIFIED").trim().toUpperCase()!=="PAPER" &&
+    ["won","lost","void","cancelled","canceled"].includes(statusOf(coupon))
+  );
+  let totalStaked=0,totalReturned=0,grossWinnings=0,lostStakes=0,refunds=0,financialRecordsMissing=0;
+  for(const coupon of officialSettled){
+    const financial=getCouponLedgerFinancials(coupon);
+    if(!financial.complete||financial.payout==null||financial.netProfit==null){
+      financialRecordsMissing+=1;
       continue;
     }
-    totalStaked += stake!;
-    if (status === "won") {
-      totalReturned += payout!;
-      netProfit += payout! - stake!;
-    } else {
-      netProfit -= stake!;
-    }
+    const stake=Number(coupon.stake);
+    const status=statusOf(coupon);
+    totalStaked+=stake;
+    totalReturned+=financial.payout;
+    if(status==="won")grossWinnings+=financial.payout;
+    else if(status==="lost")lostStakes+=stake;
+    else refunds+=financial.payout;
   }
-  const financeComplete = settled > 0 && financialRecordsMissing === 0;
-  const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-
-  // New supplementary amounts: actual bankroll ledger records only.
-  const officialSettled = coupons.filter((coupon) =>
-    String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() !== "PAPER"
-    && ["won", "lost", "void", "cancelled", "canceled"].includes(statusOf(coupon)));
-  let grossWinnings = 0, lostStakes = 0, refunds = 0;
-  let missingWinPayout = 0, missingRefund = 0;
-  for (const coupon of officialSettled) {
-    const status = statusOf(coupon);
-    const stake = coupon.stake == null ? null : Number(coupon.stake);
-    const count = coupon.return_transaction_count == null ? null : Number(coupon.return_transaction_count);
-    const amount = coupon.recorded_return == null ? null : Number(coupon.recorded_return);
-    const validStake = stake !== null && Number.isFinite(stake) && stake >= 0;
-    const validAmount = amount !== null && Number.isFinite(amount) && amount >= 0;
-    if (status === "won") {
-      if (count === 1 && validAmount) grossWinnings += amount!;
-      else missingWinPayout += 1;
-    } else if (status === "lost") {
-      if (validStake && count === 0) lostStakes += stake!;
-    } else if (["void", "cancelled", "canceled"].includes(status)) {
-      if (count === 1 && validAmount) refunds += amount!;
-      else if (!(validStake && stake === 0 && count === 0)) missingRefund += 1;
-    }
-  }
+  const financeComplete=officialSettled.length>0&&financialRecordsMissing===0;
   return {
-    total: coupons.length, settled, won, lost, pending, void: voided, cancelled, otherStatus,
-    winRate: settled > 0 ? (won / settled) * 100 : null,
-    grossWinnings: officialSettled.length > 0 && missingWinPayout === 0 ? money(grossWinnings) : null,
-    lostStakes: officialSettled.length > 0 && missingWinPayout === 0 && missingRefund === 0 ? money(lostStakes) : null,
-    refunds: officialSettled.length > 0 && missingRefund === 0 ? money(refunds) : null,
-    totalReturned: financeComplete ? money(totalReturned) : null,
-    netProfit: financeComplete ? money(netProfit) : null,
-    totalStaked: financeComplete ? money(totalStaked) : null,
-    roi: financeComplete && totalStaked > 0 ? (netProfit / totalStaked) * 100 : null,
+    total:coupons.length,settled,won,lost,pending,void:voided,cancelled,otherStatus,
+    winRate:settled>0?(won/settled)*100:null,
+    grossWinnings:financeComplete?money(grossWinnings):null,
+    lostStakes:financeComplete?money(lostStakes):null,
+    refunds:financeComplete?money(refunds):null,
+    totalReturned:financeComplete?money(totalReturned):null,
+    netProfit:financeComplete?money(totalReturned-totalStaked):null,
+    totalStaked:financeComplete?money(totalStaked):null,
+    roi:financeComplete&&totalStaked>0?(money(totalReturned-totalStaked)/totalStaked)*100:null,
     financialRecordsMissing,
   };
 }

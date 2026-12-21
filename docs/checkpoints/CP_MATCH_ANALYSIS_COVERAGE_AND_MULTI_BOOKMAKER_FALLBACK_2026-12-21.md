@@ -215,3 +215,12 @@ Data: 2026-12-21
 - The coupon page now prefers each immutable coupon-leg probability snapshot and falls back to the linked prediction only for older legs without a saved value. This also supports standalone coupon-leg snapshots when the linked prediction record is no longer available.
 - Added regression coverage showing a MEGA coupon with raw model P=82% but accepted calibrated leg probabilities 70%, 71%, 72% displays a combined probability of 35.78%, not the inflated raw-model product. Added a check for archived linked-prediction absence.
 - This corrects the reported combined probability; it does not change the coupon's acceptance, prices, odds, stake, or settlement.
+
+
+## Stage 3 — history and ledger-based coupon finance (2026-12-21)
+
+- The History view now includes cancelled coupons and uses actual coupon-linked bankroll return transactions for payout/profit. It never substitutes `potential_return` when the ledger return is missing.
+- Coupon statistics now calculate total returned, gross winnings, refunds, lost stakes, net profit and ROI from actual ledger entries. Won/lost hit rate stays separate from void/cancelled returns. Missing or duplicate ledger transactions cause an incomplete financial result rather than an estimate.
+- PAPER source labels are normalized case-insensitively and excluded from official finance.
+- Regression tests cover actual return differing from `potential_return`, missing and duplicate return rows, and refunds included in both cash-flow totals and ROI.
+- Further stage 3 checks (automatic reconciliation, lost-coupon unresolved legs and JACKPOT structure) are committed separately in the same Draft PR.
