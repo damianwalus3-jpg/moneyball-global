@@ -188,7 +188,7 @@ describe("coupon analytics", () => {
       recorded_stake: 5, stake_transaction_count: 1, source_class: "MODEL",
     })).toMatchObject({ complete: false, payout: null, netProfit: null });
     expect(getCouponLedgerFinancials({
-      status: "cancelled", stake: 5, recorded_return: 4.99, return_transaction_count: 1,
+      status: "cancelled", stake: 5, recorded_return: 4.98, return_transaction_count: 1,
       recorded_stake: 5, stake_transaction_count: 1, source_class: "MODEL",
     })).toMatchObject({ complete: false, payout: null, netProfit: null });
   });
