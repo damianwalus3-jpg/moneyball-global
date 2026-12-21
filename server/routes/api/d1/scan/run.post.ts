@@ -15,7 +15,7 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
-import { findFrozenPredictionQuote, findReusableUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
+import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
 import { hasOddsPapiSoccerFixtureOdds, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
@@ -156,6 +156,23 @@ function coverageRecord(value:ExistingPredictionQuote["data_coverage"]):Record<s
   if(value&&typeof value==="object"&&!Array.isArray(value))return value;
   if(typeof value==="string"){try{const parsed:unknown=JSON.parse(value);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))return parsed as Record<string,unknown>;}catch{/* invalid legacy coverage */}}
   return {};
+}
+function frozenQuoteRow(frozen:FrozenPredictionQuote):QuoteRow{
+  const coverage=coverageRecord(frozen.data_coverage);
+  return {
+    id:String(coverage["odds_quote_id"]??frozen.id),
+    match_id:frozen.match_id,
+    provider:frozen.odds_source,
+    bookmaker:frozen.odds_bookmaker,
+    odds:frozen.odds,
+    phase:String(coverage["odds_phase"]??"prematch"),
+    suspended:false,
+    price_timestamp:String(coverage["odds_price_timestamp"]??""),
+    provider_polled_at:String(coverage["odds_provider_polled_at"]??""),
+    captured_at:frozen.odds_captured_at,
+    mapped_market:frozen.market,
+    mapped_selection:frozen.selection,
+  };
 }
 async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixtures:Fixture[],existing:Record<string,unknown>[]):Promise<MatchRow[]>{
   const byExternal=new Map<string,Record<string,unknown>>();
@@ -1196,7 +1213,7 @@ export default defineHandler(async(event)=>{
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
-    let approved=0,rejected=0,lockedPredictionsReused=0,refreshedUnpricedPredictions=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0;
+    let approved=0,rejected=0,lockedPredictionsReused=0,refreshedUnpricedPredictions=0,refreshedLockedRejections=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0;
     const marketRejectionBreakdown=createD1ScanMarketRejectionCounts();
     let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0;
@@ -1228,15 +1245,20 @@ export default defineHandler(async(event)=>{
         if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
         const predictionKey=match.id+"|"+MODEL+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
         const previous=predictionByKey.get(predictionKey)??[];
-        const marketConsensusSnapshot=pick.probability==null?null:
-          marketConsensusSnapshots.find(item=>item.market===pick.market&&item.selection===pick.selection)??null;
         const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection,MODEL);
-        if(frozen){
+        const shouldRefreshFrozenRejection=Boolean(frozen&&isPendingRejectedPrediction(frozen));
+        const existingCoverage=frozen?coverageRecord(frozen.data_coverage):{};
+        const freshMarketConsensusSnapshot=pick.probability==null?null:
+          marketConsensusSnapshots.find(item=>item.market===pick.market&&item.selection===pick.selection)??null;
+        const savedMarketConsensusSnapshot=existingCoverage["market_consensus_snapshot"];
+        const marketConsensusSnapshot=savedMarketConsensusSnapshot&&typeof savedMarketConsensusSnapshot==="object"&&!Array.isArray(savedMarketConsensusSnapshot)
+          ?savedMarketConsensusSnapshot as typeof freshMarketConsensusSnapshot
+          :freshMarketConsensusSnapshot;
+        if(frozen)lockedPredictionsReused++;
+        if(frozen&&!shouldRefreshFrozenRejection){
           if(pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
-          lockedPredictionsReused++;
           const storedVerdict=String(frozen.verdict??"ODRZUCONY");
           if(storedVerdict==="WYBRANY")approved++;else rejected++;
-          const existingCoverage=coverageRecord(frozen.data_coverage);
           const existingLockAt=Date.parse(String(existingCoverage["odds_locked_at"]??""));
           const existingCaptureAt=Date.parse(String(existingCoverage["odds_captured_at"]??""));
           const isLocked=existingCoverage["odds_locked"]===true&&
@@ -1280,8 +1302,10 @@ export default defineHandler(async(event)=>{
           String(q.mapped_market).toUpperCase()===pick.market&&
           String(q.mapped_selection).toUpperCase()===pick.selection
         );
-        const quote=pick.probability==null?null:
-          selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
+        const quote=frozen
+          ?frozenQuoteRow(frozen)
+          :pick.probability==null?null
+            :selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
         if(quote&&pick.probability!=null&&pick.selection!=="—"){
           modelMarketsWithQuotes++;
           const tier=bookmakerPreferenceTier(quote.bookmaker);
@@ -1330,16 +1354,18 @@ export default defineHandler(async(event)=>{
           odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,
           odds_suspended:quote?false:null,odds_source_url:null,
           odds_locked:quote!=null,odds_lock_policy:quote?"FIRST_CONFIRMED_PREMATCH_SNAPSHOT":null,
-          odds_locked_at:quote?now:null,odds_quote_id:quote?String(quote.id):null,
+          odds_locked_at:quote?(frozen?String(existingCoverage["odds_locked_at"]??now):now):null,
+          odds_quote_id:quote?(frozen?String(existingCoverage["odds_quote_id"]??quote.id):String(quote.id)):null,
           xg_status:"UNAVAILABLE",shots_status:"UNAVAILABLE",lineups_status:"UNAVAILABLE",
           injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
           market_consensus_snapshot:marketConsensusSnapshot?{...marketConsensusSnapshot,kickoff_at:match.kickoff_at}:null,
           market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION",
-          api_football_pro_forecast:apiFootballPredictionByFixture.get(String(match.external_id??""))??null,
+          api_football_pro_forecast:existingCoverage["api_football_pro_forecast"]??apiFootballPredictionByFixture.get(String(match.external_id??""))??null,
           api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
         };
         const marketType=pick.market==="DOUBLE_CHANCE"?"DC":pick.market;
-        const reusableUnpriced=findReusableUnpricedPrediction(previous,match.id,pick.market,pick.selection,MODEL);
+        const reusableUnpriced=shouldRefreshFrozenRejection?frozen:
+          findReusableUnpricedPrediction(previous,match.id,pick.market,pick.selection,MODEL);
         const rationale=pick.probability==null?"Model nie wyliczył prognozy z powodu braku historii.":
           "Poisson z maksymalnie 80 wcześniejszych wyników na drużynę od 01.01.2025, z zachowaniem odcięcia chronologicznego. Historia łączy zweryfikowane wyniki D1 ze wspólnym archiwum sezonów europejskich. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
           ((home.archive_matches+away.archive_matches)>0?". Dodatkowo wykorzystano wspólne archiwum sezonów europejskich: gospodarze "+home.archive_matches+", goście "+away.archive_matches+" meczów.":"")+
@@ -1348,8 +1374,8 @@ export default defineHandler(async(event)=>{
         const potentialReturn=verdict==="WYBRANY"&&quote?Math.round(STAKE*Number(quote.odds)*100)/100:null;
         if(reusableUnpriced){
           // Refresh the existing pending rejection with this scan's latest
-          // probability, history and decision. If a valid quote has arrived,
-          // upgrade the same row instead of appending a duplicate prediction.
+          // probability, history and decision. For a previously locked quote,
+          // preserve the first price snapshot while recalculating the model decision.
           const reusableStore=reusableUnpriced.storage??"main";
           const reusableDb=reusableStore==="a"?env.PREDICTIONS_A:reusableStore==="b"?env.PREDICTIONS_B:db;
           if(reusableDb){
@@ -1358,16 +1384,17 @@ export default defineHandler(async(event)=>{
               statement:reusableDb.prepare(
                 "UPDATE predictions SET model_version=?,probability=?,confidence=?,verdict=?,rationale=?,created_at=?,group_name='MODEL',odds=?,data_source=?,data_coverage=?,prediction_type=?,pick=?,selection_status=?,rejection_reason=?,scan_run_id=?,stake=?,potential_return=?,decision_status=?,source_class='MODEL' " +
                 "WHERE id=? AND owner_id=? AND match_id=? AND model_version=? AND market=? AND selection=? " +
-                "AND settlement_status='pending' AND verified=0 AND verdict='ODRZUCONY' AND COALESCE(rejection_reason,'')=?"
+                "AND settlement_status='pending' AND verified=0 AND verdict='ODRZUCONY' AND COALESCE(rejection_reason,'')=? AND odds IS ?"
               ).bind(
                 MODEL,pick.probability,
                 null,
                 verdict,rationale,now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
                 verdict,rejection,scanId,STAKE,potentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED",
-                reusableUnpriced.id,user.id,match.id,MODEL,pick.market,pick.selection,String(reusableUnpriced.rejection_reason??"")
+                reusableUnpriced.id,user.id,match.id,MODEL,pick.market,pick.selection,String(reusableUnpriced.rejection_reason??""),reusableUnpriced.odds
               ),
             });
-            refreshedUnpricedPredictions++;
+            if(shouldRefreshFrozenRejection)refreshedLockedRejections++;
+            else refreshedUnpricedPredictions++;
           }
         }else{
           statements.push(db.prepare(
@@ -1423,6 +1450,7 @@ export default defineHandler(async(event)=>{
         +"; prognozy odroczone do pełnych kursów: "+deferredUnpricedPredictions
         +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; odrzucone prognozy bez zablokowanego kursu odświeżone: "+refreshedUnpricedPredictions
+         +"; odrzucone prognozy z niezmiennym kursem ponownie ocenione: "+refreshedLockedRejections
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
         +"; wybrane kursy: Bwin="+bwinQuotesSelected
         +", pozostali belgijscy="+belgianAlternativeQuotesSelected
@@ -1485,7 +1513,7 @@ export default defineHandler(async(event)=>{
               ?{code:"ODDSPAPI_KEY_NOT_CONFIGURED",message:"Brak sekretu ODDSPAPI_API_KEY w Cloudflare. API-Football nadal pobiera kursy od innych dostępnych bukmacherów; OddsPapi uruchomi dodatkowy przegląd wielu bukmacherów po skonfigurowaniu sekretu."}
               :null,
       odds_provider_import_diagnostics:oddsProviderStats,
-      locked_predictions_reused:lockedPredictionsReused,refreshed_unpriced_predictions:refreshedUnpricedPredictions,deferred_unpriced_predictions:deferredUnpricedPredictions,
+      locked_predictions_reused:lockedPredictionsReused,refreshed_unpriced_predictions:refreshedUnpricedPredictions,refreshed_locked_rejections:refreshedLockedRejections,deferred_unpriced_predictions:deferredUnpricedPredictions,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
