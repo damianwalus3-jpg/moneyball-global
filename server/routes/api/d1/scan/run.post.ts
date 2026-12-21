@@ -18,7 +18,7 @@ import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures"
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, hasPriorUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
-import { hasOddsPapiSoccerFixtureOdds, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
+import { hasOddsPapiSoccerFixtureOdds, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
@@ -399,9 +399,10 @@ async function fetchOddsPapiPayload(path: string, apiKey: string): Promise<unkno
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail = payload && typeof payload === "object"
+    const rawDetail = payload && typeof payload === "object"
       ? String((payload as Record<string, unknown>)["message"] ?? (payload as Record<string, unknown>)["error"] ?? "")
       : "";
+    const detail = redactOddsPapiSecret(rawDetail, apiKey);
     throw new Error("ODDSPAPI_HTTP_" + response.status + (detail ? ": " + detail.slice(0, 180) : ""));
   }
   if (payload == null) throw new Error("ODDSPAPI_INVALID_RESPONSE");
@@ -743,7 +744,10 @@ async function importOddsPapi(
       ...emptyStats,
       requests,
       status: "provider_error",
-      error: String(error instanceof Error ? error.message : "ODDSPAPI_PROVIDER_ERROR").slice(0, 240),
+      error: redactOddsPapiSecret(
+        error instanceof Error ? error.message : "ODDSPAPI_PROVIDER_ERROR",
+        apiKey,
+      ).slice(0, 240),
     };
   }
 }
