@@ -18,6 +18,8 @@ export default defineHandler(async (event) => {
               c.stake, c.potential_return, c.created_at, c.settled_at, c.notes,
               c.source_class, COALESCE(cr.recorded_return, 0) AS recorded_return,
               COALESCE(cr.return_transaction_count, 0) AS return_transaction_count,
+              COALESCE(cr.stake_transaction_count, 0) AS stake_transaction_count,
+              COALESCE(cr.recorded_stake, 0) AS recorded_stake,
               COALESCE((
                 SELECT json_group_array(json_object(
                   'id', l.id,
