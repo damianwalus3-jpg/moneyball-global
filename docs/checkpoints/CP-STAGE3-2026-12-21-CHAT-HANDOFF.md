@@ -1,15 +1,15 @@
 # MONEYBALL — Stage 3 handoff checkpoint
 
-Date/time: 2026-12-21 23:30 Europe/Brussels (22:30 UTC)
+Date/time: 2026-12-21 23:44 Europe/Brussels (22:44 UTC) — updated after PR #408 production release
 Repository: `damianwalus3-jpg/moneyball-global`
 Current branch: `main`
-Current main SHA at checkpoint: `a4d8450a1b6f06b1b3240dfb856de3bd10fef19c`
+Current main SHA at checkpoint: `58158f01457cc3dad9892aba54afe110fde3ff43`
 
 ## Progress
 
-**Stage 3: 80% (estimated gate-based progress, not a raw code-line metric).**
+**Stage 3: 85% (estimated gate-based progress, not a raw code-line metric).**
 
-The implementation, regression coverage and multiple production releases are in place. The remaining 20% is mostly real-world end-to-end verification that cannot be replaced by unit tests or unauthenticated health endpoints.
+The implementation, regression coverage and multiple production releases are in place. PR #408 closed an additional implementation-reliability gate for preserving an active Highlightly pagination cursor across rotating D1 batches; exact-head CI and production Cloudflare deployment both passed. The remaining 15% is primarily real-world verification that cannot be replaced by unit tests or unauthenticated health endpoints.
 
 ## PRs merged to main and verified
 
@@ -82,14 +82,14 @@ At the checkpoint health read, Brussels time was 23:30:22 (22:30:22 UTC). The au
 
 ## New chat instructions
 
-Continue in this repository from `main` SHA `a4d8450a1b6f06b1b3240dfb856de3bd10fef19c`. Read this checkpoint first and the related documents:
+Continue in this repository from `main` SHA `58158f01457cc3dad9892aba54afe110fde3ff43` (application-code release after PR #408). Read this checkpoint first and the related documents:
 - `docs/checkpoints/CP-STAGE3-D1-COOLDOWN-QUERY-LIMIT-2026-12-21.md`
 - `docs/checkpoints/CP-STAGE3-HIGHLIGHTLY-PAGINATION-RESUME-2026-12-21.md`
 - `docs/checkpoints/CP-STAGE3-COUPON-LEDGER-REPLAY-2026-12-21.md`
 - `docs/checkpoints/CP-STAGE3-REPORTING-SETTLEMENT-2026-12-21.md`
 - `docs/checkpoints/CP-STAGE3-API-FOOTBALL-DEDICATED-EGRESS-2026-12-21.md`
 
-Do not repeat or revert merged PRs #401, #402, #403, #405, #406 or #407. Verify current live state before changing anything. Use conservative, fail-closed handling: no fabricated results, no manual settlement of unverified fixtures, no bankroll edits, no secret exposure, no increase to provider request budgets. Report Stage 3 progress as a gate-based estimate and only raise it after observable evidence.
+Do not repeat or revert merged PRs #401, #402, #403, #405, #406, #407 or #408. Verify current live state before changing anything. Use conservative, fail-closed handling: no fabricated results, no manual settlement of unverified fixtures, no bankroll edits, no secret exposure, no increase to provider request budgets. Report Stage 3 progress as a gate-based estimate and only raise it after observable evidence.
 
 
 ## Addendum — automatic result sync after the checkpoint (2026-12-21 22:30 UTC)
@@ -106,3 +106,60 @@ Do not repeat or revert merged PRs #401, #402, #403, #405, #406 or #407. Verify 
 ## Documentation release note
 
 The handoff checkpoint itself was first committed as `13f08b44a3b36c5f382ad43b75402671aedfe281`; this addendum records the later 22:30 UTC Cron result. The currently deployed application code remains merge SHA `a4d8450a1b6f06b1b3240dfb856de3bd10fef19c` / Worker version `85f059bf-569c-4aba-83ec-e531f9daaff8`. A checkpoint-only commit can trigger its own CI/deploy workflow; always distinguish documentation SHA from application-code release SHA.
+
+
+## Addendum — PR #408 Highlightly cursor recovery and production release (2026-12-21 22:44 UTC)
+
+### Finding
+A valid durable cursor was only resumed when its Brussels date appeared in the current rotating 400-row D1 batch. If rotation excluded that date, the previous code discarded the cursor despite pending fixtures for that date still existing. This was an implementation gap in the resume path; the existing cursor repository persistence tests did not exercise this rotating-batch interaction.
+
+### Change delivered
+- PR #408: https://github.com/damianwalus3-jpg/moneyball-global/pull/408
+- Branch: `fix/highlightly-resume-outside-rotating-batch-20261221`
+- The sync now reloads unverified numeric API-Football D1 fixtures for the saved cursor date independently of the rotating 400-row page.
+- A conservative UTC window covers Brussels winter/summer time; candidates are filtered again against the exact Europe/Brussels calendar day.
+- Cursor-date rows are merged by fixture ID with deterministic existing ordering.
+- A 1,000-row query cap fails closed: the cursor is retained and no provider request is made if the cap is reached.
+- Added read-only observability field `cursor_date_matches_loaded`.
+- No migration, financial write, settlement-rule change, provider-request budget increase or manual cursor creation.
+
+### Exact-head verification
+- PR head SHA: `b27108237c32a9bcc6cc7cfba7447da76b7a6d3e`.
+- PR CI run `50916970725`: SUCCESS — tests, Supabase Edge type-check, TypeScript, Worker build, Cron validation and Wrangler D1 dry-run all passed.
+- Cloudflare PR preview build `82e48fea-e492-42e5-a87e-009f3e91aa99`: SUCCESS.
+- PR #408 squash-merged 2026-12-21 22:42:36 UTC.
+- Production application-code merge SHA: `58158f01457cc3dad9892aba54afe110fde3ff43`.
+- Main Moneyball CI run `50917206727`: SUCCESS.
+- Production Cloudflare deploy run `50917206585`: SUCCESS.
+- Production Worker version: `59c82f0e-4311-44be-a6b9-9e53f73dfb20`.
+- Production deploy ran read-only SQL smoke tests and verified all four D1 databases ready at 17/17 migrations with no missing tables.
+- Public read-only `/api/d1/health` returned `ok=true`; all four D1 databases were ready, and finance integrity counters remained zero for missing returns, duplicates, payout/stake/balance mismatches and missing balances. `production_cutover=false` remains unchanged.
+
+### Progress and remaining evidence
+**Stage 3 is now 85%.** This increase represents the completed cursor-preservation implementation and its exact-head CI/Cloudflare production release. It does **not** close the separate live-data gate: the production health snapshot still showed the earlier 22:15 Highlightly run (110 results, two pages, no saved cursor), so a real >200-result production date with offset 0 → 200 persistence and a later run resuming at offset 200 has not yet been observed after this release.
+
+Still open:
+1. Observe the actual production >200 Highlightly date and verify durable cursor offset 200 followed by a later resumed run.
+2. Trace one real two-source verified fixture through prediction, coupon leg, reconciliation and exactly one correct ledger transaction.
+3. Observe an actual official winning coupon with one correct production return transaction.
+4. Authenticated Android E2E for Kupony, Historia, Bankroll, Statystyki and Tracker.
+5. API-Football dedicated egress remains optional and requires explicit budget approval; current production transport is still `direct` and provider rate limits remain.
+
+No bankroll, coupon, result or transaction was manually edited or settled during this update. Do not set `production_cutover=true` or claim Stage 3 100% until the actual production settlement and Android gates pass.
+
+
+## Addendum — first real production date above 200 after PR #408 (2026-12-21 22:45 UTC)
+
+- Highlightly Cron scheduled `2026-12-21T22:45:26.000Z`, completed `22:45:47.743Z`, status `partial`.
+- Selected date: `2026-12-19`; it was a background rotation date, not an active-coupon priority date.
+- Production provider reported **439** results. Worker downloaded two 100-item pages (200 events), parsed 200 events and found 26 exact fixture matches among the current 111 D1 candidates for the selected date.
+- **25 verified results were saved** by the existing independent-source confirmation path; zero provider errors, zero ambiguous D1 matches, zero coupon legs processed in this date batch.
+- Summary fields: `provider_offset_start=0`, `provider_next_offset=200`, `provider_has_more_pages=true`, `provider_cursor_resumed=false`, `provider_quota_exhausted=false`, `cursor_date_matches_loaded=0`, `provider_pages_fetched=2`, `provider_events_parsed_for_date=200`, `matched_fixtures=26`, `verified_results_saved=25`, `provider_errors=[]`.
+- The new code path saves the next cursor only after result observations / processing succeeds. This invocation returned `ok=true` with no provider errors, so the save call did not report failure. The health endpoint reports the run summary, not a direct read of the cursor row; the next scheduled run remains the decisive resume proof.
+- Since totalCount is 439 and the per-run maximum stays at two 100-item pages, expected sequence is:
+  1. First run: offset 0 → next offset 200 (observed above).
+  2. Next Highlightly Cron at approximately `2026-12-21T23:15:26Z`: must report `provider_cursor_resumed=true`, `provider_offset_start=200`; with two pages it should return next offset 400.
+  3. Following Cron at approximately `2026-12-21T23:45:26Z`: should start at offset 400, read the remaining 39 records, and clear the cursor (`provider_next_offset=null`, `provider_has_more_pages=false`).
+- **Progress remains 85%.** The first half of the live cursor gate is now observed; do not credit the full gate until offset 200 is seen on the next Cron and offset 400 completes the date. The 2-page/100-item request cap has not been raised.
+
+The same health read still showed all four D1 databases ready at 17/17 migrations. Finance integrity remained clean (zero missing required returns, duplicate return coupons, wrong return amounts, stake-count mismatches, bankroll balance mismatches or missing balance values); the 24-hour official aggregate was two settled losses and zero wins, so there is still no actual production winning-coupon return example. `production_cutover=false` remains unchanged.
