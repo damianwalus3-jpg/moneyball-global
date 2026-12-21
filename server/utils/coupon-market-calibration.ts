@@ -32,7 +32,6 @@ export interface CouponProbabilityDecision {
 export const COUPON_MARKET_CALIBRATION_POLICY = {
   minimum_sample_size: 30,
   prior_strength: 30,
-  tolerated_overconfidence_gap_percentage_points: 8,
   maximum_haircut_percentage_points: 20,
   lookback_days: 365,
 } as const;
@@ -141,8 +140,8 @@ export function buildCouponMarketCalibrationProfiles(
 /**
  * Applies a one-sided empirical reliability haircut to a future coupon leg.
  * At least 30 prior outcomes are required. An 8 pp deadband and 30-observation
- * prior reduce noise; a maximum 20 pp cap prevents a small account history from
- * overwhelming the Poisson estimate. The adjusted probability is the value
+ * prior (30 pseudo-observations) reduces noise; a maximum 20 pp cap prevents
+ * a small account history from overwhelming the Poisson estimate. The adjusted probability is the value
  * used for coupon EV, JACKPOT P>=75, and saved coupon-level probability.
  */
 export function calibrateCouponLegProbability(
@@ -172,16 +171,12 @@ export function calibrateCouponLegProbability(
     };
   }
 
-  const excessGap = Math.max(
-    0,
-    profile.overconfidence_gap_percentage_points -
-      COUPON_MARKET_CALIBRATION_POLICY.tolerated_overconfidence_gap_percentage_points,
-  );
+  const overconfidenceGap = Math.max(0, profile.overconfidence_gap_percentage_points);
   const shrinkageWeight = profile.sample /
     (profile.sample + COUPON_MARKET_CALIBRATION_POLICY.prior_strength);
   const haircut = Math.min(
     COUPON_MARKET_CALIBRATION_POLICY.maximum_haircut_percentage_points,
-    excessGap * shrinkageWeight,
+    overconfidenceGap * shrinkageWeight,
   );
 
   return {
