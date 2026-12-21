@@ -18,7 +18,7 @@ import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures"
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, hasPriorUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
-import { isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
+import { isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
@@ -465,37 +465,6 @@ async function reserveOddsPapiMonthlyBudget(
 }
 function oddsPapiDelay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
-function oddsPapiFixtureMatchesApp(
-  fixture: Record<string, unknown>,
-  match: MatchRow,
-  nowMs: number,
-): boolean {
-  const providerHome = fixture["participant1Name"];
-  const providerAway = fixture["participant2Name"];
-  const home = oddsPapiTeamKey(match.home_team);
-  const away = oddsPapiTeamKey(match.away_team);
-  const sameHome = home && (home === oddsPapiTeamKey(providerHome) || teamNamesMatch(match.home_team, providerHome));
-  const sameAway = away && (away === oddsPapiTeamKey(providerAway) || teamNamesMatch(match.away_team, providerAway));
-  if (!sameHome || !sameAway) return false;
-  // OddsPapi uses categoryName for country and tournamentName for league.
-  // Both are mandatory: a similar team pair in another competition must not
-  // receive this match's prices.
-  if (!sameFixtureCompetitionScope(
-    match,
-    fixture["categoryName"],
-    fixture["tournamentName"],
-  )) return false;
-  const start = Date.parse(String(fixture["startTime"] ?? ""));
-  const kickoff = Date.parse(match.kickoff_at);
-  // Both feeds expose UTC ISO timestamps; tolerate small provider rounding,
-  // not multi-hour differences that could bind a different event.
-  if (!Number.isFinite(start) || !Number.isFinite(kickoff) ||
-      start <= nowMs || Math.abs(start - kickoff) > 30 * 60 * 1000) return false;
-  const statusId = Number(fixture["statusId"]);
-  const status = String(fixture["statusName"] ?? "").toLowerCase();
-  return statusId === 0 || (!Number.isFinite(statusId) && (!status || status.includes("pre") || status.includes("upcoming")));
 }
 
 async function importOddsPapi(
