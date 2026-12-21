@@ -80,16 +80,16 @@ export function parseD1HighlightlyPaginationCursor(
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Record<string, unknown>;
-    const date = typeof value.date === "string" ? value.date : "";
-    const nextOffset = Number(value.nextOffset);
-    const totalCount = Number(value.totalCount);
-    const updatedAt = typeof value.updatedAt === "string" ? value.updatedAt : "";
+    const date = typeof value["date"] === "string" ? value["date"] : "";
+    const nextOffset = Number(value["nextOffset"]);
+    const totalCount = Number(value["totalCount"]);
+    const updatedAt = typeof value["updatedAt"] === "string" ? value["updatedAt"] : "";
     const updatedAtMs = Date.parse(updatedAt);
     const dateValue = new Date(date + "T12:00:00.000Z");
     const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
       && Number.isFinite(dateValue.getTime())
       && dateValue.toISOString().slice(0, 10) === date;
-    const notBefore = typeof value.notBefore === "string" ? value.notBefore : undefined;
+    const notBefore = typeof value["notBefore"] === "string" ? value["notBefore"] : undefined;
     const notBeforeMs = notBefore ? Date.parse(notBefore) : null;
     if (!validDate || !Number.isSafeInteger(nextOffset) || nextOffset <= 0
       || !Number.isSafeInteger(totalCount)
