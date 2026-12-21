@@ -108,7 +108,7 @@ export function parseD1HighlightlyPaginationCursor(
   }
 }
 
-async function readD1HighlightlyPaginationCursor(
+export async function readD1HighlightlyPaginationCursor(
   db: D1DatabaseBinding,
   now: Date,
 ): Promise<D1HighlightlyPaginationCursor | null> {
@@ -120,7 +120,7 @@ async function readD1HighlightlyPaginationCursor(
   return cursor;
 }
 
-async function saveD1HighlightlyPaginationCursor(
+export async function saveD1HighlightlyPaginationCursor(
   db: D1DatabaseBinding,
   cursor: D1HighlightlyPaginationCursor,
 ): Promise<void> {
@@ -139,7 +139,7 @@ async function saveD1HighlightlyPaginationCursor(
   if (!result.success) throw new Error("HIGHLIGHTLY_PAGINATION_CURSOR_SAVE_FAILED");
 }
 
-async function clearD1HighlightlyPaginationCursor(db: D1DatabaseBinding): Promise<void> {
+export async function clearD1HighlightlyPaginationCursor(db: D1DatabaseBinding): Promise<void> {
   const result = await db.prepare(
     "DELETE FROM moneyball_import_state WHERE dataset = ?",
   ).bind(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET).run();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fetchHighlightly, getD1HighlightlyCandidateWindows, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseD1HighlightlyPaginationCursor, parseHighlightlyMatches, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
+import { clearD1HighlightlyPaginationCursor, D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET, fetchHighlightly, getD1HighlightlyCandidateWindows, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseD1HighlightlyPaginationCursor, parseHighlightlyMatches, readD1HighlightlyPaginationCursor, saveD1HighlightlyPaginationCursor, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
+import type { D1DatabaseBinding, D1Result, D1Statement } from "./d1-auth";
 
 const match = {
   external_id: "123",
@@ -254,6 +255,137 @@ describe("Highlightly coupon-date priority", () => {
 
     expect(selectD1HighlightlyResultDate(dates, couponDates, 0)).toBe("2026-12-17");
     expect(selectD1HighlightlyResultDate([], ["2026-12-17"], 0)).toBeNull();
+  });
+});
+
+interface CursorImportState {
+  last_id: string;
+  imported_rows: number;
+  expected_rows: number;
+  status: string;
+  updated_at: string;
+}
+
+class HighlightlyCursorStatement implements D1Statement {
+  private values: (string | number | null)[] = [];
+
+  constructor(
+    readonly sql: string,
+    private readonly rows: Map<string, CursorImportState>,
+    private readonly failWrites = false,
+  ) {}
+
+  bind(...values: (string | number | null)[]): D1Statement {
+    this.values = values;
+    return this;
+  }
+
+  async first<T>(): Promise<T | null> {
+    if (!this.sql.startsWith("SELECT last_id FROM moneyball_import_state")) return null;
+    const row = this.rows.get(String(this.values[0] ?? ""));
+    return (row ? { last_id: row.last_id } : null) as T | null;
+  }
+
+  async all<T>(): Promise<{ results: T[]; success: boolean }> {
+    return { results: [], success: true };
+  }
+
+  async run(): Promise<D1Result> {
+    if (this.failWrites) return { success: false, meta: { changes: 0 } };
+    if (this.sql.startsWith("INSERT INTO moneyball_import_state")) {
+      const [dataset, lastId, importedRows, expectedRows, updatedAt] = this.values;
+      this.rows.set(String(dataset), {
+        last_id: String(lastId),
+        imported_rows: Number(importedRows),
+        expected_rows: Number(expectedRows),
+        status: "active",
+        updated_at: String(updatedAt),
+      });
+      return { success: true, meta: { changes: 1 } };
+    }
+    if (this.sql.startsWith("DELETE FROM moneyball_import_state")) {
+      this.rows.delete(String(this.values[0] ?? ""));
+      return { success: true, meta: { changes: 1 } };
+    }
+    throw new Error("Unexpected cursor SQL: " + this.sql);
+  }
+}
+
+function createHighlightlyCursorDatabase(options: { failWrites?: boolean } = {}): {
+  db: D1DatabaseBinding;
+  rows: Map<string, CursorImportState>;
+} {
+  const rows = new Map<string, CursorImportState>();
+  const db: D1DatabaseBinding = {
+    prepare(sql) {
+      return new HighlightlyCursorStatement(sql, rows, options.failWrites);
+    },
+    async batch() {
+      return [];
+    },
+  };
+  return { db, rows };
+}
+
+describe("Highlightly pagination cursor D1 persistence", () => {
+  const now = new Date("2026-12-21T22:00:00.000Z");
+  const cursor = {
+    date: "2026-12-20",
+    nextOffset: 200,
+    totalCount: 355,
+    updatedAt: "2026-12-21T21:45:00.000Z",
+  };
+
+  it("persists and reads the exact date, offset and expected total for the next run", async () => {
+    const { db, rows } = createHighlightlyCursorDatabase();
+    await saveD1HighlightlyPaginationCursor(db, cursor);
+    expect(rows.get(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET)).toMatchObject({
+      last_id: JSON.stringify(cursor),
+      imported_rows: 200,
+      expected_rows: 355,
+      status: "active",
+    });
+    await expect(readD1HighlightlyPaginationCursor(db, now)).resolves.toEqual(cursor);
+  });
+
+  it("removes a malformed or stale cursor before returning no resume state", async () => {
+    const { db, rows } = createHighlightlyCursorDatabase();
+    rows.set(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET, {
+      last_id: "not-json",
+      imported_rows: 200,
+      expected_rows: 355,
+      status: "active",
+      updated_at: cursor.updatedAt,
+    });
+    await expect(readD1HighlightlyPaginationCursor(db, now)).resolves.toBeNull();
+    expect(rows.has(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET)).toBe(false);
+  });
+
+  it("clears a completed date cursor without touching other import datasets", async () => {
+    const { db, rows } = createHighlightlyCursorDatabase();
+    rows.set(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET, {
+      last_id: JSON.stringify(cursor),
+      imported_rows: 200,
+      expected_rows: 355,
+      status: "active",
+      updated_at: cursor.updatedAt,
+    });
+    rows.set("openfootball_archive_v1", {
+      last_id: "preserve-me",
+      imported_rows: 10,
+      expected_rows: 10,
+      status: "completed",
+      updated_at: cursor.updatedAt,
+    });
+    await clearD1HighlightlyPaginationCursor(db);
+    expect(rows.has(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET)).toBe(false);
+    expect(rows.get("openfootball_archive_v1")?.last_id).toBe("preserve-me");
+  });
+
+  it("fails closed when the durable cursor cannot be written", async () => {
+    const { db } = createHighlightlyCursorDatabase({ failWrites: true });
+    await expect(saveD1HighlightlyPaginationCursor(db, cursor))
+      .rejects.toThrow("HIGHLIGHTLY_PAGINATION_CURSOR_SAVE_FAILED");
   });
 });
 
