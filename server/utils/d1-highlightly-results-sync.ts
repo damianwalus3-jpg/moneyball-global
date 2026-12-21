@@ -720,13 +720,22 @@ export async function runD1HighlightlyResultsSync(
     coupon_legs_found: 0, pending_coupon_legs_seen: 0, coupons_examined: 0, provider_errors: [],
   };
   try {
-    const [feedResponse, highlightlyResponse] = await Promise.all([
-      fetch("https://footynomad.com/fixtures/" + date, {
-        headers: { "User-Agent": "Mozilla/5.0 (compatible; MoneyballGlobal/2.0)", Accept: "text/html" },
-        signal: AbortSignal.timeout(10_000),
-      }),
-      fetchHighlightly(date, apiKey),
-    ]);
+    let feedResponse: Response;
+    let highlightlyResponse: HighlightlyFetchResult;
+    try {
+      [feedResponse, highlightlyResponse] = await Promise.all([
+        fetch("https://footynomad.com/fixtures/" + date, {
+          headers: { "User-Agent": "Mozilla/5.0 (compatible; MoneyballGlobal/2.0)", Accept: "text/html" },
+          signal: AbortSignal.timeout(10_000),
+        }),
+        fetchHighlightly(date, apiKey, fetch, startOffset, expectedTotalCount),
+      ]);
+    } catch (error) {
+      if (error instanceof Error && error.message === "HIGHLIGHTLY_PAGINATION_TOTAL_CHANGED" && resumableCursor) {
+        await clearD1HighlightlyPaginationCursor(db);
+      }
+      throw error;
+    }
     if (!feedResponse.ok) throw new Error("FootyNomad HTTP " + feedResponse.status);
     summary.provider_pages_fetched = highlightlyResponse.pagesFetched;
     summary.provider_matches_available = highlightlyResponse.totalCount;
@@ -852,6 +861,25 @@ export async function runD1HighlightlyResultsSync(
       summary.pending_coupon_legs_seen = Number(summary.pending_coupon_legs_seen) + processed.pendingCouponLegsBefore;
       summary.coupons_examined = Number(summary.coupons_examined) + processed.couponsExamined;
     }
+
+    summary.provider_offset_start = highlightlyResponse.startOffset;
+    summary.provider_next_offset = highlightlyResponse.nextOffset;
+    summary.provider_has_more_pages = highlightlyResponse.nextOffset !== null;
+    summary.provider_quota_exhausted = highlightlyResponse.quotaExhausted;
+    if (highlightlyResponse.nextOffset !== null) {
+      const cursor: D1HighlightlyPaginationCursor = {
+        date,
+        nextOffset: highlightlyResponse.nextOffset,
+        totalCount: highlightlyResponse.totalCount,
+        updatedAt: nowIso,
+        ...(highlightlyResponse.quotaExhausted
+          ? { notBefore: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString() }
+          : {}),
+      };
+      await saveD1HighlightlyPaginationCursor(db, cursor);
+    } else {
+      await clearD1HighlightlyPaginationCursor(db);
+    }
   } catch (error) {
     summary.ok = false;
     summary.provider_errors!.push(error instanceof Error ? error.message : "HIGHLIGHTLY_SYNC_FAILED");
@@ -879,7 +907,8 @@ export async function handleD1HighlightlyScheduledResults(
   } catch (error) {
     summary = { ok: false, reason: error instanceof Error ? error.message : "UNKNOWN_ERROR" };
   }
-  const status = summary.ok ? (summary.provider_errors?.length ? "partial" : "success")
+  const status = summary.ok
+    ? (summary.provider_errors?.length || summary.provider_has_more_pages ? "partial" : "success")
     : summary.reason === "HIGHLIGHTLY_API_KEY_NOT_CONFIGURED" ? "waiting_for_secret" : "blocked";
   await writeRun(db, runId, scheduledAt, status, summary);
   console.log("[moneyball-highlightly-results-sync]", JSON.stringify({ runId, status, scheduledAt, ...summary }));
