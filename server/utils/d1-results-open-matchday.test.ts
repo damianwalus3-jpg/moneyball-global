@@ -66,6 +66,32 @@ describe("OpenMatchday source-aware result CSV", () => {
     })).toBe("UEFA_1_conference-league");
   });
 
+  it("parses the verified 20 December Albania Superliga CSV row but never treats it as a two-source result", () => {
+    const match = {
+      ...belgianMatch,
+      external_id: "alb-20261220-egnatia-dinamo",
+      kickoff_at: "2026-12-20T17:30:00.000Z",
+      home_team: "Egnatia",
+      away_team: "Dinamo City",
+      country: "Albania",
+      competition: "Superliga",
+    };
+    const csv = [
+      "date,time,home,away,ft_home,ft_away,source",
+      "2026-12-20,18:30,Egnatia,Dinamo City,1,1,soccerway",
+    ].join("\n");
+    const observation = parseOpenMatchdayResultsCsv(csv, [match], "ALB_1_abissnet-superiore");
+    expect(observation).toHaveLength(1);
+    expect(observation[0]).toMatchObject({
+      source: "OpenMatchday-soccerway",
+      status_short: "FT",
+      home_score: 1,
+      away_score: 1,
+      home_team: "Egnatia",
+      away_team: "Dinamo City",
+    });
+    expect(confirmPublicResult(match, [], observation)).toBeNull();
+  });
   it("accepts only independent fixturedl, soccerway and football-data.co.uk rows", () => {
     const fixtures = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league");
     expect(fixtures).toHaveLength(3);
