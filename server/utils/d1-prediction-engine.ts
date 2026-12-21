@@ -226,7 +226,10 @@ function poisson(lambda: number, maxGoals = 10): number[] {
 }
 
 function roundProbability(value: number): number {
-  return Math.round(Math.max(0, Math.min(1, value)) * 1000) / 10;
+  // Retain six decimal places in percentage points for EV/threshold decisions.
+  // The UI can display one decimal, but the model must not decide from a rounded P.
+  const percentage = Math.max(0, Math.min(1, value)) * 100;
+  return Math.round(percentage * 1_000_000) / 1_000_000;
 }
 
 function dixonColesTau(
