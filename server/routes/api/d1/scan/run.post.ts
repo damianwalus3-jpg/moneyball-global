@@ -973,6 +973,11 @@ export default defineHandler(async(event)=>{
         apiDiagnostic={code:"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze europejskich krajowych lig seniorów mężczyzn nie znaleziono spotkań na ten dzień.",http_status:200};
       }else{
         importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[],browserBookmakerCatalog,browserBookmakerCatalogTotal,browserBookmakerCatalogStatus,browserBookmakerCatalogError);
+        // Browser pagination is validated from the exact cursor/page counters
+        // supplied by the device; keep import diagnostics consistent with it.
+        importDiagnostic.pages_fetched=oddsPagesFetched;
+        importDiagnostic.pages_total=oddsPagesTotal;
+        importDiagnostic.pagination_complete=oddsPaginationComplete;
         imported=importDiagnostic.imported;
         apiStatus=!oddsPaginationComplete?"checked_partial":imported>0?"checked":"checked_no_quotes";
         if(!oddsPaginationComplete)apiDiagnostic={code:"PAGINATION_INCOMPLETE",message:"Pobrano "+oddsPagesFetched+" z "+oddsPagesTotal+" stron kursów. Terminarz obejmuje "+matches.length+" europejskich meczów; pokrycie kursów jest częściowe.",http_status:200};
