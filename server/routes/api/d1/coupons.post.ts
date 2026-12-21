@@ -272,27 +272,13 @@ export default defineHandler(async (event) => {
     const nowMs = Date.now();
     const minimumExpectedValue = input.options.couponType === "TADZIA" ? 0.05 : input.options.couponType === "JACKPOT" ? JACKPOT_MIN_EXPECTED_VALUE : 0.03;
 
-    // Owner-scoped, prior-only calibration history. It includes both approved
-    // and rejected forecasts so reliability is not conditioned on odds coverage
-    // or the previous EV decision.
-    const calibrationHistoryStart = new Date(nowMs - 365 * 24 * 60 * 60 * 1000).toISOString();
-    const calibrationHistorySql =
-      "SELECT id,match_id,market,selection,probability,settlement_status,verified,created_at,source_class " +
-      "FROM predictions WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' " +
-      "AND verified=1 AND settlement_status IN ('won','lost') " +
-      "AND probability IS NOT NULL AND CAST(probability AS REAL)>65 AND CAST(probability AS REAL)<=100 " +
-      "AND COALESCE(upper(source_class),'MODEL')='MODEL' " +
-      "AND created_at>=? AND created_at<? ORDER BY created_at DESC LIMIT 5000";
-    const calibrationHistoryBatches = await Promise.all(
-      [db, predictionsA, predictionsB].map(async (store) => {
-        const result = await store.prepare(calibrationHistorySql)
-          .bind(user.id, calibrationHistoryStart, new Date(nowMs).toISOString())
-          .all<CouponMarketCalibrationRow>();
-        return result.results ?? [];
-      }),
-    );
-    const couponMarketCalibration = buildCouponMarketCalibrationProfiles(
-      calibrationHistoryBatches.flat(),
+    // Shared, owner-scoped, prior-only profile; the same data drives client ranking
+    // and is independently recomputed here before any coupon can be written.
+    const couponMarketCalibration = await loadD1CouponMarketCalibrationProfiles(
+      db,
+      predictionsA,
+      predictionsB,
+      user.id,
       nowMs,
     );
     // MAIN, MEGA, JACKPOT and TADZIA are written in separate requests. Check against
