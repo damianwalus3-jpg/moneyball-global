@@ -1719,48 +1719,41 @@ export async function runD1AutomaticResultSync(
                 }
               } else if (shouldRequestD1TheSportsDb(theSportsDbQueriesRemaining, theSportsDbRateLimitedThisRun)) {
                 theSportsDbQueriesRemaining -= 1;
-              summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
-              try {
-                const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
-                summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
-                const exactSportsDbFixtures = getExactPublicFixtures(match, sportsDbFixtures);
-                const sportsDbConfirmation = confirmPublicResult(match, primaryMatches, exactSportsDbFixtures);
-                if (sportsDbConfirmation) {
-                  confirmed = sportsDbConfirmation;
-                  confirmedBy = check.failure === "FOOTYNOMAD_MATCH_MISSING"
-                    ? "ESPN+TheSportsDB"
-                    : "FootyNomad+TheSportsDB";
-                  summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
-                } else {
-                  additionalFailure = exactSportsDbFixtures.length > 1
-                    ? "THESPORTSDB_MATCH_NOT_UNIQUE"
-                    : exactSportsDbFixtures.length === 0
-                      ? "THESPORTSDB_MATCH_MISSING"
-                      : "THESPORTSDB_NOT_CONFIRMED";
+                summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
+                try {
+                  const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
+                  summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
+                  const exactSportsDbFixtures = getExactPublicFixtures(match, sportsDbFixtures);
+                  const sportsDbConfirmation = confirmPublicResult(match, primaryMatches, exactSportsDbFixtures);
+                  if (sportsDbConfirmation) {
+                    confirmed = sportsDbConfirmation;
+                    confirmedBy = check.failure === "FOOTYNOMAD_MATCH_MISSING"
+                      ? "ESPN+TheSportsDB"
+                      : "FootyNomad+TheSportsDB";
+                    summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
+                  } else {
+                    additionalFailure = exactSportsDbFixtures.length > 1
+                      ? "THESPORTSDB_MATCH_NOT_UNIQUE"
+                      : exactSportsDbFixtures.length === 0
+                        ? "THESPORTSDB_MATCH_MISSING"
+                        : "THESPORTSDB_NOT_CONFIRMED";
+                  }
+                } catch (error) {
+                  additionalFailure = "THESPORTSDB_REQUEST_FAILED";
+                  if (isD1TheSportsDbRateLimitError(error)) {
+                    theSportsDbRateLimitedThisRun = true;
+                    summary.the_sports_db_rate_limited = true;
+                  }
+                  summary.provider_errors!.push(
+                    "TheSportsDB " + match.external_id + ": " +
+                    (error instanceof Error ? error.message : "request_failed"),
+                  );
                 }
-              } catch (error) {
-                additionalFailure = "THESPORTSDB_REQUEST_FAILED";
-                if (isD1TheSportsDbRateLimitError(error)) {
-                  theSportsDbRateLimitedThisRun = true;
-                  summary.the_sports_db_rate_limited = true;
-                }
-                summary.provider_errors!.push(
-                  "TheSportsDB " + match.external_id + ": " +
-                  (error instanceof Error ? error.message : "request_failed"),
-                );
-              }
-              } else {
-                if (theSportsDbRateLimitedThisRun) {
-                  summary.the_sports_db_requests_skipped_after_rate_limit = Number(summary.the_sports_db_requests_skipped_after_rate_limit ?? 0) + 1;
-                  additionalFailure = "THESPORTSDB_RATE_LIMITED_REST_OF_RUN";
-                } else {
-                  if (theSportsDbRateLimitedThisRun) {
+              } else if (theSportsDbRateLimitedThisRun) {
                 summary.the_sports_db_requests_skipped_after_rate_limit = Number(summary.the_sports_db_requests_skipped_after_rate_limit ?? 0) + 1;
                 additionalFailure = "THESPORTSDB_RATE_LIMITED_REST_OF_RUN";
               } else {
                 additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
-              }
-                }
               }
             }
           }
@@ -1796,8 +1789,7 @@ export async function runD1AutomaticResultSync(
               summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
               try {
                 const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
-                summary.the_sports_db_fixtures_received =
-                  Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
+                summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
                 const sportsDbConfirmation = confirmD1StoredHighlightlyWithAlternates(
                   match,
                   storedHighlightly,
@@ -1806,10 +1798,8 @@ export async function runD1AutomaticResultSync(
                 if (sportsDbConfirmation.result) {
                   confirmed = sportsDbConfirmation.result;
                   confirmedBy = sportsDbConfirmation.confirmedBy ?? "TheSportsDB+Highlightly";
-                  summary.the_sports_db_confirmations =
-                    Number(summary.the_sports_db_confirmations ?? 0) + 1;
-                  summary.stored_highlightly_confirmations =
-                    Number(summary.stored_highlightly_confirmations ?? 0) + 1;
+                  summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
+                  summary.stored_highlightly_confirmations = Number(summary.stored_highlightly_confirmations ?? 0) + 1;
                 } else {
                   additionalFailure = sportsDbConfirmation.failure ?? "HIGHLIGHTLY_ALTERNATE_MATCH_MISSING";
                 }
@@ -1824,6 +1814,9 @@ export async function runD1AutomaticResultSync(
                   (error instanceof Error ? error.message : "request_failed"),
                 );
               }
+            } else if (theSportsDbRateLimitedThisRun) {
+              summary.the_sports_db_requests_skipped_after_rate_limit = Number(summary.the_sports_db_requests_skipped_after_rate_limit ?? 0) + 1;
+              additionalFailure = "THESPORTSDB_RATE_LIMITED_REST_OF_RUN";
             } else {
               additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
             }
