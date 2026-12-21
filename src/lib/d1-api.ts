@@ -1140,7 +1140,7 @@ export interface D1Statistics {
  predictions:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};
  selection_groups:{selected:{total:number;approved:number;rejected:number;pending:number;won:number;lost:number;win_rate:number|null};approved_unselected:{total:number;won:number;lost:number;pending:number;void:number;win_rate:number|null};rejected_unselected:{total:number}};
  coupons:{total:number;pending:number;won:number;lost:number;void:number};
- finance:{total_staked:number;total_returned:number;net_profit:number;bankroll:number|null;currency:string};
+ finance:{total_staked:number|null;total_returned:number|null;net_profit:number|null;ledger_incomplete:number;bankroll:number|null;currency:string};
  markets:Array<{market:string;total:number;approved:number;rejected:number;approved_unselected?:{total:number;pending:number;won:number;lost:number;void:number;win_rate:number|null}|null}>;
  market_calibration:{sample:number;minimum_sample_size:number;groups:D1MarketSelectionCalibration[]};
  coupon_package_quality:D1CouponPackageQualityReport;
