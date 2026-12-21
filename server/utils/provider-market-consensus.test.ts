@@ -297,7 +297,7 @@ describe("prospective market-consensus settlement comparison", () => {
     });
     const report = buildMarketConsensusSettlementReport([first, duplicate, late]);
     expect(report.fixtures).toBe(1);
-    expect(report.development.moneyball.sample).toBe(1);
+    expect(report.holdout.moneyball.sample).toBe(1);
   });
 
   it("ignores unverified, pending, rejected and malformed legacy snapshots", () => {
