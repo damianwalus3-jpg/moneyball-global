@@ -10,6 +10,7 @@ import {
 const make = (overrides: Partial<ExistingPredictionQuote> = {}): ExistingPredictionQuote => ({
   id: "p1",
   match_id: "m1",
+  model_version: "MONEYBALL D1 POISSON 1.0",
   market: "1X2",
   selection: "1",
   odds: 1.85,
@@ -55,7 +56,7 @@ describe("D1 first-confirmed-price locking", () => {
         odds_locked_at: "2026-12-16T12:00:01.000Z",
       },
     });
-    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1")?.id).toBe("first");
+    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")?.id).toBe("first");
     expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1")?.odds).toBe(1.85);
   });
 
@@ -70,14 +71,44 @@ describe("D1 first-confirmed-price locking", () => {
   });
 
   it("does not confuse other selections or matches with the frozen price", () => {
-    expect(findFrozenPredictionQuote([make()], "m2", "1X2", "1")).toBeNull();
-    expect(findFrozenPredictionQuote([make()], "m1", "1X2", "X")).toBeNull();
+    expect(findFrozenPredictionQuote([make()], "m2", "1X2", "1", "MONEYBALL D1 POISSON 1.0")).toBeNull();
+    expect(findFrozenPredictionQuote([make()], "m1", "1X2", "X", "MONEYBALL D1 POISSON 1.0")).toBeNull();
+  });
+
+  it("never lets a different model version freeze the current model's odds", () => {
+    const oldVersion = make({ model_version: "MONEYBALL D1 POISSON 0.9" });
+    expect(findFrozenPredictionQuote(
+      [oldVersion],
+      "m1",
+      "1X2",
+      "1",
+      "MONEYBALL D1 POISSON 1.0",
+    )).toBeNull();
+    expect(hasPriorUnpricedPrediction(
+      [{ ...oldVersion, odds: null, data_coverage: { reason: "NO_QUOTE" } }],
+      "m1",
+      "1X2",
+      "1",
+      "MONEYBALL D1 POISSON 1.0",
+    )).toBe(false);
+  });
+
+  it("reuses a frozen price only for the same model version", () => {
+    const currentVersion = make({ model_version: "MONEYBALL D1 POISSON 1.0" });
+    const oldVersion = make({ id: "old", model_version: "MONEYBALL D1 POISSON 0.9", odds: 1.7 });
+    expect(findFrozenPredictionQuote(
+      [oldVersion, currentVersion],
+      "m1",
+      "1X2",
+      "1",
+      "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("p1");
   });
 
   it("detects previous forecasts without a bookmaker price to suppress repeated rejects", () => {
     const noPrice = make({ odds: null, data_coverage: { model_method: "POISSON" } });
-    expect(hasPriorUnpricedPrediction([noPrice], "m1", "1X2", "1")).toBe(true);
-    expect(hasPriorUnpricedPrediction([make()], "m1", "1X2", "1")).toBe(false);
+    expect(hasPriorUnpricedPrediction([noPrice], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")).toBe(true);
+    expect(hasPriorUnpricedPrediction([make()], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")).toBe(false);
   });
 });
 
