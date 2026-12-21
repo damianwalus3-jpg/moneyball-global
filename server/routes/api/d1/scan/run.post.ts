@@ -15,7 +15,7 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
-import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
+import { findFrozenPredictionQuote, findReusableUnpricedPrediction, hasPriorUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
 import { isFreshOddsPapiTimestamp, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
@@ -130,12 +130,15 @@ async function readExistingPredictions(
     const chunk=ids.slice(offset,offset+70),placeholders=chunk.map(()=>"?").join(",");
     const results=await Promise.all(stores.map(async store=>{
       const result=await store.db.prepare(
-        "SELECT id,match_id,model_version,market,selection,odds,created_at,verdict,data_coverage FROM predictions WHERE owner_id=? AND match_id IN ("+placeholders+") ORDER BY created_at ASC,id ASC"
+        "SELECT id,match_id,model_version,market,selection,odds,created_at,verdict,rejection_reason,settlement_status,verified,data_coverage FROM predictions WHERE owner_id=? AND match_id IN ("+placeholders+") ORDER BY created_at ASC,id ASC"
       ).bind(owner,...chunk).all<Record<string,unknown>>();
       return (result.results??[]).map(row=>({
         id:String(row["id"]),match_id:String(row["match_id"]),model_version:row["model_version"]==null?null:String(row["model_version"]),market:String(row["market"]),
         selection:String(row["selection"]),odds:row["odds"]==null?null:Number(row["odds"]),
         created_at:String(row["created_at"]??""),verdict:row["verdict"]==null?null:String(row["verdict"]),
+        rejection_reason:row["rejection_reason"]==null?null:String(row["rejection_reason"]),
+        settlement_status:row["settlement_status"]==null?null:String(row["settlement_status"]),
+        verified:row["verified"]===true||Number(row["verified"])===1,
         data_coverage:row["data_coverage"] as Record<string,unknown>|string|null,storage:store.name,
       }));
     }));
@@ -1172,23 +1175,41 @@ export default defineHandler(async(event)=>{
           api_football_pro_forecast:apiFootballPredictionByFixture.get(String(match.external_id??""))??null,
           api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
         };
-        const marketType=pick.market==="DOUBLE_CHANCE"?"DC":pick.market,id=crypto.randomUUID();
-        statements.push(db.prepare(
-          "INSERT INTO predictions (id,owner_id,match_id,model_version,market,selection,probability,confidence,verdict,rationale,created_at,group_name,odds,settlement_status,verified,data_source,data_coverage,prediction_type,pick,selection_status,rejection_reason,result_status,scan_run_id,stake,potential_return,decision_status,source_class) " +
-          "VALUES (?,?,?,?,?,?,?,?,?,?,?,'MODEL',?,'pending',0,?,?,?,?,?,?,'pending',?,?,?,?,'MODEL')"
-        ).bind(
-          id,user.id,match.id,MODEL,pick.market,pick.selection,pick.probability,
-          pick.probability==null?"NONE":Math.min(home.matches,away.matches)>=6?"HIGH":"MEDIUM",
-          verdict,
-          pick.probability==null?"Model nie wyliczył prognozy z powodu braku historii.":
-            "Poisson z maksymalnie 80 wcześniejszych wyników na drużynę od 01.01.2025, z zachowaniem odcięcia chronologicznego. Historia łączy zweryfikowane wyniki D1 ze wspólnym archiwum sezonów europejskich. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
-            ((home.archive_matches+away.archive_matches)>0?". Dodatkowo wykorzystano wspólne archiwum sezonów europejskich: gospodarze "+home.archive_matches+", goście "+away.archive_matches+" meczów.":"")+
-            ". Oczekiwane gole "+pick.expected_home_goals.toFixed(2)+":"+pick.expected_away_goals.toFixed(2)+
-            ". xG, strzały, potwierdzone składy i kontuzje nie były dostępne w tym skanie.",
-          now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
-          verdict,rejection,scanId,STAKE,verdict==="WYBRANY"&&quote?Math.round(STAKE*Number(quote.odds)*100)/100:null,
-          verdict==="WYBRANY"?"FINAL":"REJECTED"
-        ));
+        const marketType=pick.market==="DOUBLE_CHANCE"?"DC":pick.market;
+        const reusableUnpriced=quote
+          ?findReusableUnpricedPrediction(previous,match.id,pick.market,pick.selection,MODEL)
+          :null;
+        const rationale=pick.probability==null?"Model nie wyliczył prognozy z powodu braku historii.":
+          "Poisson z maksymalnie 80 wcześniejszych wyników na drużynę od 01.01.2025, z zachowaniem odcięcia chronologicznego. Historia łączy zweryfikowane wyniki D1 ze wspólnym archiwum sezonów europejskich. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
+          ((home.archive_matches+away.archive_matches)>0?". Dodatkowo wykorzystano wspólne archiwum sezonów europejskich: gospodarze "+home.archive_matches+", goście "+away.archive_matches+" meczów.":"")+
+          ". Oczekiwane gole "+pick.expected_home_goals.toFixed(2)+":"+pick.expected_away_goals.toFixed(2)+
+          ". xG, strzały, potwierdzone składy i kontuzje nie były dostępne w tym skanie.";
+        const potentialReturn=verdict==="WYBRANY"&&quote?Math.round(STAKE*Number(quote.odds)*100)/100:null;
+        if(reusableUnpriced){
+          // A rejected no-quote forecast is not a second model prediction. Once a
+          // valid quote arrives, upgrade that pending row instead of appending a
+          // duplicate fixture/market/selection record.
+          statements.push(db.prepare(
+            "UPDATE predictions SET model_version=?,probability=?,confidence=?,verdict=?,rationale=?,created_at=?,group_name='MODEL',odds=?,data_source=?,data_coverage=?,prediction_type=?,pick=?,selection_status=?,rejection_reason=?,scan_run_id=?,stake=?,potential_return=?,decision_status=?,source_class='MODEL' " +
+            "WHERE id=? AND owner_id=? AND match_id=? AND model_version=? AND market=? AND selection=? AND odds IS NULL AND settlement_status='pending' AND verified=0"
+          ).bind(
+            MODEL,pick.probability,
+            pick.probability==null?"NONE":Math.min(home.matches,away.matches)>=6?"HIGH":"MEDIUM",
+            verdict,rationale,now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
+            verdict,rejection,scanId,STAKE,potentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED",
+            reusableUnpriced.id,user.id,match.id,MODEL,pick.market,pick.selection
+          ));
+        }else{
+          statements.push(db.prepare(
+            "INSERT INTO predictions (id,owner_id,match_id,model_version,market,selection,probability,confidence,verdict,rationale,created_at,group_name,odds,settlement_status,verified,data_source,data_coverage,prediction_type,pick,selection_status,rejection_reason,result_status,scan_run_id,stake,potential_return,decision_status,source_class) " +
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,'MODEL',?,'pending',0,?,?,?,?,?,?,'pending',?,?,?,?,'MODEL')"
+          ).bind(
+            crypto.randomUUID(),user.id,match.id,MODEL,pick.market,pick.selection,pick.probability,
+            pick.probability==null?"NONE":Math.min(home.matches,away.matches)>=6?"HIGH":"MEDIUM",
+            verdict,rationale,now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
+            verdict,rejection,scanId,STAKE,potentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED"
+          ));
+        }
         if(verdict==="WYBRANY")approved++;else rejected++;
       }
     }
