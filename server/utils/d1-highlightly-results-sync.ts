@@ -155,6 +155,40 @@ export function parseD1HighlightlyPaginationCursor(
   }
 }
 
+export type D1HighlightlyPaginationCursorHealth =
+  | { status: "none" | "invalid" }
+  | {
+    status: "valid";
+    date: string;
+    next_offset: number;
+    total_count: number;
+    remaining_count: number;
+    updated_at: string;
+    not_before?: string;
+  };
+
+/**
+ * Sanitize the durable cursor into safe, read-only health metadata.
+ * Never expose the raw import_state row or any match/coupon/user identifiers.
+ */
+export function summarizeD1HighlightlyPaginationCursor(
+  raw: string | null | undefined,
+  now = new Date(),
+): D1HighlightlyPaginationCursorHealth {
+  if (raw == null || raw.trim() === "") return { status: "none" };
+  const cursor = parseD1HighlightlyPaginationCursor(raw, now);
+  if (!cursor) return { status: "invalid" };
+  return {
+    status: "valid",
+    date: cursor.date,
+    next_offset: cursor.nextOffset,
+    total_count: cursor.totalCount,
+    remaining_count: cursor.totalCount - cursor.nextOffset,
+    updated_at: cursor.updatedAt,
+    ...(cursor.notBefore ? { not_before: cursor.notBefore } : {}),
+  };
+}
+
 export async function readD1HighlightlyPaginationCursor(
   db: D1DatabaseBinding,
   now: Date,

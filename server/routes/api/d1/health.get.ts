@@ -16,6 +16,10 @@ import {
   sha256,
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
+import {
+  D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET,
+  summarizeD1HighlightlyPaginationCursor,
+} from "../../../utils/d1-highlightly-results-sync";
 
 interface DatabaseInspection {
   name: string;
@@ -160,6 +164,7 @@ export default defineHandler(async (event) => {
   };
   let automaticResultsSync: Record<string, unknown> | null = null;
   let highlightlyResultsSync: Record<string, unknown> | null = null;
+  let highlightlyPaginationCursor: Record<string, unknown> = { status: "unavailable" };
   try {
     automaticResultsSync = await env.DB?.prepare(
       "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
@@ -177,6 +182,18 @@ export default defineHandler(async (event) => {
   } catch {
     highlightlyResultsSync = null;
   }
+  if (env.DB) {
+    try {
+      const cursorRow = await env.DB.prepare(
+        "SELECT last_id FROM moneyball_import_state WHERE dataset = ? LIMIT 1",
+      ).bind(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET)
+        .first<{ last_id: string | null }>();
+      highlightlyPaginationCursor = summarizeD1HighlightlyPaginationCursor(cursorRow?.last_id ?? null);
+    } catch {
+      highlightlyPaginationCursor = { status: "unavailable" };
+    }
+  }
+
   let couponReconciliationReadiness: Record<string, unknown>[] | null = null;
   let pendingCouponLegSelections: Record<string, unknown>[] | null = null;
   let pendingCouponLegMatchDiagnostics: Record<string, unknown>[] | null = null;
@@ -248,6 +265,7 @@ export default defineHandler(async (event) => {
     databases,
     automatic_results_sync: automaticResultsSync,
     highlightly_results_sync: highlightlyResultsSync,
+    highlightly_pagination_cursor: highlightlyPaginationCursor,
     coupon_reconciliation_readiness: couponReconciliationReadiness,
     pending_coupon_leg_selections: pendingCouponLegSelections,
     pending_coupon_leg_match_diagnostics: pendingCouponLegMatchDiagnostics,
