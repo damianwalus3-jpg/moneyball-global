@@ -1024,6 +1024,15 @@ export interface D1ForecastQualityMetrics {
  accuracy_percent:number;brier_score:number;log_loss:number;mean_top_probability_percent:number;
  top_probability_hit_rate_percent:number;top_probability_calibration_gap_percentage_points:number;
 }
+export interface D1MarketConsensusSettlementGroup {
+ market:string;selection:string;sample:number;wins:number;hit_rate_percent:number;
+ mean_model_probability_percent:number;mean_market_probability_percent:number;
+ model_brier_score:number;market_brier_score:number;model_brier_improvement_vs_market:number;
+ sample_warning:boolean;
+}
+export interface D1MarketConsensusSettlementComparison {
+ sample:number;minimum_sample_size:number;groups:D1MarketConsensusSettlementGroup[];
+}
 export interface D1ProviderForecastComparison {
  paired_fixtures:number;minimum_sample_size:number;status:"insufficient_sample"|"reviewable";
  moneyball:D1ForecastQualityMetrics|null;api_football:D1ForecastQualityMetrics|null;
@@ -1046,6 +1055,7 @@ export interface D1Statistics {
  finance:{total_staked:number;total_returned:number;net_profit:number;bankroll:number|null;currency:string};
  markets:Array<{market:string;total:number;approved:number;rejected:number;approved_unselected?:{total:number;pending:number;won:number;lost:number;void:number;win_rate:number|null}|null}>;
  market_calibration:{sample:number;minimum_sample_size:number;groups:D1MarketSelectionCalibration[]};
+ market_consensus_settlement:D1MarketConsensusSettlementComparison;
  main_value_shadow:{
   status:"insufficient_history"|"ready";
   policy:{baseline:string;value:string;stake_eur:number;picks_per_day:number;quote_max_age_hours:number};

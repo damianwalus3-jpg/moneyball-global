@@ -6,6 +6,7 @@ import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../.
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { buildMarketConsensusSnapshots } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_HISTORY_START_DATE, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
@@ -998,6 +999,7 @@ export default defineHandler(async(event)=>{
       const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
+      const marketConsensusSnapshots=buildMarketConsensusSnapshots(available,Date.parse(now));
       if(picks.length)fixturesWithModelPicks++;else{fixturesWithoutHistory++;if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});}
       if(available.length)fixturesWithQuotes++;else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
       const markets=picks.length?picks:[
@@ -1078,6 +1080,7 @@ export default defineHandler(async(event)=>{
         else if(!quote)rejection="Brak świeżego, potwierdzonego kursu bukmacherskiego.";
         else if(ev==null||ev<3)rejection="EV modelu jest niższe niż wymagane +3%.";
         const verdict=rejection?"ODRZUCONY":"WYBRANY";
+        const marketConsensusSnapshot=pick.probability==null?null:marketConsensusSnapshots.find(item=>item.market===pick.market&&item.selection===pick.selection)??null;
         const coverageData={
           model_source_type:"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
           model_coverage:coverage,home_history_matches:home.matches,away_history_matches:away.matches,
@@ -1095,6 +1098,8 @@ export default defineHandler(async(event)=>{
           odds_locked_at:quote?now:null,odds_quote_id:quote?String(quote.id):null,
           xg_status:"UNAVAILABLE",shots_status:"UNAVAILABLE",lineups_status:"UNAVAILABLE",
           injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
+          market_consensus_snapshot:marketConsensusSnapshot,
+          market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION",
           api_football_pro_forecast:apiFootballPredictionByFixture.get(String(match.external_id??""))??null,
           api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
         };

@@ -1,7 +1,7 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding } from "../../../utils/d1-auth";
 import { approvedUnselectedMarketStatistics, approvedUnselectedStatistics, type ApprovedMarketAggregate } from "../../../utils/selection-analytics";
-import { buildMarketSelectionCalibration, compareProviderForecasts, type ProviderForecastInput, type SettledPredictionQualityRow } from "../../../utils/prediction-quality";
+import { buildMarketSelectionCalibration, buildSettledMarketConsensusComparison, compareProviderForecasts, type ProviderForecastInput, type SettledPredictionQualityRow } from "../../../utils/prediction-quality";
 import { buildMarketOddsShadowReport, type MarketConsensusPrediction, type MarketConsensusQuote } from "../../../utils/provider-market-consensus";
 import { buildMainValueShadowBacktest, type MainValueHistoricalPick } from "../../../utils/d1-main-value-shadow-backtest";
 type Aggregate={total:number;approved:number;rejected:number;pending:number;won:number;lost:number;approved_pending:number;approved_won:number;approved_lost:number;approved_void:number};
@@ -159,7 +159,7 @@ export default defineHandler(async(event)=>{
   const predictionStores=[db,a,b];
   const calibrationBatches=await Promise.all(predictionStores.map(async(store)=>{
    const result=await store.prepare(
-    "SELECT id,match_id,market,selection,probability,verdict,settlement_status,verified,created_at " +
+    "SELECT id,match_id,market,selection,probability,verdict,settlement_status,verified,created_at,data_coverage " +
     "FROM predictions WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' " +
     "AND verdict='WYBRANY' AND verified=1 AND settlement_status IN ('won','lost') " +
     "AND probability IS NOT NULL AND CAST(probability AS REAL)>65"
@@ -167,6 +167,7 @@ export default defineHandler(async(event)=>{
    return result.results??[];
   }));
   const marketCalibration=buildMarketSelectionCalibration(calibrationBatches.flat());
+  const marketConsensusSettlement=buildSettledMarketConsensusComparison(calibrationBatches.flat());
   // Read-only MAIN VALUE experiment must never make the existing Statistics endpoint unavailable.
   let mainValueShadow:ReturnType<typeof buildMainValueShadowBacktest>;
   try{
@@ -322,6 +323,6 @@ export default defineHandler(async(event)=>{
     rejected_unselected:{total:rejectedUnselected}},
    coupons:{total:Number(coupons?.["total"]??0),pending:Number(coupons?.["pending"]??0),won:Number(coupons?.["won"]??0),lost:Number(coupons?.["lost"]??0),void:Number(coupons?.["void"]??0)},
    finance:{total_staked:Math.round(staked*100)/100,total_returned:Math.round(returned*100)/100,net_profit:Math.round((returned-staked)*100)/100,bankroll:balance?.balance_after??null,currency:"EUR"},
-   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,main_value_shadow:mainValueShadow,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
+   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,market_consensus_settlement:marketConsensusSettlement,main_value_shadow:mainValueShadow,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
  }catch(error){console.error("[d1-statistics] query failed",error instanceof Error?error.message:String(error));return jsonResponse({ok:false,error:"STATISTICS_QUERY_FAILED"},503);}
 });

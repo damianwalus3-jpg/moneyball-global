@@ -8,6 +8,7 @@ export interface SettledPredictionQualityRow {
   settlement_status: string;
   verified: number | boolean;
   created_at?: string | null;
+  data_coverage?: Record<string, unknown> | string | null;
 }
 
 export interface CalibrationBin {
@@ -195,6 +196,122 @@ export function buildMarketSelectionCalibration(
 
   groups.sort((left, right) =>
     left.market.localeCompare(right.market) || left.selection.localeCompare(right.selection)
+  );
+  return { sample: totalSample, minimum_sample_size: MINIMUM_REVIEW_SAMPLE, groups };
+}
+
+
+export interface SettledMarketConsensusGroup {
+  market: string;
+  selection: string;
+  sample: number;
+  wins: number;
+  hit_rate_percent: number;
+  mean_model_probability_percent: number;
+  mean_market_probability_percent: number;
+  model_brier_score: number;
+  market_brier_score: number;
+  model_brier_improvement_vs_market: number;
+  sample_warning: boolean;
+}
+
+export interface SettledMarketConsensusComparison {
+  sample: number;
+  minimum_sample_size: number;
+  groups: SettledMarketConsensusGroup[];
+}
+
+function coverageRecord(value: SettledPredictionQualityRow["data_coverage"]): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Scores settled approved Moneyball picks against the exact no-vig market
+ * consensus captured with that prediction. Only immutable snapshots captured
+ * no later than prediction creation and backed by >=2 bookmakers are included.
+ * It is a forward-looking shadow diagnostic; it never changes live picks.
+ */
+export function buildSettledMarketConsensusComparison(
+  rows: readonly SettledPredictionQualityRow[],
+): SettledMarketConsensusComparison {
+  const latest = new Map<string, SettledPredictionQualityRow>();
+  for (const row of rows) {
+    const modelProbability = finitePercent(row.probability);
+    const status = String(row.settlement_status ?? "").toLowerCase();
+    const createdAt = Date.parse(String(row.created_at ?? ""));
+    const coverage = coverageRecord(row.data_coverage);
+    const snapshot = coverage?.["market_consensus_snapshot"];
+    if (!row.match_id || !row.market || !row.selection ||
+        String(row.verdict).toUpperCase() !== "WYBRANY" ||
+        !isVerified(row.verified) || (status !== "won" && status !== "lost") ||
+        modelProbability == null || modelProbability <= 65 ||
+        !snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) ||
+        !Number.isFinite(createdAt)) continue;
+    const value = snapshot as Record<string, unknown>;
+    const marketProbability = finitePercent(value["probability_percent"]);
+    const bookmakerCount = Number(value["bookmakers"]);
+    const capturedAt = Date.parse(String(value["captured_at"] ?? ""));
+    if (String(value["method"] ?? "") !== "PROPORTIONAL_NO_VIG_MEDIAN" ||
+        marketProbability == null || !Number.isSafeInteger(bookmakerCount) || bookmakerCount < 2 ||
+        !Number.isFinite(capturedAt) || capturedAt > createdAt) continue;
+    const key = row.match_id + "|" + row.market + "|" + row.selection;
+    const current = latest.get(key);
+    const currentTime = Date.parse(String(current?.created_at ?? ""));
+    if (!current || createdAt > currentTime) latest.set(key, row);
+  }
+
+  const grouped = new Map<string, SettledPredictionQualityRow[]>();
+  for (const row of latest.values()) {
+    const key = row.market + "|" + row.selection;
+    const values = grouped.get(key) ?? [];
+    values.push(row);
+    grouped.set(key, values);
+  }
+  const groups: SettledMarketConsensusGroup[] = [];
+  let totalSample = 0;
+  for (const rowsForSelection of grouped.values()) {
+    const first = rowsForSelection[0];
+    if (!first) continue;
+    const observations = rowsForSelection.flatMap(row => {
+      const model = finitePercent(row.probability);
+      const snapshot = coverageRecord(row.data_coverage)?.["market_consensus_snapshot"];
+      if (model == null || !snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return [];
+      const market = finitePercent((snapshot as Record<string, unknown>)["probability_percent"]);
+      if (market == null) return [];
+      return [{ model, market, actual: String(row.settlement_status).toLowerCase() === "won" ? 1 : 0 }];
+    });
+    if (!observations.length) continue;
+    const wins = observations.reduce((sum, item) => sum + item.actual, 0);
+    const meanModel = observations.reduce((sum, item) => sum + item.model, 0) / observations.length;
+    const meanMarket = observations.reduce((sum, item) => sum + item.market, 0) / observations.length;
+    const modelBrier = observations.reduce((sum, item) => sum + (item.model / 100 - item.actual) ** 2, 0) / observations.length;
+    const marketBrier = observations.reduce((sum, item) => sum + (item.market / 100 - item.actual) ** 2, 0) / observations.length;
+    groups.push({
+      market: first.market,
+      selection: first.selection,
+      sample: observations.length,
+      wins,
+      hit_rate_percent: round(wins / observations.length * 100, 1),
+      mean_model_probability_percent: round(meanModel, 1),
+      mean_market_probability_percent: round(meanMarket, 1),
+      model_brier_score: round(modelBrier),
+      market_brier_score: round(marketBrier),
+      model_brier_improvement_vs_market: round(marketBrier - modelBrier),
+      sample_warning: observations.length < MINIMUM_REVIEW_SAMPLE,
+    });
+    totalSample += observations.length;
+  }
+  groups.sort((left, right) =>
+    right.sample - left.sample || left.market.localeCompare(right.market) || left.selection.localeCompare(right.selection)
   );
   return { sample: totalSample, minimum_sample_size: MINIMUM_REVIEW_SAMPLE, groups };
 }
