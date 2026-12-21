@@ -57,6 +57,84 @@ interface HighlightlyFetchResult {
   matches: unknown;
   totalCount: number;
   pagesFetched: number;
+  startOffset: number;
+  nextOffset: number | null;
+  quotaExhausted: boolean;
+}
+
+export interface D1HighlightlyPaginationCursor {
+  date: string;
+  nextOffset: number;
+  totalCount: number;
+  updatedAt: string;
+}
+
+export const D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET = "highlightly_results_pagination_v1";
+const D1_HIGHLIGHTLY_PAGINATION_CURSOR_MAX_AGE_MS = 36 * 60 * 60 * 1000;
+
+export function parseD1HighlightlyPaginationCursor(
+  raw: string | null | undefined,
+  now = new Date(),
+): D1HighlightlyPaginationCursor | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    const date = typeof value.date === "string" ? value.date : "";
+    const nextOffset = Number(value.nextOffset);
+    const totalCount = Number(value.totalCount);
+    const updatedAt = typeof value.updatedAt === "string" ? value.updatedAt : "";
+    const updatedAtMs = Date.parse(updatedAt);
+    const validDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(date)
+      && new Date(date + "T12:00:00.000Z").toISOString().slice(0, 10) === date;
+    if (!validDate || !Number.isSafeInteger(nextOffset) || nextOffset < HIGHLIGHTLY_PAGE_SIZE
+      || nextOffset % HIGHLIGHTLY_PAGE_SIZE !== 0 || !Number.isSafeInteger(totalCount)
+      || totalCount <= nextOffset || !Number.isFinite(updatedAtMs)
+      || updatedAtMs > now.getTime() + 5 * 60 * 1000
+      || now.getTime() - updatedAtMs > D1_HIGHLIGHTLY_PAGINATION_CURSOR_MAX_AGE_MS) {
+      return null;
+    }
+    return { date, nextOffset, totalCount, updatedAt };
+  } catch {
+    return null;
+  }
+}
+
+async function readD1HighlightlyPaginationCursor(
+  db: D1DatabaseBinding,
+  now: Date,
+): Promise<D1HighlightlyPaginationCursor | null> {
+  const row = await db.prepare(
+    "SELECT last_id FROM moneyball_import_state WHERE dataset = ? LIMIT 1",
+  ).bind(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET).first<{ last_id: string | null }>();
+  const cursor = parseD1HighlightlyPaginationCursor(row?.last_id, now);
+  if (row?.last_id && !cursor) await clearD1HighlightlyPaginationCursor(db);
+  return cursor;
+}
+
+async function saveD1HighlightlyPaginationCursor(
+  db: D1DatabaseBinding,
+  cursor: D1HighlightlyPaginationCursor,
+): Promise<void> {
+  const result = await db.prepare(
+    "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
+    "VALUES (?,?,?,?, 'active',?) " +
+    "ON CONFLICT(dataset) DO UPDATE SET last_id=excluded.last_id,imported_rows=excluded.imported_rows," +
+    "expected_rows=excluded.expected_rows,status='active',updated_at=excluded.updated_at",
+  ).bind(
+    D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET,
+    JSON.stringify(cursor),
+    cursor.nextOffset,
+    cursor.totalCount,
+    cursor.updatedAt,
+  ).run();
+  if (!result.success) throw new Error("HIGHLIGHTLY_PAGINATION_CURSOR_SAVE_FAILED");
+}
+
+async function clearD1HighlightlyPaginationCursor(db: D1DatabaseBinding): Promise<void> {
+  const result = await db.prepare(
+    "DELETE FROM moneyball_import_state WHERE dataset = ?",
+  ).bind(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET).run();
+  if (!result.success) throw new Error("HIGHLIGHTLY_PAGINATION_CURSOR_CLEAR_FAILED");
 }
 
 const HIGHLIGHTLY_PAGE_SIZE = 100;
@@ -328,20 +406,26 @@ export async function fetchHighlightly(
   date: string,
   apiKey: string,
   fetcher: typeof fetch = fetch,
+  startOffset = 0,
+  expectedTotalCount: number | null = null,
 ): Promise<HighlightlyFetchResult> {
+  if (!Number.isSafeInteger(startOffset) || startOffset < 0 ||
+      (startOffset > 0 && startOffset % HIGHLIGHTLY_PAGE_SIZE !== 0)) {
+    throw new Error("HIGHLIGHTLY_INVALID_START_OFFSET");
+  }
+  if (expectedTotalCount !== null &&
+      (!Number.isSafeInteger(expectedTotalCount) || expectedTotalCount < startOffset)) {
+    throw new Error("HIGHLIGHTLY_INVALID_EXPECTED_TOTAL");
+  }
+
   const allMatches: unknown[] = [];
-  let totalCount: number | null = null;
-  let offset = 0;
+  let totalCount: number | null = expectedTotalCount;
+  let offset = startOffset;
   let pagesFetched = 0;
+  let quotaExhausted = false;
 
   while (totalCount === null || offset < totalCount) {
-    if (pagesFetched >= HIGHLIGHTLY_MAX_PAGES_PER_RUN) {
-      throw new Error(
-        "HIGHLIGHTLY_PAGE_BUDGET_EXCEEDED:" +
-        HIGHLIGHTLY_MAX_PAGES_PER_RUN * HIGHLIGHTLY_PAGE_SIZE +
-        "/" + String(totalCount),
-      );
-    }
+    if (pagesFetched >= HIGHLIGHTLY_MAX_PAGES_PER_RUN) break;
 
     const url = new URL("https://soccer.highlightly.net/matches");
     url.searchParams.set("date", date);
@@ -370,7 +454,7 @@ export async function fetchHighlightly(
     if (!Number.isSafeInteger(pageTotal) || pageTotal < 0 ||
         !Number.isSafeInteger(pageOffset) || pageOffset !== offset ||
         !Number.isSafeInteger(pageLimit) || pageLimit <= 0 ||
-        pageLimit > HIGHLIGHTLY_PAGE_SIZE) {
+        pageLimit > HIGHLIGHTLY_PAGE_SIZE || envelope.data.length > pageLimit) {
       throw new Error("Highlightly invalid pagination metadata");
     }
     if (totalCount !== null && pageTotal !== totalCount) {
@@ -381,11 +465,16 @@ export async function fetchHighlightly(
     allMatches.push(...envelope.data);
     pagesFetched += 1;
 
-    if (allMatches.length >= totalCount) break;
+    const nextOffset = pageOffset + pageLimit;
+    if (nextOffset >= totalCount) {
+      offset = totalCount;
+      break;
+    }
     if (envelope.data.length === 0) {
       throw new Error("HIGHLIGHTLY_PAGINATION_NO_PROGRESS:" + offset);
     }
 
+    offset = nextOffset;
     const remainingHeader = response.headers.get("x-ratelimit-requests-remaining");
     if (remainingHeader !== null) {
       const remaining = Number(remainingHeader);
@@ -393,24 +482,28 @@ export async function fetchHighlightly(
         throw new Error("HIGHLIGHTLY_INVALID_RATE_LIMIT_HEADER");
       }
       if (remaining < 1) {
-        throw new Error("HIGHLIGHTLY_DAILY_QUOTA_EXHAUSTED_BEFORE_OFFSET:" + (offset + pageLimit));
+        // Preserve the downloaded page and cursor, but do not spend another request.
+        quotaExhausted = true;
+        break;
       }
     }
-
-    offset = pageOffset + pageLimit;
   }
 
+  const nextOffset = totalCount !== null && offset < totalCount ? offset : null;
   return {
     matches: {
       data: allMatches,
       pagination: {
         totalCount: totalCount ?? 0,
-        offset: 0,
+        offset: startOffset,
         limit: HIGHLIGHTLY_PAGE_SIZE,
       },
     },
     totalCount: totalCount ?? 0,
     pagesFetched,
+    startOffset,
+    nextOffset,
+    quotaExhausted,
   };
 }
 
