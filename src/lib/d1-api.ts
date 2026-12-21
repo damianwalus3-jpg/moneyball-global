@@ -971,7 +971,7 @@ export interface D1ScanResult {
   status:"imported"|"no_quotes"|"no_key"|"provider_error";
   requests:number;tournaments_checked:number;provider_fixtures:number;matched_fixtures:number;
   fixtures_queried:number;fixtures_with_quotes:number;quotes_saved:number;
-  stale_quotes:number;missing_timestamps:number;bookmakers_available:number;
+  older_price_change_timestamps:number;missing_timestamps:number;bookmakers_available:number;
   bookmakers_with_quotes:number;bookmaker_names:string[];quota_skipped_fixtures:number;error?:string;
  }|null;
  api_football_transport?:"browser"|"worker";
