@@ -89,3 +89,12 @@ This reproduces the relevant D1 compound-select cap in local SQL tests. A post-d
 - The post-run health endpoint showed zero pending coupon leg match diagnostics and zero pending Highlightly diagnostics.
 - Finance integrity counters: 3 official coupons settled in the last 24h, all 3 losses without return; missing required returns 0, duplicates 0, lost coupons with returns 0, return mismatches 0, stake-count mismatches 0, bankroll mismatches 0 and missing bankroll balances 0.
 - TheSportsDB stop-after-429 circuit remained active: 277 further requests skipped after a rate limit during that run.
+
+
+## Post-merge deployment of the D1 fix
+
+- PR #401 merged at `2026-12-21T21:08:17Z` as `0394153f7f036c8eff1eb760923acf0929a4c568`.
+- Post-merge Moneyball CI: **83 test files PASS, 871 tests PASS**; TypeScript, build, Cron bundle check and Wrangler D1 dry-run all PASS.
+- Cloudflare deploy run completed successfully. Production Worker version: `5c1e5914-e648-4801-af3e-2193602ff067`.
+- All four D1 databases verified: 17/17 migrations, no missing tables.
+- The most recent recorded result-sync run in production health is still 21:00 UTC, which predates PR #401 deployment. The next 21:30 UTC scheduled result sync is the first production runtime verification of the new cooldown query.
