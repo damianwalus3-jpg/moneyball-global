@@ -5,9 +5,66 @@ import {
   isOddsPapiKeyConfigured,
   mapOddsPapiSelection,
   oddsPapiRequestUrl,
+  oddsPapiFixtureMatchesApp,
   oddsPapiTeamKey,
   resolveOddsPapiAccountAccess,
 } from "./d1-oddspapi";
+
+describe("OddsPapi fixture matching integrity", () => {
+  const now = Date.parse("2026-12-21T12:00:00.000Z");
+  const match = {
+    home_team: "Arsenal",
+    away_team: "Chelsea",
+    country: "England",
+    competition: "Premier League",
+    kickoff_at: "2026-12-21T18:00:00.000Z",
+  };
+  const fixture = {
+    participant1Name: "Arsenal FC",
+    participant2Name: "Chelsea FC",
+    categoryName: "England",
+    tournamentName: "Premier League",
+    startTime: "2026-12-21T18:02:00.000Z",
+    statusId: 0,
+    statusName: "Pre-Game",
+  };
+
+  it("accepts the same ordered teams, country, competition and near-identical future kickoff", () => {
+    expect(oddsPapiFixtureMatchesApp(fixture, match, now)).toBe(true);
+  });
+
+  it("rejects a different country, competition or reversed home/away order", () => {
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, categoryName: "Spain" }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, tournamentName: "FA Cup" }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({
+      ...fixture,
+      participant1Name: "Chelsea FC",
+      participant2Name: "Arsenal FC",
+    }, match, now)).toBe(false);
+  });
+
+  it("fails closed when country or competition metadata is missing", () => {
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, categoryName: "" }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, tournamentName: "" }, match, now)).toBe(false);
+  });
+
+  it("rejects kickoff differences over 30 minutes and invalid timestamps", () => {
+    expect(oddsPapiFixtureMatchesApp({
+      ...fixture, startTime: "2026-12-21T18:31:00.000Z",
+    }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, startTime: "not-a-date" }, match, now)).toBe(false);
+  });
+
+  it("accepts only a future pre-match fixture", () => {
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, statusId: 1 }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({
+      ...fixture, statusId: undefined, statusName: "In-Play",
+    }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({
+      ...fixture, startTime: "2026-12-21T11:59:00.000Z",
+    }, match, now)).toBe(false);
+  });
+});
 
 describe("OddsPapi active subscription and quota validation", () => {
   const account = {
