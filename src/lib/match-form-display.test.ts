@@ -28,7 +28,7 @@ describe("getRecentTeamMatches", () => {
       expectedGoalsAgainst: 0.8,
       sourceType: "EUROPEAN_ARCHIVE",
     });
-    expect(result[1].result).toBe("D");
+    expect(result[1]?.result).toBe("D");
   });
 
   it("does not invent scores or display malformed historical rows", () => {
@@ -59,7 +59,7 @@ describe("getRecentTeamMatches", () => {
     const result = getRecentTeamMatches({ last5: games }, 99);
 
     expect(result).toHaveLength(5);
-    expect(result[0].expectedGoalsFor).toBeNull();
-    expect(result[0].expectedGoalsAgainst).toBeNull();
+    expect(result[0]?.expectedGoalsFor).toBeNull();
+    expect(result[0]?.expectedGoalsAgainst).toBeNull();
   });
 });
