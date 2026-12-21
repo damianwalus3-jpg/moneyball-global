@@ -1424,7 +1424,9 @@ export default defineHandler(async(event)=>{
               statement:reusableDb.prepare(
                 "UPDATE predictions SET model_version=?,probability=?,confidence=?,verdict=?,rationale=?,created_at=?,group_name='MODEL',odds=?,data_source=?,data_coverage=?,prediction_type=?,pick=?,selection_status=?,rejection_reason=?,scan_run_id=?,stake=?,potential_return=?,decision_status=?,source_class='MODEL' " +
                 "WHERE id=? AND owner_id=? AND match_id=? AND model_version=? AND market=? AND selection=? " +
-                "AND settlement_status='pending' AND verified=0 AND verdict='ODRZUCONY' AND COALESCE(rejection_reason,'')=? AND odds IS ?"
+                "AND settlement_status='pending' AND verified=0 " +
+                "AND UPPER(COALESCE(NULLIF(TRIM(verdict),''),'ODRZUCONY'))='ODRZUCONY' " +
+                "AND COALESCE(rejection_reason,'')=? AND odds IS ?"
               ).bind(
                 MODEL,pick.probability,
                 null,
