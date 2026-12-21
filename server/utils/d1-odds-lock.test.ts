@@ -4,6 +4,7 @@ import {
   findFrozenPredictionQuote,
   findReusableUnpricedPrediction,
   isPendingRejectedPrediction,
+  isFrozenPredictionQuoteFresh,
   shouldDeferUnpricedPredictionUntilOddsComplete,
   type ExistingPredictionQuote,
 } from "./d1-odds-lock";
@@ -69,6 +70,68 @@ describe("D1 first-confirmed-price locking", () => {
     expect(asFrozenPredictionQuote(make({
       data_coverage: { ...coverage, odds_provider_polled_at: "2026-12-17T09:00:00.000Z" },
     }), Date.parse("2026-12-16T08:00:01.000Z"))).toBeNull();
+  });
+
+  it("keeps a frozen quote for audit but rejects it for a live decision after six hours", () => {
+    const now = Date.parse("2026-12-16T08:05:00.000Z");
+    const fresh = make();
+    expect(isFrozenPredictionQuoteFresh(fresh, now)).toBe(true);
+
+    const coverage = make().data_coverage as Record<string, unknown>;
+    const stale = make({
+      data_coverage: {
+        ...coverage,
+        odds_captured_at: "2026-12-16T00:00:00.000Z",
+        odds_provider_polled_at: "2026-12-16T00:00:00.000Z",
+        odds_price_timestamp: "2026-12-16T00:00:00.000Z",
+        odds_locked_at: "2026-12-16T00:00:01.000Z",
+      },
+    });
+    expect(asFrozenPredictionQuote(stale, now)?.odds).toBe(1.85);
+    expect(isFrozenPredictionQuoteFresh(stale, now)).toBe(false);
+  });
+
+  it("allows a freshly polled OddsPapi price even when its last-change timestamp is old", () => {
+    const now = Date.parse("2026-12-16T08:05:00.000Z");
+    const coverage = make().data_coverage as Record<string, unknown>;
+    const quote = make({
+      data_coverage: {
+        ...coverage,
+        odds_source: "OddsPapi",
+        odds_captured_at: "2026-12-16T08:00:00.000Z",
+        odds_provider_polled_at: "2026-12-16T08:00:00.000Z",
+        odds_price_timestamp: "2026-12-15T08:00:00.000Z",
+        odds_locked_at: "2026-12-16T08:00:01.000Z",
+      },
+    });
+    expect(isFrozenPredictionQuoteFresh(quote, now)).toBe(true);
+  });
+
+  it("checks manual frozen prices using the source URL and capture-time policy", () => {
+    const now = Date.parse("2026-12-16T08:05:00.000Z");
+    const manual = make({
+      data_coverage: {
+        odds_source: "manual",
+        odds_bookmaker: "Bwin",
+        odds_status: "CONFIRMED",
+        odds_phase: "prematch",
+        odds_suspended: false,
+        odds_source_url: "https://sports.example/markets",
+        odds_captured_at: "2026-12-16T08:00:00.000Z",
+        odds_locked: true,
+        odds_locked_at: "2026-12-16T08:00:01.000Z",
+      },
+    });
+    expect(isFrozenPredictionQuoteFresh(manual, now)).toBe(true);
+    const staleManual = {
+      ...manual,
+      data_coverage: {
+        ...(manual.data_coverage as Record<string, unknown>),
+        odds_captured_at: "2026-12-16T00:00:00.000Z",
+        odds_locked_at: "2026-12-16T00:00:01.000Z",
+      },
+    };
+    expect(isFrozenPredictionQuoteFresh(staleManual, now)).toBe(false);
   });
 
   it("does not confuse other selections or matches with the frozen price", () => {

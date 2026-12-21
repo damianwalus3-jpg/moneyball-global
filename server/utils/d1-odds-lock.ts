@@ -1,3 +1,8 @@
+import {
+  isFreshConfirmedManualQuote,
+  isFreshConfirmedProviderQuote,
+} from "../../supabase/functions/_shared/provider-odds-validation";
+
 export interface ExistingPredictionQuote {
   id: string;
   match_id: string;
@@ -78,6 +83,40 @@ export function asFrozenPredictionQuote(row: ExistingPredictionQuote, nowMs = Da
       ? String(coverage["odds_locked_at"])
       : null,
   };
+}
+
+/**
+ * A frozen quote remains immutable audit evidence forever, but it can support
+ * a new approval decision only while the original provider observation is
+ * currently fresh. OddsPapi's last-change timestamp may be old if the active
+ * quote has just been polled; the shared validator handles that provider rule.
+ */
+export function isFrozenPredictionQuoteFresh(
+  row: ExistingPredictionQuote,
+  nowMs = Date.now(),
+): boolean {
+  const frozen = asFrozenPredictionQuote(row, nowMs);
+  if (!frozen) return false;
+  const coverage = parseCoverage(row.data_coverage);
+  if (!coverage) return false;
+
+  if (frozen.odds_source.toLowerCase() === "manual") {
+    return isFreshConfirmedManualQuote(frozen.odds, coverage, nowMs);
+  }
+
+  return isFreshConfirmedProviderQuote({
+    odds: frozen.odds,
+    bookmaker: frozen.odds_bookmaker,
+    provider: frozen.odds_source,
+    phase: coverage["odds_phase"],
+    suspended: coverage["odds_suspended"] === true ||
+      String(coverage["odds_suspended"] ?? "").toLowerCase() === "true",
+    mapped_market: frozen.market,
+    mapped_selection: frozen.selection,
+    captured_at: frozen.odds_captured_at,
+    provider_polled_at: coverage["odds_provider_polled_at"],
+    price_timestamp: coverage["odds_price_timestamp"],
+  }, nowMs);
 }
 
 function compareCreatedAt(left: ExistingPredictionQuote, right: ExistingPredictionQuote): number {

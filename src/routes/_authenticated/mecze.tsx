@@ -1155,19 +1155,27 @@ function Mecze(){
      {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
-       const odds=num(p["odds"]),ev=num(cov["ev_percent"]),prob=num(p["probability"]),gross=odds==null?null:Math.round(5*odds*100)/100,chosen=p["verdict"]==="WYBRANY";
+       const odds=num(p["odds"]),prob=num(p["probability"]),chosen=p["verdict"]==="WYBRANY";
+        const decisionQuoteStatus=String(cov["decision_quote_status"]??"");
+        const decisionOdds=decisionQuoteStatus
+         ?decisionQuoteStatus==="FRESH_CONFIRMED"?num(cov["decision_quote_odds"]):null
+         :odds;
+        const ev=num(cov["decision_quote_ev_percent"]??cov["ev_percent"]);
+        const gross=decisionOdds==null?null:Math.round(5*decisionOdds*100)/100;
        const modelCalibration=String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.data
         ?calibrateCouponLegProbability(Number(prob??0),String(p["market"]??""),String(p["selection"]??""),marketCalibrationQuery.data)
         :null;
        return <div key={String(p["id"])} className="match-prediction-card">
         <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={chosen?"success":"destructive"}>{chosen?"ZATWIERDZONY":"ODRZUCONY"}</Badge></div>
-        {cov["odds_locked"]===true&&<div className="mt-1 text-xs text-success">Kurs zablokowany: {val(cov["odds_bookmaker"])} · {when(cov["odds_captured_at"])}</div>}
+        {cov["odds_locked"]===true&&<div className="mt-1 text-xs text-muted-foreground">Pierwszy kurs zachowany do audytu: {val(cov["odds_bookmaker"])} · {fmtOdds(odds)} · {when(cov["odds_captured_at"])}</div>}
         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
          <div><span className="text-muted-foreground">Model Poissona · surowe P</span><div className="num font-semibold">{fmtPct(prob)}</div></div>
-         <div><span className="text-muted-foreground">Kurs zapisany</span><div className="num font-semibold">{fmtOdds(odds)}</div></div>
-         <div><span className="text-muted-foreground">EV przy zapisanym kursie</span><div className="num font-semibold">{ev==null?"—":(ev>0?"+":"")+ev.toFixed(2)+"%"}</div></div>
+         <div><span className="text-muted-foreground">Świeży kurs do decyzji</span><div className="num font-semibold">{fmtOdds(decisionOdds)}</div></div>
+         <div><span className="text-muted-foreground">EV przy kursie do decyzji</span><div className="num font-semibold">{ev==null?"—":(ev>0?"+":"")+ev.toFixed(2)+"%"}</div></div>
          <div><span className="text-muted-foreground">Zwrot brutto z 5 €</span><div className="num font-semibold">{gross==null?"—":gross.toFixed(2)+" €"}</div></div>
         </div>
+        {decisionQuoteStatus==="FRESH_CONFIRMED"&&<div className="mt-1 text-xs text-muted-foreground">Kurs do bieżącej decyzji: {val(cov["decision_quote_bookmaker"])} · {when(cov["decision_quote_captured_at"])}</div>}
+        {decisionQuoteStatus==="NO_FRESH_QUOTE"&&<div className="mt-1 text-xs text-warning">Brak aktualnego potwierdzonego kursu. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu.</div>}
         {modelCalibration&&<div className="mt-2 rounded-md border border-border/70 bg-muted/30 p-2 text-xs">
          <div className="font-semibold">P do doboru kuponu po korekcie wiarygodności rynku: {modelCalibration.effective_probability.toFixed(1)}%</div>
          <div className="mt-0.5 text-muted-foreground">{modelCalibration.calibration_sample>=COUPON_MARKET_CALIBRATION_POLICY.minimum_sample_size
@@ -1176,8 +1184,8 @@ function Mecze(){
         </div>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isLoading&&<p className="mt-1 text-[11px] text-muted-foreground">Pobieram kalibrację rynku…</p>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isError&&<p className="mt-1 text-[11px] text-warning">Nie udało się odczytać profilu kalibracji. P surowe nie jest tu przedstawiane jako prawdopodobieństwo po korekcie.</p>}
-        {odds!=null&&<div className="mt-1 text-xs text-muted-foreground">{val(cov["odds_bookmaker"])} · zapisano {when(cov["odds_captured_at"])}</div>}
-        <p className="mt-1 text-[11px] text-muted-foreground">EV powyżej odnosi się do zapisanego, historycznego kursu. Przy tworzeniu kuponu serwer ponownie sprawdza świeży kurs dla tego samego rynku i liczy EV z prawdopodobieństwa po korekcie.</p>
+        {odds!=null&&}
+        <p className="mt-1 text-[11px] text-muted-foreground">Do bieżącej decyzji i EV wykorzystuje się tylko świeży, potwierdzony kurs. Pierwszy kurs pozostaje niezmienny jako zapis historyczny. Przy tworzeniu kuponu serwer ponownie pobiera aktualną cenę dla tego samego rynku.</p>
 
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{val(p["rejection_reason"]??p["rationale"])}</p>
        </div>;

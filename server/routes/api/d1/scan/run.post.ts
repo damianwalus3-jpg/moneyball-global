@@ -15,7 +15,7 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
-import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
+import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
@@ -1309,10 +1309,18 @@ export default defineHandler(async(event)=>{
           String(q.mapped_market).toUpperCase()===pick.market&&
           String(q.mapped_selection).toUpperCase()===pick.selection
         );
+        // The first confirmed quote is never overwritten, but a stale locked
+        // snapshot cannot approve a new prediction. Use a currently polled quote
+        // for the exact market/selection when the historical lock has expired.
+        const frozenQuoteFresh=Boolean(frozen&&isFrozenPredictionQuoteFresh(frozen,Date.parse(now)));
         const quote=frozen
-          ?frozenQuoteRow(frozen)
+          ?frozenQuoteFresh
+            ?frozenQuoteRow(frozen)
+            :pick.probability==null?null
+              :selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null
           :pick.probability==null?null
             :selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
+        const lockedQuote=frozen?frozenQuoteRow(frozen):quote;
         if(quote&&pick.probability!=null&&pick.selection!=="—"){
           modelMarketsWithQuotes++;
           const tier=bookmakerPreferenceTier(quote.bookmaker);
@@ -1353,16 +1361,22 @@ export default defineHandler(async(event)=>{
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
-          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:quote!=null,odds_status:quote?"CONFIRMED":"MISSING",
-          odds_source:quote?String(quote.provider):null,odds_bookmaker:quote?String(quote.bookmaker):null,
-          odds_bookmaker_preference:quote?(bookmakerPreferenceTier(quote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(quote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
+          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
+          odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
+          odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
           odds_selection_policy:"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
-          odds_captured_at:quote?String(quote.captured_at):null,odds_provider_polled_at:quote?String(quote.provider_polled_at):null,
-          odds_price_timestamp:quote?String(quote.price_timestamp):null,odds_phase:quote?String(quote.phase):null,
-          odds_suspended:quote?false:null,odds_source_url:frozen?(existingCoverage["odds_source_url"]??null):null,
-          odds_locked:quote!=null,odds_lock_policy:quote?"FIRST_CONFIRMED_PREMATCH_SNAPSHOT":null,
-          odds_locked_at:quote?(frozen?String(existingCoverage["odds_locked_at"]??now):now):null,
-          odds_quote_id:quote?(frozen?String(existingCoverage["odds_quote_id"]??quote.id):String(quote.id)):null,
+          odds_captured_at:lockedQuote?String(lockedQuote.captured_at):null,odds_provider_polled_at:lockedQuote?String(lockedQuote.provider_polled_at):null,
+          odds_price_timestamp:lockedQuote?String(lockedQuote.price_timestamp):null,odds_phase:lockedQuote?String(lockedQuote.phase):null,
+          odds_suspended:lockedQuote?false:null,odds_source_url:frozen?(existingCoverage["odds_source_url"]??null):null,
+          odds_locked:lockedQuote!=null,odds_lock_policy:lockedQuote?"FIRST_CONFIRMED_PREMATCH_SNAPSHOT":null,
+          odds_locked_at:lockedQuote?(frozen?String(existingCoverage["odds_locked_at"]??now):now):null,
+          odds_quote_id:lockedQuote?(frozen?String(existingCoverage["odds_quote_id"]??lockedQuote.id):String(lockedQuote.id)):null,
+          decision_quote_status:quote?"FRESH_CONFIRMED":"NO_FRESH_QUOTE",
+          decision_quote_odds:quote?Number(quote.odds):null,
+          decision_quote_source:quote?String(quote.provider):null,
+          decision_quote_bookmaker:quote?String(quote.bookmaker):null,
+          decision_quote_captured_at:quote?String(quote.captured_at):null,
+          decision_quote_ev_percent:ev,
           xg_status:"UNAVAILABLE",shots_status:"UNAVAILABLE",lineups_status:"UNAVAILABLE",
           injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
           market_consensus_snapshot:marketConsensusSnapshot?(frozen&&savedMarketConsensusSnapshot?{...marketConsensusSnapshot}:{...marketConsensusSnapshot,kickoff_at:match.kickoff_at}):null,
@@ -1395,7 +1409,7 @@ export default defineHandler(async(event)=>{
               ).bind(
                 MODEL,pick.probability,
                 null,
-                verdict,rationale,now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
+                verdict,rationale,now,(frozen?frozen.odds:quote?.odds??null),"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
                 verdict,rejection,scanId,STAKE,potentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED",
                 reusableUnpriced.id,user.id,match.id,MODEL,pick.market,pick.selection,String(reusableUnpriced.rejection_reason??""),reusableUnpriced.odds
               ),
