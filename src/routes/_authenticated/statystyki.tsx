@@ -212,6 +212,31 @@ function Statystyki(){
   </section>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">Forward validation · shadow</div><h2 className="mt-1 font-bold uppercase">Trafność rynku vs Moneyball po rozliczeniu</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Porównujemy prawdopodobieństwo Moneyball z medianą prawdopodobieństw bez marży z co najmniej dwóch bukmacherów. Liczymy wyłącznie zweryfikowane, rozliczone prognozy z migawką zapisaną przed rozpoczęciem meczu. Jedna najlepsza prognoza na mecz; podział chronologiczny 60/20/20.</p></div>
+    <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Unikalne mecze</div><div className="num text-2xl font-bold">{s.market_consensus_settlement.fixtures}</div></div>
+   </div>
+   {s.market_consensus_settlement.status==="insufficient_sample"&&<p className="mt-3 text-sm text-muted-foreground">Trwa zbieranie przyszłych rozliczeń. Do oceny potrzeba co najmniej 30 unikalnych meczów w walidacji i 30 w nietkniętym holdoucie.</p>}
+   <div className="mt-3 overflow-x-auto">
+    <table className="w-full min-w-[690px] text-sm">
+     <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="py-2 pr-3">Okno</th><th className="py-2 pr-3 text-right">Mecze</th><th className="py-2 pr-3 text-right">Brier Moneyball</th><th className="py-2 pr-3 text-right">Brier rynku</th><th className="py-2 pr-3 text-right">Różnica Brier</th><th className="py-2 text-right">Log loss M / rynek</th></tr></thead>
+     <tbody>{[
+      {label:"Rozwojowa",block:s.market_consensus_settlement.development},
+      {label:"Walidacja",block:s.market_consensus_settlement.validation},
+      {label:"Holdout",block:s.market_consensus_settlement.holdout},
+     ].map(item=><tr key={item.label} className="border-b border-border/70">
+      <td className="py-2 pr-3 font-medium">{item.label}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.fixtures}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.moneyball.brier_score==null?"—":item.block.moneyball.brier_score.toFixed(4)}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.bookmaker_market.brier_score==null?"—":item.block.bookmaker_market.brier_score.toFixed(4)}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.market_minus_model_brier==null?"—":(item.block.market_minus_model_brier>0?"+":"")+item.block.market_minus_model_brier.toFixed(4)}</td>
+      <td className="num py-2 text-right">{item.block.moneyball.log_loss==null||item.block.bookmaker_market.log_loss==null?"—":item.block.moneyball.log_loss.toFixed(3)+" / "+item.block.bookmaker_market.log_loss.toFixed(3)}</td>
+     </tr>)}</tbody>
+    </table>
+   </div>
+   <p className="mt-3 text-[11px] text-muted-foreground">{s.market_consensus_settlement.note} Ujemna różnica Brier oznacza lepszą kalibrację rynku dla tych samych typów. To jeszcze nie jest test trafności całych kuponów MEGA. Raport nie zmienia generatora i nie zezwala automatycznie na zmianę produkcji.</p>
+  </section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
     <div><div className="eyebrow text-primary">Kontrola błędu prognoz</div><h2 className="mt-1 font-bold uppercase">Kalibracja według rynku i wyboru</h2><p className="mt-1 text-xs text-muted-foreground">Średnie prawdopodobieństwo zestawiamy z faktycznym odsetkiem trafień. Brier i log loss mierzą błąd probabilistyczny — niższa wartość jest lepsza.</p></div>
     <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Zweryfikowane typy</div><div className="num text-2xl font-bold">{s.market_calibration.sample}</div></div>
    </div>
