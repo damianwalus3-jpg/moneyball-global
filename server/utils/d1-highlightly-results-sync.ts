@@ -91,8 +91,8 @@ export function parseD1HighlightlyPaginationCursor(
       && dateValue.toISOString().slice(0, 10) === date;
     const notBefore = typeof value.notBefore === "string" ? value.notBefore : undefined;
     const notBeforeMs = notBefore ? Date.parse(notBefore) : null;
-    if (!validDate || !Number.isSafeInteger(nextOffset) || nextOffset < HIGHLIGHTLY_PAGE_SIZE
-      || nextOffset % HIGHLIGHTLY_PAGE_SIZE !== 0 || !Number.isSafeInteger(totalCount)
+    if (!validDate || !Number.isSafeInteger(nextOffset) || nextOffset <= 0
+      || !Number.isSafeInteger(totalCount)
       || totalCount <= nextOffset || !Number.isFinite(updatedAtMs)
       || updatedAtMs > now.getTime() + 5 * 60 * 1000
       || now.getTime() - updatedAtMs > D1_HIGHLIGHTLY_PAGINATION_CURSOR_MAX_AGE_MS
@@ -415,8 +415,7 @@ export async function fetchHighlightly(
   startOffset = 0,
   expectedTotalCount: number | null = null,
 ): Promise<HighlightlyFetchResult> {
-  if (!Number.isSafeInteger(startOffset) || startOffset < 0 ||
-      (startOffset > 0 && startOffset % HIGHLIGHTLY_PAGE_SIZE !== 0)) {
+  if (!Number.isSafeInteger(startOffset) || startOffset < 0) {
     throw new Error("HIGHLIGHTLY_INVALID_START_OFFSET");
   }
   if (expectedTotalCount !== null &&
