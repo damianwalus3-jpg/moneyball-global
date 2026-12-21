@@ -28,7 +28,7 @@ export function buildD1CouponReturnUpsertSql(): string {
     "AND EXISTS (SELECT 1 FROM bankroll_transactions s WHERE s.owner_id = c.owner_id " +
     "AND s.coupon_id = c.id AND s.transaction_type = 'stake') " +
     "ON CONFLICT(coupon_id) WHERE coupon_id IS NOT NULL AND transaction_type = 'return' " +
-    "DO UPDATE SET amount = excluded.amount, occurred_at = excluded.occurred_at, note = excluded.note"
+    "DO UPDATE SET amount = excluded.amount, note = excluded.note"
   );
 }
 
