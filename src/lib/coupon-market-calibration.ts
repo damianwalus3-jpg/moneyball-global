@@ -17,6 +17,8 @@ export interface CouponMarketCalibrationProfile {
   mean_predicted_probability_percent: number;
   observed_hit_rate_percent: number;
   overconfidence_gap_percentage_points: number;
+  /** Full-precision value used for decisions; the adjacent field is display-rounded. */
+  overconfidence_gap_raw_percentage_points?: number;
 }
 
 export interface CouponProbabilityDecision {
@@ -129,6 +131,7 @@ export function buildCouponMarketCalibrationProfiles(
       mean_predicted_probability_percent: roundOne(meanProbability),
       observed_hit_rate_percent: roundOne(hitRate),
       overconfidence_gap_percentage_points: roundOne(meanProbability - hitRate),
+      overconfidence_gap_raw_percentage_points: meanProbability - hitRate,
     });
   }
 
@@ -161,8 +164,9 @@ export function calibrateCouponLegProbability(
 
   if (!profile || profile.sample < COUPON_MARKET_CALIBRATION_POLICY.minimum_sample_size) {
     return {
-      model_probability: roundOne(safeModelProbability),
-      effective_probability: roundOne(safeModelProbability),
+      // Keep the full model precision for EV/P gates. Presentation rounds separately.
+      model_probability: safeModelProbability,
+      effective_probability: safeModelProbability,
       haircut_percentage_points: 0,
       calibration_sample: profile?.sample ?? 0,
       mean_predicted_probability_percent: profile?.mean_predicted_probability_percent ?? null,
@@ -171,7 +175,9 @@ export function calibrateCouponLegProbability(
     };
   }
 
-  const overconfidenceGap = Math.max(0, profile.overconfidence_gap_percentage_points);
+  const rawGap = profile.overconfidence_gap_raw_percentage_points ??
+    profile.overconfidence_gap_percentage_points;
+  const overconfidenceGap = Math.max(0, rawGap);
   const shrinkageWeight = profile.sample /
     (profile.sample + COUPON_MARKET_CALIBRATION_POLICY.prior_strength);
   const haircut = Math.min(
@@ -180,9 +186,9 @@ export function calibrateCouponLegProbability(
   );
 
   return {
-    model_probability: roundOne(safeModelProbability),
-    effective_probability: roundOne(Math.max(0, safeModelProbability - haircut)),
-    haircut_percentage_points: roundOne(haircut),
+    model_probability: safeModelProbability,
+    effective_probability: Math.max(0, safeModelProbability - haircut),
+    haircut_percentage_points: haircut,
     calibration_sample: profile.sample,
     mean_predicted_probability_percent: profile.mean_predicted_probability_percent,
     observed_hit_rate_percent: profile.observed_hit_rate_percent,

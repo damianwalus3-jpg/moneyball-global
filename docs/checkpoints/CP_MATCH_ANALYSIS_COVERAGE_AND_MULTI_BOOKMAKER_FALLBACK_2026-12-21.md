@@ -199,3 +199,11 @@ Data: 2026-12-21
 - Added a shared, unit-tested daily group ordering helper: MAIN → JACKPOT → MEGA → TADZIA. MAIN remains first; JACKPOT now gets first access to the strictest candidate pool; MEGA then uses only fixtures not consumed by a successfully saved Jackpot. If Jackpot cannot be completed, its failed candidates are not fixture-reserved and MEGA still proceeds.
 - This is a risk-allocation/priority correction, not a claim that more Jackpot coupons or higher hit rate are guaranteed. Server validation, P/EV thresholds, fresh quote checks, AKO band and fixed €5 virtual stake remain unchanged.
 - Added tests for normal and partial group order. Full Moneyball CI required before verification is complete.
+
+
+## Stage 2 audit addendum — calibration decision precision
+
+- Found a threshold-boundary defect: calibrated probabilities and the empirical overconfidence gap were rounded to one decimal before the coupon writer checked P and EV. This could promote a raw 74.96% JACKPOT leg to 75.0%, or turn an EV just below +3%/+5% into a rounded pass.
+- Calibration now retains full precision for the effective probability, haircut and raw empirical overconfidence gap used by decision code. Existing human-readable profile metrics remain rounded for display. No threshold was changed.
+- Added regression tests for P=74.96% remaining below the JACKPOT 75% floor, P=69.55% at odds 1.48 remaining below +3% EV, and exact unrounded haircut application at the 30-observation minimum.
+- This is a conservative false-positive prevention fix; it may reject borderline candidates that previously passed only due to rounding. Full CI is required to verify.

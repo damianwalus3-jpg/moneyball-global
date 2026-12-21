@@ -4,6 +4,7 @@ import {
   calibrateCouponLegProbability,
   type CouponMarketCalibrationRow,
 } from "../../src/lib/coupon-market-calibration";
+import { hasMinimumCouponExpectedValue, hasMinimumJackpotLegProbability } from "../../src/lib/domain";
 
 const NOW = Date.parse("2026-12-21T12:00:00.000Z");
 
@@ -113,6 +114,31 @@ describe("coupon market calibration", () => {
     expect(profiles).toHaveLength(1);
     expect(profiles[0]?.sample).toBe(30);
     expect(profiles[0]?.mean_predicted_probability_percent).toBe(79.7);
+  });
+
+  it("keeps decision precision below the display rounding boundary for JACKPOT P and coupon EV", () => {
+    const nearJackpotThreshold = calibrateCouponLegProbability(74.96, "GOALS", "OVER_2.5", []);
+    expect(nearJackpotThreshold.effective_probability).toBe(74.96);
+    expect(hasMinimumJackpotLegProbability(nearJackpotThreshold.effective_probability)).toBe(false);
+
+    const nearEvThreshold = calibrateCouponLegProbability(69.55, "GOALS", "OVER_2.5", []);
+    expect(nearEvThreshold.effective_probability).toBe(69.55);
+    expect(hasMinimumCouponExpectedValue({
+      probability: nearEvThreshold.effective_probability,
+      odds: 1.48,
+    } as never, 0.03)).toBe(false);
+  });
+
+  it("uses the unrounded market overconfidence gap when calculating the reliability haircut", () => {
+    const profiles = buildCouponMarketCalibrationProfiles(
+      rows("GOALS", "OVER_2.5", 30, 23, 80),
+      NOW,
+    );
+    const decision = calibrateCouponLegProbability(80, "GOALS", "OVER_2.5", profiles);
+    const exactGap = 80 - (23 / 30 * 100);
+    const exactHaircut = exactGap * (30 / (30 + 30));
+    expect(decision.haircut_percentage_points).toBeCloseTo(exactHaircut, 8);
+    expect(decision.effective_probability).toBeCloseTo(80 - exactHaircut, 8);
   });
 
   it("clamps malformed model probabilities and never returns more than the raw probability", () => {
