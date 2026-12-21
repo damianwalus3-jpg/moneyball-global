@@ -330,13 +330,7 @@ function Historia() {
                 const coverage = row["data_coverage"] && typeof row["data_coverage"] === "object" ? row["data_coverage"] as R : {};
                 const status = predictionSettlementStatus(row);
                 const probability = row["probability"] == null ? null : Number(row["probability"]);
-                const odds = row["odds"] == null ? null : Number(row["odds"]);
-             const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
-             const decisionQuoteStatus = String(coverage["decision_quote_status"]??"");
-             const decisionMetrics = decisionQuoteStatus==="FRESH_CONFIRMED"
-               ?calculateQuoteMetrics(probability,coverage["decision_quote_odds"],Number(row["stake"]??5))
-               :null;
-                const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
+                const odds = row["odds"] == null ? null : Number(row["odds"]);                const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
                 const decisionQuoteStatus = String(coverage["decision_quote_status"]??"");
                 const decisionMetrics = decisionQuoteStatus==="FRESH_CONFIRMED"
                   ?calculateQuoteMetrics(probability,coverage["decision_quote_odds"],Number(row["stake"]??5))
@@ -397,6 +391,11 @@ function Historia() {
             const chosen = row["verdict"] === "WYBRANY";
             const probability = row["probability"] == null ? null : Number(row["probability"]);
             const odds = row["odds"] == null ? null : Number(row["odds"]);
+            const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
+            const decisionQuoteStatus = String(coverage["decision_quote_status"]??"");
+            const decisionMetrics = decisionQuoteStatus==="FRESH_CONFIRMED"
+              ?calculateQuoteMetrics(probability,coverage["decision_quote_odds"],Number(row["stake"]??5))
+              :null;
             return (
               <article key={val(row["id"])} data-verdict={chosen ? "WYBRANY" : "ODRZUCONY"} className="surface-card prediction-card p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
