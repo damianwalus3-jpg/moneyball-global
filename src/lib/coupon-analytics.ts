@@ -117,12 +117,18 @@ export function getCouponLedgerFinancials(coupon: CouponLedgerFinancialInput): C
     }
     payout = 0;
   } else if (status === "won") {
-    if (count !== 1 || !validReturn) return { payout: null, netProfit: null, complete: false };
+    // Decimal odds are strictly greater than 1; a real positive-stake win
+    // must return more than the stake. Never let a malformed payout look like a win.
+    if (count !== 1 || !validReturn || (stake > 0 && returned <= stake)) {
+      return { payout: null, netProfit: null, complete: false };
+    }
     payout = returned;
   } else if (status === "void" || status === "cancelled" || status === "canceled") {
     if (stake === 0 && count === 0) payout = 0;
     else {
-      if (count !== 1 || !validReturn) return { payout: null, netProfit: null, complete: false };
+      if (count !== 1 || !validReturn || Math.abs(returned - stake) > 0.01) {
+        return { payout: null, netProfit: null, complete: false };
+      }
       payout = returned;
     }
   } else {
