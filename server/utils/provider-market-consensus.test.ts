@@ -290,7 +290,7 @@ describe("prospective market-consensus settlement comparison", () => {
     const late = settledRow(1, {
       data_coverage: {
         market_consensus_snapshot: {
-          ...((settledRow(1).data_coverage as Record<string, unknown>).market_consensus_snapshot as object),
+          ...((settledRow(1).data_coverage as Record<string, unknown>)["market_consensus_snapshot"] as object),
           snapshot_at: "2026-01-02T13:00:00.000Z",
         },
       },
