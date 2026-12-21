@@ -136,9 +136,9 @@ export function findReusableUnpricedPrediction(
       row.model_version === modelVersion &&
       row.market.toUpperCase() === market.toUpperCase() &&
       row.selection.toUpperCase() === selection.toUpperCase() &&
-      row.odds == null &&
+      asFrozenPredictionQuote(row) === null &&
       String(row.verdict ?? "").toUpperCase() === "ODRZUCONY" &&
-      String(row.rejection_reason ?? "") === "Brak świeżego, potwierdzonego kursu bukmacherskiego." &&
+      String(row.rejection_reason ?? "") === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." &&
       String(row.settlement_status ?? "pending").toLowerCase() === "pending" &&
       !(row.verified === true || Number(row.verified) === 1),
     )
