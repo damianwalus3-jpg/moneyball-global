@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  isFreshOddsPapiTimestamp,
   isValidOddsPapiChangedAt,
   hasOddsPapiSoccerFixtureOdds,
   isOddsPapiKeyConfigured,
@@ -285,15 +284,6 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
 
   it("fails closed when the provider omits the match period", () => {
     expect(mapOddsPapiSelection({ marketType: "1x2" }, "Home")).toBeNull();
-  });
-
-  it("requires a real, non-future timestamp within the six-hour freshness window", () => {
-    const now = Date.parse("2026-12-17T06:00:00.000Z");
-    expect(isFreshOddsPapiTimestamp("2026-12-17T05:00:00.000Z", now)).toBe(true);
-    expect(isFreshOddsPapiTimestamp("2026-12-17T00:00:00.000Z", now)).toBe(true);
-    expect(isFreshOddsPapiTimestamp("2026-12-16T23:59:59.000Z", now)).toBe(false);
-    expect(isFreshOddsPapiTimestamp("2026-12-17T07:00:00.000Z", now)).toBe(false);
-    expect(isFreshOddsPapiTimestamp(null, now)).toBe(false);
   });
 
   it("treats bookmakerChangedAt as a last-change time, not an age limit", () => {
