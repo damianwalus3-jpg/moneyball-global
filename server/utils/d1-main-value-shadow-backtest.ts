@@ -7,6 +7,8 @@ export interface MainValueHistoricalPick {
   odds_captured_at: string;
   odds_provider_polled_at: string;
   odds_price_timestamp: string;
+  /** Provider identity is required because OddsPapi's price timestamp is last-change time. */
+  odds_source?: string;
 }
 
 export interface MainValueMetrics {
@@ -71,15 +73,23 @@ function isValidHistoricalPick(pick: MainValueHistoricalPick): boolean {
   const kickoff = Date.parse(pick.kickoff_at);
   const odds = Number(pick.odds);
   const probability = Number(pick.probability_percent);
-  const timestamps = [
-    Date.parse(pick.odds_captured_at),
-    Date.parse(pick.odds_provider_polled_at),
-    Date.parse(pick.odds_price_timestamp),
-  ];
+  const captured = Date.parse(pick.odds_captured_at);
+  const polled = Date.parse(pick.odds_provider_polled_at);
+  const priceTimestamp = Date.parse(pick.odds_price_timestamp);
+  const provider = String(pick.odds_source ?? "").trim().toLowerCase();
+  const withinSixHours = (timestamp: number) =>
+    Number.isFinite(timestamp) && timestamp <= kickoff && kickoff - timestamp <= 6 * 60 * 60 * 1000;
+  // OddsPapi reports the last time the price changed, not the age of the current
+  // quote. Its capture and polling times must be fresh; the last-change time only
+  // has to be a valid timestamp no later than kickoff. Other providers still need
+  // a price timestamp inside the six-hour window.
+  const priceFresh = provider === "oddspapi"
+    ? Number.isFinite(priceTimestamp) && priceTimestamp <= kickoff
+    : withinSixHours(priceTimestamp);
   return Boolean(pick.fixture_key.trim()) &&
     Number.isFinite(kickoff) && kickoff >= Date.parse("2024-01-01T00:00:00Z") && Number.isFinite(odds) && odds > 1 &&
     Number.isFinite(probability) && probability > 65 && probability <= 100 &&
-    timestamps.every((time) => Number.isFinite(time) && time <= kickoff && kickoff - time <= 6 * 60 * 60 * 1000);
+    withinSixHours(captured) && withinSixHours(polled) && priceFresh;
 }
 
 function metrics(picks: MainValueHistoricalPick[]): MainValueMetrics {
