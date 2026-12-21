@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isFreshOddsPapiTimestamp,
   isValidOddsPapiChangedAt,
+  hasOddsPapiSoccerFixtureOdds,
   isOddsPapiKeyConfigured,
   mapOddsPapiSelection,
   oddsPapiRequestUrl,
@@ -9,6 +10,16 @@ import {
   oddsPapiTeamKey,
   resolveOddsPapiAccountAccess,
 } from "./d1-oddspapi";
+
+describe("OddsPapi fixture odds coverage", () => {
+  it("accepts only explicit soccer fixtures with bookmaker odds", () => {
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: 10, hasOdds: true })).toBe(true);
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: 10, hasOdds: false })).toBe(false);
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: 10 })).toBe(false);
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: "10", hasOdds: true })).toBe(false);
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: 11, hasOdds: true })).toBe(false);
+  });
+});
 
 describe("OddsPapi fixture matching integrity", () => {
   const now = Date.parse("2026-12-21T12:00:00.000Z");
