@@ -1,12 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
   buildD1CouponFinanceIntegrityQuery,
+  buildD1CouponReturnAggregateSql,
   calculateD1CouponFinance,
   isOfficialD1CouponFinanceSource,
   buildD1CouponStakeInsertSql,
   buildD1CouponReturnUpsertSql,
   buildD1CouponReturnDeleteSql,
 } from "./d1-coupon-finance";
+
+describe("coupon history return aggregation", () => {
+  it("preserves ledger signs so a negative return cannot become a positive payout", () => {
+    const sql = buildD1CouponReturnAggregateSql();
+    expect(sql).toContain("ROUND(SUM(amount), 2) AS recorded_return");
+    expect(sql).toContain("owner_id = ?");
+    expect(sql).toContain("transaction_type = 'return'");
+    expect(sql).not.toContain("ABS(amount)");
+  });
+});
 
 describe("aggregate-only D1 coupon finance integrity query", () => {
   it("joins return and stake transactions by both owner and coupon", () => {
