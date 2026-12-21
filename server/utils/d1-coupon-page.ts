@@ -217,7 +217,12 @@ export function buildD1CouponPageData(input: {
       continue;
     }
 
-    const probabilities = couponLegs.map((leg) => predictionsById.get(leg.prediction_id)?.probability ?? null);
+    // Coupon legs snapshot the calibrated probability actually used by the
+    // authoritative writer. Prefer that immutable decision value over the
+    // raw model probability on the linked prediction row.
+    const probabilities = couponLegs.map((leg) =>
+      leg.probability ?? predictionsById.get(leg.prediction_id)?.probability ?? null
+    );
     const prices = couponLegs.map((leg) => leg.odds ?? predictionsById.get(leg.prediction_id)?.odds ?? null);
     const expectedLegCount = coupon.coupon_type === "JACKPOT" ? couponLegs.length : coupon.target_legs;
     const validProbability = probabilities.length === expectedLegCount && probabilities.every((value) => value != null);

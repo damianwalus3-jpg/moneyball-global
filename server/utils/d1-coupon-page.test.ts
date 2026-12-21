@@ -213,6 +213,62 @@ describe("D1 coupon-page assembly", () => {
     expect(doubleChance.probability).toBe(74);
   });
 
+  it("uses the calibrated coupon-leg probabilities instead of raw linked model probabilities", () => {
+    const matches = ["match-a", "match-b", "match-c"].map((id, index) => ({
+      ...match,
+      id,
+      home_team: ["Arsenal", "Liverpool", "Club Brugge"][index],
+      away_team: ["Chelsea", "Everton", "KAA Gent"][index],
+    }));
+    const predictions = matches.map((item, index) => ({
+      ...prediction,
+      id: "prediction-" + index,
+      match_id: item.id,
+      probability: 82,
+    }));
+    const effectiveProbabilities = [70, 71, 72];
+    const page = buildD1CouponPageData({
+      todayMatches: matches,
+      historicalMatches: matches,
+      linkedPredictions: predictions,
+      todayPredictions: [],
+      coupons: [{
+        id: "coupon-calibrated",
+        owner_id: "owner-1",
+        name: "MONEYBALL AUTO MEGA #1",
+        coupon_type: "MEGA",
+        status: "pending",
+        target_legs: 3,
+        combined_odds: 3.5,
+        total_odds: 3.5,
+        stake: 5,
+        potential_return: 17.5,
+        created_at: "2026-12-16T08:30:00.000Z",
+        settled_at: null,
+        source_class: "MODEL",
+      }],
+      legs: effectiveProbabilities.map((probability, index) => ({
+        id: "leg-" + index,
+        owner_id: "owner-1",
+        coupon_id: "coupon-calibrated",
+        prediction_id: "prediction-" + index,
+        leg_number: index + 1,
+        odds: 1.52,
+        status: "pending",
+        created_at: "2026-12-16T08:30:00.000Z",
+        match_id: matches[index]!.id,
+        prediction_type: "1X2",
+        pick: "1",
+        probability,
+      })),
+      results: [],
+    });
+
+    expect(page.coupons).toHaveLength(1);
+    expect(page.coupons[0]?.combined_probability).toBe(35.78);
+    expect(page.coupons[0]?.combined_probability).not.toBeCloseTo(82 ** 3 / 10_000, 1);
+  });
+
   it("keeps a self-contained saved coupon visible when its linked prediction row is missing", () => {
     const page = buildD1CouponPageData({
       todayMatches: [match],
@@ -253,6 +309,9 @@ describe("D1 coupon-page assembly", () => {
 
     expect(page.coupons).toHaveLength(1);
     expect(page.coupons[0]?.id).toBe("coupon-snapshot");
+    // A standalone leg snapshot still holds the calibrated probability after
+    // its original prediction row is no longer available.
+    expect(page.coupons[0]?.combined_probability).toBe(76);
     expect(page.legs[0]?.pick).toBe("OVER_2.5");
     expect(page.legs[0]?.prediction_type).toBe("GOALS");
     expect(page.legs[0]?.match_id).toBe("match-1");

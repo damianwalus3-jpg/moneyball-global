@@ -207,3 +207,11 @@ Data: 2026-12-21
 - Calibration now retains full precision for the effective probability, haircut and raw empirical overconfidence gap used by decision code. Existing human-readable profile metrics remain rounded for display. No threshold was changed.
 - Added regression tests for P=74.96% remaining below the JACKPOT 75% floor, P=69.55% at odds 1.48 remaining below +3% EV, and exact unrounded haircut application at the 30-observation minimum.
 - This is a conservative false-positive prevention fix; it may reject borderline candidates that previously passed only due to rounding. Full CI is required to verify.
+
+
+## Stage 2 audit addendum — display the exact saved calibrated coupon probability
+
+- Found that the coupon-page refresh helper recomputed `combined_probability` from the linked prediction rows. Those rows retain raw model P, while each saved `coupon_legs.probability` contains the calibrated probability actually used by the coupon writer and saved at acceptance.
+- The coupon page now prefers each immutable coupon-leg probability snapshot and falls back to the linked prediction only for older legs without a saved value. This also supports standalone coupon-leg snapshots when the linked prediction record is no longer available.
+- Added regression coverage showing a MEGA coupon with raw model P=82% but accepted calibrated leg probabilities 70%, 71%, 72% displays a combined probability of 35.78%, not the inflated raw-model product. Added a check for archived linked-prediction absence.
+- This corrects the reported combined probability; it does not change the coupon's acceptance, prices, odds, stake, or settlement.
