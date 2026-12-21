@@ -1039,7 +1039,7 @@ export default defineHandler(async(event)=>{
                 api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
               }:{}),
               ...(needsMarketConsensusSnapshot?{
-                market_consensus_snapshot:marketConsensusSnapshot,
+                market_consensus_snapshot:{...marketConsensusSnapshot,kickoff_at:match.kickoff_at},
                 market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION",
               }:{}),
               odds_locked:true,
@@ -1107,7 +1107,7 @@ export default defineHandler(async(event)=>{
           odds_locked_at:quote?now:null,odds_quote_id:quote?String(quote.id):null,
           xg_status:"UNAVAILABLE",shots_status:"UNAVAILABLE",lineups_status:"UNAVAILABLE",
           injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
-          market_consensus_snapshot:marketConsensusSnapshot,
+          market_consensus_snapshot:marketConsensusSnapshot?{...marketConsensusSnapshot,kickoff_at:match.kickoff_at}:null,
           market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION",
           api_football_pro_forecast:apiFootballPredictionByFixture.get(String(match.external_id??""))??null,
           api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
