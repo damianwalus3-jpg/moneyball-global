@@ -29,8 +29,11 @@ Updated `src/lib/api-football-browser.test.ts` so a seven-page provider response
 
 ## Release status
 
-- Source and regression test committed on the feature branch.
-- Moneyball CI run #50812672773: SUCCESS. Tests, Deno checks, TypeScript, production build, scheduled-handler check and Wrangler Worker bindings dry-run all passed.
-- The Vercel status check reports its free build-rate limit; Vercel is not the production target.
-- Pull request #390 remains open and is not merged or deployed to production at this checkpoint. Cloudflare production deploy and live Android scan acceptance remain outstanding.
-- No production scan, paid API request, database write, coupon, settlement or bankroll record was changed by preparing this code change.
+- PR #390 merged to main as commit 31cfc64d763c873b7370f3a5482174749f6c1328.
+- PR CI #50812672773 and post-merge main CI #50813024725: SUCCESS. Full suite: 742 tests across 78 files; Deno checks, TypeScript, build, scheduled-handler validation and Wrangler dry-run passed.
+- Cloudflare deploy #50813024712: SUCCESS. Live Worker version d49f590f-acbd-45e0-99cf-163eeb6ef8e7 at https://moneyball-global.damianwalus3.workers.dev.
+- Production health: ok=true, schema_ready=true, auth_crypto_ready=true, API-Football key configured; all four D1 databases ready at 17/17 migrations with no missing tables; no new migrations needed.
+- production_cutover=false remains unchanged. This release does not claim that Supabase is decommissioned or that Android authenticated end-to-end acceptance has passed.
+- Required next operational verification: one authenticated Android /mecze scan after deployment, preserving the local API key and any saved cursor. Verify all odds pages, complete history, fresh quote availability and resulting coupons. No user scan or additional paid API request was triggered by this release.
+- The Vercel free-build-rate status is unrelated; Vercel is not the production hosting target.
+- No existing coupon, settlement, bankroll or historical record was changed. No hit-rate improvement is claimed until future coupons settle and are evaluated.

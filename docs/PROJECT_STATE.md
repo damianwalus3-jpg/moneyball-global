@@ -1920,3 +1920,19 @@ The new `moneyball_manual_prediction_scan_page` RPC uses the strict helper. The 
 - Live health: ok=true, auth_crypto_ready=true, schema_ready=true; all four D1 DBs ready 17/17, no missing tables. API-Football key configured, OddsPapi secret absent, production_cutover=false.
 - User's 14:12 Android scan completed 9/9 date pages without D1 overload. It returned 36 odds events; only two matched current fixtures, one was live/finished and the other stale >6h, so zero new quotes were accepted. This confirms D1 runtime acceptance but not bookmaker-price availability.
 - Remaining: one authenticated Android scan after PR #388 to confirm whether fixture-specific probes return fresh bookmaker rows. No claim is made that it has returned new prices yet.
+
+
+## 2026-12-21 — pełny przebieg dziennej analizy meczów (single-pass)
+
+- PR #390 scalony do `main` jako `31cfc64d763c873b7370f3a5482174749f6c1328`.
+- Zmieniono limit stron kursów na jedno uruchomienie z 5 do istniejącego bezpiecznego maksimum 100. Skan wykonuje strony sekwencyjnie; nadal ogranicza liczbę wywołań do potwierdzonego limitu dziennego i minutowego API-Football oraz zachowuje odstęp 220 ms.
+- Gdy limit jest niewystarczający albo wystąpi błąd dostawcy/połączenia, pozostaje kursor ostatniej poprawnie pobranej strony. Skan i generator kuponów nie mogą wtedy udawać kompletności.
+- Backendowy procesor nadal analizuje wszystkie kanoniczne mecze z wystarczającą historią w jednym przebiegu, używając danych zweryfikowanych i archiwum europejskiego. Brak danych, historii lub świeżego kursu nie jest uzupełniany wartościami sztucznymi.
+- Test regresyjny sprawdza pobranie wszystkich 7 stron przy wystarczającym limicie w jednym uruchomieniu, kolejność stron i usunięcie kursora po zakończeniu. Zachowano test limitowanego przebiegu i bezpiecznego wznowienia.
+- PR CI #50812672773 i post-merge Moneyball CI #50813024725: SUCCESS. Pełny pakiet: 742 testy w 78 plikach, Deno checks, TypeScript, build, Cron handler i Wrangler dry-run.
+- Cloudflare deploy #50813024712: SUCCESS. Worker version `d49f590f-acbd-45e0-99cf-163eeb6ef8e7` live at https://moneyball-global.damianwalus3.workers.dev.
+- Produkcyjne health: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, klucz API-Football skonfigurowany. Cztery bazy D1: main, predictions_a, predictions_b, odds — każda 17/17 migracji, brak brakujących tabel. Pipeline potwierdził też brak migracji do zastosowania.
+- `production_cutover=false` pozostaje bez zmian; ten release nie kończy cutoveru Supabase i nie potwierdza pełnego uwierzytelnionego E2E na Androidzie.
+- Nadal wymagany jest jeden skan Android /mecze po wdrożeniu, z zachowaniem lokalnego klucza i kursora. Należy potwierdzić liczbę stron, kompletność historii, dostępność świeżych kursów i wynik automatycznej generacji. Nie wykonano skanu użytkownika ani dodatkowego płatnego wywołania API w ramach tego wdrożenia.
+- Nie zmieniono modelu Poissona, kalibracji, progów P/EV, świeżości kursów, zasad bukmacherów, struktur kuponów MAIN/MEGA/JACKPOT/TADZIA, stawek, bankrolla ani istniejących zapisów.
+- Nie deklaruje się wzrostu skuteczności kuponów — potrzebna jest późniejsza walidacja na rozliczonych kuponach.
