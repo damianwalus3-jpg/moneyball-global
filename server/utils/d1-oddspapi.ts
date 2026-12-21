@@ -73,8 +73,8 @@ export function mapOddsPapiSelection(
         : null;
   }
 
-  if (type === "totals" || name.includes("over under") || name.includes("total goals")) {
-    const rawHandicap = String(market["handicap"] ?? "").replace(",", ".");
+  if (type.includes("total") || name.includes("over under") || name.includes("total goals")) {
+    const rawHandicap = String(market["handicap"] ?? outcome).replace(",", ".");
     const lineMatch = rawHandicap.match(/[0-9]+(?:\.[0-9]+)?/);
     const line = lineMatch?.[0] ?? "";
     const direction = outcome.startsWith("over")
