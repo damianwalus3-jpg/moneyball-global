@@ -409,6 +409,17 @@ describe("Highlightly match pagination", () => {
     expect((result.matches as { data: unknown[] }).data).toHaveLength(100);
   });
 
+  it("rejects incomplete pages before advancing the resumable offset", async () => {
+    const fakeFetch: typeof fetch = async () =>
+      new Response(JSON.stringify(page(0, 355, 50)), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+
+    await expect(fetchHighlightly("2026-12-17", "test-key", fakeFetch))
+      .rejects.toThrow("HIGHLIGHTLY_PAGINATION_PAGE_INCOMPLETE");
+  });
+
   it("rejects changed totals and mismatched page offsets", async () => {
     let calls = 0;
     const changedTotal: typeof fetch = async () => {
