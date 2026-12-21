@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildD1CouponPageData, normalizeD1CouponLeg, normalizeD1Prediction } from "../../server/utils/d1-coupon-page";
+import {
+  attachD1CouponLedgerAggregates,
+  buildD1CouponPageData,
+  normalizeD1CouponLeg,
+  normalizeD1Prediction,
+} from "../../server/utils/d1-coupon-page";
 
 const match = {
   id: "match-1",
@@ -47,6 +52,49 @@ const prediction = {
 };
 
 describe("D1 coupon-page assembly", () => {
+  it("attaches signed, per-coupon stake and return ledger aggregates without cross-coupon leakage", () => {
+    const coupons = attachD1CouponLedgerAggregates([
+      { id: "coupon-win", stake: 5 },
+      { id: "coupon-loss", stake: 5 },
+    ], [
+      {
+        coupon_id: "coupon-win",
+        recorded_return: 12.5,
+        return_transaction_count: 1,
+        recorded_stake: 5,
+        stake_transaction_count: 1,
+      },
+      {
+        coupon_id: "coupon-loss",
+        recorded_return: -5,
+        return_transaction_count: 1,
+        recorded_stake: 5,
+        stake_transaction_count: 1,
+      },
+    ]);
+    expect(coupons[0]).toMatchObject({
+      id: "coupon-win",
+      recorded_return: 12.5,
+      return_transaction_count: 1,
+      recorded_stake: 5,
+      stake_transaction_count: 1,
+    });
+    expect(coupons[1]).toMatchObject({
+      id: "coupon-loss",
+      recorded_return: -5,
+      return_transaction_count: 1,
+      recorded_stake: 5,
+      stake_transaction_count: 1,
+    });
+    expect(attachD1CouponLedgerAggregates([{ id: "coupon-empty" }], [])[0])
+      .toMatchObject({
+        recorded_return: 0,
+        return_transaction_count: 0,
+        recorded_stake: 0,
+        stake_transaction_count: 0,
+      });
+  });
+
   it("merges linked picks and today's predictions, enriches legs and filters unsupported matches", () => {
     const excludedMatch = {
       ...match,
