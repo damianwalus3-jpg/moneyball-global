@@ -17,9 +17,8 @@ import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreM
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
-import { calculateOddsPapiMonthlyAppRequestLimit, isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
-import { hasOddsPapiSoccerFixtureOdds, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
+import { calculateOddsPapiMonthlyAppRequestLimit, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
