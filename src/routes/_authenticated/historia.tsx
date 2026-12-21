@@ -330,7 +330,8 @@ function Historia() {
                 const coverage = row["data_coverage"] && typeof row["data_coverage"] === "object" ? row["data_coverage"] as R : {};
                 const status = predictionSettlementStatus(row);
                 const probability = row["probability"] == null ? null : Number(row["probability"]);
-                const odds = row["odds"] == null ? null : Number(row["odds"]);                const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
+                const odds = row["odds"] == null ? null : Number(row["odds"]);
+                const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
                 const decisionQuoteStatus = String(coverage["decision_quote_status"]??"");
                 const decisionMetrics = decisionQuoteStatus==="FRESH_CONFIRMED"
                   ?calculateQuoteMetrics(probability,coverage["decision_quote_odds"],Number(row["stake"]??5))

@@ -284,11 +284,11 @@ export function PredictionsView({ market }: { market: Market }) {
                         const potentialProfit = potentialReturn == null ? null : Math.round((potentialReturn - stake) * 100) / 100;
                         return (
                           <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 sm:col-span-2">
-                            <div className="eyebrow mb-2">Rozliczenie pojedynczego typu · stała stawka</div>
+                            <div className="eyebrow mb-2">Rozliczenie pojedynczego typu · pierwszy kurs zapisany</div>
                             <div className="grid grid-cols-2 gap-3">
                               <div><span className="text-xs text-muted-foreground">Stawka</span><p className="num font-semibold">{fmtMoney(stake)}</p></div>
-                              <div><span className="text-xs text-muted-foreground">Możliwy zwrot</span><p className="num font-semibold">{fmtMoney(potentialReturn)}</p></div>
-                              <div><span className="text-xs text-muted-foreground">Możliwy zysk netto</span><p className="num font-semibold text-success">{fmtMoney(potentialProfit)}</p></div>
+                              <div><span className="text-xs text-muted-foreground">Zwrot przy pierwszym kursie</span><p className="num font-semibold">{fmtMoney(potentialReturn)}</p></div>
+                              <div><span className="text-xs text-muted-foreground">Zysk netto przy pierwszym kursie</span><p className="num font-semibold text-success">{fmtMoney(potentialProfit)}</p></div>
                               <div><span className="text-xs text-muted-foreground">Wynik rozliczenia</span><p className={prediction.profit_loss != null && prediction.profit_loss > 0 ? "num font-semibold text-success" : prediction.profit_loss != null && prediction.profit_loss < 0 ? "num font-semibold text-destructive" : "num font-semibold"}>{prediction.verified ? fmtMoney(prediction.profit_loss) : "Oczekuje na wynik"}</p></div>
                             </div>
                             {prediction.odds == null && <p className="mt-2 text-xs text-warning">Brak zapisanego kursu — potencjalna wypłata i zysk nie są wyliczane.</p>}
