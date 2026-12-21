@@ -54,7 +54,7 @@ The generator now processes each group independently, in priority order MAIN →
 - MEGA writes only complete three-leg coupons; if fewer complete coupons are available, it writes those and continues.
 - JACKPOT is attempted only when at least 3 distinct legs pass effective P>=75%; the live endpoint still checks per-leg EV>=+5% and final AKO 2.80–3.00.
 - TADZIA is attempted only if 3 additional distinct fixtures remain and all per-leg EV>=+5% checks pass.
-- A group without a complete qualifying coupon is skipped; it no longer blocks later groups. Unknown/server-fatal errors still stop further writes.
+- A group without a complete qualifying coupon is skipped; it no longer blocks later groups. Fixture-collision responses are treated as recoverable match-level rejections, while unknown/server-fatal errors still stop further writes.
 - Retryable price/EV failures narrow the selected candidate, rebuild the batch, and reduce the target count if only fewer complete coupons remain.
 
 Sequential partial batches are now idempotent and do not overwrite previous batches:
@@ -66,7 +66,7 @@ Sequential partial batches are now idempotent and do not overwrite previous batc
 Regression tests added for one available MAIN single, partial MEGA capacity, sequential request IDs, continuous numbering and invalid offsets.
 
 ## Current release state
-- PR #385 Moneyball CI: SUCCESS (tests, Edge type-check, TypeScript, build, CRON and Wrangler dry-run).
+- PR #385 Moneyball CI passed on the prior head (tests, Edge type-check, TypeScript, build, CRON and Wrangler dry-run); a final rerun is required after the last retry-classification tweak.
 - Optional Vercel status fails because the free build-rate limit is exhausted; Vercel is not the production deployment target.
 - Merge and Cloudflare production deploy confirmation pending.
 - No eligibility thresholds, EV floors, odds requirements, leg counts, bankroll or stake have been relaxed.
