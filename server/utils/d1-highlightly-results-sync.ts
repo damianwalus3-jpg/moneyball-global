@@ -190,7 +190,9 @@ function safeJsonObject(value: unknown): Record<string, unknown> {
 }
 
 function safeFiniteInteger(value: unknown): number | null {
-  const numeric = typeof value === "number" ? value : Number(value);
+  if (value == null || value === "") return null;
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  const numeric = Number(value);
   return Number.isSafeInteger(numeric) ? numeric : null;
 }
 
