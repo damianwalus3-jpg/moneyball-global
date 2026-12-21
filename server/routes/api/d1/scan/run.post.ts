@@ -472,11 +472,13 @@ function oddsPapiFixtureMatchesApp(
   match: MatchRow,
   nowMs: number,
 ): boolean {
+  const providerHome = fixture["participant1Name"];
+  const providerAway = fixture["participant2Name"];
   const home = oddsPapiTeamKey(match.home_team);
   const away = oddsPapiTeamKey(match.away_team);
-  if (!home || !away ||
-      home !== oddsPapiTeamKey(fixture["participant1Name"]) ||
-      away !== oddsPapiTeamKey(fixture["participant2Name"])) return false;
+  const sameHome = home && (home === oddsPapiTeamKey(providerHome) || teamNamesMatch(match.home_team, providerHome));
+  const sameAway = away && (away === oddsPapiTeamKey(providerAway) || teamNamesMatch(match.away_team, providerAway));
+  if (!sameHome || !sameAway) return false;
   const appCountry = String(match.country ?? "").trim().toLowerCase();
   const providerCountry = String(fixture["categoryName"] ?? "").trim().toLowerCase();
   if (appCountry && providerCountry && appCountry !== providerCountry) return false;
