@@ -223,6 +223,8 @@ function Historia() {
                 stake,
                 recorded_return: coupon["recorded_return"] == null ? null : Number(coupon["recorded_return"]),
                 return_transaction_count: coupon["return_transaction_count"] == null ? 0 : Number(coupon["return_transaction_count"]),
+                recorded_stake: coupon["recorded_stake"] == null ? null : Number(coupon["recorded_stake"]),
+                stake_transaction_count: coupon["stake_transaction_count"] == null ? 0 : Number(coupon["stake_transaction_count"]),
                 source_class: typeof coupon["source_class"] === "string" ? coupon["source_class"] : null,
               });
               const payout = financial.payout;
