@@ -66,7 +66,7 @@ describe("settled coupon combined-probability calibration", () => {
       leg_count: 3, won_legs: 3, combined_probability: 42.2,
     });
     const fourLeg = coupon("jackpot-4", "JACKPOT", {
-      leg_count: 4, won_legs: 0, lost_legs: 1, combined_probability: 34,
+      leg_count: 4, won_legs: 3, lost_legs: 1, combined_probability: 34,
       status: "lost",
     });
     const report = buildCouponPackageQualityReport([threeLeg, fourLeg]);
