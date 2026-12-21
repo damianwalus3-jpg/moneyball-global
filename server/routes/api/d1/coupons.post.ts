@@ -480,7 +480,7 @@ export default defineHandler(async (event) => {
       }
       const potentialReturn = calculateCouponPotentialReturn(input.options.stake, odds);
       const couponId = crypto.randomUUID();
-      const couponName = input.options.namePrefix + " #" + (couponIndex + 1);
+      const couponName = input.options.namePrefix + " #" + (input.options.nameStartNumber + couponIndex);
       const createdAt = new Date(baseTime + couponIndex).toISOString();
       couponIds.push(couponId);
 
