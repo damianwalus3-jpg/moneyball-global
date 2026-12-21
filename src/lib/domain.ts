@@ -30,10 +30,21 @@ export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCoupo
 }
 
 /** Separate idempotency namespace for the expanded six-coupon daily package. */
-export function dailyCouponPackageRequestId(dateKey: string, couponType: AutomaticCouponType): string {
+export function dailyCouponPackageRequestId(
+  dateKey: string,
+  couponType: AutomaticCouponType,
+  batchIndex = 0,
+): string {
   const compactDate = dateKey.replace(/-/g, "");
   if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
-  const suffix = couponType === "MAIN" ? "1001" : couponType === "MEGA" ? "1002" : couponType === "JACKPOT" ? "1003" : "1004";
+  if (!Number.isInteger(batchIndex) || batchIndex < 0 || batchIndex > 98) {
+    throw new Error("Nieprawidłowy numer częściowej paczki kuponów.");
+  }
+  // Keep the original day/type IDs for the first batch. Later batches use
+  // the middle two digits as a sequence, while the final digit remains
+  // the coupon type, so all four daily namespaces stay collision-free.
+  const typeCode = couponType === "MAIN" ? "1" : couponType === "MEGA" ? "2" : couponType === "JACKPOT" ? "3" : "4";
+  const suffix = "1" + String(batchIndex).padStart(2, "0") + typeCode;
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
 
@@ -426,6 +437,28 @@ export function isCouponCandidate(prediction: Prediction, match: Match | undefin
   return hasSufficientPredictionEvidence(prediction) && prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
 }
 
+/** Candidate gate for the automatic generator: permit only provisional price/EV rejections,
+ * because the authoritative coupon endpoint obtains a fresh quote and recalculates EV. */
+export function isCouponCandidateForFreshQuote(
+  prediction: Prediction,
+  match: Match | undefined,
+  nowMs: number,
+): boolean {
+  const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
+    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
+    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%."
+  );
+  if (!match || !isEligibleEuropeanMatch(match)) return false;
+  if ((prediction.verdict !== "WYBRANY" && !retryablePriceRejection) ||
+      prediction.settlement_status !== "pending") return false;
+  if (prediction.probability == null || !Number.isFinite(Number(prediction.probability)) ||
+      Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY || Number(prediction.probability) > 100) return false;
+  if (String(match.status ?? "").toLowerCase() !== "scheduled") return false;
+  if (!match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs) return false;
+  return hasSufficientPredictionEvidence(prediction) &&
+    prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
+}
+
 export function isMissingOddsRejectionReason(reason: string | null | undefined): boolean {
   return /Brak (?:aktualnego, )?potwierdzonego kursu/i.test(String(reason ?? ""));
 }
@@ -468,6 +501,27 @@ export function isEligibleCouponPrediction(
   prediction: Pick<Prediction, "verdict" | "settlement_status" | "probability" | "model_version" | "data_source" | "rationale" | "data_coverage" | "confidence">,
 ): boolean {
   return prediction.verdict === "WYBRANY"
+    && prediction.settlement_status === "pending"
+    && prediction.probability != null
+    && Number.isFinite(Number(prediction.probability))
+    && Number(prediction.probability) > CANDIDATE_MIN_PROBABILITY
+    && Number(prediction.probability) <= 100
+    && hasSufficientPredictionEvidence(prediction);
+}
+
+/**
+ * A scan-time price/EV rejection is provisional: the coupon writer obtains a
+ * fresh provider quote and rechecks EV. Only those two rejection reasons may be
+ * retried; model, history, status and probability failures remain ineligible.
+ */
+export function isEligibleCouponPredictionForFreshQuote(
+  prediction: Pick<Prediction, "verdict" | "rejection_reason" | "settlement_status" | "probability" | "model_version" | "data_source" | "rationale" | "data_coverage" | "confidence">,
+): boolean {
+  const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
+    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
+    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%."
+  );
+  return (prediction.verdict === "WYBRANY" || retryablePriceRejection)
     && prediction.settlement_status === "pending"
     && prediction.probability != null
     && Number.isFinite(Number(prediction.probability))

@@ -18,7 +18,9 @@ import {
   isValidPick,
   groupHitRates,
   isCouponCandidate,
+  isCouponCandidateForFreshQuote,
   isEligibleCouponPrediction,
+  isEligibleCouponPredictionForFreshQuote,
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
   hasMinimumMainSingleOdds,
@@ -125,6 +127,17 @@ describe("expanded automatic package request IDs", () => {
     expect(ids[0]).not.toBe(dailyCouponRequestId("2026-12-18", "MAIN"));
     expect(ids[0]).toBe(dailyCouponPackageRequestId("2026-12-18", "MAIN"));
     expect(ids[0]).not.toBe(dailyCouponPackageRequestId("2026-12-19", "MAIN"));
+  });
+  it("uses a separate idempotency key for each partial batch of the same coupon type", () => {
+    const firstMain = dailyCouponPackageRequestId("2026-12-18", "MAIN", 0);
+    const secondMain = dailyCouponPackageRequestId("2026-12-18", "MAIN", 1);
+    const thirdMain = dailyCouponPackageRequestId("2026-12-18", "MAIN", 2);
+    expect(firstMain).toBe("00000000-0000-4000-8000-202612181001");
+    expect(secondMain).toBe("00000000-0000-4000-8000-202612181011");
+    expect(thirdMain).toBe("00000000-0000-4000-8000-202612181021");
+    expect(new Set([firstMain, secondMain, thirdMain]).size).toBe(3);
+    expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", -1)).toThrow();
+    expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", 99)).toThrow();
   });
 });
 
@@ -919,6 +932,30 @@ describe("coupon candidates", () => {
   it("rejects ODRZUCONY predictions", () => {
     expect(isCouponCandidate(prediction("p", "m1", 90, { verdict: "ODRZUCONY" }), match("m1"), now)).toBe(false);
   });
+  it("allows only missing-odds and scan-time EV rejections to be retried with a fresh provider quote", () => {
+    const noOdds = prediction("no-odds", "m1", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+    });
+    const lowEv = prediction("low-ev", "m2", 78, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
+    });
+    const lowProbability = prediction("low-p", "m3", 65, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Prawdopodobieństwo modelu nie przekracza 65%.",
+    });
+    const poorHistory = prediction("poor-history", "m4", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Za mało zweryfikowanej historii: wymagane minimum 4 mecze każdej drużyny.",
+      data_coverage: { model_source_type: "D1_VERIFIED_HISTORY_POISSON", model_coverage: 30, home_history_matches: 2, away_history_matches: 3 },
+    });
+    expect(isCouponCandidateForFreshQuote(noOdds, match("m1"), now)).toBe(true);
+    expect(isCouponCandidateForFreshQuote(lowEv, match("m2"), now)).toBe(true);
+    expect(isCouponCandidateForFreshQuote(lowProbability, match("m3"), now)).toBe(false);
+    expect(isCouponCandidateForFreshQuote(poorHistory, match("m4"), now)).toBe(false);
+    expect(isCouponCandidate(noOdds, match("m1"), now)).toBe(false);
+  });
   it("rejects women competitions and non-men fixtures", () => {
     expect(isCouponCandidate(prediction("p", "m1", 90), { ...match("m1"), competition: "Frauen Bundesliga" }, now)).toBe(false);
     expect(isCouponCandidate(prediction("p", "m1", 90), { ...match("m1"), gender: "women" }, now)).toBe(false);
@@ -965,6 +1002,24 @@ describe("coupon persistence eligibility", () => {
     expect(isEligibleCouponPrediction(prediction("d", "m4", 90, { settlement_status: "won" }))).toBe(false);
     expect(isEligibleCouponPrediction(prediction("e", "m5", 90, { probability: null }))).toBe(false);
   });
+  it("allows only provisional odds/EV rejection at the server fresh-quote boundary", () => {
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("a", "m1", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+    }))).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("b", "m2", 78, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
+    }))).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("c", "m3", 65, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Prawdopodobieństwo modelu nie przekracza 65%.",
+    }))).toBe(false);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("d", "m4", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Za mało zweryfikowanej historii.",
+    }))).toBe(false);
+  });
 });
 
 describe("coupon builder", () => {
@@ -1003,6 +1058,19 @@ describe("coupon builder", () => {
     expect(batch.map((coupon) => coupon[0]?.id)).toEqual(["a2", "b", "c"]);
     expect(batch.every((coupon) => coupon.length === 1)).toBe(true);
     expect(validateBatch(batch, 1)).toEqual([]);
+  });
+  it("returns available complete singles and MEGA coupons when the full daily target cannot be filled", () => {
+    const one = [prediction("single", "m1", 88)];
+    const five = [
+      prediction("a", "m1", 90),
+      prediction("b", "m2", 88),
+      prediction("c", "m3", 86),
+      prediction("d", "m4", 84),
+      prediction("e", "m5", 82),
+    ];
+    expect(buildSingleCouponBatch(one, 3)).toHaveLength(1);
+    expect(buildCouponBatch(five, 2)).toHaveLength(1);
+    expect(buildCouponBatch(five.slice(0, 2), 2)).toHaveLength(0);
   });
   it("rejects missing or invalid odds for non-test coupon batches", () => {
     const noOdds = [prediction("a", "m1", 90, { odds: null }), prediction("b", "m2", 90), prediction("c", "m3", 90)];

@@ -28,6 +28,33 @@ describe("D1 transactional coupon request validation", () => {
     expect(parsed.coupons).toEqual([[predictionA]]);
     expect(parsed.options.stake).toBe(5);
   });
+  it("supports sequential numbering for partial daily batches and validates the offset", () => {
+    const parsed = parseMoneyballCouponCreateRequest({
+      request_id: requestId,
+      coupons: [[predictionA]],
+      options: {
+        namePrefix: "MONEYBALL AUTO MAIN",
+        nameStartNumber: 2,
+        couponType: "MAIN",
+        targetLegs: 1,
+        stake: 5,
+      },
+    });
+    expect(parsed.options.nameStartNumber).toBe(2);
+
+    const legacy = parseMoneyballCouponCreateRequest({
+      request_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      coupons: [[predictionA]],
+      options: { namePrefix: "MAIN", couponType: "MAIN", targetLegs: 1, stake: 5 },
+    });
+    expect(legacy.options.nameStartNumber).toBe(1);
+
+    expect(() => parseMoneyballCouponCreateRequest({
+      request_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      coupons: [[predictionA]],
+      options: { namePrefix: "MAIN", nameStartNumber: 0, couponType: "MAIN", targetLegs: 1, stake: 5 },
+    })).toThrow("numer początkowy");
+  });
 
   it("accepts three-leg MEGA coupons and rejects new EXTRA coupons", () => {
     const parsed = parseMoneyballCouponCreateRequest({

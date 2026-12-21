@@ -5,6 +5,7 @@ export interface MoneyballCouponCreateRequest {
   coupons: string[][];
   options: {
     namePrefix: string;
+    nameStartNumber: number;
     couponType: MoneyballNewCouponType;
     scanRunId?: string | null;
     stake: number;
@@ -53,6 +54,10 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   const namePrefix = typeof opts["namePrefix"] === "string" ? opts["namePrefix"].trim() : "";
   if (!namePrefix || namePrefix.length > 100) {
     throw new Error("Nazwa kuponu jest wymagana i może mieć maksymalnie 100 znaków.");
+  }
+  const nameStartNumber = opts["nameStartNumber"] == null ? 1 : Number(opts["nameStartNumber"]);
+  if (!Number.isInteger(nameStartNumber) || nameStartNumber < 1 || nameStartNumber > 999) {
+    throw new Error("Nieprawidłowy numer początkowy kuponu.");
   }
   const notesValue = opts["notes"];
   const notes = notesValue == null ? null : typeof notesValue === "string" ? notesValue.trim() : null;
@@ -109,6 +114,7 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
     coupons,
     options: {
       namePrefix,
+      nameStartNumber,
       couponType: couponType as MoneyballNewCouponType,
       scanRunId,
       stake: 5,
