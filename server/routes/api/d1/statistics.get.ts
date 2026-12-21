@@ -318,6 +318,7 @@ export default defineHandler(async(event)=>{
     "SELECT match_id,market,selection,probability,verdict,settlement_status,verified,created_at,data_coverage "+
     "FROM predictions WHERE owner_id=? AND verdict='WYBRANY' AND verified=1 "+
     "AND settlement_status IN ('won','lost') AND probability IS NOT NULL AND CAST(probability AS REAL)>65 "+
+    "AND (model_version='MONEYBALL GLOBAL 3.8' OR model_version LIKE 'MANUAL%' OR model_version LIKE 'MONEYBALL D1 POISSON%') "+
     "AND CASE WHEN json_valid(data_coverage)=1 THEN "+
     "json_extract(data_coverage,'$.market_consensus_snapshot.method')='NO_VIG_BOOKMAKER_MEDIAN_V1' ELSE 0 END "+
     "ORDER BY created_at ASC LIMIT 5000"
