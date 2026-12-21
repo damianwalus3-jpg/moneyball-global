@@ -127,6 +127,7 @@ export function classifyD1ApiFootballCooldownReadError(error: unknown): string {
   const message = getSafeD1ApiFootballCooldownErrorDetail(error).toLowerCase();
   if (/malformed json|invalid json/.test(message)) return 'D1_MALFORMED_JSON';
   if (/\b7429\b|overloaded/.test(message)) return 'D1_OVERLOADED';
+  if (/too many terms in compound select/.test(message)) return 'D1_COMPOUND_SELECT_LIMIT';
   if (/no such table|no such column|syntax error|sqlite_error|sql logic error|database schema/.test(message)) return 'D1_SQL_SCHEMA_ERROR';
   if (/timeout|timed out|temporarily unavailable|database unavailable/.test(message)) return 'D1_TRANSIENT';
   return 'D1_READ_ERROR';
