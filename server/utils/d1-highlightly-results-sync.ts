@@ -207,19 +207,18 @@ export function summarizeD1HighlightlyRunHistory(
 ): D1HighlightlyRunHealthSummary[] {
   return rows.map((row) => {
     const summary = safeJsonObject(row["summary"]);
-    const storedErrors = safeJsonObject(row["provider_errors"]);
     let providerErrors: unknown[] = [];
-    if (typeof row["provider_errors"] === "string") {
+    const errorValue = row["provider_errors"] ?? summary["provider_errors"];
+    if (typeof errorValue === "string") {
       try {
-        const parsed: unknown = JSON.parse(row["provider_errors"]);
+        const parsed: unknown = JSON.parse(errorValue);
         if (Array.isArray(parsed)) providerErrors = parsed;
       } catch {
         providerErrors = [];
       }
-    } else if (Array.isArray(row["provider_errors"])) {
-      providerErrors = row["provider_errors"];
+    } else if (Array.isArray(errorValue)) {
+      providerErrors = errorValue;
     }
-    void storedErrors;
     const numberFrom = (key: string) => safeFiniteInteger(summary[key]);
     const rawStatus = String(row["status"] ?? "unknown").trim().toLowerCase();
     return {
