@@ -163,7 +163,8 @@ export default defineHandler(async(event)=>{
     "SELECT id,match_id,market,selection,probability,odds,verdict,settlement_status,verified,created_at,data_coverage " +
     "FROM predictions WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' " +
     "AND verdict='WYBRANY' AND verified=1 AND settlement_status IN ('won','lost') " +
-    "AND probability IS NOT NULL AND CAST(probability AS REAL)>65"
+    "AND probability IS NOT NULL AND CAST(probability AS REAL)>65 " +
+    "ORDER BY created_at DESC LIMIT 5000"
    ).bind(user.id).all<SettledMegaCandidateRow>();
    return result.results??[];
   }));
