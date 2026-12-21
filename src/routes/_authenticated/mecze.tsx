@@ -1005,6 +1005,12 @@ function Mecze(){
          <div className="mt-1 text-xs text-muted-foreground">
           Wiersze z grupami bukmacherskimi: {result.api_football_import_diagnostics.odds_rows_with_bookmakers} · bez grup: {result.api_football_import_diagnostics.odds_rows_without_bookmakers} · aktualizacje starsze niż 6 h: {result.api_football_import_diagnostics.stale_odds_updates} · brak czasu aktualizacji: {result.api_football_import_diagnostics.missing_odds_updates} · czas z przyszłości: {result.api_football_import_diagnostics.future_odds_updates}
          </div>
+        {result.api_football_odds_fixture_probes&&(
+         <div className="mt-1 text-xs text-muted-foreground">
+          Dodatkowe wyszukiwanie po ID meczu: kandydaci {result.api_football_odds_fixture_probes.candidates} · próby {result.api_football_odds_fixture_probes.attempted} · odpowiedzi z meczem {result.api_football_odds_fixture_probes.returned} · odpowiedzi z bukmacherami {result.api_football_odds_fixture_probes.bookmaker_rows} · puste {result.api_football_odds_fixture_probes.empty} · pominięte limitem {result.api_football_odds_fixture_probes.skipped_quota} · w 3-godzinnym cooldownie {result.api_football_odds_fixture_probes.skipped_cooldown} · odłożone do końca paginacji {result.api_football_odds_fixture_probes.deferred_for_pagination}
+          {result.api_football_odds_fixture_probes.error&&<p className="mt-1 text-warning">{result.api_football_odds_fixture_probes.error.code}: {result.api_football_odds_fixture_probes.error.message}</p>}
+         </div>
+        )}
          <div className="mt-1 text-xs text-muted-foreground">
           Katalog bukmacherów: {result.api_football_import_diagnostics.bookmaker_catalog_status} · bukmacherzy w katalogu: {result.api_football_import_diagnostics.available_bookmakers.map(book=>book.name+" (ID "+book.id+")").join(", ")||"brak"} · wszystkich operatorów: {result.api_football_import_diagnostics.bookmaker_catalog_total}
          </div>

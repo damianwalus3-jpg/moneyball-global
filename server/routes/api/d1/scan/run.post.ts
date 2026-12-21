@@ -649,6 +649,7 @@ export default defineHandler(async(event)=>{
     api_football_bookmaker_queries?:unknown;api_football_account?:unknown;api_football_account_error?:unknown;api_football_odds_coverage?:unknown;
     api_football_odds?:unknown;api_football_predictions?:unknown;api_football_prediction_stats?:unknown;api_football_error?:unknown;
     api_football_odds_pages_fetched?:unknown;api_football_odds_pages_total?:unknown;
+    api_football_odds_fixture_probes?:unknown;
     api_football_odds_complete?:unknown;
   };
   const browserMode=scanInput.api_football_source==="browser";
@@ -779,6 +780,29 @@ export default defineHandler(async(event)=>{
         not_covered:Math.max(0,Number(value["not_covered"]??0)||0),
         unknown:Math.max(0,Number(value["unknown"]??0)||0),
         leagues,
+      };
+    })()
+    :null;
+  const browserFixtureOddsProbes=browserMode&&scanInput.api_football_odds_fixture_probes&&typeof scanInput.api_football_odds_fixture_probes==="object"
+    ?(()=>{
+      const value=scanInput.api_football_odds_fixture_probes as Record<string,unknown>;
+      const error=value["error"]&&typeof value["error"]==="object"?value["error"] as Record<string,unknown>:null;
+      return {
+        candidates:Math.max(0,Math.min(500,Number(value["candidates"]??0)||0)),
+        attempted:Math.max(0,Math.min(100,Number(value["attempted"]??0)||0)),
+        returned:Math.max(0,Math.min(100,Number(value["returned"]??0)||0)),
+        empty:Math.max(0,Math.min(100,Number(value["empty"]??0)||0)),
+        bookmaker_rows:Math.max(0,Math.min(1000,Number(value["bookmaker_rows"]??0)||0)),
+        pages_fetched:Math.max(0,Math.min(100,Number(value["pages_fetched"]??0)||0)),
+        pages_total:Math.max(0,Math.min(100,Number(value["pages_total"]??0)||0)),
+        skipped_cooldown:Math.max(0,Math.min(500,Number(value["skipped_cooldown"]??0)||0)),
+        skipped_quota:Math.max(0,Math.min(500,Number(value["skipped_quota"]??0)||0)),
+        deferred_for_pagination:Math.max(0,Math.min(500,Number(value["deferred_for_pagination"]??0)||0)),
+        ...(error?{error:{
+          code:String(error["code"]??"PROVIDER_ERROR").slice(0,80),
+          message:String(error["message"]??"Fixture-specific odds lookup failed.").slice(0,240),
+          http_status:nullableApiNumber(error["http_status"]),
+        }}:{}),
       };
     })()
     :null;
@@ -1179,6 +1203,14 @@ export default defineHandler(async(event)=>{
             +(historySync.skipped_reason?"; historia_powód="+historySync.skipped_reason:"")
           :"; historia drużyn: wspólna baza D1")
         +(browserMode?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
+        +(browserFixtureOddsProbes?"; sprawdzenia kursów po ID: próby="+browserFixtureOddsProbes.attempted
+          +"; odpowiedzi="+browserFixtureOddsProbes.returned
+          +"; puste="+browserFixtureOddsProbes.empty
+          +"; z bukmacherami="+browserFixtureOddsProbes.bookmaker_rows
+          +"; limit="+browserFixtureOddsProbes.skipped_quota
+          +"; cooldown="+browserFixtureOddsProbes.skipped_cooldown
+          +"; odłożone do końca paginacji="+browserFixtureOddsProbes.deferred_for_pagination
+          +(browserFixtureOddsProbes.error?"; błąd="+browserFixtureOddsProbes.error.message:""):"")
         +(importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
           +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
           +"; dopasowane po ID: "+importDiagnostic.matched_by_fixture_id
@@ -1198,6 +1230,7 @@ export default defineHandler(async(event)=>{
       api_football_fixtures_eligible:hasBrowserFixturePayload?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,
       api_football_filter_diagnostics:hasBrowserFixturePayload&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
       api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
+      api_football_odds_fixture_probes:browserFixtureOddsProbes,
       api_football_odds_complete:oddsPaginationComplete,
       api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,
       ...(historySync?{history_sync:historySync}:{}),

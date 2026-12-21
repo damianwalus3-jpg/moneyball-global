@@ -20,6 +20,11 @@ const BOOKMAKER_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 const API_FOOTBALL_ACCOUNT_CACHE_KEY = "moneyball.apiFootball.accountStatus.v1";
 const API_FOOTBALL_ACCOUNT_TTL_MS = 45 * 1000;
 const API_FOOTBALL_ODDS_CURSOR_KEY = "moneyball.apiFootball.oddsCursor.v1";
+const API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY = "moneyball.apiFootball.fixtureOddsProbe.v1";
+const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 3 * 60 * 60 * 1000;
+const API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 5;
+const MAX_FRESH_BOOKMAKER_ODDS_AGE_MS = 6 * 60 * 60 * 1000;
 const API_FOOTBALL_PREDICTION_CACHE_PREFIX = "moneyball.apiFootball.prediction.v1.";
 const API_FOOTBALL_PREDICTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_API_FOOTBALL_PREDICTIONS_PER_SCAN = 8;
@@ -54,6 +59,20 @@ export interface ApiFootballOddsCoverage {
   not_covered: number;
   unknown: number;
   leagues: Array<{ league_id: string; name: string; country: string; season: number | null; odds_available: boolean | null }>;
+}
+
+export interface ApiFootballFixtureOddsProbeStats {
+  candidates: number;
+  attempted: number;
+  returned: number;
+  empty: number;
+  bookmaker_rows: number;
+  pages_fetched: number;
+  pages_total: number;
+  skipped_cooldown: number;
+  skipped_quota: number;
+  deferred_for_pagination: number;
+  error?: BrowserOddsError;
 }
 
 export interface ApiFootballPredictionSnapshot {
@@ -164,6 +183,53 @@ function writeApiFootballOddsCursor(value: ApiFootballOddsCursor | null): void {
   }
 }
 
+interface FixtureOddsProbeCache {
+  version: 1;
+  attemptedAt: Record<string, number>;
+}
+
+function readFixtureOddsProbeCache(nowMs = Date.now()): FixtureOddsProbeCache {
+  const raw = storage()?.getItem(API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY);
+  if (!raw) return { version: 1, attemptedAt: {} };
+  try {
+    const parsed = JSON.parse(raw) as Partial<FixtureOddsProbeCache>;
+    if (parsed.version !== 1 || !parsed.attemptedAt || typeof parsed.attemptedAt !== "object") {
+      return { version: 1, attemptedAt: {} };
+    }
+    const attemptedAt: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed.attemptedAt)) {
+      if (/^\d{4}-\d{2}-\d{2}:\d+$/.test(key) &&
+          typeof value === "number" && Number.isFinite(value) &&
+          value <= nowMs && nowMs - value < API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS) {
+        attemptedAt[key] = value;
+      }
+    }
+    return { version: 1, attemptedAt };
+  } catch {
+    return { version: 1, attemptedAt: {} };
+  }
+}
+
+function hasRecentFixtureOddsProbe(date: string, fixtureId: number, nowMs = Date.now()): boolean {
+  const attemptedAt = readFixtureOddsProbeCache(nowMs).attemptedAt[date + ":" + fixtureId];
+  return attemptedAt != null && nowMs - attemptedAt < API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS;
+}
+
+function markFixtureOddsProbeAttempt(date: string, fixtureId: number, nowMs = Date.now()): void {
+  try {
+    const target = storage();
+    if (!target) return;
+    const cache = readFixtureOddsProbeCache(nowMs);
+    cache.attemptedAt[date + ":" + fixtureId] = nowMs;
+    cache.attemptedAt = Object.fromEntries(
+      Object.entries(cache.attemptedAt).sort((left, right) => right[1] - left[1]).slice(0, 500),
+    );
+    target.setItem(API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY, JSON.stringify(cache));
+  } catch {
+    // Quota enforcement remains authoritative when local browser storage is unavailable.
+  }
+}
+
 /** Keep the browser cursor aligned with the last odds pages actually committed to D1. */
 export function snapshotBrowserApiFootballOddsCursor(): ApiFootballOddsCursor | null {
   return readApiFootballOddsCursor();
@@ -210,6 +276,7 @@ export interface BrowserOddsInput {
   api_football_fixtures_eligible: number;
   api_football_filter_diagnostics: { reasons: Record<string, number>; samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }>; catalog_seasons: number[]; catalog_cache_hits: number; stale_catalog_seasons: number[] };
   api_football_odds: Array<Record<string, unknown>>;
+  api_football_odds_fixture_probes?: ApiFootballFixtureOddsProbeStats;
   api_football_predictions?: ApiFootballPredictionSnapshot[];
   api_football_prediction_stats?: ApiFootballPredictionStats;
   api_football_history?: Array<Record<string, unknown>>;
@@ -703,21 +770,30 @@ async function fetchAllBookmakerOdds(
   key: string,
   date: string,
   account: ApiFootballAccountStatus | null,
+  fixtures: Array<Record<string, unknown>>,
 ): Promise<{
   odds: Array<Record<string, unknown>>;
   queries: ApiFootballBookmakerQuery[];
   pagesFetched: number;
   pagesTotal: number;
+  requestsMade: number;
   complete: boolean;
+  fixtureProbes: ApiFootballFixtureOddsProbeStats;
   error?: BrowserOddsError;
 }> {
   const odds: Array<Record<string, unknown>> = [];
+  const fixtureProbes: ApiFootballFixtureOddsProbeStats = {
+    candidates: 0, attempted: 0, returned: 0, empty: 0, bookmaker_rows: 0,
+    pages_fetched: 0, pages_total: 0, skipped_cooldown: 0, skipped_quota: 0,
+    deferred_for_pagination: 0,
+  };
   const savedCursor = readApiFootballOddsCursor();
   const startPage = savedCursor?.date === date ? savedCursor.nextPage : 1;
   let pagesFetched = savedCursor?.date === date ? savedCursor.pagesFetched : 0;
   let pagesTotal = savedCursor?.date === date ? savedCursor.pagesTotal : 1;
   let complete = false;
   let firstError: BrowserOddsError | undefined;
+  let requestsMade = 0;
   const hasQuota = Boolean(account && (
     account.requests_remaining != null || account.requests_per_minute_remaining != null
   ));
@@ -745,7 +821,7 @@ async function fetchAllBookmakerOdds(
       message: "Subskrypcja API-Football jest nieaktywna; zapytania o kursy zostały pominięte.",
       http_status: null,
     };
-    return { odds, queries: skipped(error), pagesFetched, pagesTotal: 0, complete: false, error };
+    return { odds, queries: skipped(error), pagesFetched, pagesTotal: 0, requestsMade, complete: false, fixtureProbes, error };
   }
   if (!account || !hasQuota) {
     const error: BrowserOddsError = {
@@ -753,7 +829,7 @@ async function fetchAllBookmakerOdds(
       message: "Nie udało się potwierdzić planu i limitów API-Football. Dla ochrony klucza zapytania o kursy zostały wstrzymane.",
       http_status: null,
     };
-    return { odds, queries: skipped(error), pagesFetched, pagesTotal: 0, complete: false, error };
+    return { odds, queries: skipped(error), pagesFetched, pagesTotal: 0, requestsMade, complete: false, fixtureProbes, error };
   }
   if (requestBudget <= 0) {
     const error: BrowserOddsError = {
@@ -761,7 +837,7 @@ async function fetchAllBookmakerOdds(
       message: "Dzienny lub minutowy limit API-Football został wyczerpany; zapytania o kursy nie zostały ponowione.",
       http_status: null,
     };
-    return { odds, queries: skipped(error), pagesFetched, pagesTotal: 0, complete: false, error };
+    return { odds, queries: skipped(error), pagesFetched, pagesTotal: 0, requestsMade, complete: false, fixtureProbes, error };
   }
 
   let fixtureCount = 0;
@@ -772,7 +848,8 @@ async function fetchAllBookmakerOdds(
   try {
     for (let page = startPage; page <= lastPageThisScan; page += 1) {
       if (remaining <= 0) break;
-      if (pagesFetched > 0) await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+      if (requestsMade > 0) await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+      requestsMade += 1;
       const body = await requestProviderPayload(
         key,
         "/odds?date=" + encodeURIComponent(date) +
@@ -806,6 +883,16 @@ async function fetchAllBookmakerOdds(
     complete = false;
   }
 
+  if (complete) {
+    const probed = await fetchFixtureOddsProbes(key, date, fixtures, odds, account, remaining, requestsMade);
+    Object.assign(fixtureProbes, probed.stats);
+    requestsMade += probed.requestsMade;
+    odds.push(...probed.odds);
+  } else {
+    fixtureProbes.candidates = getFixtureOddsProbeCandidates(fixtures, odds).length;
+    fixtureProbes.deferred_for_pagination = fixtureProbes.candidates;
+  }
+
   const query: ApiFootballBookmakerQuery = {
     id: null,
     name: "Wszyscy bukmacherzy",
@@ -815,7 +902,16 @@ async function fetchAllBookmakerOdds(
     pages_total: pagesTotal,
     ...(queryError ? { error: queryError } : {}),
   };
-  return { odds, queries: [query], pagesFetched, pagesTotal, complete, ...(firstError ? { error: firstError } : {}) };
+  return {
+    odds: mergeOddsPayloadsByFixture(odds),
+    queries: [query],
+    pagesFetched,
+    pagesTotal,
+    requestsMade,
+    complete,
+    fixtureProbes,
+    ...(firstError ? { error: firstError } : {}),
+  };
 }
 
 const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
@@ -1210,6 +1306,188 @@ function compactOddsFixture(item: Record<string, unknown>, onlyBookmakerId?: num
   };
 }
 
+function getFixtureOddsProbeCandidates(
+  fixtures: Array<Record<string, unknown>>,
+  existingOdds: Array<Record<string, unknown>>,
+  nowMs = Date.now(),
+): Array<{ id: number; date: string }> {
+  const existingByFixture = new Map<string, Record<string, unknown>>();
+  for (const item of existingOdds) {
+    const fixture = asFixtureRecord(item["fixture"]) ? item["fixture"] : {};
+    const id = String(fixture["id"] ?? "");
+    if (!id) continue;
+    const current = existingByFixture.get(id);
+    const currentUpdate = Date.parse(String(current?.["update"] ?? ""));
+    const incomingUpdate = Date.parse(String(item["update"] ?? ""));
+    if (!current || (Number.isFinite(incomingUpdate) && (!Number.isFinite(currentUpdate) || incomingUpdate > currentUpdate))) {
+      existingByFixture.set(id, item);
+    }
+  }
+
+  return fixtures.flatMap((item) => {
+    const fixture = asFixtureRecord(item["fixture"]) ? item["fixture"] : {};
+    const league = asFixtureRecord(item["league"]) ? item["league"] : {};
+    const id = Number(fixture["id"]);
+    const kickoff = Date.parse(String(fixture["date"] ?? ""));
+    const status = asFixtureRecord(fixture["status"]) ? String(fixture["status"]["short"] ?? "") : "";
+    if (!Number.isSafeInteger(id) || id <= 0 ||
+        league["odds_coverage"] !== true ||
+        !Number.isFinite(kickoff) || kickoff <= nowMs ||
+        !["NS", "TBD"].includes(status)) return [];
+    const existing = existingByFixture.get(String(id));
+    const bookmakers = Array.isArray(existing?.["bookmakers"]) ? existing["bookmakers"] as unknown[] : [];
+    const update = Date.parse(String(existing?.["update"] ?? ""));
+    const fresh = bookmakers.length > 0 && Number.isFinite(update) &&
+      update <= nowMs && nowMs - update <= MAX_FRESH_BOOKMAKER_ODDS_AGE_MS;
+    if (fresh) return [];
+    return [{ id, date: String(fixture["date"] ?? "") }];
+  });
+}
+
+function mergeOddsPayloadsByFixture(
+  payloads: Array<Record<string, unknown>>,
+): Array<Record<string, unknown>> {
+  const byFixture = new Map<string, Record<string, unknown>>();
+  for (const item of payloads) {
+    const fixture = asFixtureRecord(item["fixture"]) ? item["fixture"] : {};
+    const id = String(fixture["id"] ?? "");
+    if (!id) {
+      byFixture.set("unkeyed:" + byFixture.size, item);
+      continue;
+    }
+    const current = byFixture.get(id);
+    if (!current) {
+      byFixture.set(id, item);
+      continue;
+    }
+    const currentUpdate = Date.parse(String(current["update"] ?? ""));
+    const incomingUpdate = Date.parse(String(item["update"] ?? ""));
+    const currentHasTimestamp = Number.isFinite(currentUpdate);
+    const incomingHasTimestamp = Number.isFinite(incomingUpdate);
+
+    // Never combine bookmaker groups from different update snapshots: that
+    // would incorrectly stamp an older bookmaker price with a newer update.
+    if (incomingHasTimestamp && (!currentHasTimestamp || incomingUpdate > currentUpdate)) {
+      byFixture.set(id, item);
+      continue;
+    }
+    if (currentHasTimestamp && (!incomingHasTimestamp || currentUpdate > incomingUpdate)) {
+      continue;
+    }
+
+    // Only same-timestamp (or both untimestamped) duplicate records can be
+    // combined without changing the freshness meaning of any quote.
+    const currentBooks = Array.isArray(current["bookmakers"]) ? current["bookmakers"] as Array<Record<string, unknown>> : [];
+    const incomingBooks = Array.isArray(item["bookmakers"]) ? item["bookmakers"] as Array<Record<string, unknown>> : [];
+    const books = new Map<string, Record<string, unknown>>();
+    for (const book of currentBooks) books.set(String(book["id"] ?? book["name"] ?? ""), book);
+    for (const book of incomingBooks) {
+      const key = String(book["id"] ?? book["name"] ?? "");
+      if (!books.has(key)) books.set(key, book);
+    }
+    byFixture.set(id, {
+      ...current,
+      bookmakers: [...books.values()],
+    });
+  }
+  return [...byFixture.values()];
+}
+
+async function fetchFixtureOddsProbes(
+  key: string,
+  date: string,
+  fixtures: Array<Record<string, unknown>>,
+  existingOdds: Array<Record<string, unknown>>,
+  account: ApiFootballAccountStatus,
+  remainingRequests: number,
+  requestsAlreadyMade: number,
+): Promise<{
+  odds: Array<Record<string, unknown>>;
+  requestsMade: number;
+  stats: ApiFootballFixtureOddsProbeStats;
+}> {
+  const nowMs = Date.now();
+  const candidates = getFixtureOddsProbeCandidates(fixtures, existingOdds, nowMs);
+  const stats: ApiFootballFixtureOddsProbeStats = {
+    candidates: candidates.length, attempted: 0, returned: 0, empty: 0,
+    bookmaker_rows: 0, pages_fetched: 0, pages_total: 0,
+    skipped_cooldown: 0, skipped_quota: 0, deferred_for_pagination: 0,
+  };
+  const odds: Array<Record<string, unknown>> = [];
+  const eligible: typeof candidates = [];
+  for (const candidate of candidates) {
+    if (hasRecentFixtureOddsProbe(date, candidate.id, nowMs)) stats.skipped_cooldown++;
+    else eligible.push(candidate);
+  }
+
+  const dailyRemaining = account.requests_remaining;
+  const perMinuteRemaining = account.requests_per_minute_remaining ?? MAX_ODDS_PAGES;
+  const dailyBudget = dailyRemaining == null
+    ? 0
+    : Math.max(0, dailyRemaining - requestsAlreadyMade - 5);
+  const minuteBudget = Math.max(0, perMinuteRemaining - requestsAlreadyMade - 1);
+  const probeBudget = Math.min(
+    MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
+    Math.max(0, remainingRequests - 1),
+    dailyBudget,
+    minuteBudget,
+  );
+  stats.skipped_quota = Math.max(0, eligible.length - probeBudget);
+  let requestsMade = 0;
+
+  for (const candidate of eligible.slice(0, probeBudget)) {
+    markFixtureOddsProbeAttempt(date, candidate.id);
+    stats.attempted++;
+    let fixtureFound = false;
+    let page = 1;
+    let pagesForFixture = 1;
+    let pageCountRecorded = false;
+    while (page <= pagesForFixture && requestsMade < probeBudget && remainingRequests > 1) {
+      if (requestsAlreadyMade + requestsMade > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+      }
+      requestsMade++;
+      stats.pages_fetched++;
+      const path = "/odds?fixture=" + candidate.id +
+        "&timezone=" + encodeURIComponent("Europe/Brussels") +
+        "&page=" + page;
+      try {
+        const body = await requestProviderPayload(key, path);
+        remainingRequests--;
+        const records = (body.response as unknown[]).filter(asFixtureRecord);
+        const matching = records.filter((record) => {
+          const fixture = asFixtureRecord(record["fixture"]) ? record["fixture"] : {};
+          return Number(fixture["id"]) === candidate.id;
+        });
+        if (matching.length > 0) fixtureFound = true;
+        const compact = matching.map((record) => compactOddsFixture(record))
+          .filter((record) => Array.isArray(record["bookmakers"]) && (record["bookmakers"] as unknown[]).length > 0);
+        stats.bookmaker_rows += compact.length;
+        odds.push(...compact);
+        const total = Number(body.paging?.total ?? page);
+        pagesForFixture = Number.isFinite(total) ? Math.max(page, Math.floor(total)) : page;
+        if (!pageCountRecorded) {
+          stats.pages_total += pagesForFixture;
+          pageCountRecorded = true;
+        }
+        page++;
+      } catch (error) {
+        stats.error = providerError(error);
+        stats.skipped_quota = Math.max(stats.skipped_quota, eligible.length - stats.attempted);
+        return { odds, requestsMade, stats };
+      }
+    }
+    if (fixtureFound) stats.returned++;
+    else stats.empty++;
+    if (page <= pagesForFixture) {
+      stats.deferred_for_pagination += 1;
+      stats.skipped_quota = Math.max(stats.skipped_quota, eligible.length - stats.attempted);
+      break;
+    }
+  }
+  return { odds, requestsMade, stats };
+}
+
 async function fetchDayFixtures(key: string, date: string): Promise<{
   fixtures: Array<Record<string, unknown>>;
   total: number;
@@ -1376,8 +1654,8 @@ export async function prepareBrowserApiFootballScanInput(
       : null;
     const historyRequestsUsed = history?.requestsUsed ?? 0;
     const oddsAccount = account ? { ...account, requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - historyRequestsUsed), requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - historyRequestsUsed) } : null;
-    const odds = await fetchAllBookmakerOdds(key, date, oddsAccount);
-    const predictionRequestsUsed = historyRequestsUsed + odds.pagesFetched;
+    const odds = await fetchAllBookmakerOdds(key, date, oddsAccount, fixtureData.fixtures);
+    const predictionRequestsUsed = historyRequestsUsed + odds.requestsMade;
     const providerPredictions = await fetchApiFootballFixturePredictions(
       key, fixtureData.fixtures, account,
       predictionRequestsUsed,
@@ -1393,6 +1671,7 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_eligible: fixtureData.fixtures.length,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: odds.odds,
+      api_football_odds_fixture_probes: odds.fixtureProbes,
       api_football_predictions: providerPredictions.snapshots,
       api_football_prediction_stats: providerPredictions.stats,
       ...(history ? { api_football_history: history.rows, api_football_history_stats: history.stats } : {}),

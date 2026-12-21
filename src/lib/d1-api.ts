@@ -978,6 +978,11 @@ export interface D1ScanResult {
  api_football_filter_diagnostics?:{reasons:Record<string,number>;samples:Array<{country:string;competition:string;type:string;home:string;away:string;league_id:string;season:number|null;reason:string}>;catalog_seasons:number[];catalog_cache_hits:number;stale_catalog_seasons:number[]}|null;
  api_football_odds_pages_fetched?:number;
  api_football_odds_pages_total?:number;
+ api_football_odds_fixture_probes?:{
+  candidates:number;attempted:number;returned:number;empty:number;bookmaker_rows:number;
+  pages_fetched:number;pages_total:number;skipped_cooldown:number;skipped_quota:number;
+  deferred_for_pagination:number;error?:{code:string;message:string;http_status:number|null};
+ }|null;
  api_football_odds_complete?:boolean;
  locked_predictions_reused?:number;
  deferred_unpriced_predictions?:number;
