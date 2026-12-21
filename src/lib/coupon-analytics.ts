@@ -27,15 +27,6 @@ export function couponMatchesExactGroup(value: unknown, group: CouponAnalyticsGr
   return type === group;
 }
 
-/** Historical EXTRA coupons belong in the MEGA financial group. */
-export function couponMatchesFinancialGroup(
-  value: unknown,
-  group: "MAIN" | "MEGA" | "JACKPOT" | "TADZIA" | "TEST",
-): boolean {
-  const type = String(value ?? "").trim().toUpperCase();
-  return group === "MEGA" ? type === "MEGA" || type === "EXTRA" : type === group;
-}
-
 export interface CouponAnalyticsSummary {
   total: number;
   settled: number;
