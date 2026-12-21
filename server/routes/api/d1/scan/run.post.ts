@@ -1122,21 +1122,44 @@ export default defineHandler(async(event)=>{
         apiDiagnostic={code:diagnostic.code,message:diagnostic.message,http_status:diagnostic.http_status};
       }
     }
-    // OddsPapi remains an optional fallback only when API-Football found no usable quote.
-    // It never replaces prices already returned by API-Football.
-    if(imported===0&&oddsPapiKeyConfigured&&matches.length>0){
-      try{
-        oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY!,day,matches,db,oddsDb);
-        if(oddsProviderStats.quotes_saved>0)imported=oddsProviderStats.quotes_saved;
-      }catch(error){
-        oddsProviderStats={
-          status:"provider_error",requests:3,tournaments_checked:0,provider_fixtures:0,
-          matched_fixtures:0,quotes_saved:0,stale_quotes:0,missing_timestamps:0,
-          bookmaker:"bwin.be",error:String(error instanceof Error?error.message:"ODDSPAPI_PROVIDER_ERROR").slice(0,240),
-        };
+    // Load the primary source before deciding which fixtures need a secondary search.
+    // The fallback is fixture-scoped and is also triggered when a likely pick has
+    // no exact market/selection price or no source clears the +3% EV requirement.
+    let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
+    const matchesNeedingOddsFallback:MatchRow[]=[];
+    if(oddsPaginationComplete&&oddsPapiKeyConfigured){
+      for(const match of matches){
+        if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
+        const available=quotes.get(match.id)??[];
+        const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
+        const away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
+        const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS});
+        const likelyPicks=picks.filter(pick=>pick.probability!=null&&pick.probability>65&&pick.selection!=="—");
+        const needsMarketPrice=likelyPicks.some(pick=>{
+          const matching=available.filter(quote=>
+            String(quote.mapped_market).toUpperCase()===pick.market.toUpperCase()&&
+            String(quote.mapped_selection).toUpperCase()===pick.selection.toUpperCase()
+          );
+          if(!matching.length)return true;
+          return !matching.some(quote=>
+            Number.isFinite(Number(quote.odds))&&
+            ((Number(pick.probability)/100)*Number(quote.odds)-1)*100+Number.EPSILON>=3
+          );
+        });
+        if(needsMarketPrice||(!picks.length&&!available.length))matchesNeedingOddsFallback.push(match);
       }
     }
-    const quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
+    if(matchesNeedingOddsFallback.length>0){
+      oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY!,day,matchesNeedingOddsFallback,db,oddsDb);
+      quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
+    }else if(oddsPapiKeyConfigured){
+      oddsProviderStats={
+        status:"no_quotes",requests:0,tournaments_checked:0,provider_fixtures:0,
+        matched_fixtures:0,fixtures_queried:0,fixtures_with_quotes:0,quotes_saved:0,
+        stale_quotes:0,missing_timestamps:0,bookmakers_available:0,bookmakers_with_quotes:0,
+        bookmaker_names:[],quota_skipped_fixtures:0,
+      };
+    }
     const quoteCount=[...quotes.values()].reduce((sum,list)=>sum+list.length,0);
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
