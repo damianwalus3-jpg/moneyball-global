@@ -57,6 +57,93 @@ interface HighlightlyFetchResult {
   matches: unknown;
   totalCount: number;
   pagesFetched: number;
+  startOffset: number;
+  nextOffset: number | null;
+  quotaExhausted: boolean;
+}
+
+export interface D1HighlightlyPaginationCursor {
+  date: string;
+  nextOffset: number;
+  totalCount: number;
+  updatedAt: string;
+  notBefore?: string;
+}
+
+export const D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET = "highlightly_results_pagination_v1";
+const D1_HIGHLIGHTLY_PAGINATION_CURSOR_MAX_AGE_MS = 36 * 60 * 60 * 1000;
+
+export function parseD1HighlightlyPaginationCursor(
+  raw: string | null | undefined,
+  now = new Date(),
+): D1HighlightlyPaginationCursor | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    const date = typeof value["date"] === "string" ? value["date"] : "";
+    const nextOffset = Number(value["nextOffset"]);
+    const totalCount = Number(value["totalCount"]);
+    const updatedAt = typeof value["updatedAt"] === "string" ? value["updatedAt"] : "";
+    const updatedAtMs = Date.parse(updatedAt);
+    const dateValue = new Date(date + "T12:00:00.000Z");
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
+      && Number.isFinite(dateValue.getTime())
+      && dateValue.toISOString().slice(0, 10) === date;
+    const hasNotBefore = Object.prototype.hasOwnProperty.call(value, "notBefore");
+    const notBeforeValue = value["notBefore"];
+    const notBefore = typeof notBeforeValue === "string" ? notBeforeValue : undefined;
+    const notBeforeMs = notBefore ? Date.parse(notBefore) : null;
+    if (!validDate || !Number.isSafeInteger(nextOffset) || nextOffset <= 0
+      || !Number.isSafeInteger(totalCount)
+      || totalCount <= nextOffset || (hasNotBefore && !notBefore)
+      || !Number.isFinite(updatedAtMs)
+      || updatedAtMs > now.getTime() + 5 * 60 * 1000
+      || now.getTime() - updatedAtMs > D1_HIGHLIGHTLY_PAGINATION_CURSOR_MAX_AGE_MS
+      || (notBefore && !Number.isFinite(notBeforeMs))) {
+      return null;
+    }
+    return { date, nextOffset, totalCount, updatedAt, ...(notBefore ? { notBefore } : {}) };
+  } catch {
+    return null;
+  }
+}
+
+async function readD1HighlightlyPaginationCursor(
+  db: D1DatabaseBinding,
+  now: Date,
+): Promise<D1HighlightlyPaginationCursor | null> {
+  const row = await db.prepare(
+    "SELECT last_id FROM moneyball_import_state WHERE dataset = ? LIMIT 1",
+  ).bind(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET).first<{ last_id: string | null }>();
+  const cursor = parseD1HighlightlyPaginationCursor(row?.last_id, now);
+  if (row?.last_id && !cursor) await clearD1HighlightlyPaginationCursor(db);
+  return cursor;
+}
+
+async function saveD1HighlightlyPaginationCursor(
+  db: D1DatabaseBinding,
+  cursor: D1HighlightlyPaginationCursor,
+): Promise<void> {
+  const result = await db.prepare(
+    "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
+    "VALUES (?,?,?,?, 'active',?) " +
+    "ON CONFLICT(dataset) DO UPDATE SET last_id=excluded.last_id,imported_rows=excluded.imported_rows," +
+    "expected_rows=excluded.expected_rows,status='active',updated_at=excluded.updated_at",
+  ).bind(
+    D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET,
+    JSON.stringify(cursor),
+    cursor.nextOffset,
+    cursor.totalCount,
+    cursor.updatedAt,
+  ).run();
+  if (!result.success) throw new Error("HIGHLIGHTLY_PAGINATION_CURSOR_SAVE_FAILED");
+}
+
+async function clearD1HighlightlyPaginationCursor(db: D1DatabaseBinding): Promise<void> {
+  const result = await db.prepare(
+    "DELETE FROM moneyball_import_state WHERE dataset = ?",
+  ).bind(D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET).run();
+  if (!result.success) throw new Error("HIGHLIGHTLY_PAGINATION_CURSOR_CLEAR_FAILED");
 }
 
 const HIGHLIGHTLY_PAGE_SIZE = 100;
@@ -328,20 +415,25 @@ export async function fetchHighlightly(
   date: string,
   apiKey: string,
   fetcher: typeof fetch = fetch,
+  startOffset = 0,
+  expectedTotalCount: number | null = null,
 ): Promise<HighlightlyFetchResult> {
+  if (!Number.isSafeInteger(startOffset) || startOffset < 0) {
+    throw new Error("HIGHLIGHTLY_INVALID_START_OFFSET");
+  }
+  if (expectedTotalCount !== null &&
+      (!Number.isSafeInteger(expectedTotalCount) || expectedTotalCount <= startOffset)) {
+    throw new Error("HIGHLIGHTLY_INVALID_EXPECTED_TOTAL");
+  }
+
   const allMatches: unknown[] = [];
-  let totalCount: number | null = null;
-  let offset = 0;
+  let totalCount: number | null = expectedTotalCount;
+  let offset = startOffset;
   let pagesFetched = 0;
+  let quotaExhausted = false;
 
   while (totalCount === null || offset < totalCount) {
-    if (pagesFetched >= HIGHLIGHTLY_MAX_PAGES_PER_RUN) {
-      throw new Error(
-        "HIGHLIGHTLY_PAGE_BUDGET_EXCEEDED:" +
-        HIGHLIGHTLY_MAX_PAGES_PER_RUN * HIGHLIGHTLY_PAGE_SIZE +
-        "/" + String(totalCount),
-      );
-    }
+    if (pagesFetched >= HIGHLIGHTLY_MAX_PAGES_PER_RUN) break;
 
     const url = new URL("https://soccer.highlightly.net/matches");
     url.searchParams.set("date", date);
@@ -370,22 +462,31 @@ export async function fetchHighlightly(
     if (!Number.isSafeInteger(pageTotal) || pageTotal < 0 ||
         !Number.isSafeInteger(pageOffset) || pageOffset !== offset ||
         !Number.isSafeInteger(pageLimit) || pageLimit <= 0 ||
-        pageLimit > HIGHLIGHTLY_PAGE_SIZE) {
+        pageLimit > HIGHLIGHTLY_PAGE_SIZE || envelope.data.length > pageLimit) {
       throw new Error("Highlightly invalid pagination metadata");
     }
     if (totalCount !== null && pageTotal !== totalCount) {
       throw new Error("HIGHLIGHTLY_PAGINATION_TOTAL_CHANGED");
+    }
+    const expectedPageCount = Math.min(pageLimit, Math.max(0, pageTotal - pageOffset));
+    if (envelope.data.length !== expectedPageCount) {
+      throw new Error("HIGHLIGHTLY_PAGINATION_PAGE_INCOMPLETE");
     }
     totalCount = pageTotal;
 
     allMatches.push(...envelope.data);
     pagesFetched += 1;
 
-    if (allMatches.length >= totalCount) break;
+    const nextOffset = pageOffset + pageLimit;
+    if (nextOffset >= totalCount) {
+      offset = totalCount;
+      break;
+    }
     if (envelope.data.length === 0) {
       throw new Error("HIGHLIGHTLY_PAGINATION_NO_PROGRESS:" + offset);
     }
 
+    offset = nextOffset;
     const remainingHeader = response.headers.get("x-ratelimit-requests-remaining");
     if (remainingHeader !== null) {
       const remaining = Number(remainingHeader);
@@ -393,24 +494,28 @@ export async function fetchHighlightly(
         throw new Error("HIGHLIGHTLY_INVALID_RATE_LIMIT_HEADER");
       }
       if (remaining < 1) {
-        throw new Error("HIGHLIGHTLY_DAILY_QUOTA_EXHAUSTED_BEFORE_OFFSET:" + (offset + pageLimit));
+        // Preserve the downloaded page and cursor, but do not spend another request.
+        quotaExhausted = true;
+        break;
       }
     }
-
-    offset = pageOffset + pageLimit;
   }
 
+  const nextOffset = totalCount !== null && offset < totalCount ? offset : null;
   return {
     matches: {
       data: allMatches,
       pagination: {
         totalCount: totalCount ?? 0,
-        offset: 0,
+        offset: startOffset,
         limit: HIGHLIGHTLY_PAGE_SIZE,
       },
     },
     totalCount: totalCount ?? 0,
     pagesFetched,
+    startOffset,
+    nextOffset,
+    quotaExhausted,
   };
 }
 
@@ -426,6 +531,11 @@ export interface HighlightlySyncSummary {
   provider_date_selected?: string | null;
   selected_date_is_coupon_priority?: boolean;
   coupon_matches_selected_date?: number;
+  provider_offset_start?: number;
+  provider_next_offset?: number | null;
+  provider_has_more_pages?: boolean;
+  provider_cursor_resumed?: boolean;
+  provider_quota_exhausted?: boolean;
   provider_events_parsed_for_date?: number;
   provider_invalid_events?: number;
   d1_candidates_for_date?: number;
@@ -492,6 +602,7 @@ export async function runD1HighlightlyResultsSync(
   if (!apiKey) return { ok: false, reason: "HIGHLIGHTLY_API_KEY_NOT_CONFIGURED" };
 
   const nowIso = now.toISOString();
+  const storedPaginationCursor = await readD1HighlightlyPaginationCursor(db, now);
   const candidateWindows = getD1HighlightlyCandidateWindows(now);
   const fromIso = candidateWindows.generalFromIso;
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
@@ -535,6 +646,7 @@ export async function runD1HighlightlyResultsSync(
     couponPendingRows,
   );
   if (candidates.length === 0) {
+    if (storedPaginationCursor) await clearD1HighlightlyPaginationCursor(db);
     return {
       ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0,
       coupon_pending_matches_loaded: couponPendingRows.length,
@@ -543,11 +655,14 @@ export async function runD1HighlightlyResultsSync(
   }
   const scoped = partitionD1ResultMatches(candidates);
   const due = scoped.eligible;
-  if (!due.length) return {
-    ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0,
-    coupon_pending_matches_loaded: couponPendingRows.length,
-    coupon_priority_dates_available: 0,
-  };
+  if (!due.length) {
+    if (storedPaginationCursor) await clearD1HighlightlyPaginationCursor(db);
+    return {
+      ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0,
+      coupon_pending_matches_loaded: couponPendingRows.length,
+      coupon_priority_dates_available: 0,
+    };
+  }
 
   const dueById = new Map(due.map((match) => [match.id, match]));
   const priorityCouponDates = [...new Set(oldestCouponMatchIds.flatMap((id) => {
@@ -565,12 +680,37 @@ export async function runD1HighlightlyResultsSync(
     byDate.set(date, list);
   }
   const dates = [...byDate.keys()].sort();
-  if (!dates.length) return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
+  if (!dates.length) {
+    if (storedPaginationCursor) await clearD1HighlightlyPaginationCursor(db);
+    return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
+  }
   // At most two pages per 30-minute run keeps the 100/day free tier within 96 requests/day.
   // Reserve alternating slots for the oldest active coupon dates so newer fixtures
   // cannot continuously outrank a saved coupon that still needs a result.
-  const date = selectD1HighlightlyResultDate(dates, priorityCouponDates, rotationSlot);
+  const resumableCursor = storedPaginationCursor && dates.includes(storedPaginationCursor.date)
+    ? storedPaginationCursor
+    : null;
+  if (storedPaginationCursor && !resumableCursor) await clearD1HighlightlyPaginationCursor(db);
+  if (resumableCursor?.notBefore && Date.parse(resumableCursor.notBefore) > now.getTime()) {
+    return {
+      ok: true,
+      reason: "HIGHLIGHTLY_DAILY_QUOTA_BACKOFF",
+      due_matches: due.length,
+      coupon_pending_matches_loaded: couponPendingRows.length,
+      coupon_priority_dates_available: priorityCouponDates.length,
+      provider_date_selected: resumableCursor.date,
+      provider_offset_start: resumableCursor.nextOffset,
+      provider_next_offset: resumableCursor.nextOffset,
+      provider_cursor_resumed: false,
+      provider_has_more_pages: true,
+      provider_quota_exhausted: true,
+      provider_errors: ["Highlightly daily quota exhausted; saved date cursor is paused until " + resumableCursor.notBefore],
+    };
+  }
+  const date = resumableCursor?.date ?? selectD1HighlightlyResultDate(dates, priorityCouponDates, rotationSlot);
   if (!date) return { ok: true, reason: "NO_DUE_MATCH_DATES", due_matches: due.length };
+  const startOffset = resumableCursor?.nextOffset ?? 0;
+  const expectedTotalCount = resumableCursor?.totalCount ?? null;
   const matches = byDate.get(date) ?? [];
   const summary: HighlightlySyncSummary = {
     ok: true, due_matches: due.length, provider_dates_requested: 1,
@@ -579,6 +719,8 @@ export async function runD1HighlightlyResultsSync(
     provider_date_selected: date,
     selected_date_is_coupon_priority: priorityCouponDates.includes(date),
     coupon_matches_selected_date: matches.filter((match) => oldestCouponMatchIds.includes(match.id)).length,
+    provider_offset_start: startOffset,
+    provider_cursor_resumed: startOffset > 0,
     provider_pages_fetched: 0, provider_matches_available: 0,
     matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
     predictions_settled: 0, coupons_settled: 0,
@@ -587,13 +729,22 @@ export async function runD1HighlightlyResultsSync(
     coupon_legs_found: 0, pending_coupon_legs_seen: 0, coupons_examined: 0, provider_errors: [],
   };
   try {
-    const [feedResponse, highlightlyResponse] = await Promise.all([
-      fetch("https://footynomad.com/fixtures/" + date, {
-        headers: { "User-Agent": "Mozilla/5.0 (compatible; MoneyballGlobal/2.0)", Accept: "text/html" },
-        signal: AbortSignal.timeout(10_000),
-      }),
-      fetchHighlightly(date, apiKey),
-    ]);
+    let feedResponse: Response;
+    let highlightlyResponse: HighlightlyFetchResult;
+    try {
+      [feedResponse, highlightlyResponse] = await Promise.all([
+        fetch("https://footynomad.com/fixtures/" + date, {
+          headers: { "User-Agent": "Mozilla/5.0 (compatible; MoneyballGlobal/2.0)", Accept: "text/html" },
+          signal: AbortSignal.timeout(10_000),
+        }),
+        fetchHighlightly(date, apiKey, fetch, startOffset, expectedTotalCount),
+      ]);
+    } catch (error) {
+      if (error instanceof Error && error.message === "HIGHLIGHTLY_PAGINATION_TOTAL_CHANGED" && resumableCursor) {
+        await clearD1HighlightlyPaginationCursor(db);
+      }
+      throw error;
+    }
     if (!feedResponse.ok) throw new Error("FootyNomad HTTP " + feedResponse.status);
     summary.provider_pages_fetched = highlightlyResponse.pagesFetched;
     summary.provider_matches_available = highlightlyResponse.totalCount;
@@ -719,6 +870,25 @@ export async function runD1HighlightlyResultsSync(
       summary.pending_coupon_legs_seen = Number(summary.pending_coupon_legs_seen) + processed.pendingCouponLegsBefore;
       summary.coupons_examined = Number(summary.coupons_examined) + processed.couponsExamined;
     }
+
+    summary.provider_offset_start = highlightlyResponse.startOffset;
+    summary.provider_next_offset = highlightlyResponse.nextOffset;
+    summary.provider_has_more_pages = highlightlyResponse.nextOffset !== null;
+    summary.provider_quota_exhausted = highlightlyResponse.quotaExhausted;
+    if (highlightlyResponse.nextOffset !== null) {
+      const cursor: D1HighlightlyPaginationCursor = {
+        date,
+        nextOffset: highlightlyResponse.nextOffset,
+        totalCount: highlightlyResponse.totalCount,
+        updatedAt: nowIso,
+        ...(highlightlyResponse.quotaExhausted
+          ? { notBefore: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString() }
+          : {}),
+      };
+      await saveD1HighlightlyPaginationCursor(db, cursor);
+    } else {
+      await clearD1HighlightlyPaginationCursor(db);
+    }
   } catch (error) {
     summary.ok = false;
     summary.provider_errors!.push(error instanceof Error ? error.message : "HIGHLIGHTLY_SYNC_FAILED");
@@ -746,7 +916,8 @@ export async function handleD1HighlightlyScheduledResults(
   } catch (error) {
     summary = { ok: false, reason: error instanceof Error ? error.message : "UNKNOWN_ERROR" };
   }
-  const status = summary.ok ? (summary.provider_errors?.length ? "partial" : "success")
+  const status = summary.ok
+    ? (summary.provider_errors?.length || summary.provider_has_more_pages ? "partial" : "success")
     : summary.reason === "HIGHLIGHTLY_API_KEY_NOT_CONFIGURED" ? "waiting_for_secret" : "blocked";
   await writeRun(db, runId, scheduledAt, status, summary);
   console.log("[moneyball-highlightly-results-sync]", JSON.stringify({ runId, status, scheduledAt, ...summary }));
