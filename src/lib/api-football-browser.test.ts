@@ -752,6 +752,121 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_odds_complete).toBe(true);
   });
 
+  it("probes a missing future fixture by ID when its league advertises odds coverage", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = brusselsDateKey();
+    const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(810, "England", "Premier League", "Chelsea", "Aston Villa"),
+      fixture: { id: 810, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    const targetedOdds = response({
+      errors: [],
+      response: [{
+        fixture: { id: 810, date: futureKickoff },
+        teams: { home: { name: "Chelsea" }, away: { name: "Aston Villa" } },
+        update: new Date().toISOString(),
+        bookmakers: [{
+          id: 3,
+          name: "Bet365",
+          bets: [{ id: 1, name: "Match Winner", values: [{ value: "Home", odd: "2.05" }] }],
+        }],
+      }],
+      paging: { current: 1, total: 1 },
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1810, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(targetedOdds)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(date, KEY);
+
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/odds?date=");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/odds?fixture=810");
+    expect(result.api_football_odds).toHaveLength(1);
+    expect((result.api_football_odds[0]?.["bookmakers"] as Array<Record<string, unknown>>)[0]?.["name"]).toBe("Bet365");
+    expect(result.api_football_odds_fixture_probes).toMatchObject({
+      candidates: 1,
+      attempted: 1,
+      returned: 1,
+      empty: 0,
+      bookmaker_rows: 1,
+      pages_fetched: 1,
+      pages_total: 1,
+      skipped_cooldown: 0,
+      skipped_quota: 0,
+    });
+    expect(result.api_football_odds_complete).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(window.localStorage.getItem("moneyball.apiFootball.fixtureOddsProbe.v1")).toContain(date + ":810");
+    expect(JSON.stringify(result)).not.toContain(KEY);
+  });
+
+  it("does not repeat a fixture-specific odds lookup during its three-hour cooldown", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = brusselsDateKey();
+    const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(811, "England", "Premier League", "Chelsea", "Aston Villa"),
+      fixture: { id: 811, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    window.localStorage.setItem("moneyball.apiFootball.fixtureOddsProbe.v1", JSON.stringify({
+      version: 1,
+      attemptedAt: { [date + ":811"]: Date.now() - 30 * 60 * 1000 },
+    }));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1811, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(date, KEY);
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/odds?fixture="))).toBe(false);
+    expect(result.api_football_odds_fixture_probes).toMatchObject({
+      candidates: 1,
+      attempted: 0,
+      returned: 0,
+      empty: 0,
+      skipped_cooldown: 1,
+      skipped_quota: 0,
+    });
+  });
+
+  it("reserves daily and per-minute quota before probing missing fixture odds", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = brusselsDateKey();
+    const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(812, "England", "Premier League", "Chelsea", "Aston Villa"),
+      fixture: { id: 812, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1812, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(accountResponse(7_490, 2))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(date, KEY);
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/odds?fixture="))).toBe(false);
+    expect(result.api_football_odds_fixture_probes).toMatchObject({
+      candidates: 1,
+      attempted: 0,
+      skipped_quota: 1,
+    });
+    expect(result.api_football_odds_complete).toBe(true);
+  });
+
   it("does not spend odds calls when the date has no eligible European senior fixtures", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
