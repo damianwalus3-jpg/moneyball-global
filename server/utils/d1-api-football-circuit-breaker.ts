@@ -36,6 +36,15 @@ export function buildD1ApiFootballCircuitBreakerQuery(): string {
       "WHERE status <> 'running' AND completed_at IS NOT NULL " +
         "AND json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
       "UNION ALL " +
+      // A malformed recent summary could hide an active cooldown. Do not ignore
+      // it: conservatively retain the normal 30-minute result-sync pause window.
+      "SELECT CAST(strftime('%s', CASE WHEN status = 'running' THEN scheduled_at ELSE completed_at END) AS INTEGER) * 1000 + " +
+        D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS +
+        " AS blocked_until_ms, 'results_sync_invalid_summary' AS source, 'COOLDOWN_STATE_INVALID' AS failure_code " +
+      "FROM moneyball_result_sync_runs " +
+      "WHERE summary IS NOT NULL AND json_valid(summary) = 0 " +
+        "AND (status = 'running' OR completed_at IS NOT NULL) " +
+      "UNION ALL " +
       "SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 AS blocked_until_ms, " +
         "'archive_catalog' AS source, 'RATE_LIMIT' AS failure_code " +
       "FROM mb_european_archive_catalog " +
@@ -85,6 +94,7 @@ function isD1OverloadedError(error: unknown): boolean {
   const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
   return /\b7429\b|overloaded/.test(message);
 }
+
 export async function readD1ApiFootballCircuitBreaker(
   db: D1DatabaseBinding,
   now = new Date(),
