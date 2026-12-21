@@ -18,7 +18,7 @@ import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures"
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, hasPriorUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
-import { isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
+import { hasOddsPapiSoccerFixtureOdds, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
@@ -521,10 +521,9 @@ async function importOddsPapi(
       apiKey,
     );
     const providerFixtures = oddsPapiList(fixturePayload).filter(item =>
-      Number(item["sportId"] ?? 10) === 10 &&
+      hasOddsPapiSoccerFixtureOdds(item) &&
       isGeographicEuropeCountry(String(item["categoryName"] ?? "")) &&
-      isEligibleDomesticSeniorLeague(String(item["categoryName"] ?? ""), String(item["tournamentName"] ?? "")) &&
-      item["hasOdds"] === true,
+      isEligibleDomesticSeniorLeague(String(item["categoryName"] ?? ""), String(item["tournamentName"] ?? "")),
     );
     const usedFixtureIds = new Set<string>();
     const matched: Array<{ match: MatchRow; fixture: Record<string, unknown> }> = [];
