@@ -17,7 +17,7 @@ import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreM
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
-import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
+import { calculateOddsPapiMonthlyAppRequestLimit, isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
 import { hasOddsPapiSoccerFixtureOdds, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
@@ -470,12 +470,16 @@ async function reserveOddsPapiMonthlyBudget(
   const current = await db.prepare(
     "SELECT imported_rows FROM moneyball_import_state WHERE dataset=? LIMIT 1",
   ).bind(dataset).first<{ imported_rows: number }>();
-  const locallyTracked = Math.max(0, Number(current?.imported_rows ?? 0) || 0);
+  const locallyTracked = current == null ? 0 : Number(current.imported_rows);
   // API account count includes this app's previous calls and any calls made elsewhere.
-  // Reserve 10% of the current plan allowance, then let D1 atomically cap concurrent writes.
-  const callsUsedElsewhere = Math.max(0, safeProviderCount - locallyTracked);
-  const reserve = Math.max(1, Math.ceil(safeLimit * 0.1));
-  const maximumAppCalls = Math.max(0, safeLimit - callsUsedElsewhere - reserve);
+  // Reserve 10% of the current plan allowance. Check the first insert explicitly:
+  // SQLite's ON CONFLICT WHERE clause runs only on conflict, not on a new dataset row.
+  const maximumAppCalls = calculateOddsPapiMonthlyAppRequestLimit(
+    safeLimit,
+    safeProviderCount,
+    locallyTracked,
+  );
+  if (maximumAppCalls < safeCalls) throw new Error("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED");
   const reservation = await db.prepare(
     "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
       "VALUES (?,NULL,?,?, 'active',?) " +
