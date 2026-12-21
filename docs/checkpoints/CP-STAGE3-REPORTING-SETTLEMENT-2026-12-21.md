@@ -8,7 +8,7 @@ Date: 2026-12-21 (Europe/Brussels)
 - Working branch: `fix/match-analysis-integrity-audit-20261221`
 - PR: #395 — **Harden full match analysis integrity and quote reuse**
 - Latest verified code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41` (the last code commit verified by full CI).
-- Latest PR/checkpoint head at this update: `b1ce8b08b5caa6c121a6b884e856f1781bc9c540` (documentation-only commits after the verified code head).
+- All commits after the verified code head are documentation-only checkpoint updates; use the current PR #395 branch HEAD for the latest checkpoint text.
 - PR #395 remains **open / Draft** (59 changed files at this head; broader PR includes Stage 1/2 scanner work as well as Stage 3). This checkpoint does not claim a merge or production deployment.
 - Reference policy: `docs/checkpoints/CP-COUPON-TYPE-FINANCIAL-STATS-2026-12-20.md` and `docs/D1_SETTLEMENT_RETRY_SAFETY_CHECKPOINT_2026-12-17.md`.
 
@@ -94,7 +94,7 @@ GitHub Actions PR CI run: [50879063608](https://github.com/damianwalus3-jpg/mone
 
 ## Handoff
 
-Continue from this checkpoint and PR #395. Stage 3 code and automated CI are green at `d9f8d72017885d7dfb790ac1f04e79c8070d0b90`. Production deployment and authenticated end-to-end verification remain open gates. Preserve historical data and do not fabricate or backfill missing historical payouts.
+Continue from this checkpoint and PR #395. Stage 3 code and automated CI are green at `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41` (83 files / 854 tests; CI run [50879063608](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879063608)). Production deployment and authenticated end-to-end verification remain open gates. Preserve historical data and do not fabricate or backfill missing historical payouts.
 
 
 ## Late audit follow-up — quota safety, legacy verdict reuse and exact checkpoint state
@@ -117,4 +117,4 @@ GitHub Actions PR CI run: [50879063608](https://github.com/damianwalus3-jpg/mone
 - Wrangler Worker bindings dry-run: PASS
 - Supabase Edge Function type-check and D1/import validation: PASS
 
-The current checkpoint/documentation head is `b1ce8b08b5caa6c121a6b884e856f1781bc9c540`; its documentation-only CI is [50879406682](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879406682) and must be checked before treating the checkpoint update as fully validated.
+Documentation-only revisions after the code head have also passed their own PR workflows (including [50879406682](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879406682) and [50879842796](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879842796), both SUCCESS with 83 files / 854 tests). The current revision of this checkpoint remains documentation-only and is validated by its own PR workflow.
