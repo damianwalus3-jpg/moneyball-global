@@ -13,7 +13,7 @@ import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
-import { findMatchingTeamFixture, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
+import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
@@ -183,19 +183,9 @@ async function saveMatches(db:D1DatabaseBinding,owner:string,scan:string,fixture
   const same=(left:unknown,right:unknown)=>String(left??"")===String(right??"");
   for(const f of fixtures){
     const exact=byExternal.get(f.source+":"+f.external_id);
-    let old=exact??undefined,bestDelta=Number.POSITIVE_INFINITY;
-    if(!old){
-      const targetKickoff=Date.parse(f.kickoff_at);
-      for(const row of existing){
-        if(!teamNamesMatch(row["home_team"],f.home_team)||!teamNamesMatch(row["away_team"],f.away_team))continue;
-        const oldKickoff=Date.parse(String(row["kickoff_at"]??""));
-        const delta=Math.abs(oldKickoff-targetKickoff);
-        if(Number.isFinite(oldKickoff)&&delta<=4*60*60*1000&&delta<bestDelta){
-          old=row;
-          bestDelta=delta;
-        }
-      }
-    }
+    const old=exact??findMatchingTeamFixtureInScope(
+      f.home_team,f.away_team,Date.parse(f.kickoff_at),f.country,f.competition,existing,
+    );
     if(old){
       const id=String(old["id"]),oldStatus=String(old["status"]??"scheduled").toLowerCase();
       const status=f.source==="API-Football"?f.status:(["finished","ft","aet","pen","live","inplay","1h","2h","ht"].includes(oldStatus)?oldStatus:f.status);

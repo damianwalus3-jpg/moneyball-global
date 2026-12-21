@@ -78,15 +78,15 @@ export function teamNamesMatch(left: unknown, right: unknown): boolean {
 }
 
 export function findMatchingTeamFixture<T extends {
-  home_team: string;
-  away_team: string;
-  kickoff_at: string;
+  home_team: unknown;
+  away_team: unknown;
+  kickoff_at: unknown;
 }>(providerHome: unknown, providerAway: unknown, providerKickoffMs: number, matches: T[], toleranceMs = 4 * 60 * 60 * 1000): T | null {
   let best: T | null = null;
   let bestDelta = Number.POSITIVE_INFINITY;
   for (const match of matches) {
     if (!teamNamesMatch(match.home_team, providerHome) || !teamNamesMatch(match.away_team, providerAway)) continue;
-    const matchKickoff = Date.parse(match.kickoff_at);
+    const matchKickoff = Date.parse(String(match.kickoff_at ?? ""));
     if (!Number.isFinite(matchKickoff)) continue;
     const delta = Math.abs(matchKickoff - providerKickoffMs);
     if (delta > toleranceMs || delta >= bestDelta) continue;
@@ -131,6 +131,32 @@ export function sameFixtureCompetitionScope(
   const sourceCompetition = normalizeFixtureScope(providerCompetition);
   return Boolean(matchCountry && matchCompetition && sourceCountry && sourceCompetition &&
     matchCountry === sourceCountry && matchCompetition === sourceCompetition);
+}
+
+/**
+ * Cross-provider fixture reconciliation must match the country and competition
+ * before fuzzy team-name and kickoff matching. This prevents a same-named fixture
+ * in another league/country from inheriting the wrong match ID and its odds/history.
+ */
+export function findMatchingTeamFixtureInScope<T extends {
+  home_team: unknown;
+  away_team: unknown;
+  kickoff_at: unknown;
+  country?: unknown;
+  competition?: unknown;
+}>(
+  providerHome: unknown,
+  providerAway: unknown,
+  providerKickoffMs: number,
+  providerCountry: unknown,
+  providerCompetition: unknown,
+  matches: T[],
+  toleranceMs = 4 * 60 * 60 * 1000,
+): T | null {
+  const scoped = matches.filter(match =>
+    sameFixtureCompetitionScope(match, providerCountry, providerCompetition)
+  );
+  return findMatchingTeamFixture(providerHome, providerAway, providerKickoffMs, scoped, toleranceMs);
 }
 
 /** Only scheduled fixtures with a future kickoff may receive a new pre-match prediction. */
