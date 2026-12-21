@@ -7,7 +7,7 @@ import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague 
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
-import { calculatePoissonPicks, expectedValuePercent, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
+import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_HISTORY_START_DATE, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
@@ -1045,7 +1045,7 @@ export default defineHandler(async(event)=>{
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
       // Snapshot capture is stricter than legacy scan defaults: the caller must explicitly confirm every odds page was fetched.
-      const marketConsensusSnapshots=buildMarketConsensusSnapshotsIfComplete(available,scanInput.api_football_odds_complete===true,Date.parse(now));
+      const marketConsensusSnapshots=buildMarketConsensusSnapshotsIfComplete(available,oddsPaginationComplete,Date.parse(now));
       if(picks.length)fixturesWithModelPicks++;else{fixturesWithoutHistory++;if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});}
       if(available.length)fixturesWithQuotes++;else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
       const markets=picks.length?picks:[
@@ -1238,7 +1238,7 @@ export default defineHandler(async(event)=>{
             +"; history_complete="+String(historySync.complete)
             +(historySync.skipped_reason?"; historia_powód="+historySync.skipped_reason:"")
           :"; historia drużyn: wspólna baza D1")
-        +(browserMode?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
+        +((browserMode||Boolean(env.API_FOOTBALL_KEY))?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
         +(browserFixtureOddsProbes?"; sprawdzenia kursów po ID: próby="+browserFixtureOddsProbes.attempted
           +"; odpowiedzi="+browserFixtureOddsProbes.returned
           +"; puste="+browserFixtureOddsProbes.empty
