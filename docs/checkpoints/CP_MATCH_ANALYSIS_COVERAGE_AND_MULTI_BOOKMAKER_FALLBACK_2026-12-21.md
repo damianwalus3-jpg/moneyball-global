@@ -88,3 +88,28 @@ Audyt dotyczy wyłącznie repozytorium `damianwalus3-jpg/moneyball-global`, gał
 - Produkcyjny main pozostaje na wcześniejszym wydaniu; nie należy traktować gałęzi PR jako naprawy już działającej aplikacji.
 - Opcjonalna kaskada OddsPapi wymaga sekretu ODDSPAPI_API_KEY w Cloudflare Worker. W checkpointach produkcyjnych z 21.12 sekret był nieustawiony; klucza nie należy umieszczać w repozytorium ani czacie.
 - API-Football pozostaje podstawowym źródłem, a jego klucz zapisany lokalnie w przeglądarce użytkownika nie jest przenoszony ani ujawniany.
+
+
+## Dodatkowy audyt dopasowania meczów i prezentacji P — PR #395
+
+Data: 2026-12-21
+
+### Zabezpieczenie łączenia fixtures z wielu źródeł
+- Wykryto ryzyko w zapasowym dopasowaniu meczu: wcześniejszy fallback przy braku identycznego zewnętrznego ID mógł łączyć rekordy po nazwach gospodarzy/gości i czasie, bez wymogu zgodności kraju i rozgrywek.
+- Dodano `findMatchingTeamFixtureInScope`: dopasowanie po nazwach i czasie jest wykonywane dopiero po ścisłej zgodności znormalizowanego kraju oraz nazwy rozgrywek; brak któregokolwiek pola oznacza brak dopasowania.
+- Zachowano kolejność gospodarze/goście i tolerancję czasu 4 h. Nie zmieniono pierwszeństwa dokładnego identyfikatora źródła.
+- Dodano regresyjne testy dla błędnego kraju, błędnej ligi, brakującego kraju oraz pozytywnego dopasowania w tej samej lidze.
+
+### Spójność analizy na ekranie
+- Karta meczu rozróżnia surowe prawdopodobieństwo Poissona od prawdopodobieństwa po konserwatywnej kalibracji rynku używanego przy doborze kuponu.
+- Pokazuje liczebność wcześniejszej próby kalibracyjnej; poniżej 30 rozliczonych obserwacji informuje, że P pozostaje bez korekty.
+- Kurs i EV są oznaczone jako zapisane/historyczne, a stopka wyjaśnia, że podczas tworzenia kuponu serwer sprawdza aktualny kurs dla tego samego rynku i ponownie liczy EV z P po korekcie.
+- UI nie zmienia surowej prognozy w bazie ani zasad akceptacji kuponu.
+
+### Weryfikacja
+- PR #395, kodowy commit: `260967ac38a158a2fe26e39e62e3df8b7afeb33c`.
+- GitHub Actions Moneyball CI: run [50842610325](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50842610325) — SUCCESS.
+- Testy: 81 plików, 804 testy PASS.
+- TypeScript: PASS; production build: PASS; walidacja Cloudflare Cron/scheduled handler: PASS; Wrangler Worker bindings dry-run: PASS.
+- Zmiany pozostają w otwartym PR Draft #395. Nie wykonano merge, wdrożenia Worker ani uwierzytelnionego skanu Android E2E.
+- Brak podstaw do stwierdzenia wzrostu skuteczności lub ROI. Potrzebny jest pomiar na przyszłych, rozliczonych prognozach z potwierdzonymi kursami.
