@@ -37,11 +37,14 @@ export function dailyCouponPackageRequestId(
 ): string {
   const compactDate = dateKey.replace(/-/g, "");
   if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
-  if (!Number.isInteger(batchIndex) || batchIndex < 0 || batchIndex > 998) {
+  if (!Number.isInteger(batchIndex) || batchIndex < 0 || batchIndex > 98) {
     throw new Error("Nieprawidłowy numer częściowej paczki kuponów.");
   }
+  // Keep the original day/type IDs for the first batch. Later batches use
+  // the middle two digits as a sequence, while the final digit remains
+  // the coupon type, so all four daily namespaces stay collision-free.
   const typeCode = couponType === "MAIN" ? "1" : couponType === "MEGA" ? "2" : couponType === "JACKPOT" ? "3" : "4";
-  const suffix = typeCode + String(batchIndex + 1).padStart(3, "0");
+  const suffix = "1" + String(batchIndex).padStart(2, "0") + typeCode;
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
 
