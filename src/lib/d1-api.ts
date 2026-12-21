@@ -1013,7 +1013,7 @@ export interface D1ScanResult {
  };
  api_football_import_diagnostics?:{
   imported:number;pages_fetched:number;pages_total:number;pagination_complete:boolean;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;
-  team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;
+  team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;scope_mismatch_fixtures:number;
   unmatched_samples:string[];bookmakers_with_quotes:number;mapped_quotes:number;
   odds_rows_with_bookmakers:number;odds_rows_without_bookmakers:number;
   stale_odds_updates:number;missing_odds_updates:number;future_odds_updates:number;
