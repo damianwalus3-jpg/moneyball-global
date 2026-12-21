@@ -347,6 +347,53 @@ describe("D1 coupon-page assembly", () => {
     expect(page.legs[0]?.match_id).toBe("match-1");
   });
 
+  it("does not calculate an AKO for a Jackpot with fewer than three saved legs", () => {
+    const matches = [
+      match,
+      { ...match, id: "match-2", home_team: "Liverpool", away_team: "Everton" },
+    ];
+    const page = buildD1CouponPageData({
+      todayMatches: matches,
+      historicalMatches: matches,
+      linkedPredictions: [],
+      todayPredictions: [],
+      coupons: [{
+        id: "jackpot-incomplete",
+        owner_id: "owner-1",
+        name: "JACKPOT #incomplete",
+        coupon_type: "JACKPOT",
+        status: "pending",
+        target_legs: 3,
+        combined_odds: 4.5,
+        total_odds: 4.5,
+        stake: 5,
+        potential_return: 22.5,
+        created_at: "2026-12-17T08:30:00.000Z",
+        settled_at: null,
+        source_class: "MODEL",
+      }],
+      legs: matches.map((item, index) => ({
+        id: "jackpot-leg-" + index,
+        owner_id: "owner-1",
+        coupon_id: "jackpot-incomplete",
+        prediction_id: "archived-prediction-" + index,
+        leg_number: index + 1,
+        odds: index === 0 ? 1.5 : 1.6,
+        status: "pending",
+        created_at: "2026-12-17T08:30:00.000Z",
+        match_id: item.id,
+        prediction_type: "1X2",
+        pick: "1",
+        probability: 70,
+      })),
+      results: [],
+    });
+
+    expect(page.coupons).toHaveLength(1);
+    expect(page.coupons[0]?.combined_odds).toBeNull();
+    expect(page.coupons[0]?.combined_probability).toBeNull();
+  });
+
   it("does not include a coupon if a linked prediction is missing from the imported owner data", () => {
     const page = buildD1CouponPageData({
       todayMatches: [match],
