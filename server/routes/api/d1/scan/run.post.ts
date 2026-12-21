@@ -83,8 +83,8 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
     const country=String(x["country"]??"").trim(),competition=String(x["competition"]??"").trim();
     const home=String(x["home_team"]??"").trim(),away=String(x["away_team"]??"").trim();
     const kickoff=new Date(String(x["kickoff_at"]??"")),hs=Number(x["home_score"]),as=Number(x["away_score"]);
-    if(!id||!country||!competition||!home||!away||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||
-      !Number.isInteger(hs)||!Number.isInteger(as)||!isEuropeanFootballCountry(country)||!isEligibleApiFootballSeniorCompetition(country,competition,"league")||
+    if(!id||!country||!competition||!home||!away||home===away||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||
+      !Number.isSafeInteger(hs)||hs<0||!Number.isSafeInteger(as)||as<0||!isEuropeanFootballCountry(country)||!isEligibleApiFootballSeniorCompetition(country,competition,"league")||
       isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
     rows.set(id,{competition,country,home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),home_score:hs,away_score:as});
   }
