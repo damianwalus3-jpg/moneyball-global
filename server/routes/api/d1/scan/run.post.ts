@@ -417,7 +417,7 @@ async function reserveOddsPapiMonthlyBudget(
   now = new Date(),
 ): Promise<number> {
   const safeCalls = Math.max(1, Math.min(250, Math.floor(calls)));
-  const dataset = "oddspapi_multibookmaker_monthly_" + now.toISOString().slice(0, 7);
+  const dataset = "oddspapi_bwin_be_monthly_" + now.toISOString().slice(0, 7);
   const updatedAt = now.toISOString();
   // Free tier: 250 calls/month. Reserve at most 225 to leave a 25-call safety buffer.
   const reservation = await db.prepare(
@@ -1372,9 +1372,15 @@ export default defineHandler(async(event)=>{
         (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
           +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
           +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
-        +(oddsProviderStats?"; kursy OddsPapi/Bwin BE: "+oddsProviderStats.status
+        +(oddsProviderStats?"; zapasowe kursy OddsPapi/wielu bukmacherów: "+oddsProviderStats.status
           +"; wydarzenia dostawcy: "+oddsProviderStats.provider_fixtures
           +"; dopasowane mecze: "+oddsProviderStats.matched_fixtures
+          +"; sprawdzone mecze: "+oddsProviderStats.fixtures_queried
+          +"; mecze z kursami: "+oddsProviderStats.fixtures_with_quotes
+          +"; bukmacherzy w planie: "+oddsProviderStats.bookmakers_available
+          +"; bukmacherzy z cenami: "+oddsProviderStats.bookmakers_with_quotes
+          +"; nazwy: "+oddsProviderStats.bookmaker_names.join(", ")
+          +"; pominięte limitem: "+oddsProviderStats.quota_skipped_fixtures
           +"; świeże kursy zapisane: "+oddsProviderStats.quotes_saved
           +"; nieaktualne kursy: "+oddsProviderStats.stale_quotes
           +"; brak znaczników czasu: "+oddsProviderStats.missing_timestamps
@@ -1445,11 +1451,11 @@ export default defineHandler(async(event)=>{
       odds_provider_diagnostic:oddsProviderStats?.status==="provider_error"
         ?{code:"ODDSPAPI_PROVIDER_ERROR",message:String(oddsProviderStats.error??"Provider error")}
         :oddsProviderStats?.status==="imported"
-          ?{code:"ODDSPAPI_BWIN_BE_QUOTES_IMPORTED",message:"Imported "+oddsProviderStats.quotes_saved+" fresh Bwin BE quotes."}
+          ?{code:"ODDSPAPI_MULTI_BOOKMAKER_QUOTES_IMPORTED",message:"OddsPapi returned "+oddsProviderStats.quotes_saved+" fresh prices from "+oddsProviderStats.bookmakers_with_quotes+" available bookmakers."}
           :oddsProviderStats?.status==="no_quotes"
-            ?{code:"ODDSPAPI_NO_BWIN_BE_QUOTES",message:"No fresh Bwin BE quotes were available for the matched fixtures."}
+            ?{code:"ODDSPAPI_NO_FRESH_MULTI_BOOKMAKER_QUOTES",message:"No fresh, supported pre-match odds were returned by the available OddsPapi bookmakers for the missing fixtures."}
             :!oddsPapiKeyConfigured
-              ?{code:"ODDSPAPI_KEY_NOT_CONFIGURED",message:"Opcjonalne źródło zapasowe nie jest skonfigurowane. Kursy podstawowe pobiera API-Football od wszystkich dostępnych bukmacherów."}
+              ?{code:"ODDSPAPI_KEY_NOT_CONFIGURED",message:"Brak sekretu ODDSPAPI_API_KEY w Cloudflare. API-Football nadal pobiera kursy od innych dostępnych bukmacherów; OddsPapi uruchomi dodatkowy przegląd wielu bukmacherów po skonfigurowaniu sekretu."}
               :null,
       odds_provider_import_diagnostics:oddsProviderStats,
       locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,deferred_unpriced_predictions:deferredUnpricedPredictions,
