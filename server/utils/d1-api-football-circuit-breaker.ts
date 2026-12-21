@@ -106,7 +106,7 @@ function collectD1CooldownErrorFields(error: unknown, depth = 0, seen = new Set<
 export function getSafeD1ApiFootballCooldownErrorDetail(error: unknown): string {
   return collectD1CooldownErrorFields(error).join(' | ')
     .replace(/bearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
-    .replace(/((?:api[-_ ]?key|token|authorization|secret|password)\s*[:=]\s*)[^;, ]+/gi, '$1[redacted]')
+    .replace(/((?:api[-_ ][a-z0-9_-]*key|key|token|authorization|secret|password)\s*[:=]\s*)[^;, ]+/gi, '$1[redacted]')
     .replace(/https?:\/\/[^\s]+/gi, '[url]')
     .replace(/\b[a-f0-9]{32,}\b/gi, '[redacted]')
     .replace(/[\r\n\t]+/g, ' ')
