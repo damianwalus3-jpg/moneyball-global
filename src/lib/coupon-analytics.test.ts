@@ -6,8 +6,6 @@ import {
   getCouponAnalyticsType,
   isSettledCouponStatus,
   normalizeCouponStatus,
-  isSettledCouponStatus,
-  normalizeCouponStatus,
   summarizeCoupons,
   getCouponLedgerFinancials,
   type CouponAnalyticsRecord,
