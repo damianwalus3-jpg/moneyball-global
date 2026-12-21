@@ -34,6 +34,22 @@ describe("OpenMatchday source-aware result CSV", () => {
       .toBe("GER_2_2-bundesliga");
     expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Scotland", competition: "Premiership" }))
       .toBe("SCO_1_premiership");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Hungary", competition: "NB I" }))
+      .toBe("HUN_1_nb-i");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Croatia", competition: "HNL" }))
+      .toBe("CRO_1_hnl");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Albania", competition: "Superliga" }))
+      .toBe("ALB_1_abissnet-superiore");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Albania", competition: "Abissnet Superiore" }))
+      .toBe("ALB_1_abissnet-superiore");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Bosnia", competition: "Premijer Liga" }))
+      .toBe("BIH_1_wwin-liga");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Bosnia and Herzegovina", competition: "WWin Liga" }))
+      .toBe("BIH_1_wwin-liga");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Albania", competition: "1st Division" }))
+      .toBeNull();
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Malta", competition: "FA Trophy" }))
+      .toBeNull();
     expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Belgium", competition: "Unknown League" }))
       .toBeNull();
     expect(selectOpenMatchdayFolder({
