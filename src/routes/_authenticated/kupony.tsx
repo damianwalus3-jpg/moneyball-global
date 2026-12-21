@@ -397,7 +397,7 @@ function Kupony() {
                 parseCouponCurrentOddsEvidence(coupon.notes).map((item) => [item.match_id, item]),
               );
               const displayLegPrices = couponLegs.map((leg) => {
-                const linkedMatchId = predictionById.get(leg.prediction_id)?.match_id ?? leg.match_id ?? "";
+                const linkedMatchId = leg.match_id ?? predictionById.get(leg.prediction_id)?.match_id ?? "";
                 return {
                   odds: leg.odds,
                   saved_quote_odds: currentOddsByMatch.get(linkedMatchId)?.odds ?? null,
@@ -468,10 +468,10 @@ function Kupony() {
                       const prediction = predictionById.get(leg.prediction_id);
                       const coverage = predictionCoverage(prediction?.data_coverage);
                       const selection = leg.pick ?? prediction?.selection ?? "—";
-                      const market =
-                        prediction?.market ??
-                        (leg.prediction_type === "DC" ? "DOUBLE_CHANCE" : leg.prediction_type);
-                      const matchId = prediction?.match_id ?? leg.match_id ?? "";
+                      const market = leg.prediction_type
+                        ? (leg.prediction_type === "DC" ? "DOUBLE_CHANCE" : leg.prediction_type)
+                        : prediction?.market;
+                      const matchId = leg.match_id ?? prediction?.match_id ?? "";
                       const currentQuote = currentOddsByMatch.get(matchId);
                       const price = leg.odds ?? currentQuote?.odds ?? null;
                       const locked = Boolean(currentQuote) || (leg.odds != null && coverage["odds_locked"] === true);
@@ -509,14 +509,14 @@ function Kupony() {
                               {couponSelection(market, selection)}
                             </div>
                           </div>
-                          {leg.probability != null || prediction?.probability != null ? (
+                          {leg.probability != null ? (
                             <div className="mt-2 text-xs text-muted-foreground">
                               P modelu:{" "}
-                              <strong>{Number(leg.probability ?? prediction?.probability).toFixed(1)}%</strong>
-                              {couponLegExpectedValuePercent(leg.probability ?? prediction?.probability, price) != null && (
+                              <strong>{Number(leg.probability).toFixed(1)}%</strong>
+                              {couponLegExpectedValuePercent(leg.probability, price) != null && (
                                 <>
                                   {" · "}EV przy zapisanym kursie:{" "}
-                                  <strong>{couponLegExpectedValuePercent(leg.probability ?? prediction?.probability, price)!.toFixed(1)}%</strong>
+                                  <strong>{couponLegExpectedValuePercent(leg.probability, price)!.toFixed(1)}%</strong>
                                 </>
                               )}
                             </div>
