@@ -118,10 +118,10 @@ export function findFrozenPredictionQuote(
 
 
 /**
- * Return a still-pending, rejected forecast whose only blocker was the absence
- * of a fresh quote. When a later scan finally receives a valid price, the
- * caller can update this row instead of creating a second prediction for the
- * same model/match/market/selection.
+ * Return the latest still-pending rejected forecast that has no valid frozen
+ * bookmaker quote. A later scan must refresh this row with its current model
+ * probability, history coverage and rejection reason (or upgrade it when a
+ * valid quote arrives), rather than suppressing new analysis or duplicating it.
  */
 export function findReusableUnpricedPrediction(
   rows: ExistingPredictionQuote[],
@@ -138,31 +138,12 @@ export function findReusableUnpricedPrediction(
       row.selection.toUpperCase() === selection.toUpperCase() &&
       asFrozenPredictionQuote(row) === null &&
       String(row.verdict ?? "").toUpperCase() === "ODRZUCONY" &&
-      String(row.rejection_reason ?? "") === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." &&
       String(row.settlement_status ?? "pending").toLowerCase() === "pending" &&
       !(row.verified === true || Number(row.verified) === 1),
     )
     .sort(compareCreatedAt);
   return candidates[candidates.length - 1] ?? null;
 }
-
-/** Return the newest no-price forecast so repeated scans do not create duplicate rejects. */
-export function hasPriorUnpricedPrediction(
-  rows: ExistingPredictionQuote[],
-  matchId: string,
-  market: string,
-  selection: string,
-  modelVersion: string,
-): boolean {
-  return rows.some((row) =>
-    row.match_id === matchId &&
-    row.model_version === modelVersion &&
-    row.market.toUpperCase() === market.toUpperCase() &&
-    row.selection.toUpperCase() === selection.toUpperCase() &&
-    !asFrozenPredictionQuote(row),
-  );
-}
-
 
 /** In a partial odds scan, a missing quote may simply be on a later page. */
 export function shouldDeferUnpricedPredictionUntilOddsComplete(
