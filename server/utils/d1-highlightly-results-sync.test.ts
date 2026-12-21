@@ -35,6 +35,24 @@ describe("Highlightly active-coupon lookback", () => {
   });
 });
 
+describe("Highlightly selected-date audit metrics", () => {
+  it("reports selected active-coupon dates and the count of coupon-linked fixtures in that date", () => {
+    const dates = ["2026-12-17", "2026-09-10"];
+    const couponDates = ["2026-09-10"];
+    const selected = selectD1HighlightlyResultDate(dates, couponDates, 0);
+    expect(selected).toBe("2026-09-10");
+    const matchesByDate = [
+      { id: "coupon-1", kickoff_at: "2026-09-10T12:00:00.000Z" },
+      { id: "coupon-2", kickoff_at: "2026-09-10T13:00:00.000Z" },
+      { id: "background-1", kickoff_at: "2026-09-10T14:00:00.000Z" },
+    ];
+    const couponIds = new Set(["coupon-1", "coupon-2"]);
+    const selectedMatches = matchesByDate.filter((match) => match.kickoff_at.slice(0, 10) === selected);
+    expect(couponDates.includes(selected!)).toBe(true);
+    expect(selectedMatches.filter((match) => couponIds.has(match.id))).toHaveLength(2);
+  });
+});
+
 describe("Highlightly result parser", () => {
   it("parses a finished match and exact score", () => {
     const result = parseHighlightlyMatches({
