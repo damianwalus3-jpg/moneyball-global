@@ -90,6 +90,7 @@ describe("active coupon settlement readiness diagnostics", () => {
     expect(sql).toContain("ready_for_reconciliation");
     expect(sql).toContain("upper(trim(coupon_type)) = 'JACKPOT'");
     expect(sql).toContain("actual_legs >= 1 AND actual_legs = target_legs");
+    expect(sql).toContain("actual_legs BETWEEN 3 AND 20");
     expect(sql).not.toContain("owner_id AS");
     expect(sql).not.toContain("stake");
   });
@@ -404,8 +405,9 @@ describe("active coupon settlement retry selection", () => {
     expect(sql).toContain("INNER JOIN coupons c");
     expect(sql).toContain("c.id = cl.coupon_id AND c.owner_id = cl.owner_id");
     expect(sql).toContain("lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play')");
+    expect(sql).toContain("lower(COALESCE(c.status, '')) = 'lost'");
+    expect(sql).toContain("NOT IN ('won','lost','void')");
     expect(sql).toContain("COALESCE(p.match_id, cl.match_id)");
-    expect(sql).not.toContain("cl.status");
   });
 });
 
@@ -439,7 +441,7 @@ describe("fair result date scheduling for coupon settlement", () => {
     const query = buildD1ReadyCouponReconciliationQuery(999);
     expect(query.sql).toContain("INNER JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id");
     expect(query.sql).toContain("lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play')");
-    expect(query.sql).toContain("COUNT(*) BETWEEN 1 AND 20");
+    expect(query.sql).toContain("COUNT(*) BETWEEN 3 AND 20");
     expect(query.sql).toContain("COUNT(*) = c.target_legs");
     expect(query.sql).toContain("upper(trim(COALESCE(c.coupon_type, ''))) = 'JACKPOT'");
     expect(query.sql).toContain("upper(trim(COALESCE(c.coupon_type, ''))) <> 'JACKPOT'");

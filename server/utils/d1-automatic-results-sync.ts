@@ -11,7 +11,13 @@ import {
   isD1PendingCouponLegStatus,
   type D1ResultMatchIdentity,
 } from "./d1-results-settlement";
-import { calculateD1CouponFinance } from "./d1-coupon-finance";
+import {
+  calculateD1CouponFinance,
+  isOfficialD1CouponFinanceSource,
+  buildD1CouponStakeInsertSql,
+  buildD1CouponReturnUpsertSql,
+  buildD1CouponReturnDeleteSql,
+} from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import { fetchD1EspnScoreboard, selectD1SupportedEspnLeagues } from "./d1-results-espn";
@@ -351,11 +357,13 @@ export function buildD1MatchesByPendingIdsQuery(
  * reconcile the coupon finance safely.
  */
 export function buildD1PendingCouponMatchJoin(): string {
+  const legStatus = "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
   return (
     " FROM coupon_legs cl INNER JOIN coupons c " +
     "ON c.id = cl.coupon_id AND c.owner_id = cl.owner_id " +
     "LEFT JOIN predictions p ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
-    "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+    "WHERE (lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+    "OR (lower(COALESCE(c.status, '')) = 'lost' AND " + legStatus + " NOT IN ('won','lost','void'))) " +
     "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL"
   );
 }
@@ -564,12 +572,12 @@ export function buildD1CouponReconciliationReadinessQuery(): string {
     " GROUP BY c.id, c.coupon_type, c.target_legs" +
     ") " +
     "SELECT coupon_type, target_legs, COUNT(*) AS active_coupons, " +
-    " SUM(CASE WHEN ((upper(trim(coupon_type)) = 'JACKPOT' AND actual_legs BETWEEN 1 AND 20) " +
+    " SUM(CASE WHEN ((upper(trim(coupon_type)) = 'JACKPOT' AND actual_legs BETWEEN 3 AND 20) " +
     " OR (upper(trim(coupon_type)) <> 'JACKPOT' AND actual_legs >= 1 AND actual_legs = target_legs)) THEN 1 ELSE 0 END) AS structurally_complete_coupons, " +
     " SUM(CASE WHEN pending_legs > 0 THEN 1 ELSE 0 END) AS coupons_with_pending_legs, " +
     " SUM(CASE WHEN lost_legs > 0 THEN 1 ELSE 0 END) AS coupons_with_lost_legs, " +
     " SUM(CASE WHEN pending_legs = 0 THEN 1 ELSE 0 END) AS coupons_with_all_legs_terminal, " +
-    " SUM(CASE WHEN ((upper(trim(coupon_type)) = 'JACKPOT' AND actual_legs BETWEEN 1 AND 20) " +
+    " SUM(CASE WHEN ((upper(trim(coupon_type)) = 'JACKPOT' AND actual_legs BETWEEN 3 AND 20) " +
     " OR (upper(trim(coupon_type)) <> 'JACKPOT' AND actual_legs >= 1 AND actual_legs = target_legs)) " +
     " AND (lost_legs > 0 OR pending_legs = 0) THEN 1 ELSE 0 END) AS ready_for_reconciliation " +
     "FROM active_coupon_state GROUP BY coupon_type, target_legs ORDER BY coupon_type, target_legs"
@@ -687,7 +695,7 @@ export function buildD1ReadyCouponReconciliationQuery(
       "INNER JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id " +
       "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
       "GROUP BY c.id, c.owner_id, c.coupon_type, c.target_legs, c.created_at " +
-      "HAVING ((" + normalizedCouponType + " = 'JACKPOT' AND COUNT(*) BETWEEN 1 AND 20) " +
+      "HAVING ((" + normalizedCouponType + " = 'JACKPOT' AND COUNT(*) BETWEEN 3 AND 20) " +
       "OR (" + normalizedCouponType + " <> 'JACKPOT' AND COUNT(*) = c.target_legs)) " +
       "AND (SUM(CASE WHEN " + normalizedStatus + " = 'lost' THEN 1 ELSE 0 END) > 0 " +
       "OR SUM(CASE WHEN " + normalizedStatus + " NOT IN ('won','lost','void') THEN 1 ELSE 0 END) = 0) " +
@@ -910,7 +918,7 @@ async function reconcileD1Coupon(
   });
   if (finance.status === "pending") return "pending";
 
-  const official = (coupon.source_class ?? "UNCLASSIFIED") !== "PAPER";
+  const official = isOfficialD1CouponFinanceSource(coupon.source_class);
 
   const statements = [
     db.prepare(
@@ -928,23 +936,22 @@ async function reconcileD1Coupon(
     ),
   ];
 
-  if (official && finance.payout != null && Number(coupon.stake ?? 0) > 0) {
-    statements.push(db.prepare(
-      "INSERT INTO bankroll_transactions " +
-      "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
-      "SELECT ?, c.owner_id, 'return', ?, NULL, c.id, ?, ?, 'payout' FROM coupons c " +
-      "WHERE c.id = ? AND c.owner_id = ? AND c.status = ? " +
-      "ON CONFLICT(coupon_id) WHERE coupon_id IS NOT NULL AND transaction_type = 'return' " +
-      "DO UPDATE SET amount = excluded.amount, occurred_at = excluded.occurred_at, note = excluded.note",
-    ).bind(
-      crypto.randomUUID(),
-      finance.payout,
-      now,
-      "Automatyczne rozliczenie MONEYBALL: " + (coupon.name ?? "kupon"),
-      couponId,
-      ownerId,
-      finance.status,
+  if (official) {
+    statements.push(db.prepare(buildD1CouponStakeInsertSql()).bind(
+      crypto.randomUUID(), now, "Stawka kuponu " + (coupon.name ?? "MONEYBALL"),
+      couponId, ownerId, finance.status,
     ));
+    if (finance.payout == null) {
+      statements.push(db.prepare(buildD1CouponReturnDeleteSql()).bind(
+        ownerId, couponId, couponId, ownerId, finance.status,
+      ));
+    } else {
+      statements.push(db.prepare(buildD1CouponReturnUpsertSql()).bind(
+        crypto.randomUUID(), finance.payout, now,
+        "Automatyczne rozliczenie MONEYBALL: " + (coupon.name ?? "kupon"),
+        couponId, ownerId, finance.status,
+      ));
+    }
   }
 
   if (official) {
