@@ -1,6 +1,7 @@
 export interface ExistingPredictionQuote {
   id: string;
   match_id: string;
+  model_version: string | null;
   market: string;
   selection: string;
   odds: number | null;
@@ -94,10 +95,12 @@ export function findFrozenPredictionQuote(
   matchId: string,
   market: string,
   selection: string,
+  modelVersion: string,
 ): FrozenPredictionQuote | null {
   const candidates = rows
     .filter((row) =>
       row.match_id === matchId &&
+      row.model_version === modelVersion &&
       row.market.toUpperCase() === market.toUpperCase() &&
       row.selection.toUpperCase() === selection.toUpperCase(),
     )
@@ -116,9 +119,11 @@ export function hasPriorUnpricedPrediction(
   matchId: string,
   market: string,
   selection: string,
+  modelVersion: string,
 ): boolean {
   return rows.some((row) =>
     row.match_id === matchId &&
+    row.model_version === modelVersion &&
     row.market.toUpperCase() === market.toUpperCase() &&
     row.selection.toUpperCase() === selection.toUpperCase() &&
     !asFrozenPredictionQuote(row),
