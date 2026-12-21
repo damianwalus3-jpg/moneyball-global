@@ -574,7 +574,6 @@ async function importOddsPapi(
     let fixturesQueried = 0;
     let fixturesWithQuotes = 0;
     let quotaSkippedFixtures = 0;
-    const capturedAt = new Date().toISOString();
 
     for (let index = 0; index < matched.length; index++) {
       const { match, fixture } = matched[index]!;
@@ -595,6 +594,8 @@ async function importOddsPapi(
         apiKey,
       );
       fixturesQueried++;
+      // Timestamp this fixture's observation after its own response returns.
+      const capturedAt = new Date().toISOString();
       const oddsFixture = oddsPapiList(oddsPayload).find(item =>
         String(item["fixtureId"] ?? "") === fixtureId &&
         oddsPapiFixtureMatchesApp(item, match, now)
