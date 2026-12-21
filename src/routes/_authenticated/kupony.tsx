@@ -34,7 +34,7 @@ import {
   parseCouponCurrentOddsEvidence,
 } from "@/lib/coupon-display";
 import { useAction } from "@/lib/use-action";
-import { normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
+import { filterCouponsByBrusselsDay, normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
 import {
   getCouponHistoryCleanupPreview,
   isCouponInCleanHistory,
@@ -82,6 +82,7 @@ function couponSelection(market: unknown, selection: unknown) {
 }
 
 function Kupony() {
+  const { couponType: navigationCouponType, couponDate: navigationCouponDate } = Route.useSearch();
   const client = useQueryClient();
   const query = useQuery({
     ...d1CouponPageDataQuery(),
@@ -96,7 +97,16 @@ function Kupony() {
   const legs = query.data?.legs ?? [];
   const results = query.data?.results ?? [];
 
-  const coupons = allCoupons.filter(isCouponInCleanHistory);
+  const cleanCoupons = allCoupons.filter(isCouponInCleanHistory);
+  const dateScopedCoupons = filterCouponsByBrusselsDay(cleanCoupons, navigationCouponDate);
+  const coupons = dateScopedCoupons.filter((coupon) => {
+    if (navigationCouponType === "ALL") return true;
+    const type = String(coupon.coupon_type ?? "").trim().toUpperCase();
+    if (navigationCouponType === "OTHER") {
+      return !["MAIN", "MEGA", "JACKPOT", "TADZIA", "TEST"].includes(type);
+    }
+    return type === navigationCouponType;
+  });
   const cleanupPreview = getCouponHistoryCleanupPreview(allCoupons);
 
   const matchById = useMemo(() => new Map(matches.map((match) => [match.id, match])), [matches]);
@@ -326,6 +336,19 @@ function Kupony() {
             </p>
           </div>
         </div>
+
+        {(navigationCouponType !== "ALL" || navigationCouponDate !== "all") && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
+            <span>
+              Filtr historii: <strong>{navigationCouponType === "ALL" ? "wszystkie typy" : navigationCouponType}</strong>
+              {" · "}
+              <strong>{navigationCouponDate === "all" ? "wszystkie daty" : navigationCouponDate === "today" ? "dzisiaj (Belgia)" : "wczoraj (Belgia)"}</strong>
+            </span>
+            <Button asChild size="sm" variant="outline">
+              <a href="/kupony?couponType=ALL&couponDate=all">Pokaż całą historię</a>
+            </Button>
+          </div>
+        )}
 
         <div className="mb-4 flex flex-wrap gap-2">
           <Button
