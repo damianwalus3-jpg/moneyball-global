@@ -84,8 +84,10 @@ export function parseD1HighlightlyPaginationCursor(
     const totalCount = Number(value.totalCount);
     const updatedAt = typeof value.updatedAt === "string" ? value.updatedAt : "";
     const updatedAtMs = Date.parse(updatedAt);
-    const validDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(date)
-      && new Date(date + "T12:00:00.000Z").toISOString().slice(0, 10) === date;
+    const dateValue = new Date(date + "T12:00:00.000Z");
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
+      && Number.isFinite(dateValue.getTime())
+      && dateValue.toISOString().slice(0, 10) === date;
     if (!validDate || !Number.isSafeInteger(nextOffset) || nextOffset < HIGHLIGHTLY_PAGE_SIZE
       || nextOffset % HIGHLIGHTLY_PAGE_SIZE !== 0 || !Number.isSafeInteger(totalCount)
       || totalCount <= nextOffset || !Number.isFinite(updatedAtMs)
