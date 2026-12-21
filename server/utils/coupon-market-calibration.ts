@@ -90,7 +90,7 @@ export function buildCouponMarketCalibrationProfiles(
 
     if (!row.match_id || !market || !selection || probability == null ||
         !isVerified(row.verified) || (status !== "won" && status !== "lost") ||
-        sourceClass === "PAPER" ||
+        sourceClass !== "MODEL" ||
         !Number.isFinite(createdAt) || createdAt >= nowMs || createdAt < cutoff) continue;
 
     const key = [row.match_id, market, selection].join("|");
@@ -139,10 +139,10 @@ export function buildCouponMarketCalibrationProfiles(
 
 /**
  * Applies a one-sided empirical reliability haircut to a future coupon leg.
- * At least 30 prior outcomes are required. An 8 pp deadband and 30-observation
- * prior (30 pseudo-observations) reduces noise; a maximum 20 pp cap prevents
- * a small account history from overwhelming the Poisson estimate. The adjusted probability is the value
- * used for coupon EV, JACKPOT P>=75, and saved coupon-level probability.
+ * At least 30 prior outcomes are required. A 30-observation prior reduces
+ * noise; a maximum 20 pp cap prevents a small account history from overwhelming
+ * the Poisson estimate. The adjusted probability is used for coupon EV,
+ * JACKPOT P>=75, and the saved coupon-level probability.
  */
 export function calibrateCouponLegProbability(
   modelProbability: number,
