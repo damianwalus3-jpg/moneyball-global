@@ -63,12 +63,14 @@ Date: 2026-12-21 (Europe/Brussels)
 
 ## Automated verification
 
-Latest verified code head: `d9f8d72017885d7dfb790ac1f04e79c8070d0b90`
+Latest verified code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`
 
-GitHub Actions PR CI run: [50876965031](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50876965031) — **SUCCESS** for the code head above. The later documentation-only PR head `cdcb04eee489f334c1f55b42936673c34469366a` also passed CI run [50877609051](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50877609051) with the same **83 files / 850 tests PASS**, TypeScript, build, Cron and Wrangler checks.
+GitHub Actions PR CI run: [50879063608](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879063608) — **SUCCESS** for the exact code head above. The latest full workflow confirmed the dashboard ledger display, the shared clean-history filter, legacy `canceled/cancelled` safeguards, OddsPapi quota guards and Stage 3 reporting/settlement code.
 
 - Test files: **83 passed**
-- Tests: **850 passed**
+- Tests: **854 passed**
+- TypeScript, production build, Cloudflare Cron/scheduled handler and Wrangler Worker bindings dry-run: **PASS**
+- The current PR head after this code head is a documentation-only checkpoint commit: `64a0f8594015e28b2813101d72574c4ab0f9c3ab`; its own workflow is separately validating the checkpoint update.
 - Supabase Edge Runtime dependency and Edge Function type-check: PASS
 - D1 migration utilities and bounded/idempotent import validation: PASS
 - TypeScript `bunx tsc --noEmit`: PASS
