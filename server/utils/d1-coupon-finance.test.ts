@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildD1CouponFinanceIntegrityQuery } from "./d1-coupon-finance";
+import {
+  buildD1CouponFinanceIntegrityQuery,
+  calculateD1CouponFinance,
+  isOfficialD1CouponFinanceSource,
+  buildD1CouponStakeInsertSql,
+  buildD1CouponReturnUpsertSql,
+  buildD1CouponReturnDeleteSql,
+} from "./d1-coupon-finance";
 
 describe("aggregate-only D1 coupon finance integrity query", () => {
   it("joins return and stake transactions by both owner and coupon", () => {
@@ -39,5 +46,38 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
     expect(finalProjection).not.toContain("SELECT return_amount");
     expect(finalProjection).not.toContain("SELECT potential_return");
     expect(finalProjection).not.toContain("SELECT stake");
+  });
+
+  it("keeps a JACKPOT with fewer than three stored legs pending", () => {
+    const result = calculateD1CouponFinance({
+      stake: 5, target_legs: 3, coupon_type: "JACKPOT",
+      legs: [{ status: "won", odds: 1.7 }, { status: "won", odds: 1.7 }],
+    });
+    expect(result).toMatchObject({ status: "pending", legs: 2, payout: null });
+  });
+
+  it("settles a JACKPOT with exactly three terminal winning legs", () => {
+    const result = calculateD1CouponFinance({
+      stake: 5, target_legs: 3, coupon_type: "jackpot",
+      legs: [{status:"won",odds:1.4},{status:"won",odds:1.4},{status:"won",odds:1.4}],
+    });
+    expect(result.status).toBe("won");
+    expect(result.legs).toBe(3);
+    expect(result.payout).toBe(13.72);
+  });
+
+  it("normalizes PAPER and exposes idempotent ledger repair statements", () => {
+    expect(isOfficialD1CouponFinanceSource("PAPER")).toBe(false);
+    expect(isOfficialD1CouponFinanceSource(" paper ")).toBe(false);
+    expect(isOfficialD1CouponFinanceSource("MODEL")).toBe(true);
+    expect(isOfficialD1CouponFinanceSource(null)).toBe(true);
+    const stakeSql=buildD1CouponStakeInsertSql();
+    expect(stakeSql).toContain("INSERT OR IGNORE INTO bankroll_transactions");
+    expect(stakeSql).toContain("NOT EXISTS");
+    expect(stakeSql).toContain("upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER'");
+    const returnSql=buildD1CouponReturnUpsertSql();
+    expect(returnSql).toContain("ON CONFLICT(coupon_id)");
+    expect(returnSql).toContain("transaction_type = 'return'");
+    expect(buildD1CouponReturnDeleteSql()).toContain("DELETE FROM bankroll_transactions");
   });
 });

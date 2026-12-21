@@ -2,6 +2,44 @@ import { isD1PendingCouponLegStatus } from "./d1-results-settlement";
 
 export type D1CouponStatus = "pending" | "won" | "lost" | "void";
 
+export function isOfficialD1CouponFinanceSource(sourceClass: unknown): boolean {
+  return String(sourceClass ?? "UNCLASSIFIED").trim().toUpperCase() !== "PAPER";
+}
+
+export function buildD1CouponStakeInsertSql(): string {
+  return (
+    "INSERT OR IGNORE INTO bankroll_transactions " +
+    "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
+    "SELECT ?, c.owner_id, 'stake', c.stake, NULL, c.id, ?, ?, 'stake' FROM coupons c " +
+    "WHERE c.id = ? AND c.owner_id = ? AND c.status = ? AND COALESCE(c.stake, 0) > 0 " +
+    "AND upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER' " +
+    "AND NOT EXISTS (SELECT 1 FROM bankroll_transactions s WHERE s.owner_id = c.owner_id " +
+    "AND s.coupon_id = c.id AND s.transaction_type = 'stake')"
+  );
+}
+
+export function buildD1CouponReturnUpsertSql(): string {
+  return (
+    "INSERT INTO bankroll_transactions " +
+    "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
+    "SELECT ?, c.owner_id, 'return', ?, NULL, c.id, ?, ?, 'payout' FROM coupons c " +
+    "WHERE c.id = ? AND c.owner_id = ? AND c.status = ? AND COALESCE(c.stake, 0) > 0 " +
+    "AND upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER' " +
+    "AND EXISTS (SELECT 1 FROM bankroll_transactions s WHERE s.owner_id = c.owner_id " +
+    "AND s.coupon_id = c.id AND s.transaction_type = 'stake') " +
+    "ON CONFLICT(coupon_id) WHERE coupon_id IS NOT NULL AND transaction_type = 'return' " +
+    "DO UPDATE SET amount = excluded.amount, occurred_at = excluded.occurred_at, note = excluded.note"
+  );
+}
+
+export function buildD1CouponReturnDeleteSql(): string {
+  return (
+    "DELETE FROM bankroll_transactions WHERE owner_id = ? AND coupon_id = ? " +
+    "AND transaction_type = 'return' AND EXISTS (" +
+    "SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = ?)"
+  );
+}
+
 export interface D1CouponLegForFinance {
   status: string;
   odds: number | null;
@@ -36,7 +74,7 @@ export function calculateD1CouponFinance(input: D1CouponFinanceInput): D1CouponF
   // Match the case-insensitive JACKPOT rule used by the automatic repair query.
   // Legacy target_legs is only a schema marker for JACKPOT, not its real leg count.
   const structureComplete = couponType === "JACKPOT"
-    ? count >= 1 && count <= 20
+    ? count >= 3 && count <= 20
     : count === input.target_legs;
   if (!structureComplete) status = "pending";
   else if (lost > 0) status = "lost";
