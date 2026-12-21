@@ -14,7 +14,7 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, isUpcomingPreMatchFixture, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
-import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
+import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
 import { isFreshOddsPapiTimestamp, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
@@ -980,7 +980,7 @@ export default defineHandler(async(event)=>{
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
-    let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0;
+    let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0;
     let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0;
     const withoutHistorySamples:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];
@@ -1060,6 +1060,10 @@ export default defineHandler(async(event)=>{
           if(tier===0)bwinQuotesSelected++;
           else if(tier===1)belgianAlternativeQuotesSelected++;
           else otherBookmakerFallbackQuotesSelected++;
+        }
+        if(shouldDeferUnpricedPredictionUntilOddsComplete(oddsPaginationComplete,Boolean(quote))){
+          deferredUnpricedPredictions++;
+          continue;
         }
         if(!quote&&hasPriorUnpricedPrediction(previous,match.id,pick.market,pick.selection)){
           duplicateUnpricedSkipped++;
@@ -1145,6 +1149,7 @@ export default defineHandler(async(event)=>{
             +"; oczekujące="+apiFootballPredictionStats.fixtures_pending
           :"")
         +"; niezależne prognozy API-Football zapisane: "+providerForecastStatements.length
+        +"; prognozy odroczone do pełnych kursów: "+deferredUnpricedPredictions
         +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
         +"; zduplikowane odrzucenia bez kursu pominięte: "+duplicateUnpricedSkipped
         +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
@@ -1199,7 +1204,7 @@ export default defineHandler(async(event)=>{
               ?{code:"ODDSPAPI_KEY_NOT_CONFIGURED",message:"Opcjonalne źródło zapasowe nie jest skonfigurowane. Kursy podstawowe pobiera API-Football od wszystkich dostępnych bukmacherów."}
               :null,
       odds_provider_import_diagnostics:oddsProviderStats,
-      locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,
+      locked_predictions_reused:lockedPredictionsReused,duplicate_unpriced_predictions_skipped:duplicateUnpricedSkipped,deferred_unpriced_predictions:deferredUnpricedPredictions,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},

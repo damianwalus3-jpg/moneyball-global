@@ -3,6 +3,7 @@ import {
   asFrozenPredictionQuote,
   findFrozenPredictionQuote,
   hasPriorUnpricedPrediction,
+  shouldDeferUnpricedPredictionUntilOddsComplete,
   type ExistingPredictionQuote,
 } from "./d1-odds-lock";
 
@@ -77,5 +78,15 @@ describe("D1 first-confirmed-price locking", () => {
     const noPrice = make({ odds: null, data_coverage: { model_method: "POISSON" } });
     expect(hasPriorUnpricedPrediction([noPrice], "m1", "1X2", "1")).toBe(true);
     expect(hasPriorUnpricedPrediction([make()], "m1", "1X2", "1")).toBe(false);
+  });
+});
+
+
+describe("partial odds scan prediction deferral", () => {
+  it("does not persist a missing-quote rejection before all odds pages are fetched", () => {
+    expect(shouldDeferUnpricedPredictionUntilOddsComplete(false, false)).toBe(true);
+    expect(shouldDeferUnpricedPredictionUntilOddsComplete(false, true)).toBe(false);
+    expect(shouldDeferUnpricedPredictionUntilOddsComplete(true, false)).toBe(false);
+    expect(shouldDeferUnpricedPredictionUntilOddsComplete(true, true)).toBe(false);
   });
 });
