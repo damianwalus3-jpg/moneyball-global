@@ -3,6 +3,7 @@ import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
 import {
   buildD1ApiFootballCircuitBreakerQuery,
   classifyD1ApiFootballCooldownReadError,
+  getSafeD1ApiFootballCooldownErrorDetail,
   D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS,
   D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
   readD1ApiFootballCircuitBreaker,
@@ -155,6 +156,7 @@ describe("shared API-Football rate-limit circuit breaker", () => {
       source: "cooldown_state_unavailable",
       failure_code: "COOLDOWN_STATE_UNAVAILABLE",
       diagnostic_code: "D1_READ_ERROR",
+      diagnostic_detail: "Error | D1 unavailable",
     });
   });
 
@@ -165,6 +167,26 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(classifyD1ApiFootballCooldownReadError(new Error("D1 unavailable"))).toBe("D1_READ_ERROR");
   });
 
+  it("extracts structured nested D1 causes and redacts secret-like fields", () => {
+    const detail = getSafeD1ApiFootballCooldownErrorDetail({
+      code: "D1_ERROR",
+      cause: {
+        code: "SQLITE_ERROR",
+        message: "no such column: cooldown_until; API_FOOTBALL_KEY=provider-secret Authorization: Bearer abc123",
+      },
+    });
+    expect(detail).toContain("D1_ERROR");
+    expect(detail).toContain("SQLITE_ERROR");
+    expect(detail).toContain("no such column: cooldown_until");
+    expect(detail).not.toContain("provider-secret");
+    expect(detail).not.toContain("abc123");
+  });
+
+  it("classifies nested D1 SQL errors rather than collapsing them to a generic read error", () => {
+    expect(classifyD1ApiFootballCooldownReadError({
+      cause: { code: "SQLITE_ERROR", message: "no such column: cooldown_until" },
+    })).toBe("D1_SQL_SCHEMA_ERROR");
+  });
   it("retries D1 overloaded read failures and then returns the durable cooldown", async () => {
     let attempts = 0;
     const statement = {
