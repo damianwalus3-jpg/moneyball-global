@@ -138,11 +138,11 @@ export function oddsPapiFixtureMatchesApp(
   if (!Number.isFinite(start) || !Number.isFinite(kickoff) ||
       start <= nowMs || Math.abs(start - kickoff) > maxKickoffDifferenceMs) return false;
 
-  const statusId = Number(fixture["statusId"]);
-  if (Number.isFinite(statusId)) return statusId === 0;
-  const status = String(fixture["statusName"] ?? "").trim().toLowerCase();
-  return status === "pre-game" || status === "pregame" || status === "not started" ||
-    status === "upcoming";
+  const rawStatusId = fixture["statusId"];
+  if ((typeof rawStatusId !== "number" && typeof rawStatusId !== "string") ||
+      String(rawStatusId).trim() === "") return false;
+  const statusId = Number(rawStatusId);
+  return Number.isSafeInteger(statusId) && statusId === 0;
 }
 
 export function mapOddsPapiSelection(
