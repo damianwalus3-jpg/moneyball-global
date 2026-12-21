@@ -21,7 +21,7 @@ This is evidence that raw model P must not be used as the sole coupon acceptance
 Branch: `fix/adaptive-coupon-market-calibration-20261221`
 
 New helper:
-- `server/utils/coupon-market-calibration.ts`
+- `src/lib/coupon-market-calibration.ts`
 - `server/utils/coupon-market-calibration.test.ts`
 
 Authoritative integration:
