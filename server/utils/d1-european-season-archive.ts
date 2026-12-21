@@ -417,6 +417,43 @@ export function europeanArchiveRetryAt(code: string, detail: string | null, now:
   }
   return new Date(now.getTime() + RETRY_DELAY_MS).toISOString();
 }
+/**
+ * Older production rows may still carry the previous 12-hour backoff even
+ * after the minute-vs-day retry policy was corrected. Bring forward only rows
+ * whose stored provider detail explicitly says "per minute", relative to the
+ * original failed attempt timestamp. Do not touch updated_at: it is the anchor.
+ */
+export function buildLegacyMinuteThrottleRetrySql(): string[] {
+  return [
+    "UPDATE mb_european_archive_catalog " +
+      "SET next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ',updated_at,'+30 minutes') " +
+      "WHERE status='error' AND last_error_code='RATE_LIMIT' " +
+      "AND lower(COALESCE(last_error_detail,'')) LIKE '%per minute%' " +
+      "AND next_attempt_at IS NOT NULL " +
+      "AND next_attempt_at>strftime('%Y-%m-%dT%H:%M:%fZ',updated_at,'+30 minutes')",
+    "UPDATE mb_european_archive_seasons " +
+      "SET next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ',updated_at,'+30 minutes') " +
+      "WHERE status='error' AND last_error_code='RATE_LIMIT' " +
+      "AND lower(COALESCE(last_error_detail,'')) LIKE '%per minute%' " +
+      "AND next_attempt_at IS NOT NULL " +
+      "AND next_attempt_at>strftime('%Y-%m-%dT%H:%M:%fZ',updated_at,'+30 minutes')",
+    "UPDATE mb_european_archive_seasons " +
+      "SET standings_next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ',updated_at,'+30 minutes') " +
+      "WHERE standings_status='error' AND standings_last_error_code='RATE_LIMIT' " +
+      "AND lower(COALESCE(standings_last_error_detail,'')) LIKE '%per minute%' " +
+      "AND standings_next_attempt_at IS NOT NULL " +
+      "AND standings_next_attempt_at>strftime('%Y-%m-%dT%H:%M:%fZ',updated_at,'+30 minutes')",
+  ];
+}
+
+async function rescheduleLegacyMinuteThrottleRetries(db: D1DatabaseBinding): Promise<void> {
+  const statements = buildLegacyMinuteThrottleRetrySql().map((sql) => db.prepare(sql));
+  const results = await db.batch(statements);
+  if (results.some((result) => result.success === false)) {
+    throw new Error("EUROPEAN_ARCHIVE_LEGACY_RETRY_RESCHEDULE_FAILED");
+  }
+}
+
 
 function assertBatchSuccess(results: Array<{ success: boolean }>): void {
   if (results.some((result) => !result.success)) throw new Error("EUROPEAN_ARCHIVE_D1_BATCH_FAILED");
@@ -583,6 +620,21 @@ export async function runD1EuropeanArchiveBatch(
   // The results sync and archive importer share the same API-Football key.
   // Respect durable RATE_LIMIT state before requesting catalogue, fixtures,
   // standings or xG statistics; never move to another row after a global limit.
+  // Reschedule only legacy per-minute throttle errors created under the old 12-hour policy.
+  // This is a D1-only repair and does not bypass the shared cooldown or spend API quota.
+  try {
+    await rescheduleLegacyMinuteThrottleRetries(db);
+  } catch {
+    summary.ok = false;
+    summary.errors.push({
+      code: "ARCHIVE_RETRY_RESCHEDULE_FAILED",
+      message: "Nie udało się odświeżyć terminów ponowienia starych błędów limitu minutowego.",
+      http_status: null,
+      detail: null,
+    });
+    return summary;
+  }
+
   const apiFootballCooldown = await readD1ApiFootballCircuitBreaker(db,now);
   if (apiFootballCooldown.blocked) {
     summary.api_football_deferred = true;
