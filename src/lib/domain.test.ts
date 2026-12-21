@@ -133,11 +133,11 @@ describe("expanded automatic package request IDs", () => {
     const secondMain = dailyCouponPackageRequestId("2026-12-18", "MAIN", 1);
     const thirdMain = dailyCouponPackageRequestId("2026-12-18", "MAIN", 2);
     expect(firstMain).toBe("00000000-0000-4000-8000-202612181001");
-    expect(secondMain).toBe("00000000-0000-4000-8000-202612181002");
-    expect(thirdMain).toBe("00000000-0000-4000-8000-202612181003");
+    expect(secondMain).toBe("00000000-0000-4000-8000-202612181011");
+    expect(thirdMain).toBe("00000000-0000-4000-8000-202612181021");
     expect(new Set([firstMain, secondMain, thirdMain]).size).toBe(3);
     expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", -1)).toThrow();
-    expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", 999)).toThrow();
+    expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", 99)).toThrow();
   });
 });
 
