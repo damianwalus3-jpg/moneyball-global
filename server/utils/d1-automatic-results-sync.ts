@@ -53,7 +53,7 @@ type DueMatch = D1DueMatch;
 
 export function isD1TheSportsDbRateLimitError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');
-  return /\\b429\\b|rate[\\s_-]?limit|too many requests/i.test(message);
+  return /\b429\b|rate[\s_-]?limit|too many requests/i.test(message);
 }
 
 export function shouldRequestD1TheSportsDb(remainingQueries: number, rateLimitedThisRun: boolean): boolean {
@@ -1204,6 +1204,8 @@ export interface D1ResultSyncSummary {
   the_sports_db_queries?: number;
   the_sports_db_fixtures_received?: number;
   the_sports_db_confirmations?: number;
+  the_sports_db_rate_limited?: boolean;
+  the_sports_db_requests_skipped_after_rate_limit?: number;
   the_sports_db_rate_limited?: boolean;
   the_sports_db_requests_skipped_after_rate_limit?: number;
   openligadb_leagues_queried?: string[];
