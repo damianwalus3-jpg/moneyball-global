@@ -418,9 +418,8 @@ function Kupony() {
                   saved_quote_odds: currentOddsByMatch.get(linkedMatchId)?.odds ?? null,
                 };
               });
-              const savedQuoteLegCount = currentOddsByMatch.size;
               const expectedLegCount = coupon.coupon_type === "JACKPOT"
-                ? Math.max(3, savedQuoteLegCount > 0 ? savedQuoteLegCount : couponLegs.length)
+                ? Math.max(3, couponLegs.length)
                 : undefined;
               const totals = getCouponDisplayTotals(coupon, displayLegPrices, expectedLegCount);
               const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices, expectedLegCount);
