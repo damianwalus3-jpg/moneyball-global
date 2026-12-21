@@ -394,6 +394,8 @@ export function buildChronologicalMarketConsensusReport(
     const capturedMs = Date.parse(String(value["captured_at"] ?? ""));
     const spread = Number(value["snapshot_spread_ms"]);
     if (String(value["method"] ?? "") !== "PROPORTIONAL_NO_VIG_MEDIAN" ||
+        String(value["market"] ?? "").toUpperCase() !== String(row.market).toUpperCase() ||
+        String(value["selection"] ?? "").toUpperCase() !== String(row.selection).toUpperCase() ||
         market == null || !Number.isSafeInteger(bookmakerCount) || bookmakerCount < 2 ||
         !Number.isFinite(capturedMs) || capturedMs > createdMs || capturedMs >= kickoffMs ||
         !Number.isFinite(spread) || spread < 0 || spread > 15 * 60 * 1000) continue;
