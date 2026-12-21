@@ -50,13 +50,13 @@ export function hasCompleteOddsPagination(input: {
   pagesTotal: unknown;
   eligibleFixtures: unknown;
 }): boolean {
-  const fetched = Number(input.pagesFetched);
-  const total = Number(input.pagesTotal);
-  const fixtures = Number(input.eligibleFixtures);
+  const fetched = input.pagesFetched;
+  const total = input.pagesTotal;
+  const fixtures = input.eligibleFixtures;
   if (input.complete !== true ||
-      !Number.isSafeInteger(fetched) || fetched < 0 ||
-      !Number.isSafeInteger(total) || total < 0 ||
-      !Number.isSafeInteger(fixtures) || fixtures < 0 ||
+      typeof fetched !== "number" || !Number.isSafeInteger(fetched) || fetched < 0 ||
+      typeof total !== "number" || !Number.isSafeInteger(total) || total < 0 ||
+      typeof fixtures !== "number" || !Number.isSafeInteger(fixtures) || fixtures < 0 ||
       fetched !== total) return false;
   return total > 0 || fixtures === 0;
 }
