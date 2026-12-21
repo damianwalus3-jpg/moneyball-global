@@ -12,11 +12,11 @@ import {
 describe("coupon history return aggregation", () => {
   it("preserves ledger signs so a negative return cannot become a positive payout", () => {
     const sql = buildD1CouponReturnAggregateSql();
-    expect(sql).toContain("ROUND(SUM(amount), 2) AS recorded_return");
+    expect(sql).toContain("ROUND(SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN amount ELSE 0 END), 2) AS recorded_return");
     expect(sql).toContain("owner_id = ?");
     expect(sql).toContain("lower(COALESCE(transaction_type, '')) = 'return'");
     expect(sql).toContain("AS stake_transaction_count");
-    expect(sql).toContain("AS recorded_stake");
+    expect(sql).toContain("AS stake_amount");
     expect(sql).not.toContain("ABS(amount)");
   });
 });
