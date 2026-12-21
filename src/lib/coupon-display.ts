@@ -88,7 +88,9 @@ export function getCouponOddsIntegrity(
   const legacyTotalColumn = validOdds(coupon.total_odds);
   const storedCombinedOdds = combinedColumn ?? legacyTotalColumn;
   const legPrices = legs.map((leg) => validOdds(leg.odds) ?? validOdds(leg.saved_quote_odds));
-  const requiredLegCount = expectedLegCount ?? (coupon.coupon_type === "JACKPOT" ? Math.max(3, legs.length) : coupon.target_legs);
+  const requiredLegCount = coupon.coupon_type === "JACKPOT"
+    ? Math.max(3, expectedLegCount ?? legs.length)
+    : expectedLegCount ?? coupon.target_legs;
   const completeLegPrices = legs.length > 0 &&
     legs.length === requiredLegCount &&
     legPrices.every((price) => price != null);
