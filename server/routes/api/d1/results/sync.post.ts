@@ -26,13 +26,9 @@ export default defineHandler(async (event) => {
   const runId = crypto.randomUUID();
 
   try {
-    const active = await db.prepare(
-      "SELECT id FROM moneyball_result_sync_runs WHERE status = 'running' AND scheduled_at >= ? LIMIT 1",
-    ).bind(cutoff).first<{ id: string }>();
-    if (active) {
-      return jsonResponse({ ok: false, error: "RESULT_SYNC_ALREADY_RUNNING" }, 409);
-    }
-
+    // Claim the shared result-sync slot in one conditional INSERT. A separate
+    // SELECT followed by INSERT is racy: manual and scheduled invocations can
+    // both observe an empty slot and then start concurrently.
     // Reuse a very recent completed run rather than hitting the free result
     // feeds again when the coupons page is opened or refreshed repeatedly.
     const recent = await db.prepare(
@@ -71,10 +67,15 @@ export default defineHandler(async (event) => {
       "INSERT INTO moneyball_result_sync_runs " +
       "(id, scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
       "verified_results_saved, void_fixtures, predictions_settled, coupons_settled, provider_errors, summary) " +
-      "VALUES (?, ?, NULL, 'running', 0, 0, 0, 0, 0, 0, '[]', ?)",
-    ).bind(runId, scheduledAt, JSON.stringify({ phase: "manual", owner_id: user.id })).run();
+      "SELECT ?, ?, NULL, 'running', 0, 0, 0, 0, 0, 0, '[]', ? " +
+      "WHERE NOT EXISTS (SELECT 1 FROM moneyball_result_sync_runs " +
+      "WHERE status = 'running' AND scheduled_at >= ?)",
+    ).bind(runId, scheduledAt, JSON.stringify({ phase: "manual", owner_id: user.id }), cutoff).run();
     if (!startRecord.success) {
       return jsonResponse({ ok: false, error: "RESULT_SYNC_START_FAILED" }, 503);
+    }
+    if (startRecord.meta.changes !== 1) {
+      return jsonResponse({ ok: false, error: "RESULT_SYNC_ALREADY_RUNNING" }, 409);
     }
 
     let summary: D1ResultSyncSummary;
