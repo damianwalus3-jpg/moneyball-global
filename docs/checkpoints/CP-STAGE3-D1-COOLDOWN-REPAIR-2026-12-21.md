@@ -24,14 +24,14 @@ The underlying production exception was not exposed by the old catch block. Ther
 
 ## Changes prepared
 
-1. All cooldown JSON reads now pass a `CASE WHEN json_valid(summary) THEN summary ELSE '{}'` guard before `json_extract`. Malformed legacy summary text can no longer abort the whole shared-cooldown query.
+1. All cooldown JSON reads now pass a `CASE WHEN json_valid(summary) THEN summary ELSE '{}'` guard before `json_extract`. Malformed legacy summary text can no longer abort the whole shared-cooldown query. A malformed, recent result-sync summary is separately treated as an invalid active cooldown for the normal 30-minute window, so the guard never turns an unknown rate-limit state into permission to call the provider.
 2. The read-only cooldown query retries D1 overload errors (7429 / overloaded) up to two times after the initial attempt, with bounded exponential backoff and jitter. Other errors are not retried.
 3. On continued failure, the app still fails closed for five minutes. It now stores a non-sensitive diagnostic class in the result-sync summary: malformed JSON, overload, SQL/schema, transient or generic read error. Raw SQL errors, row contents, tokens and provider keys are not exposed.
 4. TheSportsDB's existing maximum of eight queries per scheduled run remains unchanged. Within selected dates, fixtures linked to active coupons are now checked before background fixtures, with deterministic kickoff/id ordering. The existing independent-source agreement and exact-match checks remain unchanged.
 
 ## Validation
 
-- Local SQLite reproduction: query executed successfully with a deliberately malformed historical `summary` row while still returning the active valid cooldown marker.
+- Local SQLite reproduction: query executed successfully with a deliberately malformed historical `summary` row; a recent malformed result-sync summary also produces `COOLDOWN_STATE_INVALID` and remains fail-closed when no valid cooldown row exists.
 - Added tests for guarded JSON SQL, error classification, bounded D1 overload retries and active coupon fixture ordering.
 - GitHub CI / TypeScript / production build / Cloudflare deployment: pending PR validation.
 
