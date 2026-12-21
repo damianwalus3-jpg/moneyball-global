@@ -1113,8 +1113,9 @@ export default defineHandler(async(event)=>{
         else if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"Terminarz API-Football objął "+matches.length+" europejskich meczów. Kursy dopasowano po niezmiennym ID wydarzenia; zaimportowano "+imported+" kursów.",http_status:200};
         else if(importDiagnostic.provider_fixtures===0&&browserBookmakerQueries.some(query=>query.status==="skipped_quota"))apiDiagnostic={code:"BOOKMAKER_QUERIES_SKIPPED_QUOTA",message:"Zapytania o kursy bukmacherów pominięto z powodu limitu lub braku potwierdzenia planu API-Football. Sprawdź pakiet i pozostały limit; nie ponawiaj skanu.",http_status:200};
         else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Terminarz "+matches.length+" meczów został pobrany, ale API-Football nie udostępniło kursów przedmeczowych na tę datę.",http_status:200};
-        else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Nie dopasowano ID meczu; nazwy drużyn pasowały w "+importDiagnostic.team_names_matched+" pozycjach, ale różniła się godzina rozpoczęcia.",http_status:200};
-        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"Kursy API-Football nie wskazywały żadnego ID z dziennego terminarza. Przykładowe pozycje API: "+importDiagnostic.unmatched_samples.join("; ")+".",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Kraj i liga pasowały, ale godzina rozpoczęcia różniła się dla "+importDiagnostic.team_names_matched+" par drużyn.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.scope_mismatch_fixtures>0)apiDiagnostic={code:"FIXTURE_SCOPE_MISMATCH",message:"Nazwy drużyn pasowały, ale kraj lub rozgrywki dostawcy nie odpowiadały meczu w terminarzu. Takich kursów celowo nie przypisano.",http_status:200};
+        else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"Kursy API-Football nie wskazywały żadnego wydarzenia z dziennego terminarza. Przykładowe pozycje API: "+importDiagnostic.unmatched_samples.join("; ")+".",http_status:200};
         else if(importDiagnostic.stale_odds_updates>0&&importDiagnostic.observed_bookmakers.length>0&&importDiagnostic.mapped_quotes===0)apiDiagnostic={code:"STALE_BOOKMAKER_ODDS",message:"API zwróciło kursy z "+importDiagnostic.observed_bookmakers.join(", ")+", ale wszystkie dopasowane aktualizacje kursów przekroczyły limit świeżości 6 godzin ("+importDiagnostic.stale_odds_updates+" pozycji). Nie zatwierdzono nieaktualnych kursów.",http_status:200};
         else if(importDiagnostic.missing_odds_updates>0&&importDiagnostic.odds_rows_with_bookmakers===0)apiDiagnostic={code:"ODDS_UPDATE_TIMESTAMP_MISSING",message:"API dopasowało mecze, ale nie podało wiarygodnego czasu aktualizacji kursów; bez niego nie można potwierdzić świeżości.",http_status:200};
         else if(importDiagnostic.odds_rows_with_bookmakers===0)apiDiagnostic={code:"NO_BOOKMAKER_DATA_FOR_FIXTURES",message:"API dopasowało "+importDiagnostic.matched_fixtures+" pozycji kursowych, ale nie zwróciło żadnej grupy bukmacherskiej dla tych meczów.",http_status:200};
@@ -1442,7 +1443,8 @@ export default defineHandler(async(event)=>{
         +(importDiagnostic?"; odpowiedź API: "+importDiagnostic.provider_fixtures
           +" pozycji; dopasowane mecze: "+importDiagnostic.matched_fixtures
           +"; dopasowane po ID: "+importDiagnostic.matched_by_fixture_id
-          +"; dopasowane nazwy drużyn: "+importDiagnostic.team_names_matched
+          +"; dopasowane nazwy drużyn w tym samym kraju i lidze: "+importDiagnostic.team_names_matched
+          +"; rozbieżność kraju/ligi: "+importDiagnostic.scope_mismatch_fixtures
           +"; różnica godzin: "+importDiagnostic.time_mismatch_fixtures
           +"; rozpoczęte/zakończone kursy: "+importDiagnostic.started_or_finished_fixtures
           +"; bukmacherzy z zaakceptowanymi kursami: "+importDiagnostic.bookmakers_with_quotes
