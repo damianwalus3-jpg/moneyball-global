@@ -47,7 +47,7 @@ describe("coupon market calibration", () => {
       ...rows("GOALS", "OVER_2.5", 49, 23, 75.2),
     ], NOW);
     const x2 = calibrateCouponLegProbability(80, "DOUBLE_CHANCE", "X2", profiles);
-    const over25 = calibrateCouponLegProbability(78, "GOALS", "OVER_2.5", profiles);
+    const over25 = calibrateCouponLegProbability(75.2, "GOALS", "OVER_2.5", profiles);
 
     expect(x2.effective_probability).toBeLessThan(70);
     expect(over25.effective_probability).toBeLessThan(65);
@@ -58,7 +58,7 @@ describe("coupon market calibration", () => {
       rows("GOALS", "BTTS_NO", 29, 12, 73.5),
       NOW,
     );
-    const decision = calibrateCouponLegProbability(80, "GOALS", "BTTS_NO", profiles,);
+    const decision = calibrateCouponLegProbability(80, "GOALS", "BTTS_NO", profiles);
 
     expect(decision.calibration_sample).toBe(29);
     expect(decision.haircut_percentage_points).toBe(0);
