@@ -50,3 +50,18 @@ Branch: `fix/highlightly-resume-two-page-pagination-20261221`
 - The next main result-sync scheduled run at 21:30 UTC is still the first post-PR #401 production verification of the D1 cooldown query.
 - Authenticated Android E2E for Coupons, History, Bankroll, Statistics and Tracker remains required.
 - Do not set `production_cutover=true` or claim Stage 3 100% before those gates pass.
+
+
+## Additional correctness guard
+
+- Each returned page must contain exactly `min(pagination.limit, totalCount - offset)` records before its offset can advance. A short/incomplete page is rejected with `HIGHLIGHTLY_PAGINATION_PAGE_INCOMPLETE`; no cursor is saved for that run.
+- Page limit is read from the provider response and is capped at 100. The cursor supports provider-defined page increments instead of assuming every API response uses exactly 100.
+- The first downloaded page(s) are persisted as exact rows in `moneyball_highlightly_observations`. Main automatic result sync loads those fresh stored observations through `getD1FreshHighlightlyResults` and uses them only as one independent confirmation candidate alongside FootyNomad, ESPN, OpenLigaDB, OpenMatchday and other sources. The separate pagination cursor therefore does not make earlier pages disappear from later settlement attempts.
+
+## Latest test coverage
+
+- 355-result first run returns 200 records and offset 200 after exactly two requests.
+- Resumed run starting at offset 200 fetches offsets 200 and 300, returns the remaining 155 records and no next cursor.
+- A zero remaining quota header stops after the current page and returns the next offset for a 24-hour pause.
+- Incomplete page record counts are rejected before the offset advances.
+- Cursor validation rejects malformed JSON, impossible dates, non-positive offsets, completed offsets, invalid backoff timestamps and cursors older than 36 hours.
