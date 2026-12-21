@@ -136,7 +136,9 @@ export function summarizeTeamForm(
     }
     const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
     if (!Number.isFinite(kickoffMs)) continue;
-    if (asOfMs != null && (!Number.isFinite(asOfMs) || kickoffMs >= asOfMs)) continue;
+    // Fail closed on near-overlapping fixtures: the score may not have been available
+    // when the target match kicked off, even if the historical fixture had already started.
+    if (asOfMs != null && (!Number.isFinite(asOfMs) || kickoffMs + MINIMUM_RESULT_AVAILABILITY_DELAY_MS >= asOfMs)) continue;
     if (asOfMs != null && maxAgeMs != null &&
         (!Number.isFinite(maxAgeMs) || maxAgeMs < 0 || asOfMs - kickoffMs > maxAgeMs)) continue;
     const isHome = teamNamesMatch(row.home_team, team);
@@ -260,6 +262,9 @@ interface WeightedGoalStats {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Historical result feeds do not consistently expose the final-whistle/score-availability time.
+// A kickoff alone is not proof that its final score was known to a later same-day fixture.
+const MINIMUM_RESULT_AVAILABILITY_DELAY_MS = 3 * 60 * 60 * 1000;
 
 function weightedGoalStats(
   games: RecentTeamGame[],

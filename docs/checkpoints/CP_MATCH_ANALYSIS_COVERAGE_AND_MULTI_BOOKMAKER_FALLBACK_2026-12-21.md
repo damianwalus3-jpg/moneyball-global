@@ -170,3 +170,13 @@ Data: 2026-12-21
 - PR #395 pozostaje otwarty i Draft. Nie wykonano merge ani wdrożenia Workera.
 - Nie wykonano uwierzytelnionego live skanu Android E2E; aplikacja produkcyjna nadal wymaga testu po wdrożeniu.
 - Żaden z tych testów nie dowodzi wzrostu trafności typów lub ROI. Do tego potrzebna jest chronologiczna próba forward z rozliczonymi prognozami i potwierdzonymi kursami.
+
+
+## Stage 1 audit addendum — result availability and chronological integrity
+
+- Confirmed a chronology gap: API-Football history synchronization stores the fixture kickoff in `match_results.finished_at`, so this field is not a reliable final-whistle/score-availability timestamp for those imported results.
+- The model previously accepted any result with kickoff strictly before the target kickoff. A prior match could therefore still have been in progress when its recorded full-time score was used by a later target fixture.
+- Added a conservative three-hour minimum result-availability delay in `summarizeTeamForm`. A historical result is usable only when its kickoff plus three hours is strictly earlier than the target kickoff. The guard applies to all source types because the live history interface does not consistently provide a trustworthy final-whistle timestamp.
+- Added a regression case for a match starting 3h01m before kickoff (eligible) and a match starting exactly 3h before kickoff (excluded), in addition to the at/after-kickoff exclusions.
+- This change reduces near-same-day history rather than guessing that a result was already known. It does not change model coefficients, market thresholds, odds rules, or coupon logic.
+- The three-hour delay is a conservative availability proxy, not a provider-supplied final-whistle timestamp. Chronological benchmarks and CI must pass before this audit item is considered verified.

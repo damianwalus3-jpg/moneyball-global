@@ -349,14 +349,24 @@ describe("D1 Poisson prediction engine", () => {
   it("uses only matches before the analysed kickoff and within the configured lookback", () => {
     const cutoffRows: HistoricalMatchRow[] = [
       {
-        id: "before-kickoff",
+        id: "outside-result-availability-window",
         home_team: "Arsenal",
         away_team: "Chelsea",
         country: "England",
-        kickoff_at: "2026-12-10T09:00:00.000Z",
+        kickoff_at: "2026-12-10T08:59:00.000Z",
         home_score: 2,
         away_score: 0,
         source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "within-result-availability-window",
+        home_team: "Arsenal",
+        away_team: "Tottenham",
+        country: "England",
+        kickoff_at: "2026-12-10T09:00:00.000Z",
+        home_score: 4,
+        away_score: 0,
+        source_type: "OWNER_VERIFIED",
       },
       {
         id: "at-kickoff",
@@ -398,7 +408,8 @@ describe("D1 Poisson prediction engine", () => {
     expect(form.matches).toBe(1);
     expect(form.archive_matches).toBe(1);
     expect(form.owner_verified_matches).toBe(0);
-    expect(form.last10[0]?.date).toBe("2026-12-10T09:00:00.000Z");
+    expect(form.last10[0]?.date).toBe("2026-12-10T08:59:00.000Z");
+    expect(form.recent_matches.some((game) => game.source_match_id === "within-result-availability-window")).toBe(false);
   });
   it("uses league-relative attack and defence strengths only when valid league averages are supplied", () => {
     const home = summarizeTeamForm(rows, "Arsenal");
