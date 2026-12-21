@@ -856,10 +856,10 @@ export function buildCouponBatchSeries<T extends {
     const next = buildCouponBatch(remaining, 1)[0];
     if (!next?.length) break;
     output.push(next);
-    const selected = new Set(next.map(couponCandidateMarketSelectionKey));
+    const selectedFixtures = new Set(next.map(couponFixtureKey));
     for (let cursor = remaining.length - 1; cursor >= 0; cursor -= 1) {
       const candidate = remaining[cursor];
-      if (candidate && selected.has(couponCandidateMarketSelectionKey(candidate))) remaining.splice(cursor, 1);
+      if (candidate && selectedFixtures.has(couponFixtureKey(candidate))) remaining.splice(cursor, 1);
     }
   }
   return output;
