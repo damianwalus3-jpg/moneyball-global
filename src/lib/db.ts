@@ -731,6 +731,7 @@ export interface CouponFinanceTypePeriod extends CouponFinancePeriod {
   won: number;
   lost: number;
   void: number;
+  cancelled?: number;
 }
 export interface CouponFinanceSummary {
   day: CouponFinancePeriod;
