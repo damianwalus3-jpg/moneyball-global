@@ -364,6 +364,7 @@ export function buildChronologicalMarketConsensusReport(
     match_id: string;
     kickoff_at: string;
     created_at: string;
+    tie_key: string;
     model: number;
     market: number;
     hit: boolean;
@@ -395,6 +396,7 @@ export function buildChronologicalMarketConsensusReport(
       match_id: row.match_id,
       kickoff_at: row.kickoff_at,
       created_at: String(row.created_at ?? ""),
+      tie_key: String(row.market) + "|" + String(row.selection),
       model,
       market,
       hit: status === "won",
@@ -404,9 +406,7 @@ export function buildChronologicalMarketConsensusReport(
         (model === current.model && (
           candidate.created_at < current.created_at ||
           (candidate.created_at === current.created_at &&
-            (String(row.market) + "|" + String(row.selection)).localeCompare(
-              (String(current.match_id) + "|" + String(current.created_at))
-            ) < 0)
+            candidate.tie_key.localeCompare(current.tie_key) < 0)
         ))) {
       bestByFixture.set(row.match_id, candidate);
     }
