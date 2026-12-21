@@ -754,7 +754,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_odds_complete).toBe(true);
   });
 
-  it("probes a missing future fixture by ID when its league advertises odds coverage", async () => {
+  it("probes a missing future fixture by ID when league odds coverage is unknown", async () => {
     saveBrowserApiFootballKey(KEY);
     const date = brusselsDateKey();
     const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
@@ -778,7 +778,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
-      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1810, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1810, "Premier League", "England")], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
       .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(targetedOdds)
