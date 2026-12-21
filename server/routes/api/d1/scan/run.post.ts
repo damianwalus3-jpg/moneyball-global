@@ -689,7 +689,7 @@ async function importOddsPapi(
                 observedAt: capturedAt,
                 freshnessFlags: {
                   bookmakerIsActive: bookmaker["bookmakerIsActive"] === true,
-                  bookmakerSuspended: bookmaker["suspended"] === true,
+                  bookmakerSuspended: String(bookmaker["suspended"] ?? "").toLowerCase() === "true",
                   marketActive: (marketValue as Record<string, unknown>)["marketActive"] === true,
                   priceActive: price["active"] === true,
                 },
@@ -1183,7 +1183,7 @@ export default defineHandler(async(event)=>{
       oddsProviderStats={
         status:"no_quotes",requests:0,tournaments_checked:0,provider_fixtures:0,
         matched_fixtures:0,fixtures_queried:0,fixtures_with_quotes:0,quotes_saved:0,
-        stale_quotes:0,missing_timestamps:0,bookmakers_available:0,bookmakers_with_quotes:0,
+        older_price_change_timestamps:0,missing_timestamps:0,bookmakers_available:0,bookmakers_with_quotes:0,
         bookmaker_names:[],quota_skipped_fixtures:0,
       };
     }
