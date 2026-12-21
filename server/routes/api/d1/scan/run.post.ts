@@ -129,10 +129,10 @@ async function readExistingPredictions(
     const chunk=ids.slice(offset,offset+70),placeholders=chunk.map(()=>"?").join(",");
     const results=await Promise.all(stores.map(async store=>{
       const result=await store.db.prepare(
-        "SELECT id,match_id,market,selection,odds,created_at,verdict,data_coverage FROM predictions WHERE owner_id=? AND match_id IN ("+placeholders+") ORDER BY created_at ASC,id ASC"
+        "SELECT id,match_id,model_version,market,selection,odds,created_at,verdict,data_coverage FROM predictions WHERE owner_id=? AND match_id IN ("+placeholders+") ORDER BY created_at ASC,id ASC"
       ).bind(owner,...chunk).all<Record<string,unknown>>();
       return (result.results??[]).map(row=>({
-        id:String(row["id"]),match_id:String(row["match_id"]),market:String(row["market"]),
+        id:String(row["id"]),match_id:String(row["match_id"]),model_version:row["model_version"]==null?null:String(row["model_version"]),market:String(row["market"]),
         selection:String(row["selection"]),odds:row["odds"]==null?null:Number(row["odds"]),
         created_at:String(row["created_at"]??""),verdict:row["verdict"]==null?null:String(row["verdict"]),
         data_coverage:row["data_coverage"] as Record<string,unknown>|string|null,storage:store.name,
@@ -1016,7 +1016,7 @@ export default defineHandler(async(event)=>{
     const now=new Date().toISOString();
     const predictionByKey=new Map<string,ExistingPredictionQuote[]>();
     for(const row of priorPredictions){
-      const key=row.match_id+"|"+row.market.toUpperCase()+"|"+row.selection.toUpperCase();
+      const key=row.match_id+"|"+String(row.model_version??"")+"|"+row.market.toUpperCase()+"|"+row.selection.toUpperCase();
       const list=predictionByKey.get(key)??[];list.push(row);predictionByKey.set(key,list);
     }
     for(const match of matches){
@@ -1036,11 +1036,11 @@ export default defineHandler(async(event)=>{
       ];
       for(const pick of markets){
         if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
-        const predictionKey=match.id+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
+        const predictionKey=match.id+"|"+MODEL+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
         const previous=predictionByKey.get(predictionKey)??[];
         const marketConsensusSnapshot=pick.probability==null?null:
           marketConsensusSnapshots.find(item=>item.market===pick.market&&item.selection===pick.selection)??null;
-        const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection);
+        const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection,MODEL);
         if(frozen){
           if(pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
           lockedPredictionsReused++;
@@ -1103,7 +1103,7 @@ export default defineHandler(async(event)=>{
           deferredUnpricedPredictions++;
           continue;
         }
-        if(!quote&&hasPriorUnpricedPrediction(previous,match.id,pick.market,pick.selection)){
+        if(!quote&&hasPriorUnpricedPrediction(previous,match.id,pick.market,pick.selection,MODEL)){
           duplicateUnpricedSkipped++;
           rejected++;
           continue;
