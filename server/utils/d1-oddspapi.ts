@@ -67,6 +67,19 @@ export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAcc
   };
 }
 
+
+/** Redact OddsPapi credentials from provider/network errors before they enter logs or API diagnostics. */
+export function redactOddsPapiSecret(value: unknown, apiKey: string): string {
+  let message = String(value ?? "ODDSPAPI_PROVIDER_ERROR");
+  const secret = apiKey.trim();
+  if (secret) {
+    for (const candidate of new Set([secret, encodeURIComponent(secret)])) {
+      if (candidate) message = message.split(candidate).join("[REDACTED]");
+    }
+  }
+  return message.replace(/([?&]apiKey=)[^&\\s"'<>]+/gi, "$1[REDACTED]");
+}
+
 export function isOddsPapiKeyConfigured(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
