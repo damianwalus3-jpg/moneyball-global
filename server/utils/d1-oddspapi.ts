@@ -77,7 +77,7 @@ export function redactOddsPapiSecret(value: unknown, apiKey: string): string {
       if (candidate) message = message.split(candidate).join("[REDACTED]");
     }
   }
-  return message.replace(/([?&]apiKey=)[^&\\s"'<>]+/gi, "$1[REDACTED]");
+  return message.replace(/([?&]apiKey=)[^&\s"'<>]+/gi, "$1[REDACTED]");
 }
 
 export function isOddsPapiKeyConfigured(value: unknown): boolean {
