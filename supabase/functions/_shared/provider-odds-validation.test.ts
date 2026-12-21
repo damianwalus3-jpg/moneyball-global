@@ -31,6 +31,40 @@ Deno.test("accepts fresh confirmed pre-match odds from any named bookmaker", () 
   if (isFreshConfirmedProviderQuote({ ...fresh, provider_polled_at: undefined }, now)) throw new Error("Missing provider poll timestamp must be rejected.");
 });
 
+Deno.test("accepts an old OddsPapi price-change time when the active quote was just captured", () => {
+  const quietOddsPapiQuote = {
+    ...fresh,
+    provider: "OddsPapi",
+    captured_at: "2026-11-18T07:59:30.000Z",
+    provider_polled_at: "2026-11-18T07:59:30.000Z",
+    price_timestamp: "2026-11-15T07:00:00.000Z",
+  };
+  if (!isFreshConfirmedProviderQuote(quietOddsPapiQuote, now)) {
+    throw new Error("An unchanged but currently active OddsPapi price must remain usable.");
+  }
+  if (isFreshConfirmedProviderQuote({
+    ...quietOddsPapiQuote,
+    captured_at: "2026-11-18T01:00:00.000Z",
+  }, now)) {
+    throw new Error("A stale OddsPapi snapshot must still be rejected.");
+  }
+  if (isFreshConfirmedProviderQuote({
+    ...quietOddsPapiQuote,
+    price_timestamp: "2026-11-18T08:01:00.000Z",
+  }, now)) {
+    throw new Error("A future last-change timestamp must be rejected.");
+  }
+});
+
+Deno.test("continues to require a six-hour price timestamp for API-Football quotes", () => {
+  if (isFreshConfirmedProviderQuote({
+    ...fresh,
+    price_timestamp: "2026-11-18T01:00:00.000Z",
+  }, now)) {
+    throw new Error("An old API-Football quote timestamp must still be rejected.");
+  }
+});
+
 Deno.test("prefers Bwin over a newer non-Belgian quote while the Bwin price remains fresh", () => {
   const olderBwin = { ...fresh, bookmaker: "Bwin Belgium", captured_at: "2026-11-18T07:20:00.000Z" };
   const newerBet365 = { ...fresh, bookmaker: "Bet365", captured_at: "2026-11-18T07:45:00.000Z" };
