@@ -16,7 +16,7 @@ describe("coupon history return aggregation", () => {
     expect(sql).toContain("owner_id = ?");
     expect(sql).toContain("lower(COALESCE(transaction_type, '')) = 'return'");
     expect(sql).toContain("AS stake_transaction_count");
-    expect(sql).toContain("AS stake_amount");
+    expect(sql).toContain("AS recorded_stake");
     expect(sql).not.toContain("ABS(amount)");
   });
 });
