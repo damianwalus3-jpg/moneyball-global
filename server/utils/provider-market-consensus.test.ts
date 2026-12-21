@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildMarketOddsFairSnapshot,
   buildMarketOddsShadowReport,
+  buildMarketConsensusSettlementReport,
   type MarketConsensusPrediction,
   type MarketConsensusQuote,
 } from "./provider-market-consensus";
@@ -164,5 +166,149 @@ describe("read-only no-vig provider market consensus", () => {
     expect(report.predictions_reviewed).toBe(1);
     expect(report.predictions_with_consensus).toBe(1);
     expect(report.groups[0]?.mean_model_probability_percent).toBe(72);
+  });
+});
+
+
+describe("durable pre-match no-vig market snapshots", () => {
+  it("creates a synchronized median fair-probability snapshot from two books", () => {
+    const quotes = [
+      quote("Bwin", "1X2", "1", 2.00),
+      quote("Bwin", "1X2", "X", 3.30),
+      quote("Bwin", "1X2", "2", 4.00),
+      quote("Unibet", "1X2", "1", 2.10),
+      quote("Unibet", "1X2", "X", 3.20),
+      quote("Unibet", "1X2", "2", 3.80),
+    ];
+    const snapshot = buildMarketOddsFairSnapshot(quotes, "match-1", "1X2", "1", now);
+    expect(snapshot).not.toBeNull();
+    expect(snapshot).toMatchObject({
+      method: "NO_VIG_BOOKMAKER_MEDIAN_V1",
+      match_id: "match-1",
+      market: "1X2",
+      selection: "1",
+      bookmaker_count: 2,
+      snapshot_at: "2026-12-20T17:55:00.000Z",
+    });
+    expect(snapshot!.fair_probability_percent).toBeGreaterThan(45);
+    expect(snapshot!.fair_probability_percent).toBeLessThan(50);
+  });
+
+  it("derives Double Chance from the same complete 1X2 vectors", () => {
+    const quotes = [
+      quote("Bwin", "1X2", "1", 2.00),
+      quote("Bwin", "1X2", "X", 3.30),
+      quote("Bwin", "1X2", "2", 4.00),
+      quote("Unibet", "1X2", "1", 2.10),
+      quote("Unibet", "1X2", "X", 3.20),
+      quote("Unibet", "1X2", "2", 3.80),
+    ];
+    const snapshot = buildMarketOddsFairSnapshot(quotes, "match-1", "DOUBLE_CHANCE", "1X", now);
+    expect(snapshot?.bookmaker_count).toBe(2);
+    expect(snapshot!.fair_probability_percent).toBeGreaterThan(70);
+  });
+
+  it("does not save a single-bookmaker or time-misaligned snapshot", () => {
+    const singleBook = [
+      quote("Bwin", "1X2", "1", 2.00),
+      quote("Bwin", "1X2", "X", 3.30),
+      quote("Bwin", "1X2", "2", 4.00),
+    ];
+    expect(buildMarketOddsFairSnapshot(singleBook, "match-1", "1X2", "1", now)).toBeNull();
+
+    const misaligned = [
+      quote("Bwin", "1X2", "1", 2.00),
+      quote("Bwin", "1X2", "X", 3.30),
+      quote("Bwin", "1X2", "2", 4.00),
+      quote("Unibet", "1X2", "1", 2.10, {
+        captured_at: "2026-12-20T17:30:00.000Z",
+        provider_polled_at: "2026-12-20T17:29:00.000Z",
+        price_timestamp: "2026-12-20T17:28:00.000Z",
+      }),
+      quote("Unibet", "1X2", "X", 3.20, {
+        captured_at: "2026-12-20T17:30:00.000Z",
+        provider_polled_at: "2026-12-20T17:29:00.000Z",
+        price_timestamp: "2026-12-20T17:28:00.000Z",
+      }),
+      quote("Unibet", "1X2", "2", 3.80, {
+        captured_at: "2026-12-20T17:30:00.000Z",
+        provider_polled_at: "2026-12-20T17:29:00.000Z",
+        price_timestamp: "2026-12-20T17:28:00.000Z",
+      }),
+    ];
+    expect(buildMarketOddsFairSnapshot(misaligned, "match-1", "1X2", "1", now)).toBeNull();
+  });
+});
+
+describe("prospective market-consensus settlement comparison", () => {
+  function settledRow(index: number, overrides: Record<string, unknown> = {}) {
+    const kickoff = new Date(Date.parse("2026-01-01T12:00:00.000Z") + index * 86_400_000);
+    const kickoffAt = kickoff.toISOString();
+    const snapshot = {
+      method: "NO_VIG_BOOKMAKER_MEDIAN_V1",
+      match_id: "fixture-" + index,
+      market: "1X2",
+      selection: "1",
+      fair_probability_percent: 72,
+      bookmaker_count: 2,
+      snapshot_at: new Date(kickoff.getTime() - 10 * 60_000).toISOString(),
+      snapshot_spread_ms: 60_000,
+      kickoff_at: kickoffAt,
+      bookmakers: [
+        { name: "Bwin", provider: "api-football", fair_probability_percent: 71, captured_at: new Date(kickoff.getTime() - 10 * 60_000).toISOString() },
+        { name: "Unibet", provider: "api-football", fair_probability_percent: 73, captured_at: new Date(kickoff.getTime() - 9 * 60_000).toISOString() },
+      ],
+    };
+    return {
+      match_id: "fixture-" + index,
+      market: "1X2",
+      selection: "1",
+      probability: 70,
+      verdict: "WYBRANY",
+      settlement_status: index % 3 === 0 ? "won" : "lost",
+      verified: 1,
+      created_at: new Date(kickoff.getTime() - 20 * 60_000).toISOString(),
+      data_coverage: { market_consensus_snapshot: snapshot },
+      ...overrides,
+    };
+  }
+
+  it("splits by kickoff chronology and requires 30 fixtures in both validation and holdout", () => {
+    const rows = Array.from({ length: 150 }, (_, index) => settledRow(index));
+    const report = buildMarketConsensusSettlementReport(rows);
+    expect(report.status).toBe("reviewable");
+    expect(report.fixtures).toBe(150);
+    expect(report.development.fixtures).toBe(90);
+    expect(report.validation.fixtures).toBe(30);
+    expect(report.holdout.fixtures).toBe(30);
+    expect(report.live_promotion_allowed).toBe(false);
+  });
+
+  it("uses only one best-probability candidate per fixture and rejects post-kickoff snapshots", () => {
+    const first = settledRow(0);
+    const duplicate = settledRow(0, { probability: 78 });
+    const late = settledRow(1, {
+      data_coverage: {
+        market_consensus_snapshot: {
+          ...((settledRow(1).data_coverage as Record<string, unknown>).market_consensus_snapshot as object),
+          snapshot_at: "2026-01-02T13:00:00.000Z",
+        },
+      },
+    });
+    const report = buildMarketConsensusSettlementReport([first, duplicate, late]);
+    expect(report.fixtures).toBe(1);
+    expect(report.development.moneyball.sample).toBe(1);
+  });
+
+  it("ignores unverified, pending, rejected and malformed legacy snapshots", () => {
+    const rows = [
+      settledRow(0, { verified: 0 }),
+      settledRow(1, { settlement_status: "pending" }),
+      settledRow(2, { verdict: "ODRZUCONY" }),
+      settledRow(3, { data_coverage: "{broken" }),
+    ];
+    const report = buildMarketConsensusSettlementReport(rows);
+    expect(report.fixtures).toBe(0);
+    expect(report.status).toBe("insufficient_sample");
   });
 });
