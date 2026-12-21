@@ -15,6 +15,15 @@ export interface CouponAnalyticsRecord {
   settled_at?: string | null;
 }
 
+/** Canonicalize persisted coupon states, including the legacy US spelling. */
+export function normalizeCouponStatus(value: unknown): string {
+  return String(value ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+}
+
+export function isSettledCouponStatus(value: unknown): boolean {
+  return ["won", "lost", "void", "cancelled", "canceled"].includes(normalizeCouponStatus(value));
+}
+
 export type CouponAnalyticsType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA" | "OTHER";
 export type CouponAnalyticsFilter = "ALL" | CouponAnalyticsType;
 
@@ -88,7 +97,7 @@ export interface CouponLedgerFinancials {
 
 /** Interpret the saved bankroll ledger only; never substitute forecast potential_return. */
 export function getCouponLedgerFinancials(coupon: CouponLedgerFinancialInput): CouponLedgerFinancials {
-  const status = String(coupon.status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+  const status = normalizeCouponStatus(coupon.status);
   if (String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER") {
     return { payout: null, netProfit: null, complete: false };
   }
@@ -152,7 +161,7 @@ export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): Cou
   }
   const coupons = [...unique.values()];
   let won=0,lost=0,pending=0,voided=0,cancelled=0,otherStatus=0;
-  const statusOf=(coupon:CouponAnalyticsRecord)=>String(coupon.status??"").trim().toLowerCase().replace(/[ -]+/g,"_");
+  const statusOf=(coupon:CouponAnalyticsRecord)=>normalizeCouponStatus(coupon.status);
   for (const coupon of coupons) {
     const status=statusOf(coupon);
     if(status==="won")won+=1;
@@ -231,7 +240,7 @@ export function buildMonthlyCouponTrend(
   });
 
   for (const coupon of unique.values()) {
-    const status = String(coupon.status ?? "").trim().toLowerCase();
+    const status = normalizeCouponStatus(coupon.status);
     if (status !== "won" && status !== "lost") continue;
     // A settled result without settled_at has no defensible reporting month.
     // Never infer its settlement month from when the coupon was created.
