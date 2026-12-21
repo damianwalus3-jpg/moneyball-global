@@ -92,6 +92,30 @@ describe("OpenMatchday source-aware result CSV", () => {
     });
     expect(confirmPublicResult(match, [], observation)).toBeNull();
   });
+  it("parses the verified 20 December Bosnia WWin Liga CSV row without relaxing two-source confirmation", () => {
+    const match = {
+      ...belgianMatch,
+      external_id: "bih-20261220-velez-borac",
+      kickoff_at: "2026-12-20T12:00:00.000Z",
+      home_team: "Velez Mostar",
+      away_team: "Borac Banja Luka",
+      country: "Bosnia and Herzegovina",
+      competition: "Premijer Liga",
+    };
+    const csv = [
+      "date,time,home,away,ft_home,ft_away,source",
+      "2026-12-20,13:00,Velez Mostar,Borac Banja Luka,1,3,soccerway",
+    ].join("\n");
+    const observation = parseOpenMatchdayResultsCsv(csv, [match], "BIH_1_wwin-liga");
+    expect(observation).toHaveLength(1);
+    expect(observation[0]).toMatchObject({
+      source: "OpenMatchday-soccerway",
+      status_short: "FT",
+      home_score: 1,
+      away_score: 3,
+    });
+    expect(confirmPublicResult(match, [], observation)).toBeNull();
+  });
   it("accepts only independent fixturedl, soccerway and football-data.co.uk rows", () => {
     const fixtures = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league");
     expect(fixtures).toHaveLength(3);
