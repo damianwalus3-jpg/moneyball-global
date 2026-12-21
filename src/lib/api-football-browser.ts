@@ -1,5 +1,6 @@
 import { isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geographic-europe";
+import { validateApiFootballPaginationPage } from "./api-football-pagination";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
@@ -791,7 +792,8 @@ async function fetchAllBookmakerOdds(
   const savedCursor = readApiFootballOddsCursor();
   const startPage = savedCursor?.date === date ? savedCursor.nextPage : 1;
   let pagesFetched = savedCursor?.date === date ? savedCursor.pagesFetched : 0;
-  let pagesTotal = savedCursor?.date === date ? savedCursor.pagesTotal : 1;
+  let pagesTotal = savedCursor?.date === date ? savedCursor.pagesTotal : 0;
+  let expectedPagesTotal: number | null = savedCursor?.date === date ? savedCursor.pagesTotal : null;
   let complete = false;
   let firstError: BrowserOddsError | undefined;
   let requestsMade = 0;
@@ -858,14 +860,26 @@ async function fetchAllBookmakerOdds(
           "&page=" + page,
       );
       remaining -= 1;
+      const pagination = validateApiFootballPaginationPage({
+        requestedPage: page,
+        reportedTotal: body.paging?.total,
+        expectedTotal: expectedPagesTotal,
+      });
+      if (!pagination.ok) {
+        // A changed/missing page count invalidates the saved continuation cursor.
+        // Start from page one on the next attempt; never label a partial page set complete.
+        writeApiFootballOddsCursor(null);
+        pagesTotal = 0;
+        throw new Error("INVALID_API_RESPONSE");
+      }
+      expectedPagesTotal = pagination.total;
+      pagesTotal = pagination.total;
       const records = (body.response as unknown[]).filter(asFixtureRecord);
       const compact = records.map((record) => compactOddsFixture(record))
         .filter((record) => Array.isArray(record["bookmakers"]) && (record["bookmakers"] as unknown[]).length > 0);
       fixtureCount += compact.length;
       odds.push(...compact);
       pagesFetched += 1;
-      const total = Number(body.paging?.total ?? page);
-      pagesTotal = Number.isFinite(total) ? Math.max(page, Math.floor(total)) : page;
       if (page >= pagesTotal) {
         complete = true;
         writeApiFootballOddsCursor(null);

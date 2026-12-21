@@ -18,6 +18,7 @@ import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures"
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
+import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
 import { hasOddsPapiSoccerFixtureOdds, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
@@ -283,15 +284,21 @@ async function importOdds(
     let res:Response;
     try{res=await fetchApiFootball({apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},"/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,25000);}
     catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
-    const payload=await res.json().catch(()=>null) as {errors?:unknown;response?:Array<Record<string,unknown>>;paging?:{total?:number}}|null;
+    const payload=await res.json().catch(()=>null) as {errors?:unknown;response?:Array<Record<string,unknown>>;paging?:{current?:unknown;total?:unknown}}|null;
     if(!res.ok||!payload||hasApiFootballErrors(payload.errors))throw new ApiFootballRequestError(classifyApiFootballFailure(res.status,payload?.errors));
+    const pagination=validateApiFootballPaginationPage({
+      requestedPage:page,
+      reportedTotal:payload.paging?.total,
+      expectedTotal:pagesTotal>0?pagesTotal:null,
+    });
+    if(!pagination.ok)throw new ApiFootballRequestError({
+      code:"INVALID_RESPONSE",
+      message:"API-Football zwróciło brakujące, nieprawidłowe lub zmienne liczniki stron kursów ("+pagination.reason+").",
+      http_status:res.status,
+    });
     payloads.push(...(payload.response??[]));
     pagesFetched=page;
-    const providerPages=Number(payload.paging?.total??1);
-    if(!Number.isSafeInteger(providerPages)||providerPages<1)throw new ApiFootballRequestError({
-      code:"INVALID_RESPONSE",message:"API-Football zwróciło nieprawidłową liczbę stron kursów.",http_status:res.status,
-    });
-    pagesTotal=providerPages;
+    pagesTotal=pagination.total;
     if(page>=pagesTotal){paginationComplete=true;break;}
   }
   const now=Date.now(),nowIso=new Date(now).toISOString();
