@@ -7,7 +7,8 @@ Date: 2026-12-21 (Europe/Brussels)
 - Repository: `damianwalus3-jpg/moneyball-global`
 - Working branch: `fix/match-analysis-integrity-audit-20261221`
 - PR: #395 — **Harden full match analysis integrity and quote reuse**
-- Latest verified application-code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`. Latest test-only commit: `c3f2b33df7a97fd5923f9eecb39654d724c4d8f2`. (the last code commit verified by full CI).
+- Latest verified application-code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`.
+- Latest test-only commit: `c3f2b33df7a97fd5923f9eecb39654d724c4d8f2`.
 - Application source is verified at code head `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`; the latest test-only source commit is `c3f2b33df7a97fd5923f9eecb39654d724c4d8f2`. Commits after the test-only head are documentation-only checkpoint updates; use the current PR #395 branch HEAD for the latest checkpoint text.
 - PR #395 remains **open / Draft** (59 changed files at this head; broader PR includes Stage 1/2 scanner work as well as Stage 3). This checkpoint does not claim a merge or production deployment.
 - Reference policy: `docs/checkpoints/CP-COUPON-TYPE-FINANCIAL-STATS-2026-12-20.md` and `docs/D1_SETTLEMENT_RETRY_SAFETY_CHECKPOINT_2026-12-17.md`.
@@ -66,7 +67,9 @@ Date: 2026-12-21 (Europe/Brussels)
 Latest verified application-code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`.
 Latest test-only commit: `c3f2b33df7a97fd5923f9eecb39654d724c4d8f2`.
 
-GitHub Actions PR CI run: [50880462219](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50880462219) — **SUCCESS** for the latest branch head. The additional test covers the retry sweep's owner-scoped join, terminal-leg readiness, variable-leg JACKPOT structure and bounded batch limit.
+GitHub Actions PR CI run: [50880462219](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50880462219) — **SUCCESS** for the latest test-only commit. The additional test covers the retry sweep's owner-scoped join, terminal-leg readiness, variable-leg JACKPOT structure and bounded batch limit.
+
+The documentation-only current checkpoint revision also passed its full workflow: [50880805568](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50880805568) — **SUCCESS**, 83 files / 856 tests, TypeScript, production build, Cron and Wrangler dry-run all PASS.
 
 - Test files: **83 passed**
 - Tests: **856 passed**
@@ -98,7 +101,7 @@ GitHub Actions PR CI run: [50880462219](https://github.com/damianwalus3-jpg/mone
 Continue from this checkpoint and PR #395. Stage 3 implementation code is verified at `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`; latest test-only commit `c3f2b33df7a97fd5923f9eecb39654d724c4d8f2` passed 83 files / 856 tests in CI run [50880462219](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50880462219). Production deployment and authenticated end-to-end verification remain open gates. Preserve historical data and do not fabricate or backfill missing historical payouts.
 
 
-## Late audit follow-up — quota safety, legacy verdict reuse and exact checkpoint state
+## Earlier late-audit baseline — quota safety and legacy verdict reuse (854-test stage)
 
 Verified code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`.
 
@@ -110,6 +113,9 @@ Verified code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`.
 - **Retry-sweep regression:** Added tests for `buildD1ReadyCouponReconciliationQuery` proving its owner-scoped coupon/leg join, pending parent status, complete terminal-leg readiness (or a known lost leg), variable-leg JACKPOT bounds (3–20), non-JACKPOT target leg count and bounded sweep limit. Latest CI confirms these tests pass.
 
 - **Checkpoint scope:** The Statistics headline remains the full official ledger, while the MAIN/MEGA/JACKPOT/TADZIA/TEST cards follow the clean-history rule. Legacy EXTRA remains excluded rather than being folded into MEGA.
+
+This section records the earlier CI baseline before the retry-sweep regression test was added. The latest result is **856 tests** as recorded in "Automated verification" above.
+
 
 GitHub Actions PR CI run: [50879063608](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879063608) — **SUCCESS** for the exact code head above.
 
