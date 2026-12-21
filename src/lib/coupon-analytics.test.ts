@@ -134,11 +134,20 @@ describe("coupon analytics", () => {
     });
   });
 
-  it("does not put conflicting duplicate settlement dates into the monthly trend", () => {
-    expect(buildMonthlyCouponTrend([
+  it("keeps all-time hit rate and finance while excluding conflicting dates from monthly trend", () => {
+    const rows = [
       { ...coupon("conflict-date", "MAIN", "won"), settled_at: "2026-11-02T10:00:00+01:00" },
       { ...coupon("conflict-date", "MAIN", "won"), settled_at: "2026-12-02T10:00:00+01:00" },
-    ])).toEqual([]);
+    ];
+    expect(summarizeCoupons(rows)).toMatchObject({
+      total: 1,
+      settled: 1,
+      won: 1,
+      winRate: 100,
+      netProfit: 5,
+      financialRecordsMissing: 0,
+    });
+    expect(buildMonthlyCouponTrend(rows)).toEqual([]);
   });
 
   it("calculates net result and ROI from the actual return ledger", () => {
