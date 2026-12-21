@@ -180,3 +180,18 @@ The same health read still showed all four D1 databases ready at 17/17 migration
 - Coupon reconciliation readiness, pending selection, pending match and pending Highlightly diagnostics are currently all empty. Therefore there is no real production coupon leg ready for safe settlement, and the 24-hour official aggregate remains two losses / zero wins; no actual production winning-coupon return example is yet available.
 - **Stage 3 is now 87.5%.** The durable first-page cursor persistence is fully verified. Remaining live pagination gate: next Cron must show `provider_cursor_resumed=true`, `provider_offset_start=200`; the subsequent run must start at 400 and clear the cursor after the remaining 39 provider records. No provider request-budget increase was made.
 - Further remaining Stage 3 gates: one real production winning coupon with exactly one correct return, a complete due-result → prediction → coupon leg → ledger trace, and authenticated Android E2E for Kupony/Historia/Bankroll/Statystyki/Tracker. Do not manufacture test data in production or change the bankroll to simulate a win.
+
+
+## Addendum — PR #412 sanitized five-run pagination history deployed (2026-12-22 00:02 CET / 2026-12-21 23:02 UTC)
+
+- PR #412: https://github.com/damianwalus3-jpg/moneyball-global/pull/412 — merged to `main` as `906d14a130c279104f1e5bd9256973bde151023e`.
+- Adds `highlightly_recent_runs` to production `/api/d1/health`: only the newest five runs, safe timestamps/status/counters/selected date and pagination offsets/flags; raw summaries, raw provider errors, team samples, scorelines, IDs, owner/coupon data and financial values are excluded.
+- Exact PR-head CI `50920098352`: SUCCESS; Cloudflare preview `a4fea8e3-bf57-4bfb-a1ef-f02d9de016a8`: SUCCESS.
+- Post-merge CI `50920361363`: SUCCESS.
+- Production deploy `50920361264`: SUCCESS, completed at `2026-12-21T23:01:55Z`; read-only SQL smoke tests and four D1 checks succeeded.
+- Production Worker version: `d8ad14d2-0875-4229-843b-d19d3912d7c1`.
+- Four D1 databases remain ready at 17/17 migrations, no missing tables.
+- Current production sanitized run history (five records): latest remains the 22:45:26Z first-page run (date 2026-12-19, offset 0 → 200, total 439, 200 parsed, 25 verified results, no provider errors); previous runs at 22:15Z, 21:45Z, 21:15Z and 20:45Z do not yet show a resume at 200.
+- Durable cursor still reads valid: date `2026-12-19`, offset `200/439`, remaining `239`, updated at `2026-12-21T22:45:27.281Z`.
+- Current read-only finance counters remain zero for missing required returns, duplicates, payout mismatches, stake-count mismatches, bankroll balance mismatches and missing balances. No coupon is currently ready for reconciliation; no real winning-coupon return example is present in the last 24h. `production_cutover=false`.
+- **Stage 3 remains 87.5%.** The next expected Highlightly Cron is approximately `2026-12-21T23:15Z` (00:15 CET on 2026-12-22). It must select `2026-12-19`, report `provider_cursor_resumed=true`, and `provider_offset_start=200`. The following Cron should start at 400 and process the remaining 39 provider records. Do not mark the gate complete until these real production rows appear in `highlightly_recent_runs`.
