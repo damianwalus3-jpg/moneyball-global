@@ -58,7 +58,7 @@ export function mapOddsPapiSelection(
   }
 
   if (type.includes("double") || name.includes("double chance")) {
-    const compact = outcome.replace(/\s+/g, "");
+    const compact = outcome.replace(/[^a-z0-9]+/g, "");
     const selection = ["1x", "homedraw", "homeordraw"].includes(compact)
       ? "1X"
       : ["x2", "drawaway", "draworaway"].includes(compact)
