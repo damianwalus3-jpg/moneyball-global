@@ -128,6 +128,17 @@ describe("expanded automatic package request IDs", () => {
     expect(ids[0]).toBe(dailyCouponPackageRequestId("2026-12-18", "MAIN"));
     expect(ids[0]).not.toBe(dailyCouponPackageRequestId("2026-12-19", "MAIN"));
   });
+  it("uses a separate idempotency key for each partial batch of the same coupon type", () => {
+    const firstMain = dailyCouponPackageRequestId("2026-12-18", "MAIN", 0);
+    const secondMain = dailyCouponPackageRequestId("2026-12-18", "MAIN", 1);
+    const thirdMain = dailyCouponPackageRequestId("2026-12-18", "MAIN", 2);
+    expect(firstMain).toBe("00000000-0000-4000-8000-202612181001");
+    expect(secondMain).toBe("00000000-0000-4000-8000-202612181002");
+    expect(thirdMain).toBe("00000000-0000-4000-8000-202612181003");
+    expect(new Set([firstMain, secondMain, thirdMain]).size).toBe(3);
+    expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", -1)).toThrow();
+    expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", 999)).toThrow();
+  });
 });
 
 describe("automatic coupon retry candidate availability", () => {
@@ -1047,6 +1058,19 @@ describe("coupon builder", () => {
     expect(batch.map((coupon) => coupon[0]?.id)).toEqual(["a2", "b", "c"]);
     expect(batch.every((coupon) => coupon.length === 1)).toBe(true);
     expect(validateBatch(batch, 1)).toEqual([]);
+  });
+  it("returns available complete singles and MEGA coupons when the full daily target cannot be filled", () => {
+    const one = [prediction("single", "m1", 88)];
+    const five = [
+      prediction("a", "m1", 90),
+      prediction("b", "m2", 88),
+      prediction("c", "m3", 86),
+      prediction("d", "m4", 84),
+      prediction("e", "m5", 82),
+    ];
+    expect(buildSingleCouponBatch(one, 3)).toHaveLength(1);
+    expect(buildCouponBatch(five, 2)).toHaveLength(1);
+    expect(buildCouponBatch(five.slice(0, 2), 2)).toHaveLength(0);
   });
   it("rejects missing or invalid odds for non-test coupon batches", () => {
     const noOdds = [prediction("a", "m1", 90, { odds: null }), prediction("b", "m2", 90), prediction("c", "m3", 90)];
