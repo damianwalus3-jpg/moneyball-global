@@ -116,7 +116,7 @@ describe("D1 first-confirmed-price locking", () => {
     const row = make({
       odds: null,
       verdict: "ODRZUCONY",
-      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
       settlement_status: "pending",
       verified: false,
       data_coverage: { odds_status: "MISSING" },
@@ -126,11 +126,25 @@ describe("D1 first-confirmed-price locking", () => {
     )?.id).toBe("p1");
   });
 
+  it("reuses a rejected row whose saved price evidence is invalid, but not a confirmed snapshot", () => {
+    const invalidQuote = make({
+      odds: 1.9,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+      settlement_status: "pending",
+      verified: false,
+      data_coverage: { odds_source: "API-Football", odds_bookmaker: "", odds_status: "MISSING" },
+    });
+    expect(findReusableUnpricedPrediction(
+      [invalidQuote], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("p1");
+  });
+
   it("does not reuse priced, settled, verified, differently rejected or other-version forecasts", () => {
     const base = {
       odds: null,
       verdict: "ODRZUCONY",
-      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
       settlement_status: "pending",
       verified: false,
     };
