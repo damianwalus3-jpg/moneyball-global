@@ -10,6 +10,7 @@ import { fetchD1Coupons, fetchD1History, type D1HistoryCursor } from "@/lib/d1-a
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { liveD1StatisticsQuery } from "@/lib/queries";
 import { isCouponInCleanHistory } from "@/lib/coupon-history-policy";
+import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 
 type R = Record<string, unknown>;
 type HistoryFilter = "all" | "approved" | "rejected";
@@ -328,6 +329,18 @@ function Historia() {
                 const match = row["match"] && typeof row["match"] === "object" ? row["match"] as R : {};
                 const coverage = row["data_coverage"] && typeof row["data_coverage"] === "object" ? row["data_coverage"] as R : {};
                 const status = predictionSettlementStatus(row);
+                const probability = row["probability"] == null ? null : Number(row["probability"]);
+                const odds = row["odds"] == null ? null : Number(row["odds"]);
+             const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
+             const decisionQuoteStatus = String(coverage["decision_quote_status"]??"");
+             const decisionMetrics = decisionQuoteStatus==="FRESH_CONFIRMED"
+               ?calculateQuoteMetrics(probability,coverage["decision_quote_odds"],Number(row["stake"]??5))
+               :null;
+                const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
+                const decisionQuoteStatus = String(coverage["decision_quote_status"]??"");
+                const decisionMetrics = decisionQuoteStatus==="FRESH_CONFIRMED"
+                  ?calculateQuoteMetrics(probability,coverage["decision_quote_odds"],Number(row["stake"]??5))
+                  :null;
                 const badgeVariant = status === "won" ? "success" : status === "lost" ? "destructive" : "secondary";
                 return (
                   <article key={val(row["id"])} className="rounded-lg border border-border p-3">
@@ -343,8 +356,10 @@ function Historia() {
                       <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Rynek</div><div className="mt-1 text-sm font-semibold">{val(row["market"])}</div></div>
                       <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Wybrany typ</div><div className="mt-1 text-sm font-semibold">{val(row["selection"])}</div></div>
                       <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Prawdopodobieństwo</div><div className="num mt-1 text-sm font-semibold">{fmtPct(row["probability"] == null ? null : Number(row["probability"]))}</div></div>
-                      <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Kurs / EV</div><div className="num mt-1 text-sm font-semibold">{fmtOdds(row["odds"] == null ? null : Number(row["odds"]))} / {val(coverage["ev_percent"])}%</div></div>
+                      <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Kurs / EV historyczne</div><div className="num mt-1 text-sm font-semibold">{fmtOdds(odds)} / {historicalMetrics.ev_percent==null?"—":historicalMetrics.ev_percent.toFixed(2)+"%"}</div></div>
                     </div>
+                    {decisionMetrics&&<div className="mt-2 rounded-md border border-border p-2 text-xs">Bieżąca decyzja: {fmtOdds(coverage["decision_quote_odds"])} · EV {decisionMetrics.ev_percent==null?"—":(decisionMetrics.ev_percent>0?"+":"")+decisionMetrics.ev_percent.toFixed(2)+"%"} · {val(coverage["decision_quote_bookmaker"])} · {dateLabel(coverage["decision_quote_captured_at"])}</div>}
+                    {decisionQuoteStatus==="NO_FRESH_QUOTE"&&<div className="mt-2 text-xs text-warning">Brak świeżego kursu do nowej decyzji. Pierwsza cena pozostaje wyłącznie historyczna.</div>}
                     <div className="mt-2 text-xs text-muted-foreground">{status === "won" || status === "lost" ? "Wynik rozliczony i zweryfikowany." : status === "void" ? "Typ zwrócony; nie wpływa na skuteczność." : status === "unverified" ? "Wynik czeka na niezależne potwierdzenie." : "Oczekuje na zakończenie meczu i weryfikację wyniku."}</div>
                   </article>
                 );
@@ -396,8 +411,10 @@ function Historia() {
                   <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Rynek</div><div className="mt-1 text-sm font-semibold">{val(row["market"])}</div></div>
                   <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Typ</div><div className="mt-1 text-sm font-semibold">{val(row["selection"])}</div></div>
                   <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Prawdopodobieństwo</div><div className="num mt-1 text-lg font-semibold">{fmtPct(probability)}</div></div>
-                  <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Kurs / EV</div><div className="num mt-1 text-lg font-semibold">{fmtOdds(odds)} <span className="text-xs text-muted-foreground">/ {val(coverage["ev_percent"])}%</span></div></div>
+                  <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Kurs / EV historyczne</div><div className="num mt-1 text-lg font-semibold">{fmtOdds(odds)} <span className="text-xs text-muted-foreground">/ {historicalMetrics.ev_percent==null?"—":historicalMetrics.ev_percent.toFixed(2)+"%"}</span></div></div>
                 </div>
+                {decisionMetrics&&<div className="mt-2 rounded-md border border-border p-3 text-sm">Bieżąca decyzja: {fmtOdds(coverage["decision_quote_odds"])} · EV {decisionMetrics.ev_percent==null?"—":(decisionMetrics.ev_percent>0?"+":"")+decisionMetrics.ev_percent.toFixed(2)+"%"} · {val(coverage["decision_quote_bookmaker"])} · {dateLabel(coverage["decision_quote_captured_at"])}</div>}
+                {decisionQuoteStatus==="NO_FRESH_QUOTE"&&<p className="mt-2 text-xs text-warning">Brak świeżego kursu do nowej decyzji. Pierwszy zapisany kurs jest wyłącznie historyczny.</p>}
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">{val(row["rejection_reason"] ?? row["rationale"], "Brak dodatkowego uzasadnienia.")}</p>
               </article>
             );

@@ -10,6 +10,7 @@ import { FIXED_STAKE_EUR, impliedProbability, isEligibleEuropeanMatch, MARKET_LA
 import { fmtMoney, fmtOdds, fmtPct, matchLabel } from "@/lib/format";
 import { useAction } from "@/lib/use-action";
 import { fmtDateTime } from "@/lib/time";
+import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import type { Market, Prediction } from "@/lib/types";
 
 function sourceLabel(source?: string | null) {
@@ -266,8 +267,14 @@ export function PredictionsView({ market }: { market: Market }) {
                       <div><span className="eyebrow">Model</span><p className="break-words">{prediction.model_version}</p></div>
                       <div><span className="eyebrow">Poziom pewności</span><p>{prediction.confidence || "nie podano"}</p></div>
                       <div><span className="eyebrow">Źródła i pokrycie</span><p className="break-words">{sourceLabel(prediction.data_source)} · {coverageLabel(prediction.data_coverage)}</p></div>
-                      <div><span className="eyebrow">Rynek / kurs</span><p>{MARKET_LABELS[prediction.market]} · {prediction.selection} · {fmtOdds(prediction.odds)}{referenceBookmaker ? ` · ${referenceBookmaker}` : ""}</p></div>
-                      {prediction.verdict === "WYBRANY" && (() => {
+                      <div><span className="eyebrow">Rynek / pierwszy kurs historyczny</span><p>{MARKET_LABELS[prediction.market]} · {prediction.selection} · {fmtOdds(prediction.odds)}{referenceBookmaker ? ` · ${referenceBookmaker}` : ""} · EV {calculateQuoteMetrics(prediction.probability,prediction.odds,Number(prediction.stake??5)).ev_percent==null?"—":calculateQuoteMetrics(prediction.probability,prediction.odds,Number(prediction.stake??5)).ev_percent!.toFixed(2)+"%"}</p></div>
+                      {prediction.data_coverage?.["decision_quote_status"]==="FRESH_CONFIRMED"&&<div className="rounded-lg border border-border p-3 sm:col-span-2">
+                         <div className="eyebrow mb-1">Bieżąca decyzja · świeży kurs</div>
+                         <p>{fmtOdds(prediction.data_coverage["decision_quote_odds"]==null?null:Number(prediction.data_coverage["decision_quote_odds"]))} · {String(prediction.data_coverage["decision_quote_bookmaker"]??"—")} · {prediction.data_coverage["decision_quote_ev_percent"]==null?"EV —":"EV "+Number(prediction.data_coverage["decision_quote_ev_percent"]).toFixed(2)+"%"} · {prediction.data_coverage["decision_quote_potential_return"]==null?"zwrot —":"zwrot "+fmtMoney(Number(prediction.data_coverage["decision_quote_potential_return"]))}</p>
+                         <p className="mt-1 text-xs text-muted-foreground">Pierwszy kurs i możliwa wypłata w historii pozostają niezmienne; ten wiersz opisuje wyłącznie cenę wykorzystaną w ostatniej decyzji.</p>
+                       </div>}
+                       {prediction.data_coverage?.["decision_quote_status"]==="NO_FRESH_QUOTE"&&<div className="rounded-lg border border-warning/40 p-3 text-xs text-warning sm:col-span-2">Brak świeżego kursu do bieżącej decyzji. Pierwszy zapisany kurs jest tylko historyczny.</div>}
+                       {prediction.verdict === "WYBRANY" && (() => {
                         const stake = Number(prediction.stake ?? 4);
                         const potentialReturn = prediction.potential_return != null
                           ? Number(prediction.potential_return)
