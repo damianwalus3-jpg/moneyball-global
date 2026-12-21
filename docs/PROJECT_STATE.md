@@ -1896,3 +1896,16 @@ The new `moneyball_manual_prediction_scan_page` RPC uses the strict helper. The 
 - Remaining acceptance: authenticated Android scan has not yet been executed. Preserve browser data and the device-local API-Football key. Reload /mecze, press Kontynuuj pobieranie kursów once, then inspect the resulting page counter and scan result. Do not claim overload permanently resolved until this succeeds.
 - Separate limitations: automatic results sync remained partial and Highlightly was blocked due provider/cooldown/page-budget issues; unrelated to the manual scan overload repair. production_cutover=false remains; no overall Supabase-to-D1 cutover is claimed. No prediction hit-rate/profitability improvement is claimed.
 - Full details: docs/checkpoints/CP_D1_SCAN_RESOURCE_BUDGET_2026-12-20.md.
+
+
+## D1 scan overload — latest production confirmation (2026-12-21 14:03 Europe/Brussels)
+
+- Main includes PR #374 (paced/indexed D1 scan fix) and PR #375 (manual-only serialized D1 rescue diagnostics).
+- Latest main commit checked: `4c73fad5ff6cee05920b1558e82bc4e8e3ade6db`; latest main CI `50796758530` SUCCESS; latest Cloudflare deploy `50796758489` SUCCESS.
+- Current Worker version: `baf1b985-d995-43df-8375-4669131e4819`.
+- Fresh production health: `ok=true`, `auth_crypto_ready=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds each ready at 17/17 migrations, no missing tables.
+- This confirms deployed code and schema readiness, not a successful authenticated `/mecze` odds-page continuation. The last observed browser cursor is still 34/49 until the user supplies a post-release scan result.
+- Latest automatic results-sync sample was partial because API-Football was paused by shared cooldown-state unavailability and other public sources had 429 / competition-mapping issues. A separate Highlightly run succeeded and saved one verified result. Keep these operational provider issues separate from the D1 write/query overload repair.
+- `production_cutover=false` remains. Health also reports durable core/predictions migration markers complete and `user_data_migrated=true`; this does not change the cutover gate.
+- No hit-rate or profitability improvement is claimed from the D1 performance work.
+
