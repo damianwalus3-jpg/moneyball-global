@@ -6,7 +6,82 @@ import {
   mapOddsPapiSelection,
   oddsPapiRequestUrl,
   oddsPapiTeamKey,
+  resolveOddsPapiAccountAccess,
 } from "./d1-oddspapi";
+
+describe("OddsPapi active subscription and quota validation", () => {
+  const account = {
+    current_subscription_id: "sub-current",
+    subscriptions: [
+      {
+        subscription_id: "sub-expired",
+        is_active: false,
+        request_limit: 500,
+        request_count: 499,
+        bookmakers: { "old-book": {} },
+      },
+      {
+        subscription_id: "sub-current",
+        is_active: true,
+        request_limit: 500,
+        request_count: 123,
+        bookmakers: { "bwin.be": {}, "unibet.be": {} },
+      },
+    ],
+  };
+
+  it("uses the explicitly current active subscription and its exact quota", () => {
+    expect(resolveOddsPapiAccountAccess(account)).toEqual({
+      subscription_id: "sub-current",
+      request_limit: 500,
+      request_count: 123,
+      bookmaker_slugs: ["bwin.be", "unibet.be"],
+    });
+  });
+
+  it("fails closed when the current subscription is missing or inactive", () => {
+    expect(resolveOddsPapiAccountAccess({
+      ...account,
+      current_subscription_id: "missing",
+    })).toBeNull();
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...account.subscriptions[1], is_active: false }],
+    })).toBeNull();
+  });
+
+  it("does not guess quota limits or request counts when fields are absent or malformed", () => {
+    for (const patch of [
+      { request_limit: undefined },
+      { request_count: undefined },
+      { request_limit: 0 },
+      { request_limit: 500.5 },
+      { request_count: -1 },
+      { request_count: 501 },
+      { request_count: "123" },
+    ]) {
+      const current = account.subscriptions[1]!;
+      expect(resolveOddsPapiAccountAccess({
+        current_subscription_id: "sub-current",
+        subscriptions: [{ ...current, ...patch }],
+      })).toBeNull();
+    }
+  });
+
+  it("requires non-empty bookmaker access and rejects ambiguous active subscriptions", () => {
+    const current = account.subscriptions[1]!;
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, bookmakers: {} }],
+    })).toBeNull();
+    expect(resolveOddsPapiAccountAccess({
+      subscriptions: [
+        { ...current, subscription_id: "sub-a" },
+        { ...current, subscription_id: "sub-b" },
+      ],
+    })).toBeNull();
+  });
+});
 
 describe("OddsPapi multi-bookmaker odds adapter", () => {
   it("reports key presence without exposing the key", () => {
