@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildD1HighlightlyCursorDateQuery, clearD1HighlightlyPaginationCursor, D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET, fetchHighlightly, getD1HighlightlyCandidateWindows, getD1HighlightlyCursorDateUtcBounds, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseD1HighlightlyPaginationCursor, parseHighlightlyMatches, readD1HighlightlyPaginationCursor, saveD1HighlightlyPaginationCursor, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
+import { buildD1HighlightlyCursorDateQuery, clearD1HighlightlyPaginationCursor, D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET, fetchHighlightly, getD1HighlightlyCandidateWindows, getD1HighlightlyCursorDateUtcBounds, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseD1HighlightlyPaginationCursor, parseHighlightlyMatches, readD1HighlightlyPaginationCursor, saveD1HighlightlyPaginationCursor, selectD1HighlightlyResultDate, summarizeD1HighlightlyPaginationCursor } from "./d1-highlightly-results-sync";
 import type { D1DatabaseBinding, D1Result, D1Statement } from "./d1-auth";
 
 const match = {
@@ -373,6 +373,53 @@ function createHighlightlyCursorDatabase(options: { failWrites?: boolean } = {})
   };
   return { db, rows };
 }
+
+describe("Highlightly durable cursor health summary", () => {
+  const now = new Date("2026-12-21T22:50:00.000Z");
+
+  it("reports no cursor when the dataset row is absent", () => {
+    expect(summarizeD1HighlightlyPaginationCursor(null, now)).toEqual({ status: "none" });
+    expect(summarizeD1HighlightlyPaginationCursor("", now)).toEqual({ status: "none" });
+  });
+
+  it("exposes sanitized durable offset and remaining count without raw cursor content", () => {
+    const raw = JSON.stringify({
+      date: "2026-12-19",
+      nextOffset: 200,
+      totalCount: 439,
+      updatedAt: "2026-12-21T22:45:47.743Z",
+    });
+    expect(summarizeD1HighlightlyPaginationCursor(raw, now)).toEqual({
+      status: "valid",
+      date: "2026-12-19",
+      next_offset: 200,
+      total_count: 439,
+      remaining_count: 239,
+      updated_at: "2026-12-21T22:45:47.743Z",
+    });
+  });
+
+  it("preserves quota backoff metadata but rejects malformed or stale cursor values", () => {
+    expect(summarizeD1HighlightlyPaginationCursor(JSON.stringify({
+      date: "2026-12-19",
+      nextOffset: 200,
+      totalCount: 439,
+      updatedAt: "2026-12-21T22:45:00.000Z",
+      notBefore: "2026-12-22T22:45:00.000Z",
+    }), now)).toMatchObject({
+      status: "valid",
+      next_offset: 200,
+      not_before: "2026-12-22T22:45:00.000Z",
+    });
+    expect(summarizeD1HighlightlyPaginationCursor("not-json", now)).toEqual({ status: "invalid" });
+    expect(summarizeD1HighlightlyPaginationCursor(JSON.stringify({
+      date: "2026-12-19",
+      nextOffset: 200,
+      totalCount: 439,
+      updatedAt: "2026-12-19T00:00:00.000Z",
+    }), now)).toEqual({ status: "invalid" });
+  });
+});
 
 describe("Highlightly pagination cursor D1 persistence", () => {
   const now = new Date("2026-12-21T22:00:00.000Z");
