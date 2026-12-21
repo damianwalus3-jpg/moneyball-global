@@ -3,6 +3,8 @@ import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding 
 import { approvedUnselectedMarketStatistics, approvedUnselectedStatistics, type ApprovedMarketAggregate } from "../../../utils/selection-analytics";
 import { buildChronologicalMarketConsensusReport, buildMarketSelectionCalibration, buildSettledMarketConsensusComparison, compareProviderForecasts, type ChronologicalMarketConsensusRow, type ProviderForecastInput, type SettledPredictionQualityRow } from "../../../utils/prediction-quality";
 import { buildMegaPackageMarketBacktest, type SettledMegaCandidateRow } from "../../../utils/d1-mega-package-market-backtest";
+import { buildCouponPackageQualityReport, type SettledCouponPackageRow } from "../../../utils/d1-coupon-package-quality";
+import { COUPON_HISTORY_START_UTC } from "../../../../src/lib/coupon-history-policy";
 import { buildMarketOddsShadowReport, type MarketConsensusPrediction, type MarketConsensusQuote } from "../../../utils/provider-market-consensus";
 import { buildMainValueShadowBacktest, type MainValueHistoricalPick } from "../../../utils/d1-main-value-shadow-backtest";
 type Aggregate={total:number;approved:number;rejected:number;pending:number;won:number;lost:number;approved_pending:number;approved_won:number;approved_lost:number;approved_void:number};
@@ -342,6 +344,29 @@ export default defineHandler(async(event)=>{
    available:Number(providerStatusCounts.get("available")??0),
    no_data:Number(providerStatusCounts.get("no_data")??0)
   };
+  // Coupon-level calibration uses actual saved full-coupon outcomes and the
+  // combined probability stored atomically at coupon creation. This report is
+  // diagnostic only; it never changes the live coupon generator.
+  let couponPackageQuality:ReturnType<typeof buildCouponPackageQualityReport>;
+  try{
+   const couponPackageRows=await db.prepare(
+    "SELECT c.id,c.coupon_type,c.status,c.target_legs,c.combined_probability,c.source_class,c.created_at, "+
+    "(SELECT COUNT(*) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS leg_count, "+
+    "(SELECT SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='won' THEN 1 ELSE 0 END) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS won_legs, "+
+    "(SELECT SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='lost' THEN 1 ELSE 0 END) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS lost_legs, "+
+    "(SELECT SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='void' THEN 1 ELSE 0 END) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS void_legs, "+
+    "(SELECT SUM(CASE WHEN lower(trim(COALESCE(l.status,''))) IN ('pending','open','in_play') THEN 1 ELSE 0 END) FROM coupon_legs l WHERE l.owner_id=c.owner_id AND l.coupon_id=c.id) AS pending_legs "+
+    "FROM coupons c WHERE c.owner_id=? AND c.created_at>=? "+
+    "AND upper(trim(COALESCE(c.coupon_type,''))) IN ('MAIN','MEGA','JACKPOT','TADZIA','TEST') "+
+    "AND lower(trim(COALESCE(c.status,''))) IN ('won','lost','void','cancelled','canceled','pending','open','in_play') "+
+    "ORDER BY c.created_at DESC LIMIT 5000"
+   ).bind(user.id,COUPON_HISTORY_START_UTC).all<SettledCouponPackageRow>();
+   couponPackageQuality=buildCouponPackageQualityReport(couponPackageRows.results??[]);
+  }catch(error){
+   console.error("[d1-statistics] coupon package calibration skipped",error instanceof Error?error.message:String(error));
+   couponPackageQuality=buildCouponPackageQualityReport([]);
+  }
+
   const staked=Number(ledger?.["total_staked"]??0),returned=Number(ledger?.["total_returned"]??0),settled=all.won+all.lost;
   return jsonResponse({ok:true,predictions:{...all,win_rate:settled?Math.round(all.won/settled*1000)/10:null},selection_tracking:tracked,
    selection_groups:{selected:{...selected,win_rate:selected.won+selected.lost?Math.round(selected.won/(selected.won+selected.lost)*1000)/10:null},
@@ -349,6 +374,6 @@ export default defineHandler(async(event)=>{
     rejected_unselected:{total:rejectedUnselected}},
    coupons:{total:Number(coupons?.["total"]??0),pending:Number(coupons?.["pending"]??0),won:Number(coupons?.["won"]??0),lost:Number(coupons?.["lost"]??0),void:Number(coupons?.["void"]??0)},
    finance:{total_staked:Math.round(staked*100)/100,total_returned:Math.round(returned*100)/100,net_profit:Math.round((returned-staked)*100)/100,bankroll:balance?.balance_after??null,currency:"EUR"},
-   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,market_consensus_settlement:marketConsensusSettlement,market_consensus_chronological:marketConsensusChronological,mega_package_market_backtest:megaPackageMarketBacktest,main_value_shadow:mainValueShadow,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
+   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,coupon_package_quality:couponPackageQuality,market_consensus_settlement:marketConsensusSettlement,market_consensus_chronological:marketConsensusChronological,mega_package_market_backtest:megaPackageMarketBacktest,main_value_shadow:mainValueShadow,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
  }catch(error){console.error("[d1-statistics] query failed",error instanceof Error?error.message:String(error));return jsonResponse({ok:false,error:"STATISTICS_QUERY_FAILED"},503);}
 });
