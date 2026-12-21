@@ -208,7 +208,7 @@ function TrackerPage() {
               <div key={name} className="rounded-lg border border-border bg-background/50 p-3">
                 <p className="text-xs font-semibold uppercase text-muted-foreground">{name}</p>
                 <p className="num mt-1 text-xl font-semibold">{row.count}</p>
-                <p className="text-xs text-muted-foreground">{row.won} wygr. · {row.lost} przegr. · {row.void} zwrot</p>
+                <p className="text-xs text-muted-foreground">{row.won} wygr. · {row.lost} przegr. · {row.void} zwrot · {row.cancelled ?? 0} anul.</p>
               </div>
             ))}
           </div>
