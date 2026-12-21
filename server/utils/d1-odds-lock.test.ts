@@ -94,6 +94,7 @@ describe("D1 first-confirmed-price locking", () => {
       verified: false,
     });
     expect(isPendingRejectedPrediction(rejected)).toBe(true);
+    expect(isPendingRejectedPrediction({ ...rejected, verdict: null })).toBe(true);
     expect(isPendingRejectedPrediction({ ...rejected, verdict: "WYBRANY" })).toBe(false);
     expect(isPendingRejectedPrediction({ ...rejected, verified: true })).toBe(false);
     expect(isPendingRejectedPrediction({ ...rejected, settlement_status: "won" })).toBe(false);
