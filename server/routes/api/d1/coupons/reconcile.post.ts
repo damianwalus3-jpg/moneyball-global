@@ -8,6 +8,7 @@ import {
 } from "../../../../utils/d1-auth";
 import {
   calculateD1CouponFinance,
+  isD1CancelledCouponStatus,
   isOfficialD1CouponFinanceSource,
   buildD1CouponStakeInsertSql,
   buildD1CouponReturnUpsertSql,
@@ -59,7 +60,7 @@ export default defineHandler(async (event) => {
     ).bind(couponId, user.id).first<CouponRow>();
 
     if (!coupon) return jsonResponse({ ok: false, error: "COUPON_NOT_FOUND" }, 404);
-    if (coupon.status === "cancelled") {
+    if (isD1CancelledCouponStatus(coupon.status)) {
       return jsonResponse({ ok: false, error: "CANCELLED_COUPON_CANNOT_BE_RECONCILED" }, 409);
     }
 
