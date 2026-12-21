@@ -115,7 +115,10 @@ function brusselsDayKey(iso: string): string | null {
   }).format(date);
 }
 
-function isDecisionQuoteValidAt(coverage: Record<string, unknown>, createdMs: number): boolean {
+function isDecisionQuoteValidAt(
+  coverage: Record<string, unknown>,
+  decisionAtMs: number,
+): boolean {
   const source = String(coverage["decision_quote_source"] ?? "").trim().toLowerCase();
   const bookmaker = String(coverage["decision_quote_bookmaker"] ?? "").trim();
   const phase = String(coverage["decision_quote_phase"] ?? "").trim().toLowerCase();
@@ -124,7 +127,7 @@ function isDecisionQuoteValidAt(coverage: Record<string, unknown>, createdMs: nu
     Number(coverage["decision_quote_suspended"]) === 1;
   const captured = Date.parse(String(coverage["decision_quote_captured_at"] ?? ""));
   const withinSixHours = (timestamp: number) =>
-    Number.isFinite(timestamp) && timestamp <= createdMs && createdMs - timestamp <= 6 * 60 * 60 * 1000;
+    Number.isFinite(timestamp) && timestamp <= decisionAtMs && decisionAtMs - timestamp <= 6 * 60 * 60 * 1000;
 
   if (!source || /(tipsaudit|fair.?market|strikerapi)/i.test(source) ||
       !bookmaker || /^(unknown|n\/a|none|null)$/i.test(bookmaker) ||
@@ -136,7 +139,7 @@ function isDecisionQuoteValidAt(coverage: Record<string, unknown>, createdMs: nu
 
   const polled = Date.parse(String(coverage["decision_quote_provider_polled_at"] ?? ""));
   const priced = Date.parse(String(coverage["decision_quote_price_timestamp"] ?? ""));
-  if (!withinSixHours(polled) || !Number.isFinite(priced) || priced > createdMs) return false;
+  if (!withinSixHours(polled) || !Number.isFinite(priced) || priced > decisionAtMs) return false;
 
   // OddsPapi reports when a price last changed. Its capture and poll times must
   // be fresh, while a quiet active price can legitimately be older than 6 hours.
@@ -148,11 +151,17 @@ function candidateFromRow(row: SettledMegaCandidateRow): Candidate | null {
   const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
   const createdMs = Date.parse(String(row.created_at ?? ""));
   const status = String(row.settlement_status ?? "").trim().toLowerCase();
+  if (!Number.isFinite(kickoffMs) || !Number.isFinite(createdMs) || createdMs >= kickoffMs) return null;
   const coverage = coverageObject(row.data_coverage);
   const decisionQuoteStatus = String(coverage["decision_quote_status"] ?? "");
   const useDecisionQuote = decisionQuoteStatus === "FRESH_CONFIRMED";
   if (decisionQuoteStatus && !useDecisionQuote) return null;
-  if (useDecisionQuote && !isDecisionQuoteValidAt(coverage, createdMs)) return null;
+  const decisionAtMs = useDecisionQuote && coverage["decision_quote_decided_at"] != null
+    ? Date.parse(String(coverage["decision_quote_decided_at"]))
+    : createdMs;
+  if (useDecisionQuote &&
+      (!Number.isFinite(decisionAtMs) || decisionAtMs < createdMs || decisionAtMs >= kickoffMs ||
+       !isDecisionQuoteValidAt(coverage, decisionAtMs))) return null;
   const hasDecisionConsensusStatus = Object.prototype.hasOwnProperty.call(coverage, "decision_market_consensus_status");
   if (useDecisionQuote && hasDecisionConsensusStatus &&
       String(coverage["decision_market_consensus_status"]) !== "FRESH_COMPLETE") return null;
@@ -187,13 +196,13 @@ function candidateFromRow(row: SettledMegaCandidateRow): Candidate | null {
       String(snapshot["market"] ?? "").toUpperCase() !== market ||
       String(snapshot["selection"] ?? "").toUpperCase() !== selection ||
       !Number.isSafeInteger(bookmakerCount) || bookmakerCount < 2 ||
-      !Number.isFinite(snapshotMs) || snapshotMs > createdMs || snapshotMs >= kickoffMs ||
+      !Number.isFinite(snapshotMs) || snapshotMs > (useDecisionQuote ? decisionAtMs : createdMs) || snapshotMs >= kickoffMs ||
       !Number.isFinite(kickoffSnapshotMs) || kickoffSnapshotMs !== kickoffMs ||
       !Number.isFinite(snapshotSpreadMs) || snapshotSpreadMs < 0 ||
       snapshotSpreadMs > MAX_MARKET_SNAPSHOT_SPREAD_MS ||
       ev == null || ev < 3 ||
-      coverage["odds_locked"] !== true ||
-      String(coverage["odds_status"] ?? "").toUpperCase() !== "CONFIRMED" ||
+      (!useDecisionQuote && coverage["odds_locked"] !== true) ||
+      (!useDecisionQuote && String(coverage["odds_status"] ?? "").toUpperCase() !== "CONFIRMED") ||
       phase !== "prematch" ||
       suspended) return null;
 
