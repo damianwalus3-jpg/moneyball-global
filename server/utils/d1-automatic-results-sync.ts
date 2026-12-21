@@ -1754,7 +1754,12 @@ export async function runD1AutomaticResultSync(
                   summary.the_sports_db_requests_skipped_after_rate_limit = Number(summary.the_sports_db_requests_skipped_after_rate_limit ?? 0) + 1;
                   additionalFailure = "THESPORTSDB_RATE_LIMITED_REST_OF_RUN";
                 } else {
-                  additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
+                  if (theSportsDbRateLimitedThisRun) {
+                summary.the_sports_db_requests_skipped_after_rate_limit = Number(summary.the_sports_db_requests_skipped_after_rate_limit ?? 0) + 1;
+                additionalFailure = "THESPORTSDB_RATE_LIMITED_REST_OF_RUN";
+              } else {
+                additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
+              }
                 }
               }
             }
