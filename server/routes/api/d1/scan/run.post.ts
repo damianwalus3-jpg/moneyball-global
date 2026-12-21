@@ -18,7 +18,7 @@ import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures"
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, hasPriorUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
-import { isFreshOddsPapiTimestamp, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
+import { isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
@@ -528,6 +528,8 @@ async function importOddsPapi(
     // /account is explicitly free and reveals the bookmakers included in this key.
     const accountPayload = await fetchOddsPapiPayload("/account", apiKey);
     requests++;
+    // OddsPapi requires at least 500 ms between calls to /account and other endpoints.
+    await oddsPapiDelay(550);
     const account = accountPayload && typeof accountPayload === "object"
       ? accountPayload as Record<string, unknown>
       : {};
@@ -561,7 +563,7 @@ async function importOddsPapi(
     requests++;
     const fixturePayload = await fetchOddsPapiPayload(
       "/fixtures?sportId=10&from=" + encodeURIComponent(from) +
-        "&to=" + encodeURIComponent(to) + "&statusId=0&language=en",
+        "&to=" + encodeURIComponent(to) + "&statusId=0&hasOdds=true&language=en",
       apiKey,
     );
     const providerFixtures = oddsPapiList(fixturePayload).filter(item =>
@@ -664,7 +666,7 @@ async function importOddsPapi(
           const market = marketById.get(marketId);
           if (!market || market["playerProp"] === true || !marketValue ||
               typeof marketValue !== "object" || Array.isArray(marketValue) ||
-              (marketValue as Record<string, unknown>)["marketActive"] === false) continue;
+              (marketValue as Record<string, unknown>)["marketActive"] !== true) continue;
           const outcomes = (marketValue as Record<string, unknown>)["outcomes"];
           if (!outcomes || typeof outcomes !== "object" || Array.isArray(outcomes)) continue;
           for (const [outcomeId, outcomeValue] of Object.entries(outcomes as Record<string, unknown>)) {
@@ -685,15 +687,20 @@ async function importOddsPapi(
             if (price["active"] !== true) continue;
             const odds = Number(price["price"]);
             if (!Number.isFinite(odds) || odds <= 1) continue;
-            const priceTimestamp = String(price["bookmakerChangedAt"] ?? price["changedAt"] ?? "");
-            if (!priceTimestamp) {
+            const bookmakerChangedAt = price["bookmakerChangedAt"] == null
+              ? null
+              : String(price["bookmakerChangedAt"]);
+            const changedAt = String(price["changedAt"] ?? "");
+            // OddsPapi timestamps are last-price-change times. An older price is still
+            // usable while all three live flags are true; the current response capture
+            // is the quote's freshness timestamp, and the original change times remain
+            // in raw_quote for audit/latency analysis.
+            if (!isValidOddsPapiChangedAt(changedAt, now) ||
+                (bookmakerChangedAt != null && !isValidOddsPapiChangedAt(bookmakerChangedAt, now))) {
               missingTimestamps++;
               continue;
             }
-            if (!isFreshOddsPapiTimestamp(priceTimestamp, now)) {
-              staleQuotes++;
-              continue;
-            }
+            const priceTimestamp = capturedAt;
             const handicap = market["handicap"] == null ? null : String(market["handicap"]);
             const numericHandicap = handicap == null ? null : Number(handicap.replace(",", "."));
             const quoteId = await stableOddsQuoteId({
@@ -718,6 +725,15 @@ async function importOddsPapi(
                 market,
                 outcome: outcomeMeta,
                 player: price,
+                bookmakerChangedAt,
+                changedAt,
+                observedAt: capturedAt,
+                freshnessFlags: {
+                  bookmakerIsActive: bookmaker["bookmakerIsActive"] === true,
+                  bookmakerSuspended: bookmaker["suspended"] === true,
+                  marketActive: (marketValue as Record<string, unknown>)["marketActive"] === true,
+                  priceActive: price["active"] === true,
+                },
               }),
               mapped.market, mapped.selection,
             ]);
@@ -1179,7 +1195,7 @@ export default defineHandler(async(event)=>{
     // no exact market/selection price or no source clears the +3% EV requirement.
     let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     const matchesNeedingOddsFallback:MatchRow[]=[];
-    if(oddsPaginationComplete&&oddsPapiKeyConfigured){
+    if(oddsPapiKeyConfigured){
       for(const match of matches){
         if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
         const available=quotes.get(match.id)??[];
