@@ -42,7 +42,11 @@ function couponHistorySnapshotKey(record: CouponAnalyticsRecord): string {
     : Number.isFinite(Date.parse(record.settled_at))
       ? new Date(record.settled_at).toISOString()
       : String(record.settled_at).trim();
-  return JSON.stringify([normalizeCouponStatus(record.status), settledAt]);
+  return JSON.stringify([
+    String(record.coupon_type ?? "").trim().toUpperCase(),
+    normalizeCouponStatus(record.status),
+    settledAt,
+  ]);
 }
 
 function couponLedgerSnapshotKey(record: CouponAnalyticsRecord): string {
@@ -70,7 +74,6 @@ function couponLedgerSnapshotKey(record: CouponAnalyticsRecord): string {
     money(record.recorded_stake),
     count(record.stake_transaction_count),
     String(record.source_class ?? "UNCLASSIFIED").trim().toUpperCase(),
-    settledAt,
   ]);
 }
 
@@ -193,7 +196,8 @@ export function getCouponLedgerFinancials(coupon: CouponLedgerFinancialInput): C
  */
 export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): CouponAnalyticsSummary {
   const unique = new Map<string, CouponAnalyticsRecord>();
-  const conflictingIds = new Set<string>();
+  const conflictingFinancialIds = new Set<string>();
+  const conflictingHistoryIds = new Set<string>();
   const officialIds = new Set<string>();
   for (const record of records) {
     const id = String(record.id ?? "").trim();
@@ -203,16 +207,21 @@ export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): Cou
     }
     const previous = unique.get(id);
     if (!previous) unique.set(id, record);
-    else if (couponLedgerSnapshotKey(previous) !== couponLedgerSnapshotKey(record)) {
-      conflictingIds.add(id);
+    else {
+      if (couponLedgerSnapshotKey(previous) !== couponLedgerSnapshotKey(record)) {
+        conflictingFinancialIds.add(id);
+      }
+      if (couponHistorySnapshotKey(previous) !== couponHistorySnapshotKey(record)) {
+        conflictingHistoryIds.add(id);
+      }
     }
   }
   const coupons = [...unique.values()];
   let won=0,lost=0,pending=0,voided=0,cancelled=0,otherStatus=0;
   const statusOf=(coupon:CouponAnalyticsRecord)=>normalizeCouponStatus(coupon.status);
   for (const coupon of coupons) {
-    if (conflictingIds.has(coupon.id)) {
-      // Keep the unique coupon count, but do not guess which conflicting status is true.
+    if (conflictingHistoryIds.has(coupon.id)) {
+      // Keep the unique coupon count, but do not guess which conflicting status/date is true.
       otherStatus += 1;
       continue;
     }
@@ -228,11 +237,11 @@ export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): Cou
   const money=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
   const officialSettled=coupons.filter(coupon=>
     officialIds.has(coupon.id) &&
-    (conflictingIds.has(coupon.id) || ["won","lost","void","cancelled","canceled"].includes(statusOf(coupon)))
+    (conflictingFinancialIds.has(coupon.id) || ["won","lost","void","cancelled","canceled"].includes(statusOf(coupon)))
   );
   let totalStaked=0,totalReturned=0,grossWinnings=0,lostStakes=0,refunds=0,financialRecordsMissing=0;
   for(const coupon of officialSettled){
-    if (conflictingIds.has(coupon.id)) {
+    if (conflictingFinancialIds.has(coupon.id)) {
       financialRecordsMissing += 1;
       continue;
     }
