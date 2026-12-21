@@ -105,3 +105,14 @@ The production target is the existing Cloudflare Worker `moneyball-global`, conf
 - Coupon totals use the originally stored combined price and gross return first. If those are absent, they are calculated only when every leg has a real odds value. Missing historical prices remain unavailable; the UI must never invent `0.00` odds or returns.
 - Fixed virtual stake remains €5; no real-money betting is performed.
 - `TADZIA` is a separately tracked D1-only coupon type with one daily idempotency key and separate dashboard/statistics grouping. It is not a relabelled MAIN, MEGA or JACKPOT coupon. The legacy Supabase coupon writer must not be used for this type.
+
+
+## Complete match analysis report (2026-12-21)
+
+The daily scan now processes the full available odds pagination in one user-triggered run when confirmed API-Football quotas allow it (maximum 100 pages, sequential 220 ms pacing). The backend analyzes all canonical future fixtures against verified pre-kickoff history and the shared European archive. A provider quota limit or error preserves a safe continuation cursor and leaves the scan partial; it never fabricates missing odds or treats incomplete data as complete.
+
+Each match card displays a single consolidated report: expected home/away/total goals, model method and history coverage, team form, total/home/away match counts, history-source counts, total and venue-specific goal averages, available historical xG with its real sample size, and the exact last five prior results. Missing xG, lineups, injuries, shots or odds remain unavailable.
+
+The scan also explains the first failed market-approval gate: missing model output, insufficient history, probability at or below 65%, missing fresh confirmed prematch odds, or EV below +3%. This separates model analysis from bookmaker-price eligibility. The report uses the same stored pre-kickoff snapshot and adds no provider requests.
+
+Release: PR #392, merge commit `1118bd52057f3bbc5f1477462d8ec900f3f40463`. PR-head CI, post-merge main CI and Cloudflare production deployment succeeded. All four D1 databases were verified at 17/17 migrations with no missing tables. The release improves completeness and transparency of analysis; it does not claim improved prediction hit rate or profitability without forward settled evidence.

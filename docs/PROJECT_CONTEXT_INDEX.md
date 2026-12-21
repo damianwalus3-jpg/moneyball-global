@@ -435,3 +435,18 @@ This section supersedes older progress statements and checkpoint numbers earlier
 - The first post-release authenticated Android `/mecze` scan remains required to validate the actual daily response, final odds page count, complete history status, fresh bookmaker quotes and generated coupon report. The API key remains on the user's device; this deployment did not trigger a user scan or additional paid API calls.
 - `production_cutover=false` remains. Supabase is still preserved as rollback; this release does not claim decommission/cutover.
 - No changes to Poisson parameters, model probabilities, market calibration, P/EV thresholds, odds freshness, bookmaker locking, coupon structures, stakes, bankroll or historical records. No hit-rate or profitability improvement is claimed until future coupons settle and are measured.
+
+
+## 2026-12-21 — complete single-pass match analysis report deployed
+
+- Canonical release checkpoint: `docs/checkpoints/CP_COMPLETE_SINGLE_PASS_MATCH_ANALYSIS_2026-12-21.md`.
+- PR #392 merged to `main` as `1118bd52057f3bbc5f1477462d8ec900f3f40463`.
+- The release combines full quota-aware odds pagination in one user-triggered scan (from PR #390), one consolidated match card with exact last-five history (from PR #391), and a first-failed-gate rejection breakdown plus extended pre-kickoff team/model metrics.
+- A match card shows expected goals, model method/coverage, team form, total/home/away averages, history source counts, valid xG sample only when available, and exact last five prior results.
+- New market rejection breakdown distinguishes model not calculated, insufficient history, P <=65%, no fresh confirmed quote, and EV < +3%. Missing odds are not presented as model failure.
+- Main CI run #50819237880 SUCCESS; 759 tests / 80 test files; Deno/Edge checks, TypeScript, production build, scheduled handler, Wrangler dry-run all passed.
+- Cloudflare deploy #50819237951 SUCCESS; Worker version `d9a7d5e4-fe9f-49c9-9a4f-55efdb8c61a0`. Production health `ok=true`, schema/auth readiness true; main, predictions_a, predictions_b and odds each ready at 17/17 migrations, no missing tables.
+- No new D1 migration, no extra API-Football scan/provider calls, and no match, coupon, settlement or bankroll records were changed by this release.
+- The engine, 730-day Poisson, model probabilities/calibration, P/EV thresholds, quote freshness/locking, coupon structures, €5 virtual stake and historical finance remain unchanged. No hit-rate or profitability improvement is claimed.
+- One authenticated Android `/mecze` scan after reload remains required for runtime acceptance of the full odds/history diagnostics and generated coupon report. Preserve the device-local API-Football key; do not request it in chat or repeat scans unnecessarily.
+- `production_cutover=false` remains; Supabase is still retained as rollback source.
