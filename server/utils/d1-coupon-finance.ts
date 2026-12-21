@@ -6,6 +6,12 @@ export function isOfficialD1CouponFinanceSource(sourceClass: unknown): boolean {
   return String(sourceClass ?? "UNCLASSIFIED").trim().toUpperCase() !== "PAPER";
 }
 
+/** Legacy D1 data contains both British and US spellings for cancelled coupons. */
+export function isD1CancelledCouponStatus(value: unknown): boolean {
+  const status = String(value ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+  return status === "cancelled" || status === "canceled";
+}
+
 export function buildD1CouponStakeInsertSql(): string {
   return (
     "INSERT OR IGNORE INTO bankroll_transactions " +
