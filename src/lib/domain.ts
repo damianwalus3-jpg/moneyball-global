@@ -1200,7 +1200,9 @@ export function signedAmount(transaction: Pick<BankrollTransaction, "transaction
 /** Uses the latest stored balance_after; falls back to the signed ledger. */
 export function bankrollBalance(transactions: BankrollTransaction[]): number | null {
   if (transactions.length === 0) return null;
-  const ordered = [...transactions].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
+  const ordered = [...transactions].sort((a, b) =>
+    a.occurred_at.localeCompare(b.occurred_at) || a.id.localeCompare(b.id)
+  );
   const latest = [...ordered].reverse().find((transaction) => transaction.balance_after != null);
   if (latest?.balance_after != null) return Math.round(Number(latest.balance_after) * 100) / 100;
   return Math.round(ordered.reduce((sum, transaction) => sum + signedAmount(transaction), 0) * 100) / 100;
