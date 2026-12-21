@@ -30,6 +30,7 @@ Updated `src/lib/api-football-browser.test.ts` so a seven-page provider response
 ## Release status
 
 - Source and regression test committed on the feature branch.
-- CI, TypeScript, build, Cloudflare deploy and production D1 verification are not yet confirmed for this feature branch.
-- Not merged and not deployed to production at this checkpoint.
+- Moneyball CI run #50812672773: SUCCESS. Tests, Deno checks, TypeScript, production build, scheduled-handler check and Wrangler Worker bindings dry-run all passed.
+- The Vercel status check reports its free build-rate limit; Vercel is not the production target.
+- Pull request #390 remains open and is not merged or deployed to production at this checkpoint. Cloudflare production deploy and live Android scan acceptance remain outstanding.
 - No production scan, paid API request, database write, coupon, settlement or bankroll record was changed by preparing this code change.
