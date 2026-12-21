@@ -8,7 +8,7 @@ Date: 2026-12-21 (Europe/Brussels)
 - Working branch: `fix/match-analysis-integrity-audit-20261221`
 - PR: #395 — **Harden full match analysis integrity and quote reuse**
 - Latest verified application-code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`. Latest test-only commit: `c3f2b33df7a97fd5923f9eecb39654d724c4d8f2`. (the last code commit verified by full CI).
-- All commits after the verified code head are documentation-only checkpoint updates; use the current PR #395 branch HEAD for the latest checkpoint text.
+- Application source is verified at code head `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`; the latest test-only source commit is `c3f2b33df7a97fd5923f9eecb39654d724c4d8f2`. Commits after the test-only head are documentation-only checkpoint updates; use the current PR #395 branch HEAD for the latest checkpoint text.
 - PR #395 remains **open / Draft** (59 changed files at this head; broader PR includes Stage 1/2 scanner work as well as Stage 3). This checkpoint does not claim a merge or production deployment.
 - Reference policy: `docs/checkpoints/CP-COUPON-TYPE-FINANCIAL-STATS-2026-12-20.md` and `docs/D1_SETTLEMENT_RETRY_SAFETY_CHECKPOINT_2026-12-17.md`.
 
