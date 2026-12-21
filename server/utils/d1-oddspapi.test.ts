@@ -207,6 +207,24 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
     expect(oddsPapiTeamKey("Le Havre AC")).toBe("le havre");
   });
 
+  it("maps the official OddsPapi 1X2 market outcomes 1, X and 2", () => {
+    const market = {
+      marketType: "1x2",
+      marketName: "Full Time Result",
+      period: "fulltime",
+    };
+    expect(mapOddsPapiSelection(market, "1")).toEqual({ market: "1X2", selection: "1" });
+    expect(mapOddsPapiSelection(market, "X")).toEqual({ market: "1X2", selection: "X" });
+    expect(mapOddsPapiSelection(market, "2")).toEqual({ market: "1X2", selection: "2" });
+  });
+
+  it("maps official numeric Double Chance outcomes", () => {
+    const market = { marketName: "Double Chance", period: "fulltime" };
+    expect(mapOddsPapiSelection(market, "1X")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
+    expect(mapOddsPapiSelection(market, "X2")).toEqual({ market: "DOUBLE_CHANCE", selection: "X2" });
+    expect(mapOddsPapiSelection(market, "12")).toEqual({ market: "DOUBLE_CHANCE", selection: "12" });
+  });
+
   it("maps supported full-time, double-chance, BTTS and goal-total outcomes", () => {
     expect(mapOddsPapiSelection({ marketType: "1X2", period: "fulltime" }, "Home")).toEqual({ market: "1X2", selection: "1" });
     expect(mapOddsPapiSelection({ marketName: "Full Time Result", period: "fulltime" }, "The Draw")).toEqual({ market: "1X2", selection: "X" });
