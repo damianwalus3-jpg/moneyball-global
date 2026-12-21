@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchHighlightly, getD1HighlightlyCandidateWindows, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseHighlightlyMatches, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
+import { fetchHighlightly, getD1HighlightlyCandidateWindows, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseD1HighlightlyPaginationCursor, parseHighlightlyMatches, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
 
 const match = {
   external_id: "123",
@@ -257,6 +257,43 @@ describe("Highlightly coupon-date priority", () => {
   });
 });
 
+describe("Highlightly pagination cursor validation", () => {
+  const now = new Date("2026-12-21T21:30:00.000Z");
+
+  it("accepts a current aligned cursor and preserves its optional quota backoff", () => {
+    const cursor = parseD1HighlightlyPaginationCursor(JSON.stringify({
+      date: "2026-12-20",
+      nextOffset: 200,
+      totalCount: 355,
+      updatedAt: "2026-12-21T21:15:00.000Z",
+      notBefore: "2026-12-22T21:15:00.000Z",
+    }), now);
+    expect(cursor).toMatchObject({
+      date: "2026-12-20",
+      nextOffset: 200,
+      totalCount: 355,
+      updatedAt: "2026-12-21T21:15:00.000Z",
+      notBefore: "2026-12-22T21:15:00.000Z",
+    });
+  });
+
+  it("rejects malformed, unaligned, complete and stale cursors", () => {
+    expect(parseD1HighlightlyPaginationCursor("not-json", now)).toBeNull();
+    expect(parseD1HighlightlyPaginationCursor(JSON.stringify({
+      date: "2026-02-31", nextOffset: 200, totalCount: 355, updatedAt: "2026-12-21T21:15:00.000Z",
+    }), now)).toBeNull();
+    expect(parseD1HighlightlyPaginationCursor(JSON.stringify({
+      date: "2026-12-20", nextOffset: 150, totalCount: 355, updatedAt: "2026-12-21T21:15:00.000Z",
+    }), now)).toBeNull();
+    expect(parseD1HighlightlyPaginationCursor(JSON.stringify({
+      date: "2026-12-20", nextOffset: 355, totalCount: 355, updatedAt: "2026-12-21T21:15:00.000Z",
+    }), now)).toBeNull();
+    expect(parseD1HighlightlyPaginationCursor(JSON.stringify({
+      date: "2026-12-20", nextOffset: 200, totalCount: 355, updatedAt: "2026-12-19T00:00:00.000Z",
+    }), now)).toBeNull();
+  });
+});
+
 describe("Highlightly match pagination", () => {
   function page(offset: number, totalCount: number, count: number) {
     return {
@@ -297,26 +334,75 @@ describe("Highlightly match pagination", () => {
       });
     };
 
-    await expect(fetchHighlightly("2026-12-17", "test-key", fakeFetch))
-      .rejects.toThrow("HIGHLIGHTLY_DAILY_QUOTA_EXHAUSTED_BEFORE_OFFSET:100");
+    const result = await fetchHighlightly("2026-12-17", "test-key", fakeFetch);
     expect(calls).toBe(1);
+    expect(result.quotaExhausted).toBe(true);
+    expect(result.nextOffset).toBe(100);
+    expect((result.matches as { data: unknown[] }).data).toHaveLength(100);
   });
 
-  it("fails closed when the two-page budget cannot cover the full date", async () => {
+  it("returns a resumable cursor when the two-page budget cannot cover the full date", async () => {
     const offsets: string[] = [];
     const fakeFetch: typeof fetch = async (input) => {
       const url = new URL(String(input));
       const offset = Number(url.searchParams.get("offset") ?? "0");
       offsets.push(String(offset));
-      return new Response(JSON.stringify(page(offset, 250, 100)), {
+      return new Response(JSON.stringify(page(offset, 355, 100)), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
     };
 
-    await expect(fetchHighlightly("2026-12-17", "test-key", fakeFetch))
-      .rejects.toThrow("HIGHLIGHTLY_PAGE_BUDGET_EXCEEDED:200/250");
+    const result = await fetchHighlightly("2026-12-17", "test-key", fakeFetch);
     expect(offsets).toEqual(["0", "100"]);
+    expect(result.pagesFetched).toBe(2);
+    expect(result.totalCount).toBe(355);
+    expect(result.startOffset).toBe(0);
+    expect(result.nextOffset).toBe(200);
+    expect(result.quotaExhausted).toBe(false);
+    expect((result.matches as { data: unknown[] }).data).toHaveLength(200);
+  });
+
+  it("resumes a large date from offset 200 and fetches only the remaining page", async () => {
+    const offsets: string[] = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      const offset = Number(url.searchParams.get("offset") ?? "0");
+      offsets.push(String(offset));
+      const count = offset === 300 ? 55 : 100;
+      return new Response(JSON.stringify(page(offset, 355, count)), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const result = await fetchHighlightly("2026-12-17", "test-key", fakeFetch, 200, 355);
+    expect(offsets).toEqual(["200", "300"]);
+    expect(result.pagesFetched).toBe(2);
+    expect(result.totalCount).toBe(355);
+    expect(result.startOffset).toBe(200);
+    expect(result.nextOffset).toBeNull();
+    expect((result.matches as { data: unknown[] }).data).toHaveLength(155);
+  });
+
+  it("preserves the first downloaded page if the provider daily quota is exhausted", async () => {
+    let calls = 0;
+    const fakeFetch: typeof fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify(page(0, 355, 100)), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "x-ratelimit-requests-remaining": "0",
+        },
+      });
+    };
+
+    const result = await fetchHighlightly("2026-12-17", "test-key", fakeFetch);
+    expect(calls).toBe(1);
+    expect(result.quotaExhausted).toBe(true);
+    expect(result.nextOffset).toBe(100);
+    expect((result.matches as { data: unknown[] }).data).toHaveLength(100);
   });
 
   it("rejects changed totals and mismatched page offsets", async () => {
