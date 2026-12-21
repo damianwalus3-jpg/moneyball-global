@@ -828,12 +828,13 @@ describe("browser-direct API-Football full daily scan transport", () => {
       }],
       paging: { current: 1, total: 1 },
     });
+    const freshUpdate = new Date().toISOString();
     const freshFixtureOdds = response({
       errors: [],
       response: [{
         fixture: { id: 813, date: futureKickoff },
         teams: { home: { name: "Chelsea" }, away: { name: "Aston Villa" } },
-        update: new Date().toISOString(),
+        update: freshUpdate,
         bookmakers: [{
           id: 3,
           name: "FreshBook",
@@ -855,7 +856,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const books = result.api_football_odds[0]?.["bookmakers"] as Array<Record<string, unknown>>;
     expect(books.map(book => book["name"])).toEqual(["FreshBook"]);
-    expect(result.api_football_odds[0]?.["update"]).toBe(freshFixtureOdds.headers.get("x-update") ?? result.api_football_odds[0]?.["update"]);
+    expect(result.api_football_odds[0]?.["update"]).toBe(freshUpdate);
     expect(result.api_football_odds_fixture_probes).toMatchObject({ attempted: 1, returned: 1, bookmaker_rows: 1 });
   });
 
