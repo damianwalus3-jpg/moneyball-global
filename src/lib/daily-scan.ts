@@ -17,3 +17,12 @@ export function shouldRunEuropeDailyScan(
   return String(latest?.scan_date ?? "") !== today ||
     String(latest?.source ?? "") !== EUROPE_DAILY_SCAN_SOURCE;
 }
+
+
+/** Do not build coupon packages from a scan whose odds or requested history is incomplete. */
+export function canGenerateAutomaticCouponsAfterScan(input: {
+  oddsComplete?: boolean | null;
+  historyComplete?: boolean | null;
+}): boolean {
+  return input.oddsComplete !== false && input.historyComplete !== false;
+}
