@@ -109,11 +109,13 @@ describe("D1 coupon-page assembly", () => {
     expect(page.matches.map((item) => item.id)).toEqual(["match-1"]);
     expect(page.predictions.map((item) => item.id)).toEqual(["prediction-1"]);
     expect(page.coupons).toHaveLength(1);
-    expect(page.coupons[0]?.combined_odds).toBe(2.5);
-    expect(page.coupons[0]?.combined_probability).toBe(82);
+    expect(page.coupons[0]?.combined_odds).toBeNull();
+    expect(page.coupons[0]?.combined_probability).toBeNull();
     expect(page.legs[0]?.match_id).toBe("match-1");
-    expect(page.legs[0]?.odds).toBe(2.5);
-    expect(page.legs[0]?.pick).toBe("1");
+    expect(page.legs[0]?.odds).toBeNull();
+    expect(page.legs[0]?.probability).toBeNull();
+    expect(page.legs[0]?.pick).toBe("—");
+    expect(page.legs[0]?.prediction_type).toBeNull();
     expect(page.results[0]?.home_goals).toBe(2);
     expect(page.results[0]?.settled_at).toBe("2026-12-16T20:00:00.000Z");
   });
@@ -125,6 +127,35 @@ describe("D1 coupon-page assembly", () => {
     expect(row.prediction_type).toBe("1X2");
     expect(row.pick).toBe("1");
     expect(row.selection_status).toBe("WYBRANY");
+  });
+
+  it("never backfills missing saved odds or probabilities from a mutable linked prediction", () => {
+    const normalized = normalizeD1CouponLeg({
+      id: "leg-no-price-snapshot",
+      owner_id: "owner-1",
+      coupon_id: "coupon-1",
+      prediction_id: "prediction-1",
+      leg_number: 1,
+      odds: null,
+      status: "pending",
+      created_at: "2026-12-17T08:30:00.000Z",
+      match_id: "match-1",
+      prediction_type: null,
+      pick: null,
+      probability: null,
+    }, {
+      ...prediction,
+      market: "1X2",
+      selection: "1",
+      odds: 1.85,
+      probability: 88,
+    } as never);
+
+    expect(normalized.match_id).toBe("match-1");
+    expect(normalized.odds).toBeNull();
+    expect(normalized.probability).toBeNull();
+    expect(normalized.prediction_type).toBeNull();
+    expect(normalized.pick).toBe("—");
   });
 
   it("prefers saved leg market and pick when linked prediction enrichment is blank or stale", () => {
@@ -269,7 +300,7 @@ describe("D1 coupon-page assembly", () => {
     expect(page.coupons[0]?.combined_probability).not.toBeCloseTo(82 ** 3 / 10_000, 1);
   });
 
-  it("keeps a self-contained saved coupon visible when its linked prediction row is missing", () => {
+  it("keeps a saved coupon visible with incomplete financial snapshots when its linked prediction row is missing", () => {
     const page = buildD1CouponPageData({
       todayMatches: [match],
       historicalMatches: [match],
@@ -309,8 +340,7 @@ describe("D1 coupon-page assembly", () => {
 
     expect(page.coupons).toHaveLength(1);
     expect(page.coupons[0]?.id).toBe("coupon-snapshot");
-    // A standalone leg snapshot still holds the calibrated probability after
-    // its original prediction row is no longer available.
+    // Decision identity is preserved without consulting the deleted prediction.
     expect(page.coupons[0]?.combined_probability).toBe(76);
     expect(page.legs[0]?.pick).toBe("OVER_2.5");
     expect(page.legs[0]?.prediction_type).toBe("GOALS");
