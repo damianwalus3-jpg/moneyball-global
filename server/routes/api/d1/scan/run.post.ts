@@ -570,7 +570,7 @@ async function importOddsPapi(
       Number(item["sportId"] ?? 10) === 10 &&
       isGeographicEuropeCountry(String(item["categoryName"] ?? "")) &&
       isEligibleDomesticSeniorLeague(String(item["categoryName"] ?? ""), String(item["tournamentName"] ?? "")) &&
-      item["hasOdds"] !== false,
+      item["hasOdds"] === true,
     );
     const usedFixtureIds = new Set<string>();
     const matched: Array<{ match: MatchRow; fixture: Record<string, unknown> }> = [];
