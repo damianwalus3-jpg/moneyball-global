@@ -36,7 +36,7 @@ async function loadMainValueShadowBacktest(
    "SELECT id,match_id,model_version,market,selection,probability,odds,settlement_status,verified,data_coverage,source_class "+
    "FROM predictions WHERE owner_id=? AND verdict='WYBRANY' AND verified=1 AND COALESCE(source_class,'MODEL')<>'PAPER' "+
    "AND settlement_status IN ('won','lost') AND probability IS NOT NULL "+
-   "AND CAST(probability AS REAL)>65 AND odds IS NOT NULL AND CAST(odds AS REAL)>1 "+
+   "AND CAST(probability AS REAL)>65 "+
    "AND (model_version='MONEYBALL GLOBAL 3.8' OR model_version LIKE 'MANUAL%' OR model_version LIKE 'MONEYBALL D1 POISSON%') "+
    "ORDER BY created_at DESC LIMIT 10000"
   ).bind(ownerId).all<Record<string,unknown>>();
@@ -58,14 +58,28 @@ async function loadMainValueShadowBacktest(
   if(!match)continue;
   const coverage=parseCoverage(row["data_coverage"]);
   if(!coverage)continue;
-  const source=String(coverage["odds_source"]??"").trim();
-  const bookmaker=String(coverage["odds_bookmaker"]??"").trim();
-  const phase=String(coverage["odds_phase"]??"").toLowerCase();
-  const status=String(coverage["odds_status"]??"").toUpperCase();
-  const locked=coverage["odds_locked"]===true||String(coverage["odds_locked"]??"").toLowerCase()==="true";
-  const suspended=coverage["odds_suspended"]===true||String(coverage["odds_suspended"]??"").toLowerCase()==="true";
+  const decisionStatus=String(coverage["decision_quote_status"]??"");
+  // A re-evaluated prediction can keep an immutable old lock while using a
+  // different fresh quote to approve the latest decision. Shadow reports must
+  // use the latter when present; never pair the refreshed probability with the
+  // historic price by accident.
+  if(decisionStatus==="NO_FRESH_QUOTE")continue;
+  const useDecisionQuote=decisionStatus==="FRESH_CONFIRMED";
+  const source=String(useDecisionQuote?coverage["decision_quote_source"]:coverage["odds_source"]??"").trim();
+  const bookmaker=String(useDecisionQuote?coverage["decision_quote_bookmaker"]:coverage["odds_bookmaker"]??"").trim();
+  const phase=String(useDecisionQuote?coverage["decision_quote_phase"]:coverage["odds_phase"]??"").toLowerCase();
+  const status=useDecisionQuote?"CONFIRMED":String(coverage["odds_status"]??"").toUpperCase();
+  const locked=useDecisionQuote||
+    coverage["odds_locked"]===true||String(coverage["odds_locked"]??"").toLowerCase()==="true";
+  const suspendedValue=useDecisionQuote?coverage["decision_quote_suspended"]:coverage["odds_suspended"];
+  const suspended=suspendedValue===true||String(suspendedValue??"").toLowerCase()==="true"||Number(suspendedValue)===1;
+  const selectedOdds=Number(useDecisionQuote?coverage["decision_quote_odds"]:row["odds"]);
+  const capturedAt=String(useDecisionQuote?coverage["decision_quote_captured_at"]:coverage["odds_captured_at"]??"");
+  const polledAt=String(useDecisionQuote?coverage["decision_quote_provider_polled_at"]:coverage["odds_provider_polled_at"]??"");
+  const priceTimestamp=String(useDecisionQuote?coverage["decision_quote_price_timestamp"]:coverage["odds_price_timestamp"]??"");
   if(!source||/tipsaudit|fair.?market|fair.?odds|strikerapi/i.test(source)||
-    !bookmaker||/^(unknown|n\/a|none|null)$/i.test(bookmaker)||phase!=="prematch"||status!=="CONFIRMED"||!locked||suspended)continue;
+    !bookmaker||/^(unknown|n\/a|none|null)$/i.test(bookmaker)||phase!=="prematch"||status!=="CONFIRMED"||
+    !locked||suspended||!Number.isFinite(selectedOdds)||selectedOdds<=1)continue;
   const kickoff=String(match["kickoff_at"]??"");
   const home=normalizeTeam(match["home_team"]),away=normalizeTeam(match["away_team"]);
   if(!kickoff||!home||!away)continue;
@@ -74,11 +88,12 @@ async function loadMainValueShadowBacktest(
    fixture_key:home+"|"+away,
    kickoff_at:kickoff,
    probability_percent:Number(row["probability"]),
-   odds:Number(row["odds"]),
+   odds:selectedOdds,
    hit:settlement==="won",
-   odds_captured_at:String(coverage["odds_captured_at"]??""),
-   odds_provider_polled_at:String(coverage["odds_provider_polled_at"]??""),
-   odds_price_timestamp:String(coverage["odds_price_timestamp"]??""),
+   odds_captured_at:capturedAt,
+   odds_provider_polled_at:polledAt,
+   odds_price_timestamp:priceTimestamp,
+   odds_source:source,
   });
  }
  return buildMainValueShadowBacktest(picks);
