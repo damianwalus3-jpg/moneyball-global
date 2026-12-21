@@ -445,7 +445,7 @@ function Kupony() {
                 ? ledgerFinancials.complete ? ledgerFinancials.netProfit : null
                 : totals.netProfit;
               const grossReturnLabel = isCouponSettled
-                ? normalizedCouponStatus === "lost" ? "Zwrot z rejestru" : "Wypłata / zwrot z rejestru"
+                ? "Rzeczywista wypłata / zwrot"
                 : "Potencjalny zwrot";
 
               return (
