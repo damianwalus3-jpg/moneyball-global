@@ -476,7 +476,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     });
   });
 
-  it("caps odds pagination per scan and saves the cursor for the continuation action", async () => {
+  it("downloads every odds page in one scan when the confirmed quota covers the full pagination", async () => {
     saveBrowserApiFootballKey(KEY);
     const date = "2026-12-16";
     const fetchMock = vi.fn()
@@ -493,19 +493,21 @@ describe("browser-direct API-Football full daily scan transport", () => {
       .mockResolvedValueOnce(oddsForAllBookmakers(10, 2, 7))
       .mockResolvedValueOnce(oddsForAllBookmakers(10, 3, 7))
       .mockResolvedValueOnce(oddsForAllBookmakers(10, 4, 7))
-      .mockResolvedValueOnce(oddsForAllBookmakers(10, 5, 7));
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 5, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 6, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10, 7, 7));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput(date, KEY);
 
-    expect(result.api_football_odds_pages_fetched).toBe(5);
+    expect(result.api_football_odds_pages_fetched).toBe(7);
     expect(result.api_football_odds_pages_total).toBe(7);
-    expect(result.api_football_odds_complete).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(8);
-    expect(hasPendingBrowserApiFootballOdds(date)).toBe(true);
-    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1") ?? "{}")).toMatchObject({
-      date, nextPage: 6, pagesTotal: 7, pagesFetched: 5,
-    });
+    expect(result.api_football_odds_complete).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+    const requestedPages = fetchMock.mock.calls.slice(3).map(([url]) => new URL(String(url)).searchParams.get("page"));
+    expect(requestedPages).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
+    expect(hasPendingBrowserApiFootballOdds(date)).toBe(false);
+    expect(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1")).toBeNull();
   });
 
   it("rewinds a local odds cursor to the last partial page committed to D1", () => {
