@@ -81,12 +81,6 @@ function couponSelection(market: unknown, selection: unknown) {
   return formatCouponSelection(market, selection);
 }
 
-function predictionCoverage(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 function Kupony() {
   const client = useQueryClient();
   const query = useQuery({
@@ -98,7 +92,6 @@ function Kupony() {
   });
 
   const matches = query.data?.matches ?? [];
-  const predictions = query.data?.predictions ?? [];
   const allCoupons = query.data?.coupons ?? [];
   const legs = query.data?.legs ?? [];
   const results = query.data?.results ?? [];
@@ -107,10 +100,6 @@ function Kupony() {
   const cleanupPreview = getCouponHistoryCleanupPreview(allCoupons);
 
   const matchById = useMemo(() => new Map(matches.map((match) => [match.id, match])), [matches]);
-  const predictionById = useMemo(
-    () => new Map(predictions.map((prediction) => [prediction.id, prediction])),
-    [predictions],
-  );
   const resultByMatchId = useMemo(
     () => new Map(results.map((result) => [result.match_id, result])),
     [results],
@@ -398,7 +387,7 @@ function Kupony() {
                 parseCouponCurrentOddsEvidence(coupon.notes).map((item) => [item.match_id, item]),
               );
               const displayLegPrices = couponLegs.map((leg) => {
-                const linkedMatchId = leg.match_id ?? predictionById.get(leg.prediction_id)?.match_id ?? "";
+                const linkedMatchId = leg.match_id ?? "";
                 return {
                   odds: leg.odds,
                   saved_quote_odds: currentOddsByMatch.get(linkedMatchId)?.odds ?? null,
@@ -478,16 +467,14 @@ function Kupony() {
 
                   <div className="mt-3 grid gap-2">
                     {couponLegs.map((leg, index) => {
-                      const prediction = predictionById.get(leg.prediction_id);
-                      const coverage = predictionCoverage(prediction?.data_coverage);
-                      const selection = leg.pick ?? prediction?.selection ?? "—";
-                      const market = leg.prediction_type
-                        ? (leg.prediction_type === "DC" ? "DOUBLE_CHANCE" : leg.prediction_type)
-                        : prediction?.market;
-                      const matchId = leg.match_id ?? prediction?.match_id ?? "";
+                      const selection = leg.pick ?? "—";
+                      const market = leg.prediction_type === "DC"
+                        ? "DOUBLE_CHANCE"
+                        : leg.prediction_type ?? "UNKNOWN";
+                      const matchId = leg.match_id ?? "";
                       const currentQuote = currentOddsByMatch.get(matchId);
                       const price = leg.odds ?? currentQuote?.odds ?? null;
-                      const locked = Boolean(currentQuote) || (leg.odds != null && coverage["odds_locked"] === true);
+                      const locked = Boolean(currentQuote) || leg.odds != null;
                       const matchResult = resultByMatchId.get(matchId);
                       const hasScore =
                         matchResult?.home_score != null && matchResult?.away_score != null;
