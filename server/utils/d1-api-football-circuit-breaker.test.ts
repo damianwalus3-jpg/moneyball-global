@@ -73,6 +73,8 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(sql).toContain("json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_until')");
     expect(sql).not.toContain("instr(COALESCE(provider_errors");
     expect(sql).toContain("ORDER BY blocked_until_ms DESC LIMIT 1");
+    expect(sql).toContain("WITH cooldown_candidates(blocked_until_ms, source, failure_code) AS (VALUES");
+    expect(sql).not.toMatch(/\\bUNION(?:\\s+ALL)?\\b/i);
     expect(sql).not.toContain("INSERT");
     expect(sql).not.toContain("UPDATE");
     expect(sql).not.toContain("DELETE");
@@ -164,6 +166,7 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(classifyD1ApiFootballCooldownReadError(new Error("malformed JSON"))).toBe("D1_MALFORMED_JSON");
     expect(classifyD1ApiFootballCooldownReadError(new Error("D1_ERROR 7429 DB overloaded"))).toBe("D1_OVERLOADED");
     expect(classifyD1ApiFootballCooldownReadError(new Error("no such column: summary"))).toBe("D1_SQL_SCHEMA_ERROR");
+    expect(classifyD1ApiFootballCooldownReadError(new Error("D1_ERROR: too many terms in compound SELECT: SQLITE_ERROR"))).toBe("D1_COMPOUND_SELECT_LIMIT");
     expect(classifyD1ApiFootballCooldownReadError(new Error("D1 unavailable"))).toBe("D1_READ_ERROR");
   });
 
