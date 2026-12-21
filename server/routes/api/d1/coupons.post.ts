@@ -15,7 +15,6 @@ import {
 } from "../../../utils/d1-coupons";
 import {
   dailyCouponPackageRequestId,
-  dedupeEuropeanMatches,
   europeanFixtureKey,
   europeanFixtureMarketSelectionKey,
   hasFreshConfirmedOdds,
@@ -269,10 +268,6 @@ export default defineHandler(async (event) => {
     if (matches.length !== matchIds.length) {
       return jsonResponse({ ok: false, error: "MATCH_NOT_FOUND_OR_NOT_OWNED" }, 409);
     }
-    if (dedupeEuropeanMatches(matches as unknown as Match[]).length !== matches.length) {
-      return jsonResponse({ ok: false, error: "DUPLICATE_EUROPEAN_MATCH" }, 409);
-    }
-
     const nowMs = Date.now();
     const minimumExpectedValue = input.options.couponType === "TADZIA" ? 0.05 : input.options.couponType === "JACKPOT" ? JACKPOT_MIN_EXPECTED_VALUE : 0.03;
 
