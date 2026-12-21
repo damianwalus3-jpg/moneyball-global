@@ -145,3 +145,14 @@ PR #408:
 - This proves the 200/439 cursor was actually persisted to D1, not merely reported by the provider-run summary.
 - Next required Cron: resume at offset 200 (`provider_cursor_resumed=true`), then next run at offset 400 reads the remaining 39 records and clears the cursor.
 - Stage 3 gate-based estimate: **87.5%**. Do not raise to 90% until the live resume is observed; do not mark pagination fully complete until the 439-result date is finished.
+
+
+## Addendum — sanitized run history makes post-clear pagination auditable (2026-12-22 00:02 CET)
+
+- PR #412 merged as `906d14a130c279104f1e5bd9256973bde151023e` and deployed to production; Worker `d8ad14d2-0875-4229-843b-d19d3912d7c1`.
+- `/api/d1/health` now returns at most five sanitized recent Highlightly Cron summaries. Pagination offsets, total count, resume flag, pages, event count and aggregate error count are visible; raw summary/errors, team names, scores, owner/coupon/user IDs and financial values are not.
+- Current five-run production history still has only the first-page 439-result run (offset 0, next 200) and earlier unrelated dates; no offset-200 resume has occurred yet.
+- Durable cursor remains valid at `2026-12-19 / 200 of 439 / 239 remaining`.
+- Expected next scheduled run: `2026-12-21T23:15Z` (2026-12-22 00:15 CET). It must report `provider_cursor_resumed=true`, `provider_offset_start=200`, and expected `provider_next_offset=400`; the following run should start at 400 and clear the cursor after 39 remaining events.
+- The 100-item page size and maximum two pages per run remain unchanged. No provider quota increase, D1 mutation, settlement or bankroll edit occurred in this update.
+- Stage 3 remains **87.5%** until the resume is observed in production. A unit-test fixture with offset 200/400 is not production evidence.
