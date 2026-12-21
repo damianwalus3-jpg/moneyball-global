@@ -76,16 +76,20 @@ describe("isEligibleOwnerVerifiedHistoryRecord", () => {
     })).toBe(false);
   });
 
-  it("keeps API-Football provider league classification separate from FootyNomad name filtering", () => {
+  it("uses API-Football provider league classification while keeping FootyNomad name filtering strict", () => {
+    // API-Football's League type is checked before the record is persisted;
+    // local names need not match our hand-maintained keyword catalogue.
     expect(isEligibleOwnerVerifiedHistoryRecord({
       ...base,
       source: "API-Football",
       competition: "Mato Grosso",
-    })).toBe(false);
+    })).toBe(true);
+    // FootyNomad has no equivalent provider type field, so its local name
+    // classifier must recognize the domestic league explicitly.
     expect(isEligibleOwnerVerifiedHistoryRecord({
       ...base,
       source: "FootyNomad",
-      competition: "Unknown Senior Division",
+      competition: "Mato Grosso",
     })).toBe(false);
   });
 });
