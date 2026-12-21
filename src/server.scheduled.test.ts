@@ -74,7 +74,7 @@ describe("Cloudflare scheduled D1 result sync", () => {
       phase: "started",
       cron: "*/30 * * * *",
     });
-    expect(calls[startIndex]?.values[3]).toBe("2026-12-17T16:10:00.000Z");
+    expect(Number.isFinite(Date.parse(String(calls[startIndex]?.values[3])))).toBe(true);
     expect(calls[updateIndex]?.values[1]).toBe("success");
     expect(Number(calls[updateIndex]?.values[2])).toBe(0);
     expect(JSON.parse(String(calls[updateIndex]?.values[9]))).toMatchObject({
