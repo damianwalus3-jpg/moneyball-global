@@ -60,11 +60,6 @@ function couponLedgerSnapshotKey(record: CouponAnalyticsRecord): string {
     const numeric = Number(value);
     return Number.isSafeInteger(numeric) ? numeric : String(value);
   };
-  const settledAt = record.settled_at == null || record.settled_at === ""
-    ? null
-    : Number.isFinite(Date.parse(record.settled_at))
-      ? new Date(record.settled_at).toISOString()
-      : String(record.settled_at).trim();
   return JSON.stringify([
     String(record.coupon_type ?? "").trim().toUpperCase(),
     normalizeCouponStatus(record.status),
