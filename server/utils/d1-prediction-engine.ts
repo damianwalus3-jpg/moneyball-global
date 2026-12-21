@@ -125,9 +125,11 @@ export function summarizeTeamForm(
     const rowCountry = normalizeCountry(row.country);
     if (row.source_type === "EUROPEAN_ARCHIVE") {
       if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
-    } else if (rowCountry && expectedCountry && !isGenericTargetCountry && rowCountry !== expectedCountry) {
-      // If the domestic country is known, do not mix the same-named club from
-      // another country. Legacy verified rows without a country stay usable.
+    } else if (expectedCountry &&
+        (isGenericTargetCountry || !rowCountry || rowCountry !== expectedCountry)) {
+      // An owner-verified result must carry the same explicit domestic country
+      // as the target fixture. Missing/unknown country is not permission to
+      // merge same-named clubs across leagues or national associations.
       continue;
     }
     const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
