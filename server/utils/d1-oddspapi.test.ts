@@ -61,6 +61,9 @@ describe("OddsPapi fixture matching integrity", () => {
       ...fixture, statusId: undefined, statusName: "In-Play",
     }, match, now)).toBe(false);
     expect(oddsPapiFixtureMatchesApp({
+      ...fixture, statusId: null, statusName: "Pre-Game",
+    }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({
       ...fixture, startTime: "2026-12-21T11:59:00.000Z",
     }, match, now)).toBe(false);
   });
