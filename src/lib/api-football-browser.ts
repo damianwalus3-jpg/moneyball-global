@@ -1362,22 +1362,32 @@ function mergeOddsPayloadsByFixture(
     }
     const currentUpdate = Date.parse(String(current["update"] ?? ""));
     const incomingUpdate = Date.parse(String(item["update"] ?? ""));
+    const currentHasTimestamp = Number.isFinite(currentUpdate);
+    const incomingHasTimestamp = Number.isFinite(incomingUpdate);
+
+    // Never combine bookmaker groups from different update snapshots: that
+    // would incorrectly stamp an older bookmaker price with a newer update.
+    if (incomingHasTimestamp && (!currentHasTimestamp || incomingUpdate > currentUpdate)) {
+      byFixture.set(id, item);
+      continue;
+    }
+    if (currentHasTimestamp && (!incomingHasTimestamp || currentUpdate > incomingUpdate)) {
+      continue;
+    }
+
+    // Only same-timestamp (or both untimestamped) duplicate records can be
+    // combined without changing the freshness meaning of any quote.
     const currentBooks = Array.isArray(current["bookmakers"]) ? current["bookmakers"] as Array<Record<string, unknown>> : [];
     const incomingBooks = Array.isArray(item["bookmakers"]) ? item["bookmakers"] as Array<Record<string, unknown>> : [];
     const books = new Map<string, Record<string, unknown>>();
     for (const book of currentBooks) books.set(String(book["id"] ?? book["name"] ?? ""), book);
     for (const book of incomingBooks) {
       const key = String(book["id"] ?? book["name"] ?? "");
-      const old = books.get(key);
-      if (!old || !Number.isFinite(currentUpdate) ||
-          (Number.isFinite(incomingUpdate) && incomingUpdate >= currentUpdate)) books.set(key, book);
+      if (!books.has(key)) books.set(key, book);
     }
-    const latest = Number.isFinite(incomingUpdate) &&
-      (!Number.isFinite(currentUpdate) || incomingUpdate > currentUpdate) ? item : current;
     byFixture.set(id, {
-      ...latest,
+      ...current,
       bookmakers: [...books.values()],
-      update: latest["update"] ?? current["update"] ?? item["update"] ?? null,
     });
   }
   return [...byFixture.values()];
