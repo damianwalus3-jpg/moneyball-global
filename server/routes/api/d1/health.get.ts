@@ -166,7 +166,7 @@ export default defineHandler(async (event) => {
   let automaticResultsSync: Record<string, unknown> | null = null;
   let highlightlyResultsSync: Record<string, unknown> | null = null;
   let highlightlyPaginationCursor: Record<string, unknown> = { status: "unavailable" };
-  let highlightlyRecentRuns: Record<string, unknown>[] | null = null;
+  let highlightlyRecentRuns: ReturnType<typeof summarizeD1HighlightlyRunHistory> | null = null;
   try {
     automaticResultsSync = await env.DB?.prepare(
       "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
