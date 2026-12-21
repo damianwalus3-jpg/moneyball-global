@@ -253,6 +253,255 @@ function buildBookFairProbabilities(rows: ValidQuote[]): { fair: BookFairProbabi
   return { fair, completeGroups };
 }
 
+
+export interface MarketOddsFairSnapshot {
+  method: "NO_VIG_BOOKMAKER_MEDIAN_V1";
+  match_id: string;
+  market: string;
+  selection: string;
+  fair_probability_percent: number;
+  bookmaker_count: number;
+  snapshot_at: string;
+  snapshot_spread_ms: number;
+  bookmakers: Array<{
+    name: string;
+    provider: string;
+    fair_probability_percent: number;
+    captured_at: string;
+  }>;
+}
+
+/**
+ * Capture a durable, pre-kickoff no-vig market reference for one prediction.
+ * Requires at least two distinct bookmaker brands and synchronized quotes
+ * within 15 minutes. This is a shadow feature; it never changes the pick.
+ */
+export function buildMarketOddsFairSnapshot(
+  quotes: readonly MarketConsensusQuote[],
+  matchId: string,
+  marketValue: string,
+  selectionValue: string,
+  nowMs = Date.now(),
+): MarketOddsFairSnapshot | null {
+  const market = String(marketValue ?? "").trim().toUpperCase();
+  const selection = String(selectionValue ?? "").trim().toUpperCase();
+  if (!matchId || !["1X2", "DOUBLE_CHANCE", "GOALS"].includes(market) || !selection) return null;
+
+  const valid = quotes.flatMap((row) => {
+    if (row.match_id !== matchId) return [];
+    const result = validQuote(row, nowMs);
+    return result ? [result] : [];
+  });
+  const fair = buildBookFairProbabilities(valid).fair.filter((row) =>
+    row.match_id === matchId && row.market === market && row.selection === selection
+  );
+  const latestByBookmaker = new Map<string, BookFairProbability>();
+  for (const row of fair) {
+    const current = latestByBookmaker.get(row.bookmaker_key);
+    if (!current || row.captured_ms > current.captured_ms) latestByBookmaker.set(row.bookmaker_key, row);
+  }
+  const books = [...latestByBookmaker.values()].sort((a, b) =>
+    a.bookmaker_key.localeCompare(b.bookmaker_key)
+  );
+  if (books.length < MIN_BOOKMAKERS) return null;
+
+  const minCaptured = Math.min(...books.map((row) => row.captured_ms));
+  const maxCaptured = Math.max(...books.map((row) => row.captured_ms));
+  const snapshotSpreadMs = maxCaptured - minCaptured;
+  if (snapshotSpreadMs > MAX_SNAPSHOT_SPREAD_MS) return null;
+
+  const fairProbability = median(books.map((row) => row.probability));
+  if (fairProbability == null || !Number.isFinite(fairProbability) || fairProbability < 0 || fairProbability > 1)
+    return null;
+
+  return {
+    method: "NO_VIG_BOOKMAKER_MEDIAN_V1",
+    match_id: matchId,
+    market,
+    selection,
+    fair_probability_percent: Math.round(fairProbability * 1000) / 10,
+    bookmaker_count: books.length,
+    snapshot_at: new Date(maxCaptured).toISOString(),
+    snapshot_spread_ms: snapshotSpreadMs,
+    bookmakers: books.map((row) => ({
+      name: row.bookmaker,
+      provider: row.provider_key,
+      fair_probability_percent: Math.round(row.probability * 1000) / 10,
+      captured_at: new Date(row.captured_ms).toISOString(),
+    })),
+  };
+}
+
+export interface MarketConsensusSettlementRow {
+  match_id: string;
+  market: string;
+  selection: string;
+  probability: number | string | null;
+  verdict: string;
+  settlement_status: string;
+  verified: boolean | number;
+  created_at?: string | null;
+  data_coverage: Record<string, unknown> | string | null;
+}
+
+export interface MarketConsensusQualityMetrics {
+  sample: number;
+  wins: number;
+  losses: number;
+  hit_rate_percent: number | null;
+  mean_probability_percent: number | null;
+  brier_score: number | null;
+  log_loss: number | null;
+  calibration_gap_percentage_points: number | null;
+}
+
+export interface MarketConsensusComparisonBlock {
+  fixtures: number;
+  moneyball: MarketConsensusQualityMetrics;
+  bookmaker_market: MarketConsensusQualityMetrics;
+  market_minus_model_brier: number | null;
+  market_minus_model_log_loss: number | null;
+}
+
+export interface MarketConsensusSettlementReport {
+  status: "insufficient_sample" | "reviewable";
+  fixtures: number;
+  minimum_validation_holdout_fixtures: number;
+  development: MarketConsensusComparisonBlock;
+  validation: MarketConsensusComparisonBlock;
+  holdout: MarketConsensusComparisonBlock;
+  live_promotion_allowed: false;
+  note: string;
+}
+
+function readCoverage(value: MarketConsensusSettlementRow["data_coverage"]): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch { /* malformed legacy coverage is excluded */ }
+  }
+  return {};
+}
+
+function fairSnapshotFromCoverage(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const snapshot = value as Record<string, unknown>;
+  const probability = Number(snapshot["fair_probability_percent"]);
+  const captured = Date.parse(String(snapshot["snapshot_at"] ?? ""));
+  const kickoff = Date.parse(String(snapshot["kickoff_at"] ?? ""));
+  const bookmakers = Array.isArray(snapshot["bookmakers"]) ? snapshot["bookmakers"] : [];
+  if (snapshot["method"] !== "NO_VIG_BOOKMAKER_MEDIAN_V1" ||
+      !Number.isFinite(probability) || probability < 0 || probability > 100 ||
+      !Number.isFinite(captured) || !Number.isFinite(kickoff) || captured > kickoff ||
+      Number(snapshot["bookmaker_count"]) < MIN_BOOKMAKERS ||
+      Number(snapshot["snapshot_spread_ms"]) > MAX_SNAPSHOT_SPREAD_MS ||
+      bookmakers.length < MIN_BOOKMAKERS) return null;
+  return snapshot;
+}
+
+function qualityMetrics(rows: Array<{ model: number; market: number; hit: boolean }>, source: "model" | "market"): MarketConsensusQualityMetrics {
+  if (!rows.length) return {
+    sample: 0, wins: 0, losses: 0, hit_rate_percent: null, mean_probability_percent: null,
+    brier_score: null, log_loss: null, calibration_gap_percentage_points: null,
+  };
+  const probability = (row: typeof rows[number]) => (source === "model" ? row.model : row.market) / 100;
+  const wins = rows.filter((row) => row.hit).length;
+  const mean = rows.reduce((sum, row) => sum + probability(row), 0) / rows.length;
+  const brier = rows.reduce((sum, row) => sum + (probability(row) - (row.hit ? 1 : 0)) ** 2, 0) / rows.length;
+  const epsilon = 1e-6;
+  const logLoss = rows.reduce((sum, row) => {
+    const p = Math.min(1 - epsilon, Math.max(epsilon, probability(row)));
+    return sum - (row.hit ? Math.log(p) : Math.log(1 - p));
+  }, 0) / rows.length;
+  const round = (value: number, digits = 4) => {
+    const scale = 10 ** digits;
+    return Math.round((value + Number.EPSILON) * scale) / scale;
+  };
+  return {
+    sample: rows.length, wins, losses: rows.length - wins,
+    hit_rate_percent: round(wins / rows.length * 100, 1),
+    mean_probability_percent: round(mean * 100, 1),
+    brier_score: round(brier), log_loss: round(logLoss),
+    calibration_gap_percentage_points: round(Math.abs(mean * 100 - wins / rows.length * 100), 1),
+  };
+}
+
+/**
+ * Prospective paired calibration report using only verified, settled predictions
+ * with a synchronized two-or-more-bookmaker snapshot captured before kickoff.
+ * It selects one best-probability candidate per fixture and splits by kickoff
+ * chronology. The report is diagnostic only and never authorizes live promotion.
+ */
+export function buildMarketConsensusSettlementReport(
+  input: readonly MarketConsensusSettlementRow[],
+): MarketConsensusSettlementReport {
+  const bestByFixture = new Map<string, {
+    match_id: string; kickoff_at: string; created_at: string; model: number; market: number; hit: boolean;
+  }>();
+  for (const row of input) {
+    const status = String(row.settlement_status ?? "").trim().toLowerCase();
+    const model = Number(row.probability);
+    if (!row.match_id || String(row.verdict).toUpperCase() !== "WYBRANY" ||
+        (row.verified !== true && Number(row.verified) !== 1) ||
+        (status !== "won" && status !== "lost") ||
+        !Number.isFinite(model) || model <= 65 || model > 100) continue;
+    const coverage = readCoverage(row.data_coverage);
+    const snapshot = fairSnapshotFromCoverage(coverage["market_consensus_snapshot"]);
+    if (!snapshot || String(snapshot["market"]).toUpperCase() !== String(row.market).toUpperCase() ||
+        String(snapshot["selection"]).toUpperCase() !== String(row.selection).toUpperCase()) continue;
+    const kickoffAt = String(snapshot["kickoff_at"] ?? "");
+    const kickoffMs = Date.parse(kickoffAt);
+    const market = Number(snapshot["fair_probability_percent"]);
+    if (!Number.isFinite(kickoffMs) || !Number.isFinite(market) || market < 0 || market > 100) continue;
+    const candidate = {
+      match_id: row.match_id, kickoff_at: kickoffAt, created_at: String(row.created_at ?? ""),
+      model, market, hit: status === "won",
+    };
+    const current = bestByFixture.get(row.match_id);
+    if (!current || model > current.model ||
+        (model === current.model && candidate.created_at.localeCompare(current.created_at) < 0))
+      bestByFixture.set(row.match_id, candidate);
+  }
+
+  const ordered = [...bestByFixture.values()].sort((a, b) =>
+    a.kickoff_at.localeCompare(b.kickoff_at) || a.match_id.localeCompare(b.match_id)
+  );
+  const developmentEnd = Math.floor(ordered.length * 0.6);
+  const validationEnd = developmentEnd + Math.floor(ordered.length * 0.2);
+  const makeBlock = (rows: typeof ordered): MarketConsensusComparisonBlock => {
+    const paired = rows.map((row) => ({ model: row.model, market: row.market, hit: row.hit }));
+    const moneyball = qualityMetrics(paired, "model");
+    const bookmakerMarket = qualityMetrics(paired, "market");
+    return {
+      fixtures: rows.length,
+      moneyball,
+      bookmaker_market: bookmakerMarket,
+      market_minus_model_brier: moneyball.brier_score == null || bookmakerMarket.brier_score == null
+        ? null : Math.round((bookmakerMarket.brier_score - moneyball.brier_score) * 10000) / 10000,
+      market_minus_model_log_loss: moneyball.log_loss == null || bookmakerMarket.log_loss == null
+        ? null : Math.round((bookmakerMarket.log_loss - moneyball.log_loss) * 10000) / 10000,
+    };
+  };
+  const development = makeBlock(ordered.slice(0, developmentEnd));
+  const validation = makeBlock(ordered.slice(developmentEnd, validationEnd));
+  const holdout = makeBlock(ordered.slice(validationEnd));
+  const reviewable = validation.fixtures >= 30 && holdout.fixtures >= 30;
+  return {
+    status: reviewable ? "reviewable" : "insufficient_sample",
+    fixtures: ordered.length,
+    minimum_validation_holdout_fixtures: 30,
+    development,
+    validation,
+    holdout,
+    live_promotion_allowed: false,
+    note: reviewable
+      ? "Porównanie wykorzystuje zweryfikowane, rozliczone prognozy i zapisany przedmeczowy konsensus minimum dwóch bukmacherów. To test kalibracji pojedynczych typów, nie jeszcze backtestu pełnych kuponów MEGA; żadna zmiana selekcji live nie jest automatycznie dozwolona."
+      : "Zbieramy prospektywne migawki przedmeczowe. Do oceny potrzebujemy co najmniej 30 unikalnych meczów w walidacji i 30 w nietkniętym holdoucie.",
+  };
+}
+
 /** Read-only current-market shadow report. It never writes to coupon or prediction rows. */
 export function buildMarketOddsShadowReport(
   quotes: readonly MarketConsensusQuote[],
