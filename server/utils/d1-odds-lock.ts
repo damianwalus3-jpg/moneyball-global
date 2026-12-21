@@ -117,6 +117,13 @@ export function findFrozenPredictionQuote(
 }
 
 
+/** A pending rejected model row may be re-evaluated; approved or settled rows stay immutable. */
+export function isPendingRejectedPrediction(row: ExistingPredictionQuote): boolean {
+  return String(row.verdict ?? "").toUpperCase() === "ODRZUCONY" &&
+    String(row.settlement_status ?? "pending").toLowerCase() === "pending" &&
+    !(row.verified === true || Number(row.verified) === 1);
+}
+
 /**
  * Return the latest still-pending rejected forecast that has no valid frozen
  * bookmaker quote. A later scan must refresh this row with its current model
