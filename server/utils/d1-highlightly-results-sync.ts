@@ -692,8 +692,11 @@ export async function runD1HighlightlyResultsSync(
       coupon_pending_matches_loaded: couponPendingRows.length,
       coupon_priority_dates_available: priorityCouponDates.length,
       provider_date_selected: resumableCursor.date,
+      provider_offset_start: resumableCursor.nextOffset,
+      provider_next_offset: resumableCursor.nextOffset,
       provider_cursor_resumed: false,
       provider_has_more_pages: true,
+      provider_quota_exhausted: true,
       provider_errors: ["Highlightly daily quota exhausted; saved date cursor is paused until " + resumableCursor.notBefore],
     };
   }
