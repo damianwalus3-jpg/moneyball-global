@@ -397,3 +397,11 @@ This section supersedes older progress statements and checkpoint numbers earlier
 - Runtime acceptance is pending: user has not yet provided an authenticated Android `/mecze` continuation result after the D1 fix. Previous cursor was 34/49. Preserve browser storage/key and press Continue once only; inspect the returned status before any retry.
 - Detailed record: `docs/checkpoints/CP_D1_SCAN_RESOURCE_BUDGET_2026-12-20.md`.
 
+
+## API-Football fixture-ID odds fallback — current release (2026-12-21)
+
+- PR #388 merged as da7b5e8f81b317fbf578dff3fbcd6d469464ae1f; PR CI #50810777254, main CI #50811169391 and Cloudflare deploy #50811169272 all SUCCESS.
+- Production Worker version 393fb220-ec99-4727-a4d5-547ec87cf2f6; live health 17/17 across main, predictions_a, predictions_b and odds, zero missing tables.
+- New fallback probes eligible missing/stale fixture IDs after full date pagination, max five per scan, three-hour cooldown, quota headroom; six-hour quote freshness unchanged.
+- User's first post-D1-fix Android scan completed without D1 overload but returned zero fresh bookmaker prices. Targeted lookup added by PR #388 has not yet been verified by a subsequent Android scan.
+- Detailed release checkpoint: docs/checkpoints/CP_API_FOOTBALL_FIXTURE_ODDS_FALLBACK_2026-12-21.md.
