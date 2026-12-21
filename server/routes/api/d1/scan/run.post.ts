@@ -1205,7 +1205,7 @@ export default defineHandler(async(event)=>{
                 "AND (odds IS NULL OR json_valid(data_coverage)!=1 OR json_extract(data_coverage,'$.odds_status')!='CONFIRMED' OR json_extract(data_coverage,'$.odds_phase')!='prematch' OR json_extract(data_coverage,'$.odds_source') IS NULL OR json_extract(data_coverage,'$.odds_bookmaker') IS NULL OR json_extract(data_coverage,'$.odds_captured_at') IS NULL OR (json_extract(data_coverage,'$.odds_source')!='manual' AND (json_extract(data_coverage,'$.odds_provider_polled_at') IS NULL OR json_extract(data_coverage,'$.odds_price_timestamp') IS NULL)))"
               ).bind(
                 MODEL,pick.probability,
-                pick.probability==null?"NONE":Math.min(home.matches,away.matches)>=6?"HIGH":"MEDIUM",
+                null,
                 verdict,rationale,now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
                 verdict,rejection,scanId,STAKE,potentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED",
                 reusableUnpriced.id,user.id,match.id,MODEL,pick.market,pick.selection
@@ -1218,7 +1218,7 @@ export default defineHandler(async(event)=>{
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,'MODEL',?,'pending',0,?,?,?,?,?,?,'pending',?,?,?,?,'MODEL')"
           ).bind(
             crypto.randomUUID(),user.id,match.id,MODEL,pick.market,pick.selection,pick.probability,
-            pick.probability==null?"NONE":Math.min(home.matches,away.matches)>=6?"HIGH":"MEDIUM",
+            null,
             verdict,rationale,now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
             verdict,rejection,scanId,STAKE,potentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED"
           ));
