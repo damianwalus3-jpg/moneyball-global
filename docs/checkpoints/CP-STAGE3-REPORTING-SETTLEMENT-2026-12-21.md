@@ -128,3 +128,13 @@ GitHub Actions PR CI run: [50879063608](https://github.com/damianwalus3-jpg/mone
 - Supabase Edge Function type-check and D1/import validation: PASS
 
 Documentation-only revisions after the code head have also passed their own PR workflows (including [50879406682](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879406682) and [50879842796](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879842796), both SUCCESS with 83 files / 854 tests). The current revision of this checkpoint remains documentation-only and is validated by its own PR workflow.
+
+## Preview deployment verification — 2026-12-21
+
+- Cloudflare PR preview bot reports **Deployed** for the exact current branch HEAD `6b14fa154dedd4484743fb60547e8dbefdae76b2` (deployment id `9f971920-f6e2-484c-a5e0-5a4d9603b534`). Preview URL: https://9f971920-moneyball-global.damianwalus3.workers.dev.
+- Public unauthenticated fetch of the preview root returned `login_required`; the Statistics API returned HTTP 401. This confirms the preview is reachable behind authentication, but does not validate authenticated pages or coupon settlement.
+- A probe of `/api/health` returned HTTP 404; this path is not a valid health check and must not be used as evidence of worker health.
+- Vercel's GitHub bot reported its deployment blocked by the free-tier daily limit (`api-deployments-free-per-day`, retry after 24 hours). This does not invalidate the successful Cloudflare Worker preview.
+- The PR discussion currently contains only deployment-bot comments; no human approval/review is recorded. PR #395 remains Draft/open and has not been merged.
+- An attempt to inspect the Cloudflare dashboard through the connected browser could not start because the browser automation wallet balance is $0.00. No dashboard settings, production resources, or user data were changed.
+- Remaining final gates are unchanged: human review/approval of the full 59-file PR, approved merge, production deployment/schema verification, authenticated Android E2E for a real due fixture and actual coupon settlement, scheduled `automatic_results_sync` evidence, and live Statistics/Coupons/Tracker/Bankroll checks.
