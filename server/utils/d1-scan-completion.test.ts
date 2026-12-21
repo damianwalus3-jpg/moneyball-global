@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readD1ScanCompletion } from "./d1-scan-completion";
+import { hasCompleteOddsPagination, readD1ScanCompletion } from "./d1-scan-completion";
 
 describe("readD1ScanCompletion", () => {
   it("blocks coupon generation while bookmaker odds pagination is partial", () => {
@@ -50,5 +50,48 @@ describe("readD1ScanCompletion", () => {
     const result = readD1ScanCompletion("kursy strony: 5/9 (pełne)", "completed");
     expect(result.oddsComplete).toBe(false);
     expect(result.automaticCouponGenerationReady).toBe(false);
+  });
+});
+
+
+describe("hasCompleteOddsPagination", () => {
+  it("accepts only an explicit completion flag and exact page counts", () => {
+    expect(hasCompleteOddsPagination({
+      complete: true, pagesFetched: 9, pagesTotal: 9, eligibleFixtures: 9,
+    })).toBe(true);
+    expect(hasCompleteOddsPagination({
+      complete: true, pagesFetched: 0, pagesTotal: 0, eligibleFixtures: 0,
+    })).toBe(true);
+  });
+
+  it("fails closed when the completion flag is missing or false", () => {
+    expect(hasCompleteOddsPagination({
+      complete: undefined, pagesFetched: 9, pagesTotal: 9, eligibleFixtures: 9,
+    })).toBe(false);
+    expect(hasCompleteOddsPagination({
+      complete: false, pagesFetched: 9, pagesTotal: 9, eligibleFixtures: 9,
+    })).toBe(false);
+  });
+
+  it("fails closed for missing pages, inconsistent counters or non-empty slates without a page", () => {
+    expect(hasCompleteOddsPagination({
+      complete: true, pagesFetched: 6, pagesTotal: 9, eligibleFixtures: 9,
+    })).toBe(false);
+    expect(hasCompleteOddsPagination({
+      complete: true, pagesFetched: 9, pagesTotal: 8, eligibleFixtures: 9,
+    })).toBe(false);
+    expect(hasCompleteOddsPagination({
+      complete: true, pagesFetched: 0, pagesTotal: 0, eligibleFixtures: 9,
+    })).toBe(false);
+  });
+
+  it("rejects malformed, negative and fractional page counters", () => {
+    for (const [pagesFetched, pagesTotal] of [
+      [-1, 0], [1.5, 1.5], ["9", 9], [9, Number.NaN],
+    ] as const) {
+      expect(hasCompleteOddsPagination({
+        complete: true, pagesFetched, pagesTotal, eligibleFixtures: 1,
+      })).toBe(false);
+    }
   });
 });
