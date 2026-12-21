@@ -80,6 +80,23 @@ export function redactOddsPapiSecret(value: unknown, apiKey: string): string {
   return message.replace(/(^|[?&\s])apiKey=[^&\s"'<>]+/gi, "$1apiKey=[REDACTED]");
 }
 
+/** Calculate the cumulative app-call ceiling after external usage and the protected 10% plan reserve. */
+export function calculateOddsPapiMonthlyAppRequestLimit(
+  providerLimit: unknown,
+  providerRequestCount: unknown,
+  locallyTrackedCalls: unknown,
+): number {
+  if (typeof providerLimit !== "number" || !Number.isSafeInteger(providerLimit) || providerLimit <= 0 ||
+      typeof providerRequestCount !== "number" || !Number.isSafeInteger(providerRequestCount) ||
+      providerRequestCount < 0 || providerRequestCount > providerLimit ||
+      typeof locallyTrackedCalls !== "number" || !Number.isSafeInteger(locallyTrackedCalls) ||
+      locallyTrackedCalls < 0) return 0;
+
+  const callsUsedElsewhere = Math.max(0, providerRequestCount - locallyTrackedCalls);
+  const protectedReserve = Math.max(1, Math.ceil(providerLimit * 0.1));
+  return Math.max(0, providerLimit - callsUsedElsewhere - protectedReserve);
+}
+
 export function isOddsPapiKeyConfigured(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
