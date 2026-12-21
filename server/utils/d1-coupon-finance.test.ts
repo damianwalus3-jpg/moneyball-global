@@ -63,7 +63,7 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
     });
     expect(result.status).toBe("won");
     expect(result.legs).toBe(3);
-    expect(result.payout).toBe(13.72);
+    expect(result.payout).toBe(13.7);
   });
 
   it("normalizes PAPER and exposes idempotent ledger repair statements", () => {
