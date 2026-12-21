@@ -1,0 +1,52 @@
+# Stage 3 — resumable Highlightly pagination
+
+Date: 2026-12-21 (Europe/Brussels)
+
+## Production evidence
+
+- PR #401 is merged and deployed; main includes the D1 five-term cooldown query fix.
+- First post-PR #400 Highlightly run: `2026-12-21T21:15:26Z`, completed `21:15:35.657Z`, status `blocked`.
+- The selected Highlightly date was `2026-12-20`, selected as an active-coupon priority date.
+- Four active-coupon matches belonged to that selected date.
+- The provider returned `totalCount=355`.
+- Moneyball intentionally caps Highlightly at two 100-item pages per run, so only 200/355 could be read. The old code threw `HIGHLIGHTLY_PAGE_BUDGET_EXCEEDED:200/355`, causing the 200 fetched events to be discarded and no offset to be saved.
+
+## New change on a separate branch
+
+Branch: `fix/highlightly-resume-two-page-pagination-20261221`
+
+1. Preserve the existing maximum of two Highlightly requests per scheduled run (the existing 96-requests/day plan budget).
+2. Return a partial page batch with a `nextOffset` instead of throwing when more pages remain.
+3. Persist a versioned cursor in the existing `moneyball_import_state` table under dataset `highlightly_results_pagination_v1`. No new table or D1 migration is required.
+4. Save the cursor only after observations and settlement processing for the downloaded pages complete successfully.
+5. The next scheduled run resumes the same date at the saved offset and verifies that `totalCount` is unchanged. If it changed, clear the stale cursor and restart the date on the next scheduled run rather than skipping records.
+6. If the provider explicitly reports zero requests remaining, retain the cursor and downloaded rows, then conservatively pause that cursor for 24 hours to avoid repeated exhausted-quota calls.
+7. If a cursor is malformed, stale (older than 36 hours), no longer present in the eligible date batch, or no longer needed, clear it safely.
+8. Highlightly runs with remaining pages are recorded as `partial`, with audit fields `provider_offset_start`, `provider_next_offset`, `provider_has_more_pages`, `provider_cursor_resumed` and `provider_quota_exhausted`.
+
+## Test plan
+
+- 140 results still finish in two pages.
+- A 355-result date returns exactly 200 items and next offset 200 in the first run.
+- Resuming from offset 200 fetches offsets 200 and 300, returns the remaining 155 items, and clears the cursor.
+- A zero remaining-quota header returns the downloaded page and preserves a next offset without another request.
+- Cursor parsing rejects malformed dates, malformed JSON, non-positive/complete offsets and stale entries.
+- Existing total-change and offset mismatch guards remain in place.
+
+## Safety and settlement requirements
+
+- No increase to the two-page scheduled request budget.
+- No relaxation of exact team order, Brussels calendar date, kickoff tolerance or dual-source score agreement.
+- A Highlightly row alone never settles a coupon; FootyNomad and Highlightly must agree.
+- A cursor is only transport pagination state; it contains the date, next offset, expected total, timestamp and optional quota pause, not team names, scores, coupon IDs, owner IDs or financial data.
+- The existing D1 cooldown remains fail-closed.
+
+## Release gates
+
+- Full CI (83 test files), TypeScript, build, Cron handler validation and Wrangler D1 dry-run must pass.
+- Merge and deploy only after CI passes.
+- Verify a live Highlightly run for 2026-12-20 resumes at offset 200 and finishes the remaining 155 results without exceeding two requests in that run.
+- Verify observations from the remaining page are stored and only exact dual-source matches can settle.
+- The next main result-sync scheduled run at 21:30 UTC is still the first post-PR #401 production verification of the D1 cooldown query.
+- Authenticated Android E2E for Coupons, History, Bankroll, Statistics and Tracker remains required.
+- Do not set `production_cutover=true` or claim Stage 3 100% before those gates pass.
