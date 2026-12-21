@@ -107,3 +107,32 @@ The follow-up branch:
 - Verifies that a failed D1 cursor write throws `HIGHLIGHTLY_PAGINATION_CURSOR_SAVE_FAILED` instead of silently advancing.
 
 This closes a test-coverage gap in the D1 cursor repository layer. It does not replace the required live production test of a selected date above 200 records, which must still show offset 0 → 200 and then a later run resuming from the stored offset.
+
+
+## Addendum — PR #408 protects saved cursors across rotating 400-row D1 batches (2026-12-21)
+
+### Root cause and correction
+A saved cursor was previously considered resumable only when its Brussels date happened to exist in the current rotating 400-row D1 candidate page. If rotation excluded that date, the implementation cleared the valid cursor even though pending fixtures for that date still existed. PR #408 fixes that interaction:
+- Reads the pending numeric API-Football fixtures for the saved cursor date independently of the rotating 400-row batch.
+- Uses a conservative UTC date window covering CET/CEST and performs a final exact `Europe/Brussels` date filter.
+- Merges candidates by fixture ID.
+- Fails closed if the cursor-date query reaches the 1,000-row cap: it makes no provider request and keeps the existing cursor.
+- Exposes `cursor_date_matches_loaded` for the next run's audit.
+- Does not change the two-page/200-result per-run request cap, result confirmation rules or settlement logic.
+
+PR #408:
+- PR head `b27108237c32a9bcc6cc7cfba7447da76b7a6d3e`; merged to main as `58158f01457cc3dad9892aba54afe110fde3ff43`.
+- Exact-head CI SUCCESS; Cloudflare preview SUCCESS; post-merge Moneyball CI SUCCESS; production deploy SUCCESS.
+- Production Worker version: `59c82f0e-4311-44be-a6b9-9e53f73dfb20`.
+- Four D1 databases: ready, 17/17 migrations, no missing tables.
+
+### First large-date production cursor run — 2026-12-21 22:45 UTC
+- Scheduled `22:45:26.000Z`, completed `22:45:47.743Z`, status `partial`.
+- Selected date: `2026-12-19`; total provider results: **439**.
+- Downloaded two pages / 200 events, found 26 exact fixture matches among 111 D1 candidates, saved 25 verified results, no provider errors.
+- Observed fields: `provider_offset_start=0`, `provider_next_offset=200`, `provider_has_more_pages=true`, `provider_cursor_resumed=false`, `cursor_date_matches_loaded=0`, `provider_pages_fetched=2`, `provider_events_parsed_for_date=200`, `matched_fixtures=26`, `verified_results_saved=25`, `provider_errors=[]`.
+- The new code saves cursor state only after observations and result processing succeed. This run returned `ok=true` without provider errors, so the D1 save call did not report failure. The health endpoint exposes the run summary, not a direct cursor-row read; the next Cron must prove resume.
+- Expected next runs (fixed two-page cap remains):
+  - `2026-12-21T23:15:26Z`: resume `provider_offset_start=200`, `provider_cursor_resumed=true`; expected next offset 400.
+  - `2026-12-21T23:45:26Z`: resume offset 400; read remaining 39 events; clear cursor (`provider_next_offset=null`, `provider_has_more_pages=false`).
+- Until the resume and completion are observed, the live pagination gate is only partially complete. Do not mark the gate complete or increase Stage 3 beyond 85% on the first-page observation alone.
