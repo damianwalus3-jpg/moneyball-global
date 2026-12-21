@@ -243,6 +243,15 @@ describe("D1 Poisson prediction engine", () => {
         away_score: 3,
         source_type: "OWNER_VERIFIED",
       },
+      {
+        id: "verified-unknown-country-arsenal",
+        home_team: "Arsenal",
+        away_team: "Tottenham",
+        kickoff_at: "2026-12-07T17:00:00.000Z",
+        home_score: 4,
+        away_score: 0,
+        source_type: "OWNER_VERIFIED",
+      },
     ];
     const form = summarizeTeamForm(rows, "Arsenal", "2026-12-10T18:00:00.000Z", 240 * 24 * 60 * 60 * 1000, "England");
     expect(form.matches).toBe(1);
