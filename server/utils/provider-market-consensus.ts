@@ -253,6 +253,65 @@ function buildBookFairProbabilities(rows: ValidQuote[]): { fair: BookFairProbabi
   return { fair, completeGroups };
 }
 
+
+export interface MarketConsensusSnapshot {
+  market: string;
+  selection: string;
+  probability_percent: number;
+  bookmakers: number;
+  captured_at: string;
+  method: "PROPORTIONAL_NO_VIG_MEDIAN";
+}
+
+/**
+ * Capture the same no-vig market probability used by the current shadow
+ * report, but as a compact immutable pre-kickoff snapshot for each pick.
+ * One bookmaker cannot create a consensus; complete synchronized outcome
+ * vectors and fresh named-bookmaker quotes are still mandatory.
+ */
+export function buildMarketConsensusSnapshots(
+  quotes: readonly MarketConsensusQuote[],
+  nowMs = Date.now(),
+): MarketConsensusSnapshot[] {
+  const valid = quotes.flatMap((row) => {
+    const result = validQuote(row, nowMs);
+    return result ? [result] : [];
+  });
+  const built = buildBookFairProbabilities(valid);
+  const grouped = new Map<string, BookFairProbability[]>();
+  for (const row of built.fair) {
+    const key = [row.match_id, row.market, row.selection].join("|");
+    const rows = grouped.get(key) ?? [];
+    rows.push(row);
+    grouped.set(key, rows);
+  }
+  const snapshots: MarketConsensusSnapshot[] = [];
+  for (const [key, rows] of grouped) {
+    const byBookmaker = new Map<string, BookFairProbability>();
+    for (const row of rows) {
+      const current = byBookmaker.get(row.bookmaker_key);
+      if (!current || row.captured_ms > current.captured_ms) byBookmaker.set(row.bookmaker_key, row);
+    }
+    if (byBookmaker.size < MIN_BOOKMAKERS) continue;
+    const probability = median([...byBookmaker.values()].map((item) => item.probability));
+    if (probability == null) continue;
+    const [matchId, market, selection] = key.split("|");
+    const capturedAt = Math.max(...[...byBookmaker.values()].map((item) => item.captured_ms));
+    if (!matchId || !market || !selection || !Number.isFinite(capturedAt)) continue;
+    snapshots.push({
+      market,
+      selection,
+      probability_percent: Math.round(probability * 1000) / 10,
+      bookmakers: byBookmaker.size,
+      captured_at: new Date(capturedAt).toISOString(),
+      method: "PROPORTIONAL_NO_VIG_MEDIAN",
+    });
+  }
+  return snapshots.sort((left, right) =>
+    left.market.localeCompare(right.market) || left.selection.localeCompare(right.selection)
+  );
+}
+
 /** Read-only current-market shadow report. It never writes to coupon or prediction rows. */
 export function buildMarketOddsShadowReport(
   quotes: readonly MarketConsensusQuote[],
