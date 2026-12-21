@@ -3,6 +3,7 @@ import {
   buildMonthlyCouponTrend,
   couponMatchesAnalyticsFilter,
   couponMatchesExactGroup,
+  couponMatchesFinancialGroup,
   getCouponAnalyticsType,
   summarizeCoupons,
   getCouponLedgerFinancials,
@@ -51,6 +52,14 @@ describe("coupon analytics", () => {
     expect(couponMatchesExactGroup("TEST", "TEST")).toBe(true);
     expect(couponMatchesExactGroup("LEGACY", "OTHER")).toBe(true);
     expect(couponMatchesExactGroup("TEST", "OTHER")).toBe(false);
+  });
+
+  it("includes legacy EXTRA in the MEGA financial panel while keeping TEST separate", () => {
+    expect(couponMatchesFinancialGroup("MEGA", "MEGA")).toBe(true);
+    expect(couponMatchesFinancialGroup("EXTRA", "MEGA")).toBe(true);
+    expect(couponMatchesFinancialGroup("TEST", "MEGA")).toBe(false);
+    expect(couponMatchesFinancialGroup("EXTRA", "TEST")).toBe(false);
+    expect(couponMatchesFinancialGroup("TADZIA", "TADZIA")).toBe(true);
   });
 
   it("groups legacy EXTRA coupons into MEGA without merging TEST", () => {
@@ -233,12 +242,18 @@ describe("coupon analytics", () => {
       { ...coupon("2", "MAIN", "lost"), created_at: "2026-11-10T12:00:00Z", settled_at: "2026-11-10T12:00:00+01:00" },
       { ...coupon("2", "MAIN", "lost"), created_at: "2026-11-10T12:00:00Z", settled_at: "2026-11-10T12:00:00+01:00" },
       { ...coupon("3", "MAIN", "pending"), created_at: "2026-11-12T12:00:00+01:00" },
-      { ...coupon("4", "MAIN", "won"), created_at: "2026-12-01T12:00:00+01:00" },
+      { ...coupon("4", "MAIN", "won"), created_at: "2026-12-01T12:00:00+01:00", settled_at: "2026-12-02T09:00:00+01:00" },
     ];
     expect(buildMonthlyCouponTrend(rows)).toMatchObject([
       { key: "2026-11", won: 1, lost: 1, settled: 2, winRate: 50 },
       { key: "2026-12", won: 1, lost: 0, settled: 1, winRate: 100 },
     ]);
+  });
+
+  it("does not assign a settled coupon to its creation month when settled_at is missing", () => {
+    expect(buildMonthlyCouponTrend([
+      { ...coupon("missing-settlement", "MAIN", "won"), created_at: "2026-12-01T12:00:00+01:00" },
+    ])).toEqual([]);
   });
 
 });
