@@ -51,13 +51,14 @@ Audyt dotyczy wyłącznie repozytorium `damianwalus3-jpg/moneyball-global`, gał
 - OddsPapi `/account` pokazuje aktywne subskrypcje, bukmacherów, limit i użycie, nie zużywając request quota: https://oddspapi.io/en/docs/get-account
 - OddsPapi `/fixtures` pozwala filtrować mecze po sporcie, przedziale UTC i statusie przed pobraniem kursów: https://oddspapi.io/en/docs/get-fixtures
 
-## Status
+## Status (stan z 2026-12-21 16:32 UTC)
 
-- Zmiany zapisane na gałęzi naprawczej `fix/match-analysis-integrity-audit-20261221`; PR #395 pozostaje otwarty i w trybie draft.
-- Ostatni potwierdzony pełny Moneyball CI przed ostatnimi korektami timestampów: run `50828947123`, commit `efa4038a2aab24d55d1d95a1798eb17ec5f490d3` — SUCCESS (81 plików testowych, 801 testów, TypeScript, build, Cron i Wrangler dry-run).
-- Po zmianach rozdzielających `price_timestamp` od czasu pobrania oraz dodaniu testu walidacji tych zegarów CI musi zostać ponowiony na najnowszym commicie; ten stan nie jest jeszcze potwierdzony.
-- Nic z tej gałęzi nie jest jeszcze wdrożone do produkcji. Nie uruchomiono live skanu i nie zmieniono kuponów, rozliczeń ani bankrolla.
-- Sekret OddsPapi `ODDSPAPI_API_KEY` i uwierzytelniony test na telefonie są oddzielnymi warunkami akceptacji.
+- Zmiany zapisane na gałęzi `fix/match-analysis-integrity-audit-20261221`; PR #395 pozostaje otwarty i w trybie Draft.
+- Najnowszy potwierdzony commit kodu: `7bd07c852014a2f3c631e475cb7671063a11cb6f`.
+- Najnowszy pełny Moneyball CI: run [50846924342](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50846924342) — SUCCESS; 82 pliki testowe / 813 testów PASS; TypeScript, production build, Cron/scheduled handler i Wrangler Worker bindings dry-run PASS.
+- Poprawki na tym PR nie są wdrożone do produkcyjnego Workera. Nie uruchomiono uwierzytelnionego live skanu Android E2E i nie zmieniono produkcyjnych kuponów, rozliczeń, historii ani bankrolla.
+- Dodatkowa kaskada kursów OddsPapi wymaga sekretu `ODDSPAPI_API_KEY` w Cloudflare Worker. Nie umieszczać sekretu w repozytorium ani czacie.
+- API-Football pozostaje podstawowym źródłem; jego klucz pozostaje zapisany lokalnie w przeglądarce użytkownika.
 
 ## Dodatkowy audyt logiki decyzji i ponownej oceny — PR #395
 
@@ -113,3 +114,33 @@ Data: 2026-12-21
 - TypeScript: PASS; production build: PASS; walidacja Cloudflare Cron/scheduled handler: PASS; Wrangler Worker bindings dry-run: PASS.
 - Zmiany pozostają w otwartym PR Draft #395. Nie wykonano merge, wdrożenia Worker ani uwierzytelnionego skanu Android E2E.
 - Brak podstaw do stwierdzenia wzrostu skuteczności lub ROI. Potrzebny jest pomiar na przyszłych, rozliczonych prognozach z potwierdzonymi kursami.
+
+
+## Audyt paginacji oraz świeżości ponownie ocenianych kursów — PR #395
+
+Data: 2026-12-21
+
+### Paginacja kursów API-Football
+- Wykryto, że awaryjny fetch Worker traktował brak `paging.total` jak jedną stronę. Ścieżka przeglądarkowa miała analogiczny fallback, co mogło oznaczyć niepełny zbiór jako kompletny.
+- Dodano wspólny walidator `src/lib/api-football-pagination.ts`, używany przez przeglądarkę oraz Worker.
+- `paging.total` musi być jawne, numeryczne, całkowite i dodatnie. Numer żądanej strony nie może przekraczać total, a total musi pozostać stały przez całą paginację i jej wznowienie.
+- Brakujące, ujemne, ułamkowe, tekstowe, nieskończone lub zmienne liczniki oznaczają błąd niekompletnej paginacji; nie tworzy się snapshotu „pełny skan”. Nieprawidłowa metadana czyści zapisany kursor przeglądarkowy, żeby nie utrwalać błędnego punktu wznowienia.
+- Dodano testy dla braku total, wartości niepoprawnych, strony powyżej total oraz zmiany total między stronami.
+
+### Rozdzielenie historycznego locka od ceny używanej do nowej decyzji
+- Wykryto, że oczekująca odrzucona prognoza z dawnym, zablokowanym kursem mogła zostać ponownie oceniona tak, jakby pierwotna cena nadal była świeża.
+- Pierwszy potwierdzony kurs pozostaje niezmienny jako dowód historyczny: cena, bukmacher, dostawca, timestampy, identyfikator oraz oryginalny snapshot nie są podmieniane.
+- Nowa decyzja korzysta z pierwszego locka wyłącznie wtedy, gdy jego pierwotne pobranie/polling jest nadal świeże. Jeżeli lock jest starszy niż 6 godzin, skaner szuka nowego potwierdzonego kursu dla dokładnie tego samego meczu, rynku i selekcji.
+- Jeśli nie ma świeżej ceny, rynek jest ponownie oceniony jako `NO_FRESH_QUOTE`; historyczny kurs nie zatwierdzi prognozy. Jeżeli świeża cena istnieje, EV i decyzja są liczone z tej ceny, ale pierwotne `predictions.odds` i historyczne pola `odds_*` pozostają bez zmian.
+- Dla OddsPapi rozróżniane są: świeże potwierdzenie obecnej oferty przez capture/polling oraz czas ostatniej zmiany ceny. Stary czas zmiany nie dyskwalifikuje aktywnej oferty, jeżeli aktualne pobranie i polling są świeże. Ręczne kursy wymagają świeżego czasu zapisania oraz prawidłowego URL.
+- UI pokazuje oddzielnie pierwszy kurs historyczny, kurs wykorzystany do bieżącej decyzji, EV z tego bieżącego kursu i potencjalny zwrot z 5 EUR. Gdy brak aktualnej ceny, wartości bieżącego kursu/EV/zwrotu są puste i wyświetlane jest ostrzeżenie.
+- Generator kuponów i endpoint zapisu kuponów nadal samodzielnie sprawdzają świeżą cenę; nie opierają się na historycznym locku.
+
+### Testy i potwierdzenie
+- Dodano testy świeżości historycznego locka: kurs ważny w oknie 6 h, kurs starszy niż 6 h, świeżo pollowana oferta OddsPapi ze starszym `price_timestamp`, świeży i przeterminowany kurs ręczny.
+- Kodowy commit: `7bd07c852014a2f3c631e475cb7671063a11cb6f`.
+- Moneyball CI run [50846924342](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50846924342) — SUCCESS.
+- Testy: **82 pliki / 813 testów PASS**.
+- TypeScript: PASS; production build: PASS; Cloudflare Cron/scheduled handler: PASS; Wrangler Worker bindings dry-run: PASS.
+- PR #395 nadal Draft; brak merge, wdrożenia Workera i uwierzytelnionego Android E2E.
+- Brak podstaw do stwierdzenia wzrostu skuteczności kuponów lub ROI. Potwierdzą to dopiero chronologiczne wyniki future/forward po rozliczeniu i z wiarygodnymi kursami prematch.
