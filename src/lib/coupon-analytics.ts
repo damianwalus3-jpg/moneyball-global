@@ -24,6 +24,15 @@ export function couponMatchesExactGroup(value: unknown, group: CouponAnalyticsGr
   return type === group;
 }
 
+/** Historical EXTRA coupons belong in the MEGA financial group. */
+export function couponMatchesFinancialGroup(
+  value: unknown,
+  group: "MAIN" | "MEGA" | "JACKPOT" | "TADZIA" | "TEST",
+): boolean {
+  const type = String(value ?? "").trim().toUpperCase();
+  return group === "MEGA" ? type === "MEGA" || type === "EXTRA" : type === group;
+}
+
 export interface CouponAnalyticsSummary {
   total: number;
   settled: number;
@@ -212,7 +221,9 @@ export function buildMonthlyCouponTrend(
   for (const coupon of unique.values()) {
     const status = String(coupon.status ?? "").trim().toLowerCase();
     if (status !== "won" && status !== "lost") continue;
-    const dateValue = coupon.settled_at || coupon.created_at;
+    // A settled result without settled_at has no defensible reporting month.
+    // Never infer its settlement month from when the coupon was created.
+    const dateValue = coupon.settled_at;
     if (!dateValue) continue;
     const date = new Date(dateValue);
     if (!Number.isFinite(date.getTime())) continue;
