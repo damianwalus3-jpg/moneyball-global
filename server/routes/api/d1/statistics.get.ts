@@ -350,13 +350,20 @@ export default defineHandler(async(event)=>{
   let couponPackageQuality:ReturnType<typeof buildCouponPackageQualityReport>;
   try{
    const couponPackageRows=await db.prepare(
-    "WITH leg_summary AS ("+
-    " SELECT owner_id,coupon_id,COUNT(*) AS leg_count,"+
-    " SUM(CASE WHEN lower(trim(COALESCE(status,'')))='won' THEN 1 ELSE 0 END) AS won_legs,"+
-    " SUM(CASE WHEN lower(trim(COALESCE(status,'')))='lost' THEN 1 ELSE 0 END) AS lost_legs,"+
-    " SUM(CASE WHEN lower(trim(COALESCE(status,'')))='void' THEN 1 ELSE 0 END) AS void_legs,"+
-    " SUM(CASE WHEN lower(trim(COALESCE(status,''))) IN ('pending','open','in_play') THEN 1 ELSE 0 END) AS pending_legs"+
-    " FROM coupon_legs WHERE owner_id=? GROUP BY owner_id,coupon_id"+
+    "WITH coupon_scope AS ("+
+    " SELECT id,owner_id,coupon_type,status,target_legs,combined_probability,source_class,created_at "+
+    " FROM coupons WHERE owner_id=? AND created_at>=? "+
+    " AND upper(trim(COALESCE(coupon_type,''))) IN ('MAIN','MEGA','JACKPOT','TADZIA','TEST') "+
+    " AND lower(trim(COALESCE(status,''))) IN ('won','lost','void','cancelled','canceled','pending','open','in_play') "+
+    " ORDER BY created_at DESC LIMIT 5000"+
+    "), leg_summary AS ("+
+    " SELECT l.owner_id,l.coupon_id,COUNT(*) AS leg_count,"+
+    " SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='won' THEN 1 ELSE 0 END) AS won_legs,"+
+    " SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='lost' THEN 1 ELSE 0 END) AS lost_legs,"+
+    " SUM(CASE WHEN lower(trim(COALESCE(l.status,'')))='void' THEN 1 ELSE 0 END) AS void_legs,"+
+    " SUM(CASE WHEN lower(trim(COALESCE(l.status,''))) IN ('pending','open','in_play') THEN 1 ELSE 0 END) AS pending_legs"+
+    " FROM coupon_legs l INNER JOIN coupon_scope c ON c.owner_id=l.owner_id AND c.id=l.coupon_id"+
+    " GROUP BY l.owner_id,l.coupon_id"+
     ") "+
     "SELECT c.id,c.coupon_type,c.status,c.target_legs,c.combined_probability,c.source_class,c.created_at,"+
     " COALESCE(ls.leg_count,0) AS leg_count,"+
@@ -364,12 +371,9 @@ export default defineHandler(async(event)=>{
     " COALESCE(ls.lost_legs,0) AS lost_legs,"+
     " COALESCE(ls.void_legs,0) AS void_legs,"+
     " COALESCE(ls.pending_legs,0) AS pending_legs "+
-    "FROM coupons c LEFT JOIN leg_summary ls ON ls.owner_id=c.owner_id AND ls.coupon_id=c.id "+
-    "WHERE c.owner_id=? AND c.created_at>=? "+
-    "AND upper(trim(COALESCE(c.coupon_type,''))) IN ('MAIN','MEGA','JACKPOT','TADZIA','TEST') "+
-    "AND lower(trim(COALESCE(c.status,''))) IN ('won','lost','void','cancelled','canceled','pending','open','in_play') "+
-    "ORDER BY c.created_at DESC LIMIT 5000"
-   ).bind(user.id,user.id,COUPON_HISTORY_START_UTC).all<SettledCouponPackageRow>();
+    "FROM coupon_scope c LEFT JOIN leg_summary ls ON ls.owner_id=c.owner_id AND ls.coupon_id=c.id "+
+    "ORDER BY c.created_at DESC"
+   ).bind(user.id,COUPON_HISTORY_START_UTC).all<SettledCouponPackageRow>();
    couponPackageQuality=buildCouponPackageQualityReport(couponPackageRows.results??[]);
   }catch(error){
    console.error("[d1-statistics] coupon package calibration skipped",error instanceof Error?error.message:String(error));
