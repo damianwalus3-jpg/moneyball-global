@@ -4,6 +4,7 @@ import {
   buildMarketSelectionCalibration,
   buildSettledMarketConsensusComparison,
   compareProviderForecasts,
+  type ChronologicalMarketConsensusRow,
   type ProviderForecastInput,
   type SettledPredictionQualityRow,
 } from "./prediction-quality";
@@ -210,7 +211,7 @@ describe("settled no-vig market consensus comparison", () => {
 
 
 describe("chronological market-consensus forward validation", () => {
-  function row(index: number, overrides: Record<string, unknown> = {}) {
+  function row(index: number, overrides: Record<string, unknown> = {}): ChronologicalMarketConsensusRow {
     const kickoff = new Date(Date.parse("2026-01-01T12:00:00.000Z") + index * 86_400_000);
     const kickoffAt = kickoff.toISOString();
     const snapshotAt = new Date(kickoff.getTime() - 30 * 60_000).toISOString();
@@ -237,12 +238,12 @@ describe("chronological market-consensus forward validation", () => {
         },
       },
       ...overrides,
-    };
+    } as ChronologicalMarketConsensusRow;
   }
 
   it("uses a single top-probability pick per fixture and splits by kickoff chronology 60/20/20", () => {
     const rows = Array.from({ length: 150 }, (_, index) => row(index));
-    const report = buildChronologicalMarketConsensusReport(rows as never);
+    const report = buildChronologicalMarketConsensusReport(rows);
     expect(report).toMatchObject({
       status: "reviewable",
       fixtures: 150,
@@ -284,7 +285,7 @@ describe("chronological market-consensus forward validation", () => {
     });
     const afterKickoff = row(4, { created_at: "2026-01-04T13:00:00.000Z" });
     const report = buildChronologicalMarketConsensusReport(
-      [valid, late, spread, oneBook, afterKickoff] as never,
+      [valid, late, spread, oneBook, afterKickoff],
     );
     expect(report.fixtures).toBe(1);
     expect(report.holdout.moneyball.sample).toBe(1);
@@ -293,7 +294,7 @@ describe("chronological market-consensus forward validation", () => {
   it("deduplicates multiple predictions for the same fixture to the highest model probability", () => {
     const lower = row(0, { id: "lower", probability: 68, market: "DOUBLE_CHANCE", selection: "1X" });
     const higher = row(0, { id: "higher", probability: 79, market: "1X2", selection: "1" });
-    const report = buildChronologicalMarketConsensusReport([lower, higher] as never);
+    const report = buildChronologicalMarketConsensusReport([lower, higher]);
     expect(report.fixtures).toBe(1);
     expect(report.holdout.moneyball.mean_probability_percent).toBe(79);
   });
