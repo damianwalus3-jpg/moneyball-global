@@ -999,7 +999,8 @@ export default defineHandler(async(event)=>{
       const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
-      const marketConsensusSnapshots=buildMarketConsensusSnapshots(available,Date.parse(now));
+      // Never derive a final market snapshot from a partial set of bookmaker pages.
+      const marketConsensusSnapshots=oddsPaginationComplete?buildMarketConsensusSnapshots(available,Date.parse(now)):[];
       if(picks.length)fixturesWithModelPicks++;else{fixturesWithoutHistory++;if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});}
       if(available.length)fixturesWithQuotes++;else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
       const markets=picks.length?picks:[
@@ -1011,6 +1012,8 @@ export default defineHandler(async(event)=>{
         if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
         const predictionKey=match.id+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
         const previous=predictionByKey.get(predictionKey)??[];
+        const marketConsensusSnapshot=pick.probability==null?null:
+          marketConsensusSnapshots.find(item=>item.market===pick.market&&item.selection===pick.selection)??null;
         const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection);
         if(frozen){
           if(pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
@@ -1025,12 +1028,19 @@ export default defineHandler(async(event)=>{
             Number.isFinite(existingLockAt)&&Number.isFinite(existingCaptureAt)&&existingLockAt>=existingCaptureAt;
           const shadowForecast=apiFootballPredictionByFixture.get(String(match.external_id??""));
           const needsShadowForecast=Boolean(shadowForecast&&!existingCoverage["api_football_pro_forecast"]);
-          if(!isLocked||needsShadowForecast){
+          // Backfill older frozen-odds predictions only after a complete odds scan.
+          // Preserve the first market snapshot once one has been stored.
+          const needsMarketConsensusSnapshot=Boolean(marketConsensusSnapshot&&!existingCoverage["market_consensus_snapshot"]);
+          if(!isLocked||needsShadowForecast||needsMarketConsensusSnapshot){
             const lockedCoverage={
               ...existingCoverage,
               ...(needsShadowForecast?{
                 api_football_pro_forecast:shadowForecast,
                 api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
+              }:{}),
+              ...(needsMarketConsensusSnapshot?{
+                market_consensus_snapshot:marketConsensusSnapshot,
+                market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION",
               }:{}),
               odds_locked:true,
               odds_lock_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
@@ -1042,7 +1052,7 @@ export default defineHandler(async(event)=>{
               lockStatements.push({
                 store:frozen.storage??"main",
                 statement:storeDb.prepare(
-                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND json_valid(data_coverage)=1 AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1 OR json_extract(data_coverage,'$.api_football_pro_forecast') IS NULL)"
+                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND json_valid(data_coverage)=1 AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1 OR json_extract(data_coverage,'$.api_football_pro_forecast') IS NULL OR json_extract(data_coverage,'$.market_consensus_snapshot') IS NULL)"
                 ).bind(JSON.stringify(lockedCoverage),frozen.id,user.id,frozen.odds),
               });
             }
@@ -1080,7 +1090,6 @@ export default defineHandler(async(event)=>{
         else if(!quote)rejection="Brak świeżego, potwierdzonego kursu bukmacherskiego.";
         else if(ev==null||ev<3)rejection="EV modelu jest niższe niż wymagane +3%.";
         const verdict=rejection?"ODRZUCONY":"WYBRANY";
-        const marketConsensusSnapshot=pick.probability==null?null:marketConsensusSnapshots.find(item=>item.market===pick.market&&item.selection===pick.selection)??null;
         const coverageData={
           model_source_type:"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
           model_coverage:coverage,home_history_matches:home.matches,away_history_matches:away.matches,
