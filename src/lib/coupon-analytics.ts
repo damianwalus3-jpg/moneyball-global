@@ -36,6 +36,35 @@ export function couponMatchesExactGroup(value: unknown, group: CouponAnalyticsGr
   return type === group;
 }
 
+function couponLedgerSnapshotKey(record: CouponAnalyticsRecord): string {
+  const money = (value: number | null | undefined) => {
+    if (value == null || value === ("" as unknown)) return null;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? Math.round((numeric + Number.EPSILON) * 100) / 100 : String(value);
+  };
+  const count = (value: number | undefined) => {
+    if (value == null) return null;
+    const numeric = Number(value);
+    return Number.isSafeInteger(numeric) ? numeric : String(value);
+  };
+  const settledAt = record.settled_at == null || record.settled_at === ""
+    ? null
+    : Number.isFinite(Date.parse(record.settled_at))
+      ? new Date(record.settled_at).toISOString()
+      : String(record.settled_at).trim();
+  return JSON.stringify([
+    String(record.coupon_type ?? "").trim().toUpperCase(),
+    normalizeCouponStatus(record.status),
+    money(record.stake),
+    money(record.recorded_return),
+    count(record.return_transaction_count),
+    money(record.recorded_stake),
+    count(record.stake_transaction_count),
+    String(record.source_class ?? "UNCLASSIFIED").trim().toUpperCase(),
+    settledAt,
+  ]);
+}
+
 export interface CouponAnalyticsSummary {
   total: number;
   settled: number;
@@ -155,14 +184,29 @@ export function getCouponLedgerFinancials(coupon: CouponLedgerFinancialInput): C
  */
 export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): CouponAnalyticsSummary {
   const unique = new Map<string, CouponAnalyticsRecord>();
+  const conflictingIds = new Set<string>();
+  const officialIds = new Set<string>();
   for (const record of records) {
     const id = String(record.id ?? "").trim();
-    if (id && !unique.has(id)) unique.set(id, record);
+    if (!id) continue;
+    if (String(record.source_class ?? "UNCLASSIFIED").trim().toUpperCase() !== "PAPER") {
+      officialIds.add(id);
+    }
+    const previous = unique.get(id);
+    if (!previous) unique.set(id, record);
+    else if (couponLedgerSnapshotKey(previous) !== couponLedgerSnapshotKey(record)) {
+      conflictingIds.add(id);
+    }
   }
   const coupons = [...unique.values()];
   let won=0,lost=0,pending=0,voided=0,cancelled=0,otherStatus=0;
   const statusOf=(coupon:CouponAnalyticsRecord)=>normalizeCouponStatus(coupon.status);
   for (const coupon of coupons) {
+    if (conflictingIds.has(coupon.id)) {
+      // Keep the unique coupon count, but do not guess which conflicting status is true.
+      otherStatus += 1;
+      continue;
+    }
     const status=statusOf(coupon);
     if(status==="won")won+=1;
     else if(status==="lost")lost+=1;
@@ -174,11 +218,15 @@ export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): Cou
   const settled=won+lost;
   const money=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
   const officialSettled=coupons.filter(coupon=>
-    String(coupon.source_class??"UNCLASSIFIED").trim().toUpperCase()!=="PAPER" &&
-    ["won","lost","void","cancelled","canceled"].includes(statusOf(coupon))
+    officialIds.has(coupon.id) &&
+    (conflictingIds.has(coupon.id) || ["won","lost","void","cancelled","canceled"].includes(statusOf(coupon)))
   );
   let totalStaked=0,totalReturned=0,grossWinnings=0,lostStakes=0,refunds=0,financialRecordsMissing=0;
   for(const coupon of officialSettled){
+    if (conflictingIds.has(coupon.id)) {
+      financialRecordsMissing += 1;
+      continue;
+    }
     const financial=getCouponLedgerFinancials(coupon);
     if(!financial.complete||financial.payout==null||financial.netProfit==null){
       financialRecordsMissing+=1;
@@ -222,9 +270,15 @@ export function buildMonthlyCouponTrend(
   limit = 6,
 ): MonthlyCouponTrend[] {
   const unique = new Map<string, CouponAnalyticsRecord>();
+  const conflictingIds = new Set<string>();
   for (const record of records) {
     const id = String(record.id ?? "").trim();
-    if (id && !unique.has(id)) unique.set(id, record);
+    if (!id) continue;
+    const previous = unique.get(id);
+    if (!previous) unique.set(id, record);
+    else if (couponLedgerSnapshotKey(previous) !== couponLedgerSnapshotKey(record)) {
+      conflictingIds.add(id);
+    }
   }
 
   const buckets = new Map<string, { date: Date; won: number; lost: number }>();
@@ -240,6 +294,7 @@ export function buildMonthlyCouponTrend(
   });
 
   for (const coupon of unique.values()) {
+    if (conflictingIds.has(coupon.id)) continue;
     const status = normalizeCouponStatus(coupon.status);
     if (status !== "won" && status !== "lost") continue;
     // A settled result without settled_at has no defensible reporting month.
