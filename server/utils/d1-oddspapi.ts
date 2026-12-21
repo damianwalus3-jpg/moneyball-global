@@ -41,6 +41,10 @@ export function mapOddsPapiSelection(
   const type = String(market["marketType"] ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
   const name = String(market["marketName"] ?? "").toLowerCase();
   const outcome = outcomeName.toLowerCase().trim().replace(/\s+/g, " ");
+  const period = String(market["period"] ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  // Only accept explicitly full-match markets; never let first-half or other
+  // period markets masquerade as full-time selections in Moneyball.
+  if (period !== "fulltime") return null;
 
   if (type === "1x2" || name.includes("full time result") || name === "match winner") {
     const selection = ["1", "home", "home win"].includes(outcome)
@@ -74,15 +78,22 @@ export function mapOddsPapiSelection(
   }
 
   if (type.includes("total") || name.includes("over under") || name.includes("total goals")) {
-    const rawHandicap = String(market["handicap"] ?? outcome).replace(",", ".");
-    const lineMatch = rawHandicap.match(/[0-9]+(?:\.[0-9]+)?/);
-    const line = lineMatch?.[0] ?? "";
-    const direction = outcome.startsWith("over")
-      ? "OVER"
-      : outcome.startsWith("under")
-        ? "UNDER"
+    const outcomeMatch = outcome.match(/^(over|under)(?:\s+([0-9]+(?:[.,][0-9]+)?))?$/);
+    if (!outcomeMatch) return null;
+    const direction = outcomeMatch[1] === "over" ? "OVER" : "UNDER";
+    const outcomeLine = outcomeMatch[2]?.replace(",", ".");
+    const rawHandicap = market["handicap"];
+    const handicapLine = rawHandicap == null || String(rawHandicap).trim() === ""
+      ? null
+      : /^\d+(?:[.,]\d+)?$/.test(String(rawHandicap).trim())
+        ? String(rawHandicap).trim().replace(",", ".")
         : null;
-    return direction && ["1.5", "2.5", "3.5"].includes(line)
+    // A non-numeric/Asian split line or disagreement between the provider's
+    // market handicap and outcome label must never be guessed.
+    if (rawHandicap != null && handicapLine == null) return null;
+    if (outcomeLine && handicapLine && outcomeLine !== handicapLine) return null;
+    const line = handicapLine ?? outcomeLine ?? "";
+    return ["1.5", "2.5", "3.5"].includes(line)
       ? { market: "GOALS", selection: direction + "_" + line }
       : null;
   }
