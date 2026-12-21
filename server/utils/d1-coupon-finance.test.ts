@@ -14,7 +14,7 @@ describe("coupon history return aggregation", () => {
     const sql = buildD1CouponReturnAggregateSql();
     expect(sql).toContain("ROUND(SUM(amount), 2) AS recorded_return");
     expect(sql).toContain("owner_id = ?");
-    expect(sql).toContain("lower(COALESCE(transaction_type, '')) = 'return'");
+    expect(sql).toContain("transaction_type = 'return'");
     expect(sql).not.toContain("ABS(amount)");
   });
 });
