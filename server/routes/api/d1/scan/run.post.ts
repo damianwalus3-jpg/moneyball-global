@@ -19,6 +19,7 @@ import { findFrozenPredictionQuote, hasPriorUnpricedPrediction, shouldDeferUnpri
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
 import { isFreshOddsPapiTimestamp, mapOddsPapiSelection, oddsPapiRequestUrl, oddsPapiTeamKey } from "../../../../utils/d1-oddspapi";
+import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -1006,6 +1007,7 @@ export default defineHandler(async(event)=>{
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
     let approved=0,rejected=0,lockedPredictionsReused=0,duplicateUnpricedSkipped=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0;
+    const marketRejectionBreakdown=createD1ScanMarketRejectionCounts();
     let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0;
     const withoutHistorySamples:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];
@@ -1107,12 +1109,23 @@ export default defineHandler(async(event)=>{
           continue;
         }
         const probability=pick.probability==null?0:Number(pick.probability),ev=quote?expectedValuePercent(probability,Number(quote.odds)):null;
-        let rejection:string|null=null;
-        if(pick.probability==null)rejection="Brak minimum 3 zweryfikowanych wyników każdej drużyny — model nie wyliczył prognozy.";
-        else if(Math.min(home.matches,away.matches)<4||coverage<55)rejection="Za mało zweryfikowanej historii: wymagane minimum 4 mecze każdej drużyny.";
-        else if(probability<=65)rejection="Prawdopodobieństwo modelu nie przekracza 65%.";
-        else if(!quote)rejection="Brak świeżego, potwierdzonego kursu bukmacherskiego.";
-        else if(ev==null||ev<3)rejection="EV modelu jest niższe niż wymagane +3%.";
+        const rejectionReason=classifyD1ScanMarketDecision({
+          probability:pick.probability==null?null:probability,
+          homeMatches:home.matches,
+          awayMatches:away.matches,
+          coveragePercent:coverage,
+          freshQuoteAvailable:Boolean(quote),
+          expectedValuePercent:ev,
+        });
+        if(rejectionReason)marketRejectionBreakdown[rejectionReason]++;
+        const rejectionMessages={
+          MODEL_NOT_CALCULATED:"Brak minimum 3 zweryfikowanych wyników każdej drużyny — model nie wyliczył prognozy.",
+          INSUFFICIENT_HISTORY:"Za mało zweryfikowanej historii: wymagane minimum 4 mecze każdej drużyny i pokrycie co najmniej 55%.",
+          PROBABILITY_BELOW_THRESHOLD:"Prawdopodobieństwo modelu nie przekracza 65%.",
+          NO_FRESH_QUOTE:"Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+          EV_BELOW_THRESHOLD:"Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
+        } as const;
+        const rejection=rejectionReason?rejectionMessages[rejectionReason]:null;
         const verdict=rejection?"ODRZUCONY":"WYBRANY";
         const coverageData={
           model_source_type:"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
@@ -1255,6 +1268,7 @@ export default defineHandler(async(event)=>{
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
+      market_rejection_breakdown:marketRejectionBreakdown,
       fixture_coverage:{analyzed:fixturesAnalyzed,with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
        archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
        stake_per_coupon:STAKE,history_source:archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
