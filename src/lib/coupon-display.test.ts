@@ -85,7 +85,7 @@ describe("coupon display totals", () => {
     }), [
       { odds: 1.4 },
       { odds: 1.6 },
-    ])).toMatchObject({
+    ], 2)).toMatchObject({
       combinedOdds: null,
       grossReturn: null,
       netProfit: null,
@@ -97,7 +97,7 @@ describe("coupon display totals", () => {
     }), [
       { odds: 1.4 },
       { odds: 1.6 },
-    ])).toMatchObject({
+    ], 2)).toMatchObject({
       calculatedCombinedOdds: null,
       verificationUnavailable: true,
       hasMismatch: false,
