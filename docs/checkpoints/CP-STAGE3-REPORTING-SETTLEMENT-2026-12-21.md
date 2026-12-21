@@ -7,7 +7,8 @@ Date: 2026-12-21 (Europe/Brussels)
 - Repository: `damianwalus3-jpg/moneyball-global`
 - Working branch: `fix/match-analysis-integrity-audit-20261221`
 - PR: #395 — **Harden full match analysis integrity and quote reuse**
-- Latest verified branch head: `d9f8d72017885d7dfb790ac1f04e79c8070d0b90`
+- Latest verified code head: `d9f8d72017885d7dfb790ac1f04e79c8070d0b90` (no code changes after this SHA).
+- Latest verified PR/checkpoint head: `cdcb04eee489f334c1f55b42936673c34469366a` (documentation-only commits after the code head).
 - PR #395 remains **open / Draft** (58 changed files). This checkpoint does not claim a merge or production deployment.
 - Reference policy: `docs/checkpoints/CP-COUPON-TYPE-FINANCIAL-STATS-2026-12-20.md` and `docs/D1_SETTLEMENT_RETRY_SAFETY_CHECKPOINT_2026-12-17.md`.
 
@@ -58,9 +59,9 @@ Date: 2026-12-21 (Europe/Brussels)
 
 ## Automated verification
 
-Latest verified head: `d9f8d72017885d7dfb790ac1f04e79c8070d0b90`
+Latest verified code head: `d9f8d72017885d7dfb790ac1f04e79c8070d0b90`
 
-GitHub Actions PR CI run: [50876965031](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50876965031) — **SUCCESS** for the exact head above.
+GitHub Actions PR CI run: [50876965031](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50876965031) — **SUCCESS** for the code head above. The later documentation-only PR head `cdcb04eee489f334c1f55b42936673c34469366a` also passed CI run [50877609051](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50877609051) with the same **83 files / 850 tests PASS**, TypeScript, build, Cron and Wrangler checks.
 
 - Test files: **83 passed**
 - Tests: **850 passed**
