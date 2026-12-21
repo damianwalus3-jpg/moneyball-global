@@ -78,6 +78,32 @@ describe("coupon display totals", () => {
     });
   });
 
+  it("does not present a two-leg JACKPOT as a complete coupon", () => {
+    expect(getCouponDisplayTotals(coupon({
+      coupon_type: "JACKPOT",
+      target_legs: 3,
+    }), [
+      { odds: 1.4 },
+      { odds: 1.6 },
+    ])).toMatchObject({
+      combinedOdds: null,
+      grossReturn: null,
+      netProfit: null,
+    });
+    expect(getCouponOddsIntegrity(coupon({
+      coupon_type: "JACKPOT",
+      target_legs: 3,
+      combined_odds: 2.24,
+    }), [
+      { odds: 1.4 },
+      { odds: 1.6 },
+    ])).toMatchObject({
+      calculatedCombinedOdds: null,
+      verificationUnavailable: true,
+      hasMismatch: false,
+    });
+  });
+
   it("calculates JACKPOT AKO from every saved leg, including variable leg counts", () => {
     expect(getCouponDisplayTotals(coupon({
       coupon_type: "JACKPOT",
