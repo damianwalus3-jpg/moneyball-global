@@ -37,6 +37,8 @@ export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAcc
   }
   if (!selected) return null;
 
+  const subscriptionId = String(selected["subscription_id"] ?? currentId).trim();
+  if (!subscriptionId) return null;
   const requestLimit = selected["request_limit"];
   const requestCount = selected["request_count"];
   if (typeof requestLimit !== "number" || !Number.isSafeInteger(requestLimit) || requestLimit <= 0 ||
@@ -51,7 +53,7 @@ export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAcc
   if (!bookmakerSlugs.length) return null;
 
   return {
-    subscription_id: String(selected["subscription_id"] ?? currentId).trim(),
+    subscription_id: subscriptionId,
     request_limit: requestLimit,
     request_count: requestCount,
     bookmaker_slugs: bookmakerSlugs,
