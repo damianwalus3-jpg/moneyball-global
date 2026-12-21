@@ -111,9 +111,13 @@ describe("settled no-vig market consensus comparison", () => {
     created_at: "2026-12-01T10:00:00.000Z",
     data_coverage: {
       market_consensus_snapshot: {
+        market: "1X2",
+        selection: "1",
         probability_percent: 60,
         bookmakers: 2,
         captured_at: "2026-12-01T09:59:00.000Z",
+        kickoff_at: "2026-12-01T11:00:00.000Z",
+        snapshot_spread_ms: 60_000,
         method: "PROPORTIONAL_NO_VIG_MEDIAN",
       },
     },
@@ -130,9 +134,13 @@ describe("settled no-vig market consensus comparison", () => {
         settlement_status: "lost",
         data_coverage: {
           market_consensus_snapshot: {
+            market: "1X2",
+            selection: "1",
             probability_percent: 80,
             bookmakers: 3,
-            captured_at: "2026-12-01T10:00:00.000Z",
+            captured_at: "2026-12-01T09:59:30.000Z",
+            kickoff_at: "2026-12-01T11:00:00.000Z",
+            snapshot_spread_ms: 60_000,
             method: "PROPORTIONAL_NO_VIG_MEDIAN",
           },
         },
@@ -161,14 +169,18 @@ describe("settled no-vig market consensus comparison", () => {
     const oneBook = row({
       id: "one", match_id: "one",
       data_coverage: { market_consensus_snapshot: {
+        market: "1X2", selection: "1",
         probability_percent: 60, bookmakers: 1, captured_at: "2026-12-01T09:59:00Z",
+        kickoff_at: "2026-12-01T11:00:00Z", snapshot_spread_ms: 60_000,
         method: "PROPORTIONAL_NO_VIG_MEDIAN",
       } },
     });
     const afterPrediction = row({
       id: "late", match_id: "late",
       data_coverage: { market_consensus_snapshot: {
+        market: "1X2", selection: "1",
         probability_percent: 60, bookmakers: 2, captured_at: "2026-12-01T10:01:00Z",
+        kickoff_at: "2026-12-01T11:00:00Z", snapshot_spread_ms: 60_000,
         method: "PROPORTIONAL_NO_VIG_MEDIAN",
       } },
     });
