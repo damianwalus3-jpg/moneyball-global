@@ -124,3 +124,12 @@ export function hasPriorUnpricedPrediction(
     !asFrozenPredictionQuote(row),
   );
 }
+
+
+/** In a partial odds scan, a missing quote may simply be on a later page. */
+export function shouldDeferUnpricedPredictionUntilOddsComplete(
+  oddsPaginationComplete: boolean,
+  quoteAvailable: boolean,
+): boolean {
+  return !oddsPaginationComplete && !quoteAvailable;
+}
