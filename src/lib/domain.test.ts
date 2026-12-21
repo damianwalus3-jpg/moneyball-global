@@ -881,7 +881,7 @@ describe("fresh bookmaker quote validation", () => {
     it("allows a manual price only when its source timestamp is recent", () => {
     expect(hasFreshConfirmedOdds(prediction("p", "m1", 2.1, { data_coverage: { ...fresh, odds_source: "manual", odds_source_url: "https://www.bwin.be/" } }), now)).toBe(true);
   });
-  it("keeps the first confirmed prematch quote valid as an immutable snapshot after six hours", () => {
+  it("keeps an old locked quote as history but rejects it as a fresh decision price", () => {
     const locked = {
       ...fresh,
       odds_captured_at: "2026-11-15T08:00:00.000Z",
@@ -891,7 +891,22 @@ describe("fresh bookmaker quote validation", () => {
       odds_lock_policy: "FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
       odds_locked_at: "2026-11-15T08:00:02.000Z",
     };
-    expect(hasFreshConfirmedOdds(prediction("p", "m1", 90, { data_coverage: locked }), now)).toBe(true);
+    const historicPrediction = prediction("p", "m1", 90, { data_coverage: locked });
+    expect(historicPrediction.odds).toBe(90);
+    expect(historicPrediction.data_coverage?.["odds_locked"]).toBe(true);
+    expect(historicPrediction.data_coverage?.["odds_captured_at"]).toBe("2026-11-15T08:00:00.000Z");
+    expect(hasFreshConfirmedOdds(historicPrediction, now)).toBe(false);
+  });
+
+  it("accepts a recently captured and polled OddsPapi offer with an older last-change timestamp", () => {
+    const oddspapi = {
+      ...fresh,
+      odds_source: "OddsPapi",
+      odds_captured_at: "2026-11-16T11:55:00.000Z",
+      odds_provider_polled_at: "2026-11-16T11:55:00.000Z",
+      odds_price_timestamp: "2026-11-14T11:55:00.000Z",
+    };
+    expect(hasFreshConfirmedOdds(prediction("p", "m1", 1.9, { data_coverage: oddspapi }), now)).toBe(true);
   });
   it("does not allow stale prices to bypass freshness without a valid lock record", () => {
     const stale = { ...fresh, odds_captured_at: "2026-11-15T08:00:00.000Z" };
