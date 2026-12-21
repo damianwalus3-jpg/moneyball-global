@@ -36,6 +36,13 @@ export function couponMatchesExactGroup(value: unknown, group: CouponAnalyticsGr
   return type === group;
 }
 
+function couponStatusSnapshotKey(record: CouponAnalyticsRecord): string {
+  return JSON.stringify([
+    String(record.coupon_type ?? "").trim().toUpperCase(),
+    normalizeCouponStatus(record.status),
+  ]);
+}
+
 function couponHistorySnapshotKey(record: CouponAnalyticsRecord): string {
   const settledAt = record.settled_at == null || record.settled_at === ""
     ? null
@@ -192,7 +199,7 @@ export function getCouponLedgerFinancials(coupon: CouponLedgerFinancialInput): C
 export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): CouponAnalyticsSummary {
   const unique = new Map<string, CouponAnalyticsRecord>();
   const conflictingFinancialIds = new Set<string>();
-  const conflictingHistoryIds = new Set<string>();
+  const conflictingStatusIds = new Set<string>();
   const officialIds = new Set<string>();
   for (const record of records) {
     const id = String(record.id ?? "").trim();
@@ -206,8 +213,8 @@ export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): Cou
       if (couponLedgerSnapshotKey(previous) !== couponLedgerSnapshotKey(record)) {
         conflictingFinancialIds.add(id);
       }
-      if (couponHistorySnapshotKey(previous) !== couponHistorySnapshotKey(record)) {
-        conflictingHistoryIds.add(id);
+      if (couponStatusSnapshotKey(previous) !== couponStatusSnapshotKey(record)) {
+        conflictingStatusIds.add(id);
       }
     }
   }
@@ -215,8 +222,8 @@ export function summarizeCoupons(records: readonly CouponAnalyticsRecord[]): Cou
   let won=0,lost=0,pending=0,voided=0,cancelled=0,otherStatus=0;
   const statusOf=(coupon:CouponAnalyticsRecord)=>normalizeCouponStatus(coupon.status);
   for (const coupon of coupons) {
-    if (conflictingHistoryIds.has(coupon.id)) {
-      // Keep the unique coupon count, but do not guess which conflicting status/date is true.
+    if (conflictingStatusIds.has(coupon.id)) {
+      // Keep the unique coupon count, but do not guess which conflicting status/type is true.
       otherStatus += 1;
       continue;
     }
