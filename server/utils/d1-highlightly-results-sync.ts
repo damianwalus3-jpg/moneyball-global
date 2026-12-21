@@ -27,13 +27,60 @@ export function getD1HighlightlyCandidateWindows(now: Date): {
   };
 }
 
+export interface D1HighlightlyCursorDateUtcBounds {
+  fromIso: string;
+  toIso: string;
+}
+
+/**
+ * Return a conservative UTC window around one Europe/Brussels calendar day.
+ * The two-hour padding covers both CET (UTC+1) and CEST (UTC+2); callers
+ * must still filter rows with brusselsDay() before using them.
+ */
+export function getD1HighlightlyCursorDateUtcBounds(date: string): D1HighlightlyCursorDateUtcBounds | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const midnightUtc = Date.parse(date + "T00:00:00.000Z");
+  if (!Number.isFinite(midnightUtc) || new Date(midnightUtc).toISOString().slice(0, 10) !== date) return null;
+  const twoHoursMs = 2 * 60 * 60 * 1000;
+  return {
+    fromIso: new Date(midnightUtc - twoHoursMs).toISOString(),
+    toIso: new Date(midnightUtc + 24 * 60 * 60 * 1000 + twoHoursMs).toISOString(),
+  };
+}
+
+export interface D1HighlightlyCursorDateQuery {
+  sql: string;
+  bindings: [string, string, string];
+}
+
+/** Re-load the full pending D1 fixture set for a saved cursor date, outside the rotating 400-row batch. */
+export function buildD1HighlightlyCursorDateQuery(
+  date: string,
+  nowIso: string,
+): D1HighlightlyCursorDateQuery | null {
+  const bounds = getD1HighlightlyCursorDateUtcBounds(date);
+  if (!bounds || !Number.isFinite(Date.parse(nowIso))) return null;
+  return {
+    sql:
+      "SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender " +
+      "FROM matches WHERE source = 'API-Football' AND external_id GLOB '[0-9]*' " +
+      "AND kickoff_at <= ? AND kickoff_at >= ? AND kickoff_at < ? " +
+      "AND lower(status) NOT IN ('postponed','cancelled','abandoned') " +
+      "AND NOT EXISTS (SELECT 1 FROM match_results mr WHERE mr.owner_id = matches.owner_id " +
+      "AND mr.match_id = matches.id AND mr.verified = 1) " +
+      "ORDER BY kickoff_at DESC, id ASC LIMIT 1000",
+    bindings: [nowIso, bounds.fromIso, bounds.toIso],
+  };
+}
+
 export function mergeD1HighlightlyCandidates<T extends { id: string; kickoff_at: string }>(
   recentRows: T[],
   pendingRows: T[],
   couponPendingRows: T[],
+  cursorDateRows: T[] = [],
 ): T[] {
   const byId = new Map<string, T>();
-  for (const row of [...recentRows, ...pendingRows, ...couponPendingRows]) byId.set(row.id, row);
+  for (const row of [...recentRows, ...pendingRows, ...couponPendingRows, ...cursorDateRows]) byId.set(row.id, row);
   return [...byId.values()].sort((a, b) =>
     b.kickoff_at.localeCompare(a.kickoff_at) || a.id.localeCompare(b.id)
   );
@@ -535,6 +582,7 @@ export interface HighlightlySyncSummary {
   provider_next_offset?: number | null;
   provider_has_more_pages?: boolean;
   provider_cursor_resumed?: boolean;
+  cursor_date_matches_loaded?: number;
   provider_quota_exhausted?: boolean;
   provider_events_parsed_for_date?: number;
   provider_invalid_events?: number;
@@ -640,10 +688,30 @@ export async function runD1HighlightlyResultsSync(
   const pendingRows = pendingMatchIds.length
     ? await getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso)
     : [];
+  const cursorDateQuery = storedPaginationCursor
+    ? buildD1HighlightlyCursorDateQuery(storedPaginationCursor.date, nowIso)
+    : null;
+  const cursorDateRows = cursorDateQuery
+    ? await db.prepare(cursorDateQuery.sql).bind(...cursorDateQuery.bindings).all<DueMatch>()
+    : { results: [] as DueMatch[] };
+  const cursorDateCandidates = (cursorDateRows.results ?? [])
+    .filter((match) => brusselsDay(match.kickoff_at) === storedPaginationCursor?.date);
+  // A full result set is required before resuming; never settle from a truncated
+  // cursor-date slice. Keep the durable cursor for a safe retry on the next run.
+  if ((cursorDateRows.results ?? []).length >= 1000) {
+    return {
+      ok: false,
+      reason: "HIGHLIGHTLY_CURSOR_DATE_CANDIDATE_LIMIT_EXCEEDED",
+      due_matches: dueCount?.count ?? 0,
+      provider_dates_requested: 0,
+      provider_errors: ["Saved Highlightly cursor-date query reached its 1000-row safety cap; cursor retained without provider requests."],
+    };
+  }
   const candidates = mergeD1HighlightlyCandidates(
     rows.results ?? [],
     pendingRows,
     couponPendingRows,
+    cursorDateCandidates,
   );
   if (candidates.length === 0) {
     if (storedPaginationCursor) await clearD1HighlightlyPaginationCursor(db);
@@ -721,6 +789,7 @@ export async function runD1HighlightlyResultsSync(
     coupon_matches_selected_date: matches.filter((match) => oldestCouponMatchIds.includes(match.id)).length,
     provider_offset_start: startOffset,
     provider_cursor_resumed: startOffset > 0,
+    cursor_date_matches_loaded: cursorDateCandidates.length,
     provider_pages_fetched: 0, provider_matches_available: 0,
     matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
     predictions_settled: 0, coupons_settled: 0,

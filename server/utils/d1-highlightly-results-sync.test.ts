@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearD1HighlightlyPaginationCursor, D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET, fetchHighlightly, getD1HighlightlyCandidateWindows, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseD1HighlightlyPaginationCursor, parseHighlightlyMatches, readD1HighlightlyPaginationCursor, saveD1HighlightlyPaginationCursor, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
+import { buildD1HighlightlyCursorDateQuery, clearD1HighlightlyPaginationCursor, D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET, fetchHighlightly, getD1HighlightlyCandidateWindows, getD1HighlightlyCursorDateUtcBounds, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseD1HighlightlyPaginationCursor, parseHighlightlyMatches, readD1HighlightlyPaginationCursor, saveD1HighlightlyPaginationCursor, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
 import type { D1DatabaseBinding, D1Result, D1Statement } from "./d1-auth";
 
 const match = {
@@ -8,6 +8,53 @@ const match = {
   home_team: "Club Brugge",
   away_team: "KAA Gent",
 };
+
+describe("Highlightly cursor-date recovery outside the rotating batch", () => {
+  it("builds a conservative UTC window for Brussels winter and summer dates", () => {
+    expect(getD1HighlightlyCursorDateUtcBounds("2026-12-20")).toEqual({
+      fromIso: "2026-12-19T22:00:00.000Z",
+      toIso: "2026-12-21T02:00:00.000Z",
+    });
+    expect(getD1HighlightlyCursorDateUtcBounds("2026-07-20")).toEqual({
+      fromIso: "2026-07-19T22:00:00.000Z",
+      toIso: "2026-07-21T02:00:00.000Z",
+    });
+  });
+
+  it("rejects malformed or impossible Brussels dates", () => {
+    expect(getD1HighlightlyCursorDateUtcBounds("2026-02-30")).toBeNull();
+    expect(getD1HighlightlyCursorDateUtcBounds("2026/12/20")).toBeNull();
+  });
+
+  it("loads only pending API-Football fixtures with exact date post-filtering required", () => {
+    const query = buildD1HighlightlyCursorDateQuery(
+      "2026-12-20",
+      "2026-12-21T22:00:00.000Z",
+    );
+    expect(query).not.toBeNull();
+    expect(query!.bindings).toEqual([
+      "2026-12-21T22:00:00.000Z",
+      "2026-12-19T22:00:00.000Z",
+      "2026-12-21T02:00:00.000Z",
+    ]);
+    expect(query!.sql).toContain("source = 'API-Football'");
+    expect(query!.sql).toContain("external_id GLOB '[0-9]*'");
+    expect(query!.sql).toContain("mr.verified = 1");
+    expect(query!.sql).toContain("LIMIT 1000");
+  });
+
+  it("rejects invalid input rather than issuing a wide cursor-date query", () => {
+    expect(buildD1HighlightlyCursorDateQuery("2026-02-30", "2026-12-21T22:00:00.000Z")).toBeNull();
+    expect(buildD1HighlightlyCursorDateQuery("2026-12-20", "not-a-date")).toBeNull();
+  });
+
+  it("merges cursor-date fixtures even when they are absent from the rotating page", () => {
+    const rotatingBatch = [{ id: "rotation-a", kickoff_at: "2026-12-21T11:00:00.000Z" }];
+    const cursorDate = [{ id: "saved-date", kickoff_at: "2026-12-20T12:00:00.000Z" }];
+    const merged = mergeD1HighlightlyCandidates([], rotatingBatch, [], cursorDate);
+    expect(merged.map((row) => row.id)).toEqual(["rotation-a", "saved-date"]);
+  });
+});
 
 describe("Highlightly active-coupon lookback", () => {
   it("keeps normal background lookback at seven days and active coupons at 180 days", () => {
