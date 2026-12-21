@@ -31,7 +31,8 @@ import type { Match } from "../../../../src/lib/types";
 import { brusselsDayKey } from "../../../../src/lib/time";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
 import { selectFreshCouponQuoteForExpectedValue } from "../../../utils/d1-current-coupon-odds";
-import { buildCouponMarketCalibrationProfiles, calibrateCouponLegProbability, type CouponMarketCalibrationRow, type CouponProbabilityDecision } from "../../../utils/coupon-market-calibration";
+import { calibrateCouponLegProbability, type CouponProbabilityDecision } from "../../../../src/lib/coupon-market-calibration";
+import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
 
 interface D1PredictionRow extends Record<string, unknown> {
   id: string;
