@@ -51,3 +51,33 @@ Branch: feat/api-football-fixture-odds-fallback-20261221
 - Added unit coverage for successful fixture-specific retrieval, three-hour cooldown and daily/per-minute quota reservation.
 - PR CI and production deployment are pending.
 - Authenticated Android verification after this release remains required. A green build does not prove fixture-level provider responses contain fresh odds.
+## Merge and production release — 2026-12-21
+
+- PR #388 merged to main: https://github.com/damianwalus3-jpg/moneyball-global/pull/388
+- Main merge commit: da7b5e8f81b317fbf578dff3fbcd6d469464ae1f.
+- PR CI #50810777254: SUCCESS; full tests, Deno, TypeScript, build, Cron handler validation and Wrangler dry-run all passed.
+- Main CI #50811169391: SUCCESS.
+- Cloudflare deploy #50811169272: SUCCESS, including production tests, Worker build, deployment, read-only smoke tests, and all-four-DB schema verification.
+- Production Worker version: 393fb220-ec99-4727-a4d5-547ec87cf2f6.
+- Fresh live /api/d1/health: ok=true, auth_crypto_ready=true, schema_ready=true. main, predictions_a, predictions_b and odds each ready at 17/17 migrations with zero missing tables.
+- Live login shell loaded. API-Football key is configured; ODDSPAPI_API_KEY is not configured. production_cutover=false remains.
+
+## D1 overload acceptance — Android scan received at 14:12 Brussels
+
+- The scan completed with 9 eligible matches and all date-odds pages fetched (9/9). It did not show the previous D1 overload error. This is the first authenticated Android runtime evidence that the paced/indexed D1 scan repair now accepts a full scan.
+- API-Football returned 36 date-wide odds events. Two matched eligible fixtures by exact ID; one was already started/finished, and the remaining matched update was older than six hours. The safe result was zero newly accepted quotes.
+- Observed bookmaker names: William Hill, Bet365, Marathonbet, BetVictor, Pinnacle and 1xBet. Accepted bookmaker count: zero; mapped quote count: zero.
+- This proves the D1 write path worked for this scan; it does not prove that the new fixture-ID fallback has been tested. The screenshot predates PR #388's production release.
+
+## Remaining authenticated runtime acceptance for PR #388
+
+- Reload MONEYBALL normally on the Android phone; preserve browser storage and the locally saved API-Football key.
+- Run one ordinary scan. The new report should show fixture-specific lookup candidates/attempts, results with bookmakers, empty responses, quota/cooldown skips, pagination deferrals and errors.
+- A quote is accepted only when the server also confirms named bookmaker identity, supported market, prematch status and update freshness within six hours. If API-Football returns no current fixture-specific odds, the correct outcome remains zero quotes; do not lower freshness or prediction thresholds.
+- No claim is made that the new fallback has already produced a fresh quote, nor that prediction hit rate or profitability improved.
+
+## Preserved production boundary
+
+- All MAIN, MEGA and JACKPOT odds/probability/EV/AKO/stake rules are unchanged.
+- No API key was moved to the server or committed. No real-money bets are placed.
+- Full staged Supabase-to-D1 production cutover remains false; this release only confirms the four D1 schemas and current Moneyball Worker health.

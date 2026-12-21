@@ -102,3 +102,11 @@ The previous local cursor was `34/49`; server-side reconciliation and rollback l
 - The authenticated Android manual scan after the overload patch is still not evidenced in this conversation. The last user-provided cursor was 34/49. The database health check does not execute the authenticated scan and cannot prove that the local cursor was reconciled or that all odds pages were imported.
 - Required acceptance test remains: reload the app normally on Android, preserve the saved API-Football key and browser storage, then press `Kontynuuj pobieranie kursów` once. Inspect the returned page counter and scan status. Do not retry repeatedly or clear browser data.
 
+
+## Authenticated Android acceptance — 2026-12-21 14:12 Europe/Brussels
+
+- The user supplied a post-release /mecze scan screenshot. It completed with 9 matches and 9/9 date-odds pages, and the user-visible result did not contain D1_ERROR / overloaded. This verifies that the earlier D1 resource-window overload is no longer blocking this authenticated scan.
+- Result details: 36 date-wide API-Football odds events; 2 matched eligible fixtures by ID; 1 already started/finished; 1 stale update older than six hours; 0 fresh quotes accepted. Bookmaker names were returned but not accepted because the matching quote was stale.
+- This is a successful D1 runtime scan, not successful bookmaker coverage. Keep the two acceptance criteria separate.
+- PR #388 subsequently introduced fixture-specific /odds?fixture={id} fallback for leagues with odds_coverage=true; it was merged and deployed as commit da7b5e8f81b317fbf578dff3fbcd6d469464ae1f, Worker 393fb220-ec99-4727-a4d5-547ec87cf2f6. Its Android runtime test remains pending.
+- Final live health after PR #388: ok=true, schema_ready=true; all four D1 DBs 17/17, no missing tables.

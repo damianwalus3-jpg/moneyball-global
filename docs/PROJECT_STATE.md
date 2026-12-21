@@ -1909,3 +1909,14 @@ The new `moneyball_manual_prediction_scan_page` RPC uses the strict helper. The 
 - `production_cutover=false` remains. Health also reports durable core/predictions migration markers complete and `user_data_migrated=true`; this does not change the cutover gate.
 - No hit-rate or profitability improvement is claimed from the D1 performance work.
 
+
+## API-Football fixture-specific odds fallback — production release (2026-12-21)
+
+- PR #388 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/388; main commit da7b5e8f81b317fbf578dff3fbcd6d469464ae1f.
+- Implementation: after completing the regular all-bookmaker /odds?date pagination, the phone browser probes up to five eligible future fixtures through /odds?fixture={id}, only where the league catalogue explicitly says odds coverage is available and no fresh odds exist. Per-fixture attempts have a three-hour local cooldown; one per-minute request and five daily requests are kept in reserve; no probing occurs while date pagination is partial.
+- Provider update freshness remains six hours. Responses with older timestamps, unsupported markets, missing bookmaker names, suspended or non-prematch quotes remain ineligible. No MAIN/MEGA/JACKPOT thresholds changed.
+- PR CI #50810777254 SUCCESS; main CI #50811169391 SUCCESS; Cloudflare deploy #50811169272 SUCCESS.
+- Current production Worker: 393fb220-ec99-4727-a4d5-547ec87cf2f6.
+- Live health: ok=true, auth_crypto_ready=true, schema_ready=true; all four D1 DBs ready 17/17, no missing tables. API-Football key configured, OddsPapi secret absent, production_cutover=false.
+- User's 14:12 Android scan completed 9/9 date pages without D1 overload. It returned 36 odds events; only two matched current fixtures, one was live/finished and the other stale >6h, so zero new quotes were accepted. This confirms D1 runtime acceptance but not bookmaker-price availability.
+- Remaining: one authenticated Android scan after PR #388 to confirm whether fixture-specific probes return fresh bookmaker rows. No claim is made that it has returned new prices yet.
