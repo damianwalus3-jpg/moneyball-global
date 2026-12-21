@@ -958,7 +958,7 @@ export async function importD1Scan(
 
 export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
- fresh_bookmaker_quotes?:number;fresh_belgian_quotes:number;api_football_odds_imported:number;api_football_status:string;
+ fresh_bookmaker_quotes?:number;fresh_belgian_quotes:number|null;api_football_odds_imported:number;api_football_status:string;
  odds_provider?:"OddsPapi";
  odds_provider_key_configured?:boolean;
  odds_provider_status?:"imported"|"no_quotes"|"no_key"|"provider_error"|"not_configured";
@@ -1010,7 +1010,7 @@ export interface D1ScanResult {
   leagues:Array<{league_id:string;name:string;country:string;season:number|null;odds_available:boolean|null}>;
  };
  api_football_import_diagnostics?:{
-  imported:number;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;
+  imported:number;pages_fetched:number;pages_total:number;pagination_complete:boolean;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;
   team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;
   unmatched_samples:string[];bookmakers_with_quotes:number;mapped_quotes:number;
   odds_rows_with_bookmakers:number;odds_rows_without_bookmakers:number;
