@@ -118,8 +118,9 @@ export default defineHandler(async (event) => {
     }).sort((left, right) => {
       const leftDate = left.settled_at ? Date.parse(left.settled_at) : Number.NEGATIVE_INFINITY;
       const rightDate = right.settled_at ? Date.parse(right.settled_at) : Number.NEGATIVE_INFINITY;
-      return (Number.isFinite(rightDate) ? rightDate : Number.NEGATIVE_INFINITY) -
-        (Number.isFinite(leftDate) ? leftDate : Number.NEGATIVE_INFINITY);
+      const rightKey = Number.isFinite(rightDate) ? rightDate : -1;
+      const leftKey = Number.isFinite(leftDate) ? leftDate : -1;
+      return rightKey - leftKey;
     });
 
     const today = brusselsDayKey(new Date());
@@ -142,16 +143,22 @@ export default defineHandler(async (event) => {
     for (const row of financial) {
       const item = byType[row.coupon_type] ?? { count: 0, stake: 0, payout: 0, net: 0, incomplete: 0, won: 0, lost: 0, void: 0 };
       item.count += 1;
-      item.stake += Number(row.stake ?? 0);
-      item.payout += Number(row.payout ?? 0);
-      if (row.payout == null) item.incomplete += 1;
+      item.stake = Number(item.stake ?? 0) + Number(row.stake ?? 0);
+      item.payout = Number(item.payout ?? 0) + Number(row.payout ?? 0);
+      if (row.payout == null || row.stake == null) item.incomplete += 1;
       item[row.status] += 1;
       byType[row.coupon_type] = item;
     }
     for (const item of Object.values(byType)) {
-      item.stake = item.incomplete > 0 ? null : money(item.stake);
-      item.payout = item.incomplete > 0 ? null : money(item.payout);
-      item.net = item.incomplete > 0 ? null : money(item.payout - item.stake);
+      if (item.incomplete > 0) {
+        item.stake = null;
+        item.payout = null;
+        item.net = null;
+      } else {
+        item.stake = money(Number(item.stake));
+        item.payout = money(Number(item.payout));
+        item.net = money(Number(item.payout) - Number(item.stake));
+      }
     }
     const summary: Summary = {
       day: period(dayRows, null),
@@ -164,7 +171,7 @@ export default defineHandler(async (event) => {
     for (const bucket of [summary.day, summary.week, summary.month, summary.all]) {
       // Recompute net as unknown payouts must remain explicitly incomplete.
       const source = bucket === summary.day ? dayRows : bucket === summary.week ? weekRows : bucket === summary.month ? monthRows : financial;
-      bucket.incomplete = source.filter((row) => row.payout == null).length;
+      bucket.incomplete = source.filter((row) => row.payout == null || row.stake == null).length;
       if (bucket.incomplete > 0) {
         bucket.stake = null;
         bucket.payout = null;
