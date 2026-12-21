@@ -39,6 +39,7 @@ import {
   getCouponHistoryCleanupPreview,
   isCouponInCleanHistory,
 } from "@/lib/coupon-history-policy";
+import { isSettledCouponStatus, normalizeCouponStatus } from "@/lib/coupon-analytics";
 
 export const Route = createFileRoute("/_authenticated/kupony")({
   validateSearch: (search: Record<string, unknown>) => normalizeCouponNavigationSearch(search),
@@ -54,14 +55,16 @@ function isActiveCouponStatus(value: string) {
 }
 
 function statusLabel(value: string) {
-  return isActiveCouponStatus(value)
+  const status = normalizeCouponStatus(value);
+  return isActiveCouponStatus(status)
     ? "W grze"
     : ({
         won: "Wygrany",
         lost: "Przegrany",
         void: "Zwrot",
         cancelled: "Anulowany",
-      } as Record<string, string>)[value] ?? value;
+        canceled: "Anulowany",
+      } as Record<string, string>)[status] ?? value;
 }
 
 function couponTypeLabel(value: unknown) {
@@ -206,18 +209,16 @@ function Kupony() {
   });
 
   const inPlayCoupons = coupons.filter((coupon) => isActiveCouponStatus(coupon.status));
-  const wonCoupons = coupons.filter((coupon) => coupon.status === "won");
-  const lostCoupons = coupons.filter((coupon) => coupon.status === "lost");
-  const settledCoupons = coupons.filter((coupon) =>
-    ["won", "lost", "void", "cancelled"].includes(coupon.status),
-  );
+  const wonCoupons = coupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "won");
+  const lostCoupons = coupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost");
+  const settledCoupons = coupons.filter((coupon) => isSettledCouponStatus(coupon.status));
 
   const listedCoupons = [...coupons]
     .filter((coupon) => {
       if (couponFilter === "all") return true;
       if (couponFilter === "pending") return isActiveCouponStatus(coupon.status);
-      if (couponFilter === "won" || couponFilter === "lost") return coupon.status === couponFilter;
-      return ["won", "lost", "void", "cancelled"].includes(coupon.status);
+      if (couponFilter === "won" || couponFilter === "lost") return normalizeCouponStatus(coupon.status) === couponFilter;
+      return isSettledCouponStatus(coupon.status);
     })
     .sort(
       (left, right) =>
