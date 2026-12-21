@@ -877,6 +877,7 @@ function Mecze(){
      <div>Kursy bukmacherskie: {result.fresh_bookmaker_quotes??result.fresh_belgian_quotes}</div>
      <div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div>
     </div>
+    {result.market_odds_snapshots_saved!=null&&<div className="mt-2 text-xs text-muted-foreground">Zapisane przedmeczowe migawki konsensusu rynku (2+ bukmacherów): {result.market_odds_snapshots_saved}. Migawki są tylko do późniejszej walidacji i nie wpływają na wybór kuponów.</div>}
     <div className="mt-2 text-xs text-muted-foreground">
      API-Football: {result.api_football_fixtures_total??result.matches_found} spotkań w odpowiedzi · {result.api_football_fixtures_eligible??result.matches_found} po filtrze lig europejskich · {Math.max(0,Number(result.api_football_fixtures_total??result.matches_found)-Number(result.api_football_fixtures_eligible??result.matches_found))} wykluczonych · źródło: {result.api_football_fixture_source??"—"} · kursy: {result.api_football_odds_pages_fetched??0}/{result.api_football_odds_pages_total??0} stron {result.api_football_odds_complete===false?"(częściowo)":""}
     </div>
