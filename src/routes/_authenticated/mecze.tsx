@@ -14,7 +14,7 @@ import { calibrateCouponLegProbability } from "@/lib/coupon-market-calibration";
 import { isActivePredictionVersion, isCouponCandidateForFreshQuote, isKickoffToday, buildSingleCouponBatch, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, dailyCouponPackageRequestId, isCouponCandidateAvailable, europeanFixtureKey } from "@/lib/domain";
 import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
-import { getRecentTeamMatches } from "@/lib/match-form-display";
+import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { canGenerateAutomaticCouponsAfterScan, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -401,8 +401,12 @@ function Mecze(){
    const oddsSummary=oddsTier
     ?" · kursy: Bwin "+oddsTier.bwin+", inne belgijskie "+oddsTier.belgian_alternatives+", pozostałe "+oddsTier.other_fallback
     :"";
-   toast.success("Skan zakończony: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych propozycji rynkowych."+oddsSummary+
+   toast.success("Skan zakończony: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" propozycji bez zatwierdzenia."+oddsSummary+
     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
+   const coverage=result.fixture_coverage;
+   if(coverage&&coverage.analyzed>0&&coverage.with_fresh_quotes===0){
+    toast.info("Analiza modelowa została wykonana dla "+coverage.analyzed+" meczów"+(coverage.with_model_picks>0?"; model wyliczył prognozy dla "+coverage.with_model_picks:"")+"; nie znaleziono świeżych potwierdzonych kursów. Brak zatwierdzonych typów wynika z braku ceny do sprawdzenia EV, a nie z pominięcia analizy.");
+   }
    // The scan request has completed. Refreshes and coupon generation are
    // post-scan work and must not keep the primary scan button in its pending state.
    void Promise.all([
@@ -1075,16 +1079,27 @@ function Mecze(){
       }
       <p className="mt-1 text-[10px] text-muted-foreground">Pobrano: {when(providerForecast["captured_at"])}</p>
      </div>}
+     {rows.length>0&&<div className="mt-3 rounded-lg border border-border bg-muted/20 p-3 text-xs">
+      <div className="font-semibold">Podsumowanie modelu dla całego meczu</div>
+      <div className="mt-1 text-muted-foreground">Oczekiwane gole: {averageLabel(matchCoverage["expected_home_goals"])} : {averageLabel(matchCoverage["expected_away_goals"])} · oczekiwana suma: {averageLabel(matchCoverage["expected_total_goals"])}</div>
+      <div className="text-muted-foreground">Pokrycie historii modelu: {val(matchCoverage["model_coverage"])}% · metoda: {val(matchCoverage["model_method"],"brak prognozy")}</div>
+      <div className="text-muted-foreground">Dane historyczne kończą się przed rozpoczęciem analizowanego meczu. Brakujące xG, składy lub kontuzje nie są uzupełniane szacunkami.</div>
+     </div>}
      {rows.length>0&&<div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
       {([
-       {label:val(match["home_team"]),snapshot:homeFormSnapshot,teamMatches:getRecentTeamMatches(homeFormSnapshot)},
-       {label:val(match["away_team"]),snapshot:awayFormSnapshot,teamMatches:getRecentTeamMatches(awayFormSnapshot)},
+       {label:val(match["home_team"]),snapshot:homeFormSnapshot,teamMatches:getRecentTeamMatches(homeFormSnapshot),metrics:getTeamFormMetrics(homeFormSnapshot)},
+       {label:val(match["away_team"]),snapshot:awayFormSnapshot,teamMatches:getRecentTeamMatches(awayFormSnapshot),metrics:getTeamFormMetrics(awayFormSnapshot)},
       ] as const).map(team=>{
        return <div key={team.label} className="rounded-lg border border-border bg-muted/30 p-3 text-xs">
         <strong>{team.label}</strong>
         <div className="mt-1 text-muted-foreground">Forma z maks. 10 meczów: {form(team.snapshot)}</div>
-        <div className="mt-1 text-muted-foreground">Historia: {val(team.snapshot["matches"],"0")} meczów · dom {val(team.snapshot["home_matches"],"0")} / wyjazd {val(team.snapshot["away_matches"],"0")}</div>
-        <div className="text-muted-foreground">Średnie gole: strzelone {averageLabel(team.snapshot["avg_goals_for"])} · stracone {averageLabel(team.snapshot["avg_goals_against"])}</div>
+        <div className="mt-1 text-muted-foreground">Historia: {team.metrics.matches} meczów · dom {team.metrics.homeMatches} / wyjazd {team.metrics.awayMatches}</div>
+        <div className="text-muted-foreground">Źródła: archiwum {team.metrics.archiveMatches} · zweryfikowane D1 {team.metrics.ownerVerifiedMatches}</div>
+        <div className="mt-1 text-muted-foreground">Średnie gole: ogółem {averageLabel(team.metrics.avgGoalsFor)} strzelone / {averageLabel(team.metrics.avgGoalsAgainst)} stracone</div>
+        <div className="text-muted-foreground">U siebie: {averageLabel(team.metrics.avgHomeGoalsFor)} strzelone / {averageLabel(team.metrics.avgHomeGoalsAgainst)} stracone · na wyjeździe: {averageLabel(team.metrics.avgAwayGoalsFor)} / {averageLabel(team.metrics.avgAwayGoalsAgainst)}</div>
+        <div className="mt-1 text-muted-foreground">{team.metrics.xgMatches>0
+         ? "xG z "+team.metrics.xgMatches+" kompletnych meczów: "+averageLabel(team.metrics.avgXgFor)+" za / "+averageLabel(team.metrics.avgXgAgainst)+" przeciw"
+         : "xG: brak wystarczających kompletnych danych historycznych"}</div>
         <details className="mt-2 rounded border border-border/70 p-2">
          <summary className="cursor-pointer font-medium">Ostatnie 5 spotkań ({team.teamMatches.length})</summary>
          {team.teamMatches.length===0
