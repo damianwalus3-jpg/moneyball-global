@@ -158,6 +158,8 @@ describe("D1 first-confirmed-price locking", () => {
     });
     expect(isPendingRejectedPrediction(rejected)).toBe(true);
     expect(isPendingRejectedPrediction({ ...rejected, verdict: null })).toBe(true);
+    expect(isPendingRejectedPrediction({ ...rejected, verdict: "" })).toBe(true);
+    expect(isPendingRejectedPrediction({ ...rejected, verdict: "   " })).toBe(true);
     expect(isPendingRejectedPrediction({ ...rejected, verdict: "WYBRANY" })).toBe(false);
     expect(isPendingRejectedPrediction({ ...rejected, verified: true })).toBe(false);
     expect(isPendingRejectedPrediction({ ...rejected, settlement_status: "won" })).toBe(false);
@@ -201,6 +203,24 @@ describe("D1 first-confirmed-price locking", () => {
       verified: 0,
       data_coverage: { model_method: "POISSON", odds_status: "MISSING" },
     });
+    const legacyNullVerdict = make({
+      id: "legacy-null-verdict",
+      odds: null,
+      verdict: null,
+      rejection_reason: "Starszy rekord bez kompletnego verdict.",
+      settlement_status: "pending",
+      verified: 0,
+      data_coverage: { model_method: "POISSON", odds_status: "MISSING" },
+    });
+    const legacyBlankVerdict = make({
+      id: "legacy-blank-verdict",
+      odds: null,
+      verdict: "   ",
+      rejection_reason: "Starszy rekord z pustym verdict.",
+      settlement_status: "pending",
+      verified: 0,
+      data_coverage: { model_method: "POISSON", odds_status: "MISSING" },
+    });
     expect(findReusableUnpricedPrediction(
       [missingQuote],
       "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
@@ -213,6 +233,14 @@ describe("D1 first-confirmed-price locking", () => {
       [lowProbability],
       "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
     )?.id).toBe("probability-reject");
+    expect(findReusableUnpricedPrediction(
+      [legacyNullVerdict],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("legacy-null-verdict");
+    expect(findReusableUnpricedPrediction(
+      [legacyBlankVerdict],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("legacy-blank-verdict");
     expect(findReusableUnpricedPrediction(
       [{ ...missingQuote, verified: 1 }],
       "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
