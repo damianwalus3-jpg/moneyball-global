@@ -131,8 +131,17 @@ PR #408:
 - Selected date: `2026-12-19`; total provider results: **439**.
 - Downloaded two pages / 200 events, found 26 exact fixture matches among 111 D1 candidates, saved 25 verified results, no provider errors.
 - Observed fields: `provider_offset_start=0`, `provider_next_offset=200`, `provider_has_more_pages=true`, `provider_cursor_resumed=false`, `cursor_date_matches_loaded=0`, `provider_pages_fetched=2`, `provider_events_parsed_for_date=200`, `matched_fixtures=26`, `verified_results_saved=25`, `provider_errors=[]`.
-- The new code saves cursor state only after observations and result processing succeed. This run returned `ok=true` without provider errors, so the D1 save call did not report failure. The health endpoint exposes the run summary, not a direct cursor-row read; the next Cron must prove resume.
+- The new code saves cursor state only after observations and result processing succeed. The run returned `ok=true` without provider errors. After PR #410, production health independently reads and validates the durable cursor row; it confirms date `2026-12-19`, offset `200/439`, remaining `239`, updated at `2026-12-21T22:45:27.281Z`. The next Cron must still prove runtime resume.
 - Expected next runs (fixed two-page cap remains):
   - `2026-12-21T23:15:26Z`: resume `provider_offset_start=200`, `provider_cursor_resumed=true`; expected next offset 400.
   - `2026-12-21T23:45:26Z`: resume offset 400; read remaining 39 events; clear cursor (`provider_next_offset=null`, `provider_has_more_pages=false`).
-- Until the resume and completion are observed, the live pagination gate is only partially complete. Do not mark the gate complete or increase Stage 3 beyond 85% on the first-page observation alone.
+- Direct cursor persistence is now verified, so Stage 3 is 87.5%. Until the next Cron shows `provider_cursor_resumed=true` with `provider_offset_start=200`, and the following Cron completes the remaining 39 rows from offset 400, the live pagination gate is still only partially complete. Do not raise progress further on the first-page observation alone.
+
+
+## Addendum — PR #410 direct durable cursor confirmation (2026-12-21 22:54 UTC)
+
+- PR #410 merged to main as `5c8a5ecefa1bdcf1c11c835e71522bb3604f13a9`; production deploy SUCCESS; Worker version `daf3fa2c-2c53-4670-b364-0588a990aa08`.
+- Exact production health read returned `highlightly_pagination_cursor={status:"valid",date:"2026-12-19",next_offset:200,total_count:439,remaining_count:239,updated_at:"2026-12-21T22:45:27.281Z"}`.
+- This proves the 200/439 cursor was actually persisted to D1, not merely reported by the provider-run summary.
+- Next required Cron: resume at offset 200 (`provider_cursor_resumed=true`), then next run at offset 400 reads the remaining 39 records and clears the cursor.
+- Stage 3 gate-based estimate: **87.5%**. Do not raise to 90% until the live resume is observed; do not mark pagination fully complete until the 439-result date is finished.
