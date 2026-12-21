@@ -430,24 +430,39 @@ function oddsPapiList(payload: unknown): Array<Record<string, unknown>> {
 async function reserveOddsPapiMonthlyBudget(
   db: D1DatabaseBinding,
   calls = 1,
+  providerLimit = 250,
+  providerRequestCount = 0,
   now = new Date(),
 ): Promise<number> {
   const safeCalls = Math.max(1, Math.min(250, Math.floor(calls)));
+  const safeLimit = Number.isSafeInteger(providerLimit) && providerLimit > 0
+    ? providerLimit
+    : 250;
+  const safeProviderCount = Number.isSafeInteger(providerRequestCount) && providerRequestCount >= 0
+    ? providerRequestCount
+    : 0;
   const dataset = "oddspapi_bwin_be_monthly_" + now.toISOString().slice(0, 7);
   const updatedAt = now.toISOString();
-  // Free tier: 250 calls/month. Reserve at most 225 to leave a 25-call safety buffer.
+  const current = await db.prepare(
+    "SELECT imported_rows FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+  ).bind(dataset).first<{ imported_rows: number }>();
+  const locallyTracked = Math.max(0, Number(current?.imported_rows ?? 0) || 0);
+  // API account count includes this app's previous calls and any calls made elsewhere.
+  // Reserve 10% of the current plan allowance, then let D1 atomically cap concurrent writes.
+  const callsUsedElsewhere = Math.max(0, safeProviderCount - locallyTracked);
+  const reserve = Math.max(1, Math.ceil(safeLimit * 0.1));
+  const maximumAppCalls = Math.max(0, safeLimit - callsUsedElsewhere - reserve);
   const reservation = await db.prepare(
     "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
-      "VALUES (?,NULL,?,225,'active',?) " +
+      "VALUES (?,NULL,?,?, 'active',?) " +
       "ON CONFLICT(dataset) DO UPDATE SET imported_rows=moneyball_import_state.imported_rows+excluded.imported_rows," +
-      "status='active',updated_at=excluded.updated_at " +
-      "WHERE moneyball_import_state.imported_rows+excluded.imported_rows<=moneyball_import_state.expected_rows " +
+      "expected_rows=excluded.expected_rows,status='active',updated_at=excluded.updated_at " +
+      "WHERE moneyball_import_state.imported_rows+excluded.imported_rows<=excluded.expected_rows " +
       "RETURNING imported_rows",
-  ).bind(dataset, safeCalls, updatedAt).first<{ imported_rows: number }>();
+  ).bind(dataset, safeCalls, maximumAppCalls, updatedAt).first<{ imported_rows: number }>();
   if (!reservation) throw new Error("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED");
   return Number(reservation.imported_rows);
 }
-
 function oddsPapiDelay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
@@ -520,6 +535,12 @@ async function importOddsPapi(
       : {};
     const allowedBookmakers = new Set(Object.keys(bookmakerAccess));
     if (!allowedBookmakers.size) throw new Error("ODDSPAPI_NO_BOOKMAKERS_IN_PLAN");
+    const monthlyRequestLimit = Number(activeSubscription["request_limit"] ?? 250);
+    const monthlyRequestCount = Number(activeSubscription["request_count"] ?? 0);
+    if (!Number.isSafeInteger(monthlyRequestLimit) || monthlyRequestLimit <= 0 ||
+        !Number.isSafeInteger(monthlyRequestCount) || monthlyRequestCount < 0) {
+      throw new Error("ODDSPAPI_INVALID_ACCOUNT_QUOTA");
+    }
 
     // Query a broad UTC window around the Brussels day; fixture matching below applies
     // country, home/away order and a strict four-hour kickoff tolerance.
@@ -527,7 +548,7 @@ async function importOddsPapi(
     if (!Number.isFinite(utcDay)) throw new Error("ODDSPAPI_INVALID_SCAN_DATE");
     const from = new Date(utcDay - 2 * 60 * 60 * 1000).toISOString();
     const to = new Date(utcDay + 26 * 60 * 60 * 1000).toISOString();
-    await reserveOddsPapiMonthlyBudget(mainDb, 1);
+    await reserveOddsPapiMonthlyBudget(mainDb, 1, monthlyRequestLimit, monthlyRequestCount);
     requests++;
     const fixturePayload = await fetchOddsPapiPayload(
       "/fixtures?sportId=10&from=" + encodeURIComponent(from) +
@@ -569,7 +590,7 @@ async function importOddsPapi(
       };
     }
 
-    await reserveOddsPapiMonthlyBudget(mainDb, 1);
+    await reserveOddsPapiMonthlyBudget(mainDb, 1, monthlyRequestLimit, monthlyRequestCount);
     await oddsPapiDelay(550);
     requests++;
     const marketPayload = await fetchOddsPapiPayload("/markets?language=en", apiKey);
@@ -595,7 +616,7 @@ async function importOddsPapi(
       const { match, fixture } = matched[index]!;
       const fixtureId = String(fixture["fixtureId"] ?? "");
       try {
-        await reserveOddsPapiMonthlyBudget(mainDb, 1);
+        await reserveOddsPapiMonthlyBudget(mainDb, 1, monthlyRequestLimit, monthlyRequestCount);
       } catch (error) {
         if (error instanceof Error && error.message === "ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED") {
           quotaSkippedFixtures = matched.length - index;
