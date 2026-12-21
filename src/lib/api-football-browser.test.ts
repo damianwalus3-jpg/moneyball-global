@@ -808,6 +808,34 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
+  it("does not probe a fixture when the league explicitly says odds are unavailable", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = brusselsDateKey();
+    const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(814, "England", "Premier League", "Chelsea", "Aston Villa"),
+      fixture: { id: 814, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1814, "Premier League", "England", "League", false)], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(date, KEY);
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/odds?fixture="))).toBe(false);
+    expect(result.api_football_odds_fixture_probes).toMatchObject({
+      candidates: 0,
+      attempted: 0,
+      returned: 0,
+    });
+    expect(result.api_football_odds_complete).toBe(true);
+  });
+
   it("does not stamp an older date-feed bookmaker price with a newer fixture-probe timestamp", async () => {
     saveBrowserApiFootballKey(KEY);
     const date = brusselsDateKey();
