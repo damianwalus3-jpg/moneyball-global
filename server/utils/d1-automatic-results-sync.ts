@@ -1246,6 +1246,7 @@ export interface D1ResultSyncSummary {
   stored_dual_source_results_reused?: number;
   provider_errors?: string[];
   api_football_cooldown_diagnostic?: string | null;
+  api_football_cooldown_diagnostic_detail?: string | null;
 }
 
 function addProcessedD1MatchSummary(
@@ -1502,6 +1503,9 @@ export async function runD1AutomaticResultSync(
   const apiFootballCooldown = await readD1ApiFootballCircuitBreaker(db, now);
   if (apiFootballCooldown.diagnostic_code) {
     summary.api_football_cooldown_diagnostic = apiFootballCooldown.diagnostic_code;
+  }
+  if (apiFootballCooldown.diagnostic_detail) {
+    summary.api_football_cooldown_diagnostic_detail = apiFootballCooldown.diagnostic_detail;
   }
   if (apiFootballCooldown.blocked) {
     summary.api_football_cooldown_until = apiFootballCooldown.blocked_until;
