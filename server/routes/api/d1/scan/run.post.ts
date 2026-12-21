@@ -23,6 +23,7 @@ import { hasOddsPapiSoccerFixtureOdds, isOddsPapiStandardSoccerMarket, isValidOd
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
+import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -1337,6 +1338,9 @@ export default defineHandler(async(event)=>{
         const rawEvPercent=quote&&Number.isFinite(Number(quote.odds))
           ?(probability/100*Number(quote.odds)-1)*100:null;
         const ev=rawEvPercent==null?null:Math.round((rawEvPercent+Number.EPSILON)*100)/100;
+        // Legacy fields are tied to the first locked quote. Current decision metrics stay separate.
+        const historicalQuoteMetrics=calculateQuoteMetrics(pick.probability,lockedQuote?.odds??null,STAKE);
+        const decisionQuoteMetrics=calculateQuoteMetrics(pick.probability,quote?.odds??null,STAKE);
         const rejectionReason=classifyD1ScanMarketDecision({
           probability:pick.probability==null?null:probability,
           homeMatches:home.matches,
@@ -1361,7 +1365,7 @@ export default defineHandler(async(event)=>{
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
-          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:ev,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
+          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
           odds_selection_policy:"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
@@ -1376,7 +1380,8 @@ export default defineHandler(async(event)=>{
           decision_quote_source:quote?String(quote.provider):null,
           decision_quote_bookmaker:quote?String(quote.bookmaker):null,
           decision_quote_captured_at:quote?String(quote.captured_at):null,
-          decision_quote_ev_percent:ev,
+          decision_quote_ev_percent:decisionQuoteMetrics.ev_percent,
+          decision_quote_potential_return:verdict==="WYBRANY"?decisionQuoteMetrics.potential_return:null,
           xg_status:"UNAVAILABLE",shots_status:"UNAVAILABLE",lineups_status:"UNAVAILABLE",
           injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
           market_consensus_snapshot:marketConsensusSnapshot?(frozen&&savedMarketConsensusSnapshot?{...marketConsensusSnapshot}:{...marketConsensusSnapshot,kickoff_at:match.kickoff_at}):null,
@@ -1392,7 +1397,7 @@ export default defineHandler(async(event)=>{
           ((home.archive_matches+away.archive_matches)>0?". Dodatkowo wykorzystano wspólne archiwum sezonów europejskich: gospodarze "+home.archive_matches+", goście "+away.archive_matches+" meczów.":"")+
           ". Oczekiwane gole "+pick.expected_home_goals.toFixed(2)+":"+pick.expected_away_goals.toFixed(2)+
           ". xG, strzały, potwierdzone składy i kontuzje nie były dostępne w tym skanie.";
-        const potentialReturn=verdict==="WYBRANY"&&quote?Math.round(STAKE*Number(quote.odds)*100)/100:null;
+        const historicalPotentialReturn=verdict==="WYBRANY"?historicalQuoteMetrics.potential_return:null;
         if(reusableUnpriced){
           // Refresh the existing pending rejection with this scan's latest
           // probability, history and decision. For a previously locked quote,
@@ -1410,7 +1415,7 @@ export default defineHandler(async(event)=>{
                 MODEL,pick.probability,
                 null,
                 verdict,rationale,now,(frozen?frozen.odds:quote?.odds??null),"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
-                verdict,rejection,scanId,STAKE,potentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED",
+                verdict,rejection,scanId,STAKE,historicalPotentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED",
                 reusableUnpriced.id,user.id,match.id,MODEL,pick.market,pick.selection,String(reusableUnpriced.rejection_reason??""),reusableUnpriced.odds
               ),
             });
@@ -1425,7 +1430,7 @@ export default defineHandler(async(event)=>{
             crypto.randomUUID(),user.id,match.id,MODEL,pick.market,pick.selection,pick.probability,
             null,
             verdict,rationale,now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
-            verdict,rejection,scanId,STAKE,potentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED"
+            verdict,rejection,scanId,STAKE,historicalPotentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED"
           ));
         }
         if(verdict==="WYBRANY")approved++;else rejected++;
