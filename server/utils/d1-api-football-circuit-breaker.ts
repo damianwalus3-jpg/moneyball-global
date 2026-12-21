@@ -75,7 +75,7 @@ export function shouldPauseD1ApiFootballAfterError(errorCode: string | null): bo
 export function classifyD1ApiFootballCooldownReadError(error: unknown): string {
   const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
   if (message.includes('malformed json')) return 'D1_MALFORMED_JSON';
-  if (/\\b7429\\b|overloaded/.test(message)) return 'D1_OVERLOADED';
+  if (/\b7429\b|overloaded/.test(message)) return 'D1_OVERLOADED';
   if (/no such table|no such column|syntax error/.test(message)) return 'D1_SQL_SCHEMA_ERROR';
   if (/timeout|timed out|temporarily unavailable|database unavailable/.test(message)) return 'D1_TRANSIENT';
   return 'D1_READ_ERROR';
@@ -83,7 +83,7 @@ export function classifyD1ApiFootballCooldownReadError(error: unknown): string {
 
 function isD1OverloadedError(error: unknown): boolean {
   const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  return /\\b7429\\b|overloaded/.test(message);
+  return /\b7429\b|overloaded/.test(message);
 }
 export async function readD1ApiFootballCircuitBreaker(
   db: D1DatabaseBinding,
