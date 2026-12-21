@@ -915,7 +915,7 @@ async function updatePredictionsForMatch(
   };
 }
 
-async function reconcileD1Coupon(
+export async function reconcileD1Coupon(
   db: D1DatabaseBinding,
   ownerId: string,
   couponId: string,
