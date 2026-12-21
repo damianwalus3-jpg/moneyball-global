@@ -52,3 +52,35 @@ Branch: `fix/stage3-highlightly-coupon-history-20261221`
 - Independently verify real final scores from two sources and trace at least one actual coupon through prediction, coupon leg, exactly one ledger payout (or no payout for a loss), and bankroll balance.
 - Authenticated Android E2E for Coupons, History, Bankroll, Statistics and Tracker remains required.
 - Do not set `production_cutover=true` or claim Stage 3 100% before these gates pass.
+
+
+## Scheduled runtime validation — 2026-12-21 20:45 UTC
+
+PR #397's first post-deploy Highlightly run was observed at `2026-12-21T20:45:26Z`, completed `20:45:35.091Z`, status `success`.
+
+- `coupon_pending_matches_loaded=10`
+- `coupon_priority_dates_available=2`
+- `provider_pages_fetched=2` (existing page budget preserved)
+- `matched_fixtures=1`
+- `verified_results_saved=1`
+- `predictions_settled=0`
+- `coupons_settled=0`
+
+This proves the 180-day active-coupon queue was loaded in production and the Highlightly run completed. It does not yet prove that one of the five pending coupon legs was matched or settled; the pending leg diagnostics still reported five terminal fixtures without verified results and no recent Highlightly observation.
+
+The same health read continued to show the last automatic result-sync row at `20:30:46Z`, before PR #398 and PR #399 were deployed. Therefore it cannot validate PR #398's redacted D1 diagnostic / stop-after-429 circuit or PR #399's Albania/Bosnia OpenMatchday mappings.
+
+## Subsequent production releases
+
+- PR #398 merged at `aecee7657a608f200687e3c68ae0fcc5d6a42c3a`; Worker version `a007d383-fa2e-42e7-8ee1-3c2503474177`. CI and deployment passed; 4/4 D1 databases ready 17/17.
+- PR #399 merged at `865ea2a3f6774cecf8694326962ce46f435ba390`; Worker version `ce4cf417-f03c-4987-ac97-014ce3d07aba`. Post-merge CI and deployment passed; 4/4 D1 databases ready 17/17. Added OpenMatchday mappings for Albania Superliga and Bosnia Premijer/WWin Liga, with explicit non-mapping for unavailable Albania 1st Division and Malta FA Trophy.
+
+## Further observability prepared
+
+The following PR adds aggregate Highlightly audit fields so the next live run can show not just the available priority-day count, but whether the selected date was actually coupon-priority and how many active-coupon fixtures were included in that selected date:
+
+- `provider_date_selected`
+- `selected_date_is_coupon_priority`
+- `coupon_matches_selected_date`
+
+No team names, coupon IDs, owner IDs, result scores or bankroll amounts are exposed by these counters.
