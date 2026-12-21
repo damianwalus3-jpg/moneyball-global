@@ -5,11 +5,39 @@ import {
   type PublicScoreFixture,
 } from "./d1-results-public-feeds";
 import { buildD1OldestPendingCouponMatchesQuery, getD1MatchesByPendingIds, getD1PendingResultMatchIds, getStores, processMatchResult, type D1DueMatch } from "./d1-automatic-results-sync";
-import { assertD1BatchSucceeded, getRotatingBatchOffset, type D1ResultMatchIdentity } from "./d1-results-settlement";
+import { assertD1BatchSucceeded, getD1PendingResultCutoffIso, getRotatingBatchOffset, type D1ResultMatchIdentity } from "./d1-results-settlement";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 type DueMatch = D1DueMatch;
+
+const HIGHLIGHTLY_GENERAL_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * The broad Highlightly queue stays within seven days, but saved active-coupon
+ * legs remain eligible for the full 180-day settlement window.
+ */
+export function getD1HighlightlyCandidateWindows(now: Date): {
+  generalFromIso: string;
+  couponFromIso: string;
+} {
+  return {
+    generalFromIso: new Date(now.getTime() - HIGHLIGHTLY_GENERAL_LOOKBACK_MS).toISOString(),
+    couponFromIso: getD1PendingResultCutoffIso(now),
+  };
+}
+
+export function mergeD1HighlightlyCandidates<T extends { id: string; kickoff_at: string }>(
+  recentRows: T[],
+  pendingRows: T[],
+  couponPendingRows: T[],
+): T[] {
+  const byId = new Map<string, T>();
+  for (const row of [...recentRows, ...pendingRows, ...couponPendingRows]) byId.set(row.id, row);
+  return [...byId.values()].sort((a, b) =>
+    b.kickoff_at.localeCompare(a.kickoff_at) || a.id.localeCompare(b.id)
+  );
+}
 
 interface HighlightlyMatch {
   id?: string | number;
@@ -393,6 +421,8 @@ export interface HighlightlySyncSummary {
   provider_dates_requested?: number;
   provider_pages_fetched?: number;
   provider_matches_available?: number;
+  coupon_pending_matches_loaded?: number;
+  coupon_priority_dates_available?: number;
   provider_events_parsed_for_date?: number;
   provider_invalid_events?: number;
   d1_candidates_for_date?: number;
@@ -459,7 +489,8 @@ export async function runD1HighlightlyResultsSync(
   if (!apiKey) return { ok: false, reason: "HIGHLIGHTLY_API_KEY_NOT_CONFIGURED" };
 
   const nowIso = now.toISOString();
-  const fromIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const candidateWindows = getD1HighlightlyCandidateWindows(now);
+  const fromIso = candidateWindows.generalFromIso;
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
   const stores = getStores(env);
   const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
@@ -468,6 +499,12 @@ export async function runD1HighlightlyResultsSync(
     .bind(...oldestCouponQuery.bindings).all<{ match_id: string }>();
   const oldestCouponMatchIds = (oldestCouponRows.results ?? [])
     .map((row) => row.match_id).filter(Boolean);
+  // Coupon legs are durable obligations. Re-load only active-coupon linked
+  // fixtures with the main 180-day settlement lookback, even when older than
+  // the seven-day general Highlightly window.
+  const couponPendingRows = oldestCouponMatchIds.length
+    ? await getD1MatchesByPendingIds(db, oldestCouponMatchIds, nowIso, candidateWindows.couponFromIso)
+    : [];
   const duePredicate =
     "source = 'API-Football' AND external_id GLOB '[0-9]*' " +
     "AND kickoff_at <= ? AND kickoff_at >= ? " +
@@ -489,17 +526,25 @@ export async function runD1HighlightlyResultsSync(
   const pendingRows = pendingMatchIds.length
     ? await getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso)
     : [];
-  const candidateMap = new Map<string, DueMatch>();
-  for (const row of [...(rows.results ?? []), ...pendingRows]) candidateMap.set(row.id, row);
-  const candidates = [...candidateMap.values()].sort((a, b) =>
-    b.kickoff_at.localeCompare(a.kickoff_at) || a.id.localeCompare(b.id)
+  const candidates = mergeD1HighlightlyCandidates(
+    rows.results ?? [],
+    pendingRows,
+    couponPendingRows,
   );
   if (candidates.length === 0) {
-    return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
+    return {
+      ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0,
+      coupon_pending_matches_loaded: couponPendingRows.length,
+      coupon_priority_dates_available: 0,
+    };
   }
   const scoped = partitionD1ResultMatches(candidates);
   const due = scoped.eligible;
-  if (!due.length) return { ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0 };
+  if (!due.length) return {
+    ok: true, reason: "NO_DUE_EUROPEAN_MATCHES", due_matches: 0,
+    coupon_pending_matches_loaded: couponPendingRows.length,
+    coupon_priority_dates_available: 0,
+  };
 
   const dueById = new Map(due.map((match) => [match.id, match]));
   const priorityCouponDates = [...new Set(oldestCouponMatchIds.flatMap((id) => {
@@ -526,6 +571,8 @@ export async function runD1HighlightlyResultsSync(
   const matches = byDate.get(date) ?? [];
   const summary: HighlightlySyncSummary = {
     ok: true, due_matches: due.length, provider_dates_requested: 1,
+    coupon_pending_matches_loaded: couponPendingRows.length,
+    coupon_priority_dates_available: priorityCouponDates.length,
     provider_pages_fetched: 0, provider_matches_available: 0,
     matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
     predictions_settled: 0, coupons_settled: 0,
