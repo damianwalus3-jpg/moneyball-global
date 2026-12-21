@@ -51,6 +51,15 @@ export interface D1DueMatch {
 }
 type DueMatch = D1DueMatch;
 
+export function isD1TheSportsDbRateLimitError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /\\b429\\b|rate[\\s_-]?limit|too many requests/i.test(message);
+}
+
+export function shouldRequestD1TheSportsDb(remainingQueries: number, rateLimitedThisRun: boolean): boolean {
+  return !rateLimitedThisRun && Number.isFinite(remainingQueries) && remainingQueries > 0;
+}
+
 export function prioritizeD1CouponLinkedMatches<T extends { id: string; kickoff_at: string }>(
   matches: T[],
   priorityMatchIds: string[],
@@ -1195,6 +1204,8 @@ export interface D1ResultSyncSummary {
   the_sports_db_queries?: number;
   the_sports_db_fixtures_received?: number;
   the_sports_db_confirmations?: number;
+  the_sports_db_rate_limited?: boolean;
+  the_sports_db_requests_skipped_after_rate_limit?: number;
   openligadb_leagues_queried?: string[];
   openligadb_fixtures_received?: number;
   openligadb_confirmations?: number;
@@ -1501,6 +1512,7 @@ export async function runD1AutomaticResultSync(
   }
   let apiFootballRateLimitedThisRun = false;
   let theSportsDbQueriesRemaining = MAX_THESPORTSDB_QUERIES_PER_RUN;
+  let theSportsDbRateLimitedThisRun = false;
   for (const date of dates) {
     const matches = byDate.get(date) ?? [];
     // Paid API-Football Pro is preferred, but never trust one source alone.
@@ -1699,7 +1711,7 @@ export async function runD1AutomaticResultSync(
                 } else {
                   additionalFailure = "HIGHLIGHTLY_NOT_CONFIRMED";
                 }
-              } else if (theSportsDbQueriesRemaining > 0) {
+              } else if (shouldRequestD1TheSportsDb(theSportsDbQueriesRemaining, theSportsDbRateLimitedThisRun)) {
                 theSportsDbQueriesRemaining -= 1;
               summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
               try {
@@ -1722,13 +1734,22 @@ export async function runD1AutomaticResultSync(
                 }
               } catch (error) {
                 additionalFailure = "THESPORTSDB_REQUEST_FAILED";
+                if (isD1TheSportsDbRateLimitError(error)) {
+                  theSportsDbRateLimitedThisRun = true;
+                  summary.the_sports_db_rate_limited = true;
+                }
                 summary.provider_errors!.push(
                   "TheSportsDB " + match.external_id + ": " +
                   (error instanceof Error ? error.message : "request_failed"),
                 );
               }
               } else {
-                additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
+                if (theSportsDbRateLimitedThisRun) {
+                  summary.the_sports_db_requests_skipped_after_rate_limit = Number(summary.the_sports_db_requests_skipped_after_rate_limit ?? 0) + 1;
+                  additionalFailure = "THESPORTSDB_RATE_LIMITED_REST_OF_RUN";
+                } else {
+                  additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
+                }
               }
             }
           }
@@ -1759,7 +1780,7 @@ export async function runD1AutomaticResultSync(
               }
             } else if (alternateConfirmation.failure) {
               additionalFailure = alternateConfirmation.failure;
-            } else if (theSportsDbQueriesRemaining > 0) {
+            } else if (shouldRequestD1TheSportsDb(theSportsDbQueriesRemaining, theSportsDbRateLimitedThisRun)) {
               theSportsDbQueriesRemaining -= 1;
               summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
               try {
@@ -1783,6 +1804,10 @@ export async function runD1AutomaticResultSync(
                 }
               } catch (error) {
                 additionalFailure = "THESPORTSDB_REQUEST_FAILED";
+                if (isD1TheSportsDbRateLimitError(error)) {
+                  theSportsDbRateLimitedThisRun = true;
+                  summary.the_sports_db_rate_limited = true;
+                }
                 summary.provider_errors!.push(
                   "TheSportsDB " + match.external_id + ": " +
                   (error instanceof Error ? error.message : "request_failed"),
