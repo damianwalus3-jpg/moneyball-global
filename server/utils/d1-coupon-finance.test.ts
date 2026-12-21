@@ -14,7 +14,7 @@ describe("coupon history return aggregation", () => {
     const sql = buildD1CouponReturnAggregateSql();
     expect(sql).toContain("ROUND(SUM(amount), 2) AS recorded_return");
     expect(sql).toContain("owner_id = ?");
-    expect(sql).toContain("transaction_type = 'return'");
+    expect(sql).toContain("lower(COALESCE(transaction_type, '')) = 'return'");
     expect(sql).not.toContain("ABS(amount)");
   });
 });
@@ -30,10 +30,12 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
   it("excludes PAPER coupons and checks exact won, void and lost ledger states", () => {
     const sql = buildD1CouponFinanceIntegrityQuery();
     expect(sql).toContain("upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER'");
-    expect(sql).toContain("lower(trim(COALESCE(c.status, ''))) IN ('won','lost','void')");
+    expect(sql).toContain("lower(trim(COALESCE(c.status, ''))) IN ('won','lost','void','cancelled','canceled')");
     expect(sql).toContain("status = 'won' AND return_count = 1");
-    expect(sql).toContain("status = 'void' AND return_count = 1");
+    expect(sql).toContain("status IN ('void','cancelled','canceled') AND return_count = 1");
     expect(sql).toContain("status = 'lost' AND return_count = 0");
+    expect(sql).toContain("COALESCE(stake, 0) = 0 AND return_count = 0");
+    expect(sql).toContain("(stake = 0 AND stake_count <> 0)");
     expect(sql).toContain("duplicate_return_coupons_24h");
     expect(sql).toContain("return_amount_mismatches_24h");
   });
