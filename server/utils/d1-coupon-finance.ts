@@ -35,10 +35,13 @@ export function buildD1CouponReturnUpsertSql(): string {
 /** Signed, owner-scoped return aggregation for coupon history/reporting. */
 export function buildD1CouponReturnAggregateSql(): string {
   return (
-    "SELECT owner_id, coupon_id, COUNT(*) AS return_transaction_count, " +
-    "ROUND(SUM(amount), 2) AS recorded_return " +
+    "SELECT owner_id, coupon_id, " +
+    "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN 1 ELSE 0 END) AS return_transaction_count, " +
+    "ROUND(SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN amount ELSE 0 END), 2) AS recorded_return, " +
+    "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN 1 ELSE 0 END) AS stake_transaction_count, " +
+    "ROUND(SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN amount ELSE 0 END), 2) AS recorded_stake " +
     "FROM bankroll_transactions WHERE owner_id = ? AND coupon_id IS NOT NULL " +
-    "AND transaction_type = 'return' GROUP BY owner_id, coupon_id"
+    "GROUP BY owner_id, coupon_id"
   );
 }
 
@@ -133,14 +136,16 @@ export function buildD1CouponFinanceIntegrityQuery(): string {
     " SELECT owner_id, coupon_id, " +
     " SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN 1 ELSE 0 END) AS return_count, " +
     " ROUND(SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN amount ELSE 0 END), 2) AS return_amount, " +
-    " SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN 1 ELSE 0 END) AS stake_count " +
+    " SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN 1 ELSE 0 END) AS stake_count, " +
+    " ROUND(SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN amount ELSE 0 END), 2) AS stake_amount " +
     " FROM bankroll_transactions WHERE coupon_id IS NOT NULL GROUP BY owner_id, coupon_id" +
     "), settled_official_coupons AS (" +
     " SELECT c.id, c.owner_id, lower(trim(COALESCE(c.status, ''))) AS status, " +
     " c.stake, c.potential_return, c.settled_at, " +
     " COALESCE(t.return_count, 0) AS return_count, " +
     " COALESCE(t.return_amount, 0) AS return_amount, " +
-    " COALESCE(t.stake_count, 0) AS stake_count " +
+    " COALESCE(t.stake_count, 0) AS stake_count, " +
+    " COALESCE(t.stake_amount, 0) AS stake_amount " +
     " FROM coupons c LEFT JOIN coupon_transactions t " +
     " ON t.owner_id = c.owner_id AND t.coupon_id = c.id " +
     " WHERE upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER' " +
@@ -176,7 +181,8 @@ export function buildD1CouponFinanceIntegrityQuery(): string {
     " (status IN ('void','cancelled','canceled') AND (stake IS NULL OR ABS(return_amount - stake) > 0.01))) " +
     " ) AS return_amount_mismatches_24h, " +
         " (SELECT COUNT(*) FROM recent_settlements WHERE stake IS NULL OR stake < 0 OR " +
-    " (stake > 0 AND stake_count <> 1) OR (stake = 0 AND stake_count <> 0)) AS stake_transaction_count_mismatches_24h, " +
+    " (stake > 0 AND (stake_count <> 1 OR ABS(stake_amount - stake) > 0.01)) OR " +
+    " (stake = 0 AND (stake_count <> 0 OR ABS(stake_amount) > 0.01))) AS stake_transaction_count_mismatches_24h, " +
     " (SELECT COUNT(*) FROM ledger_balances WHERE julianday(occurred_at) >= julianday('now', '-24 hours') " +
     " AND balance_after IS NOT NULL AND ABS(balance_after - expected_balance) > 0.01) AS bankroll_balance_mismatches_24h, " +
     " (SELECT COUNT(*) FROM ledger_balances WHERE julianday(occurred_at) >= julianday('now', '-24 hours') " +
