@@ -1,0 +1,67 @@
+# Stage 3 — repair API-Football cooldown query for Cloudflare D1
+
+Date: 2026-12-21 (Europe/Brussels)
+
+## Confirmed production evidence
+
+- `main` before this repair: `9028871fd72f15513edf328f5f74a5a4f3f13291`.
+- PR #400 merged; Worker `323bb540-fded-48a9-a744-ef2789318adc` deployed successfully.
+- All four production D1 databases were ready with 17/17 migrations.
+- Production result-sync run: `2026-12-21T21:00:46.000Z` to `21:01:21.462Z`, status `partial`.
+- The new PR #398 redacted diagnostic exposed the exact SQL failure:
+  `D1_ERROR: too many terms in compound SELECT: SQLITE_ERROR`.
+- The API-Football cooldown query contained seven SELECT terms joined by `UNION ALL`. Cloudflare D1's documented maximum is five SELECT terms in a compound statement.
+- The query is syntactically valid on stock SQLite; that explains why ordinary local SQLite tests did not detect the D1-specific limit.
+
+## Production outcomes in the same 21:00 UTC run
+
+- 406 due matches.
+- 106 verified/reused results saved.
+- 5 predictions settled.
+- 2 coupons settled automatically.
+- The D1 pending coupon blockers cleared: zero pending selection records, zero terminal-without-verified-result legs and zero no-recent-Highlightly legs at the post-run health read.
+- Finance integrity counters: 3 settled official coupons in the last 24h, all 3 are losses with no payout; missing returns 0, duplicate returns 0, lost coupons with returns 0, return mismatches 0, stake-count mismatches 0, bankroll mismatches 0 and missing balances 0.
+- TheSportsDB 429 circuit worked: 5 queries were attempted, 2 independent confirmations were received, 1 HTTP 429 was observed, and 277 remaining requests were skipped for this run.
+- API-Football remained paused because the cooldown-read query failed; no API-Football request was sent.
+
+## External evidence
+
+- Cloudflare D1's current official limits page lists a maximum of five SELECT terms in a compound statement: https://developers.cloudflare.com/d1/platform/limits/
+- Cloudflare's D1 observability guide recommends logging the thrown Error message, and documents D1 error prefixes / 7500 and 7429 diagnostics: https://developers.cloudflare.com/d1/observability/debug-d1/
+- Cloudflare workerd issue #795 records the same `too many terms in compound SELECT` limitation on D1 when using more than five UNION terms: https://github.com/cloudflare/workerd/issues/795
+- An independent developer's recent D1 write-up also describes local SQLite passing while D1 rejects compound SELECTs above five terms: https://jwatte.com/blog/uuid-primary-keys-sqlite-d1-query-plan-gate/
+
+## Change prepared on a separate branch
+
+Branch: `fix/d1-cooldown-query-within-five-select-terms-20261221`
+
+1. Replace the seven-term `UNION ALL` with a `VALUES` CTE that contains five candidate rows:
+   - the latest active or malformed result-sync cooldown,
+   - archive catalog cooldown,
+   - archive fixture cooldown,
+   - archive standings cooldown,
+   - archive xG statistics cooldown.
+2. Each row uses a scalar subquery against the same original durable source. The outer query selects the latest unexpired cooldown.
+3. Preserve the existing source labels, failure codes, latest-expiry ordering and fail-closed behavior.
+4. Add a dedicated diagnostic classification `D1_COMPOUND_SELECT_LIMIT` for this exact failure.
+5. Add a regression assertion that the cooldown query uses the `VALUES` CTE and contains no `UNION` / `UNION ALL`.
+
+## Local SQL validation
+
+Replayed the generated query shape against a local SQLite database using matching table/column definitions and representative result-sync/archive cooldown rows:
+- A recent result-sync cooldown returned `results_sync / RATE_LIMIT`.
+- A later archive cooldown correctly outranked it and returned `archive_catalog / RATE_LIMIT`.
+- The generated query contains zero `UNION` tokens.
+
+This is a local syntax/semantics check only. CI and production verification remain required.
+
+## Release gates
+
+- Full CI (83 test files), type-check, build, Cron handler verification and Wrangler D1 dry-run must pass.
+- Merge and deploy only after green CI.
+- The next production result-sync must report no `D1_COMPOUND_SELECT_LIMIT` / `COOLDOWN_STATE_UNAVAILABLE`, and the cooldown read must allow or block API-Football according to the real stored state.
+- Confirm API-Football's 429 protection remains fail-closed and provider calls are paced/limited.
+- Verify OpenMatchday ALB/BIH folders when pending matches from those competitions enter the selected 8-file rotation.
+- Confirm a future Highlightly run after PR #400 shows `provider_date_selected`, `selected_date_is_coupon_priority` and `coupon_matches_selected_date`.
+- Authenticated Android E2E for Coupons, History, Bankroll, Statistics and Tracker remains required.
+- Do not set `production_cutover=true` or claim Stage 3 100% before the remaining release and Android gates pass.
