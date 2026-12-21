@@ -8,7 +8,7 @@ interface RecordedQuery {
   values: (string | number | null)[];
 }
 
-function makeDatabase(calls: RecordedQuery[]): D1DatabaseBinding {
+function makeDatabase(calls: RecordedQuery[], startChanges = 1): D1DatabaseBinding {
   return {
     prepare(sql: string): D1Statement {
       const statement = {
@@ -26,7 +26,7 @@ function makeDatabase(calls: RecordedQuery[]): D1DatabaseBinding {
             },
             async run(): Promise<D1Result> {
               calls.push({ sql, values });
-              return { success: true, meta: {} } as D1Result;
+              return { success: true, meta: { changes: sql.includes("INSERT INTO moneyball_result_sync_runs") ? startChanges : 1 } } as D1Result;
             },
             batch: async () => [],
           };
@@ -70,11 +70,11 @@ describe("Cloudflare scheduled D1 result sync", () => {
     expect(countIndex).toBeGreaterThan(startIndex);
     expect(updateIndex).toBeGreaterThan(countIndex);
     expect(cleanupIndex).toBeGreaterThan(updateIndex);
-    expect(calls[startIndex]?.values[2]).toBe("running");
-    expect(JSON.parse(String(calls[startIndex]?.values[4]))).toMatchObject({
+    expect(JSON.parse(String(calls[startIndex]?.values[2]))).toMatchObject({
       phase: "started",
       cron: "*/30 * * * *",
     });
+    expect(calls[startIndex]?.values[3]).toBe("2026-12-17T16:10:00.000Z");
     expect(calls[updateIndex]?.values[1]).toBe("success");
     expect(Number(calls[updateIndex]?.values[2])).toBe(0);
     expect(JSON.parse(String(calls[updateIndex]?.values[9]))).toMatchObject({
@@ -103,5 +103,22 @@ describe("Nitro Cloudflare scheduled hook registration", () => {
     expect(registrations).toHaveLength(1);
     expect(registrations[0]?.name).toBe("cloudflare:scheduled");
     expect(typeof registrations[0]?.handler).toBe("function");
+  });
+});
+
+
+describe("Cloudflare scheduled D1 result-sync lease", () => {
+  it("skips a scheduled invocation when another run already owns the shared slot", async () => {
+    const calls: RecordedQuery[] = [];
+    const env = { DB: makeDatabase(calls, 0) } as D1WorkerEnv;
+
+    await handleD1ScheduledResults(
+      { scheduledTime: Date.parse("2026-12-17T16:30:00.000Z"), cron: "*/30 * * * *" },
+      env,
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.sql).toContain("WHERE NOT EXISTS");
+    expect(calls.some((call) => call.sql.includes("SELECT COUNT(*) AS count FROM matches"))).toBe(false);
   });
 });
