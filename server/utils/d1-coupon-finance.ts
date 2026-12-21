@@ -144,7 +144,7 @@ export function buildD1CouponFinanceIntegrityQuery(): string {
     " FROM coupons c LEFT JOIN coupon_transactions t " +
     " ON t.owner_id = c.owner_id AND t.coupon_id = c.id " +
     " WHERE upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER' " +
-    " AND lower(trim(COALESCE(c.status, ''))) IN ('won','lost','void')" +
+    " AND lower(trim(COALESCE(c.status, ''))) IN ('won','lost','void','cancelled','canceled')" +
     "), recent_settlements AS (" +
     " SELECT * FROM settled_official_coupons " +
     " WHERE julianday(settled_at) >= julianday('now', '-24 hours')" +
@@ -162,18 +162,21 @@ export function buildD1CouponFinanceIntegrityQuery(): string {
     " (SELECT COUNT(*) FROM recent_settlements WHERE " +
     " (status = 'won' AND return_count = 1 AND potential_return IS NOT NULL " +
     " AND ABS(return_amount - potential_return) <= 0.01) OR " +
-    " (status = 'void' AND return_count = 1 AND stake IS NOT NULL " +
+    " (status IN ('void','cancelled','canceled') AND return_count = 1 AND stake IS NOT NULL " +
     " AND ABS(return_amount - stake) <= 0.01)) AS coupons_with_one_correct_return_24h, " +
     " (SELECT COUNT(*) FROM recent_settlements WHERE status = 'lost' AND return_count = 0) AS lost_coupons_without_return_24h, " +
-    " (SELECT COUNT(*) FROM recent_settlements WHERE status IN ('won','void') AND " +
-    " (return_count = 0 OR (status = 'won' AND potential_return IS NULL) OR (status = 'void' AND stake IS NULL))) AS missing_required_returns_24h, " +
+        " (SELECT COUNT(*) FROM recent_settlements WHERE " +
+    " (status = 'won' AND (return_count = 0 OR potential_return IS NULL)) OR " +
+    " (status IN ('void','cancelled','canceled') AND NOT (COALESCE(stake, 0) = 0 AND return_count = 0) " +
+    " AND (return_count = 0 OR stake IS NULL))) AS missing_required_returns_24h, " +
     " (SELECT COUNT(*) FROM recent_settlements WHERE return_count > 1) AS duplicate_return_coupons_24h, " +
     " (SELECT COUNT(*) FROM recent_settlements WHERE status = 'lost' AND return_count > 0) AS lost_coupons_with_return_24h, " +
-    " (SELECT COUNT(*) FROM recent_settlements WHERE status IN ('won','void') AND return_count = 1 AND " +
+        " (SELECT COUNT(*) FROM recent_settlements WHERE status IN ('won','void','cancelled','canceled') AND return_count = 1 AND " +
     " ((status = 'won' AND (potential_return IS NULL OR ABS(return_amount - potential_return) > 0.01)) OR " +
-    " (status = 'void' AND (stake IS NULL OR ABS(return_amount - stake) > 0.01))) " +
+    " (status IN ('void','cancelled','canceled') AND (stake IS NULL OR ABS(return_amount - stake) > 0.01))) " +
     " ) AS return_amount_mismatches_24h, " +
-    " (SELECT COUNT(*) FROM recent_settlements WHERE stake_count <> 1) AS stake_transaction_count_mismatches_24h, " +
+        " (SELECT COUNT(*) FROM recent_settlements WHERE stake IS NULL OR stake < 0 OR " +
+    " (stake > 0 AND stake_count <> 1) OR (stake = 0 AND stake_count <> 0)) AS stake_transaction_count_mismatches_24h, " +
     " (SELECT COUNT(*) FROM ledger_balances WHERE julianday(occurred_at) >= julianday('now', '-24 hours') " +
     " AND balance_after IS NOT NULL AND ABS(balance_after - expected_balance) > 0.01) AS bankroll_balance_mismatches_24h, " +
     " (SELECT COUNT(*) FROM ledger_balances WHERE julianday(occurred_at) >= julianday('now', '-24 hours') " +
