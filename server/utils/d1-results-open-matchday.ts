@@ -93,6 +93,8 @@ const LEAGUE_RULES: Array<{
   { country: "ireland", competitions: ["national league"], folder: "IRE_3_national-league" },
   { country: "iceland", competitions: ["besta deild karla"], folder: "ISL_1_besta-deild-karla" },
   { country: "hungary", competitions: ["nemzeti bajnoksag i", "nb i"], folder: "HUN_1_nb-i" },
+  { country: "albania", competitions: ["superliga", "abissnet superiore", "kategoria superiore", "albanian superliga"], folder: "ALB_1_abissnet-superiore" },
+  { country: "bosnia", competitions: ["premijer liga", "wwin liga", "wwin liga bih", "bosnian premier league"], folder: "BIH_1_wwin-liga" },
   { country: "bulgaria", competitions: ["efbet liga"], folder: "BUL_1_efbet-liga" },
   { country: "north macedonia", competitions: ["1 mfl"], folder: "MKD_1_1-mfl" },
   { country: "croatia", competitions: ["hnl"], folder: "CRO_1_hnl" },
@@ -128,6 +130,8 @@ const COUNTRY_ALIASES: Record<string, string> = {
   "czechia": "czech republic",
   "turkiye": "turkey",
   "macedonia": "north macedonia",
+  "bosnia and herzegovina": "bosnia",
+  "bih": "bosnia",
   "uefa": "uefa",
   "europe": "uefa",
 };

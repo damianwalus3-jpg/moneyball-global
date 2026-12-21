@@ -34,6 +34,22 @@ describe("OpenMatchday source-aware result CSV", () => {
       .toBe("GER_2_2-bundesliga");
     expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Scotland", competition: "Premiership" }))
       .toBe("SCO_1_premiership");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Hungary", competition: "NB I" }))
+      .toBe("HUN_1_nb-i");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Croatia", competition: "HNL" }))
+      .toBe("CRO_1_hnl");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Albania", competition: "Superliga" }))
+      .toBe("ALB_1_abissnet-superiore");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Albania", competition: "Abissnet Superiore" }))
+      .toBe("ALB_1_abissnet-superiore");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Bosnia", competition: "Premijer Liga" }))
+      .toBe("BIH_1_wwin-liga");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Bosnia and Herzegovina", competition: "WWin Liga" }))
+      .toBe("BIH_1_wwin-liga");
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Albania", competition: "1st Division" }))
+      .toBeNull();
+    expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Malta", competition: "FA Trophy" }))
+      .toBeNull();
     expect(selectOpenMatchdayFolder({ ...belgianMatch, country: "Belgium", competition: "Unknown League" }))
       .toBeNull();
     expect(selectOpenMatchdayFolder({
@@ -50,6 +66,56 @@ describe("OpenMatchday source-aware result CSV", () => {
     })).toBe("UEFA_1_conference-league");
   });
 
+  it("parses the verified 20 December Albania Superliga CSV row but never treats it as a two-source result", () => {
+    const match = {
+      ...belgianMatch,
+      external_id: "alb-20261220-egnatia-dinamo",
+      kickoff_at: "2026-12-20T17:30:00.000Z",
+      home_team: "Egnatia",
+      away_team: "Dinamo City",
+      country: "Albania",
+      competition: "Superliga",
+    };
+    const csv = [
+      "date,time,home,away,ft_home,ft_away,source",
+      "2026-12-20,18:30,Egnatia,Dinamo City,1,1,soccerway",
+    ].join("\n");
+    const observation = parseOpenMatchdayResultsCsv(csv, [match], "ALB_1_abissnet-superiore");
+    expect(observation).toHaveLength(1);
+    expect(observation[0]).toMatchObject({
+      source: "OpenMatchday-soccerway",
+      status_short: "FT",
+      home_score: 1,
+      away_score: 1,
+      home_team: "Egnatia",
+      away_team: "Dinamo City",
+    });
+    expect(confirmPublicResult(match, [], observation)).toBeNull();
+  });
+  it("parses the verified 20 December Bosnia WWin Liga CSV row without relaxing two-source confirmation", () => {
+    const match = {
+      ...belgianMatch,
+      external_id: "bih-20261220-velez-borac",
+      kickoff_at: "2026-12-20T12:00:00.000Z",
+      home_team: "Velez Mostar",
+      away_team: "Borac Banja Luka",
+      country: "Bosnia and Herzegovina",
+      competition: "Premijer Liga",
+    };
+    const csv = [
+      "date,time,home,away,ft_home,ft_away,source",
+      "2026-12-20,13:00,Velez Mostar,Borac Banja Luka,1,3,soccerway",
+    ].join("\n");
+    const observation = parseOpenMatchdayResultsCsv(csv, [match], "BIH_1_wwin-liga");
+    expect(observation).toHaveLength(1);
+    expect(observation[0]).toMatchObject({
+      source: "OpenMatchday-soccerway",
+      status_short: "FT",
+      home_score: 1,
+      away_score: 3,
+    });
+    expect(confirmPublicResult(match, [], observation)).toBeNull();
+  });
   it("accepts only independent fixturedl, soccerway and football-data.co.uk rows", () => {
     const fixtures = parseOpenMatchdayResultsCsv(csv, [belgianMatch], "BEL_1_pro-league");
     expect(fixtures).toHaveLength(3);
