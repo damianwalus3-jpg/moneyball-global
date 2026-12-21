@@ -119,7 +119,7 @@ export function findFrozenPredictionQuote(
 
 /** A pending rejected model row may be re-evaluated; approved or settled rows stay immutable. */
 export function isPendingRejectedPrediction(row: ExistingPredictionQuote): boolean {
-  return String(row.verdict ?? "").toUpperCase() === "ODRZUCONY" &&
+  return String(row.verdict ?? "ODRZUCONY").toUpperCase() === "ODRZUCONY" &&
     String(row.settlement_status ?? "pending").toLowerCase() === "pending" &&
     !(row.verified === true || Number(row.verified) === 1);
 }
