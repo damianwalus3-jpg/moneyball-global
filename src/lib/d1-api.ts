@@ -14,6 +14,7 @@ export type D1CouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 export interface D1CouponWriteOptions {
   requestId: string;
   namePrefix: string;
+  nameStartNumber?: number;
   couponType: D1CouponType;
   scanRunId?: string | null;
   stake: 5;
@@ -834,6 +835,7 @@ export async function createD1CouponBatch(
       coupons: batches.map((coupon) => coupon.map((prediction) => prediction.id)),
       options: {
         namePrefix: options.namePrefix,
+        nameStartNumber: options.nameStartNumber ?? 1,
         couponType: options.couponType,
         scanRunId: options.scanRunId ?? null,
         stake: 5,
