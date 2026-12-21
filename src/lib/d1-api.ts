@@ -989,7 +989,7 @@ export interface D1ScanResult {
  api_football_odds_complete?:boolean;
  locked_predictions_reused?:number;
  deferred_unpriced_predictions?:number;
- duplicate_unpriced_predictions_skipped?:number;
+ refreshed_unpriced_predictions?:number;
  model_markets_evaluated?:number;
  model_markets_with_quotes?:number;
  fixture_coverage?:{analyzed:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;without_history_samples?:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;without_quote_samples?:Array<{home:string;away:string;competition:string}>};
