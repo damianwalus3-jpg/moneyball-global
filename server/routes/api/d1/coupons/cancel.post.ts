@@ -2,6 +2,7 @@ import { defineHandler } from "nitro";
 import { isD1PendingSettlementStatus } from "../../../../utils/d1-results-settlement";
 import {
   isOfficialD1CouponFinanceSource,
+  isD1CancelledCouponStatus,
   buildD1CouponStakeInsertSql,
   buildD1CouponReturnUpsertSql,
 } from "../../../../utils/d1-coupon-finance";
@@ -44,8 +45,7 @@ export default defineHandler(async (event) => {
     }>();
 
     if (!coupon) return jsonResponse({ ok: false, error: "COUPON_NOT_FOUND" }, 404);
-    const normalizedCouponStatus = String(coupon.status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
-    if (normalizedCouponStatus === "cancelled" || normalizedCouponStatus === "canceled") {
+    if (isD1CancelledCouponStatus(coupon.status)) {
       if (isOfficialD1CouponFinanceSource(coupon.source_class)) {
         const now = new Date().toISOString();
         const repair = await db.batch([
