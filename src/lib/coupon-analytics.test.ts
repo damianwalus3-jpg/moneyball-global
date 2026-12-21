@@ -116,6 +116,31 @@ describe("coupon analytics", () => {
     });
   });
 
+  it("withholds financial totals when the same coupon ID has conflicting ledger snapshots", () => {
+    expect(summarizeCoupons([
+      coupon("conflict", "MAIN", "won", 5, 15, 12, 1),
+      coupon("conflict", "MAIN", "won", 5, 15, 13, 1),
+    ])).toMatchObject({
+      total: 1,
+      settled: 1,
+      won: 1,
+      otherStatus: 0,
+      grossWinnings: null,
+      totalReturned: null,
+      totalStaked: null,
+      netProfit: null,
+      roi: null,
+      financialRecordsMissing: 1,
+    });
+  });
+
+  it("does not put conflicting duplicate settlement dates into the monthly trend", () => {
+    expect(buildMonthlyCouponTrend([
+      { ...coupon("conflict-date", "MAIN", "won"), settled_at: "2026-11-02T10:00:00+01:00" },
+      { ...coupon("conflict-date", "MAIN", "won"), settled_at: "2026-12-02T10:00:00+01:00" },
+    ])).toEqual([]);
+  });
+
   it("calculates net result and ROI from the actual return ledger", () => {
     expect(summarizeCoupons([
       coupon("1", "MEGA", "won", 5, 12, 12, 1),
