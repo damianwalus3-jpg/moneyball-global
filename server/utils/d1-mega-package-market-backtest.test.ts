@@ -87,7 +87,7 @@ describe("settled MEGA package market-ranking backtest", () => {
         kickoff_at: "2026-01-01T12:00:00.000Z", method: "PROPORTIONAL_NO_VIG_MEDIAN",
       } } }),
     ];
-    const report = buildMegaPackageMarketBacktest([...rows.slice(0, 9), ...invalid]);
+    const report = buildMegaPackageMarketBacktest([...rows.slice(0, 8), ...invalid]);
     expect(report.status).toBe("insufficient_sample");
     expect(report.eligible_days).toBe(0);
     expect(report.live_promotion_allowed).toBe(false);
@@ -115,7 +115,7 @@ describe("settled MEGA package market-ranking backtest", () => {
         },
       },
     });
-    const report = buildMegaPackageMarketBacktest([...rows.slice(0, 10), spread, late]);
+    const report = buildMegaPackageMarketBacktest([...rows.slice(0, 8), spread, late, settledCandidate(0, 9, { data_coverage: { ev_percent: 1 } }), settledCandidate(0, 10, { data_coverage: { odds_locked: false } })]);
     expect(report.status).toBe("insufficient_sample");
     expect(report.eligible_days).toBe(0);
   });
