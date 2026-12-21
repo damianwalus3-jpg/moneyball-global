@@ -172,3 +172,16 @@ Documentation-only revisions after the code head have also passed their own PR w
 - Finance integrity counters remain clean: two official settlements in the 24-hour window, one correct win return, one loss without return, zero missing required returns, zero duplicate returns, zero amount/stake mismatches and zero balance mismatches/missing balances.
 - A documentation-only main update triggered a second successful production workflow; Worker version after that deploy: `f98e6c95-dd88-4a51-8ea5-17a8fdb5f0ff`. It contains no code changes relative to the PR #395 release. All four D1 databases remain 17/17 and ready.
 - The result scheduler therefore is **invoking and completing**, but remains **PARTIAL**. The next code-level priority is diagnose why the shared API-Football cooldown query fails closed and improve supported competition/provider coverage without relaxing dual-source agreement or result-matching rules. Android E2E and the actual coupon-ledger settlement gate remain uncompleted.
+
+
+## Additional Bankroll UI tie-order audit — 2026-12-21
+
+A final ledger audit found that the D1 bankroll endpoint orders rows by occurred_at DESC, id DESC, and the reconciliation SQL rebuilds balance_after in ascending occurred_at, id order. The shared UI helper bankrollBalance previously sorted only by occurred_at. Because coupon stake and return rows can be written with the same timestamp, stable sorting followed by reversing the array could select the lower-ID (earlier ledger) balance from that timestamp.
+
+A follow-up branch corrects the UI ordering to occurred_at ASC, id ASC.
+
+A regression test uses three same-timestamp rows (deposit, stake, return) and asserts that the latest ID balance_after=108.70 is selected regardless of whether the source array arrives DESC or shuffled.
+
+This is a read/display-only fix. It does not update, reorder or rewrite stored transactions. It aligns UI lookup with the existing D1 ledger recalculation and /api/d1/bankroll ordering.
+
+The authenticated Android Bankroll screen still requires a real session test after release.
