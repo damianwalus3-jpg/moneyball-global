@@ -283,7 +283,7 @@ describe("chronological market-consensus forward validation", () => {
         },
       },
     });
-    const afterKickoff = row(4, { created_at: "2026-01-04T13:00:00.000Z" });
+    const afterKickoff = row(4, { created_at: "2026-01-05T13:00:00.000Z" });
     const report = buildChronologicalMarketConsensusReport(
       [valid, late, spread, oneBook, afterKickoff],
     );
@@ -292,7 +292,21 @@ describe("chronological market-consensus forward validation", () => {
   });
 
   it("deduplicates multiple predictions for the same fixture to the highest model probability", () => {
-    const lower = row(0, { id: "lower", probability: 68, market: "DOUBLE_CHANCE", selection: "1X" });
+    const lower = row(0, {
+      id: "lower", probability: 68, market: "DOUBLE_CHANCE", selection: "1X",
+      data_coverage: {
+        market_consensus_snapshot: {
+          market: "DOUBLE_CHANCE",
+          selection: "1X",
+          probability_percent: 82,
+          bookmakers: 2,
+          captured_at: "2026-01-01T11:30:00.000Z",
+          snapshot_spread_ms: 60_000,
+          kickoff_at: "2026-01-01T12:00:00.000Z",
+          method: "PROPORTIONAL_NO_VIG_MEDIAN",
+        },
+      },
+    });
     const higher = row(0, { id: "higher", probability: 79, market: "1X2", selection: "1" });
     const report = buildChronologicalMarketConsensusReport([lower, higher]);
     expect(report.fixtures).toBe(1);
