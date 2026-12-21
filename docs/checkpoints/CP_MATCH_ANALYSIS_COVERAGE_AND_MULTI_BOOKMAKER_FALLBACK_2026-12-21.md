@@ -58,3 +58,33 @@ Audyt dotyczy wyłącznie repozytorium `damianwalus3-jpg/moneyball-global`, gał
 - Po zmianach rozdzielających `price_timestamp` od czasu pobrania oraz dodaniu testu walidacji tych zegarów CI musi zostać ponowiony na najnowszym commicie; ten stan nie jest jeszcze potwierdzony.
 - Nic z tej gałęzi nie jest jeszcze wdrożone do produkcji. Nie uruchomiono live skanu i nie zmieniono kuponów, rozliczeń ani bankrolla.
 - Sekret OddsPapi `ODDSPAPI_API_KEY` i uwierzytelniony test na telefonie są oddzielnymi warunkami akceptacji.
+
+## Dodatkowy audyt logiki decyzji i ponownej oceny — PR #395
+
+### Dwa znalezione błędy
+1. Oczekująca, odrzucona prognoza bez potwierdzonego zablokowanego kursu mogła być pomijana przy następnym skanie bez względu na przyczynę odrzucenia. Gdy historia lub prawdopodobieństwo się poprawiały, stary rekord blokował nową ocenę albo prowadził do duplikatów.
+2. Odrzucony rynek z prawidłowym, pierwszym zablokowanym kursem przechodził w ścieżkę „reuse” i kończył się bez przeliczenia. Zmiana historii i prawdopodobieństwa nie mogła więc zmienić decyzji tego rynku.
+
+### Naprawa
+- Każdy nadal oczekujący, niezweryfikowany rekord **ODRZUCONY** (również starszy rekord z pustym polem verdict) może zostać przeliczony na podstawie aktualnej historii i wyniku modelu.
+- Jeśli rekord nie ma ważnego zablokowanego kursu, skaner aktualizuje istniejący wpis w jego właściwym magazynie D1 zamiast zapisywać duplikat.
+- Jeśli rekord ma prawidłowy pierwszy kurs, skaner zachowuje go bez zmian: kurs, bukmacher, źródło, identyfikator snapshotu, czasy pobrania/pollingu/zmiany ceny, URL ręcznego źródła i zapisany snapshot rynku. Ponownie ocenia wyłącznie model, EV i decyzję. Nowy kupon nadal wymaga osobnego aktualnego kursu w sześciogodzinnym oknie i przechodzi serwerowe bramki.
+- Zatwierdzone, zweryfikowane i rozliczone rekordy pozostają niezmienne.
+- Raport skanu pokazuje osobno liczbę odświeżonych odrzuceń bez zablokowanego kursu (refreshed_unpriced_predictions) i ponownie ocenionych odrzuceń z zachowanym kursem (refreshed_locked_rejections).
+- Każda selekcja pozostaje decyzją niezależną. Odrzucenie 1X2 nie przerywa oceny Double Chance ani Goals dla tego samego meczu.
+
+### Regresje i weryfikacja
+- Dodano testy aktualizacji oczekujących odrzuceń z różnych wcześniejszych powodów, ochrony zatwierdzonych/zweryfikowanych/rozliczonych rekordów, obsługi starszego pustego verdict oraz odrębnych decyzji 1X2/DC/Goals.
+- Najnowszy commit kodu: 0d0290c0d64d17a0c2158c402f07d186abb33463.
+- Moneyball CI run 50839845023: SUCCESS.
+- Testy: **81 plików / 803 testy PASS**.
+- TypeScript: PASS; produkcyjny build: PASS; Deno/geographic/Edge checks: PASS; Cron/scheduled handler validation: PASS; Wrangler Worker bindings dry-run: PASS.
+- Cloudflare Workers Build check: SUCCESS (156909240948).
+- PR #395 nadal jest otwarty i w trybie draft. Zmiany nie zostały scalone ani wdrożone do produkcyjnego Workera. Nie uruchomiono live skanu i nie zmieniono kuponów, rozliczeń, historii ani bankrolla.
+- Wymagany test po wdrożeniu: jeden uwierzytelniony skan na Androidzie z zachowaniem lokalnego klucza API-Football i kursowego kursora. Należy sprawdzić pełną/niepełną paginację, historię, liczniki odrzuceń, oba liczniki ponownej oceny, bieżące kursy oraz wygenerowane kupony.
+- Brak dowodu na wzrost skuteczności kuponów lub ROI; potrzebne są późniejsze, rozliczone próbki forward. Progi P/EV, świeżość kursów, zasady bukmacherów i stała stawka wirtualna 5 EUR pozostają bez zmian.
+
+### Status produkcji i konfiguracji opcjonalnej
+- Produkcyjny main pozostaje na wcześniejszym wydaniu; nie należy traktować gałęzi PR jako naprawy już działającej aplikacji.
+- Opcjonalna kaskada OddsPapi wymaga sekretu ODDSPAPI_API_KEY w Cloudflare Worker. W checkpointach produkcyjnych z 21.12 sekret był nieustawiony; klucza nie należy umieszczać w repozytorium ani czacie.
+- API-Football pozostaje podstawowym źródłem, a jego klucz zapisany lokalnie w przeglądarce użytkownika nie jest przenoszony ani ujawniany.
