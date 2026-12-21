@@ -370,7 +370,9 @@ function Mecze(){
      client.invalidateQueries({queryKey:["d1-dashboard"]}),
      client.invalidateQueries({queryKey:["live-d1-statistics"]}),
     ]);
-    toast.success("Moneyball sam zapisał pakiet: "+generated.created.join(", ")+". 5 € za kupon.");
+    toast.success("Moneyball sam zapisał dostępne kupony: "+generated.created.join(", ")+". Stawka 5 € za kupon.");
+    const partialDetails=generated.outcomes.filter(outcome=>!outcome.includes(": zapisano "));
+    if(partialDetails.length)toast.info("Pozostałe grupy: "+partialDetails.join(" | "));
    }
    if(generated.skippedAlreadyGenerated){
     toast.info(generated.outcomes[0]??"Dzienny pakiet został już zapisany.");
