@@ -104,6 +104,7 @@ function couponReturnPresentation(coupon: Coupon): {
   amount: number | null;
   incomplete: boolean;
 } {
+  const isPaper = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
   if (!isSettledCouponStatus(coupon.status)) {
     const potential = coupon.potential_return == null ? null : Number(coupon.potential_return);
     return {
@@ -111,6 +112,9 @@ function couponReturnPresentation(coupon: Coupon): {
       amount: potential != null && Number.isFinite(potential) && potential >= 0 ? potential : null,
       incomplete: false,
     };
+  }
+  if (isPaper) {
+    return { label: "Poza oficjalnym bilansem", amount: null, incomplete: false };
   }
   const finance = getCouponLedgerFinancials(coupon);
   return {
