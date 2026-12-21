@@ -165,8 +165,8 @@ export function buildD1CouponFinanceIntegrityQuery(): string {
     "SELECT " +
     " (SELECT COUNT(*) FROM recent_settlements) AS settled_official_coupons_24h, " +
     " (SELECT COUNT(*) FROM recent_settlements WHERE " +
-    " (status = 'won' AND return_count = 1 AND potential_return IS NOT NULL " +
-    " AND ABS(return_amount - potential_return) <= 0.01) OR " +
+    " (status = 'won' AND return_count = 1 AND potential_return IS NOT NULL AND stake IS NOT NULL " +
+    " AND (stake = 0 OR return_amount > stake) AND ABS(return_amount - potential_return) <= 0.01) OR " +
     " (status IN ('void','cancelled','canceled') AND return_count = 1 AND stake IS NOT NULL " +
     " AND ABS(return_amount - stake) <= 0.01)) AS coupons_with_one_correct_return_24h, " +
     " (SELECT COUNT(*) FROM recent_settlements WHERE status = 'lost' AND return_count = 0) AS lost_coupons_without_return_24h, " +
@@ -177,7 +177,8 @@ export function buildD1CouponFinanceIntegrityQuery(): string {
     " (SELECT COUNT(*) FROM recent_settlements WHERE return_count > 1) AS duplicate_return_coupons_24h, " +
     " (SELECT COUNT(*) FROM recent_settlements WHERE status = 'lost' AND return_count > 0) AS lost_coupons_with_return_24h, " +
         " (SELECT COUNT(*) FROM recent_settlements WHERE status IN ('won','void','cancelled','canceled') AND return_count = 1 AND " +
-    " ((status = 'won' AND (potential_return IS NULL OR ABS(return_amount - potential_return) > 0.01)) OR " +
+    " ((status = 'won' AND (potential_return IS NULL OR stake IS NULL OR " +
+    " (stake > 0 AND return_amount <= stake) OR ABS(return_amount - potential_return) > 0.01)) OR " +
     " (status IN ('void','cancelled','canceled') AND (stake IS NULL OR ABS(return_amount - stake) > 0.01))) " +
     " ) AS return_amount_mismatches_24h, " +
         " (SELECT COUNT(*) FROM recent_settlements WHERE stake IS NULL OR stake < 0 OR " +
