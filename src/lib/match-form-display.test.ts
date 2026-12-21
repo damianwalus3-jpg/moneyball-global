@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getRecentTeamMatches } from "./match-form-display";
+import { getRecentTeamMatches, getTeamFormMetrics } from "./match-form-display";
 
 describe("getRecentTeamMatches", () => {
   it("parses the exact recent five results and derives outcome from the score", () => {
