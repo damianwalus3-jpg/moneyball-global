@@ -13,6 +13,7 @@ export interface D1ApiFootballCircuitBreakerState {
   blocked_until: string | null;
   source: string | null;
   failure_code: string | null;
+  diagnostic_code?: string;
 }
 
 /**
@@ -23,17 +24,17 @@ export interface D1ApiFootballCircuitBreakerState {
 export function buildD1ApiFootballCircuitBreakerQuery(): string {
   return (
     "SELECT blocked_until_ms, source, failure_code FROM (" +
-      "SELECT CAST(strftime('%s', json_extract(summary, '$.api_football_cooldown_until')) AS INTEGER) * 1000 " +
+      "SELECT CAST(strftime('%s', json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_until')) AS INTEGER) * 1000 " +
         "AS blocked_until_ms, 'results_sync_in_progress' AS source, 'RATE_LIMIT' AS failure_code " +
       "FROM moneyball_result_sync_runs " +
       "WHERE status = 'running' " +
-        "AND json_extract(summary, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
+        "AND json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
       "UNION ALL " +
-      "SELECT CAST(strftime('%s', json_extract(summary, '$.api_football_cooldown_until')) AS INTEGER) * 1000 " +
+      "SELECT CAST(strftime('%s', json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_until')) AS INTEGER) * 1000 " +
         "AS blocked_until_ms, 'results_sync' AS source, 'RATE_LIMIT' AS failure_code " +
       "FROM moneyball_result_sync_runs " +
       "WHERE status <> 'running' AND completed_at IS NOT NULL " +
-        "AND json_extract(summary, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
+        "AND json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
       "UNION ALL " +
       "SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 AS blocked_until_ms, " +
         "'archive_catalog' AS source, 'RATE_LIMIT' AS failure_code " +
@@ -71,19 +72,47 @@ export function shouldPauseD1ApiFootballAfterError(errorCode: string | null): bo
   return errorCode === "RATE_LIMIT";
 }
 
+export function classifyD1ApiFootballCooldownReadError(error: unknown): string {
+  const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  if (message.includes('malformed json')) return 'D1_MALFORMED_JSON';
+  if (/\\b7429\\b|overloaded/.test(message)) return 'D1_OVERLOADED';
+  if (/no such table|no such column|syntax error/.test(message)) return 'D1_SQL_SCHEMA_ERROR';
+  if (/timeout|timed out|temporarily unavailable|database unavailable/.test(message)) return 'D1_TRANSIENT';
+  return 'D1_READ_ERROR';
+}
+
+function isD1OverloadedError(error: unknown): boolean {
+  const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return /\\b7429\\b|overloaded/.test(message);
+}
 export async function readD1ApiFootballCircuitBreaker(
   db: D1DatabaseBinding,
   now = new Date(),
 ): Promise<D1ApiFootballCircuitBreakerState> {
   const nowMs = now.getTime();
   try {
-    const row = await db.prepare(buildD1ApiFootballCircuitBreakerQuery())
-      .bind(nowMs)
-      .first<{
-        blocked_until_ms: number | string | null;
-        source: string | null;
-        failure_code: string | null;
-      }>();
+    let row: {
+      blocked_until_ms: number | string | null;
+      source: string | null;
+      failure_code: string | null;
+    } | null = null;
+    // This read-only query is idempotent. Retry only documented D1 overloads.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        row = await db.prepare(buildD1ApiFootballCircuitBreakerQuery())
+          .bind(nowMs)
+          .first<{
+            blocked_until_ms: number | string | null;
+            source: string | null;
+            failure_code: string | null;
+          }>();
+        break;
+      } catch (error) {
+        if (!isD1OverloadedError(error) || attempt === 2) throw error;
+        const delayMs = (75 * (2 ** attempt)) + Math.floor(Math.random() * 50);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
     if (!row) {
       return { blocked: false, blocked_until: null, source: null, failure_code: null };
     }
@@ -104,14 +133,14 @@ export async function readD1ApiFootballCircuitBreaker(
       source: typeof row.source === "string" ? row.source : "unknown",
       failure_code: typeof row.failure_code === "string" ? row.failure_code : "RATE_LIMIT",
     };
-  } catch {
-    // If cooldown state cannot be checked, fail closed briefly to avoid hammering
-    // an upstream API while the shared D1 state is unavailable.
+  } catch (error) {
+    // Never fail open. Expose a non-sensitive diagnostic class, not raw SQL or row data.
     return {
       blocked: true,
       blocked_until: new Date(nowMs + D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS).toISOString(),
       source: "cooldown_state_unavailable",
       failure_code: "COOLDOWN_STATE_UNAVAILABLE",
+      diagnostic_code: classifyD1ApiFootballCooldownReadError(error),
     };
   }
 }
