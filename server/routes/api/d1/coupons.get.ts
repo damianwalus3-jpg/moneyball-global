@@ -1,5 +1,6 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
+import { buildD1CouponReturnAggregateSql } from "../../../utils/d1-coupon-finance";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -11,11 +12,7 @@ export default defineHandler(async (event) => {
   try {
     const result = await db.prepare(
       `WITH coupon_returns AS (
-         SELECT owner_id, coupon_id, COUNT(*) AS return_transaction_count,
-                ROUND(SUM(ABS(amount)), 2) AS recorded_return
-           FROM bankroll_transactions
-          WHERE owner_id = ? AND coupon_id IS NOT NULL AND transaction_type = 'return'
-          GROUP BY owner_id, coupon_id
+         ${buildD1CouponReturnAggregateSql()}
        )
        SELECT c.id, c.name, c.coupon_type, c.status, c.target_legs, c.combined_odds,
               c.stake, c.potential_return, c.created_at, c.settled_at, c.notes,
