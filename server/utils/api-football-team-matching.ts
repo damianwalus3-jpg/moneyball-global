@@ -108,6 +108,31 @@ export function hasSameTeamsNearKickoff<T extends {
   );
 }
 
+
+function normalizeFixtureScope(value: unknown): string {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\\s+/g, " ");
+}
+
+/** Exact country + competition scope required before a name/time fallback can bind odds. */
+export function sameFixtureCompetitionScope(
+  match: { country?: unknown; competition?: unknown },
+  providerCountry: unknown,
+  providerCompetition: unknown,
+): boolean {
+  const matchCountry = normalizeFixtureScope(match.country);
+  const matchCompetition = normalizeFixtureScope(match.competition);
+  const sourceCountry = normalizeFixtureScope(providerCountry);
+  const sourceCompetition = normalizeFixtureScope(providerCompetition);
+  return Boolean(matchCountry && matchCompetition && sourceCountry && sourceCompetition &&
+    matchCountry === sourceCountry && matchCompetition === sourceCompetition);
+}
+
 /** Only scheduled fixtures with a future kickoff may receive a new pre-match prediction. */
 export function isUpcomingPreMatchFixture(status: unknown, kickoffAt: unknown, nowMs = Date.now()): boolean {
   if (String(status ?? "").toLowerCase() !== "scheduled") return false;
