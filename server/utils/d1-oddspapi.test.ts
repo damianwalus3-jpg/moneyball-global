@@ -9,6 +9,7 @@ import {
   oddsPapiTeamKey,
   isOddsPapiStandardSoccerMarket,
   resolveOddsPapiAccountAccess,
+  redactOddsPapiSecret,
 } from "./d1-oddspapi";
 
 describe("OddsPapi fixture odds coverage", () => {
@@ -97,6 +98,29 @@ describe("OddsPapi fixture matching integrity", () => {
     expect(oddsPapiFixtureMatchesApp({
       ...fixture, startTime: "2026-12-21T11:59:00.000Z",
     }, match, now)).toBe(false);
+  });
+});
+
+describe("OddsPapi credential redaction", () => {
+  it("removes the raw secret, its URL-encoded form and query parameter values", () => {
+    const secret = "sample-secret/with+symbols";
+    expect(redactOddsPapiSecret(
+      "ODDSPAPI_HTTP_401: invalid key " + secret,
+      secret,
+    )).toBe("ODDSPAPI_HTTP_401: invalid key [REDACTED]");
+    expect(redactOddsPapiSecret(
+      "fetch failed https://api.oddspapi.io/v4/odds?apiKey=" + encodeURIComponent(secret),
+      secret,
+    )).toBe("fetch failed https://api.oddspapi.io/v4/odds?apiKey=[REDACTED]");
+    expect(redactOddsPapiSecret(
+      "apiKey=other-secret&fixtureId=12",
+      secret,
+    )).toBe("apiKey=[REDACTED]&fixtureId=12");
+  });
+
+  it("does not redact ordinary diagnostics when no key is configured", () => {
+    expect(redactOddsPapiSecret("ODDSPAPI_HTTP_429_RATE_LIMITED", ""))
+      .toBe("ODDSPAPI_HTTP_429_RATE_LIMITED");
   });
 });
 
