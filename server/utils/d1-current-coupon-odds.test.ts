@@ -47,6 +47,21 @@ describe("selectFreshCurrentCouponQuote", () => {
       .toBe("unibet-qualified");
   });
 
+  it("prefers an eligible bookmaker quote at or above the MAIN 1.40 floor over a shorter Bwin quote", () => {
+    const bwin = { ...fresh, id: "bwin-below-main-floor", bookmaker: "Bwin Belgium", odds: 1.32 };
+    const unibet = { ...fresh, id: "unibet-main-floor", bookmaker: "Unibet", odds: 1.5 };
+    const pinnacle = { ...fresh, id: "pinnacle-main-floor", bookmaker: "Pinnacle", odds: 1.8 };
+    expect(selectFreshCouponQuoteForExpectedValue([bwin, pinnacle, unibet], 70, now, 0.03, 1.4)?.id)
+      .toBe("unibet-main-floor");
+  });
+
+  it("keeps the preferred current quote when every bookmaker is below the MAIN floor for an explicit rejection", () => {
+    const bwin = { ...fresh, id: "bwin-below-floor-only", bookmaker: "Bwin Belgium", odds: 1.32 };
+    const unibet = { ...fresh, id: "unibet-below-floor-only", bookmaker: "Unibet", odds: 1.38 };
+    expect(selectFreshCouponQuoteForExpectedValue([unibet, bwin], 70, now, 0.03, 1.4)?.id)
+      .toBe("bwin-below-floor-only");
+  });
+
   it("supports a stricter +5% EV threshold for Kupony Tadzia", () => {
     const bwin = { ...fresh, id: "bwin-below-five", bookmaker: "Bwin", odds: 1.48 };
     const unibet = { ...fresh, id: "unibet-five-plus", bookmaker: "Unibet", odds: 1.51 };
