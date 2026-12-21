@@ -143,8 +143,10 @@ export function summarizeTeamForm(
     const isAway = teamNamesMatch(row.away_team, team);
     // A row matching the requested team on both sides is not a valid team form observation.
     if (isHome === isAway) continue;
-    const goalsFor = isHome ? row.home_score : row.away_score;
-    const goalsAgainst = isHome ? row.away_score : row.home_score;
+    const homeScore = row.home_score as number;
+    const awayScore = row.away_score as number;
+    const goalsFor = isHome ? homeScore : awayScore;
+    const goalsAgainst = isHome ? awayScore : homeScore;
     const homeXg = finiteExpectedGoals(row.home_expected_goals);
     const awayXg = finiteExpectedGoals(row.away_expected_goals);
     const xgFor = homeXg == null || awayXg == null ? null : isHome ? homeXg : awayXg;
