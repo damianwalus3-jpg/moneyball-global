@@ -38,7 +38,7 @@ export interface D1HighlightlyCursorDateUtcBounds {
  * must still filter rows with brusselsDay() before using them.
  */
 export function getD1HighlightlyCursorDateUtcBounds(date: string): D1HighlightlyCursorDateUtcBounds | null {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   const midnightUtc = Date.parse(date + "T00:00:00.000Z");
   if (!Number.isFinite(midnightUtc) || new Date(midnightUtc).toISOString().slice(0, 10) !== date) return null;
   const twoHoursMs = 2 * 60 * 60 * 1000;
@@ -698,13 +698,13 @@ export async function runD1HighlightlyResultsSync(
     .filter((match) => brusselsDay(match.kickoff_at) === storedPaginationCursor?.date);
   // A full result set is required before resuming; never settle from a truncated
   // cursor-date slice. Keep the durable cursor for a safe retry on the next run.
-  if (cursorDateCandidates.length >= 1000) {
+  if ((cursorDateRows.results ?? []).length >= 1000) {
     return {
       ok: false,
       reason: "HIGHLIGHTLY_CURSOR_DATE_CANDIDATE_LIMIT_EXCEEDED",
       due_matches: dueCount?.count ?? 0,
       provider_dates_requested: 0,
-      provider_errors: ["Saved Highlightly date contains at least 1000 pending D1 fixtures; cursor retained without provider requests."],
+      provider_errors: ["Saved Highlightly cursor-date query reached its 1000-row safety cap; cursor retained without provider requests."],
     };
   }
   const candidates = mergeD1HighlightlyCandidates(
