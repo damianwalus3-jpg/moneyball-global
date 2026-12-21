@@ -159,7 +159,7 @@ describe("coupon analytics", () => {
       .toMatchObject({ complete: false, payout: null, netProfit: null });
     expect(getCouponLedgerFinancials({ ...base, stake_transaction_count: 2 }))
       .toMatchObject({ complete: false, payout: null, netProfit: null });
-    expect(getCouponLedgerFinancials({ ...base, recorded_stake: 4.99 }))
+    expect(getCouponLedgerFinancials({ ...base, recorded_stake: 4.98 }))
       .toMatchObject({ complete: false, payout: null, netProfit: null });
     expect(getCouponLedgerFinancials({
       status: "cancelled", stake: 0, recorded_return: 0, return_transaction_count: 0,
@@ -262,7 +262,8 @@ describe("coupon analytics", () => {
   it("uses the actual ledger return, not potential_return, for a history-card payout", () => {
     expect(getCouponLedgerFinancials({
       status: "won", stake: 5, potential_return: 9, recorded_return: 12.5,
-      return_transaction_count: 1, source_class: "MODEL",
+      return_transaction_count: 1, recorded_stake: 5, stake_transaction_count: 1,
+      source_class: "MODEL",
     })).toEqual({ payout: 12.5, netProfit: 7.5, complete: true });
     expect(getCouponLedgerFinancials({
       status: "won", stake: 5, potential_return: 9, recorded_return: null,
