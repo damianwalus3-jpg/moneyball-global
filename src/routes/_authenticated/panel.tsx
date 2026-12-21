@@ -14,6 +14,7 @@ import {
   summarizeCoupons,
 } from "@/lib/coupon-analytics";
 import { formatCouponSelection } from "@/lib/coupon-display";
+import { isCouponInCleanHistory } from "@/lib/coupon-history-policy";
 
 type Dashboard = {
   ok: boolean;
@@ -142,7 +143,7 @@ function Panel() {
   const dashboard = useQuery({ queryKey: ["d1-dashboard"], queryFn: loadDashboard, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
   const couponQuery = useQuery({ queryKey: ["d1-dashboard-coupons"], queryFn: loadCoupons, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
   const data = dashboard.data;
-  const coupons = couponQuery.data?.coupons ?? [];
+  const coupons = (couponQuery.data?.coupons ?? []).filter(isCouponInCleanHistory);
   const allStats = groupStats(coupons);
   const completed = [...coupons].filter(c => isSettledCouponStatus(c.status))
     .sort((a, b) => String(b.settled_at ?? b.created_at).localeCompare(String(a.settled_at ?? a.created_at))).slice(0, 8);
