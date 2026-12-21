@@ -28,11 +28,11 @@ import { fmtMoney, fmtOdds, matchLabel } from "@/lib/format";
 import {
   formatCouponSelection,
   couponLegExpectedValuePercent,
-  getCouponLedgerFinancials,
   getCouponDisplayTotals,
   getCouponOddsIntegrity,
   parseCouponCurrentOddsEvidence,
 } from "@/lib/coupon-display";
+import { getCouponLedgerFinancials } from "@/lib/coupon-analytics";
 import { useAction } from "@/lib/use-action";
 import { filterCouponsByBrusselsDay, normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
 import {
@@ -554,8 +554,7 @@ function Kupony() {
                               {currentQuote
                                 ? currentQuote.bookmaker + " · " + currentQuote.provider
                                 : String(
-                                    coverage["odds_bookmaker"] ??
-                                      "Kurs źródłowy zapisany w typie",
+                                    "Źródło kursu nie zostało zapisane",
                                   )}
                             </span>
                           </div>
@@ -564,8 +563,7 @@ function Kupony() {
                               Kurs przy zapisie: {fmtOdds(currentQuote.odds)} · pobrano{" "}
                               {new Date(currentQuote.captured_at).toLocaleString("pl-BE", {
                                 timeZone: "Europe/Brussels",
-                              })}
-                              . Kurs w prognozie (historyczny): {fmtOdds(prediction?.odds ?? null)}.
+                              })}.
                             </div>
                           )}
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
