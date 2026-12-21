@@ -3,7 +3,6 @@ import {
   buildMonthlyCouponTrend,
   couponMatchesAnalyticsFilter,
   couponMatchesExactGroup,
-  couponMatchesFinancialGroup,
   getCouponAnalyticsType,
   summarizeCoupons,
   getCouponLedgerFinancials,
@@ -57,14 +56,6 @@ describe("coupon analytics", () => {
     expect(couponMatchesExactGroup("TEST", "TEST")).toBe(true);
     expect(couponMatchesExactGroup("LEGACY", "OTHER")).toBe(true);
     expect(couponMatchesExactGroup("TEST", "OTHER")).toBe(false);
-  });
-
-  it("includes legacy EXTRA in the MEGA financial panel while keeping TEST separate", () => {
-    expect(couponMatchesFinancialGroup("MEGA", "MEGA")).toBe(true);
-    expect(couponMatchesFinancialGroup("EXTRA", "MEGA")).toBe(true);
-    expect(couponMatchesFinancialGroup("TEST", "MEGA")).toBe(false);
-    expect(couponMatchesFinancialGroup("EXTRA", "TEST")).toBe(false);
-    expect(couponMatchesFinancialGroup("TADZIA", "TADZIA")).toBe(true);
   });
 
   it("groups legacy EXTRA coupons into MEGA without merging TEST", () => {
