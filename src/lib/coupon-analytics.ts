@@ -7,6 +7,9 @@ export interface CouponAnalyticsRecord {
   /** Actual return transaction in the bankroll ledger, never a forecast. */
   recorded_return?: number | null;
   return_transaction_count?: number;
+  /** Signed stake amount in the bankroll ledger. */
+  recorded_stake?: number | null;
+  stake_transaction_count?: number;
   source_class?: string | null;
   created_at?: string | null;
   settled_at?: string | null;
@@ -79,6 +82,8 @@ export interface CouponLedgerFinancialInput {
   stake: number | null;
   recorded_return?: number | null;
   return_transaction_count?: number;
+  recorded_stake?: number | null;
+  stake_transaction_count?: number;
   /** Forecast-only value; deliberately ignored by ledger reconciliation. */
   potential_return?: number | null;
   source_class?: string | null;
@@ -99,10 +104,20 @@ export function getCouponLedgerFinancials(coupon: CouponLedgerFinancialInput): C
   const stake = coupon.stake == null ? null : Number(coupon.stake);
   const count = coupon.return_transaction_count == null ? null : Number(coupon.return_transaction_count);
   const returned = coupon.recorded_return == null ? null : Number(coupon.recorded_return);
+  const recordedStake = coupon.recorded_stake == null ? null : Number(coupon.recorded_stake);
+  const stakeCount = coupon.stake_transaction_count == null ? null : Number(coupon.stake_transaction_count);
   const validStake = stake != null && Number.isFinite(stake) && stake >= 0;
   const validCount = count != null && Number.isSafeInteger(count) && count >= 0;
+  const validStakeCount = stakeCount != null && Number.isSafeInteger(stakeCount) && stakeCount >= 0;
+  const validRecordedStake = recordedStake != null && Number.isFinite(recordedStake) && recordedStake >= 0;
   const validReturn = returned != null && Number.isFinite(returned) && returned >= 0;
-  if (!validStake || !validCount) return { payout: null, netProfit: null, complete: false };
+  const stakeLedgerMatches = validStake && validStakeCount && validRecordedStake &&
+    (stake === 0
+      ? stakeCount === 0 && Math.abs(recordedStake) <= 0.01
+      : stakeCount === 1 && Math.abs(recordedStake - stake) <= 0.01);
+  if (!validStake || !validCount || !stakeLedgerMatches) {
+    return { payout: null, netProfit: null, complete: false };
+  }
 
   let payout: number | null = null;
   if (status === "lost") {
