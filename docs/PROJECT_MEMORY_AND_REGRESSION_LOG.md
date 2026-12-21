@@ -1774,3 +1774,15 @@ Regression check:
 - Authenticated Android E2E is still pending. User must reload /mecze, continue course download once, and share the resulting scan status/counter. The previous cursor was 34/49. Browser cursor rollback/reconciliation from PR #372 remains in place. Do not claim overload is definitively resolved until that runtime check succeeds.
 - Automatic results-sync partial / Highlightly blocked status is separate from this manual scan fix. production_cutover=false remains. No betting thresholds, model probabilities, coupon gates or historical ledger data were changed.
 - Full checkpoint: docs/checkpoints/CP_D1_SCAN_RESOURCE_BUDGET_2026-12-20.md.
+
+
+## D1 scan overload — post-release verification (2026-12-21)
+
+- Confirmed current main `4c73fad5ff6cee05920b1558e82bc4e8e3ade6db`, main CI #50796758530 SUCCESS, Cloudflare deploy #50796758489 SUCCESS.
+- Current Worker version: `baf1b985-d995-43df-8375-4669131e4819`.
+- Fresh live health: `ok=true`, `schema_ready=true`, all four D1 databases ready 17/17, no missing tables.
+- The 2026-12-20 user screenshot showed D1 CPU/memory resource-window overload, not a provider odds error. PR #374 reduced D1 request volume and indexed scan hot paths; PR #375 removed the automatic rescue/deploy race. No authenticated Android scan after this repair has yet been confirmed, so do not mark the overload issue runtime-closed.
+- Preserve local browser storage and the device-only API-Football key. Next acceptance step is one continuation attempt from the authenticated Android `/mecze` screen, followed by review of exact page progress and any returned scan diagnostic.
+- Latest automatic result sync: partial due shared API-Football cooldown state unavailable and external mapping/rate-limit errors; separate Highlightly result-sync sample succeeded. Do not attribute these to the manual scan D1 overload.
+- `production_cutover=false` still holds; no coupon threshold or hit-rate claim is changed by this patch.
+

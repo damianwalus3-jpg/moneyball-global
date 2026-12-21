@@ -87,3 +87,18 @@ The previous local cursor was `34/49`; server-side reconciliation and rollback l
 - The live health snapshot still showed automatic results sync as `partial` and Highlightly as `blocked` because of external provider cooldowns, mapping/availability errors and a page-budget check. These are separate result-sync/provider issues, not proof that the manual scan overload fix failed.
 - `production_cutover=false` remains. This repair does not declare the staged Supabase-to-D1 cutover complete.
 - No claim is made that coupon hit rate, profitability or prediction accuracy improved; this change addresses D1 reliability only.
+
+
+## Latest production confirmation — 2026-12-21 14:03 Europe/Brussels
+
+- Current main commit at the latest check: `4c73fad5ff6cee05920b1558e82bc4e8e3ade6db` (`Guard coupon generation until scan is complete and select MAIN odds above floor`).
+- Latest main CI run `50796758530`: SUCCESS.
+- Latest Cloudflare deployment run `50796758489`: SUCCESS.
+- Current production Worker version from the deploy log: `baf1b985-d995-43df-8375-4669131e4819`.
+- The production deploy ran migration verification again: main, predictions_a, predictions_b and odds each ready at 17/17 migrations, no missing tables.
+- Fresh live `/api/d1/health` check at 14:03 Brussels: `ok=true`, `auth_crypto_ready=true`, `schema_ready=true`; all four D1 databases returned 17/17 and no missing tables. The public `/login` page also loaded on the prior post-deploy check.
+- Health reported `user_data_migrated=true` (durable core/predictions markers complete) but `production_cutover=false`. Do not describe the overall Supabase-to-D1 cutover as complete.
+- Latest automatic results-sync sample was `partial`: API-Football requests skipped because shared cooldown state was unavailable, plus unmapped ESPN competitions and TheSportsDB 429s. Highlightly's most recent separate result-sync sample was `success` and saved one verified result. These are separate result-source conditions, not evidence that the manual odds scan still overloads D1.
+- The authenticated Android manual scan after the overload patch is still not evidenced in this conversation. The last user-provided cursor was 34/49. The database health check does not execute the authenticated scan and cannot prove that the local cursor was reconciled or that all odds pages were imported.
+- Required acceptance test remains: reload the app normally on Android, preserve the saved API-Football key and browser storage, then press `Kontynuuj pobieranie kursów` once. Inspect the returned page counter and scan status. Do not retry repeatedly or clear browser data.
+
