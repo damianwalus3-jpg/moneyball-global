@@ -1,3 +1,5 @@
+import { sameFixtureCompetitionScope, teamNamesMatch } from "./api-football-team-matching";
+
 export const ODDSPAPI_BASE_URL = "https://api.oddspapi.io/v4";
 export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
 export const BELGIAN_PREMATCH_ODDS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
@@ -90,6 +92,51 @@ export function oddsPapiTeamKey(value: unknown): string {
     "athletic bilbao": "athletic",
   };
   return aliases[key] ?? key;
+}
+
+
+export interface OddsPapiMatchIdentity {
+  home_team: string;
+  away_team: string;
+  country: string | null;
+  competition: string | null;
+  kickoff_at: string;
+}
+
+/**
+ * Bind an OddsPapi fixture to a Moneyball fixture only when ordered teams,
+ * explicit country + competition, pre-match status and near-identical UTC
+ * kickoff all agree. Ambiguous metadata is not a match.
+ */
+export function oddsPapiFixtureMatchesApp(
+  fixture: Record<string, unknown>,
+  match: OddsPapiMatchIdentity,
+  nowMs = Date.now(),
+  maxKickoffDifferenceMs = 30 * 60 * 1000,
+): boolean {
+  const providerHome = fixture["participant1Name"];
+  const providerAway = fixture["participant2Name"];
+  const homeKey = oddsPapiTeamKey(match.home_team);
+  const awayKey = oddsPapiTeamKey(match.away_team);
+  const sameHome = Boolean(homeKey) &&
+    (homeKey === oddsPapiTeamKey(providerHome) || teamNamesMatch(match.home_team, providerHome));
+  const sameAway = Boolean(awayKey) &&
+    (awayKey === oddsPapiTeamKey(providerAway) || teamNamesMatch(match.away_team, providerAway));
+  if (!sameHome || !sameAway) return false;
+  if (!sameFixtureCompetitionScope(match, fixture["categoryName"], fixture["tournamentName"])) return false;
+
+  if (!Number.isFinite(nowMs) || !Number.isFinite(maxKickoffDifferenceMs) ||
+      maxKickoffDifferenceMs < 0) return false;
+  const start = Date.parse(String(fixture["startTime"] ?? ""));
+  const kickoff = Date.parse(match.kickoff_at);
+  if (!Number.isFinite(start) || !Number.isFinite(kickoff) ||
+      start <= nowMs || Math.abs(start - kickoff) > maxKickoffDifferenceMs) return false;
+
+  const statusId = Number(fixture["statusId"]);
+  if (Number.isFinite(statusId)) return statusId === 0;
+  const status = String(fixture["statusName"] ?? "").trim().toLowerCase();
+  return status === "pre-game" || status === "pregame" || status === "not started" ||
+    status === "upcoming";
 }
 
 export function mapOddsPapiSelection(
