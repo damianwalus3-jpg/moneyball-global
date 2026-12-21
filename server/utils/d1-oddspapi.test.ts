@@ -7,7 +7,7 @@ import {
   oddsPapiTeamKey,
 } from "./d1-oddspapi";
 
-describe("OddsPapi Belgian odds adapter", () => {
+describe("OddsPapi multi-bookmaker odds adapter", () => {
   it("reports key presence without exposing the key", () => {
     expect(isOddsPapiKeyConfigured("test-secret")).toBe(true);
     expect(isOddsPapiKeyConfigured("  test-secret  ")).toBe(true);
@@ -16,14 +16,16 @@ describe("OddsPapi Belgian odds adapter", () => {
     expect(isOddsPapiKeyConfigured(undefined)).toBe(false);
   });
 
-  it("uses the documented plural bookmakers parameter for odds-by-tournaments", () => {
+  it("requests one fixture without a bookmaker filter so every bookmaker in the plan is returned", () => {
     const url = new URL(oddsPapiRequestUrl(
-      "/odds-by-tournaments?bookmakers=bwin.be&tournamentIds=17,8",
+      "/odds?fixtureId=id1000001761301153&language=en&verbosity=3",
       "test-key",
     ));
-    expect(url.searchParams.get("bookmakers")).toBe("bwin.be");
-    expect(url.searchParams.get("bookmaker")).toBeNull();
-    expect(url.searchParams.get("tournamentIds")).toBe("17,8");
+    expect(url.pathname).toBe("/v4/odds");
+    expect(url.searchParams.get("fixtureId")).toBe("id1000001761301153");
+    expect(url.searchParams.get("bookmakers")).toBeNull();
+    expect(url.searchParams.get("language")).toBe("en");
+    expect(url.searchParams.get("verbosity")).toBe("3");
     expect(url.searchParams.get("apiKey")).toBe("test-key");
   });
 
