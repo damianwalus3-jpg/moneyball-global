@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   asFrozenPredictionQuote,
   findFrozenPredictionQuote,
+  findReusableUnpricedPrediction,
   hasPriorUnpricedPrediction,
   shouldDeferUnpricedPredictionUntilOddsComplete,
   type ExistingPredictionQuote,
@@ -109,6 +110,40 @@ describe("D1 first-confirmed-price locking", () => {
     const noPrice = make({ odds: null, data_coverage: { model_method: "POISSON" } });
     expect(hasPriorUnpricedPrediction([noPrice], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")).toBe(true);
     expect(hasPriorUnpricedPrediction([make()], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")).toBe(false);
+  });
+
+  it("reuses a pending no-quote rejection when a later scan finds a valid price", () => {
+    const row = make({
+      odds: null,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      settlement_status: "pending",
+      verified: false,
+      data_coverage: { odds_status: "MISSING" },
+    });
+    expect(findReusableUnpricedPrediction(
+      [row], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("p1");
+  });
+
+  it("does not reuse priced, settled, verified, differently rejected or other-version forecasts", () => {
+    const base = {
+      odds: null,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      settlement_status: "pending",
+      verified: false,
+    };
+    const candidates = [
+      make({ ...base, id: "priced", odds: 1.8 }),
+      make({ ...base, id: "settled", settlement_status: "won" }),
+      make({ ...base, id: "verified", verified: true }),
+      make({ ...base, id: "other-reason", rejection_reason: "EV modelu jest niższe niż wymagane +3%." }),
+      make({ ...base, id: "other-version", model_version: "MONEYBALL D1 POISSON 0.9" }),
+    ];
+    expect(findReusableUnpricedPrediction(
+      candidates, "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )).toBeNull();
   });
 });
 
