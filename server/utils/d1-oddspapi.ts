@@ -2,7 +2,6 @@ import { sameFixtureCompetitionScope, teamNamesMatch } from "./api-football-team
 
 export const ODDSPAPI_BASE_URL = "https://api.oddspapi.io/v4";
 export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
-export const BELGIAN_PREMATCH_ODDS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 
 export interface OddsPapiAccountAccess {
@@ -223,15 +222,6 @@ export function mapOddsPapiSelection(
   }
 
   return null;
-}
-
-export function isFreshOddsPapiTimestamp(
-  value: unknown,
-  now = Date.now(),
-  maxAgeMs = BELGIAN_PREMATCH_ODDS_MAX_AGE_MS,
-): boolean {
-  const timestamp = Date.parse(String(value ?? ""));
-  return Number.isFinite(timestamp) && timestamp <= now && now - timestamp <= maxAgeMs;
 }
 
 /**
