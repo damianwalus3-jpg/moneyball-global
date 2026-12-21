@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Ticket, Trash2 } from "lucide-react";
@@ -345,7 +345,7 @@ function Kupony() {
               <strong>{navigationCouponDate === "all" ? "wszystkie daty" : navigationCouponDate === "today" ? "dzisiaj (Belgia)" : "wczoraj (Belgia)"}</strong>
             </span>
             <Button asChild size="sm" variant="outline">
-              <a href="/kupony?couponType=ALL&couponDate=all">Pokaż całą historię</a>
+              <Link to="/kupony" search={{ couponType: "ALL", couponDate: "all" }}>Pokaż całą historię</Link>
             </Button>
           </div>
         )}
