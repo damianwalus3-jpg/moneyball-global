@@ -30,8 +30,10 @@ Date: 2026-12-21 (Europe/Brussels)
 
 - Coupon-leg market, selection, probability and odds are read only from the persisted `coupon_legs` decision snapshot or the immutable quote snapshot written with that coupon. Current mutable prediction odds/probabilities/selections are never used to backfill missing historical decision values.
 - The active D1 coupon-page builder keeps the coupon visible when the historical prediction record is missing but the saved match link is available. Missing decision evidence remains visibly incomplete; it is not replaced with the latest model values.
-- Settled coupon cards display ledger payout/refund and ledger net profit. Open coupons display a clearly labelled potential return.
-- Missing ledger evidence produces a visible incomplete-finance warning.
+- Settled coupon cards in both `/kupony` and the main `/panel` display ledger payout/refund and ledger net profit. Open coupons display a clearly labelled potential return.
+- The main `/panel` applies the same clean-history whitelist as `/kupony` and Statistics; archived `EXTRA` coupons cannot silently appear in MEGA.
+- Settled PAPER coupons are labelled as outside the official financial balance and do not produce false missing-ledger warnings.
+- Missing ledger evidence on official coupons produces a visible incomplete-finance warning.
 - JACKPOT requires at least three stored legs (maximum 20 in finance calculation). Partial two-leg JACKPOT records do not receive a calculated AKO or combined probability, even when coupon-level AKO/potential-return columns contain values.
 - Coupon history cards show normalized legacy `canceled` and `cancelled` labels consistently.
 
@@ -45,6 +47,8 @@ Date: 2026-12-21 (Europe/Brussels)
 - Status normalization consistently supports both `cancelled` and legacy `canceled` values.
 - The Statistics headline uses the full official ledger. Per-type MAIN, MEGA, JACKPOT, TADZIA and TEST cards use the documented clean history from 17 December 2026. Historical `EXTRA` is excluded by the existing clean-history policy; it is not silently folded into MEGA.
 - The Tracker finance-type report now separates cancelled coupons from void/refund counts. It does not merge them into the same status label.
+- Both D1 manual-reconciliation and cancellation endpoints use a shared guard for legacy `canceled` and `cancelled` values: an already cancelled coupon cannot be reopened by a manual reconcile, while cancellation replay remains idempotent.
+- Retry upserts preserve the first return transaction's `occurred_at`; a retry can correct amount/note without rewriting the original ledger timestamp.
 - Manual refresh, result synchronization and coupon mutations invalidate/refetch coupon history, bankroll, finance-summary, Tracker and statistics queries so the app does not keep stale figures in cache.
 
 ### 4. Duplicate and retry safety
