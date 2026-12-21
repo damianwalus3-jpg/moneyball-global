@@ -1,4 +1,5 @@
 import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, DashboardSummary } from "./db";
+import type { CouponMarketCalibrationProfile } from "@/lib/coupon-market-calibration";
 import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import {
   brusselsDateKey,
@@ -778,6 +779,15 @@ export async function fetchD1CouponPageData(): Promise<CouponPageData> {
     "/api/d1/coupon-page-data",
   );
   return result.data;
+}
+
+export async function fetchD1CouponMarketCalibrationProfiles(): Promise<CouponMarketCalibrationProfile[]> {
+  const result = await d1Request<D1ApiEnvelope & {
+    profiles: CouponMarketCalibrationProfile[];
+    minimum_sample_size: number;
+    history_window_days: number;
+  }>("/api/d1/coupon-calibration");
+  return result.profiles;
 }
 
 export async function fetchD1LatestScanRun(): Promise<ScanRun | null> {

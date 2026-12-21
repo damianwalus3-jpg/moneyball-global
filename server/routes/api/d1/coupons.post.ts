@@ -31,6 +31,8 @@ import type { Match } from "../../../../src/lib/types";
 import { brusselsDayKey } from "../../../../src/lib/time";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
 import { selectFreshCouponQuoteForExpectedValue } from "../../../utils/d1-current-coupon-odds";
+import { calibrateCouponLegProbability, type CouponProbabilityDecision } from "../../../../src/lib/coupon-market-calibration";
+import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
 
 interface D1PredictionRow extends Record<string, unknown> {
   id: string;
@@ -269,6 +271,16 @@ export default defineHandler(async (event) => {
 
     const nowMs = Date.now();
     const minimumExpectedValue = input.options.couponType === "TADZIA" ? 0.05 : input.options.couponType === "JACKPOT" ? JACKPOT_MIN_EXPECTED_VALUE : 0.03;
+
+    // Shared, owner-scoped, prior-only profile; the same data drives client ranking
+    // and is independently recomputed here before any coupon can be written.
+    const couponMarketCalibration = await loadD1CouponMarketCalibrationProfiles(
+      db,
+      predictionsA,
+      predictionsB,
+      user.id,
+      nowMs,
+    );
     // MAIN, MEGA, JACKPOT and TADZIA are written in separate requests. Check against
     // previously saved active coupons and all same-day automatic coupon legs.
     const priorLegRows = await db.prepare(
@@ -300,6 +312,8 @@ export default defineHandler(async (event) => {
 
     const matchById = new Map(matches.map((match) => [match.id, match]));
     const currentQuoteByPredictionId = new Map<string, AcceptedCouponQuote>();
+    const effectiveProbabilityByPredictionId = new Map<string, number>();
+    const calibrationDecisionByPredictionId = new Map<string, CouponProbabilityDecision>();
     const usedMatchIds = new Set<string>();
     for (const predictionId of predictionIds) {
       const prediction = predictionById.get(predictionId)!;
@@ -333,6 +347,39 @@ export default defineHandler(async (event) => {
         }, 409);
       }
 
+      const calibrationDecision: CouponProbabilityDecision = prediction.model_version === "MONEYBALL D1 POISSON 1.0"
+        ? calibrateCouponLegProbability(
+            Number(prediction.probability),
+            prediction.market,
+            prediction.selection,
+            couponMarketCalibration,
+          )
+        : {
+            model_probability: Number(prediction.probability),
+            effective_probability: Number(prediction.probability),
+            haircut_percentage_points: 0,
+            calibration_sample: 0,
+            mean_predicted_probability_percent: null,
+            observed_hit_rate_percent: null,
+            overconfidence_gap_percentage_points: null,
+          };
+      if (calibrationDecision.effective_probability <= 65) {
+        return jsonResponse({
+          ok: false,
+          error: "CALIBRATION_ADJUSTED_PROBABILITY_TOO_LOW",
+          prediction_id: predictionId,
+          calibration_sample: calibrationDecision.calibration_sample,
+          model_probability: calibrationDecision.model_probability,
+          effective_probability: calibrationDecision.effective_probability,
+          haircut_percentage_points: calibrationDecision.haircut_percentage_points,
+          message: "Po korekcie wiarygodności tego rynku prawdopodobieństwo spadło do 65% lub niżej. Generator powinien przejść do następnego typu, bez obniżania progów.",
+        }, 409);
+      }
+      const probabilityForDecision = {
+        ...prediction,
+        probability: calibrationDecision.effective_probability,
+      };
+
       // Keep the immutable prediction quote as historical evidence. A new coupon
       // must independently use a quote captured within the six-hour live window.
       const coverage = prediction.data_coverage && typeof prediction.data_coverage === "object"
@@ -350,7 +397,7 @@ export default defineHandler(async (event) => {
             bookmaker: String(coverage["odds_bookmaker"] ?? ""),
             capturedAt: String(coverage["odds_captured_at"] ?? ""),
           }
-        : await findCurrentProviderCouponQuote(env?.ODDS, user.id, prediction, nowMs, minimumExpectedValue);
+        : await findCurrentProviderCouponQuote(env?.ODDS, user.id, probabilityForDecision, nowMs, minimumExpectedValue);
       if (!currentQuote) {
         return jsonResponse({
           ok: false,
@@ -359,12 +406,16 @@ export default defineHandler(async (event) => {
           message: "Nie znaleziono świeżego, potwierdzonego kursu dla tego samego meczu i rynku. Zachowany kurs historyczny nie wystarcza do nowego kuponu.",
         }, 409);
       }
-      if (input.options.couponType === "JACKPOT" && !hasMinimumJackpotLegProbability(prediction.probability)) {
+      if (input.options.couponType === "JACKPOT" && !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
         return jsonResponse({
           ok: false,
           error: "JACKPOT_PROBABILITY_TOO_LOW",
           prediction_id: predictionId,
-          message: "Każda noga JACKPOT wymaga prawdopodobieństwa modelu co najmniej 75%.",
+          model_probability: calibrationDecision.model_probability,
+          effective_probability: calibrationDecision.effective_probability,
+          haircut_percentage_points: calibrationDecision.haircut_percentage_points,
+          calibration_sample: calibrationDecision.calibration_sample,
+          message: "Każda noga JACKPOT wymaga prawdopodobieństwa po korekcie wiarygodności co najmniej 75%.",
         }, 409);
       }
       if (input.options.couponType === "MAIN" && !hasMinimumMainSingleOdds(currentQuote.odds)) {
@@ -375,7 +426,7 @@ export default defineHandler(async (event) => {
           message: "Każdy kupon MAIN wymaga świeżego, potwierdzonego kursu co najmniej 1,40. Wybierz kolejny typ bez obniżania progu.",
         }, 409);
       }
-      if (!hasMinimumCouponExpectedValue({ ...prediction, odds: currentQuote.odds } as never, minimumExpectedValue)) {
+      if (!hasMinimumCouponExpectedValue({ ...probabilityForDecision, odds: currentQuote.odds } as never, minimumExpectedValue)) {
         return jsonResponse({
           ok: false,
           error: "EXPECTED_VALUE_TOO_LOW",
@@ -386,6 +437,8 @@ export default defineHandler(async (event) => {
         }, 409);
       }
       currentQuoteByPredictionId.set(predictionId, currentQuote);
+      effectiveProbabilityByPredictionId.set(predictionId, calibrationDecision.effective_probability);
+      calibrationDecisionByPredictionId.set(predictionId, calibrationDecision);
 
       if (usedMatchIds.has(prediction.match_id)) {
         return jsonResponse({ ok: false, error: "MATCH_REPEATED_IN_COUPON_BATCH", match_id: prediction.match_id }, 409);
@@ -401,6 +454,8 @@ export default defineHandler(async (event) => {
       const selectedWithQuotes = selected.map((prediction) => ({
         prediction,
         quote: currentQuoteByPredictionId.get(prediction.id)!,
+        effectiveProbability: effectiveProbabilityByPredictionId.get(prediction.id) ?? Number(prediction.probability),
+        calibration: calibrationDecisionByPredictionId.get(prediction.id) ?? null,
       }));
       if (selectedWithQuotes.some((item) => !item.quote)) {
         return jsonResponse({ ok: false, error: "ODDS_NOT_CURRENT" }, 409);
@@ -443,8 +498,18 @@ export default defineHandler(async (event) => {
         bookmaker: quote.bookmaker,
         captured_at: quote.capturedAt,
       }));
+      const calibrationEvidence = selectedWithQuotes
+        .filter((item) => (item.calibration?.haircut_percentage_points ?? 0) > 0)
+        .map(({ prediction, calibration, effectiveProbability }) =>
+          prediction.market + "/" + prediction.selection + ": P " +
+          Number(prediction.probability).toFixed(1) + "% → " + effectiveProbability.toFixed(1) +
+          "% (N=" + calibration!.calibration_sample + ", korekta " +
+          calibration!.haircut_percentage_points.toFixed(1) + " pp)"
+        ).join(" | ");
       const couponNotes = [
         input.options.notes?.trim() ?? "",
+        "EV i łączne P kuponu liczone po korekcie historycznej wiarygodności rynku; źródłowe P prognozy pozostaje niezmienione.",
+        calibrationEvidence ? "COUPON_MARKET_CALIBRATION_V1: " + calibrationEvidence : "",
         "Kursy potwierdzone przy zapisie kuponu: " + quoteEvidence,
         "CURRENT_ODDS_SNAPSHOT_V1:" + JSON.stringify(quoteEvidenceSnapshot),
       ].filter(Boolean).join(" | ");
@@ -474,7 +539,7 @@ export default defineHandler(async (event) => {
         createdAt,
         couponNotes,
         odds,
-        selected.reduce((total, prediction) => total * (Number(prediction.probability) / 100), 1) * 100,
+        selectedWithQuotes.reduce((total, item) => total * (item.effectiveProbability / 100), 1) * 100,
       ));
 
       for (const [legIndex, item] of selectedWithQuotes.entries()) {
@@ -494,7 +559,7 @@ export default defineHandler(async (event) => {
           prediction.match_id,
           prediction.market,
           prediction.selection,
-          prediction.probability,
+          item.effectiveProbability,
         ));
       }
 
