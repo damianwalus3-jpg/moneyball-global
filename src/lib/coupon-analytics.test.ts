@@ -161,6 +161,20 @@ describe("coupon analytics", () => {
       .toMatchObject({ complete: false, payout: null, netProfit: null });
     expect(getCouponLedgerFinancials({ ...base, recorded_stake: 4.98 }))
       .toMatchObject({ complete: false, payout: null, netProfit: null });
+    expect(getCouponLedgerFinancials({ ...base, recorded_return: 5 }))
+      .toMatchObject({ complete: false, payout: null, netProfit: null });
+    expect(getCouponLedgerFinancials({
+      status: "cancelled", stake: 5, recorded_return: 4.5, return_transaction_count: 1,
+      recorded_stake: 5, stake_transaction_count: 1, source_class: "MODEL",
+    })).toMatchObject({ complete: false, payout: null, netProfit: null });
+    expect(getCouponLedgerFinancials({
+      status: "cancelled", stake: 5, recorded_return: 5.5, return_transaction_count: 1,
+      recorded_stake: 5, stake_transaction_count: 1, source_class: "MODEL",
+    })).toMatchObject({ complete: false, payout: null, netProfit: null });
+    expect(getCouponLedgerFinancials({
+      status: "cancelled", stake: 5, recorded_return: 5, return_transaction_count: 1,
+      recorded_stake: 5, stake_transaction_count: 1, source_class: "MODEL",
+    })).toEqual({ payout: 5, netProfit: 0, complete: true });
     expect(getCouponLedgerFinancials({
       status: "cancelled", stake: 0, recorded_return: 0, return_transaction_count: 0,
       recorded_stake: 0, stake_transaction_count: 0, source_class: "MODEL",
