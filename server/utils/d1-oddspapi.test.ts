@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isFreshOddsPapiTimestamp,
+  isValidOddsPapiChangedAt,
   isOddsPapiKeyConfigured,
   mapOddsPapiSelection,
   oddsPapiRequestUrl,
@@ -85,5 +86,18 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
     expect(isFreshOddsPapiTimestamp("2026-12-16T23:59:59.000Z", now)).toBe(false);
     expect(isFreshOddsPapiTimestamp("2026-12-17T07:00:00.000Z", now)).toBe(false);
     expect(isFreshOddsPapiTimestamp(null, now)).toBe(false);
+  });
+
+  it("treats bookmakerChangedAt as a last-change time, not an age limit", () => {
+    const now = Date.parse("2026-12-21T15:00:00.000Z");
+    expect(isValidOddsPapiChangedAt("2026-12-18T10:00:00.000Z", now)).toBe(true);
+    expect(isValidOddsPapiChangedAt("2026-12-21T15:01:00.000Z", now)).toBe(false);
+    expect(isValidOddsPapiChangedAt("not-a-timestamp", now)).toBe(false);
+  });
+
+  it("rejects first-half markets rather than mapping them as full-match prices", () => {
+    expect(mapOddsPapiSelection({ marketType: "1x2", period: "p1" }, "Home")).toBeNull();
+    expect(mapOddsPapiSelection({ marketType: "totals", period: "firsthalf", handicap: 1.5 }, "Over"))
+      .toBeNull();
   });
 });
