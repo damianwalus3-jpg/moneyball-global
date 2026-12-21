@@ -7,9 +7,9 @@ Current main SHA at checkpoint: `58158f01457cc3dad9892aba54afe110fde3ff43`
 
 ## Progress
 
-**Stage 3: 85% (estimated gate-based progress, not a raw code-line metric).**
+**Stage 3: 87.5% (estimated gate-based progress, not a raw code-line metric).**
 
-The implementation, regression coverage and multiple production releases are in place. PR #408 closed an additional implementation-reliability gate for preserving an active Highlightly pagination cursor across rotating D1 batches; exact-head CI and production Cloudflare deployment both passed. The remaining 15% is primarily real-world verification that cannot be replaced by unit tests or unauthenticated health endpoints.
+The implementation, regression coverage and multiple production releases are in place. PR #408 closed the cursor-preservation implementation gate; PR #410 added an independent read-only production check of the durable cursor row. Exact-head CI, Cloudflare builds and production deploys passed. A real 439-result date now has a directly confirmed persisted cursor at offset 200/439. The remaining 12.5% is primarily the later resume/completion Cron and real settlement/UI verification; it cannot be replaced by unit tests or an unauthenticated health endpoint.
 
 ## PRs merged to main and verified
 
@@ -160,6 +160,23 @@ No bankroll, coupon, result or transaction was manually edited or settled during
   1. First run: offset 0 → next offset 200 (observed above).
   2. Next Highlightly Cron at approximately `2026-12-21T23:15:26Z`: must report `provider_cursor_resumed=true`, `provider_offset_start=200`; with two pages it should return next offset 400.
   3. Following Cron at approximately `2026-12-21T23:45:26Z`: should start at offset 400, read the remaining 39 records, and clear the cursor (`provider_next_offset=null`, `provider_has_more_pages=false`).
-- **Progress remains 85%.** The first half of the live cursor gate is now observed; do not credit the full gate until offset 200 is seen on the next Cron and offset 400 completes the date. The 2-page/100-item request cap has not been raised.
+- **Progress is now 87.5%.** The first half of the live cursor gate is directly observed: health reads a valid durable D1 cursor for 2026-12-19, offset 200 of 439, 239 remaining. Do not credit the second half until a later Cron actually resumes at offset 200 and a following Cron completes from offset 400. The 2-page/100-item request cap has not been raised.
 
 The same health read still showed all four D1 databases ready at 17/17 migrations. Finance integrity remained clean (zero missing required returns, duplicate return coupons, wrong return amounts, stake-count mismatches, bankroll balance mismatches or missing balance values); the 24-hour official aggregate was two settled losses and zero wins, so there is still no actual production winning-coupon return example. `production_cutover=false` remains unchanged.
+
+
+## Addendum — PR #410 direct production cursor read and 87.5% gate update (2026-12-21 22:54 UTC)
+
+- PR #410: https://github.com/damianwalus3-jpg/moneyball-global/pull/410. Adds a read-only, sanitized `highlightly_pagination_cursor` property to `/api/d1/health`.
+- PR #410 CI run `50918639743`: SUCCESS; tests, Edge type-check, TypeScript, Worker build, Cron validation and Wrangler dry-run all passed.
+- Cloudflare PR preview `0f064aa5-ed28-4b70-b205-814eac25401b`: SUCCESS.
+- PR #410 merged to `main` as `5c8a5ecefa1bdcf1c11c835e71522bb3604f13a9`.
+- Post-merge Moneyball CI `50919063766`: SUCCESS.
+- Production deploy `50919063762`: SUCCESS.
+- Production Worker version: `daf3fa2c-2c53-4670-b364-0588a990aa08`.
+- Production health now directly reads only the `highlightly_results_pagination_v1` row and reports sanitized metadata; it never exposes the raw cursor JSON or user/match/coupon identifiers.
+- Direct live production result: `status=valid`, date `2026-12-19`, `next_offset=200`, `total_count=439`, `remaining_count=239`, `updated_at=2026-12-21T22:45:27.281Z`. This confirms D1 actually persisted the cursor; it is stronger than relying only on the previous sync summary's `provider_next_offset=200`.
+- All four D1 databases remain ready at 17/17 migrations. Finance integrity counters remain zero for missing required returns, duplicate returns, lost coupons with returns, amount mismatches, stake-count mismatches, bankroll balance mismatches and missing balances. `production_cutover=false`.
+- Coupon reconciliation readiness, pending selection, pending match and pending Highlightly diagnostics are currently all empty. Therefore there is no real production coupon leg ready for safe settlement, and the 24-hour official aggregate remains two losses / zero wins; no actual production winning-coupon return example is yet available.
+- **Stage 3 is now 87.5%.** The durable first-page cursor persistence is fully verified. Remaining live pagination gate: next Cron must show `provider_cursor_resumed=true`, `provider_offset_start=200`; the subsequent run must start at 400 and clear the cursor after the remaining 39 provider records. No provider request-budget increase was made.
+- Further remaining Stage 3 gates: one real production winning coupon with exactly one correct return, a complete due-result → prediction → coupon leg → ledger trace, and authenticated Android E2E for Kupony/Historia/Bankroll/Statystyki/Tracker. Do not manufacture test data in production or change the bankroll to simulate a win.
