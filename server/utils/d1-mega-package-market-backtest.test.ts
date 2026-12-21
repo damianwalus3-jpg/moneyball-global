@@ -100,6 +100,10 @@ describe("settled MEGA package market-ranking backtest", () => {
           decision_quote_phase: "prematch",
           decision_quote_suspended: false,
           decision_market_consensus_status: "FRESH_COMPLETE",
+          market_consensus_snapshot: {
+            ...historicSnapshot,
+            captured_at: new Date(createdAt + 60_000).toISOString(),
+          },
           decision_market_consensus_snapshot: {
             ...historicSnapshot,
             captured_at: capturedAt,

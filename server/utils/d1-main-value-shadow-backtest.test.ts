@@ -32,34 +32,32 @@ describe("MAIN VALUE shadow backtest", () => {
   });
 
   it("allows an older OddsPapi last-change timestamp only when capture and polling are fresh", () => {
-    const rows = dayPicks(1);
-    const kickoff = Date.parse(rows[0]!.kickoff_at);
-    rows[0] = {
-      ...rows[0]!,
-      odds_source: "OddsPapi",
-      odds_captured_at: new Date(kickoff - 60 * 60 * 1000).toISOString(),
-      odds_provider_polled_at: new Date(kickoff - 60 * 60 * 1000).toISOString(),
-      odds_price_timestamp: new Date(kickoff - 36 * 60 * 60 * 1000).toISOString(),
-    };
+    const rows = dayPicks(1).map((row) => {
+      const kickoff = Date.parse(row.kickoff_at);
+      return {
+        ...row,
+        odds_source: "OddsPapi",
+        odds_captured_at: new Date(kickoff - 60 * 60 * 1000).toISOString(),
+        odds_provider_polled_at: new Date(kickoff - 60 * 60 * 1000).toISOString(),
+        odds_price_timestamp: new Date(kickoff - 36 * 60 * 60 * 1000).toISOString(),
+      };
+    });
     const accepted = buildMainValueShadowBacktest(rows);
     expect(accepted.eligible_days).toBe(1);
 
-    rows[0] = {
-      ...rows[0]!,
-      odds_provider_polled_at: new Date(kickoff - 7 * 60 * 60 * 1000).toISOString(),
-    };
-    const stalePoll = buildMainValueShadowBacktest(rows);
-    expect(stalePoll.eligible_days).toBe(0);
+    const stalePoll = rows.map((row) => ({
+      ...row,
+      odds_provider_polled_at: new Date(Date.parse(row.kickoff_at) - 7 * 60 * 60 * 1000).toISOString(),
+    }));
+    expect(buildMainValueShadowBacktest(stalePoll).eligible_days).toBe(0);
   });
 
   it("still rejects a stale API-Football price timestamp", () => {
-    const rows = dayPicks(1);
-    const kickoff = Date.parse(rows[0]!.kickoff_at);
-    rows[0] = {
-      ...rows[0]!,
+    const rows = dayPicks(1).map((row) => ({
+      ...row,
       odds_source: "API-Football",
-      odds_price_timestamp: new Date(kickoff - 7 * 60 * 60 * 1000).toISOString(),
-    };
+      odds_price_timestamp: new Date(Date.parse(row.kickoff_at) - 7 * 60 * 60 * 1000).toISOString(),
+    }));
     expect(buildMainValueShadowBacktest(rows).eligible_days).toBe(0);
   });
 
