@@ -30,7 +30,7 @@ function Statystyki(){
  ] as const;
  return <div><PageHeader eyebrow="Wyniki decyzji i finanse" title="Statystyki" description="Skuteczność prognoz, jakość decyzji i wynik finansowy w oparciu o zapisane oraz zweryfikowane dane." actions={<Button variant="outline" onClick={()=>void q.refetch()} disabled={q.isFetching}>Odśwież</Button>}/>
   <section className="surface-hero mb-4 flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
-   <div><div className="eyebrow text-primary">Bilans finansowy</div><div className={`num mt-1 text-3xl font-bold sm:text-4xl ${s.finance.net_profit>=0?"text-success":"text-destructive"}`}>{fmtMoney(s.finance.net_profit)}</div><p className="mt-1 text-xs text-muted-foreground">Wynik netto zarejestrowany w statystykach MONEYBALL.</p></div>
+   <div><div className="eyebrow text-primary">Bilans finansowy</div><div className={`num mt-1 text-3xl font-bold sm:text-4xl ${s.finance.net_profit==null?"text-muted-foreground":s.finance.net_profit>=0?"text-success":"text-destructive"}`}>{s.finance.net_profit==null?"—":fmtMoney(s.finance.net_profit)}</div><p className="mt-1 text-xs text-muted-foreground">{s.finance.ledger_incomplete>0?"Niepełny rejestr kuponów — wynik netto jest ukryty do czasu naprawy księgowania.":"Wynik netto zarejestrowany w zweryfikowanym rejestrze kuponów."}</p></div>
    <div className="rounded-xl border border-border/80 bg-background/30 px-3 py-2 text-right"><div className="eyebrow">Aktualny bankroll</div><div className="num mt-1 text-xl font-semibold">{s.finance.bankroll==null?"—":fmtMoney(s.finance.bankroll)}</div></div>
   </section>
   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -331,9 +331,9 @@ function Statystyki(){
    <p className="mt-3 text-[11px] text-muted-foreground">Raport obejmuje WYBRANE typy, z wynikiem zweryfikowanym, z modelu MONEYBALL D1 POISSON 1.0. Próg 30 obserwacji jest wyłącznie minimalnym ostrzeżeniem dla raportu; automatyczna kalibracja i zmiana kuponów pozostają wyłączone do czasu walidacji chronologicznej.</p>
   </section>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5"><h2 className="font-bold uppercase">Wynik finansowy</h2><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-   <div><div className="eyebrow">Suma stawek</div><div className="num text-xl font-semibold">{fmtMoney(s.finance.total_staked)}</div></div>
-   <div><div className="eyebrow">Zwroty</div><div className="num text-xl font-semibold">{fmtMoney(s.finance.total_returned)}</div></div>
-   <div><div className="eyebrow">Zysk / strata netto</div><div className="num text-xl font-semibold text-muted-foreground">{fmtMoney(s.finance.net_profit)}</div></div>
+   <div><div className="eyebrow">Suma stawek</div><div className="num text-xl font-semibold">{s.finance.total_staked==null?"—":fmtMoney(s.finance.total_staked)}</div></div>
+   <div><div className="eyebrow">Zwroty</div><div className="num text-xl font-semibold">{s.finance.total_returned==null?"—":fmtMoney(s.finance.total_returned)}</div></div>
+   <div><div className="eyebrow">Zysk / strata netto</div><div className="num text-xl font-semibold text-muted-foreground">{s.finance.net_profit==null?"—":fmtMoney(s.finance.net_profit)}</div></div>
   </div></section>
   <section className="surface-card mt-4 p-4"><h2 className="mb-3 font-bold uppercase">Decyzje według rynku</h2>{s.markets.length===0?<p className="text-sm text-muted-foreground">Brak zapisanych decyzji.</p>:<div className="grid gap-2">{s.markets.map(m=><div key={m.market} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-sm"><strong>{m.market}</strong><span>Łącznie {m.total} · zatwierdzone {m.approved} · odrzucone {m.rejected}</span></div>)}</div>}</section>
   <p className="mt-3 text-xs text-muted-foreground">Skuteczność obejmuje tylko rozliczone prognozy. Nie jest gwarancją przyszłych wyników.</p>
