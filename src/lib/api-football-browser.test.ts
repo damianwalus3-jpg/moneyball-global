@@ -229,7 +229,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const noContent = new Response(null, { status: 204 });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
-      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1021, "Premier League", "England", "League", true)], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1021, "Premier League", "England", "League", false)], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
       .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }))
       .mockResolvedValueOnce(noContent);
