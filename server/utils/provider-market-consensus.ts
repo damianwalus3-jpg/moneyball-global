@@ -317,6 +317,18 @@ export function buildMarketConsensusSnapshots(
   );
 }
 
+/**
+ * Final consensus snapshots are only valid after the provider's full odds
+ * pagination is committed. A partial set may be missing bookmakers/pages.
+ */
+export function buildMarketConsensusSnapshotsIfComplete(
+  quotes: readonly MarketConsensusQuote[],
+  oddsPaginationComplete: boolean,
+  nowMs = Date.now(),
+): MarketConsensusSnapshot[] {
+  return oddsPaginationComplete ? buildMarketConsensusSnapshots(quotes, nowMs) : [];
+}
+
 /** Read-only current-market shadow report. It never writes to coupon or prediction rows. */
 export function buildMarketOddsShadowReport(
   quotes: readonly MarketConsensusQuote[],
