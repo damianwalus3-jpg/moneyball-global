@@ -150,6 +150,12 @@ export function oddsPapiFixtureMatchesApp(
   return Number.isSafeInteger(statusId) && statusId === 0;
 }
 
+/** Standard full-time soccer markets only; the OddsPapi catalogue marks player props separately. */
+export function isOddsPapiStandardSoccerMarket(value: Record<string, unknown>): boolean {
+  return value["sportId"] === 10 && value["playerProp"] === false &&
+    String(value["period"] ?? "").trim().toLowerCase() === "fulltime";
+}
+
 export function mapOddsPapiSelection(
   market: Record<string, unknown>,
   outcomeName: string,
@@ -177,7 +183,7 @@ export function mapOddsPapiSelection(
 
   if (type.includes("double") || name.includes("double chance")) {
     const compact = outcome.replace(/[^a-z0-9]+/g, "");
-    const selection = ["1x", "homedraw", "homeordraw", "homedraw", "homeordraw"].includes(compact)
+    const selection = ["1x", "homedraw", "homeordraw"].includes(compact)
       ? "1X"
       : ["x2", "drawaway", "draworaway"].includes(compact)
         ? "X2"
