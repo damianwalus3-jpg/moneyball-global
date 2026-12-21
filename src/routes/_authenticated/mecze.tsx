@@ -14,6 +14,7 @@ import { calibrateCouponLegProbability } from "@/lib/coupon-market-calibration";
 import { isActivePredictionVersion, isCouponCandidateForFreshQuote, isKickoffToday, buildSingleCouponBatch, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, dailyCouponPackageRequestId, isCouponCandidateAvailable, europeanFixtureKey } from "@/lib/domain";
 import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
+import { getRecentTeamMatches } from "@/lib/match-form-display";
 import { canGenerateAutomaticCouponsAfterScan, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -67,6 +68,13 @@ function pick(market:string,value:string){
 function form(value:unknown){
  const x=value&&typeof value==="object"?value as R:{};
  return String(x["wins"]??0)+"W · "+String(x["draws"]??0)+"R · "+String(x["losses"]??0)+"P";
+}
+function averageLabel(value:unknown){
+ const n=num(value);
+ return n==null?"—":n.toFixed(2);
+}
+function recentResultLabel(result:string){
+ return result==="W"?"Wygrana":result==="D"?"Remis":"Porażka";
 }
 type AutomaticCouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 type AutomaticCouponReport = {
@@ -1077,7 +1085,35 @@ function Mecze(){
          <div><span className="text-muted-foreground">Zwrot z 5 €</span><div className="num font-semibold">{gross==null?"—":gross.toFixed(2)+" €"}</div></div>
         </div>
         {odds!=null&&<div className="mt-1 text-xs text-muted-foreground">{val(cov["odds_bookmaker"])} · kurs z {when(cov["odds_captured_at"])}</div>}
-        <div className="mt-2 grid grid-cols-2 gap-2 text-xs"><div className="rounded bg-muted/50 p-2"><strong>{val(match["home_team"])}</strong><div className="text-muted-foreground">{form(cov["home_form"])}</div></div><div className="rounded bg-muted/50 p-2"><strong>{val(match["away_team"])}</strong><div className="text-muted-foreground">{form(cov["away_form"])}</div></div></div>
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+         {([
+          {label:val(match["home_team"]),snapshot:cov["home_form"],teamMatches:getRecentTeamMatches(cov["home_form"])},
+          {label:val(match["away_team"]),snapshot:cov["away_form"],teamMatches:getRecentTeamMatches(cov["away_form"])},
+         ] as const).map(team=>{
+          const snapshot=team.snapshot&&typeof team.snapshot==="object"?team.snapshot as R:{};
+          return <div key={team.label} className="rounded bg-muted/50 p-2 text-xs">
+           <strong>{team.label}</strong>
+           <div className="mt-1 text-muted-foreground">Forma z maks. 10 meczów: {form(snapshot)}</div>
+           <div className="mt-1 text-muted-foreground">Historia: {val(snapshot["matches"],"0")} meczów · dom {val(snapshot["home_matches"],"0")} / wyjazd {val(snapshot["away_matches"],"0")}</div>
+           <div className="text-muted-foreground">Średnie gole: strzelone {averageLabel(snapshot["avg_goals_for"])} · stracone {averageLabel(snapshot["avg_goals_against"])}</div>
+           <details className="mt-2 rounded border border-border/70 p-2">
+            <summary className="cursor-pointer font-medium">Ostatnie 5 spotkań ({team.teamMatches.length})</summary>
+            {team.teamMatches.length===0
+             ?<p className="mt-2 text-muted-foreground">Brak poprawnych, zapisanych szczegółów ostatnich meczów.</p>
+             :<div className="mt-2 space-y-2">
+              {team.teamMatches.map((game,index)=><div key={game.date+"-"+game.opponent+"-"+index} className="border-t border-border/60 pt-2 first:border-0 first:pt-0">
+               <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-muted-foreground">{when(game.date)} · {game.venue==="HOME"?"Dom":game.venue==="AWAY"?"Wyjazd":"Miejsce n/d"}</span>
+                <span className="font-semibold">{game.goalsFor}:{game.goalsAgainst} · {recentResultLabel(game.result)}</span>
+               </div>
+               <div>{game.opponent}</div>
+               <div className="text-muted-foreground">xG: {game.expectedGoalsFor==null?"n/d":game.expectedGoalsFor.toFixed(2)} : {game.expectedGoalsAgainst==null?"n/d":game.expectedGoalsAgainst.toFixed(2)}</div>
+              </div>)}
+             </div>}
+           </details>
+          </div>;
+         })}
+        </div>
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{val(p["rejection_reason"]??p["rationale"])}</p>
        </div>;
       })}
