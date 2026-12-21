@@ -7,6 +7,9 @@ export interface ExistingPredictionQuote {
   odds: number | null;
   created_at: string;
   verdict?: string | null;
+  rejection_reason?: string | null;
+  settlement_status?: string | null;
+  verified?: boolean | number;
   data_coverage: Record<string, unknown> | string | null;
   storage?: "main" | "a" | "b";
 }
@@ -111,6 +114,36 @@ export function findFrozenPredictionQuote(
     if (frozen) return frozen;
   }
   return null;
+}
+
+
+/**
+ * Return a still-pending, rejected forecast whose only blocker was the absence
+ * of a fresh quote. When a later scan finally receives a valid price, the
+ * caller can update this row instead of creating a second prediction for the
+ * same model/match/market/selection.
+ */
+export function findReusableUnpricedPrediction(
+  rows: ExistingPredictionQuote[],
+  matchId: string,
+  market: string,
+  selection: string,
+  modelVersion: string,
+): ExistingPredictionQuote | null {
+  const candidates = rows
+    .filter((row) =>
+      row.match_id === matchId &&
+      row.model_version === modelVersion &&
+      row.market.toUpperCase() === market.toUpperCase() &&
+      row.selection.toUpperCase() === selection.toUpperCase() &&
+      row.odds == null &&
+      String(row.verdict ?? "").toUpperCase() === "ODRZUCONY" &&
+      String(row.rejection_reason ?? "") === "Brak świeżego, potwierdzonego kursu bukmacherskiego." &&
+      String(row.settlement_status ?? "pending").toLowerCase() === "pending" &&
+      !(row.verified === true || Number(row.verified) === 1),
+    )
+    .sort(compareCreatedAt);
+  return candidates[candidates.length - 1] ?? null;
 }
 
 /** Return the newest no-price forecast so repeated scans do not create duplicate rejects. */
