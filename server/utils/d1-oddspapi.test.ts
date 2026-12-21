@@ -47,6 +47,13 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
     expect(mapOddsPapiSelection({ marketType: "Totals", handicap: "2.5" }, "Over 2.5")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
   });
 
+  it("reads a supported total-goal line from the outcome when market metadata omits the handicap", () => {
+    expect(mapOddsPapiSelection({ marketType: "Total Goals" }, "Under 3.5"))
+      .toEqual({ market: "GOALS", selection: "UNDER_3.5" });
+    expect(mapOddsPapiSelection({ marketName: "Total Goals" }, "Over 2.5"))
+      .toEqual({ market: "GOALS", selection: "OVER_2.5" });
+  });
+
   it("rejects unknown markets and unsupported goal lines", () => {
     expect(mapOddsPapiSelection({ marketName: "Correct Score" }, "1-0")).toBeNull();
     expect(mapOddsPapiSelection({ marketType: "Totals", handicap: "4.5" }, "Over 4.5")).toBeNull();
