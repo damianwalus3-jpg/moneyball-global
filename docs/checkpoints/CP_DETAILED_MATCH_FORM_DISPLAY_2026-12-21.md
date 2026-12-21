@@ -26,6 +26,10 @@ Match cards previously showed only the W/D/L summary (for example 6W · 2R · 2P
 
 ## Release status
 
-- Implementation and unit tests committed on branch `feat/detailed-team-form-match-analysis-20261221`.
-- PR and Moneyball CI validation are pending.
-- Not merged or deployed to production at this checkpoint.
+- PR #391 merged to main as `b79faabceb21f8c0b0cd6a9e7b775c6cae53f668`.
+- PR CI #50814141812: SUCCESS; 745 tests across 79 files; Deno checks, TypeScript, build, scheduled-handler and Wrangler dry-run all passed.
+- Post-merge Moneyball CI #50814385918: SUCCESS.
+- Cloudflare deploy #50814386198: SUCCESS. Live Worker version `9b17be29-760b-4686-adb2-b939ef2de054` at https://moneyball-global.damianwalus3.workers.dev.
+- Production health: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; all four D1 databases ready at 17/17 migrations, no missing tables. No new D1 migrations were needed.
+- Authenticated Android `/mecze` acceptance remains pending: verify the detailed last-five panels on a real match with available snapshots, while preserving the browser-local API-Football key. No scan or paid provider request was triggered by deployment.
+- No model, coupon, odds, stake, bankroll or historical data changes; no performance/hit-rate improvement is claimed without settled forward evidence.

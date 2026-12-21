@@ -1,6 +1,6 @@
 # MONEYBALL GLOBAL 2.0 — durable project state
 
-Last verified: 2026-12-17 (Europe/Brussels)
+Last verified: 2026-12-21 (Europe/Brussels)
 
 ## Current verified update — PR #143: full history diagnostics and shard prediction ordering (2026-12-17)
 
@@ -1936,3 +1936,17 @@ The new `moneyball_manual_prediction_scan_page` RPC uses the strict helper. The 
 - Nadal wymagany jest jeden skan Android /mecze po wdrożeniu, z zachowaniem lokalnego klucza i kursora. Należy potwierdzić liczbę stron, kompletność historii, dostępność świeżych kursów i wynik automatycznej generacji. Nie wykonano skanu użytkownika ani dodatkowego płatnego wywołania API w ramach tego wdrożenia.
 - Nie zmieniono modelu Poissona, kalibracji, progów P/EV, świeżości kursów, zasad bukmacherów, struktur kuponów MAIN/MEGA/JACKPOT/TADZIA, stawek, bankrolla ani istniejących zapisów.
 - Nie deklaruje się wzrostu skuteczności kuponów — potrzebna jest późniejsza walidacja na rozliczonych kuponach.
+
+
+
+## 2026-12-21 — complete single-pass scan + detailed match cards deployed
+
+- **Single-pass scan:** PR #390 merged to main as `31cfc64d763c873b7370f3a5482174749f6c1328`. Replaced the artificial five-page odds limit with the existing hard ceiling of 100 pages per user-triggered scan. All available pages are now fetched sequentially in one invocation when confirmed API-Football per-minute/daily quota allows it; 220 ms pacing remains. Real provider limit/errors preserve the cursor and mark the scan partial; no false complete state.
+- **Detailed analysis cards:** PR #391 merged to main as `b79faabceb21f8c0b0cd6a9e7b775c6cae53f668`. Each fixture card now presents a single home/away team-analysis panel with form over up to 10 previous matches, total/home/away history counts, average goals for/against, and an expandable list of the exact last five results with date, opponent, venue and team-perspective score. xG is shown only when the saved historic row contains valid xG; missing xG remains n/d. The summary appears once per match card rather than repeating for each market.
+- The recent-five display reads the existing pre-kickoff `home_form.last5` / `away_form.last5` snapshot. It makes no new provider calls and does not change model calculations or input history. Invalid or incomplete rows are omitted; W/D/L is derived from the verified score.
+- PR #391 CI #50814141812: SUCCESS; **745 tests across 79 files**; Deno checks, TypeScript, build, generated scheduled-handler validation and Wrangler Worker dry-run all passed.
+- Post-merge main CI #50814385918: SUCCESS. Cloudflare production deploy #50814386198: SUCCESS. Live Worker version: `9b17be29-760b-4686-adb2-b939ef2de054` at https://moneyball-global.damianwalus3.workers.dev.
+- Production health: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`, API-Football key configured. All four D1 databases (main, predictions_a, predictions_b, odds) ready at 17/17 migrations with no missing tables. The release needed no new D1 migrations.
+- The first post-release authenticated Android `/mecze` scan remains required to validate the actual daily response, final odds page count, complete history status, fresh bookmaker quotes and generated coupon report. The API key remains on the user's device; this deployment did not trigger a user scan or additional paid API calls.
+- `production_cutover=false` remains. Supabase is still preserved as rollback; this release does not claim decommission/cutover.
+- No changes to Poisson parameters, model probabilities, market calibration, P/EV thresholds, odds freshness, bookmaker locking, coupon structures, stakes, bankroll or historical records. No hit-rate or profitability improvement is claimed until future coupons settle and are measured.
