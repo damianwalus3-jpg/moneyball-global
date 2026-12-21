@@ -98,6 +98,12 @@ describe("coupon market calibration", () => {
       created_at: new Date(NOW - 3).toISOString(),
     });
     base.push({
+      ...base[4]!,
+      id: "test",
+      source_class: "TEST",
+      created_at: new Date(NOW - 4).toISOString(),
+    });
+    base.push({
       ...base[3]!,
       id: "future",
       created_at: new Date(NOW + 60_000).toISOString(),
