@@ -260,9 +260,15 @@ export function buildSettledMarketConsensusComparison(
     const marketProbability = finitePercent(value["probability_percent"]);
     const bookmakerCount = Number(value["bookmakers"]);
     const capturedAt = Date.parse(String(value["captured_at"] ?? ""));
+    const kickoffAt = Date.parse(String(value["kickoff_at"] ?? ""));
+    const snapshotSpreadMs = Number(value["snapshot_spread_ms"]);
     if (String(value["method"] ?? "") !== "PROPORTIONAL_NO_VIG_MEDIAN" ||
+        String(value["market"] ?? "").toUpperCase() !== String(row.market).toUpperCase() ||
+        String(value["selection"] ?? "").toUpperCase() !== String(row.selection).toUpperCase() ||
         marketProbability == null || !Number.isSafeInteger(bookmakerCount) || bookmakerCount < 2 ||
-        !Number.isFinite(capturedAt) || capturedAt > createdAt) continue;
+        !Number.isFinite(capturedAt) || capturedAt > createdAt ||
+        !Number.isFinite(kickoffAt) || capturedAt >= kickoffAt || createdAt >= kickoffAt ||
+        !Number.isFinite(snapshotSpreadMs) || snapshotSpreadMs < 0 || snapshotSpreadMs > 15 * 60 * 1000) continue;
     const key = row.match_id + "|" + row.market + "|" + row.selection;
     const current = latest.get(key);
     const currentTime = Date.parse(String(current?.created_at ?? ""));
