@@ -8,6 +8,7 @@ import {
   oddsPapiRequestUrl,
   oddsPapiFixtureMatchesApp,
   oddsPapiTeamKey,
+  isOddsPapiStandardSoccerMarket,
   resolveOddsPapiAccountAccess,
 } from "./d1-oddspapi";
 
@@ -18,6 +19,26 @@ describe("OddsPapi fixture odds coverage", () => {
     expect(hasOddsPapiSoccerFixtureOdds({ sportId: 10 })).toBe(false);
     expect(hasOddsPapiSoccerFixtureOdds({ sportId: "10", hasOdds: true })).toBe(false);
     expect(hasOddsPapiSoccerFixtureOdds({ sportId: 11, hasOdds: true })).toBe(false);
+  });
+});
+
+describe("OddsPapi market catalogue scope", () => {
+  it("accepts only explicitly standard full-time soccer markets", () => {
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, playerProp: false, period: "fulltime",
+    })).toBe(true);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, playerProp: true, period: "fulltime",
+    })).toBe(false);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, period: "fulltime",
+    })).toBe(false);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 11, playerProp: false, period: "fulltime",
+    })).toBe(false);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, playerProp: false, period: "1st_half",
+    })).toBe(false);
   });
 });
 
