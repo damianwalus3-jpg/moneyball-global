@@ -40,23 +40,42 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
   });
 
   it("maps supported full-time, double-chance, BTTS and goal-total outcomes", () => {
-    expect(mapOddsPapiSelection({ marketType: "1X2" }, "Home")).toEqual({ market: "1X2", selection: "1" });
-    expect(mapOddsPapiSelection({ marketName: "Full Time Result" }, "The Draw")).toEqual({ market: "1X2", selection: "X" });
-    expect(mapOddsPapiSelection({ marketName: "Double Chance" }, "Home or Draw")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
-    expect(mapOddsPapiSelection({ marketName: "Both Teams to Score" }, "Yes")).toEqual({ market: "GOALS", selection: "BTTS_YES" });
-    expect(mapOddsPapiSelection({ marketType: "Totals", handicap: "2.5" }, "Over 2.5")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
+    expect(mapOddsPapiSelection({ marketType: "1X2", period: "fulltime" }, "Home")).toEqual({ market: "1X2", selection: "1" });
+    expect(mapOddsPapiSelection({ marketName: "Full Time Result", period: "fulltime" }, "The Draw")).toEqual({ market: "1X2", selection: "X" });
+    expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Home or Draw")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
+    expect(mapOddsPapiSelection({ marketName: "Both Teams to Score", period: "fulltime" }, "Yes")).toEqual({ market: "GOALS", selection: "BTTS_YES" });
+    expect(mapOddsPapiSelection({ marketType: "Totals", period: "fulltime", handicap: 2.5 }, "Over 2.5")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
   });
 
   it("reads a supported total-goal line from the outcome when market metadata omits the handicap", () => {
-    expect(mapOddsPapiSelection({ marketType: "Total Goals" }, "Under 3.5"))
+    expect(mapOddsPapiSelection({ marketType: "Total Goals", period: "fulltime" }, "Under 3.5"))
       .toEqual({ market: "GOALS", selection: "UNDER_3.5" });
-    expect(mapOddsPapiSelection({ marketName: "Total Goals" }, "Over 2.5"))
+    expect(mapOddsPapiSelection({ marketName: "Total Goals", period: "fulltime" }, "Over 2.5"))
       .toEqual({ market: "GOALS", selection: "OVER_2.5" });
   });
 
   it("rejects unknown markets and unsupported goal lines", () => {
-    expect(mapOddsPapiSelection({ marketName: "Correct Score" }, "1-0")).toBeNull();
-    expect(mapOddsPapiSelection({ marketType: "Totals", handicap: "4.5" }, "Over 4.5")).toBeNull();
+    expect(mapOddsPapiSelection({ marketName: "Correct Score", period: "fulltime" }, "1-0")).toBeNull();
+    expect(mapOddsPapiSelection({ marketType: "Totals", period: "fulltime", handicap: "4.5" }, "Over 4.5")).toBeNull();
+  });
+
+  it("rejects markets from other periods and when the provider's total line disagrees with the outcome", () => {
+    expect(mapOddsPapiSelection({
+      marketType: "1x2", marketName: "Full Time Result", period: "1st_half",
+    }, "Home")).toBeNull();
+    expect(mapOddsPapiSelection({
+      marketType: "totals", marketName: "Over Under Full Time", period: "fulltime", handicap: 3.5,
+    }, "Over 2.5")).toBeNull();
+    expect(mapOddsPapiSelection({
+      marketType: "totals", period: "fulltime", handicap: "2.5/3",
+    }, "Over")).toBeNull();
+    expect(mapOddsPapiSelection({
+      marketType: "totals", period: "fulltime", handicap: 2.5,
+    }, "Over")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
+  });
+
+  it("fails closed when the provider omits the match period", () => {
+    expect(mapOddsPapiSelection({ marketType: "1x2" }, "Home")).toBeNull();
   });
 
   it("requires a real, non-future timestamp within the six-hour freshness window", () => {
