@@ -109,6 +109,10 @@ export interface Coupon {
   recorded_return?: number | null;
   /** Number of return transactions recorded for this coupon. */
   return_transaction_count?: number;
+  /** Number of stake transactions recorded for this coupon. */
+  stake_transaction_count?: number;
+  /** Signed stake amount recorded in bankroll_transactions. */
+  recorded_stake?: number | null;
   total_odds?: number | null;
   combined_probability?: number | null;
   source_class?: SourceClass | null;
