@@ -19,6 +19,7 @@ import {
 import {
   D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET,
   summarizeD1HighlightlyPaginationCursor,
+  summarizeD1HighlightlyRunHistory,
 } from "../../../utils/d1-highlightly-results-sync";
 
 interface DatabaseInspection {
@@ -165,6 +166,7 @@ export default defineHandler(async (event) => {
   let automaticResultsSync: Record<string, unknown> | null = null;
   let highlightlyResultsSync: Record<string, unknown> | null = null;
   let highlightlyPaginationCursor: Record<string, unknown> = { status: "unavailable" };
+  let highlightlyRecentRuns: ReturnType<typeof summarizeD1HighlightlyRunHistory> | null = null;
   try {
     automaticResultsSync = await env.DB?.prepare(
       "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
@@ -191,6 +193,18 @@ export default defineHandler(async (event) => {
       highlightlyPaginationCursor = summarizeD1HighlightlyPaginationCursor(cursorRow?.last_id ?? null);
     } catch {
       highlightlyPaginationCursor = { status: "unavailable" };
+    }
+  }
+
+  if (env.DB) {
+    try {
+      const recentRuns = await env.DB.prepare(
+        "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, matched_fixtures, verified_results_saved, provider_errors, summary " +
+        "FROM moneyball_highlightly_sync_runs ORDER BY scheduled_at DESC LIMIT 5",
+      ).all<Record<string, unknown>>();
+      highlightlyRecentRuns = summarizeD1HighlightlyRunHistory(recentRuns.results ?? []);
+    } catch {
+      highlightlyRecentRuns = null;
     }
   }
 
@@ -266,6 +280,7 @@ export default defineHandler(async (event) => {
     automatic_results_sync: automaticResultsSync,
     highlightly_results_sync: highlightlyResultsSync,
     highlightly_pagination_cursor: highlightlyPaginationCursor,
+    highlightly_recent_runs: highlightlyRecentRuns,
     coupon_reconciliation_readiness: couponReconciliationReadiness,
     pending_coupon_leg_selections: pendingCouponLegSelections,
     pending_coupon_leg_match_diagnostics: pendingCouponLegMatchDiagnostics,

@@ -155,6 +155,99 @@ export function parseD1HighlightlyPaginationCursor(
   }
 }
 
+export interface D1HighlightlyRunHealthSummary {
+  scheduled_at: string | null;
+  completed_at: string | null;
+  status: string;
+  due_matches: number;
+  provider_dates_requested: number;
+  provider_date_selected: string | null;
+  provider_offset_start: number | null;
+  provider_next_offset: number | null;
+  provider_has_more_pages: boolean | null;
+  provider_cursor_resumed: boolean | null;
+  provider_quota_exhausted: boolean | null;
+  provider_pages_fetched: number | null;
+  provider_matches_available: number | null;
+  provider_events_parsed_for_date: number | null;
+  cursor_date_matches_loaded: number | null;
+  matched_fixtures: number;
+  verified_results_saved: number;
+  provider_errors_count: number;
+}
+
+function safeJsonObject(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  if (typeof value !== "string" || value.trim() === "") return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function safeFiniteInteger(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  const numeric = Number(value);
+  return Number.isSafeInteger(numeric) ? numeric : null;
+}
+
+function safeBoolean(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+/**
+ * Reduce stored Highlightly runs to pagination/throughput counters only.
+ * Never return provider samples, team names, scores, IDs, raw errors or raw summary JSON.
+ */
+export function summarizeD1HighlightlyRunHistory(
+  rows: Array<Record<string, unknown>>,
+): D1HighlightlyRunHealthSummary[] {
+  return rows.map((row) => {
+    const summary = safeJsonObject(row["summary"]);
+    let providerErrors: unknown[] = [];
+    const errorValue = row["provider_errors"] ?? summary["provider_errors"];
+    if (typeof errorValue === "string") {
+      try {
+        const parsed: unknown = JSON.parse(errorValue);
+        if (Array.isArray(parsed)) providerErrors = parsed;
+      } catch {
+        providerErrors = [];
+      }
+    } else if (Array.isArray(errorValue)) {
+      providerErrors = errorValue;
+    }
+    const numberFrom = (key: string) => safeFiniteInteger(summary[key]);
+    const rawStatus = String(row["status"] ?? "unknown").trim().toLowerCase();
+    return {
+      scheduled_at: typeof row["scheduled_at"] === "string" ? row["scheduled_at"] : null,
+      completed_at: typeof row["completed_at"] === "string" ? row["completed_at"] : null,
+      status: rawStatus || "unknown",
+      due_matches: safeFiniteInteger(row["due_matches"]) ?? 0,
+      provider_dates_requested: safeFiniteInteger(row["provider_dates_requested"]) ?? 0,
+      provider_date_selected: typeof summary["provider_date_selected"] === "string"
+        ? summary["provider_date_selected"]
+        : null,
+      provider_offset_start: numberFrom("provider_offset_start"),
+      provider_next_offset: numberFrom("provider_next_offset"),
+      provider_has_more_pages: safeBoolean(summary["provider_has_more_pages"]),
+      provider_cursor_resumed: safeBoolean(summary["provider_cursor_resumed"]),
+      provider_quota_exhausted: safeBoolean(summary["provider_quota_exhausted"]),
+      provider_pages_fetched: numberFrom("provider_pages_fetched"),
+      provider_matches_available: numberFrom("provider_matches_available"),
+      provider_events_parsed_for_date: numberFrom("provider_events_parsed_for_date"),
+      cursor_date_matches_loaded: numberFrom("cursor_date_matches_loaded"),
+      matched_fixtures: safeFiniteInteger(row["matched_fixtures"]) ?? 0,
+      verified_results_saved: safeFiniteInteger(row["verified_results_saved"]) ?? 0,
+      provider_errors_count: providerErrors.length,
+    };
+  });
+}
+
 export type D1HighlightlyPaginationCursorHealth =
   | { status: "none" | "invalid" }
   | {
