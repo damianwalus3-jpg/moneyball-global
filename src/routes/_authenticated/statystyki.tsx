@@ -261,6 +261,34 @@ function Statystyki(){
   </section>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">Kalibracja całych kuponów</div><h2 className="mt-1 font-bold uppercase">Czy łączne P kuponu odpowiada rzeczywistej skuteczności?</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Porównujemy zapisane przy tworzeniu łączne prawdopodobieństwo kuponu z wynikiem całego kuponu. Wygrana oznacza, że wszystkie nogi wygrały; przegrana — co najmniej jedna noga przegrała. JACKPOT pokazujemy osobno według faktycznej liczby nóg.</p></div>
+    <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Pełne kupony</div><div className="num text-2xl font-bold">{s.coupon_package_quality.eligible_coupons}</div></div>
+   </div>
+   <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <div className="rounded-xl border border-border p-3"><div className="eyebrow">Kupony w próbie</div><div className="num mt-1 text-xl font-bold">{s.coupon_package_quality.eligible_coupons}</div></div>
+    <div className="rounded-xl border border-border p-3"><div className="eyebrow">Wykluczone rekordy</div><div className="num mt-1 text-xl font-bold">{s.coupon_package_quality.excluded_coupons}</div></div>
+    <div className="rounded-xl border border-border p-3"><div className="eyebrow">Minimalna próba / grupa</div><div className="num mt-1 text-xl font-bold">{s.coupon_package_quality.minimum_sample_size}</div></div>
+   </div>
+   {s.coupon_package_quality.status==="insufficient_sample"&&<p className="mt-3 text-sm text-muted-foreground">Próba jest jeszcze mała. Traktuj wyniki poszczególnych grup jako wstępne, dopóki grupa nie osiągnie minimum {s.coupon_package_quality.minimum_sample_size} rozliczonych kuponów.</p>}
+   {s.coupon_package_quality.groups.length===0?<p className="mt-3 text-sm text-muted-foreground">Brak kompletnych, rozliczonych kuponów z poprawnym łącznym P w czystej historii od 17.12.2026.</p>:<div className="mt-3 overflow-x-auto">
+    <table className="w-full min-w-[850px] text-sm">
+     <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="py-2 pr-3">Typ / nogi</th><th className="py-2 pr-3 text-right">N</th><th className="py-2 pr-3 text-right">Wygrane / przegrane</th><th className="py-2 pr-3 text-right">Skuteczność</th><th className="py-2 pr-3 text-right">Śr. zapisane P</th><th className="py-2 pr-3 text-right">Różnica trafność − P</th><th className="py-2 pr-3 text-right">Brier</th><th className="py-2 text-right">Log loss</th></tr></thead>
+     <tbody>{s.coupon_package_quality.groups.map(group=><tr key={group.coupon_type+"|"+group.leg_count} className="border-b border-border/70">
+      <td className="py-2 pr-3 font-medium">{group.coupon_type==="MAIN"?"MAIN":group.coupon_type==="MEGA"?"MEGA":group.coupon_type==="JACKPOT"?"JACKPOT":"TADZIA"} · {group.leg_count} {group.leg_count===1?"noga":"nogi"}</td>
+      <td className="num py-2 pr-3 text-right">{group.sample}{group.sample_warning?"*":""}</td>
+      <td className="num py-2 pr-3 text-right">{group.wins} / {group.losses}</td>
+      <td className="num py-2 pr-3 text-right">{fmtPct(group.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{fmtPct(group.mean_predicted_probability_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{group.calibration_gap_percentage_points>0?"+":""}{group.calibration_gap_percentage_points.toFixed(1)} pp</td>
+      <td className="num py-2 pr-3 text-right">{group.brier_score.toFixed(4)}</td>
+      <td className="num py-2 text-right">{group.log_loss.toFixed(3)}</td>
+     </tr>)}</tbody>
+    </table>
+   </div>}
+   <p className="mt-3 text-[11px] text-muted-foreground">{s.coupon_package_quality.note} Ujemna różnica oznacza, że zapisane P było wyższe od zaobserwowanej skuteczności (możliwa nadmierna pewność). Dodatnia oznacza, że kupony wygrywały częściej, niż wskazywało zapisane P. Gwiazdka oznacza próbę poniżej {s.coupon_package_quality.minimum_sample_size}. Raport nie zmienia jeszcze selekcji kuponów.</p>
+  </section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
     <div><div className="eyebrow text-primary">MEGA · backtest pakietów</div><h2 className="mt-1 font-bold uppercase">Ranking 6 nóg po rezerwacji 3 MAIN</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Porównanie odtwarza dwie paczki MEGA po trzy zdarzenia dziennie. Trzy najlepsze unikalne mecze Moneyball są najpierw rezerwowane dla MAIN. Następnie te same sześć miejsc MEGA rankujemy według P modelu, P rynku bez marży, średniej 50/50 lub konserwatywnego minimum. Uwzględniamy wyłącznie zatwierdzone, rozliczone typy z EV ≥ 3%, potwierdzonym kursem i zsynchronizowaną migawką rynku.</p></div>
     <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Dni z kompletną pulą</div><div className="num text-2xl font-bold">{s.mega_package_market_backtest.eligible_days}</div></div>
    </div>
