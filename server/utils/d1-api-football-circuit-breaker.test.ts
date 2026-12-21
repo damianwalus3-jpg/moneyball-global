@@ -72,7 +72,8 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(sql).toContain("results_sync_in_progress");
     expect(sql).toContain("json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_until')");
     expect(sql).not.toContain("instr(COALESCE(provider_errors");
-    expect(sql).toContain("ORDER BY blocked_until_ms DESC LIMIT 1");
+    expect(sql).toContain("ORDER BY blocked_until_ms DESC, scheduled_at DESC, id DESC LIMIT 1");
+    expect((sql.match(/scheduled_at DESC, id DESC LIMIT 1/g) ?? [])).toHaveLength(3);
     expect(sql).toContain("WITH cooldown_candidates(blocked_until_ms, source, failure_code) AS (VALUES");
     expect(sql).not.toMatch(/\bUNION(?:\s+ALL)?\b/i);
     expect(sql).not.toContain("INSERT");
