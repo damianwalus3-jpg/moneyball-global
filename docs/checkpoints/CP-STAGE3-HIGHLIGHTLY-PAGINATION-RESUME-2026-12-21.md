@@ -92,3 +92,18 @@ Branch: `fix/highlightly-resume-two-page-pagination-20261221`
 - This confirms the new Worker executes Highlightly successfully and a date fitting within 200 results now completes rather than hitting the old unconditional page-budget error.
 - This does not yet test resuming a date above 200. The earlier failed 21:15 run happened before PR #402 was deployed and, by design, did not have a saved cursor. The first later date with `totalCount>200` must produce a partial cursor and the next invocation must show the saved offset in `provider_cursor_resumed=true`.
 - Production health still showed zero pending coupon leg diagnostics after the 21:30 main result sync, so no active coupon legs were waiting at the time of this 21:45 read. The large-date pagination test can still be validated on the general result queue if the same 355-item date is selected.
+
+
+## Additional D1 cursor persistence coverage prepared on a follow-up branch
+
+The PR #402 suite already covered the provider page algorithm and cursor parser. A final audit found that the durable D1 repository functions were not directly exercised.
+
+The follow-up branch:
+- Exports the internal `readD1HighlightlyPaginationCursor`, `saveD1HighlightlyPaginationCursor` and `clearD1HighlightlyPaginationCursor` functions for direct testing; production logic is unchanged.
+- Adds a D1-compatible in-memory mock for the existing `moneyball_import_state` table.
+- Verifies that a saved date / offset 200 / total 355 is read back exactly on a later invocation.
+- Verifies that malformed/stale state is cleared and not resumed.
+- Verifies that clearing the Highlightly cursor does not delete the unrelated OpenFootball archive import cursor.
+- Verifies that a failed D1 cursor write throws `HIGHLIGHTLY_PAGINATION_CURSOR_SAVE_FAILED` instead of silently advancing.
+
+This closes a test-coverage gap in the D1 cursor repository layer. It does not replace the required live production test of a selected date above 200 records, which must still show offset 0 → 200 and then a later run resuming from the stored offset.
