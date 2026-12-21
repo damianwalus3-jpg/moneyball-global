@@ -67,6 +67,7 @@ export interface D1HighlightlyPaginationCursor {
   nextOffset: number;
   totalCount: number;
   updatedAt: string;
+  notBefore?: string;
 }
 
 export const D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET = "highlightly_results_pagination_v1";
@@ -88,14 +89,17 @@ export function parseD1HighlightlyPaginationCursor(
     const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
       && Number.isFinite(dateValue.getTime())
       && dateValue.toISOString().slice(0, 10) === date;
+    const notBefore = typeof value.notBefore === "string" ? value.notBefore : undefined;
+    const notBeforeMs = notBefore ? Date.parse(notBefore) : null;
     if (!validDate || !Number.isSafeInteger(nextOffset) || nextOffset < HIGHLIGHTLY_PAGE_SIZE
       || nextOffset % HIGHLIGHTLY_PAGE_SIZE !== 0 || !Number.isSafeInteger(totalCount)
       || totalCount <= nextOffset || !Number.isFinite(updatedAtMs)
       || updatedAtMs > now.getTime() + 5 * 60 * 1000
-      || now.getTime() - updatedAtMs > D1_HIGHLIGHTLY_PAGINATION_CURSOR_MAX_AGE_MS) {
+      || now.getTime() - updatedAtMs > D1_HIGHLIGHTLY_PAGINATION_CURSOR_MAX_AGE_MS
+      || (notBefore && !Number.isFinite(notBeforeMs))) {
       return null;
     }
-    return { date, nextOffset, totalCount, updatedAt };
+    return { date, nextOffset, totalCount, updatedAt, ...(notBefore ? { notBefore } : {}) };
   } catch {
     return null;
   }
@@ -521,6 +525,11 @@ export interface HighlightlySyncSummary {
   provider_date_selected?: string | null;
   selected_date_is_coupon_priority?: boolean;
   coupon_matches_selected_date?: number;
+  provider_offset_start?: number;
+  provider_next_offset?: number | null;
+  provider_has_more_pages?: boolean;
+  provider_cursor_resumed?: boolean;
+  provider_quota_exhausted?: boolean;
   provider_events_parsed_for_date?: number;
   provider_invalid_events?: number;
   d1_candidates_for_date?: number;
