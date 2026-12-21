@@ -808,8 +808,9 @@ export function buildSingleCouponBatch<T extends { match_id: string; fixture_key
 }
 
 /**
- * Build a sequence of coupons without repeating an exact selection. Other
- * markets from an already-used fixture remain eligible for later coupons.
+ * Build MAIN singles on distinct fixtures. Alternative markets stay available
+ * in the source pool until one selection from that fixture is accepted; after
+ * a successful coupon, the automatic daily package reserves the whole fixture.
  */
 export function buildSingleCouponBatchSeries<T extends {
   id: string;
@@ -828,16 +829,16 @@ export function buildSingleCouponBatchSeries<T extends {
     const next = buildSingleCouponBatch(remaining, 1)[0];
     if (!next?.length) break;
     output.push(next);
-    const selected = new Set(next.map(couponCandidateMarketSelectionKey));
+    const selectedFixtures = new Set(next.map(couponFixtureKey));
     for (let cursor = remaining.length - 1; cursor >= 0; cursor -= 1) {
       const candidate = remaining[cursor];
-      if (candidate && selected.has(couponCandidateMarketSelectionKey(candidate))) remaining.splice(cursor, 1);
+      if (candidate && selectedFixtures.has(couponFixtureKey(candidate))) remaining.splice(cursor, 1);
     }
   }
   return output;
 }
 
-/** Build several MEGA coupons, allowing a different market from the same fixture on another coupon. */
+/** Build MEGA coupons on disjoint fixture sets; alternatives remain available for server-rejection retries. */
 export function buildCouponBatchSeries<T extends {
   id: string;
   match_id: string;

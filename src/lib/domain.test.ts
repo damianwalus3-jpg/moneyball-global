@@ -225,7 +225,7 @@ describe("cross-coupon market selection reuse", () => {
     expect(europeanFixtureMarketSelectionKey(fixtureKey, null, null)).toBe(fixtureKey);
   });
 
-  it("allows MAIN singles to reuse a fixture only with a different selection", () => {
+  it("builds MAIN singles on distinct fixtures while keeping rejected-market alternatives available", () => {
     const candidates = [
       { id: "match-1-main", match_id: "match-1", fixture_key: fixtureKey, market: "1X2", selection: "1", probability: 88 },
       { id: "match-1-goals", match_id: "match-1", fixture_key: fixtureKey, market: "GOALS", selection: "OVER_2.5", probability: 82 },
@@ -233,10 +233,42 @@ describe("cross-coupon market selection reuse", () => {
     ];
     const result = buildSingleCouponBatchSeries(candidates, 2);
     expect(result).toHaveLength(2);
-    expect(result.map((coupon) => coupon[0]?.id)).toEqual(["match-1-main", "match-1-goals"]);
+    expect(result.map((coupon) => coupon[0]?.id)).toEqual(["match-1-main", "match-2-main"]);
+    // The alternate market remains available after the first market is rejected by the server.
+    expect(isCouponCandidateAvailable(
+      candidates[1]!,
+      new Set<string>(),
+      new Set(["match-1-main"]),
+      new Set<string>(),
+    )).toBe(true);
   });
 
-  it("allows MEGA coupon batches to reuse the same fixtures through different picks on separate coupons", () => {
+  it("builds MEGA coupons from disjoint fixtures and does not fabricate a second triple from alternate markets", () => {
+    const candidates = [
+      { id: "a-main", match_id: "a", fixture_key: "a", market: "1X2", selection: "1", probability: 90 },
+      { id: "a-goals", match_id: "a", fixture_key: "a", market: "GOALS", selection: "OVER_2.5", probability: 84 },
+      { id: "b-main", match_id: "b", fixture_key: "b", market: "1X2", selection: "1", probability: 89 },
+      { id: "b-goals", match_id: "b", fixture_key: "b", market: "GOALS", selection: "OVER_2.5", probability: 83 },
+      { id: "c-main", match_id: "c", fixture_key: "c", market: "1X2", selection: "1", probability: 88 },
+      { id: "c-goals", match_id: "c", fixture_key: "c", market: "GOALS", selection: "OVER_2.5", probability: 82 },
+      { id: "d-main", match_id: "d", fixture_key: "d", market: "1X2", selection: "1", probability: 81 },
+      { id: "d-goals", match_id: "d", fixture_key: "d", market: "GOALS", selection: "OVER_2.5", probability: 77 },
+      { id: "e-main", match_id: "e", fixture_key: "e", market: "1X2", selection: "1", probability: 80 },
+      { id: "e-goals", match_id: "e", fixture_key: "e", market: "GOALS", selection: "OVER_2.5", probability: 76 },
+      { id: "f-main", match_id: "f", fixture_key: "f", market: "1X2", selection: "1", probability: 79 },
+      { id: "f-goals", match_id: "f", fixture_key: "f", market: "GOALS", selection: "OVER_2.5", probability: 75 },
+    ];
+    const result = buildCouponBatchSeries(candidates, 2);
+    expect(result).toHaveLength(2);
+    expect(result.every((coupon) => coupon.length === 3)).toBe(true);
+    expect(result.every((coupon) => new Set(coupon.map((leg) => leg.match_id)).size === 3)).toBe(true);
+    expect(new Set(result.flat().map((leg) => leg.match_id)).size).toBe(6);
+    expect(result[0]?.map((leg) => leg.match_id)).toEqual(["a", "b", "c"]);
+    expect(result[1]?.map((leg) => leg.match_id)).toEqual(["d", "e", "f"]);
+    expect(result[1]?.some((leg) => leg.market === "GOALS" && ["a","b","c"].includes(leg.match_id))).toBe(false);
+  });
+
+  it("returns only one complete MEGA when exactly three unique fixtures exist", () => {
     const candidates = [
       { id: "a-main", match_id: "a", fixture_key: "a", market: "1X2", selection: "1", probability: 90 },
       { id: "a-goals", match_id: "a", fixture_key: "a", market: "GOALS", selection: "OVER_2.5", probability: 84 },
@@ -246,12 +278,8 @@ describe("cross-coupon market selection reuse", () => {
       { id: "c-goals", match_id: "c", fixture_key: "c", market: "GOALS", selection: "OVER_2.5", probability: 82 },
     ];
     const result = buildCouponBatchSeries(candidates, 2);
-    expect(result).toHaveLength(2);
-    expect(result.every((coupon) => coupon.length === 3)).toBe(true);
-    expect(result.every((coupon) => new Set(coupon.map((leg) => leg.match_id)).size === 3)).toBe(true);
-    expect(result[0]?.map((leg) => leg.market)).toEqual(["1X2", "1X2", "1X2"]);
-    expect(result[1]?.map((leg) => leg.market)).toEqual(["GOALS", "GOALS", "GOALS"]);
-    expect(result[0]?.map((leg) => leg.match_id)).toEqual(result[1]?.map((leg) => leg.match_id));
+    expect(result).toHaveLength(1);
+    expect(result[0]?.map((leg) => leg.match_id)).toEqual(["a","b","c"]);
   });
 });
 

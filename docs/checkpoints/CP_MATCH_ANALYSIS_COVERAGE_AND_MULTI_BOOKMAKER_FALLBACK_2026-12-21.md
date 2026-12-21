@@ -180,3 +180,14 @@ Data: 2026-12-21
 - Added a regression case for a match starting 3h01m before kickoff (eligible) and a match starting exactly 3h before kickoff (excluded), in addition to the at/after-kickoff exclusions.
 - This change reduces near-same-day history rather than guessing that a result was already known. It does not change model coefficients, market thresholds, odds rules, or coupon logic.
 - The three-hour delay is a conservative availability proxy, not a provider-supplied final-whistle timestamp. Chronological benchmarks and CI must pass before this audit item is considered verified.
+
+
+## Stage 2 audit addendum — distinct fixtures across the daily coupon package
+
+- Found a mismatch between the intended daily package structure and the live automatic selector: MAIN singles and separate MEGA coupons could reuse one fixture through a different market selection. This contradicted the package-level 12-unique-fixture construction tested elsewhere and concentrated risk across correlated picks.
+- Updated `buildSingleCouponBatchSeries` and `buildCouponBatchSeries` to reserve every accepted fixture across coupons in the same generated series. Each MAIN single now uses a different fixture, and two MEGA coupons use six distinct fixtures rather than reusing the same three through alternate markets.
+- Updated the daily automatic generator to reserve the fixture after a coupon batch is successfully saved, and to seed fixture reservations from today's previously generated automatic coupons. This prevents a second partial-generation attempt later the same day from silently recycling a match in another market.
+- Importantly, a prediction rejected by the server does **not** reserve its fixture. Its alternate 1X2 / Double Chance / Goals market remains available during the retry loop. Only after a valid market selection is saved is the entire fixture reserved for the remaining daily package.
+- Partial supply behavior remains: MAIN writes as many eligible singles as exist; MEGA writes only complete three-leg coupons; JACKPOT writes only when at least three eligible distinct fixtures and all fresh-price / P / EV / total-odds rules pass. No weak or incomplete MEGA is manufactured.
+- Added regression tests for three MAIN singles on distinct matches, disjoint MEGA fixture sets, a one-MEGA-only supply of exactly three fixtures, and preservation of an alternate market after a rejected prediction.
+- This is a package-diversity/integrity correction. It does not claim improved prediction accuracy or profitability. Full CI is required before considering Stage 2 code verification complete.
