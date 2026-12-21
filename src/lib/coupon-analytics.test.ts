@@ -4,6 +4,8 @@ import {
   couponMatchesAnalyticsFilter,
   couponMatchesExactGroup,
   getCouponAnalyticsType,
+  isSettledCouponStatus,
+  normalizeCouponStatus,
   summarizeCoupons,
   getCouponLedgerFinancials,
   type CouponAnalyticsRecord,
@@ -30,6 +32,14 @@ function coupon(
 }
 
 describe("coupon analytics", () => {
+  it("normalizes legacy canceled spellings consistently across reports and history", () => {
+    expect(normalizeCouponStatus(" CANCELED ")).toBe("canceled");
+    expect(normalizeCouponStatus("Cancelled")).toBe("cancelled");
+    expect(normalizeCouponStatus("in play")).toBe("in_play");
+    expect(isSettledCouponStatus(" CANCELED ")).toBe(true);
+    expect(isSettledCouponStatus("cancelled")).toBe(true);
+    expect(isSettledCouponStatus("pending")).toBe(false);
+  });
   it("counts unique coupon IDs only once", () => {
     const rows = [
       coupon("same", "MAIN", "won"),
