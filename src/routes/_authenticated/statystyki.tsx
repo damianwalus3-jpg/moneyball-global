@@ -212,6 +212,28 @@ function Statystyki(){
   </section>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">Shadow · rozliczone prognozy</div><h2 className="mt-1 font-bold uppercase">Moneyball vs zapisany konsensus rynku</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Dla tych samych typów porównujemy prawdopodobieństwo Poissona z medianą kursów bez marży, zapisaną przed typowaniem na podstawie co najmniej dwóch bukmacherów. Niższy Brier oznacza lepszą jakość prognozy.</p></div>
+    <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Wspólna próba</div><div className="num text-2xl font-bold">{s.market_consensus_settlement.sample}</div></div>
+   </div>
+   {s.market_consensus_settlement.groups.length===0?<p className="mt-3 text-sm text-muted-foreground">Brak jeszcze rozliczonych prognoz z zapisanym, przedmeczowym konsensusem minimum dwóch bukmacherów. Nowe skany zaczną budować tę próbę; wcześniejsze prognozy bez snapshotu nie są uzupełniane wstecz.</p>:<div className="mt-3 overflow-x-auto">
+    <table className="w-full min-w-[880px] text-sm">
+     <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="py-2 pr-3">Rynek / typ</th><th className="py-2 pr-3 text-right">N</th><th className="py-2 pr-3 text-right">Trafność</th><th className="py-2 pr-3 text-right">Śr. P Moneyball</th><th className="py-2 pr-3 text-right">Brier M.</th><th className="py-2 pr-3 text-right">Śr. P rynku</th><th className="py-2 pr-3 text-right">Brier rynku</th><th className="py-2 text-right">Przewaga Brier</th></tr></thead>
+     <tbody>{s.market_consensus_settlement.groups.map(group=><tr key={group.market+"|"+group.selection} className="border-b border-border/70">
+      <td className="py-2 pr-3 font-medium">{group.market==="1X2"?"1X2":group.market==="DOUBLE_CHANCE"?"Double Chance":"Gole / BTTS"} · {group.selection}</td>
+      <td className="num py-2 pr-3 text-right">{group.sample}{group.sample_warning?"*":""}</td>
+      <td className="num py-2 pr-3 text-right">{fmtPct(group.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{fmtPct(group.mean_model_probability_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{group.model_brier_score.toFixed(3)}</td>
+      <td className="num py-2 pr-3 text-right">{fmtPct(group.mean_market_probability_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{group.market_brier_score.toFixed(3)}</td>
+      <td className="num py-2 text-right">{group.model_brier_improvement_vs_market>0?"+":""}{group.model_brier_improvement_vs_market.toFixed(3)}</td>
+     </tr>)}</tbody>
+    </table>
+   </div>}
+   <p className="mt-3 text-[11px] text-muted-foreground">Dodatnia przewaga Brier oznacza niższy błąd Moneyball niż konsensusu rynku. Gwiazdka oznacza próbę mniejszą niż {s.market_consensus_settlement.minimum_sample_size}; żadna zmiana modelu lub kuponów nie jest automatycznie uruchamiana na podstawie tego raportu.</p>
+  </section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
     <div><div className="eyebrow text-primary">Kontrola błędu prognoz</div><h2 className="mt-1 font-bold uppercase">Kalibracja według rynku i wyboru</h2><p className="mt-1 text-xs text-muted-foreground">Średnie prawdopodobieństwo zestawiamy z faktycznym odsetkiem trafień. Brier i log loss mierzą błąd probabilistyczny — niższa wartość jest lepsza.</p></div>
     <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Zweryfikowane typy</div><div className="num text-2xl font-bold">{s.market_calibration.sample}</div></div>
    </div>
