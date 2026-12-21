@@ -3,6 +3,7 @@ import {
   calculatePoissonPicks,
   expectedValuePercent,
   modelCoverage,
+  roundProbability,
   summarizeTeamForm,
   type HistoricalMatchRow,
 } from "../../server/utils/d1-prediction-engine";
@@ -26,6 +27,15 @@ const rows: HistoricalMatchRow[] = fixtures.map(([home, away, hs, as], index) =>
   home_score: hs,
   away_score: as,
 }));
+
+describe("model probability precision", () => {
+  it("preserves sub-tenth percentage precision for value and EV gates", () => {
+    expect(roundProbability(0.651234567)).toBe(65.123457);
+    expect(roundProbability(0.67050001)).toBe(67.050001);
+    expect(roundProbability(1.2)).toBe(100);
+    expect(roundProbability(-0.2)).toBe(0);
+  });
+});
 
 describe("D1 Poisson prediction engine", () => {
   it("uses only the selected team's verified recent results", () => {
