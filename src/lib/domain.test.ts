@@ -1089,6 +1089,10 @@ describe("coupon persistence eligibility", () => {
       verdict: "ODRZUCONY",
       rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
     }))).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("a-market-specific", "m1", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+    }))).toBe(true);
     expect(isEligibleCouponPredictionForFreshQuote(prediction("b", "m2", 78, {
       verdict: "ODRZUCONY",
       rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
