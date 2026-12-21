@@ -163,11 +163,13 @@ export function mapOddsPapiSelection(
   if (period !== "fulltime") return null;
 
   if (type === "1x2" || name.includes("full time result") || name === "match winner") {
-    const selection = ["1", "home", "home win"].includes(outcome)
+    // Official OddsPapi /markets catalogue uses 1 / X / 2; retain the
+    // translated Home / Draw / Away aliases for bookmaker-specific labels.
+    const selection = ["1", "home", "home win", "home team"].includes(outcome)
       ? "1"
-      : ["x", "draw", "the draw"].includes(outcome)
+      : ["x", "draw", "the draw", "tie"].includes(outcome)
         ? "X"
-        : ["2", "away", "away win"].includes(outcome)
+        : ["2", "away", "away win", "away team"].includes(outcome)
           ? "2"
           : null;
     return selection ? { market: "1X2", selection } : null;
@@ -175,7 +177,7 @@ export function mapOddsPapiSelection(
 
   if (type.includes("double") || name.includes("double chance")) {
     const compact = outcome.replace(/[^a-z0-9]+/g, "");
-    const selection = ["1x", "homedraw", "homeordraw"].includes(compact)
+    const selection = ["1x", "homedraw", "homeordraw", "homedraw", "homeordraw"].includes(compact)
       ? "1X"
       : ["x2", "drawaway", "draworaway"].includes(compact)
         ? "X2"
