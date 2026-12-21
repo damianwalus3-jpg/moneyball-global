@@ -891,8 +891,8 @@ describe("fresh bookmaker quote validation", () => {
       odds_lock_policy: "FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
       odds_locked_at: "2026-11-15T08:00:02.000Z",
     };
-    const historicPrediction = prediction("p", "m1", 90, { data_coverage: locked });
-    expect(historicPrediction.odds).toBe(90);
+    const historicPrediction = prediction("p", "m1", 1.8, { data_coverage: locked });
+    expect(historicPrediction.odds).toBe(1.8);
     expect(historicPrediction.data_coverage?.["odds_locked"]).toBe(true);
     expect(historicPrediction.data_coverage?.["odds_captured_at"]).toBe("2026-11-15T08:00:00.000Z");
     expect(hasFreshConfirmedOdds(historicPrediction, now)).toBe(false);
