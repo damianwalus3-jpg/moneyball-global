@@ -75,3 +75,20 @@ Branch: `fix/highlightly-resume-two-page-pagination-20261221`
 - All four production D1 databases verified ready with 17/17 migrations and no missing tables.
 - The first post-deploy Highlightly Cron is scheduled for `2026-12-21T21:45:00Z`; it is not due until 21:45 UTC. Current Brussels time at this checkpoint was 22:43 (21:43 UTC), so pagination resume has not yet been runtime-verified.
 - Expected first-resume fields: `provider_cursor_resumed=true`, `provider_offset_start=200`, `provider_next_offset=null`, `provider_pages_fetched<=2`, and the selected date `2026-12-20` if its active coupon obligations remain due. A mismatch or changed provider total must not skip data.
+
+
+## First post-deploy Highlightly run — 2026-12-21 21:45 UTC
+
+- Scheduled at `2026-12-21T21:45:26.000Z`, completed `21:45:34.802Z`, status `success`.
+- Selected date: `2026-12-18` (background rotation, not an active-coupon priority date).
+- Provider returned `totalCount=190`; two pages fetched, complete date returned:
+  - `provider_offset_start=0`
+  - `provider_next_offset=null`
+  - `provider_cursor_resumed=false`
+  - `provider_has_more_pages=false`
+  - `provider_quota_exhausted=false`
+  - no provider errors.
+- 0 fixtures matched and 0 results settled during this run.
+- This confirms the new Worker executes Highlightly successfully and a date fitting within 200 results now completes rather than hitting the old unconditional page-budget error.
+- This does not yet test resuming a date above 200. The earlier failed 21:15 run happened before PR #402 was deployed and, by design, did not have a saved cursor. The first later date with `totalCount>200` must produce a partial cursor and the next invocation must show the saved offset in `provider_cursor_resumed=true`.
+- Production health still showed zero pending coupon leg diagnostics after the 21:30 main result sync, so no active coupon legs were waiting at the time of this 21:45 read. The large-date pagination test can still be validated on the general result queue if the same 355-item date is selected.
