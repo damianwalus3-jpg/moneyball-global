@@ -124,6 +124,8 @@ function Kupony() {
       client.invalidateQueries({ queryKey: ["d1-coupon-page-data"] }),
       client.invalidateQueries({ queryKey: ["d1-dashboard"] }),
       client.invalidateQueries({ queryKey: ["live-d1-statistics"] }),
+      client.invalidateQueries({ queryKey: ["d1-coupons"] }),
+      client.invalidateQueries({ queryKey: ["coupon-finance-summary"] }),
     ]);
   }, [client]);
 
