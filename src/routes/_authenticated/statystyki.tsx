@@ -261,6 +261,27 @@ function Statystyki(){
   </section>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">MEGA · backtest pakietów</div><h2 className="mt-1 font-bold uppercase">Ranking 6 nóg po rezerwacji 3 MAIN</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Porównanie odtwarza dwie paczki MEGA po trzy zdarzenia dziennie. Trzy najlepsze unikalne mecze Moneyball są najpierw rezerwowane dla MAIN. Następnie te same sześć miejsc MEGA rankujemy według P modelu, P rynku bez marży, średniej 50/50 lub konserwatywnego minimum. Uwzględniamy wyłącznie zatwierdzone, rozliczone typy z EV ≥ 3%, potwierdzonym kursem i zsynchronizowaną migawką rynku.</p></div>
+    <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Dni z kompletną pulą</div><div className="num text-2xl font-bold">{s.mega_package_market_backtest.eligible_days}</div></div>
+   </div>
+   {s.mega_package_market_backtest.status==="insufficient_sample"&&<p className="mt-3 text-sm text-muted-foreground">Za mało rozliczonych dni z kompletną pulą do uczciwego porównania. Potrzebujemy co najmniej 30 pakietów w walidacji i 30 w nietkniętym holdoucie.</p>}
+   <div className="mt-3 overflow-x-auto">
+    <table className="w-full min-w-[920px] text-sm">
+     <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="py-2 pr-3">Ranking</th><th className="py-2 pr-3 text-right">Rozwój N / trafność</th><th className="py-2 pr-3 text-right">Walidacja N / trafność</th><th className="py-2 pr-3 text-right">Holdout N / trafność</th><th className="py-2 pr-3 text-right">Holdout Brier M.</th><th className="py-2 text-right">Holdout Brier rynku</th></tr></thead>
+     <tbody>{s.mega_package_market_backtest.strategies.map(item=><tr key={item.strategy} className="border-b border-border/70">
+      <td className="py-2 pr-3 font-medium">{item.strategy==="MODEL_PROBABILITY"?"P Moneyball":item.strategy==="MARKET_FAIR_PROBABILITY"?"P rynku bez marży":item.strategy==="BLENDED_50_50"?"Model / rynek 50/50":"Konserwatywne minimum"}</td>
+      <td className="num py-2 pr-3 text-right">{item.development.mega_packages.packages} / {item.development.mega_packages.hit_rate_percent==null?"—":fmtPct(item.development.mega_packages.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{item.validation.mega_packages.packages} / {item.validation.mega_packages.hit_rate_percent==null?"—":fmtPct(item.validation.mega_packages.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{item.holdout.mega_packages.packages} / {item.holdout.mega_packages.hit_rate_percent==null?"—":fmtPct(item.holdout.mega_packages.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{item.holdout.mega_packages.model_brier_score==null?"—":item.holdout.mega_packages.model_brier_score.toFixed(4)}</td>
+      <td className="num py-2 text-right">{item.holdout.mega_packages.market_brier_score==null?"—":item.holdout.mega_packages.market_brier_score.toFixed(4)}</td>
+     </tr>)}</tbody>
+    </table>
+   </div>
+   <p className="mt-3 text-[11px] text-muted-foreground">{s.mega_package_market_backtest.note} Zwycięzca z okresu rozwojowego nie jest automatycznie wdrażany. Najpierw musi potwierdzić przewagę w walidacji i nietkniętym holdoucie; raport nie zmienia aktywnych kuponów.</p>
+  </section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
     <div><div className="eyebrow text-primary">Kontrola błędu prognoz</div><h2 className="mt-1 font-bold uppercase">Kalibracja według rynku i wyboru</h2><p className="mt-1 text-xs text-muted-foreground">Średnie prawdopodobieństwo zestawiamy z faktycznym odsetkiem trafień. Brier i log loss mierzą błąd probabilistyczny — niższa wartość jest lepsza.</p></div>
     <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Zweryfikowane typy</div><div className="num text-2xl font-bold">{s.market_calibration.sample}</div></div>
    </div>
