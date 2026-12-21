@@ -280,7 +280,7 @@ export default defineHandler(async (event) => {
       "FROM predictions WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' " +
       "AND verified=1 AND settlement_status IN ('won','lost') " +
       "AND probability IS NOT NULL AND CAST(probability AS REAL)>65 AND CAST(probability AS REAL)<=100 " +
-      "AND COALESCE(upper(source_class),'MODEL')<>'PAPER' " +
+      "AND COALESCE(upper(source_class),'MODEL')='MODEL' " +
       "AND created_at>=? AND created_at<? ORDER BY created_at DESC LIMIT 5000";
     const calibrationHistoryBatches = await Promise.all(
       [db, predictionsA, predictionsB].map(async (store) => {
