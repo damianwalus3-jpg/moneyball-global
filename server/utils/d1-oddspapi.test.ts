@@ -44,6 +44,8 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
     expect(mapOddsPapiSelection({ marketType: "1X2", period: "fulltime" }, "Home")).toEqual({ market: "1X2", selection: "1" });
     expect(mapOddsPapiSelection({ marketName: "Full Time Result", period: "fulltime" }, "The Draw")).toEqual({ market: "1X2", selection: "X" });
     expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Home or Draw")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
+    expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Home/Draw")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
+    expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Draw/Away")).toEqual({ market: "DOUBLE_CHANCE", selection: "X2" });
     expect(mapOddsPapiSelection({ marketName: "Both Teams to Score", period: "fulltime" }, "Yes")).toEqual({ market: "GOALS", selection: "BTTS_YES" });
     expect(mapOddsPapiSelection({ marketType: "Totals", period: "fulltime", handicap: 2.5 }, "Over 2.5")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
   });
