@@ -81,6 +81,13 @@ describe("OddsPapi active subscription and quota validation", () => {
       ],
     })).toBeNull();
   });
+
+  it("requires a stable subscription identifier when current_subscription_id is absent", () => {
+    const current = account.subscriptions[1]!;
+    expect(resolveOddsPapiAccountAccess({
+      subscriptions: [{ ...current, subscription_id: undefined }],
+    })).toBeNull();
+  });
 });
 
 describe("OddsPapi multi-bookmaker odds adapter", () => {
