@@ -130,6 +130,7 @@ async function findCurrentProviderCouponQuote(
   prediction: Pick<D1PredictionRow, "match_id" | "market" | "selection" | "probability">,
   nowMs: number,
   minimumExpectedValue = 0.03,
+  minimumOdds = 1,
 ): Promise<AcceptedCouponQuote | null> {
   if (!oddsDb) return null;
   const result = await oddsDb.prepare(
@@ -152,6 +153,7 @@ async function findCurrentProviderCouponQuote(
     Number(prediction.probability),
     nowMs,
     minimumExpectedValue,
+    minimumOdds,
   );
   if (!quote) return null;
   return {
@@ -398,7 +400,14 @@ export default defineHandler(async (event) => {
             bookmaker: String(coverage["odds_bookmaker"] ?? ""),
             capturedAt: String(coverage["odds_captured_at"] ?? ""),
           }
-        : await findCurrentProviderCouponQuote(env?.ODDS, user.id, probabilityForDecision, nowMs, minimumExpectedValue);
+        : await findCurrentProviderCouponQuote(
+            env?.ODDS,
+            user.id,
+            probabilityForDecision,
+            nowMs,
+            minimumExpectedValue,
+            input.options.couponType === "MAIN" ? 1.4 : 1,
+          );
       if (!currentQuote) {
         return jsonResponse({
           ok: false,

@@ -31,6 +31,11 @@ export interface ScanRun {
   matches_count?: number;
   notes: string | null;
   created_at: string;
+  api_football_odds_complete?: boolean | null;
+  history_complete?: boolean | null;
+  api_football_odds_pages_fetched?: number | null;
+  api_football_odds_pages_total?: number | null;
+  automatic_coupon_generation_ready?: boolean;
 }
 
 export interface Match {

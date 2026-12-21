@@ -35,10 +35,27 @@ export function selectFreshCouponQuoteForExpectedValue<T extends ProviderOddsQuo
   probabilityPercent: number,
   nowMs = Date.now(),
   minimumExpectedValue = 0.03,
+  minimumOdds = 1,
 ): T | null {
   const normalized = rows.map((row) => ({
     ...row,
     suspended: !(row.suspended === false || Number(row.suspended) === 0),
   }) as T);
+  // MAIN has an independent 1.40 minimum. Apply that floor before bookmaker
+  // preference so a lower Bwin quote cannot hide a valid Belgian/fallback price.
+  // If no quote reaches the floor, retain the normal preferred quote so the
+  // API can return the explicit MAIN_ODDS_BELOW_MINIMUM rejection.
+  if (Number.isFinite(minimumOdds) && minimumOdds > 1) {
+    const aboveFloor = normalized.filter((row) =>
+      Number.isFinite(Number(row.odds)) && Number(row.odds) >= minimumOdds
+    );
+    const qualifyingQuote = selectProviderQuoteForMinimumExpectedValue(
+      aboveFloor,
+      probabilityPercent,
+      minimumExpectedValue,
+      nowMs,
+    );
+    if (qualifyingQuote) return qualifyingQuote;
+  }
   return selectProviderQuoteForMinimumExpectedValue(normalized, probabilityPercent, minimumExpectedValue, nowMs);
 }

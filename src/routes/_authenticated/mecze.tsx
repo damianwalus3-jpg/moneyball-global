@@ -447,7 +447,8 @@ function Mecze(){
  useEffect(()=>{
   if(!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   const lastScan=latestScanQuery.data;
-  if(lastScan&&lastScan.scan_date===today&&lastScan.completed_at&&["completed","partial"].includes(lastScan.status)){
+  if(lastScan&&lastScan.scan_date===today&&lastScan.completed_at&&
+    lastScan.status==="completed"&&lastScan.automatic_coupon_generation_ready===true){
    void runAutomaticCouponGeneration(lastScan.id);
   }
  },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,runAutomaticCouponGeneration]);
