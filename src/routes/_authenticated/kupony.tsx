@@ -123,11 +123,23 @@ function Kupony() {
 
   const invalidateCouponViews = useCallback(async () => {
     await Promise.all([
+      client.invalidateQueries({ queryKey: ["d1-bankroll"] }),
       client.invalidateQueries({ queryKey: ["d1-coupon-page-data"] }),
+      client.invalidateQueries({ queryKey: ["d1-latest-scan-run"] }),
       client.invalidateQueries({ queryKey: ["d1-dashboard"] }),
+      client.invalidateQueries({ queryKey: ["d1-dashboard-coupons"] }),
+      client.invalidateQueries({ queryKey: ["live-d1-match-page"] }),
       client.invalidateQueries({ queryKey: ["live-d1-statistics"] }),
-      client.invalidateQueries({ queryKey: ["d1-coupons"] }),
+      client.resetQueries({ queryKey: ["results-pages"] }),
+      client.resetQueries({ queryKey: ["prediction-pages"] }),
+      client.invalidateQueries({ queryKey: ["prediction-coupon-legs"] }),
+      client.invalidateQueries({ queryKey: ["dashboard-summary"] }),
+      client.invalidateQueries({ queryKey: ["dashboard-selected-picks"] }),
       client.invalidateQueries({ queryKey: ["coupon-finance-summary"] }),
+      client.invalidateQueries({ queryKey: ["jackpot-entries"] }),
+      client.invalidateQueries({ queryKey: ["tracker-categories"] }),
+      client.invalidateQueries({ queryKey: ["tracker-category-summary"] }),
+      client.invalidateQueries({ queryKey: ["d1-coupons"] }),
     ]);
   }, [client]);
 
