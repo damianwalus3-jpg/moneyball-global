@@ -6,6 +6,8 @@ import {
   getCouponAnalyticsType,
   isSettledCouponStatus,
   normalizeCouponStatus,
+  isSettledCouponStatus,
+  normalizeCouponStatus,
   summarizeCoupons,
   getCouponLedgerFinancials,
   type CouponAnalyticsRecord,
@@ -40,6 +42,16 @@ describe("coupon analytics", () => {
     expect(isSettledCouponStatus("cancelled")).toBe(true);
     expect(isSettledCouponStatus("pending")).toBe(false);
   });
+  it("normalizes legacy cancelled spellings consistently across reports", () => {
+    expect(normalizeCouponStatus(" CANCELED ")).toBe("canceled");
+    expect(normalizeCouponStatus("cancelled")).toBe("cancelled");
+    expect(normalizeCouponStatus("in play")).toBe("in_play");
+    expect(isSettledCouponStatus("CANCELED")).toBe(true);
+    expect(isSettledCouponStatus("cancelled")).toBe(true);
+    expect(isSettledCouponStatus("won")).toBe(true);
+    expect(isSettledCouponStatus("in play")).toBe(false);
+  });
+
   it("counts unique coupon IDs only once", () => {
     const rows = [
       coupon("same", "MAIN", "won"),
