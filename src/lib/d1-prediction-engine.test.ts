@@ -6,6 +6,7 @@ import {
   roundProbability,
   summarizeTeamForm,
   type HistoricalMatchRow,
+  type TeamFormSummary,
 } from "../../server/utils/d1-prediction-engine";
 
 const fixtures = [
@@ -126,6 +127,49 @@ describe("D1 Poisson prediction engine", () => {
         market === "1X2" ? 100 : market === "DOUBLE_CHANCE" ? 200 : 400, 0,
       );
     }
+  });
+
+  it("keeps the high-scoring Poisson tail accurate at the model's maximum goal rate", () => {
+    const highRateForm = (team: string): TeamFormSummary => ({
+      team,
+      matches: 5,
+      wins: 0,
+      draws: 0,
+      losses: 5,
+      goals_for: 19,
+      goals_against: 19,
+      avg_goals_for: 3.8,
+      avg_goals_against: 3.8,
+      home_matches: 5,
+      away_matches: 5,
+      archive_matches: 0,
+      owner_verified_matches: 10,
+      avg_home_goals_for: 3.8,
+      avg_home_goals_against: 3.8,
+      avg_away_goals_for: 3.8,
+      avg_away_goals_against: 3.8,
+      xg_matches: 0,
+      avg_xg_for: null,
+      avg_xg_against: null,
+      avg_home_xg_for: null,
+      avg_home_xg_against: null,
+      avg_away_xg_for: null,
+      avg_away_xg_against: null,
+      last5: [],
+      last10: [],
+      recent_matches: [],
+    });
+    const picks = calculatePoissonPicks(highRateForm("Home FC"), highRateForm("Away FC"));
+    const draw = picks.find((pick) => pick.market === "1X2" && pick.selection === "X");
+    expect(draw).toBeDefined();
+
+    // Exact symmetric Poisson draw probability: sum_k P(H=k) * P(A=k).
+    const probabilities = [Math.exp(-3.8)];
+    for (let goals = 1; goals <= 40; goals += 1) {
+      probabilities.push(probabilities[goals - 1]! * 3.8 / goals);
+    }
+    const exactDraw = probabilities.reduce((sum, probability) => sum + probability * probability, 0);
+    expect(Math.abs((draw!.probability / 100) - exactDraw)).toBeLessThan(1e-7);
   });
 
   it("applies the Dixon-Coles correction only when explicitly requested and preserves probability mass", () => {

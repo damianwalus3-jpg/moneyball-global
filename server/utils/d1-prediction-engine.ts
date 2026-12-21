@@ -219,7 +219,7 @@ export function summarizeTeamForm(
   };
 }
 
-function poisson(lambda: number, maxGoals = 10): number[] {
+function poisson(lambda: number, maxGoals = 15): number[] {
   const safeLambda = Math.max(0.05, Math.min(5, lambda));
   const values = [Math.exp(-safeLambda)];
   for (let goals = 1; goals <= maxGoals; goals += 1) {
