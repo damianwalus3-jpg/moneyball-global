@@ -151,7 +151,9 @@ export function getCouponDisplayTotals(
   const stake = validMoney(coupon.stake);
   const storedCombined = validOdds(coupon.combined_odds) ?? validOdds(coupon.total_odds);
   const legPrices = legs.map((leg) => validOdds(leg.odds) ?? validOdds(leg.saved_quote_odds));
-  const requiredLegCount = expectedLegCount ?? (coupon.coupon_type === "JACKPOT" ? Math.max(3, legs.length) : coupon.target_legs);
+  const requiredLegCount = coupon.coupon_type === "JACKPOT"
+    ? Math.max(3, expectedLegCount ?? legs.length)
+    : expectedLegCount ?? coupon.target_legs;
   const completeLegPrices = legs.length === requiredLegCount && legPrices.every((price) => price != null);
   const rawCalculatedCombined = completeLegPrices
     ? (legPrices as number[]).reduce((total, price) => total * price, 1)
