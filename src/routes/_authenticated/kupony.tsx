@@ -32,14 +32,13 @@ import {
   getCouponOddsIntegrity,
   parseCouponCurrentOddsEvidence,
 } from "@/lib/coupon-display";
-import { getCouponLedgerFinancials } from "@/lib/coupon-analytics";
+import { getCouponLedgerFinancials, isSettledCouponStatus, normalizeCouponStatus } from "@/lib/coupon-analytics";
 import { useAction } from "@/lib/use-action";
 import { filterCouponsByBrusselsDay, normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
 import {
   getCouponHistoryCleanupPreview,
   isCouponInCleanHistory,
 } from "@/lib/coupon-history-policy";
-import { isSettledCouponStatus, normalizeCouponStatus } from "@/lib/coupon-analytics";
 
 export const Route = createFileRoute("/_authenticated/kupony")({
   validateSearch: (search: Record<string, unknown>) => normalizeCouponNavigationSearch(search),
@@ -424,8 +423,8 @@ function Kupony() {
                 : undefined;
               const totals = getCouponDisplayTotals(coupon, displayLegPrices, expectedLegCount);
               const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices, expectedLegCount);
-              const normalizedCouponStatus = String(coupon.status ?? "").trim().toLowerCase();
-              const isCouponSettled = ["won", "lost", "void", "cancelled", "canceled"].includes(normalizedCouponStatus);
+              const normalizedCouponStatus = normalizeCouponStatus(coupon.status);
+              const isCouponSettled = isSettledCouponStatus(coupon.status);
               const ledgerFinancials = getCouponLedgerFinancials(coupon);
               const displayedGrossReturn = isCouponSettled
                 ? ledgerFinancials.complete ? ledgerFinancials.payout : null
@@ -457,9 +456,9 @@ function Kupony() {
                     </div>
                     <Badge
                       variant={
-                        coupon.status === "won"
+                        normalizedCouponStatus === "won"
                           ? "success"
-                          : coupon.status === "lost"
+                          : normalizedCouponStatus === "lost"
                             ? "destructive"
                             : isActiveCouponStatus(coupon.status)
                               ? "secondary"
