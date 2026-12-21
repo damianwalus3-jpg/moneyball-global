@@ -82,6 +82,8 @@ describe("coupon display totals", () => {
     expect(getCouponDisplayTotals(coupon({
       coupon_type: "JACKPOT",
       target_legs: 3,
+      combined_odds: 2.24,
+      potential_return: 11.2,
     }), [
       { odds: 1.4 },
       { odds: 1.6 },
