@@ -471,6 +471,7 @@ async function importOddsPapi(
   mainDb: D1DatabaseBinding,
   oddsDb: D1DatabaseBinding,
 ): Promise<OddsPapiImportStats> {
+  let requests = 0;
   const emptyStats = {
     requests: 0,
     tournaments_checked: 0,
@@ -492,6 +493,7 @@ async function importOddsPapi(
   try {
     // /account is explicitly free and reveals the bookmakers included in this key.
     const accountPayload = await fetchOddsPapiPayload("/account", apiKey);
+    requests++;
     const account = accountPayload && typeof accountPayload === "object"
       ? accountPayload as Record<string, unknown>
       : {};
@@ -516,12 +518,12 @@ async function importOddsPapi(
     const from = new Date(utcDay - 2 * 60 * 60 * 1000).toISOString();
     const to = new Date(utcDay + 26 * 60 * 60 * 1000).toISOString();
     await reserveOddsPapiMonthlyBudget(mainDb, 1);
+    requests++;
     const fixturePayload = await fetchOddsPapiPayload(
       "/fixtures?sportId=10&from=" + encodeURIComponent(from) +
         "&to=" + encodeURIComponent(to) + "&statusId=0&language=en",
       apiKey,
     );
-    let requests = 1;
     const providerFixtures = oddsPapiList(fixturePayload).filter(item =>
       Number(item["sportId"] ?? 10) === 10 &&
       isGeographicEuropeCountry(String(item["categoryName"] ?? "")) &&
@@ -559,8 +561,8 @@ async function importOddsPapi(
 
     await reserveOddsPapiMonthlyBudget(mainDb, 1);
     await oddsPapiDelay(550);
-    const marketPayload = await fetchOddsPapiPayload("/markets?language=en", apiKey);
     requests++;
+    const marketPayload = await fetchOddsPapiPayload("/markets?language=en", apiKey);
     const markets = oddsPapiList(marketPayload).filter(market => Number(market["sportId"]) === 10);
     const marketById = new Map(markets.map(market => [String(market["marketId"]), market]));
     const columns = [
@@ -592,11 +594,11 @@ async function importOddsPapi(
         throw error;
       }
       await oddsPapiDelay(300);
+      requests++;
       const oddsPayload = await fetchOddsPapiPayload(
         "/odds?fixtureId=" + encodeURIComponent(fixtureId) + "&language=en&verbosity=3",
         apiKey,
       );
-      requests++;
       fixturesQueried++;
       const oddsFixture = oddsPapiList(oddsPayload).find(item =>
         String(item["fixtureId"] ?? "") === fixtureId &&
@@ -723,6 +725,7 @@ async function importOddsPapi(
   } catch (error) {
     return {
       ...emptyStats,
+      requests,
       status: "provider_error",
       error: String(error instanceof Error ? error.message : "ODDSPAPI_PROVIDER_ERROR").slice(0, 240),
     };
@@ -1154,7 +1157,7 @@ export default defineHandler(async(event)=>{
             ((Number(pick.probability)/100)*Number(quote.odds)-1)*100+Number.EPSILON>=3
           );
         });
-        if(needsMarketPrice||(!picks.length&&!available.length))matchesNeedingOddsFallback.push(match);
+        if(needsMarketPrice||!available.length)matchesNeedingOddsFallback.push(match);
       }
     }
     if(matchesNeedingOddsFallback.length>0){
