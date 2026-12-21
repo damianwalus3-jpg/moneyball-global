@@ -101,6 +101,11 @@ export function oddsPapiTeamKey(value: unknown): string {
 }
 
 
+/** Only API fixtures explicitly marked as soccer with available bookmaker prices are eligible for the odds fallback. */
+export function hasOddsPapiSoccerFixtureOdds(value: Record<string, unknown>): boolean {
+  return value["sportId"] === 10 && value["hasOdds"] === true;
+}
+
 export interface OddsPapiMatchIdentity {
   home_team: string;
   away_team: string;
