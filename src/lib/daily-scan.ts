@@ -21,8 +21,8 @@ export function shouldRunEuropeDailyScan(
 
 /** Do not build coupon packages from a scan whose odds or requested history is incomplete. */
 export function canGenerateAutomaticCouponsAfterScan(input: {
-  oddsComplete?: boolean | null;
-  historyComplete?: boolean | null;
+  oddsComplete?: boolean | null | undefined;
+  historyComplete?: boolean | null | undefined;
 }): boolean {
   return input.oddsComplete !== false && input.historyComplete !== false;
 }
