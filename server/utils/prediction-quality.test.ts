@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildChronologicalMarketConsensusReport,
   buildMarketSelectionCalibration,
   buildSettledMarketConsensusComparison,
   compareProviderForecasts,
+  type ChronologicalMarketConsensusRow,
   type ProviderForecastInput,
   type SettledPredictionQualityRow,
 } from "./prediction-quality";
@@ -110,9 +112,13 @@ describe("settled no-vig market consensus comparison", () => {
     created_at: "2026-12-01T10:00:00.000Z",
     data_coverage: {
       market_consensus_snapshot: {
+        market: "1X2",
+        selection: "1",
         probability_percent: 60,
         bookmakers: 2,
         captured_at: "2026-12-01T09:59:00.000Z",
+        kickoff_at: "2026-12-01T11:00:00.000Z",
+        snapshot_spread_ms: 60_000,
         method: "PROPORTIONAL_NO_VIG_MEDIAN",
       },
     },
@@ -129,9 +135,13 @@ describe("settled no-vig market consensus comparison", () => {
         settlement_status: "lost",
         data_coverage: {
           market_consensus_snapshot: {
+            market: "1X2",
+            selection: "1",
             probability_percent: 80,
             bookmakers: 3,
-            captured_at: "2026-12-01T10:00:00.000Z",
+            captured_at: "2026-12-01T09:59:30.000Z",
+            kickoff_at: "2026-12-01T11:00:00.000Z",
+            snapshot_spread_ms: 60_000,
             method: "PROPORTIONAL_NO_VIG_MEDIAN",
           },
         },
@@ -160,14 +170,18 @@ describe("settled no-vig market consensus comparison", () => {
     const oneBook = row({
       id: "one", match_id: "one",
       data_coverage: { market_consensus_snapshot: {
+        market: "1X2", selection: "1",
         probability_percent: 60, bookmakers: 1, captured_at: "2026-12-01T09:59:00Z",
+        kickoff_at: "2026-12-01T11:00:00Z", snapshot_spread_ms: 60_000,
         method: "PROPORTIONAL_NO_VIG_MEDIAN",
       } },
     });
     const afterPrediction = row({
       id: "late", match_id: "late",
       data_coverage: { market_consensus_snapshot: {
+        market: "1X2", selection: "1",
         probability_percent: 60, bookmakers: 2, captured_at: "2026-12-01T10:01:00Z",
+        kickoff_at: "2026-12-01T11:00:00Z", snapshot_spread_ms: 60_000,
         method: "PROPORTIONAL_NO_VIG_MEDIAN",
       } },
     });
@@ -192,5 +206,110 @@ describe("settled no-vig market consensus comparison", () => {
     expect(report.sample).toBe(1);
     expect(report.groups[0]?.mean_model_probability_percent).toBe(70);
     expect(report.groups[0]?.wins).toBe(0);
+  });
+});
+
+
+describe("chronological market-consensus forward validation", () => {
+  function row(index: number, overrides: Record<string, unknown> = {}): ChronologicalMarketConsensusRow {
+    const kickoff = new Date(Date.parse("2026-01-01T12:00:00.000Z") + index * 86_400_000);
+    const kickoffAt = kickoff.toISOString();
+    const snapshotAt = new Date(kickoff.getTime() - 30 * 60_000).toISOString();
+    return {
+      id: "p-" + index,
+      match_id: "fixture-" + index,
+      market: "1X2",
+      selection: "1",
+      probability: 70,
+      verdict: "WYBRANY",
+      settlement_status: index % 3 === 0 ? "won" : "lost",
+      verified: 1,
+      created_at: new Date(kickoff.getTime() - 20 * 60_000).toISOString(),
+      kickoff_at: kickoffAt,
+      data_coverage: {
+        market_consensus_snapshot: {
+          market: "1X2",
+          selection: "1",
+          probability_percent: 72,
+          bookmakers: 2,
+          captured_at: snapshotAt,
+          snapshot_spread_ms: 60_000,
+          method: "PROPORTIONAL_NO_VIG_MEDIAN",
+        },
+      },
+      ...overrides,
+    } as ChronologicalMarketConsensusRow;
+  }
+
+  it("uses a single top-probability pick per fixture and splits by kickoff chronology 60/20/20", () => {
+    const rows = Array.from({ length: 150 }, (_, index) => row(index));
+    const report = buildChronologicalMarketConsensusReport(rows);
+    expect(report).toMatchObject({
+      status: "reviewable",
+      fixtures: 150,
+      minimum_validation_holdout_fixtures: 30,
+      live_promotion_allowed: false,
+      development: { fixtures: 90 },
+      validation: { fixtures: 30 },
+      holdout: { fixtures: 30 },
+    });
+    expect(report.validation.moneyball.sample).toBe(30);
+    expect(report.holdout.bookmaker_market.sample).toBe(30);
+  });
+
+  it("rejects late, unsynchronized and one-bookmaker snapshots", () => {
+    const valid = row(0);
+    const late = row(1, {
+      data_coverage: {
+        market_consensus_snapshot: {
+          ...(row(1).data_coverage as Record<string, unknown>)["market_consensus_snapshot"] as object,
+          captured_at: "2026-01-02T13:00:00.000Z",
+        },
+      },
+    });
+    const spread = row(2, {
+      data_coverage: {
+        market_consensus_snapshot: {
+          ...(row(2).data_coverage as Record<string, unknown>)["market_consensus_snapshot"] as object,
+          snapshot_spread_ms: 16 * 60_000,
+        },
+      },
+    });
+    const oneBook = row(3, {
+      data_coverage: {
+        market_consensus_snapshot: {
+          ...(row(3).data_coverage as Record<string, unknown>)["market_consensus_snapshot"] as object,
+          bookmakers: 1,
+        },
+      },
+    });
+    const afterKickoff = row(4, { created_at: "2026-01-05T13:00:00.000Z" });
+    const report = buildChronologicalMarketConsensusReport(
+      [valid, late, spread, oneBook, afterKickoff],
+    );
+    expect(report.fixtures).toBe(1);
+    expect(report.holdout.moneyball.sample).toBe(1);
+  });
+
+  it("deduplicates multiple predictions for the same fixture to the highest model probability", () => {
+    const lower = row(0, {
+      id: "lower", probability: 68, market: "DOUBLE_CHANCE", selection: "1X",
+      data_coverage: {
+        market_consensus_snapshot: {
+          market: "DOUBLE_CHANCE",
+          selection: "1X",
+          probability_percent: 82,
+          bookmakers: 2,
+          captured_at: "2026-01-01T11:30:00.000Z",
+          snapshot_spread_ms: 60_000,
+          kickoff_at: "2026-01-01T12:00:00.000Z",
+          method: "PROPORTIONAL_NO_VIG_MEDIAN",
+        },
+      },
+    });
+    const higher = row(0, { id: "higher", probability: 79, market: "1X2", selection: "1" });
+    const report = buildChronologicalMarketConsensusReport([lower, higher]);
+    expect(report.fixtures).toBe(1);
+    expect(report.holdout.moneyball.mean_probability_percent).toBe(79);
   });
 });

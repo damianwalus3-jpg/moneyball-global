@@ -1033,6 +1033,51 @@ export interface D1MarketConsensusSettlementGroup {
 export interface D1MarketConsensusSettlementComparison {
  sample:number;minimum_sample_size:number;groups:D1MarketConsensusSettlementGroup[];
 }
+export interface D1ChronologicalMarketConsensusMetrics {
+ sample:number;wins:number;losses:number;hit_rate_percent:number|null;
+ mean_probability_percent:number|null;brier_score:number|null;log_loss:number|null;
+}
+export interface D1ChronologicalMarketConsensusBlock {
+ fixtures:number;
+ moneyball:D1ChronologicalMarketConsensusMetrics;
+ bookmaker_market:D1ChronologicalMarketConsensusMetrics;
+ market_minus_model_brier:number|null;
+ market_minus_model_log_loss:number|null;
+}
+export interface D1ChronologicalMarketConsensusReport {
+ status:"insufficient_sample"|"reviewable";
+ fixtures:number;
+ minimum_validation_holdout_fixtures:number;
+ development:D1ChronologicalMarketConsensusBlock;
+ validation:D1ChronologicalMarketConsensusBlock;
+ holdout:D1ChronologicalMarketConsensusBlock;
+ live_promotion_allowed:false;
+ note:string;
+}
+export interface D1MegaPackageMetrics {
+ packages:number;wins:number;losses:number;hit_rate_percent:number|null;
+ mean_model_package_probability_percent:number|null;
+ mean_market_package_probability_percent:number|null;
+ model_brier_score:number|null;market_brier_score:number|null;
+}
+export interface D1MegaPackageStrategySplit {
+ days:number;main_reservations:number;mega_packages:D1MegaPackageMetrics;
+}
+export interface D1MegaPackageStrategyReport {
+ strategy:"MODEL_PROBABILITY"|"MARKET_FAIR_PROBABILITY"|"BLENDED_50_50"|"CONSERVATIVE_MIN";
+ development:D1MegaPackageStrategySplit;
+ validation:D1MegaPackageStrategySplit;
+ holdout:D1MegaPackageStrategySplit;
+}
+export interface D1MegaPackageMarketBacktest {
+ status:"insufficient_sample"|"reviewable";
+ eligible_days:number;paired_days:number;packages_per_day:number;legs_per_package:number;
+ minimum_validation_holdout_packages:number;
+ development_winner:D1MegaPackageStrategyReport["strategy"]|null;
+ strategies:D1MegaPackageStrategyReport[];
+ live_promotion_allowed:false;
+ note:string;
+}
 export interface D1ProviderForecastComparison {
  paired_fixtures:number;minimum_sample_size:number;status:"insufficient_sample"|"reviewable";
  moneyball:D1ForecastQualityMetrics|null;api_football:D1ForecastQualityMetrics|null;
@@ -1056,6 +1101,8 @@ export interface D1Statistics {
  markets:Array<{market:string;total:number;approved:number;rejected:number;approved_unselected?:{total:number;pending:number;won:number;lost:number;void:number;win_rate:number|null}|null}>;
  market_calibration:{sample:number;minimum_sample_size:number;groups:D1MarketSelectionCalibration[]};
  market_consensus_settlement:D1MarketConsensusSettlementComparison;
+ market_consensus_chronological:D1ChronologicalMarketConsensusReport;
+ mega_package_market_backtest:D1MegaPackageMarketBacktest;
  main_value_shadow:{
   status:"insufficient_history"|"ready";
   policy:{baseline:string;value:string;stake_eur:number;picks_per_day:number;quote_max_age_hours:number};

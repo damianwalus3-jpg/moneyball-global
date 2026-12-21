@@ -1,7 +1,8 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, type D1DatabaseBinding } from "../../../utils/d1-auth";
 import { approvedUnselectedMarketStatistics, approvedUnselectedStatistics, type ApprovedMarketAggregate } from "../../../utils/selection-analytics";
-import { buildMarketSelectionCalibration, buildSettledMarketConsensusComparison, compareProviderForecasts, type ProviderForecastInput, type SettledPredictionQualityRow } from "../../../utils/prediction-quality";
+import { buildChronologicalMarketConsensusReport, buildMarketSelectionCalibration, buildSettledMarketConsensusComparison, compareProviderForecasts, type ChronologicalMarketConsensusRow, type ProviderForecastInput, type SettledPredictionQualityRow } from "../../../utils/prediction-quality";
+import { buildMegaPackageMarketBacktest, type SettledMegaCandidateRow } from "../../../utils/d1-mega-package-market-backtest";
 import { buildMarketOddsShadowReport, type MarketConsensusPrediction, type MarketConsensusQuote } from "../../../utils/provider-market-consensus";
 import { buildMainValueShadowBacktest, type MainValueHistoricalPick } from "../../../utils/d1-main-value-shadow-backtest";
 type Aggregate={total:number;approved:number;rejected:number;pending:number;won:number;lost:number;approved_pending:number;approved_won:number;approved_lost:number;approved_void:number};
@@ -159,15 +160,40 @@ export default defineHandler(async(event)=>{
   const predictionStores=[db,a,b];
   const calibrationBatches=await Promise.all(predictionStores.map(async(store)=>{
    const result=await store.prepare(
-    "SELECT id,match_id,market,selection,probability,verdict,settlement_status,verified,created_at,data_coverage " +
+    "SELECT id,match_id,market,selection,probability,odds,verdict,settlement_status,verified,created_at,data_coverage " +
     "FROM predictions WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' " +
     "AND verdict='WYBRANY' AND verified=1 AND settlement_status IN ('won','lost') " +
-    "AND probability IS NOT NULL AND CAST(probability AS REAL)>65"
-   ).bind(user.id).all<SettledPredictionQualityRow>();
+    "AND probability IS NOT NULL AND CAST(probability AS REAL)>65 " +
+    "ORDER BY created_at DESC LIMIT 5000"
+   ).bind(user.id).all<SettledMegaCandidateRow>();
    return result.results??[];
   }));
-  const marketCalibration=buildMarketSelectionCalibration(calibrationBatches.flat());
-  const marketConsensusSettlement=buildSettledMarketConsensusComparison(calibrationBatches.flat());
+  const settledPredictionRows=calibrationBatches.flat();
+  const marketCalibration=buildMarketSelectionCalibration(settledPredictionRows);
+  const marketConsensusSettlement=buildSettledMarketConsensusComparison(settledPredictionRows);
+  const calibrationMatchIds=[...new Set(settledPredictionRows.map(row=>String(row.match_id??"")).filter(Boolean))];
+  const kickoffByCalibrationMatch=new Map<string,string>();
+  for(let offset=0;offset<calibrationMatchIds.length;offset+=80){
+   const chunk=calibrationMatchIds.slice(offset,offset+80);
+   if(!chunk.length)continue;
+   const result=await db.prepare(
+    "SELECT id,kickoff_at FROM matches WHERE owner_id=? AND id IN ("+chunk.map(()=>"?").join(",")+")"
+   ).bind(user.id,...chunk).all<Record<string,unknown>>();
+   for(const row of result.results??[]){
+    const matchId=String(row["id"]??""),kickoffAt=String(row["kickoff_at"]??"");
+    if(matchId&&kickoffAt)kickoffByCalibrationMatch.set(matchId,kickoffAt);
+   }
+  }
+  const chronologicalMarketRows:ChronologicalMarketConsensusRow[]=settledPredictionRows.flatMap(row=>{
+   const kickoffAt=kickoffByCalibrationMatch.get(String(row.match_id??""));
+   return kickoffAt?[{...row,kickoff_at:kickoffAt}]:[];
+  });
+  const marketConsensusChronological=buildChronologicalMarketConsensusReport(chronologicalMarketRows);
+  const megaMarketBacktestRows:SettledMegaCandidateRow[]=settledPredictionRows.flatMap(row=>{
+   const kickoffAt=kickoffByCalibrationMatch.get(String(row.match_id??""));
+   return kickoffAt?[{...row,kickoff_at:kickoffAt}]:[];
+  });
+  const megaPackageMarketBacktest=buildMegaPackageMarketBacktest(megaMarketBacktestRows);
   // Read-only MAIN VALUE experiment must never make the existing Statistics endpoint unavailable.
   let mainValueShadow:ReturnType<typeof buildMainValueShadowBacktest>;
   try{
@@ -323,6 +349,6 @@ export default defineHandler(async(event)=>{
     rejected_unselected:{total:rejectedUnselected}},
    coupons:{total:Number(coupons?.["total"]??0),pending:Number(coupons?.["pending"]??0),won:Number(coupons?.["won"]??0),lost:Number(coupons?.["lost"]??0),void:Number(coupons?.["void"]??0)},
    finance:{total_staked:Math.round(staked*100)/100,total_returned:Math.round(returned*100)/100,net_profit:Math.round((returned-staked)*100)/100,bankroll:balance?.balance_after??null,currency:"EUR"},
-   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,market_consensus_settlement:marketConsensusSettlement,main_value_shadow:mainValueShadow,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
+   markets,fresh_quotes:Number(quotes?.count??0),market_calibration:marketCalibration,market_consensus_settlement:marketConsensusSettlement,market_consensus_chronological:marketConsensusChronological,mega_package_market_backtest:megaPackageMarketBacktest,main_value_shadow:mainValueShadow,market_odds_shadow:marketOddsShadow,provider_forecast_comparison:{...providerComparison,snapshots_available:providerForecastCounts.available,snapshots_no_data:providerForecastCounts.no_data}});
  }catch(error){console.error("[d1-statistics] query failed",error instanceof Error?error.message:String(error));return jsonResponse({ok:false,error:"STATISTICS_QUERY_FAILED"},503);}
 });

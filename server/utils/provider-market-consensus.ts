@@ -260,6 +260,7 @@ export interface MarketConsensusSnapshot {
   probability_percent: number;
   bookmakers: number;
   captured_at: string;
+  snapshot_spread_ms: number;
   method: "PROPORTIONAL_NO_VIG_MEDIAN";
 }
 
@@ -296,20 +297,36 @@ export function buildMarketConsensusSnapshots(
     const probability = median([...byBookmaker.values()].map((item) => item.probability));
     if (probability == null) continue;
     const [matchId, market, selection] = key.split("|");
-    const capturedAt = Math.max(...[...byBookmaker.values()].map((item) => item.captured_ms));
-    if (!matchId || !market || !selection || !Number.isFinite(capturedAt)) continue;
+    const capturedTimes = [...byBookmaker.values()].map((item) => item.captured_ms);
+    const capturedAt = Math.max(...capturedTimes);
+    const snapshotSpreadMs = capturedAt - Math.min(...capturedTimes);
+    if (!matchId || !market || !selection || !Number.isFinite(capturedAt) ||
+        snapshotSpreadMs > MAX_SNAPSHOT_SPREAD_MS) continue;
     snapshots.push({
       market,
       selection,
       probability_percent: Math.round(probability * 1000) / 10,
       bookmakers: byBookmaker.size,
       captured_at: new Date(capturedAt).toISOString(),
+      snapshot_spread_ms: snapshotSpreadMs,
       method: "PROPORTIONAL_NO_VIG_MEDIAN",
     });
   }
   return snapshots.sort((left, right) =>
     left.market.localeCompare(right.market) || left.selection.localeCompare(right.selection)
   );
+}
+
+/**
+ * Final consensus snapshots are only valid after the provider's full odds
+ * pagination is committed. A partial set may be missing bookmakers/pages.
+ */
+export function buildMarketConsensusSnapshotsIfComplete(
+  quotes: readonly MarketConsensusQuote[],
+  oddsPaginationComplete: boolean,
+  nowMs = Date.now(),
+): MarketConsensusSnapshot[] {
+  return oddsPaginationComplete ? buildMarketConsensusSnapshots(quotes, nowMs) : [];
 }
 
 /** Read-only current-market shadow report. It never writes to coupon or prediction rows. */

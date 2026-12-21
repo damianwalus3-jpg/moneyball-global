@@ -212,10 +212,10 @@ function Statystyki(){
   </section>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
-    <div><div className="eyebrow text-primary">Shadow · rozliczone prognozy</div><h2 className="mt-1 font-bold uppercase">Moneyball vs zapisany konsensus rynku</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Dla tych samych typów porównujemy prawdopodobieństwo Poissona z medianą kursów bez marży, zapisaną przed typowaniem na podstawie co najmniej dwóch bukmacherów. Niższy Brier oznacza lepszą jakość prognozy.</p></div>
+    <div><div className="eyebrow text-primary">Shadow · rozliczone prognozy</div><h2 className="mt-1 font-bold uppercase">Moneyball vs zapisany konsensus rynku</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Dla tych samych typów porównujemy prawdopodobieństwo Poissona z medianą kursów bez marży, zapisaną przed typowaniem na podstawie co najmniej dwóch różnych bukmacherów, których ceny są zsynchronizowane w oknie 15 minut. Niższy Brier oznacza lepszą jakość prognozy.</p></div>
     <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Wspólna próba</div><div className="num text-2xl font-bold">{s.market_consensus_settlement.sample}</div></div>
    </div>
-   {s.market_consensus_settlement.groups.length===0?<p className="mt-3 text-sm text-muted-foreground">Brak jeszcze rozliczonych prognoz z zapisanym, przedmeczowym konsensusem minimum dwóch bukmacherów. Nowe skany zaczną budować tę próbę; wcześniejsze prognozy bez snapshotu nie są uzupełniane wstecz.</p>:<div className="mt-3 overflow-x-auto">
+   {s.market_consensus_settlement.groups.length===0?<p className="mt-3 text-sm text-muted-foreground">Brak jeszcze rozliczonych prognoz z zapisanym, przedmeczowym konsensusem minimum dwóch bukmacherów. Nowe kompletne skany zaczną budować tę próbę; starych rozliczonych prognoz bez snapshotu nie rekonstruujemy z opóźnionych cen.</p>:<div className="mt-3 overflow-x-auto">
     <table className="w-full min-w-[880px] text-sm">
      <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="py-2 pr-3">Rynek / typ</th><th className="py-2 pr-3 text-right">N</th><th className="py-2 pr-3 text-right">Trafność</th><th className="py-2 pr-3 text-right">Śr. P Moneyball</th><th className="py-2 pr-3 text-right">Brier M.</th><th className="py-2 pr-3 text-right">Śr. P rynku</th><th className="py-2 pr-3 text-right">Brier rynku</th><th className="py-2 text-right">Przewaga Brier</th></tr></thead>
      <tbody>{s.market_consensus_settlement.groups.map(group=><tr key={group.market+"|"+group.selection} className="border-b border-border/70">
@@ -231,6 +231,54 @@ function Statystyki(){
     </table>
    </div>}
    <p className="mt-3 text-[11px] text-muted-foreground">Dodatnia przewaga Brier oznacza niższy błąd Moneyball niż konsensusu rynku. Gwiazdka oznacza próbę mniejszą niż {s.market_consensus_settlement.minimum_sample_size}; żadna zmiana modelu lub kuponów nie jest automatycznie uruchamiana na podstawie tego raportu.</p>
+  </section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">Walidacja chronologiczna · 60/20/20</div><h2 className="mt-1 font-bold uppercase">Moneyball vs konsensus rynku — próba przyszłych meczów</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Dla każdego meczu bierzemy jeden najwyżej oceniony typ Moneyball i porównujemy jego P z zapisaną przedmeczową medianą no-vig co najmniej dwóch zsynchronizowanych bukmacherów. Mecze są dzielone chronologicznie: 60% rozwój, 20% walidacja, 20% nietknięty holdout.</p></div>
+    <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Unikalne mecze</div><div className="num text-2xl font-bold">{s.market_consensus_chronological.fixtures}</div></div>
+   </div>
+   {s.market_consensus_chronological.status==="insufficient_sample"&&<p className="mt-3 text-sm text-muted-foreground">Zbieramy nowe, pełne migawki przedmeczowe. Do minimalnej oceny potrzeba co najmniej 30 unikalnych meczów w walidacji oraz 30 w nietkniętym holdoucie.</p>}
+   <div className="mt-3 overflow-x-auto">
+    <table className="w-full min-w-[860px] text-sm">
+     <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="py-2 pr-3">Okno</th><th className="py-2 pr-3 text-right">N</th><th className="py-2 pr-3 text-right">Trafność M.</th><th className="py-2 pr-3 text-right">Trafność rynku</th><th className="py-2 pr-3 text-right">Brier M.</th><th className="py-2 pr-3 text-right">Brier rynku</th><th className="py-2 pr-3 text-right">Δ Brier</th><th className="py-2 text-right">Log loss M / rynek</th></tr></thead>
+     <tbody>{[
+      {label:"Rozwojowa",block:s.market_consensus_chronological.development},
+      {label:"Walidacja",block:s.market_consensus_chronological.validation},
+      {label:"Holdout",block:s.market_consensus_chronological.holdout},
+     ].map(item=><tr key={item.label} className="border-b border-border/70">
+      <td className="py-2 pr-3 font-medium">{item.label}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.fixtures}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.moneyball.hit_rate_percent==null?"—":fmtPct(item.block.moneyball.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.bookmaker_market.hit_rate_percent==null?"—":fmtPct(item.block.bookmaker_market.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.moneyball.brier_score==null?"—":item.block.moneyball.brier_score.toFixed(4)}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.bookmaker_market.brier_score==null?"—":item.block.bookmaker_market.brier_score.toFixed(4)}</td>
+      <td className="num py-2 pr-3 text-right">{item.block.market_minus_model_brier==null?"—":(item.block.market_minus_model_brier>0?"+":"")+item.block.market_minus_model_brier.toFixed(4)}</td>
+      <td className="num py-2 text-right">{item.block.moneyball.log_loss==null||item.block.bookmaker_market.log_loss==null?"—":item.block.moneyball.log_loss.toFixed(3)+" / "+item.block.bookmaker_market.log_loss.toFixed(3)}</td>
+     </tr>)}</tbody>
+    </table>
+   </div>
+   <p className="mt-3 text-[11px] text-muted-foreground">{s.market_consensus_chronological.note} Ujemna różnica Brier oznacza lepszą kalibrację Moneyball; dodatnia — rynku. To porównanie jakości pojedynczej nogi, a nie skuteczności całych kuponów MEGA. Nie zmienia aktywnego generatora i nie zezwala automatycznie na promocję nowej strategii.</p>
+  </section>
+  <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3">
+    <div><div className="eyebrow text-primary">MEGA · backtest pakietów</div><h2 className="mt-1 font-bold uppercase">Ranking 6 nóg po rezerwacji 3 MAIN</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Porównanie odtwarza dwie paczki MEGA po trzy zdarzenia dziennie. Trzy najlepsze unikalne mecze Moneyball są najpierw rezerwowane dla MAIN. Następnie te same sześć miejsc MEGA rankujemy według P modelu, P rynku bez marży, średniej 50/50 lub konserwatywnego minimum. Uwzględniamy wyłącznie zatwierdzone, rozliczone typy z EV ≥ 3%, potwierdzonym kursem i zsynchronizowaną migawką rynku.</p></div>
+    <div className="rounded-lg border border-border px-3 py-2 text-right"><div className="eyebrow">Dni z kompletną pulą</div><div className="num text-2xl font-bold">{s.mega_package_market_backtest.eligible_days}</div></div>
+   </div>
+   {s.mega_package_market_backtest.status==="insufficient_sample"&&<p className="mt-3 text-sm text-muted-foreground">Za mało rozliczonych dni z kompletną pulą do uczciwego porównania. Potrzebujemy co najmniej 30 pakietów w walidacji i 30 w nietkniętym holdoucie.</p>}
+   <div className="mt-3 overflow-x-auto">
+    <table className="w-full min-w-[920px] text-sm">
+     <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="py-2 pr-3">Ranking</th><th className="py-2 pr-3 text-right">Rozwój N / trafność</th><th className="py-2 pr-3 text-right">Walidacja N / trafność</th><th className="py-2 pr-3 text-right">Holdout N / trafność</th><th className="py-2 pr-3 text-right">Holdout Brier M.</th><th className="py-2 text-right">Holdout Brier rynku</th></tr></thead>
+     <tbody>{s.mega_package_market_backtest.strategies.map(item=><tr key={item.strategy} className="border-b border-border/70">
+      <td className="py-2 pr-3 font-medium">{item.strategy==="MODEL_PROBABILITY"?"P Moneyball":item.strategy==="MARKET_FAIR_PROBABILITY"?"P rynku bez marży":item.strategy==="BLENDED_50_50"?"Model / rynek 50/50":"Konserwatywne minimum"}</td>
+      <td className="num py-2 pr-3 text-right">{item.development.mega_packages.packages} / {item.development.mega_packages.hit_rate_percent==null?"—":fmtPct(item.development.mega_packages.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{item.validation.mega_packages.packages} / {item.validation.mega_packages.hit_rate_percent==null?"—":fmtPct(item.validation.mega_packages.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{item.holdout.mega_packages.packages} / {item.holdout.mega_packages.hit_rate_percent==null?"—":fmtPct(item.holdout.mega_packages.hit_rate_percent)}</td>
+      <td className="num py-2 pr-3 text-right">{item.holdout.mega_packages.model_brier_score==null?"—":item.holdout.mega_packages.model_brier_score.toFixed(4)}</td>
+      <td className="num py-2 text-right">{item.holdout.mega_packages.market_brier_score==null?"—":item.holdout.mega_packages.market_brier_score.toFixed(4)}</td>
+     </tr>)}</tbody>
+    </table>
+   </div>
+   <p className="mt-3 text-[11px] text-muted-foreground">{s.mega_package_market_backtest.note} Zwycięzca z okresu rozwojowego nie jest automatycznie wdrażany. Najpierw musi potwierdzić przewagę w walidacji i nietkniętym holdoucie; raport nie zmienia aktywnych kuponów.</p>
   </section>
   <section className="surface-card analytics-section mt-4 p-4 sm:p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">

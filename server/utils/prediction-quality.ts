@@ -260,9 +260,15 @@ export function buildSettledMarketConsensusComparison(
     const marketProbability = finitePercent(value["probability_percent"]);
     const bookmakerCount = Number(value["bookmakers"]);
     const capturedAt = Date.parse(String(value["captured_at"] ?? ""));
+    const kickoffAt = Date.parse(String(value["kickoff_at"] ?? ""));
+    const snapshotSpreadMs = Number(value["snapshot_spread_ms"]);
     if (String(value["method"] ?? "") !== "PROPORTIONAL_NO_VIG_MEDIAN" ||
+        String(value["market"] ?? "").toUpperCase() !== String(row.market).toUpperCase() ||
+        String(value["selection"] ?? "").toUpperCase() !== String(row.selection).toUpperCase() ||
         marketProbability == null || !Number.isSafeInteger(bookmakerCount) || bookmakerCount < 2 ||
-        !Number.isFinite(capturedAt) || capturedAt > createdAt) continue;
+        !Number.isFinite(capturedAt) || capturedAt > createdAt ||
+        !Number.isFinite(kickoffAt) || capturedAt >= kickoffAt || createdAt >= kickoffAt ||
+        !Number.isFinite(snapshotSpreadMs) || snapshotSpreadMs < 0 || snapshotSpreadMs > 15 * 60 * 1000) continue;
     const key = row.match_id + "|" + row.market + "|" + row.selection;
     const current = latest.get(key);
     const currentTime = Date.parse(String(current?.created_at ?? ""));
@@ -314,6 +320,172 @@ export function buildSettledMarketConsensusComparison(
     right.sample - left.sample || left.market.localeCompare(right.market) || left.selection.localeCompare(right.selection)
   );
   return { sample: totalSample, minimum_sample_size: MINIMUM_REVIEW_SAMPLE, groups };
+}
+
+
+export interface ChronologicalMarketConsensusRow extends SettledPredictionQualityRow {
+  kickoff_at: string;
+}
+
+export interface ChronologicalMarketConsensusMetrics {
+  sample: number;
+  wins: number;
+  losses: number;
+  hit_rate_percent: number | null;
+  mean_probability_percent: number | null;
+  brier_score: number | null;
+  log_loss: number | null;
+}
+
+export interface ChronologicalMarketConsensusBlock {
+  fixtures: number;
+  moneyball: ChronologicalMarketConsensusMetrics;
+  bookmaker_market: ChronologicalMarketConsensusMetrics;
+  market_minus_model_brier: number | null;
+  market_minus_model_log_loss: number | null;
+}
+
+export interface ChronologicalMarketConsensusReport {
+  status: "insufficient_sample" | "reviewable";
+  fixtures: number;
+  minimum_validation_holdout_fixtures: number;
+  development: ChronologicalMarketConsensusBlock;
+  validation: ChronologicalMarketConsensusBlock;
+  holdout: ChronologicalMarketConsensusBlock;
+  live_promotion_allowed: false;
+  note: string;
+}
+
+/**
+ * Paired forward validation for the exact "one best market pick per fixture"
+ * policy used by the coupon candidate pool. Requires a verified settled result
+ * and a complete no-vig market snapshot made before prediction creation and
+ * kickoff. The snapshot must have at least two bookmakers synchronized within
+ * 15 minutes. This measures single-leg forecast quality, not MEGA coupons.
+ */
+export function buildChronologicalMarketConsensusReport(
+  input: readonly ChronologicalMarketConsensusRow[],
+): ChronologicalMarketConsensusReport {
+  const bestByFixture = new Map<string, {
+    match_id: string;
+    kickoff_at: string;
+    created_at: string;
+    tie_key: string;
+    model: number;
+    market: number;
+    hit: boolean;
+  }>();
+
+  for (const row of input) {
+    const status = String(row.settlement_status ?? "").trim().toLowerCase();
+    const model = finitePercent(row.probability);
+    const createdMs = Date.parse(String(row.created_at ?? ""));
+    const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
+    if (!row.match_id || String(row.verdict).toUpperCase() !== "WYBRANY" ||
+        !isVerified(row.verified) || (status !== "won" && status !== "lost") ||
+        model == null || model <= 65 || !Number.isFinite(createdMs) ||
+        !Number.isFinite(kickoffMs) || createdMs >= kickoffMs) continue;
+
+    const snapshot = coverageRecord(row.data_coverage)?.["market_consensus_snapshot"];
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) continue;
+    const value = snapshot as Record<string, unknown>;
+    const market = finitePercent(value["probability_percent"]);
+    const bookmakerCount = Number(value["bookmakers"]);
+    const capturedMs = Date.parse(String(value["captured_at"] ?? ""));
+    const spread = Number(value["snapshot_spread_ms"]);
+    if (String(value["method"] ?? "") !== "PROPORTIONAL_NO_VIG_MEDIAN" ||
+        String(value["market"] ?? "").toUpperCase() !== String(row.market).toUpperCase() ||
+        String(value["selection"] ?? "").toUpperCase() !== String(row.selection).toUpperCase() ||
+        market == null || !Number.isSafeInteger(bookmakerCount) || bookmakerCount < 2 ||
+        !Number.isFinite(capturedMs) || capturedMs > createdMs || capturedMs >= kickoffMs ||
+        !Number.isFinite(spread) || spread < 0 || spread > 15 * 60 * 1000) continue;
+
+    const candidate = {
+      match_id: row.match_id,
+      kickoff_at: row.kickoff_at,
+      created_at: String(row.created_at ?? ""),
+      tie_key: String(row.market) + "|" + String(row.selection),
+      model,
+      market,
+      hit: status === "won",
+    };
+    const current = bestByFixture.get(row.match_id);
+    if (!current || model > current.model ||
+        (model === current.model && (
+          candidate.created_at < current.created_at ||
+          (candidate.created_at === current.created_at &&
+            candidate.tie_key.localeCompare(current.tie_key) < 0)
+        ))) {
+      bestByFixture.set(row.match_id, candidate);
+    }
+  }
+
+  const ordered = [...bestByFixture.values()].sort((a, b) =>
+    a.kickoff_at.localeCompare(b.kickoff_at) || a.match_id.localeCompare(b.match_id)
+  );
+  const developmentEnd = Math.floor(ordered.length * 0.6);
+  const validationEnd = developmentEnd + Math.floor(ordered.length * 0.2);
+
+  const metrics = (
+    rows: typeof ordered,
+    source: "model" | "market",
+  ): ChronologicalMarketConsensusMetrics => {
+    if (!rows.length) return {
+      sample: 0, wins: 0, losses: 0, hit_rate_percent: null,
+      mean_probability_percent: null, brier_score: null, log_loss: null,
+    };
+    const outcomes = rows.map((row) => ({
+      probability: (source === "model" ? row.model : row.market) / 100,
+      hit: row.hit,
+    }));
+    const wins = outcomes.filter((row) => row.hit).length;
+    const mean = outcomes.reduce((sum, row) => sum + row.probability, 0) / outcomes.length;
+    const brier = outcomes.reduce((sum, row) =>
+      sum + (row.probability - (row.hit ? 1 : 0)) ** 2, 0
+    ) / outcomes.length;
+    const epsilon = 1e-6;
+    const logLoss = outcomes.reduce((sum, row) => {
+      const p = Math.min(1 - epsilon, Math.max(epsilon, row.probability));
+      return sum - (row.hit ? Math.log(p) : Math.log(1 - p));
+    }, 0) / outcomes.length;
+    return {
+      sample: rows.length, wins, losses: rows.length - wins,
+      hit_rate_percent: round(wins / rows.length * 100, 1),
+      mean_probability_percent: round(mean * 100, 1),
+      brier_score: round(brier), log_loss: round(logLoss),
+    };
+  };
+
+  const block = (rows: typeof ordered): ChronologicalMarketConsensusBlock => {
+    const moneyball = metrics(rows, "model");
+    const market = metrics(rows, "market");
+    return {
+      fixtures: rows.length,
+      moneyball,
+      bookmaker_market: market,
+      market_minus_model_brier: moneyball.brier_score == null || market.brier_score == null
+        ? null : round(market.brier_score - moneyball.brier_score),
+      market_minus_model_log_loss: moneyball.log_loss == null || market.log_loss == null
+        ? null : round(market.log_loss - moneyball.log_loss),
+    };
+  };
+
+  const development = block(ordered.slice(0, developmentEnd));
+  const validation = block(ordered.slice(developmentEnd, validationEnd));
+  const holdout = block(ordered.slice(validationEnd));
+  const reviewable = validation.fixtures >= 30 && holdout.fixtures >= 30;
+  return {
+    status: reviewable ? "reviewable" : "insufficient_sample",
+    fixtures: ordered.length,
+    minimum_validation_holdout_fixtures: 30,
+    development,
+    validation,
+    holdout,
+    live_promotion_allowed: false,
+    note: reviewable
+      ? "Porównanie wykorzystuje po jednym najlepiej ocenionym typie na unikalny mecz i migawkę rynku zapisaną przed rozpoczęciem spotkania. Podział 60/20/20 jest chronologiczny. To walidacja jakości pojedynczych nóg, nie pełnych kuponów MEGA; żadna zmiana selekcji live nie jest automatycznie dozwolona."
+      : "Zbieramy przedmeczowe migawki z co najmniej dwóch zsynchronizowanych bukmacherów. Do minimalnej oceny potrzebujemy co najmniej 30 unikalnych meczów w walidacji i 30 w nietkniętym holdoucie.",
+  };
 }
 
 type Outcome = "1" | "X" | "2";
