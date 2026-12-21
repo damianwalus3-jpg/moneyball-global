@@ -659,7 +659,7 @@ async function importOddsPapi(
               // bookmaker, market and selection active and the snapshot is current.
               olderPriceChangeTimestamps++;
             }
-            const priceTimestamp = capturedAt;
+            const priceTimestamp = changedAt;
             const handicap = market["handicap"] == null ? null : String(market["handicap"]);
             const numericHandicap = handicap == null ? null : Number(handicap.replace(",", "."));
             const quoteId = await stableOddsQuoteId({
