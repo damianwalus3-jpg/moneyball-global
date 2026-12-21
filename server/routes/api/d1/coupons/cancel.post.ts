@@ -44,18 +44,19 @@ export default defineHandler(async (event) => {
     }>();
 
     if (!coupon) return jsonResponse({ ok: false, error: "COUPON_NOT_FOUND" }, 404);
-    if (coupon.status === "cancelled") {
+    const normalizedCouponStatus = String(coupon.status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+    if (normalizedCouponStatus === "cancelled" || normalizedCouponStatus === "canceled") {
       if (isOfficialD1CouponFinanceSource(coupon.source_class)) {
         const now = new Date().toISOString();
         const repair = await db.batch([
           db.prepare(buildD1CouponStakeInsertSql()).bind(
             crypto.randomUUID(), now, "Stawka kuponu " + (coupon.name ?? "MONEYBALL"),
-            couponId, user.id, "cancelled",
+            couponId, user.id, coupon.status,
           ),
           db.prepare(buildD1CouponReturnUpsertSql()).bind(
             crypto.randomUUID(), Number(coupon.stake ?? 0), now,
             "Zwrot anulowanego kuponu: " + (coupon.name ?? "MONEYBALL"),
-            couponId, user.id, "cancelled",
+            couponId, user.id, coupon.status,
           ),
           db.prepare(
             "WITH ledger AS (" +
