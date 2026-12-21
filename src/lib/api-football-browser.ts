@@ -5,9 +5,10 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_sh
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
 const API_BASE = "https://v3.football.api-sports.io";
 const MAX_ODDS_PAGES = 100;
-// Keep a manual scan responsive on mobile. Remaining pages are persisted in
-// the local cursor and can be fetched by the explicit continuation action.
-const MAX_ODDS_PAGES_PER_SCAN = 5;
+// Fetch the complete provider odds pagination in one user-triggered scan.
+// The account's confirmed per-minute/daily quota and the hard 100-page ceiling
+// still bound requests; an interrupted or quota-limited scan keeps its cursor.
+const MAX_ODDS_PAGES_PER_SCAN = MAX_ODDS_PAGES;
 const MAX_TEAM_HISTORY_REQUESTS_PER_SCAN = 200;
 const API_REQUEST_MIN_INTERVAL_MS = 220;
 const MAX_FIXTURES = 5000;
