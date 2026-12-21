@@ -968,6 +968,7 @@ export interface D1ScanResult {
  api_football_odds_pages_total?:number;
  api_football_odds_complete?:boolean;
  locked_predictions_reused?:number;
+ deferred_unpriced_predictions?:number;
  duplicate_unpriced_predictions_skipped?:number;
  model_markets_evaluated?:number;
  model_markets_with_quotes?:number;
