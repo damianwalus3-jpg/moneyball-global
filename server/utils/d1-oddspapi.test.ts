@@ -9,6 +9,7 @@ import {
   oddsPapiTeamKey,
   isOddsPapiStandardSoccerMarket,
   resolveOddsPapiAccountAccess,
+  calculateOddsPapiMonthlyAppRequestLimit,
   redactOddsPapiSecret,
 } from "./d1-oddspapi";
 
@@ -121,6 +122,26 @@ describe("OddsPapi credential redaction", () => {
   it("does not redact ordinary diagnostics when no key is configured", () => {
     expect(redactOddsPapiSecret("ODDSPAPI_HTTP_429_RATE_LIMITED", ""))
       .toBe("ODDSPAPI_HTTP_429_RATE_LIMITED");
+  });
+});
+
+describe("OddsPapi monthly request budget", () => {
+  it("keeps a ten-percent reserve and subtracts calls made outside this app", () => {
+    expect(calculateOddsPapiMonthlyAppRequestLimit(500, 123, 50)).toBe(377);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(500, 123, 123)).toBe(450);
+  });
+
+  it("returns zero when the remaining budget is only the protected reserve, even on first insert", () => {
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 90, 0)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 95, 0)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(10, 9, 0)).toBe(0);
+  });
+
+  it("fails closed on malformed provider or local counters", () => {
+    expect(calculateOddsPapiMonthlyAppRequestLimit(undefined, 0, 0)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, "90", 0)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 10, -1)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 101, 0)).toBe(0);
   });
 });
 
