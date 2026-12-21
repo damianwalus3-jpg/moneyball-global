@@ -156,6 +156,7 @@ describe("shared API-Football rate-limit circuit breaker", () => {
       source: "cooldown_state_unavailable",
       failure_code: "COOLDOWN_STATE_UNAVAILABLE",
       diagnostic_code: "D1_READ_ERROR",
+      diagnostic_detail: "Error | D1 unavailable",
     });
   });
 
