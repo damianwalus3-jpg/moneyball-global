@@ -183,6 +183,14 @@ describe("coupon analytics", () => {
       status: "cancelled", stake: 0, recorded_return: 0, return_transaction_count: 0,
       recorded_stake: 0, stake_transaction_count: 1, source_class: "MODEL",
     })).toMatchObject({ complete: false, payout: null, netProfit: null });
+    expect(getCouponLedgerFinancials({
+      status: "won", stake: 5, recorded_return: 4, return_transaction_count: 1,
+      recorded_stake: 5, stake_transaction_count: 1, source_class: "MODEL",
+    })).toMatchObject({ complete: false, payout: null, netProfit: null });
+    expect(getCouponLedgerFinancials({
+      status: "cancelled", stake: 5, recorded_return: 4.99, return_transaction_count: 1,
+      recorded_stake: 5, stake_transaction_count: 1, source_class: "MODEL",
+    })).toMatchObject({ complete: false, payout: null, netProfit: null });
   });
 
   it("uses the actual ledger return, not potential_return, for money already paid", () => {
