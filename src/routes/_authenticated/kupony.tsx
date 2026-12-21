@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Ticket, Trash2 } from "lucide-react";
@@ -32,8 +32,9 @@ import {
   getCouponOddsIntegrity,
   parseCouponCurrentOddsEvidence,
 } from "@/lib/coupon-display";
+import { getCouponLedgerFinancials, isSettledCouponStatus, normalizeCouponStatus } from "@/lib/coupon-analytics";
 import { useAction } from "@/lib/use-action";
-import { normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
+import { filterCouponsByBrusselsDay, normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
 import {
   getCouponHistoryCleanupPreview,
   isCouponInCleanHistory,
@@ -53,14 +54,16 @@ function isActiveCouponStatus(value: string) {
 }
 
 function statusLabel(value: string) {
-  return isActiveCouponStatus(value)
+  const status = normalizeCouponStatus(value);
+  return isActiveCouponStatus(status)
     ? "W grze"
     : ({
         won: "Wygrany",
         lost: "Przegrany",
         void: "Zwrot",
         cancelled: "Anulowany",
-      } as Record<string, string>)[value] ?? value;
+        canceled: "Anulowany",
+      } as Record<string, string>)[status] ?? value;
 }
 
 function couponTypeLabel(value: unknown) {
@@ -80,13 +83,8 @@ function couponSelection(market: unknown, selection: unknown) {
   return formatCouponSelection(market, selection);
 }
 
-function predictionCoverage(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 function Kupony() {
+  const { couponType: navigationCouponType, couponDate: navigationCouponDate } = Route.useSearch();
   const client = useQueryClient();
   const query = useQuery({
     ...d1CouponPageDataQuery(),
@@ -97,19 +95,23 @@ function Kupony() {
   });
 
   const matches = query.data?.matches ?? [];
-  const predictions = query.data?.predictions ?? [];
   const allCoupons = query.data?.coupons ?? [];
   const legs = query.data?.legs ?? [];
   const results = query.data?.results ?? [];
 
-  const coupons = allCoupons.filter(isCouponInCleanHistory);
+  const cleanCoupons = allCoupons.filter(isCouponInCleanHistory);
+  const dateScopedCoupons = filterCouponsByBrusselsDay(cleanCoupons, navigationCouponDate);
+  const coupons = dateScopedCoupons.filter((coupon) => {
+    if (navigationCouponType === "ALL") return true;
+    const type = String(coupon.coupon_type ?? "").trim().toUpperCase();
+    if (navigationCouponType === "OTHER") {
+      return !["MAIN", "MEGA", "JACKPOT", "TADZIA", "TEST"].includes(type);
+    }
+    return type === navigationCouponType;
+  });
   const cleanupPreview = getCouponHistoryCleanupPreview(allCoupons);
 
   const matchById = useMemo(() => new Map(matches.map((match) => [match.id, match])), [matches]);
-  const predictionById = useMemo(
-    () => new Map(predictions.map((prediction) => [prediction.id, prediction])),
-    [predictions],
-  );
   const resultByMatchId = useMemo(
     () => new Map(results.map((result) => [result.match_id, result])),
     [results],
@@ -121,9 +123,23 @@ function Kupony() {
 
   const invalidateCouponViews = useCallback(async () => {
     await Promise.all([
+      client.invalidateQueries({ queryKey: ["d1-bankroll"] }),
       client.invalidateQueries({ queryKey: ["d1-coupon-page-data"] }),
+      client.invalidateQueries({ queryKey: ["d1-latest-scan-run"] }),
       client.invalidateQueries({ queryKey: ["d1-dashboard"] }),
+      client.invalidateQueries({ queryKey: ["d1-dashboard-coupons"] }),
+      client.invalidateQueries({ queryKey: ["live-d1-match-page"] }),
       client.invalidateQueries({ queryKey: ["live-d1-statistics"] }),
+      client.resetQueries({ queryKey: ["results-pages"] }),
+      client.resetQueries({ queryKey: ["prediction-pages"] }),
+      client.invalidateQueries({ queryKey: ["prediction-coupon-legs"] }),
+      client.invalidateQueries({ queryKey: ["dashboard-summary"] }),
+      client.invalidateQueries({ queryKey: ["dashboard-selected-picks"] }),
+      client.invalidateQueries({ queryKey: ["coupon-finance-summary"] }),
+      client.invalidateQueries({ queryKey: ["jackpot-entries"] }),
+      client.invalidateQueries({ queryKey: ["tracker-categories"] }),
+      client.invalidateQueries({ queryKey: ["tracker-category-summary"] }),
+      client.invalidateQueries({ queryKey: ["d1-coupons"] }),
     ]);
   }, [client]);
 
@@ -204,18 +220,16 @@ function Kupony() {
   });
 
   const inPlayCoupons = coupons.filter((coupon) => isActiveCouponStatus(coupon.status));
-  const wonCoupons = coupons.filter((coupon) => coupon.status === "won");
-  const lostCoupons = coupons.filter((coupon) => coupon.status === "lost");
-  const settledCoupons = coupons.filter((coupon) =>
-    ["won", "lost", "void", "cancelled"].includes(coupon.status),
-  );
+  const wonCoupons = coupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "won");
+  const lostCoupons = coupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost");
+  const settledCoupons = coupons.filter((coupon) => isSettledCouponStatus(coupon.status));
 
   const listedCoupons = [...coupons]
     .filter((coupon) => {
       if (couponFilter === "all") return true;
       if (couponFilter === "pending") return isActiveCouponStatus(coupon.status);
-      if (couponFilter === "won" || couponFilter === "lost") return coupon.status === couponFilter;
-      return ["won", "lost", "void", "cancelled"].includes(coupon.status);
+      if (couponFilter === "won" || couponFilter === "lost") return normalizeCouponStatus(coupon.status) === couponFilter;
+      return isSettledCouponStatus(coupon.status);
     })
     .sort(
       (left, right) =>
@@ -337,6 +351,19 @@ function Kupony() {
           </div>
         </div>
 
+        {(navigationCouponType !== "ALL" || navigationCouponDate !== "all") && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
+            <span>
+              Filtr historii: <strong>{navigationCouponType === "ALL" ? "wszystkie typy" : navigationCouponType}</strong>
+              {" · "}
+              <strong>{navigationCouponDate === "all" ? "wszystkie daty" : navigationCouponDate === "today" ? "dzisiaj (Belgia)" : "wczoraj (Belgia)"}</strong>
+            </span>
+            <Button asChild size="sm" variant="outline">
+              <Link to="/kupony" search={{ couponType: "ALL", couponDate: "all" }}>Pokaż całą historię</Link>
+            </Button>
+          </div>
+        )}
+
         <div className="mb-4 flex flex-wrap gap-2">
           <Button
             size="sm"
@@ -396,12 +423,37 @@ function Kupony() {
               const currentOddsByMatch = new Map(
                 parseCouponCurrentOddsEvidence(coupon.notes).map((item) => [item.match_id, item]),
               );
-              const displayLegPrices = couponLegs.map((leg) => ({
-                odds: leg.odds,
-                prediction_odds: predictionById.get(leg.prediction_id)?.odds ?? null,
-              }));
-              const totals = getCouponDisplayTotals(coupon, displayLegPrices);
-              const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices);
+              const displayLegPrices = couponLegs.map((leg) => {
+                const linkedMatchId = leg.match_id ?? "";
+                return {
+                  odds: leg.odds,
+                  saved_quote_odds: currentOddsByMatch.get(linkedMatchId)?.odds ?? null,
+                };
+              });
+              const expectedLegCount = coupon.coupon_type === "JACKPOT"
+                ? Math.max(3, couponLegs.length)
+                : undefined;
+              const totals = getCouponDisplayTotals(coupon, displayLegPrices, expectedLegCount);
+              const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices, expectedLegCount);
+              const normalizedCouponStatus = normalizeCouponStatus(coupon.status);
+              const isCouponSettled = isSettledCouponStatus(coupon.status);
+              const isPaperCoupon = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
+              const ledgerFinancials = getCouponLedgerFinancials(coupon);
+              const displayedGrossReturn = isPaperCoupon && isCouponSettled
+                ? null
+                : isCouponSettled
+                  ? ledgerFinancials.complete ? ledgerFinancials.payout : null
+                  : totals.grossReturn;
+              const displayedNetProfit = isPaperCoupon
+                ? null
+                : isCouponSettled
+                  ? ledgerFinancials.complete ? ledgerFinancials.netProfit : null
+                  : totals.netProfit;
+              const grossReturnLabel = isPaperCoupon && isCouponSettled
+                ? "Poza oficjalnym bilansem"
+                : isCouponSettled
+                  ? "Rzeczywista wypłata / zwrot"
+                  : "Potencjalny zwrot";
 
               return (
                 <article key={coupon.id} className="surface-card coupon-ticket-card p-4 sm:p-5">
@@ -423,9 +475,9 @@ function Kupony() {
                     </div>
                     <Badge
                       variant={
-                        coupon.status === "won"
+                        normalizedCouponStatus === "won"
                           ? "success"
-                          : coupon.status === "lost"
+                          : normalizedCouponStatus === "lost"
                             ? "destructive"
                             : isActiveCouponStatus(coupon.status)
                               ? "secondary"
@@ -448,19 +500,24 @@ function Kupony() {
                       Dane kuponu wymagają kontroli; nie traktuj kwoty zwrotu jako niezależnie zweryfikowanej.
                     </div>
                   )}
+                  {oddsIntegrity.verificationUnavailable && (
+                    <div className="mt-2 rounded-lg border border-warning/35 bg-warning/5 px-3 py-2 text-xs text-warning">
+                      <strong>NIE MOŻNA ZWERYFIKOWAĆ KURSÓW.</strong>{" "}
+                      Brakuje pełnego zestawu zapisanych cen kuponu lub ich historycznego potwierdzenia.
+                      Kurs z rekordu prognozy nie zastępuje kursu zaakceptowanego przy zapisie kuponu.
+                    </div>
+                  )}
 
                   <div className="mt-3 grid gap-2">
                     {couponLegs.map((leg, index) => {
-                      const prediction = predictionById.get(leg.prediction_id);
-                      const coverage = predictionCoverage(prediction?.data_coverage);
-                      const selection = leg.pick ?? prediction?.selection ?? "—";
-                      const market =
-                        prediction?.market ??
-                        (leg.prediction_type === "DC" ? "DOUBLE_CHANCE" : leg.prediction_type);
-                      const matchId = prediction?.match_id ?? leg.match_id ?? "";
+                      const selection = leg.pick ?? "—";
+                      const market = leg.prediction_type === "DC"
+                        ? "DOUBLE_CHANCE"
+                        : leg.prediction_type ?? "UNKNOWN";
+                      const matchId = leg.match_id ?? "";
                       const currentQuote = currentOddsByMatch.get(matchId);
-                      const price = leg.odds ?? prediction?.odds ?? null;
-                      const locked = Boolean(currentQuote) || coverage["odds_locked"] === true;
+                      const price = leg.odds ?? currentQuote?.odds ?? null;
+                      const locked = Boolean(currentQuote) || leg.odds != null;
                       const matchResult = resultByMatchId.get(matchId);
                       const hasScore =
                         matchResult?.home_score != null && matchResult?.away_score != null;
@@ -495,14 +552,14 @@ function Kupony() {
                               {couponSelection(market, selection)}
                             </div>
                           </div>
-                          {leg.probability != null || prediction?.probability != null ? (
+                          {leg.probability != null ? (
                             <div className="mt-2 text-xs text-muted-foreground">
                               P modelu:{" "}
-                              <strong>{Number(leg.probability ?? prediction?.probability).toFixed(1)}%</strong>
-                              {couponLegExpectedValuePercent(leg.probability ?? prediction?.probability, price) != null && (
+                              <strong>{Number(leg.probability).toFixed(1)}%</strong>
+                              {couponLegExpectedValuePercent(leg.probability, price) != null && (
                                 <>
                                   {" · "}EV przy zapisanym kursie:{" "}
-                                  <strong>{couponLegExpectedValuePercent(leg.probability ?? prediction?.probability, price)!.toFixed(1)}%</strong>
+                                  <strong>{couponLegExpectedValuePercent(leg.probability, price)!.toFixed(1)}%</strong>
                                 </>
                               )}
                             </div>
@@ -517,8 +574,7 @@ function Kupony() {
                               {currentQuote
                                 ? currentQuote.bookmaker + " · " + currentQuote.provider
                                 : String(
-                                    coverage["odds_bookmaker"] ??
-                                      "Kurs źródłowy zapisany w typie",
+                                    "Źródło kursu nie zostało zapisane",
                                   )}
                             </span>
                           </div>
@@ -527,8 +583,7 @@ function Kupony() {
                               Kurs przy zapisie: {fmtOdds(currentQuote.odds)} · pobrano{" "}
                               {new Date(currentQuote.captured_at).toLocaleString("pl-BE", {
                                 timeZone: "Europe/Brussels",
-                              })}
-                              . Kurs w prognozie (historyczny): {fmtOdds(prediction?.odds ?? null)}.
+                              })}.
                             </div>
                           )}
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
@@ -567,38 +622,24 @@ function Kupony() {
                       <div className="num text-lg font-bold">{fmtOdds(totals.combinedOdds)}</div>
                     </div>
                     <div>
-                      <div className="eyebrow">Zwrot brutto</div>
-                      <div className="num text-lg font-bold">{fmtMoney(totals.grossReturn)}</div>
+                      <div className="eyebrow">{grossReturnLabel}</div>
+                      <div className="num text-lg font-bold">{fmtMoney(displayedGrossReturn)}</div>
                     </div>
                   </div>
 
-                  {totals.netProfit != null && (
+                  {displayedNetProfit != null && (
                     <div className="mt-1 text-xs text-muted-foreground">
-                      Zysk netto po odjęciu stawki:{" "}
-                      <strong className="text-foreground">{fmtMoney(totals.netProfit)}</strong>.
+                      Zysk netto według{" "}
+                      <strong className="text-foreground">
+                        {isCouponSettled ? "rzeczywistych transakcji bankrolla" : "zapisanego kursu kuponu"}
+                      </strong>: {fmtMoney(displayedNetProfit)}.
                     </div>
                   )}
-                  {coupon.status === "won" && (
-                    <div className="mt-2 rounded-md border border-border p-2 text-sm">
-                      <div>
-                        Wypłata brutto: <strong>{fmtMoney(coupon.potential_return)}</strong>
-                      </div>
-                      <div>
-                        Zysk netto:{" "}
-                        <strong>
-                          {fmtMoney(Number(coupon.potential_return ?? 0) - Number(coupon.stake ?? 5))}
-                        </strong>
-                      </div>
-                    </div>
-                  )}
-                  {coupon.status === "lost" && (
-                    <div className="mt-2 rounded-md border border-border p-2 text-sm">
-                      Strata kuponu: <strong>{fmtMoney(-Number(coupon.stake ?? 5))}</strong>
-                    </div>
-                  )}
-                  {coupon.status === "void" && (
-                    <div className="mt-2 rounded-md border border-border p-2 text-sm">
-                      Zwrot stawki: <strong>{fmtMoney(coupon.stake ?? 5)}</strong> · wynik netto 0,00 €
+                  {isCouponSettled && !isPaperCoupon && !ledgerFinancials.complete && (
+                    <div className="mt-2 rounded-md border border-warning/35 bg-warning/5 p-2 text-xs text-warning">
+                      <strong>NIEPEŁNE ROZLICZENIE FINANSOWE.</strong>{" "}
+                      Brakuje zgodnej transakcji stawki lub wymaganej wypłaty/zwrotu w rejestrze bankrolla.
+                      Nie pokazuję prognozowanego zwrotu jako otrzymanej wypłaty ani nie wyliczam ROI.
                     </div>
                   )}
                   {totals.combinedOdds == null && (

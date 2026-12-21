@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildD1CouponPageData, normalizeD1CouponLeg, normalizeD1Prediction } from "../../server/utils/d1-coupon-page";
+import {
+  attachD1CouponLedgerAggregates,
+  buildD1CouponPageData,
+  normalizeD1CouponLeg,
+  normalizeD1Prediction,
+} from "../../server/utils/d1-coupon-page";
 
 const match = {
   id: "match-1",
@@ -47,6 +52,49 @@ const prediction = {
 };
 
 describe("D1 coupon-page assembly", () => {
+  it("attaches signed, per-coupon stake and return ledger aggregates without cross-coupon leakage", () => {
+    const coupons = attachD1CouponLedgerAggregates([
+      { id: "coupon-win", stake: 5 },
+      { id: "coupon-loss", stake: 5 },
+    ], [
+      {
+        coupon_id: "coupon-win",
+        recorded_return: 12.5,
+        return_transaction_count: 1,
+        recorded_stake: 5,
+        stake_transaction_count: 1,
+      },
+      {
+        coupon_id: "coupon-loss",
+        recorded_return: -5,
+        return_transaction_count: 1,
+        recorded_stake: 5,
+        stake_transaction_count: 1,
+      },
+    ]);
+    expect(coupons[0]).toMatchObject({
+      id: "coupon-win",
+      recorded_return: 12.5,
+      return_transaction_count: 1,
+      recorded_stake: 5,
+      stake_transaction_count: 1,
+    });
+    expect(coupons[1]).toMatchObject({
+      id: "coupon-loss",
+      recorded_return: -5,
+      return_transaction_count: 1,
+      recorded_stake: 5,
+      stake_transaction_count: 1,
+    });
+    expect(attachD1CouponLedgerAggregates([{ id: "coupon-empty" }], [])[0])
+      .toMatchObject({
+        recorded_return: 0,
+        return_transaction_count: 0,
+        recorded_stake: 0,
+        stake_transaction_count: 0,
+      });
+  });
+
   it("merges linked picks and today's predictions, enriches legs and filters unsupported matches", () => {
     const excludedMatch = {
       ...match,
@@ -109,11 +157,13 @@ describe("D1 coupon-page assembly", () => {
     expect(page.matches.map((item) => item.id)).toEqual(["match-1"]);
     expect(page.predictions.map((item) => item.id)).toEqual(["prediction-1"]);
     expect(page.coupons).toHaveLength(1);
-    expect(page.coupons[0]?.combined_odds).toBe(2.5);
-    expect(page.coupons[0]?.combined_probability).toBe(82);
+    expect(page.coupons[0]?.combined_odds).toBeNull();
+    expect(page.coupons[0]?.combined_probability).toBeNull();
     expect(page.legs[0]?.match_id).toBe("match-1");
-    expect(page.legs[0]?.odds).toBe(2.5);
-    expect(page.legs[0]?.pick).toBe("1");
+    expect(page.legs[0]?.odds).toBeNull();
+    expect(page.legs[0]?.probability).toBeNull();
+    expect(page.legs[0]?.pick).toBe("—");
+    expect(page.legs[0]?.prediction_type).toBeNull();
     expect(page.results[0]?.home_goals).toBe(2);
     expect(page.results[0]?.settled_at).toBe("2026-12-16T20:00:00.000Z");
   });
@@ -125,6 +175,35 @@ describe("D1 coupon-page assembly", () => {
     expect(row.prediction_type).toBe("1X2");
     expect(row.pick).toBe("1");
     expect(row.selection_status).toBe("WYBRANY");
+  });
+
+  it("never backfills missing saved odds or probabilities from a mutable linked prediction", () => {
+    const normalized = normalizeD1CouponLeg({
+      id: "leg-no-price-snapshot",
+      owner_id: "owner-1",
+      coupon_id: "coupon-1",
+      prediction_id: "prediction-1",
+      leg_number: 1,
+      odds: null,
+      status: "pending",
+      created_at: "2026-12-17T08:30:00.000Z",
+      match_id: "match-1",
+      prediction_type: null,
+      pick: null,
+      probability: null,
+    }, {
+      ...prediction,
+      market: "1X2",
+      selection: "1",
+      odds: 1.85,
+      probability: 88,
+    } as never);
+
+    expect(normalized.match_id).toBe("match-1");
+    expect(normalized.odds).toBeNull();
+    expect(normalized.probability).toBeNull();
+    expect(normalized.prediction_type).toBeNull();
+    expect(normalized.pick).toBe("—");
   });
 
   it("prefers saved leg market and pick when linked prediction enrichment is blank or stale", () => {
@@ -213,7 +292,63 @@ describe("D1 coupon-page assembly", () => {
     expect(doubleChance.probability).toBe(74);
   });
 
-  it("keeps a self-contained saved coupon visible when its linked prediction row is missing", () => {
+  it("uses the calibrated coupon-leg probabilities instead of raw linked model probabilities", () => {
+    const matches = ["match-a", "match-b", "match-c"].map((id, index) => ({
+      ...match,
+      id,
+      home_team: ["Arsenal", "Liverpool", "Club Brugge"][index],
+      away_team: ["Chelsea", "Everton", "KAA Gent"][index],
+    }));
+    const predictions = matches.map((item, index) => ({
+      ...prediction,
+      id: "prediction-" + index,
+      match_id: item.id,
+      probability: 82,
+    }));
+    const effectiveProbabilities = [70, 71, 72];
+    const page = buildD1CouponPageData({
+      todayMatches: matches,
+      historicalMatches: matches,
+      linkedPredictions: predictions,
+      todayPredictions: [],
+      coupons: [{
+        id: "coupon-calibrated",
+        owner_id: "owner-1",
+        name: "MONEYBALL AUTO MEGA #1",
+        coupon_type: "MEGA",
+        status: "pending",
+        target_legs: 3,
+        combined_odds: 3.5,
+        total_odds: 3.5,
+        stake: 5,
+        potential_return: 17.5,
+        created_at: "2026-12-16T08:30:00.000Z",
+        settled_at: null,
+        source_class: "MODEL",
+      }],
+      legs: effectiveProbabilities.map((probability, index) => ({
+        id: "leg-" + index,
+        owner_id: "owner-1",
+        coupon_id: "coupon-calibrated",
+        prediction_id: "prediction-" + index,
+        leg_number: index + 1,
+        odds: 1.52,
+        status: "pending",
+        created_at: "2026-12-16T08:30:00.000Z",
+        match_id: matches[index]!.id,
+        prediction_type: "1X2",
+        pick: "1",
+        probability,
+      })),
+      results: [],
+    });
+
+    expect(page.coupons).toHaveLength(1);
+    expect(page.coupons[0]?.combined_probability).toBe(35.78);
+    expect(page.coupons[0]?.combined_probability).not.toBeCloseTo(82 ** 3 / 10_000, 1);
+  });
+
+  it("keeps a saved coupon visible with incomplete financial snapshots when its linked prediction row is missing", () => {
     const page = buildD1CouponPageData({
       todayMatches: [match],
       historicalMatches: [match],
@@ -253,9 +388,58 @@ describe("D1 coupon-page assembly", () => {
 
     expect(page.coupons).toHaveLength(1);
     expect(page.coupons[0]?.id).toBe("coupon-snapshot");
+    // Decision identity is preserved without consulting the deleted prediction.
+    expect(page.coupons[0]?.combined_probability).toBe(76);
     expect(page.legs[0]?.pick).toBe("OVER_2.5");
     expect(page.legs[0]?.prediction_type).toBe("GOALS");
     expect(page.legs[0]?.match_id).toBe("match-1");
+  });
+
+  it("does not calculate an AKO for a Jackpot with fewer than three saved legs", () => {
+    const matches = [
+      match,
+      { ...match, id: "match-2", home_team: "Liverpool", away_team: "Everton" },
+    ];
+    const page = buildD1CouponPageData({
+      todayMatches: matches,
+      historicalMatches: matches,
+      linkedPredictions: [],
+      todayPredictions: [],
+      coupons: [{
+        id: "jackpot-incomplete",
+        owner_id: "owner-1",
+        name: "JACKPOT #incomplete",
+        coupon_type: "JACKPOT",
+        status: "pending",
+        target_legs: 3,
+        combined_odds: 4.5,
+        total_odds: 4.5,
+        stake: 5,
+        potential_return: 22.5,
+        created_at: "2026-12-17T08:30:00.000Z",
+        settled_at: null,
+        source_class: "MODEL",
+      }],
+      legs: matches.map((item, index) => ({
+        id: "jackpot-leg-" + index,
+        owner_id: "owner-1",
+        coupon_id: "jackpot-incomplete",
+        prediction_id: "archived-prediction-" + index,
+        leg_number: index + 1,
+        odds: index === 0 ? 1.5 : 1.6,
+        status: "pending",
+        created_at: "2026-12-17T08:30:00.000Z",
+        match_id: item.id,
+        prediction_type: "1X2",
+        pick: "1",
+        probability: 70,
+      })),
+      results: [],
+    });
+
+    expect(page.coupons).toHaveLength(1);
+    expect(page.coupons[0]?.combined_odds).toBeNull();
+    expect(page.coupons[0]?.combined_probability).toBeNull();
   });
 
   it("does not include a coupon if a linked prediction is missing from the imported owner data", () => {

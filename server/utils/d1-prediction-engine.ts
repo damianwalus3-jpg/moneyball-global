@@ -121,25 +121,34 @@ export function summarizeTeamForm(
   const expectedCountry = normalizeCountry(targetCountry);
   const isGenericTargetCountry = ["world", "international", "europe", "uefa", "unknown"].includes(expectedCountry);
   for (const row of rows) {
-    if (row.home_score == null || row.away_score == null) continue;
+    if (!Number.isSafeInteger(row.home_score) || (row.home_score as number) < 0 ||
+        !Number.isSafeInteger(row.away_score) || (row.away_score as number) < 0 ||
+        !String(row.home_team ?? "").trim() || !String(row.away_team ?? "").trim()) continue;
     const rowCountry = normalizeCountry(row.country);
     if (row.source_type === "EUROPEAN_ARCHIVE") {
       if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
-    } else if (rowCountry && expectedCountry && !isGenericTargetCountry && rowCountry !== expectedCountry) {
-      // If the domestic country is known, do not mix the same-named club from
-      // another country. Legacy verified rows without a country stay usable.
+    } else if (expectedCountry &&
+        (isGenericTargetCountry || !rowCountry || rowCountry !== expectedCountry)) {
+      // An owner-verified result must carry the same explicit domestic country
+      // as the target fixture. Missing/unknown country is not permission to
+      // merge same-named clubs across leagues or national associations.
       continue;
     }
     const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
     if (!Number.isFinite(kickoffMs)) continue;
-    if (asOfMs != null && (!Number.isFinite(asOfMs) || kickoffMs >= asOfMs)) continue;
+    // Fail closed on near-overlapping fixtures: the score may not have been available
+    // when the target match kicked off, even if the historical fixture had already started.
+    if (asOfMs != null && (!Number.isFinite(asOfMs) || kickoffMs + MINIMUM_RESULT_AVAILABILITY_DELAY_MS >= asOfMs)) continue;
     if (asOfMs != null && maxAgeMs != null &&
         (!Number.isFinite(maxAgeMs) || maxAgeMs < 0 || asOfMs - kickoffMs > maxAgeMs)) continue;
     const isHome = teamNamesMatch(row.home_team, team);
     const isAway = teamNamesMatch(row.away_team, team);
-    if (!isHome && !isAway) continue;
-    const goalsFor = isHome ? row.home_score : row.away_score;
-    const goalsAgainst = isHome ? row.away_score : row.home_score;
+    // A row matching the requested team on both sides is not a valid team form observation.
+    if (isHome === isAway) continue;
+    const homeScore = row.home_score as number;
+    const awayScore = row.away_score as number;
+    const goalsFor = isHome ? homeScore : awayScore;
+    const goalsAgainst = isHome ? awayScore : homeScore;
     const homeXg = finiteExpectedGoals(row.home_expected_goals);
     const awayXg = finiteExpectedGoals(row.away_expected_goals);
     const xgFor = homeXg == null || awayXg == null ? null : isHome ? homeXg : awayXg;
@@ -212,7 +221,7 @@ export function summarizeTeamForm(
   };
 }
 
-function poisson(lambda: number, maxGoals = 10): number[] {
+function poisson(lambda: number, maxGoals = 15): number[] {
   const safeLambda = Math.max(0.05, Math.min(5, lambda));
   const values = [Math.exp(-safeLambda)];
   for (let goals = 1; goals <= maxGoals; goals += 1) {
@@ -223,8 +232,11 @@ function poisson(lambda: number, maxGoals = 10): number[] {
   return values;
 }
 
-function roundProbability(value: number): number {
-  return Math.round(Math.max(0, Math.min(1, value)) * 1000) / 10;
+export function roundProbability(value: number): number {
+  // Retain six decimal places in percentage points for EV/threshold decisions.
+  // The UI can display one decimal, but the model must not decide from a rounded P.
+  const percentage = Math.max(0, Math.min(1, value)) * 100;
+  return Math.round(percentage * 1_000_000) / 1_000_000;
 }
 
 function dixonColesTau(
@@ -250,6 +262,9 @@ interface WeightedGoalStats {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Historical result feeds do not consistently expose the final-whistle/score-availability time.
+// A kickoff alone is not proof that its final score was known to a later same-day fixture.
+const MINIMUM_RESULT_AVAILABILITY_DELAY_MS = 3 * 60 * 60 * 1000;
 
 function weightedGoalStats(
   games: RecentTeamGame[],

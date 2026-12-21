@@ -1,11 +1,20 @@
+import {
+  isFreshConfirmedManualQuote,
+  isFreshConfirmedProviderQuote,
+} from "../../supabase/functions/_shared/provider-odds-validation";
+
 export interface ExistingPredictionQuote {
   id: string;
   match_id: string;
+  model_version: string | null;
   market: string;
   selection: string;
   odds: number | null;
   created_at: string;
   verdict?: string | null;
+  rejection_reason?: string | null;
+  settlement_status?: string | null;
+  verified?: boolean | number;
   data_coverage: Record<string, unknown> | string | null;
   storage?: "main" | "a" | "b";
 }
@@ -76,6 +85,40 @@ export function asFrozenPredictionQuote(row: ExistingPredictionQuote, nowMs = Da
   };
 }
 
+/**
+ * A frozen quote remains immutable audit evidence forever, but it can support
+ * a new approval decision only while the original provider observation is
+ * currently fresh. OddsPapi's last-change timestamp may be old if the active
+ * quote has just been polled; the shared validator handles that provider rule.
+ */
+export function isFrozenPredictionQuoteFresh(
+  row: ExistingPredictionQuote,
+  nowMs = Date.now(),
+): boolean {
+  const frozen = asFrozenPredictionQuote(row, nowMs);
+  if (!frozen) return false;
+  const coverage = parseCoverage(row.data_coverage);
+  if (!coverage) return false;
+
+  if (frozen.odds_source.toLowerCase() === "manual") {
+    return isFreshConfirmedManualQuote(frozen.odds, coverage, nowMs);
+  }
+
+  return isFreshConfirmedProviderQuote({
+    odds: frozen.odds,
+    bookmaker: frozen.odds_bookmaker,
+    provider: frozen.odds_source,
+    phase: coverage["odds_phase"],
+    suspended: coverage["odds_suspended"] === true ||
+      String(coverage["odds_suspended"] ?? "").toLowerCase() === "true",
+    mapped_market: frozen.market,
+    mapped_selection: frozen.selection,
+    captured_at: frozen.odds_captured_at,
+    provider_polled_at: coverage["odds_provider_polled_at"],
+    price_timestamp: coverage["odds_price_timestamp"],
+  }, nowMs);
+}
+
 function compareCreatedAt(left: ExistingPredictionQuote, right: ExistingPredictionQuote): number {
   const a = Date.parse(left.created_at);
   const b = Date.parse(right.created_at);
@@ -94,10 +137,12 @@ export function findFrozenPredictionQuote(
   matchId: string,
   market: string,
   selection: string,
+  modelVersion: string,
 ): FrozenPredictionQuote | null {
   const candidates = rows
     .filter((row) =>
       row.match_id === matchId &&
+      row.model_version === modelVersion &&
       row.market.toUpperCase() === market.toUpperCase() &&
       row.selection.toUpperCase() === selection.toUpperCase(),
     )
@@ -110,21 +155,40 @@ export function findFrozenPredictionQuote(
   return null;
 }
 
-/** Return the newest no-price forecast so repeated scans do not create duplicate rejects. */
-export function hasPriorUnpricedPrediction(
+
+/** A pending rejected model row may be re-evaluated; approved or settled rows stay immutable. */
+export function isPendingRejectedPrediction(row: ExistingPredictionQuote): boolean {
+  const verdict = String(row.verdict ?? "").trim().toUpperCase();
+  return (verdict === "ODRZUCONY" || verdict === "") &&
+    String(row.settlement_status ?? "pending").trim().toLowerCase() === "pending" &&
+    !(row.verified === true || Number(row.verified) === 1);
+}
+
+/**
+ * Return the latest still-pending rejected forecast that has no valid frozen
+ * bookmaker quote. A later scan must refresh this row with its current model
+ * probability, history coverage and rejection reason (or upgrade it when a
+ * valid quote arrives), rather than suppressing new analysis or duplicating it.
+ */
+export function findReusableUnpricedPrediction(
   rows: ExistingPredictionQuote[],
   matchId: string,
   market: string,
   selection: string,
-): boolean {
-  return rows.some((row) =>
-    row.match_id === matchId &&
-    row.market.toUpperCase() === market.toUpperCase() &&
-    row.selection.toUpperCase() === selection.toUpperCase() &&
-    !asFrozenPredictionQuote(row),
-  );
+  modelVersion: string,
+): ExistingPredictionQuote | null {
+  const candidates = rows
+    .filter((row) =>
+      row.match_id === matchId &&
+      row.model_version === modelVersion &&
+      row.market.toUpperCase() === market.toUpperCase() &&
+      row.selection.toUpperCase() === selection.toUpperCase() &&
+      asFrozenPredictionQuote(row) === null &&
+      isPendingRejectedPrediction(row),
+    )
+    .sort(compareCreatedAt);
+  return candidates[candidates.length - 1] ?? null;
 }
-
 
 /** In a partial odds scan, a missing quote may simply be on a later page. */
 export function shouldDeferUnpricedPredictionUntilOddsComplete(

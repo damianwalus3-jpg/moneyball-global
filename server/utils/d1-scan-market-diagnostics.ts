@@ -36,7 +36,7 @@ export function classifyD1ScanMarketDecision(
     return "NO_FRESH_QUOTE";
   }
   if (input.expectedValuePercent == null || !Number.isFinite(input.expectedValuePercent) ||
-      input.expectedValuePercent < 3) {
+      input.expectedValuePercent + Number.EPSILON < 3) {
     return "EV_BELOW_THRESHOLD";
   }
   return null;

@@ -6,8 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, StatCard } from "@/components/app/ui-bits";
 import { fmtMoney, fmtPct } from "@/lib/format";
-import { getCouponAnalyticsType, summarizeCoupons } from "@/lib/coupon-analytics";
+import {
+  getCouponAnalyticsType,
+  getCouponLedgerFinancials,
+  isSettledCouponStatus,
+  normalizeCouponStatus,
+  summarizeCoupons,
+} from "@/lib/coupon-analytics";
 import { formatCouponSelection } from "@/lib/coupon-display";
+import { isCouponInCleanHistory } from "@/lib/coupon-history-policy";
 
 type Dashboard = {
   ok: boolean;
@@ -40,6 +47,11 @@ type Coupon = {
   status: string;
   stake: number | null;
   potential_return: number | null;
+  recorded_return?: number | null;
+  return_transaction_count?: number;
+  recorded_stake?: number | null;
+  stake_transaction_count?: number;
+  source_class?: string | null;
   combined_odds?: number | null;
   created_at: string;
   settled_at?: string | null;
@@ -66,27 +78,51 @@ const groups = [
   { type: "TADZIA", title: "KUPONY TADZIA", subtitle: "Autorski kupon · 3 mecze · EV ≥5%" },
 ] as const;
 function statusLabel(status: string) {
-  return ({ pending: "W grze", open: "W grze", in_play: "W grze", won: "Wygrany", lost: "Przegrany", void: "Zwrot", cancelled: "Anulowany" } as Record<string, string>)[status] ?? status;
+  const normalized = normalizeCouponStatus(status);
+  return ({
+    pending: "W grze", open: "W grze", in_play: "W grze",
+    won: "Wygrany", lost: "Przegrany", void: "Zwrot",
+    cancelled: "Anulowany", canceled: "Anulowany",
+  } as Record<string, string>)[normalized] ?? status;
 }
 function statusVariant(status: string): "success" | "destructive" | "secondary" | "outline" {
-  if (status === "won") return "success";
-  if (status === "lost") return "destructive";
-  if (["pending", "open", "in_play"].includes(status)) return "secondary";
+  const normalized = normalizeCouponStatus(status);
+  if (normalized === "won") return "success";
+  if (normalized === "lost") return "destructive";
+  if (["pending", "open", "in_play"].includes(normalized)) return "secondary";
   return "outline";
 }
 function couponType(coupon: Coupon) {
   return getCouponAnalyticsType(coupon.coupon_type);
 }
 function couponNet(coupon: Coupon): number | null {
-  const stake = coupon.stake == null ? null : Number(coupon.stake);
-  if (stake == null || !Number.isFinite(stake) || stake < 0) return null;
-  if (coupon.status === "won") {
-    const payout = coupon.potential_return == null ? null : Number(coupon.potential_return);
-    return payout != null && Number.isFinite(payout) && payout >= 0 ? payout - stake : null;
+  if (!isSettledCouponStatus(coupon.status)) return null;
+  const finance = getCouponLedgerFinancials(coupon);
+  return finance.complete ? finance.netProfit : null;
+}
+function couponReturnPresentation(coupon: Coupon): {
+  label: string;
+  amount: number | null;
+  incomplete: boolean;
+} {
+  const isPaper = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
+  if (!isSettledCouponStatus(coupon.status)) {
+    const potential = coupon.potential_return == null ? null : Number(coupon.potential_return);
+    return {
+      label: "Potencjalny zwrot",
+      amount: potential != null && Number.isFinite(potential) && potential >= 0 ? potential : null,
+      incomplete: false,
+    };
   }
-  if (coupon.status === "lost") return -stake;
-  if (coupon.status === "void" || coupon.status === "cancelled") return 0;
-  return null;
+  if (isPaper) {
+    return { label: "Poza oficjalnym bilansem", amount: null, incomplete: false };
+  }
+  const finance = getCouponLedgerFinancials(coupon);
+  return {
+    label: finance.complete ? "Wypłata / zwrot z rejestru" : "Rozliczenie finansowe niepełne",
+    amount: finance.complete ? finance.payout : null,
+    incomplete: !finance.complete,
+  };
 }
 function groupStats(coupons: Coupon[]) {
   const stats = summarizeCoupons(coupons);
@@ -107,9 +143,9 @@ function Panel() {
   const dashboard = useQuery({ queryKey: ["d1-dashboard"], queryFn: loadDashboard, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
   const couponQuery = useQuery({ queryKey: ["d1-dashboard-coupons"], queryFn: loadCoupons, refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: 60_000, staleTime: 20_000 });
   const data = dashboard.data;
-  const coupons = couponQuery.data?.coupons ?? [];
+  const coupons = (couponQuery.data?.coupons ?? []).filter(isCouponInCleanHistory);
   const allStats = groupStats(coupons);
-  const completed = [...coupons].filter(c => ["won", "lost", "void", "cancelled"].includes(c.status))
+  const completed = [...coupons].filter(c => isSettledCouponStatus(c.status))
     .sort((a, b) => String(b.settled_at ?? b.created_at).localeCompare(String(a.settled_at ?? a.created_at))).slice(0, 8);
   const outcomeSegments = [
     { label: "Wygrane", value: allStats.won, color: "bg-primary" },
@@ -233,9 +269,12 @@ function Panel() {
                 </div>
                 <div className="mt-3 border-t border-border pt-3"><div className="text-xs text-muted-foreground">Bilans netto</div><div className={`num text-xl font-bold ${stats.profit == null ? "text-muted-foreground" : stats.profit >= 0 ? "text-primary" : "text-destructive"}`}>{stats.profit == null ? "—" : (stats.profit > 0 ? "+" : "") + fmtMoney(stats.profit)}</div></div>
                 {expanded && <div id={`dashboard-coupons-${group.type}`} className="mt-4 space-y-3 border-t border-border pt-3">
-                  {own.length === 0 ? <p className="text-sm text-muted-foreground">Nie zapisano jeszcze kuponów tego rodzaju.</p> : own.map(c => <div key={c.id} className="rounded-lg border border-border p-3">
+                  {own.length === 0 ? <p className="text-sm text-muted-foreground">Nie zapisano jeszcze kuponów tego rodzaju.</p> : own.map(c => {
+                    const returnInfo = couponReturnPresentation(c);
+                    return <div key={c.id} className="rounded-lg border border-border p-3">
                     <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="break-words font-semibold">{c.name || group.title}</div><div className="mt-1 text-xs text-muted-foreground">{dateLabel(c.created_at)} · stawka {fmtMoney(Number(c.stake ?? 5))}</div></div><Badge variant={statusVariant(c.status)}>{statusLabel(c.status)}</Badge></div>
-                    <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>Kurs AKO: {c.combined_odds == null ? "—" : Number(c.combined_odds).toFixed(2)}</span><span>Potencjalny/końcowy zwrot: {fmtMoney(Number(c.potential_return ?? 0))}</span></div>
+                    <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>Kurs AKO: {c.combined_odds == null ? "—" : Number(c.combined_odds).toFixed(2)}</span><span>{returnInfo.label}: {returnInfo.amount == null ? "—" : fmtMoney(returnInfo.amount)}</span></div>
+                    {returnInfo.incomplete && <p className="mt-1 text-xs text-warning">Brakuje zgodnych wpisów stawki lub wypłaty w rejestrze bankrolla. Nie pokazuję prognozy jako otrzymanej wypłaty.</p>}
                     {c.legs && c.legs.length > 0 && <div className="mt-2 space-y-1">
                       {c.legs.slice().sort((a,b) => a.leg_number - b.leg_number).map((leg,index) => <div key={leg.id} className="rounded-md bg-muted/40 p-2 text-xs">
                         <div className="flex items-center justify-between gap-2"><span className="font-medium">{leg.home_team || "Drużyna"} – {leg.away_team || "Drużyna"}</span><span className="shrink-0 text-muted-foreground">{leg.odds == null ? "—" : Number(leg.odds).toFixed(2)}</span></div>
@@ -249,7 +288,8 @@ function Panel() {
                       </div>)}
                     </div>}
                     <div className={`mt-2 text-right text-sm font-bold ${couponNet(c) == null ? "text-muted-foreground" : couponNet(c)! > 0 ? "text-primary" : couponNet(c)! < 0 ? "text-destructive" : "text-muted-foreground"}`}>Wynik netto: {couponNet(c) == null ? "—" : (couponNet(c)! > 0 ? "+" : "") + fmtMoney(couponNet(c))}</div>
-                  </div>)}
+                  </div>;
+                  })}
                   <Button size="sm" variant="outline" className="w-full" asChild><Link to="/kupony" search={{couponType:"ALL",couponDate:"yesterday"}}>Przejdź do pełnej listy kuponów</Link></Button>
                 </div>}
               </article>;

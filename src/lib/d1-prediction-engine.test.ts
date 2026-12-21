@@ -3,8 +3,10 @@ import {
   calculatePoissonPicks,
   expectedValuePercent,
   modelCoverage,
+  roundProbability,
   summarizeTeamForm,
   type HistoricalMatchRow,
+  type TeamFormSummary,
 } from "../../server/utils/d1-prediction-engine";
 
 const fixtures = [
@@ -27,6 +29,15 @@ const rows: HistoricalMatchRow[] = fixtures.map(([home, away, hs, as], index) =>
   away_score: as,
 }));
 
+describe("model probability precision", () => {
+  it("preserves sub-tenth percentage precision for value and EV gates", () => {
+    expect(roundProbability(0.651234567)).toBe(65.123457);
+    expect(roundProbability(0.67050001)).toBe(67.050001);
+    expect(roundProbability(1.2)).toBe(100);
+    expect(roundProbability(-0.2)).toBe(0);
+  });
+});
+
 describe("D1 Poisson prediction engine", () => {
   it("uses only the selected team's verified recent results", () => {
     const form = summarizeTeamForm(rows, "Arsenal");
@@ -35,6 +46,39 @@ describe("D1 Poisson prediction engine", () => {
     expect(form.draws).toBe(1);
     expect(form.last5).toHaveLength(5);
     expect(form.avg_goals_for).not.toBeNull();
+  });
+
+  it("excludes malformed scores and self-match rows from team form", () => {
+    const invalidRows: HistoricalMatchRow[] = [
+      {
+        id: "negative-score", home_team: "Arsenal", away_team: "Opponent Negative",
+        kickoff_at: "2026-11-15T18:00:00.000Z", home_score: -1, away_score: 0,
+      },
+      {
+        id: "fractional-score", home_team: "Arsenal", away_team: "Opponent Fractional",
+        kickoff_at: "2026-11-16T18:00:00.000Z", home_score: 1.5, away_score: 0,
+      },
+      {
+        id: "infinite-score", home_team: "Arsenal", away_team: "Opponent Infinite",
+        kickoff_at: "2026-11-17T18:00:00.000Z",
+        home_score: Number.POSITIVE_INFINITY, away_score: 0,
+      },
+      {
+        id: "nan-score", home_team: "Arsenal", away_team: "Opponent NaN",
+        kickoff_at: "2026-11-18T18:00:00.000Z", home_score: Number.NaN, away_score: 0,
+      },
+      {
+        id: "self-match", home_team: "Arsenal", away_team: "Arsenal",
+        kickoff_at: "2026-11-19T18:00:00.000Z", home_score: 8, away_score: 0,
+      },
+    ];
+    const form = summarizeTeamForm([...rows, ...invalidRows], "Arsenal");
+    expect(form.matches).toBe(5);
+    expect(form.recent_matches.some(game => game.opponent === "Arsenal")).toBe(false);
+    expect(form.recent_matches.every(game =>
+      Number.isSafeInteger(game.goals_for) && game.goals_for >= 0 &&
+      Number.isSafeInteger(game.goals_against) && game.goals_against >= 0,
+    )).toBe(true);
   });
 
   it("keeps the ten-match display default but supports the 80-match 2025+ archive window", () => {
@@ -83,6 +127,49 @@ describe("D1 Poisson prediction engine", () => {
         market === "1X2" ? 100 : market === "DOUBLE_CHANCE" ? 200 : 400, 0,
       );
     }
+  });
+
+  it("keeps the high-scoring Poisson tail accurate at the model's maximum goal rate", () => {
+    const highRateForm = (team: string): TeamFormSummary => ({
+      team,
+      matches: 5,
+      wins: 0,
+      draws: 0,
+      losses: 5,
+      goals_for: 19,
+      goals_against: 19,
+      avg_goals_for: 3.8,
+      avg_goals_against: 3.8,
+      home_matches: 5,
+      away_matches: 5,
+      archive_matches: 0,
+      owner_verified_matches: 10,
+      avg_home_goals_for: 3.8,
+      avg_home_goals_against: 3.8,
+      avg_away_goals_for: 3.8,
+      avg_away_goals_against: 3.8,
+      xg_matches: 0,
+      avg_xg_for: null,
+      avg_xg_against: null,
+      avg_home_xg_for: null,
+      avg_home_xg_against: null,
+      avg_away_xg_for: null,
+      avg_away_xg_against: null,
+      last5: [],
+      last10: [],
+      recent_matches: [],
+    });
+    const picks = calculatePoissonPicks(highRateForm("Home FC"), highRateForm("Away FC"));
+    const draw = picks.find((pick) => pick.market === "1X2" && pick.selection === "X");
+    expect(draw).toBeDefined();
+
+    // Exact symmetric Poisson draw probability: sum_k P(H=k) * P(A=k).
+    const probabilities = [Math.exp(-3.8)];
+    for (let goals = 1; goals <= 40; goals += 1) {
+      probabilities.push(probabilities[goals - 1]! * 3.8 / goals);
+    }
+    const exactDraw = probabilities.reduce((sum, probability) => sum + probability * probability, 0);
+    expect(Math.abs((draw!.probability / 100) - exactDraw)).toBeLessThan(1e-7);
   });
 
   it("applies the Dixon-Coles correction only when explicitly requested and preserves probability mass", () => {
@@ -243,6 +330,15 @@ describe("D1 Poisson prediction engine", () => {
         away_score: 3,
         source_type: "OWNER_VERIFIED",
       },
+      {
+        id: "verified-unknown-country-arsenal",
+        home_team: "Arsenal",
+        away_team: "Tottenham",
+        kickoff_at: "2026-12-07T17:00:00.000Z",
+        home_score: 4,
+        away_score: 0,
+        source_type: "OWNER_VERIFIED",
+      },
     ];
     const form = summarizeTeamForm(rows, "Arsenal", "2026-12-10T18:00:00.000Z", 240 * 24 * 60 * 60 * 1000, "England");
     expect(form.matches).toBe(1);
@@ -253,14 +349,24 @@ describe("D1 Poisson prediction engine", () => {
   it("uses only matches before the analysed kickoff and within the configured lookback", () => {
     const cutoffRows: HistoricalMatchRow[] = [
       {
-        id: "before-kickoff",
+        id: "outside-result-availability-window",
         home_team: "Arsenal",
         away_team: "Chelsea",
         country: "England",
-        kickoff_at: "2026-12-10T09:00:00.000Z",
+        kickoff_at: "2026-12-10T08:59:00.000Z",
         home_score: 2,
         away_score: 0,
         source_type: "EUROPEAN_ARCHIVE",
+      },
+      {
+        id: "within-result-availability-window",
+        home_team: "Arsenal",
+        away_team: "Tottenham",
+        country: "England",
+        kickoff_at: "2026-12-10T09:00:00.000Z",
+        home_score: 4,
+        away_score: 0,
+        source_type: "OWNER_VERIFIED",
       },
       {
         id: "at-kickoff",
@@ -302,7 +408,8 @@ describe("D1 Poisson prediction engine", () => {
     expect(form.matches).toBe(1);
     expect(form.archive_matches).toBe(1);
     expect(form.owner_verified_matches).toBe(0);
-    expect(form.last10[0]?.date).toBe("2026-12-10T09:00:00.000Z");
+    expect(form.last10[0]?.date).toBe("2026-12-10T08:59:00.000Z");
+    expect(form.recent_matches.some((game) => game.source_match_id === "within-result-availability-window")).toBe(false);
   });
   it("uses league-relative attack and defence strengths only when valid league averages are supplied", () => {
     const home = summarizeTeamForm(rows, "Arsenal");

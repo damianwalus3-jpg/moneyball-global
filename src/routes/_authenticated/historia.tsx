@@ -10,10 +10,12 @@ import { fetchD1Coupons, fetchD1History, type D1HistoryCursor } from "@/lib/d1-a
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { liveD1StatisticsQuery } from "@/lib/queries";
 import { isCouponInCleanHistory } from "@/lib/coupon-history-policy";
+import { getCouponLedgerFinancials } from "@/lib/coupon-analytics";
+import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 
 type R = Record<string, unknown>;
 type HistoryFilter = "all" | "approved" | "rejected";
-type CouponHistoryFilter = "all" | "won" | "lost" | "void";
+type CouponHistoryFilter = "all" | "won" | "lost" | "void" | "cancelled";
 type ControlFilter = "all" | "pending" | "won" | "lost" | "void" | "unverified";
 function couponStatusLabel(status: unknown) {
   const key = String(status ?? "").toLowerCase();
@@ -22,6 +24,10 @@ function couponStatusLabel(status: unknown) {
   if (key === "void") return "ZWROT";
   if (key === "cancelled" || key === "canceled") return "ANULOWANY";
   return "OCZEKUJĄCY";
+}
+function couponStatusKey(value: unknown) {
+  const status=String(value??"").trim().toLowerCase();
+  return status==="canceled"?"cancelled":status;
 }
 function couponTypeLabel(type: unknown) {
   const key = String(type ?? "").trim().toUpperCase();
@@ -116,13 +122,15 @@ function Historia() {
       coupon_type: typeof coupon["coupon_type"] === "string" ? coupon["coupon_type"] : null,
     }),
   );
-  const settledCoupons = couponRows.filter((coupon) => ["won", "lost", "void"].includes(String(coupon["status"] ?? "").toLowerCase()));
-  const wonCoupons = settledCoupons.filter((coupon) => coupon["status"] === "won").length;
-  const lostCoupons = settledCoupons.filter((coupon) => coupon["status"] === "lost").length;
+  const settledCoupons = couponRows.filter((coupon) => ["won", "lost", "void", "cancelled"].includes(couponStatusKey(coupon["status"])));
+  const wonCoupons = settledCoupons.filter((coupon) => couponStatusKey(coupon["status"]) === "won").length;
+  const lostCoupons = settledCoupons.filter((coupon) => couponStatusKey(coupon["status"]) === "lost").length;
+  const voidCoupons = settledCoupons.filter((coupon) => couponStatusKey(coupon["status"]) === "void").length;
+  const cancelledCoupons = settledCoupons.filter((coupon) => couponStatusKey(coupon["status"]) === "cancelled").length;
   const filteredCoupons = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("pl");
     return settledCoupons.filter((coupon) => {
-      const status = String(coupon["status"] ?? "").toLowerCase();
+      const status = couponStatusKey(coupon["status"]);
       if (couponFilter !== "all" && status !== couponFilter) return false;
       if (!term) return true;
       const legs = Array.isArray(coupon["legs"]) ? coupon["legs"] as R[] : [];
@@ -189,7 +197,8 @@ function Historia() {
             ["all", "Wszystkie", settledCoupons.length],
             ["won", "Wygrane", wonCoupons],
             ["lost", "Przegrane", lostCoupons],
-            ["void", "Zwroty", settledCoupons.filter((coupon) => coupon["status"] === "void").length],
+            ["void", "Zwroty", voidCoupons],
+            ["cancelled", "Anulowane", cancelledCoupons],
           ] as const).map(([key, label, count]) => (
             <Button key={key} size="sm" variant={couponFilter === key ? "default" : "outline"} onClick={() => setCouponFilter(key)}>{label} · {count}</Button>
           ))}
@@ -205,12 +214,21 @@ function Historia() {
         ) : (
           <div className="mt-4 grid gap-3">
             {filteredCoupons.map((coupon) => {
-              const status = String(coupon["status"] ?? "").toLowerCase();
+              const status = couponStatusKey(coupon["status"]);
               const legs = Array.isArray(coupon["legs"]) ? coupon["legs"] as R[] : [];
               const stake = coupon["stake"] == null ? null : Number(coupon["stake"]);
               const odds = coupon["combined_odds"] == null ? null : Number(coupon["combined_odds"]);
-              const payout = coupon["potential_return"] == null ? null : Number(coupon["potential_return"]);
-              const profit = payout == null || stake == null ? null : status === "won" ? payout - stake : status === "lost" ? -stake : 0;
+              const financial = getCouponLedgerFinancials({
+                status,
+                stake,
+                recorded_return: coupon["recorded_return"] == null ? null : Number(coupon["recorded_return"]),
+                return_transaction_count: coupon["return_transaction_count"] == null ? 0 : Number(coupon["return_transaction_count"]),
+                recorded_stake: coupon["recorded_stake"] == null ? null : Number(coupon["recorded_stake"]),
+                stake_transaction_count: coupon["stake_transaction_count"] == null ? 0 : Number(coupon["stake_transaction_count"]),
+                source_class: typeof coupon["source_class"] === "string" ? coupon["source_class"] : null,
+              });
+              const payout = financial.payout;
+              const profit = financial.netProfit;
               return (
                 <article key={val(coupon["id"])} className="surface-card history-coupon-card p-4 sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -224,9 +242,10 @@ function Historia() {
                   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <div className="rounded-lg bg-muted/30 p-3"><div className="eyebrow">Kurs AKO</div><div className="num mt-1 font-semibold">{fmtOdds(odds)}</div></div>
                     <div className="rounded-lg bg-muted/30 p-3"><div className="eyebrow">Stawka</div><div className="num mt-1 font-semibold">{stake == null ? "—" : stake.toFixed(2) + " €"}</div></div>
-                    <div className="rounded-lg bg-muted/30 p-3"><div className="eyebrow">Zwrot</div><div className="num mt-1 font-semibold">{payout == null ? "—" : payout.toFixed(2) + " €"}</div></div>
+                    <div className="rounded-lg bg-muted/30 p-3"><div className="eyebrow">Rzeczywisty zwrot</div><div className="num mt-1 font-semibold">{payout == null ? "—" : payout.toFixed(2) + " €"}</div></div>
                     <div className="rounded-lg bg-muted/30 p-3"><div className="eyebrow">Bilans kuponu</div><div className={`num mt-1 font-semibold ${profit != null && profit > 0 ? "text-success" : profit != null && profit < 0 ? "text-destructive" : ""}`}>{profit == null ? "—" : (profit > 0 ? "+" : "") + profit.toFixed(2) + " €"}</div></div>
                   </div>
+                  {!financial.complete && <p className="mt-2 text-xs text-warning">Brak kompletnego zapisu zwrotu/stawki w księdze bankrolla. Nie zastępuję brakujących danych prognozowaną kwotą.</p>}
                   {legs.length > 0 && <div className="mt-3 divide-y divide-border rounded-lg border border-border">
                     {legs.map((leg, index) => {
                       const legStatus = String(leg["status"] ?? "").toLowerCase();
@@ -328,6 +347,13 @@ function Historia() {
                 const match = row["match"] && typeof row["match"] === "object" ? row["match"] as R : {};
                 const coverage = row["data_coverage"] && typeof row["data_coverage"] === "object" ? row["data_coverage"] as R : {};
                 const status = predictionSettlementStatus(row);
+                const probability = row["probability"] == null ? null : Number(row["probability"]);
+                const odds = row["odds"] == null ? null : Number(row["odds"]);
+                const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
+                const decisionQuoteStatus = String(coverage["decision_quote_status"]??"");
+                const decisionMetrics = decisionQuoteStatus==="FRESH_CONFIRMED"
+                  ?calculateQuoteMetrics(probability,coverage["decision_quote_odds"],Number(row["stake"]??5))
+                  :null;
                 const badgeVariant = status === "won" ? "success" : status === "lost" ? "destructive" : "secondary";
                 return (
                   <article key={val(row["id"])} className="rounded-lg border border-border p-3">
@@ -343,8 +369,10 @@ function Historia() {
                       <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Rynek</div><div className="mt-1 text-sm font-semibold">{val(row["market"])}</div></div>
                       <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Wybrany typ</div><div className="mt-1 text-sm font-semibold">{val(row["selection"])}</div></div>
                       <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Prawdopodobieństwo</div><div className="num mt-1 text-sm font-semibold">{fmtPct(row["probability"] == null ? null : Number(row["probability"]))}</div></div>
-                      <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Kurs / EV</div><div className="num mt-1 text-sm font-semibold">{fmtOdds(row["odds"] == null ? null : Number(row["odds"]))} / {val(coverage["ev_percent"])}%</div></div>
+                      <div className="rounded-md bg-muted/30 p-2"><div className="eyebrow">Kurs / EV historyczne</div><div className="num mt-1 text-sm font-semibold">{fmtOdds(odds)} / {historicalMetrics.ev_percent==null?"—":historicalMetrics.ev_percent.toFixed(2)+"%"}</div></div>
                     </div>
+                    {decisionMetrics&&<div className="mt-2 rounded-md border border-border p-2 text-xs">Bieżąca decyzja: {fmtOdds(Number(coverage["decision_quote_odds"]))} · EV {decisionMetrics.ev_percent==null?"—":(decisionMetrics.ev_percent>0?"+":"")+decisionMetrics.ev_percent.toFixed(2)+"%"} · {val(coverage["decision_quote_bookmaker"])} · {dateLabel(coverage["decision_quote_captured_at"])}</div>}
+                    {decisionQuoteStatus==="NO_FRESH_QUOTE"&&<div className="mt-2 text-xs text-warning">Brak świeżego kursu do nowej decyzji. Pierwsza cena pozostaje wyłącznie historyczna.</div>}
                     <div className="mt-2 text-xs text-muted-foreground">{status === "won" || status === "lost" ? "Wynik rozliczony i zweryfikowany." : status === "void" ? "Typ zwrócony; nie wpływa na skuteczność." : status === "unverified" ? "Wynik czeka na niezależne potwierdzenie." : "Oczekuje na zakończenie meczu i weryfikację wyniku."}</div>
                   </article>
                 );
@@ -382,6 +410,11 @@ function Historia() {
             const chosen = row["verdict"] === "WYBRANY";
             const probability = row["probability"] == null ? null : Number(row["probability"]);
             const odds = row["odds"] == null ? null : Number(row["odds"]);
+            const historicalMetrics = calculateQuoteMetrics(probability,odds,Number(row["stake"]??5));
+            const decisionQuoteStatus = String(coverage["decision_quote_status"]??"");
+            const decisionMetrics = decisionQuoteStatus==="FRESH_CONFIRMED"
+              ?calculateQuoteMetrics(probability,coverage["decision_quote_odds"],Number(row["stake"]??5))
+              :null;
             return (
               <article key={val(row["id"])} data-verdict={chosen ? "WYBRANY" : "ODRZUCONY"} className="surface-card prediction-card p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -396,8 +429,10 @@ function Historia() {
                   <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Rynek</div><div className="mt-1 text-sm font-semibold">{val(row["market"])}</div></div>
                   <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Typ</div><div className="mt-1 text-sm font-semibold">{val(row["selection"])}</div></div>
                   <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Prawdopodobieństwo</div><div className="num mt-1 text-lg font-semibold">{fmtPct(probability)}</div></div>
-                  <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Kurs / EV</div><div className="num mt-1 text-lg font-semibold">{fmtOdds(odds)} <span className="text-xs text-muted-foreground">/ {val(coverage["ev_percent"])}%</span></div></div>
+                  <div className="rounded-lg border border-border/80 bg-muted/20 p-3"><div className="eyebrow">Kurs / EV historyczne</div><div className="num mt-1 text-lg font-semibold">{fmtOdds(odds)} <span className="text-xs text-muted-foreground">/ {historicalMetrics.ev_percent==null?"—":historicalMetrics.ev_percent.toFixed(2)+"%"}</span></div></div>
                 </div>
+                {decisionMetrics&&<div className="mt-2 rounded-md border border-border p-3 text-sm">Bieżąca decyzja: {fmtOdds(Number(coverage["decision_quote_odds"]))} · EV {decisionMetrics.ev_percent==null?"—":(decisionMetrics.ev_percent>0?"+":"")+decisionMetrics.ev_percent.toFixed(2)+"%"} · {val(coverage["decision_quote_bookmaker"])} · {dateLabel(coverage["decision_quote_captured_at"])}</div>}
+                {decisionQuoteStatus==="NO_FRESH_QUOTE"&&<p className="mt-2 text-xs text-warning">Brak świeżego kursu do nowej decyzji. Pierwszy zapisany kurs jest wyłącznie historyczny.</p>}
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">{val(row["rejection_reason"] ?? row["rationale"], "Brak dodatkowego uzasadnienia.")}</p>
               </article>
             );

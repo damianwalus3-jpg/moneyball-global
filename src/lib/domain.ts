@@ -15,12 +15,41 @@ import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stak
 export { FIXED_STAKE_EUR };
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization.ts";
+import { isFreshConfirmedManualQuote, isFreshConfirmedProviderQuote } from "../../supabase/functions/_shared/provider-odds-validation.ts";
 
 export const COUPON_SIZE = 3;
 export const CANDIDATE_MIN_PROBABILITY = 65;
 export const ACTIVE_MODEL_VERSION = "MONEYBALL GLOBAL 3.8";
 
 export type AutomaticCouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
+
+export interface AutomaticCouponGenerationCounts {
+  main: number;
+  mega: number;
+  jackpot: number;
+  tadzia: number;
+}
+
+/**
+ * Reserve strict, high-confidence JACKPOT candidates before MEGA consumes
+ * remaining fixtures. MAIN stays first; MEGA receives the residual pool.
+ */
+export function buildAutomaticCouponGenerationGroups(
+  counts: AutomaticCouponGenerationCounts,
+): Array<{ type: AutomaticCouponType; count: number }> {
+  const values: Array<{ type: AutomaticCouponType; count: number }> = [
+    { type: "MAIN", count: counts.main },
+    { type: "JACKPOT", count: counts.jackpot },
+    { type: "MEGA", count: counts.mega },
+    { type: "TADZIA", count: counts.tadzia },
+  ];
+  return values.flatMap(({ type, count }) => {
+    if (!Number.isFinite(count)) return [];
+    const safeCount = Math.max(0, Math.floor(count));
+    return safeCount > 0 ? [{ type, count: safeCount }] : [];
+  });
+}
+
 
 export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCouponType): string {
   const compactDate = dateKey.replace(/-/g, "");
@@ -407,37 +436,34 @@ export function hasFreshConfirmedOdds(prediction: Prediction, nowMs: number): bo
   const odds = Number(prediction.odds);
   const coverage = prediction.data_coverage;
   if (prediction.odds == null || !Number.isFinite(odds) || odds <= 1 || !coverage) return false;
+
   const source = String(coverage["odds_source"] ?? "").trim();
   const bookmaker = String(coverage["odds_bookmaker"] ?? "").trim();
-  if (!source || !hasBookmakerName(bookmaker) || /tipsaudit|fair.?market|fair.?odds/i.test(source)) return false;
-  const capturedAt = Date.parse(String(coverage["odds_captured_at"] ?? ""));
-  const polledAt = Date.parse(String(coverage["odds_provider_polled_at"] ?? ""));
-  const priceAt = Date.parse(String(coverage["odds_price_timestamp"] ?? ""));
-  const lockedAt = Date.parse(String(coverage["odds_locked_at"] ?? ""));
-  const manualSource = source.toLowerCase() === "manual";
-  const providerTimestampsPresent = manualSource || (
-    Number.isFinite(polledAt) && polledAt <= nowMs &&
-    Number.isFinite(priceAt) && priceAt <= nowMs
-  );
-  const immutableLock = coverage["odds_locked"] === true
-    && String(coverage["odds_lock_policy"] ?? "") === "FIRST_CONFIRMED_PREMATCH_SNAPSHOT"
-    && Number.isFinite(capturedAt) && capturedAt <= nowMs
-    && Number.isFinite(lockedAt) && lockedAt <= nowMs
-    && lockedAt >= capturedAt
-    && providerTimestampsPresent;
-  if (!immutableLock && !isFreshOddsTimestamp(coverage["odds_captured_at"], nowMs)) return false;
-  if (!manualSource && (
-    !providerTimestampsPresent ||
-    (!immutableLock && (
-      !isFreshOddsTimestamp(coverage["odds_provider_polled_at"], nowMs) ||
-      !isFreshOddsTimestamp(coverage["odds_price_timestamp"], nowMs)
-    ))
-  )) return false;
-  if (coverage["odds_suspended"] === true || String(coverage["odds_suspended"] ?? "").toLowerCase() === "true") return false;
-  if (String(coverage["odds_phase"] ?? "").toLowerCase() !== "prematch") return false;
+  if (!source || !hasBookmakerName(bookmaker) || /tipsaudit|fair.?market|fair.?odds|strikerapi/i.test(source)) return false;
   if (String(coverage["odds_status"] ?? "").toUpperCase() !== "CONFIRMED") return false;
-  if (source.toLowerCase() === "manual" && !isValidOddsSourceUrl(coverage["odds_source_url"])) return false;
-  return true;
+  if (String(coverage["odds_phase"] ?? "").toLowerCase() !== "prematch") return false;
+
+  const suspendedValue = coverage["odds_suspended"];
+  const unsuspended = suspendedValue === false || Number(suspendedValue) === 0 ||
+    String(suspendedValue ?? "").toLowerCase() === "false";
+  if (!unsuspended) return false;
+
+  if (source.toLowerCase() === "manual") {
+    return isFreshConfirmedManualQuote(odds, coverage, nowMs);
+  }
+
+  return isFreshConfirmedProviderQuote({
+    odds,
+    bookmaker,
+    provider: source,
+    phase: coverage["odds_phase"],
+    suspended: false,
+    mapped_market: prediction.market,
+    mapped_selection: prediction.selection,
+    captured_at: coverage["odds_captured_at"],
+    provider_polled_at: coverage["odds_provider_polled_at"],
+    price_timestamp: coverage["odds_price_timestamp"],
+  }, nowMs);
 }
 
 export function isCouponCandidate(prediction: Prediction, match: Match | undefined, nowMs: number): boolean {
@@ -459,7 +485,9 @@ export function isCouponCandidateForFreshQuote(
 ): boolean {
   const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
-    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%."
+    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." ||
+    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%." ||
+    prediction.rejection_reason === "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%."
   );
   if (!match || !isEligibleEuropeanMatch(match)) return false;
   if ((prediction.verdict !== "WYBRANY" && !retryablePriceRejection) ||
@@ -532,7 +560,9 @@ export function isEligibleCouponPredictionForFreshQuote(
 ): boolean {
   const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
-    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%."
+    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." ||
+    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%." ||
+    prediction.rejection_reason === "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%."
   );
   return (prediction.verdict === "WYBRANY" || retryablePriceRejection)
     && prediction.settlement_status === "pending"
@@ -806,8 +836,9 @@ export function buildSingleCouponBatch<T extends { match_id: string; fixture_key
 }
 
 /**
- * Build a sequence of coupons without repeating an exact selection. Other
- * markets from an already-used fixture remain eligible for later coupons.
+ * Build MAIN singles on distinct fixtures. Alternative markets stay available
+ * in the source pool until one selection from that fixture is accepted; after
+ * a successful coupon, the automatic daily package reserves the whole fixture.
  */
 export function buildSingleCouponBatchSeries<T extends {
   id: string;
@@ -826,16 +857,16 @@ export function buildSingleCouponBatchSeries<T extends {
     const next = buildSingleCouponBatch(remaining, 1)[0];
     if (!next?.length) break;
     output.push(next);
-    const selected = new Set(next.map(couponCandidateMarketSelectionKey));
+    const selectedFixtures = new Set(next.map(couponFixtureKey));
     for (let cursor = remaining.length - 1; cursor >= 0; cursor -= 1) {
       const candidate = remaining[cursor];
-      if (candidate && selected.has(couponCandidateMarketSelectionKey(candidate))) remaining.splice(cursor, 1);
+      if (candidate && selectedFixtures.has(couponFixtureKey(candidate))) remaining.splice(cursor, 1);
     }
   }
   return output;
 }
 
-/** Build several MEGA coupons, allowing a different market from the same fixture on another coupon. */
+/** Build MEGA coupons on disjoint fixture sets; alternatives remain available for server-rejection retries. */
 export function buildCouponBatchSeries<T extends {
   id: string;
   match_id: string;
@@ -853,10 +884,10 @@ export function buildCouponBatchSeries<T extends {
     const next = buildCouponBatch(remaining, 1)[0];
     if (!next?.length) break;
     output.push(next);
-    const selected = new Set(next.map(couponCandidateMarketSelectionKey));
+    const selectedFixtures = new Set(next.map(couponFixtureKey));
     for (let cursor = remaining.length - 1; cursor >= 0; cursor -= 1) {
       const candidate = remaining[cursor];
-      if (candidate && selected.has(couponCandidateMarketSelectionKey(candidate))) remaining.splice(cursor, 1);
+      if (candidate && selectedFixtures.has(couponFixtureKey(candidate))) remaining.splice(cursor, 1);
     }
   }
   return output;

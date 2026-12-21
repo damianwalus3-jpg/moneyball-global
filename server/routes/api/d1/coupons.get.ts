@@ -1,5 +1,6 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
+import { buildD1CouponReturnAggregateSql } from "../../../utils/d1-coupon-finance";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -11,22 +12,20 @@ export default defineHandler(async (event) => {
   try {
     const result = await db.prepare(
       `WITH coupon_returns AS (
-         SELECT owner_id, coupon_id, COUNT(*) AS return_transaction_count,
-                ROUND(SUM(ABS(amount)), 2) AS recorded_return
-           FROM bankroll_transactions
-          WHERE owner_id = ? AND coupon_id IS NOT NULL AND transaction_type = 'return'
-          GROUP BY owner_id, coupon_id
+         ${buildD1CouponReturnAggregateSql()}
        )
        SELECT c.id, c.name, c.coupon_type, c.status, c.target_legs, c.combined_odds,
               c.stake, c.potential_return, c.created_at, c.settled_at, c.notes,
               c.source_class, COALESCE(cr.recorded_return, 0) AS recorded_return,
               COALESCE(cr.return_transaction_count, 0) AS return_transaction_count,
+              COALESCE(cr.stake_transaction_count, 0) AS stake_transaction_count,
+              COALESCE(cr.recorded_stake, 0) AS recorded_stake,
               COALESCE((
                 SELECT json_group_array(json_object(
                   'id', l.id,
                   'leg_number', l.leg_number,
                   'prediction_id', l.prediction_id,
-                  'match_id', l.match_id,
+                  'match_id', COALESCE(l.match_id, p.match_id),
                   'odds', l.odds,
                   'status', l.status,
                   'prediction_type', l.prediction_type,
@@ -35,9 +34,9 @@ export default defineHandler(async (event) => {
                   'away_team', m.away_team,
                   'competition', m.competition,
                   'kickoff_at', m.kickoff_at,
-                  'market', COALESCE(NULLIF(l.prediction_type, ''), p.market),
-                  'selection', COALESCE(NULLIF(l.pick, ''), p.selection),
-                  'probability', p.probability,
+                  'market', l.prediction_type,
+                  'selection', l.pick,
+                  'probability', l.probability,
                   'home_score', r.home_score,
                   'away_score', r.away_score,
                   'result_verified', r.verified,

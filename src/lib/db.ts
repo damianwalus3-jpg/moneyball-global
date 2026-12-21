@@ -716,14 +716,14 @@ export interface CouponFinanceRow {
   status: "won" | "lost" | "void";
   stake: number | null;
   odds: number | null;
-  settled_at: string;
+  settled_at: string | null;
   payout: number | null;
   net: number | null;
 }
 export interface CouponFinancePeriod {
   count: number;
-  stake: number;
-  payout: number;
+  stake: number | null;
+  payout: number | null;
   net: number | null;
   incomplete: number;
 }
@@ -731,6 +731,7 @@ export interface CouponFinanceTypePeriod extends CouponFinancePeriod {
   won: number;
   lost: number;
   void: number;
+  cancelled?: number;
 }
 export interface CouponFinanceSummary {
   day: CouponFinancePeriod;

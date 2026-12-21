@@ -1,13 +1,246 @@
 import { describe, expect, it } from "vitest";
 import {
-  isFreshOddsPapiTimestamp,
+  isValidOddsPapiChangedAt,
+  hasOddsPapiSoccerFixtureOdds,
   isOddsPapiKeyConfigured,
   mapOddsPapiSelection,
   oddsPapiRequestUrl,
+  oddsPapiFixtureMatchesApp,
   oddsPapiTeamKey,
+  isOddsPapiStandardSoccerMarket,
+  resolveOddsPapiAccountAccess,
+  calculateOddsPapiMonthlyAppRequestLimit,
+  redactOddsPapiSecret,
 } from "./d1-oddspapi";
 
-describe("OddsPapi Belgian odds adapter", () => {
+describe("OddsPapi fixture odds coverage", () => {
+  it("accepts only explicit soccer fixtures with bookmaker odds", () => {
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: 10, hasOdds: true })).toBe(true);
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: 10, hasOdds: false })).toBe(false);
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: 10 })).toBe(false);
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: "10", hasOdds: true })).toBe(false);
+    expect(hasOddsPapiSoccerFixtureOdds({ sportId: 11, hasOdds: true })).toBe(false);
+  });
+});
+
+describe("OddsPapi market catalogue scope", () => {
+  it("accepts only explicitly standard full-time soccer markets", () => {
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, playerProp: false, period: "fulltime",
+    })).toBe(true);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, playerProp: true, period: "fulltime",
+    })).toBe(false);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, period: "fulltime",
+    })).toBe(false);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 11, playerProp: false, period: "fulltime",
+    })).toBe(false);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, playerProp: false, period: "1st_half",
+    })).toBe(false);
+  });
+});
+
+describe("OddsPapi fixture matching integrity", () => {
+  const now = Date.parse("2026-12-21T12:00:00.000Z");
+  const match = {
+    home_team: "Arsenal",
+    away_team: "Chelsea",
+    country: "England",
+    competition: "Premier League",
+    kickoff_at: "2026-12-21T18:00:00.000Z",
+  };
+  const fixture = {
+    participant1Name: "Arsenal FC",
+    participant2Name: "Chelsea FC",
+    categoryName: "England",
+    tournamentName: "Premier League",
+    startTime: "2026-12-21T18:02:00.000Z",
+    statusId: 0,
+    statusName: "Pre-Game",
+  };
+
+  it("accepts the same ordered teams, country, competition and near-identical future kickoff", () => {
+    expect(oddsPapiFixtureMatchesApp(fixture, match, now)).toBe(true);
+  });
+
+  it("rejects a different country, competition or reversed home/away order", () => {
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, categoryName: "Spain" }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, tournamentName: "FA Cup" }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({
+      ...fixture,
+      participant1Name: "Chelsea FC",
+      participant2Name: "Arsenal FC",
+    }, match, now)).toBe(false);
+  });
+
+  it("fails closed when country or competition metadata is missing", () => {
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, categoryName: "" }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, tournamentName: "" }, match, now)).toBe(false);
+  });
+
+  it("rejects kickoff differences over 30 minutes and invalid timestamps", () => {
+    expect(oddsPapiFixtureMatchesApp({
+      ...fixture, startTime: "2026-12-21T18:31:00.000Z",
+    }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, startTime: "not-a-date" }, match, now)).toBe(false);
+  });
+
+  it("accepts only a future pre-match fixture", () => {
+    expect(oddsPapiFixtureMatchesApp({ ...fixture, statusId: 1 }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({
+      ...fixture, statusId: undefined, statusName: "In-Play",
+    }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({
+      ...fixture, statusId: null, statusName: "Pre-Game",
+    }, match, now)).toBe(false);
+    expect(oddsPapiFixtureMatchesApp({
+      ...fixture, startTime: "2026-12-21T11:59:00.000Z",
+    }, match, now)).toBe(false);
+  });
+});
+
+describe("OddsPapi credential redaction", () => {
+  it("removes the raw secret, its URL-encoded form and query parameter values", () => {
+    const secret = "sample-secret/with+symbols";
+    expect(redactOddsPapiSecret(
+      "ODDSPAPI_HTTP_401: invalid key " + secret,
+      secret,
+    )).toBe("ODDSPAPI_HTTP_401: invalid key [REDACTED]");
+    expect(redactOddsPapiSecret(
+      "fetch failed https://api.oddspapi.io/v4/odds?apiKey=" + encodeURIComponent(secret),
+      secret,
+    )).toBe("fetch failed https://api.oddspapi.io/v4/odds?apiKey=[REDACTED]");
+    expect(redactOddsPapiSecret(
+      "apiKey=other-secret&fixtureId=12",
+      secret,
+    )).toBe("apiKey=[REDACTED]&fixtureId=12");
+  });
+
+  it("does not redact ordinary diagnostics when no key is configured", () => {
+    expect(redactOddsPapiSecret("ODDSPAPI_HTTP_429_RATE_LIMITED", ""))
+      .toBe("ODDSPAPI_HTTP_429_RATE_LIMITED");
+  });
+});
+
+describe("OddsPapi monthly request budget", () => {
+  it("keeps a ten-percent reserve and subtracts calls made outside this app", () => {
+    expect(calculateOddsPapiMonthlyAppRequestLimit(500, 123, 50)).toBe(377);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(500, 123, 123)).toBe(450);
+  });
+
+  it("returns zero when the remaining budget is only the protected reserve, even on first insert", () => {
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 90, 0)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 95, 0)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(10, 9, 0)).toBe(0);
+  });
+
+  it("fails closed on malformed provider or local counters", () => {
+    expect(calculateOddsPapiMonthlyAppRequestLimit(undefined, 0, 0)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, "90", 0)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 10, -1)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 101, 0)).toBe(0);
+  });
+});
+
+describe("OddsPapi active subscription and quota validation", () => {
+  const account = {
+    current_subscription_id: "sub-current",
+    subscriptions: [
+      {
+        subscription_id: "sub-expired",
+        is_active: false,
+        request_limit: 500,
+        request_count: 499,
+        bookmakers: { "old-book": {} },
+      },
+      {
+        subscription_id: "sub-current",
+        is_active: true,
+        request_limit: 500,
+        request_count: 123,
+        bookmakers: { "bwin.be": {}, "unibet.be": {} },
+        sport_ids: [10, 11],
+      },
+    ],
+  };
+
+  it("uses the explicitly current active subscription and its exact quota", () => {
+    expect(resolveOddsPapiAccountAccess(account)).toEqual({
+      subscription_id: "sub-current",
+      request_limit: 500,
+      request_count: 123,
+      bookmaker_slugs: ["bwin.be", "unibet.be"],
+      sport_ids: [10, 11],
+    });
+  });
+
+  it("fails closed when the current subscription is missing or inactive", () => {
+    expect(resolveOddsPapiAccountAccess({
+      ...account,
+      current_subscription_id: "missing",
+    })).toBeNull();
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...account.subscriptions[1], is_active: false }],
+    })).toBeNull();
+  });
+
+  it("does not guess quota limits or request counts when fields are absent or malformed", () => {
+    for (const patch of [
+      { request_limit: undefined },
+      { request_count: undefined },
+      { request_limit: 0 },
+      { request_limit: 500.5 },
+      { request_count: -1 },
+      { request_count: 501 },
+      { request_count: "123" },
+    ]) {
+      const current = account.subscriptions[1]!;
+      expect(resolveOddsPapiAccountAccess({
+        current_subscription_id: "sub-current",
+        subscriptions: [{ ...current, ...patch }],
+      })).toBeNull();
+    }
+  });
+
+  it("requires the active subscription to include soccer sportId 10", () => {
+    const current = account.subscriptions[1]!;
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, sport_ids: [11, 12] }],
+    })).toBeNull();
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, sport_ids: undefined }],
+    })).toBeNull();
+  });
+
+  it("requires non-empty bookmaker access and rejects ambiguous active subscriptions", () => {
+    const current = account.subscriptions[1]!;
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, bookmakers: {} }],
+    })).toBeNull();
+    expect(resolveOddsPapiAccountAccess({
+      subscriptions: [
+        { ...current, subscription_id: "sub-a" },
+        { ...current, subscription_id: "sub-b" },
+      ],
+    })).toBeNull();
+  });
+
+  it("requires a stable subscription identifier when current_subscription_id is absent", () => {
+    const current = account.subscriptions[1]!;
+    expect(resolveOddsPapiAccountAccess({
+      subscriptions: [{ ...current, subscription_id: undefined }],
+    })).toBeNull();
+  });
+});
+
+describe("OddsPapi multi-bookmaker odds adapter", () => {
   it("reports key presence without exposing the key", () => {
     expect(isOddsPapiKeyConfigured("test-secret")).toBe(true);
     expect(isOddsPapiKeyConfigured("  test-secret  ")).toBe(true);
@@ -16,14 +249,16 @@ describe("OddsPapi Belgian odds adapter", () => {
     expect(isOddsPapiKeyConfigured(undefined)).toBe(false);
   });
 
-  it("uses the documented plural bookmakers parameter for odds-by-tournaments", () => {
+  it("requests one fixture without a bookmaker filter so every bookmaker in the plan is returned", () => {
     const url = new URL(oddsPapiRequestUrl(
-      "/odds-by-tournaments?bookmakers=bwin.be&tournamentIds=17,8",
+      "/odds?fixtureId=id1000001761301153&language=en&verbosity=3",
       "test-key",
     ));
-    expect(url.searchParams.get("bookmakers")).toBe("bwin.be");
-    expect(url.searchParams.get("bookmaker")).toBeNull();
-    expect(url.searchParams.get("tournamentIds")).toBe("17,8");
+    expect(url.pathname).toBe("/v4/odds");
+    expect(url.searchParams.get("fixtureId")).toBe("id1000001761301153");
+    expect(url.searchParams.get("bookmakers")).toBeNull();
+    expect(url.searchParams.get("language")).toBe("en");
+    expect(url.searchParams.get("verbosity")).toBe("3");
     expect(url.searchParams.get("apiKey")).toBe("test-key");
   });
 
@@ -37,25 +272,75 @@ describe("OddsPapi Belgian odds adapter", () => {
     expect(oddsPapiTeamKey("Le Havre AC")).toBe("le havre");
   });
 
+  it("maps the official OddsPapi 1X2 market outcomes 1, X and 2", () => {
+    const market = {
+      marketType: "1x2",
+      marketName: "Full Time Result",
+      period: "fulltime",
+    };
+    expect(mapOddsPapiSelection(market, "1")).toEqual({ market: "1X2", selection: "1" });
+    expect(mapOddsPapiSelection(market, "X")).toEqual({ market: "1X2", selection: "X" });
+    expect(mapOddsPapiSelection(market, "2")).toEqual({ market: "1X2", selection: "2" });
+  });
+
+  it("maps official numeric Double Chance outcomes", () => {
+    const market = { marketName: "Double Chance", period: "fulltime" };
+    expect(mapOddsPapiSelection(market, "1X")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
+    expect(mapOddsPapiSelection(market, "X2")).toEqual({ market: "DOUBLE_CHANCE", selection: "X2" });
+    expect(mapOddsPapiSelection(market, "12")).toEqual({ market: "DOUBLE_CHANCE", selection: "12" });
+  });
+
   it("maps supported full-time, double-chance, BTTS and goal-total outcomes", () => {
-    expect(mapOddsPapiSelection({ marketType: "1X2" }, "Home")).toEqual({ market: "1X2", selection: "1" });
-    expect(mapOddsPapiSelection({ marketName: "Full Time Result" }, "The Draw")).toEqual({ market: "1X2", selection: "X" });
-    expect(mapOddsPapiSelection({ marketName: "Double Chance" }, "Home or Draw")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
-    expect(mapOddsPapiSelection({ marketName: "Both Teams to Score" }, "Yes")).toEqual({ market: "GOALS", selection: "BTTS_YES" });
-    expect(mapOddsPapiSelection({ marketType: "Totals", handicap: "2.5" }, "Over 2.5")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
+    expect(mapOddsPapiSelection({ marketType: "1X2", period: "fulltime" }, "Home")).toEqual({ market: "1X2", selection: "1" });
+    expect(mapOddsPapiSelection({ marketName: "Full Time Result", period: "fulltime" }, "The Draw")).toEqual({ market: "1X2", selection: "X" });
+    expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Home or Draw")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
+    expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Home/Draw")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
+    expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Draw/Away")).toEqual({ market: "DOUBLE_CHANCE", selection: "X2" });
+    expect(mapOddsPapiSelection({ marketName: "Both Teams to Score", period: "fulltime" }, "Yes")).toEqual({ market: "GOALS", selection: "BTTS_YES" });
+    expect(mapOddsPapiSelection({ marketType: "Totals", period: "fulltime", handicap: 2.5 }, "Over 2.5")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
+  });
+
+  it("reads a supported total-goal line from the outcome when market metadata omits the handicap", () => {
+    expect(mapOddsPapiSelection({ marketType: "Total Goals", period: "fulltime" }, "Under 3.5"))
+      .toEqual({ market: "GOALS", selection: "UNDER_3.5" });
+    expect(mapOddsPapiSelection({ marketName: "Total Goals", period: "fulltime" }, "Over 2.5"))
+      .toEqual({ market: "GOALS", selection: "OVER_2.5" });
   });
 
   it("rejects unknown markets and unsupported goal lines", () => {
-    expect(mapOddsPapiSelection({ marketName: "Correct Score" }, "1-0")).toBeNull();
-    expect(mapOddsPapiSelection({ marketType: "Totals", handicap: "4.5" }, "Over 4.5")).toBeNull();
+    expect(mapOddsPapiSelection({ marketName: "Correct Score", period: "fulltime" }, "1-0")).toBeNull();
+    expect(mapOddsPapiSelection({ marketType: "Totals", period: "fulltime", handicap: "4.5" }, "Over 4.5")).toBeNull();
   });
 
-  it("requires a real, non-future timestamp within the six-hour freshness window", () => {
-    const now = Date.parse("2026-12-17T06:00:00.000Z");
-    expect(isFreshOddsPapiTimestamp("2026-12-17T05:00:00.000Z", now)).toBe(true);
-    expect(isFreshOddsPapiTimestamp("2026-12-17T00:00:00.000Z", now)).toBe(true);
-    expect(isFreshOddsPapiTimestamp("2026-12-16T23:59:59.000Z", now)).toBe(false);
-    expect(isFreshOddsPapiTimestamp("2026-12-17T07:00:00.000Z", now)).toBe(false);
-    expect(isFreshOddsPapiTimestamp(null, now)).toBe(false);
+  it("rejects markets from other periods and when the provider's total line disagrees with the outcome", () => {
+    expect(mapOddsPapiSelection({
+      marketType: "1x2", marketName: "Full Time Result", period: "1st_half",
+    }, "Home")).toBeNull();
+    expect(mapOddsPapiSelection({
+      marketType: "totals", marketName: "Over Under Full Time", period: "fulltime", handicap: 3.5,
+    }, "Over 2.5")).toBeNull();
+    expect(mapOddsPapiSelection({
+      marketType: "totals", period: "fulltime", handicap: "2.5/3",
+    }, "Over")).toBeNull();
+    expect(mapOddsPapiSelection({
+      marketType: "totals", period: "fulltime", handicap: 2.5,
+    }, "Over")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
+  });
+
+  it("fails closed when the provider omits the match period", () => {
+    expect(mapOddsPapiSelection({ marketType: "1x2" }, "Home")).toBeNull();
+  });
+
+  it("treats bookmakerChangedAt as a last-change time, not an age limit", () => {
+    const now = Date.parse("2026-12-21T15:00:00.000Z");
+    expect(isValidOddsPapiChangedAt("2026-12-18T10:00:00.000Z", now)).toBe(true);
+    expect(isValidOddsPapiChangedAt("2026-12-21T15:01:00.000Z", now)).toBe(false);
+    expect(isValidOddsPapiChangedAt("not-a-timestamp", now)).toBe(false);
+  });
+
+  it("rejects first-half markets rather than mapping them as full-match prices", () => {
+    expect(mapOddsPapiSelection({ marketType: "1x2", period: "p1" }, "Home")).toBeNull();
+    expect(mapOddsPapiSelection({ marketType: "totals", period: "firsthalf", handicap: 1.5 }, "Over"))
+      .toBeNull();
   });
 });

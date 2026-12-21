@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   asFrozenPredictionQuote,
   findFrozenPredictionQuote,
-  hasPriorUnpricedPrediction,
+  findReusableUnpricedPrediction,
+  isPendingRejectedPrediction,
+  isFrozenPredictionQuoteFresh,
   shouldDeferUnpricedPredictionUntilOddsComplete,
   type ExistingPredictionQuote,
 } from "./d1-odds-lock";
@@ -10,6 +12,7 @@ import {
 const make = (overrides: Partial<ExistingPredictionQuote> = {}): ExistingPredictionQuote => ({
   id: "p1",
   match_id: "m1",
+  model_version: "MONEYBALL D1 POISSON 1.0",
   market: "1X2",
   selection: "1",
   odds: 1.85,
@@ -55,8 +58,8 @@ describe("D1 first-confirmed-price locking", () => {
         odds_locked_at: "2026-12-16T12:00:01.000Z",
       },
     });
-    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1")?.id).toBe("first");
-    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1")?.odds).toBe(1.85);
+    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")?.id).toBe("first");
+    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")?.odds).toBe(1.85);
   });
 
   it("rejects locked provider snapshots missing original provider timestamps", () => {
@@ -69,15 +72,227 @@ describe("D1 first-confirmed-price locking", () => {
     }), Date.parse("2026-12-16T08:00:01.000Z"))).toBeNull();
   });
 
-  it("does not confuse other selections or matches with the frozen price", () => {
-    expect(findFrozenPredictionQuote([make()], "m2", "1X2", "1")).toBeNull();
-    expect(findFrozenPredictionQuote([make()], "m1", "1X2", "X")).toBeNull();
+  it("keeps a frozen quote for audit but rejects it for a live decision after six hours", () => {
+    const now = Date.parse("2026-12-16T08:05:00.000Z");
+    const fresh = make();
+    expect(isFrozenPredictionQuoteFresh(fresh, now)).toBe(true);
+
+    const coverage = make().data_coverage as Record<string, unknown>;
+    const stale = make({
+      data_coverage: {
+        ...coverage,
+        odds_captured_at: "2026-12-16T00:00:00.000Z",
+        odds_provider_polled_at: "2026-12-16T00:00:00.000Z",
+        odds_price_timestamp: "2026-12-16T00:00:00.000Z",
+        odds_locked_at: "2026-12-16T00:00:01.000Z",
+      },
+    });
+    expect(asFrozenPredictionQuote(stale, now)?.odds).toBe(1.85);
+    expect(isFrozenPredictionQuoteFresh(stale, now)).toBe(false);
   });
 
-  it("detects previous forecasts without a bookmaker price to suppress repeated rejects", () => {
-    const noPrice = make({ odds: null, data_coverage: { model_method: "POISSON" } });
-    expect(hasPriorUnpricedPrediction([noPrice], "m1", "1X2", "1")).toBe(true);
-    expect(hasPriorUnpricedPrediction([make()], "m1", "1X2", "1")).toBe(false);
+  it("allows a freshly polled OddsPapi price even when its last-change timestamp is old", () => {
+    const now = Date.parse("2026-12-16T08:05:00.000Z");
+    const coverage = make().data_coverage as Record<string, unknown>;
+    const quote = make({
+      data_coverage: {
+        ...coverage,
+        odds_source: "OddsPapi",
+        odds_captured_at: "2026-12-16T08:00:00.000Z",
+        odds_provider_polled_at: "2026-12-16T08:00:00.000Z",
+        odds_price_timestamp: "2026-12-15T08:00:00.000Z",
+        odds_locked_at: "2026-12-16T08:00:01.000Z",
+      },
+    });
+    expect(isFrozenPredictionQuoteFresh(quote, now)).toBe(true);
+  });
+
+  it("checks manual frozen prices using the source URL and capture-time policy", () => {
+    const now = Date.parse("2026-12-16T08:05:00.000Z");
+    const manual = make({
+      data_coverage: {
+        odds_source: "manual",
+        odds_bookmaker: "Bwin",
+        odds_status: "CONFIRMED",
+        odds_phase: "prematch",
+        odds_suspended: false,
+        odds_source_url: "https://sports.example/markets",
+        odds_captured_at: "2026-12-16T08:00:00.000Z",
+        odds_locked: true,
+        odds_locked_at: "2026-12-16T08:00:01.000Z",
+      },
+    });
+    expect(isFrozenPredictionQuoteFresh(manual, now)).toBe(true);
+    const staleManual = {
+      ...manual,
+      data_coverage: {
+        ...(manual.data_coverage as Record<string, unknown>),
+        odds_captured_at: "2026-12-16T00:00:00.000Z",
+        odds_locked_at: "2026-12-16T00:00:01.000Z",
+      },
+    };
+    expect(isFrozenPredictionQuoteFresh(staleManual, now)).toBe(false);
+  });
+
+  it("does not confuse other selections or matches with the frozen price", () => {
+    expect(findFrozenPredictionQuote([make()], "m2", "1X2", "1", "MONEYBALL D1 POISSON 1.0")).toBeNull();
+    expect(findFrozenPredictionQuote([make()], "m1", "1X2", "X", "MONEYBALL D1 POISSON 1.0")).toBeNull();
+  });
+
+  it("never lets a different model version freeze the current model's odds", () => {
+    const oldVersion = make({ model_version: "MONEYBALL D1 POISSON 0.9" });
+    expect(findFrozenPredictionQuote(
+      [oldVersion],
+      "m1",
+      "1X2",
+      "1",
+      "MONEYBALL D1 POISSON 1.0",
+    )).toBeNull();
+  });
+
+  it("re-evaluates pending rejected rows but keeps approved, verified and settled rows immutable", () => {
+    const rejected = make({
+      verdict: "ODRZUCONY",
+      settlement_status: "pending",
+      verified: false,
+    });
+    expect(isPendingRejectedPrediction(rejected)).toBe(true);
+    expect(isPendingRejectedPrediction({ ...rejected, verdict: null })).toBe(true);
+    expect(isPendingRejectedPrediction({ ...rejected, verdict: "" })).toBe(true);
+    expect(isPendingRejectedPrediction({ ...rejected, verdict: "   " })).toBe(true);
+    expect(isPendingRejectedPrediction({ ...rejected, verdict: "WYBRANY" })).toBe(false);
+    expect(isPendingRejectedPrediction({ ...rejected, verified: true })).toBe(false);
+    expect(isPendingRejectedPrediction({ ...rejected, settlement_status: "won" })).toBe(false);
+  });
+
+  it("reuses a frozen price only for the same model version", () => {
+    const currentVersion = make({ model_version: "MONEYBALL D1 POISSON 1.0" });
+    const oldVersion = make({ id: "old", model_version: "MONEYBALL D1 POISSON 0.9", odds: 1.7 });
+    expect(findFrozenPredictionQuote(
+      [oldVersion, currentVersion],
+      "m1",
+      "1X2",
+      "1",
+      "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("p1");
+  });
+
+  it("reuses pending rejected forecasts without a frozen quote, regardless of the previous rejection gate", () => {
+    const missingQuote = make({
+      odds: null,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+      settlement_status: "pending",
+      verified: 0,
+    });
+    const insufficientHistory = make({
+      id: "history-reject",
+      odds: null,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Za mało zweryfikowanej historii.",
+      settlement_status: "pending",
+      verified: 0,
+      data_coverage: { model_method: "POISSON", odds_status: "MISSING" },
+    });
+    const lowProbability = make({
+      id: "probability-reject",
+      odds: null,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Prawdopodobieństwo modelu nie przekracza 65%.",
+      settlement_status: "pending",
+      verified: 0,
+      data_coverage: { model_method: "POISSON", odds_status: "MISSING" },
+    });
+    const legacyNullVerdict = make({
+      id: "legacy-null-verdict",
+      odds: null,
+      verdict: null,
+      rejection_reason: "Starszy rekord bez kompletnego verdict.",
+      settlement_status: "pending",
+      verified: 0,
+      data_coverage: { model_method: "POISSON", odds_status: "MISSING" },
+    });
+    const legacyBlankVerdict = make({
+      id: "legacy-blank-verdict",
+      odds: null,
+      verdict: "   ",
+      rejection_reason: "Starszy rekord z pustym verdict.",
+      settlement_status: "pending",
+      verified: 0,
+      data_coverage: { model_method: "POISSON", odds_status: "MISSING" },
+    });
+    expect(findReusableUnpricedPrediction(
+      [missingQuote],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("p1");
+    expect(findReusableUnpricedPrediction(
+      [insufficientHistory],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("history-reject");
+    expect(findReusableUnpricedPrediction(
+      [lowProbability],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("probability-reject");
+    expect(findReusableUnpricedPrediction(
+      [legacyNullVerdict],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("legacy-null-verdict");
+    expect(findReusableUnpricedPrediction(
+      [legacyBlankVerdict],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("legacy-blank-verdict");
+    expect(findReusableUnpricedPrediction(
+      [{ ...missingQuote, verified: 1 }],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )).toBeNull();
+  });
+
+  it("reuses a pending no-quote rejection when a later scan finds a valid price", () => {
+    const row = make({
+      odds: null,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+      settlement_status: "pending",
+      verified: false,
+      data_coverage: { odds_status: "MISSING" },
+    });
+    expect(findReusableUnpricedPrediction(
+      [row], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("p1");
+  });
+
+  it("reuses a rejected row whose saved price evidence is invalid, but not a confirmed snapshot", () => {
+    const invalidQuote = make({
+      odds: 1.9,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+      settlement_status: "pending",
+      verified: false,
+      data_coverage: { odds_source: "API-Football", odds_bookmaker: "", odds_status: "MISSING" },
+    });
+    expect(findReusableUnpricedPrediction(
+      [invalidQuote], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("p1");
+  });
+
+  it("does not reuse priced, settled, verified, differently rejected or other-version forecasts", () => {
+    const base = {
+      odds: null,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+      settlement_status: "pending",
+      verified: false,
+    };
+    const candidates = [
+      make({ ...base, id: "priced", odds: 1.8 }),
+      make({ ...base, id: "settled", settlement_status: "won" }),
+      make({ ...base, id: "verified", verified: true }),
+      make({ ...base, id: "accepted", verdict: "WYBRANY" }),
+      make({ ...base, id: "other-version", model_version: "MONEYBALL D1 POISSON 0.9" }),
+    ];
+    expect(findReusableUnpricedPrediction(
+      candidates, "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )).toBeNull();
   });
 });
 

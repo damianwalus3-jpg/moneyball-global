@@ -76,6 +76,136 @@ describe("settled MEGA package market-ranking backtest", () => {
     expect(report.live_promotion_allowed).toBe(false);
   });
 
+  it("uses the current decision odds, EV and consensus snapshot instead of the immutable historic lock", () => {
+    const rows = Array.from({ length: 12 }, (_, index) => {
+      const row = settledCandidate(0, index + 1);
+      const coverage = row.data_coverage as Record<string, unknown>;
+      const historicSnapshot = coverage["market_consensus_snapshot"] as Record<string, unknown>;
+      const createdAt = Date.parse(String(row.created_at));
+      const capturedAt = new Date(createdAt - 5 * 60_000).toISOString();
+      return {
+        ...row,
+        odds: 1.2,
+        data_coverage: {
+          ...coverage,
+          ev_percent: -5,
+          decision_quote_status: "FRESH_CONFIRMED",
+          decision_quote_odds: 1.8,
+          decision_quote_ev_percent: 5,
+          decision_quote_source: "API-Football",
+          decision_quote_bookmaker: "Bwin",
+          decision_quote_captured_at: capturedAt,
+          decision_quote_provider_polled_at: capturedAt,
+          decision_quote_price_timestamp: capturedAt,
+          decision_quote_phase: "prematch",
+          decision_quote_suspended: false,
+          decision_market_consensus_status: "FRESH_COMPLETE",
+          market_consensus_snapshot: {
+            ...historicSnapshot,
+            captured_at: new Date(createdAt + 60_000).toISOString(),
+          },
+          decision_market_consensus_snapshot: {
+            ...historicSnapshot,
+            captured_at: capturedAt,
+          },
+        },
+      };
+    });
+    const report = buildMegaPackageMarketBacktest(rows);
+    expect(report.eligible_days).toBe(1);
+    expect(report.status).toBe("insufficient_sample");
+  });
+
+  it("validates a refreshed decision against its own timestamp, not the original prediction creation time", () => {
+    const rows = Array.from({ length: 12 }, (_, index) => {
+      const row = settledCandidate(0, index + 1);
+      const kickoff = Date.parse(row.kickoff_at);
+      const originalCreatedAt = kickoff - 8 * 60 * 60 * 1000;
+      const decisionAt = kickoff - 45 * 60 * 1000;
+      const quoteCapturedAt = new Date(kickoff - 50 * 60 * 1000).toISOString();
+      const quoteSnapshot = {
+        market: "1X2",
+        selection: "1",
+        probability_percent: 67,
+        bookmakers: 2,
+        captured_at: new Date(kickoff - 55 * 60 * 1000).toISOString(),
+        snapshot_spread_ms: 60_000,
+        kickoff_at: row.kickoff_at,
+        method: "PROPORTIONAL_NO_VIG_MEDIAN",
+      };
+      return {
+        ...row,
+        created_at: new Date(originalCreatedAt).toISOString(),
+        odds: 1.2,
+        data_coverage: {
+          decision_quote_status: "FRESH_CONFIRMED",
+          decision_quote_decided_at: new Date(decisionAt).toISOString(),
+          decision_quote_odds: 1.8,
+          decision_quote_ev_percent: 5,
+          decision_quote_source: "API-Football",
+          decision_quote_bookmaker: "Bwin",
+          decision_quote_captured_at: quoteCapturedAt,
+          decision_quote_provider_polled_at: quoteCapturedAt,
+          decision_quote_price_timestamp: quoteCapturedAt,
+          decision_quote_phase: "prematch",
+          decision_quote_suspended: false,
+          decision_market_consensus_status: "FRESH_COMPLETE",
+          decision_market_consensus_snapshot: quoteSnapshot,
+          // No confirmed original quote lock: the latest decision quote itself
+          // is the valid evidence used by this backtest row.
+          odds_locked: false,
+          odds_status: "MISSING",
+        },
+      };
+    });
+    const report = buildMegaPackageMarketBacktest(rows);
+    expect(report.eligible_days).toBe(1);
+
+    const quoteAfterDecision = rows.map(row => {
+      const coverage = row.data_coverage as Record<string, unknown>;
+      return {
+        ...row,
+        data_coverage: {
+          ...coverage,
+          decision_quote_captured_at: new Date(Date.parse(String(coverage["decision_quote_decided_at"])) + 60_000).toISOString(),
+        },
+      };
+    });
+    expect(buildMegaPackageMarketBacktest(quoteAfterDecision).eligible_days).toBe(0);
+  });
+
+  it("does not fall back to an old consensus snapshot when the current decision lacks a complete one", () => {
+    const rows = Array.from({ length: 12 }, (_, index) => {
+      const row = settledCandidate(0, index + 1);
+      const coverage = row.data_coverage as Record<string, unknown>;
+      const createdAt = Date.parse(String(row.created_at));
+      const capturedAt = new Date(createdAt - 5 * 60_000).toISOString();
+      return {
+        ...row,
+        odds: 1.2,
+        data_coverage: {
+          ...coverage,
+          ev_percent: -5,
+          decision_quote_status: "FRESH_CONFIRMED",
+          decision_quote_odds: 1.8,
+          decision_quote_ev_percent: 5,
+          decision_quote_source: "API-Football",
+          decision_quote_bookmaker: "Bwin",
+          decision_quote_captured_at: capturedAt,
+          decision_quote_provider_polled_at: capturedAt,
+          decision_quote_price_timestamp: capturedAt,
+          decision_quote_phase: "prematch",
+          decision_quote_suspended: false,
+          decision_market_consensus_status: "UNAVAILABLE",
+          decision_market_consensus_snapshot: null,
+        },
+      };
+    });
+    const report = buildMegaPackageMarketBacktest(rows);
+    expect(report.eligible_days).toBe(0);
+    expect(report.status).toBe("insufficient_sample");
+  });
+
   it("excludes candidates without complete, synchronized pre-match odds and EV evidence", () => {
     const rows = Array.from({ length: 12 }, (_, index) => settledCandidate(0, index + 1));
     const invalid = [

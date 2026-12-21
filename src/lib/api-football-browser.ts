@@ -1,5 +1,6 @@
 import { isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geographic-europe";
+import { validateApiFootballPaginationPage } from "./api-football-pagination";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
@@ -24,7 +25,7 @@ const API_FOOTBALL_ODDS_CURSOR_KEY = "moneyball.apiFootball.oddsCursor.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY = "moneyball.apiFootball.fixtureOddsProbe.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 3 * 60 * 60 * 1000;
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 5;
+const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 15;
 const MAX_FRESH_BOOKMAKER_ODDS_AGE_MS = 6 * 60 * 60 * 1000;
 const API_FOOTBALL_PREDICTION_CACHE_PREFIX = "moneyball.apiFootball.prediction.v1.";
 const API_FOOTBALL_PREDICTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -791,7 +792,8 @@ async function fetchAllBookmakerOdds(
   const savedCursor = readApiFootballOddsCursor();
   const startPage = savedCursor?.date === date ? savedCursor.nextPage : 1;
   let pagesFetched = savedCursor?.date === date ? savedCursor.pagesFetched : 0;
-  let pagesTotal = savedCursor?.date === date ? savedCursor.pagesTotal : 1;
+  let pagesTotal = savedCursor?.date === date ? savedCursor.pagesTotal : 0;
+  let expectedPagesTotal: number | null = savedCursor?.date === date ? savedCursor.pagesTotal : null;
   let complete = false;
   let firstError: BrowserOddsError | undefined;
   let requestsMade = 0;
@@ -858,14 +860,26 @@ async function fetchAllBookmakerOdds(
           "&page=" + page,
       );
       remaining -= 1;
+      const pagination = validateApiFootballPaginationPage({
+        requestedPage: page,
+        reportedTotal: body.paging?.total,
+        expectedTotal: expectedPagesTotal,
+      });
+      if (!pagination.ok) {
+        // A changed/missing page count invalidates the saved continuation cursor.
+        // Start from page one on the next attempt; never label a partial page set complete.
+        writeApiFootballOddsCursor(null);
+        pagesTotal = 0;
+        throw new Error("INVALID_API_RESPONSE");
+      }
+      expectedPagesTotal = pagination.total;
+      pagesTotal = pagination.total;
       const records = (body.response as unknown[]).filter(asFixtureRecord);
       const compact = records.map((record) => compactOddsFixture(record))
         .filter((record) => Array.isArray(record["bookmakers"]) && (record["bookmakers"] as unknown[]).length > 0);
       fixtureCount += compact.length;
       odds.push(...compact);
       pagesFetched += 1;
-      const total = Number(body.paging?.total ?? page);
-      pagesTotal = Number.isFinite(total) ? Math.max(page, Math.floor(total)) : page;
       if (page >= pagesTotal) {
         complete = true;
         writeApiFootballOddsCursor(null);
@@ -1332,7 +1346,7 @@ function getFixtureOddsProbeCandidates(
     const kickoff = Date.parse(String(fixture["date"] ?? ""));
     const status = asFixtureRecord(fixture["status"]) ? String(fixture["status"]["short"] ?? "") : "";
     if (!Number.isSafeInteger(id) || id <= 0 ||
-        league["odds_coverage"] !== true ||
+        league["odds_coverage"] === false ||
         !Number.isFinite(kickoff) || kickoff <= nowMs ||
         !["NS", "TBD"].includes(status)) return [];
     const existing = existingByFixture.get(String(id));

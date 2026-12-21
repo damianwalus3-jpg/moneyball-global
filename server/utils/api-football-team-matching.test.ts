@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   findMatchingTeamFixture,
+  findMatchingTeamFixtureInScope,
   hasSameTeamsNearKickoff,
   isUpcomingPreMatchFixture,
   normalizeTeamName,
+  sameFixtureCompetitionScope,
   teamNamesMatch,
 } from "./api-football-team-matching";
 
@@ -35,6 +37,62 @@ describe("cross-provider API-Football team matching", () => {
     expect(teamNamesMatch("Loznica", "Metalac")).toBe(false);
     expect(teamNamesMatch("Real Madrid", "Real Madrid Castilla")).toBe(false);
     expect(teamNamesMatch("Arsenal", "Arsenal U21")).toBe(false);
+  });
+
+  it("requires the same exact country and competition for name/time fallback odds matching", () => {
+    const match = { country: "England", competition: "Premier League" };
+    expect(sameFixtureCompetitionScope(match, "England", "Premier League")).toBe(true);
+    expect(sameFixtureCompetitionScope(match, " ENGLAND ", "Premier-League")).toBe(true);
+    expect(sameFixtureCompetitionScope(match, "Spain", "Premier League")).toBe(false);
+    expect(sameFixtureCompetitionScope(match, "England", "FA Cup")).toBe(false);
+    expect(sameFixtureCompetitionScope(match, "", "Premier League")).toBe(false);
+    expect(sameFixtureCompetitionScope({ country: "England" }, "England", "Premier League")).toBe(false);
+  });
+
+  it("reconciles cross-provider matches only inside the same country and competition", () => {
+    const scoped = [
+      {
+        id: "wrong-country",
+        home_team: "Arsenal",
+        away_team: "Chelsea",
+        country: "Spain",
+        competition: "Premier League",
+        kickoff_at: "2026-12-16T16:00:00.000Z",
+      },
+      {
+        id: "wrong-competition",
+        home_team: "Arsenal",
+        away_team: "Chelsea",
+        country: "England",
+        competition: "FA Cup",
+        kickoff_at: "2026-12-16T16:01:00.000Z",
+      },
+      {
+        id: "correct-scope",
+        home_team: "Arsenal FC",
+        away_team: "Chelsea FC",
+        country: "England",
+        competition: "Premier-League",
+        kickoff_at: "2026-12-16T16:03:00.000Z",
+      },
+    ];
+
+    expect(findMatchingTeamFixtureInScope(
+      "Arsenal",
+      "Chelsea",
+      Date.parse("2026-12-16T16:02:00.000Z"),
+      "England",
+      "Premier League",
+      scoped,
+    )?.id).toBe("correct-scope");
+    expect(findMatchingTeamFixtureInScope(
+      "Arsenal",
+      "Chelsea",
+      Date.parse("2026-12-16T16:02:00.000Z"),
+      "",
+      "Premier League",
+      scoped,
+    )).toBeNull();
   });
 
   it("matches provider fixtures using both ordered teams and kickoff", () => {

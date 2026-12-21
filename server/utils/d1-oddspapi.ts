@@ -1,6 +1,101 @@
+import { sameFixtureCompetitionScope, teamNamesMatch } from "./api-football-team-matching";
+
 export const ODDSPAPI_BASE_URL = "https://api.oddspapi.io/v4";
 export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
-export const BELGIAN_PREMATCH_ODDS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+
+export interface OddsPapiAccountAccess {
+  subscription_id: string;
+  request_limit: number;
+  request_count: number;
+  bookmaker_slugs: string[];
+  sport_ids: number[];
+}
+
+/**
+ * Select the explicitly current active subscription and require its real quota
+ * and bookmaker access list. Missing account fields must never trigger guessed
+ * defaults that could overspend the provider plan.
+ */
+export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAccess | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const account = value as Record<string, unknown>;
+  const subscriptions = Array.isArray(account["subscriptions"])
+    ? account["subscriptions"].filter((item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === "object" && !Array.isArray(item))
+    : [];
+  const active = subscriptions.filter(item => item["is_active"] === true);
+  if (!active.length) return null;
+
+  const currentId = String(account["current_subscription_id"] ?? "").trim();
+  let selected: Record<string, unknown> | undefined;
+  if (currentId) {
+    selected = active.find(item => String(item["subscription_id"] ?? "").trim() === currentId);
+    if (!selected) return null;
+  } else {
+    // Without a current id, only a single active subscription is unambiguous.
+    if (active.length !== 1) return null;
+    selected = active[0];
+  }
+  if (!selected) return null;
+
+  const subscriptionId = String(selected["subscription_id"] ?? currentId).trim();
+  if (!subscriptionId) return null;
+  const requestLimit = selected["request_limit"];
+  const requestCount = selected["request_count"];
+  if (typeof requestLimit !== "number" || !Number.isSafeInteger(requestLimit) || requestLimit <= 0 ||
+      typeof requestCount !== "number" || !Number.isSafeInteger(requestCount) ||
+      requestCount < 0 || requestCount > requestLimit) return null;
+
+  const bookmakers = selected["bookmakers"];
+  if (!bookmakers || typeof bookmakers !== "object" || Array.isArray(bookmakers)) return null;
+  const bookmakerSlugs = Object.keys(bookmakers as Record<string, unknown>)
+    .map(slug => slug.trim())
+    .filter(Boolean);
+  if (!bookmakerSlugs.length) return null;
+  const sportIds = Array.isArray(selected["sport_ids"])
+    ? selected["sport_ids"].map(Number).filter(value => Number.isSafeInteger(value) && value > 0)
+    : [];
+  if (!sportIds.includes(10)) return null;
+
+  return {
+    subscription_id: subscriptionId,
+    request_limit: requestLimit,
+    request_count: requestCount,
+    bookmaker_slugs: bookmakerSlugs,
+    sport_ids: sportIds,
+  };
+}
+
+
+/** Redact OddsPapi credentials from provider/network errors before they enter logs or API diagnostics. */
+export function redactOddsPapiSecret(value: unknown, apiKey: string): string {
+  let message = String(value ?? "ODDSPAPI_PROVIDER_ERROR");
+  const secret = apiKey.trim();
+  if (secret) {
+    for (const candidate of new Set([secret, encodeURIComponent(secret)])) {
+      if (candidate) message = message.split(candidate).join("[REDACTED]");
+    }
+  }
+  return message.replace(/(^|[?&\s])apiKey=[^&\s"'<>]+/gi, "$1apiKey=[REDACTED]");
+}
+
+/** Calculate the cumulative app-call ceiling after external usage and the protected 10% plan reserve. */
+export function calculateOddsPapiMonthlyAppRequestLimit(
+  providerLimit: unknown,
+  providerRequestCount: unknown,
+  locallyTrackedCalls: unknown,
+): number {
+  if (typeof providerLimit !== "number" || !Number.isSafeInteger(providerLimit) || providerLimit <= 0 ||
+      typeof providerRequestCount !== "number" || !Number.isSafeInteger(providerRequestCount) ||
+      providerRequestCount < 0 || providerRequestCount > providerLimit ||
+      typeof locallyTrackedCalls !== "number" || !Number.isSafeInteger(locallyTrackedCalls) ||
+      locallyTrackedCalls < 0) return 0;
+
+  const callsUsedElsewhere = Math.max(0, providerRequestCount - locallyTrackedCalls);
+  const protectedReserve = Math.max(1, Math.ceil(providerLimit * 0.1));
+  return Math.max(0, providerLimit - callsUsedElsewhere - protectedReserve);
+}
 
 export function isOddsPapiKeyConfigured(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
@@ -34,6 +129,62 @@ export function oddsPapiTeamKey(value: unknown): string {
   return aliases[key] ?? key;
 }
 
+
+/** Only API fixtures explicitly marked as soccer with available bookmaker prices are eligible for the odds fallback. */
+export function hasOddsPapiSoccerFixtureOdds(value: Record<string, unknown>): boolean {
+  return value["sportId"] === 10 && value["hasOdds"] === true;
+}
+
+export interface OddsPapiMatchIdentity {
+  home_team: string;
+  away_team: string;
+  country: string | null;
+  competition: string | null;
+  kickoff_at: string;
+}
+
+/**
+ * Bind an OddsPapi fixture to a Moneyball fixture only when ordered teams,
+ * explicit country + competition, pre-match status and near-identical UTC
+ * kickoff all agree. Ambiguous metadata is not a match.
+ */
+export function oddsPapiFixtureMatchesApp(
+  fixture: Record<string, unknown>,
+  match: OddsPapiMatchIdentity,
+  nowMs = Date.now(),
+  maxKickoffDifferenceMs = 30 * 60 * 1000,
+): boolean {
+  const providerHome = fixture["participant1Name"];
+  const providerAway = fixture["participant2Name"];
+  const homeKey = oddsPapiTeamKey(match.home_team);
+  const awayKey = oddsPapiTeamKey(match.away_team);
+  const sameHome = Boolean(homeKey) &&
+    (homeKey === oddsPapiTeamKey(providerHome) || teamNamesMatch(match.home_team, providerHome));
+  const sameAway = Boolean(awayKey) &&
+    (awayKey === oddsPapiTeamKey(providerAway) || teamNamesMatch(match.away_team, providerAway));
+  if (!sameHome || !sameAway) return false;
+  if (!sameFixtureCompetitionScope(match, fixture["categoryName"], fixture["tournamentName"])) return false;
+
+  if (!Number.isFinite(nowMs) || !Number.isFinite(maxKickoffDifferenceMs) ||
+      maxKickoffDifferenceMs < 0) return false;
+  const start = Date.parse(String(fixture["startTime"] ?? ""));
+  const kickoff = Date.parse(match.kickoff_at);
+  if (!Number.isFinite(start) || !Number.isFinite(kickoff) ||
+      start <= nowMs || Math.abs(start - kickoff) > maxKickoffDifferenceMs) return false;
+
+  const rawStatusId = fixture["statusId"];
+  if ((typeof rawStatusId !== "number" && typeof rawStatusId !== "string") ||
+      String(rawStatusId).trim() === "") return false;
+  const statusId = Number(rawStatusId);
+  return Number.isSafeInteger(statusId) && statusId === 0;
+}
+
+/** Standard full-time soccer markets only; the OddsPapi catalogue marks player props separately. */
+export function isOddsPapiStandardSoccerMarket(value: Record<string, unknown>): boolean {
+  return value["sportId"] === 10 && value["playerProp"] === false &&
+    String(value["period"] ?? "").trim().toLowerCase() === "fulltime";
+}
+
 export function mapOddsPapiSelection(
   market: Record<string, unknown>,
   outcomeName: string,
@@ -41,20 +192,26 @@ export function mapOddsPapiSelection(
   const type = String(market["marketType"] ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
   const name = String(market["marketName"] ?? "").toLowerCase();
   const outcome = outcomeName.toLowerCase().trim().replace(/\s+/g, " ");
+  const period = String(market["period"] ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  // Only accept explicitly full-match markets; never let first-half or other
+  // period markets masquerade as full-time selections in Moneyball.
+  if (period !== "fulltime") return null;
 
   if (type === "1x2" || name.includes("full time result") || name === "match winner") {
-    const selection = ["1", "home", "home win"].includes(outcome)
+    // Official OddsPapi /markets catalogue uses 1 / X / 2; retain the
+    // translated Home / Draw / Away aliases for bookmaker-specific labels.
+    const selection = ["1", "home", "home win", "home team"].includes(outcome)
       ? "1"
-      : ["x", "draw", "the draw"].includes(outcome)
+      : ["x", "draw", "the draw", "tie"].includes(outcome)
         ? "X"
-        : ["2", "away", "away win"].includes(outcome)
+        : ["2", "away", "away win", "away team"].includes(outcome)
           ? "2"
           : null;
     return selection ? { market: "1X2", selection } : null;
   }
 
   if (type.includes("double") || name.includes("double chance")) {
-    const compact = outcome.replace(/\s+/g, "");
+    const compact = outcome.replace(/[^a-z0-9]+/g, "");
     const selection = ["1x", "homedraw", "homeordraw"].includes(compact)
       ? "1X"
       : ["x2", "drawaway", "draworaway"].includes(compact)
@@ -73,16 +230,23 @@ export function mapOddsPapiSelection(
         : null;
   }
 
-  if (type === "totals" || name.includes("over under") || name.includes("total goals")) {
-    const rawHandicap = String(market["handicap"] ?? "").replace(",", ".");
-    const lineMatch = rawHandicap.match(/[0-9]+(?:\.[0-9]+)?/);
-    const line = lineMatch?.[0] ?? "";
-    const direction = outcome.startsWith("over")
-      ? "OVER"
-      : outcome.startsWith("under")
-        ? "UNDER"
+  if (type.includes("total") || name.includes("over under") || name.includes("total goals")) {
+    const outcomeMatch = outcome.match(/^(over|under)(?:\s+([0-9]+(?:[.,][0-9]+)?))?$/);
+    if (!outcomeMatch) return null;
+    const direction = outcomeMatch[1] === "over" ? "OVER" : "UNDER";
+    const outcomeLine = outcomeMatch[2]?.replace(",", ".");
+    const rawHandicap = market["handicap"];
+    const handicapLine = rawHandicap == null || String(rawHandicap).trim() === ""
+      ? null
+      : /^\d+(?:[.,]\d+)?$/.test(String(rawHandicap).trim())
+        ? String(rawHandicap).trim().replace(",", ".")
         : null;
-    return direction && ["1.5", "2.5", "3.5"].includes(line)
+    // A non-numeric/Asian split line or disagreement between the provider's
+    // market handicap and outcome label must never be guessed.
+    if (rawHandicap != null && handicapLine == null) return null;
+    if (outcomeLine && handicapLine && outcomeLine !== handicapLine) return null;
+    const line = handicapLine ?? outcomeLine ?? "";
+    return ["1.5", "2.5", "3.5"].includes(line)
       ? { market: "GOALS", selection: direction + "_" + line }
       : null;
   }
@@ -90,11 +254,14 @@ export function mapOddsPapiSelection(
   return null;
 }
 
-export function isFreshOddsPapiTimestamp(
-  value: unknown,
-  now = Date.now(),
-  maxAgeMs = BELGIAN_PREMATCH_ODDS_MAX_AGE_MS,
-): boolean {
+/**
+ * OddsPapi changedAt/bookmakerChangedAt describe the last price movement.
+ * Its freshness documentation explicitly says an old timestamp is not stale
+ * while bookmakerIsActive, marketActive and price.active are all true.
+ * Validate the timestamp's shape and clock direction only; use the live active
+ * flags plus our just-captured snapshot time for quote freshness.
+ */
+export function isValidOddsPapiChangedAt(value: unknown, now = Date.now()): boolean {
   const timestamp = Date.parse(String(value ?? ""));
-  return Number.isFinite(timestamp) && timestamp <= now && now - timestamp <= maxAgeMs;
+  return Number.isFinite(timestamp) && timestamp <= now;
 }

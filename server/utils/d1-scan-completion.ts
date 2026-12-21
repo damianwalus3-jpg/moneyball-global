@@ -37,3 +37,26 @@ export function readD1ScanCompletion(
     automaticCouponGenerationReady: status === "completed" && oddsComplete && historyComplete,
   };
 }
+
+/**
+ * Validate the browser's odds-page completion claim. A missing flag, invalid
+ * counters, a page-count mismatch or a zero-page result for a non-empty slate
+ * must fail closed; otherwise a partial scan could be mistaken for full odds
+ * coverage and permanently save false missing-price rejections.
+ */
+export function hasCompleteOddsPagination(input: {
+  complete: unknown;
+  pagesFetched: unknown;
+  pagesTotal: unknown;
+  eligibleFixtures: unknown;
+}): boolean {
+  const fetched = input.pagesFetched;
+  const total = input.pagesTotal;
+  const fixtures = input.eligibleFixtures;
+  if (input.complete !== true ||
+      typeof fetched !== "number" || !Number.isSafeInteger(fetched) || fetched < 0 ||
+      typeof total !== "number" || !Number.isSafeInteger(total) || total < 0 ||
+      typeof fixtures !== "number" || !Number.isSafeInteger(fixtures) || fixtures < 0 ||
+      fetched !== total) return false;
+  return total > 0 || fixtures === 0;
+}

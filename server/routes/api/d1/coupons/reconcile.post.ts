@@ -6,7 +6,14 @@ import {
   parseJson,
   validOrigin,
 } from "../../../../utils/d1-auth";
-import { calculateD1CouponFinance } from "../../../../utils/d1-coupon-finance";
+import {
+  calculateD1CouponFinance,
+  isD1CancelledCouponStatus,
+  isOfficialD1CouponFinanceSource,
+  buildD1CouponStakeInsertSql,
+  buildD1CouponReturnUpsertSql,
+  buildD1CouponReturnDeleteSql,
+} from "../../../../utils/d1-coupon-finance";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -53,7 +60,7 @@ export default defineHandler(async (event) => {
     ).bind(couponId, user.id).first<CouponRow>();
 
     if (!coupon) return jsonResponse({ ok: false, error: "COUPON_NOT_FOUND" }, 404);
-    if (coupon.status === "cancelled") {
+    if (isD1CancelledCouponStatus(coupon.status)) {
       return jsonResponse({ ok: false, error: "CANCELLED_COUPON_CANNOT_BE_RECONCILED" }, 409);
     }
 
@@ -69,7 +76,7 @@ export default defineHandler(async (event) => {
     });
 
     const now = new Date().toISOString();
-    const isOfficial = (coupon.source_class ?? "UNCLASSIFIED") !== "PAPER";
+    const isOfficial = isOfficialD1CouponFinanceSource(coupon.source_class);
     const statements = [
       db.prepare(
         "UPDATE coupons SET status = ?, " +
@@ -91,45 +98,20 @@ export default defineHandler(async (event) => {
       ),
     ];
 
-    if (isOfficial && Number(coupon.stake ?? 0) > 0) {
-      statements.push(db.prepare(
-        "INSERT OR IGNORE INTO bankroll_transactions " +
-          "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
-          "SELECT ?, c.owner_id, 'stake', ?, NULL, c.id, ?, ?, 'stake' " +
-          "FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = ?",
-      ).bind(
-        crypto.randomUUID(),
-        Number(coupon.stake),
-        now,
-        "Stawka kuponu " + (coupon.name ?? "MONEYBALL"),
-        couponId,
-        user.id,
-        finance.status,
-      ));
-    }
-
     if (isOfficial) {
+      statements.push(db.prepare(buildD1CouponStakeInsertSql()).bind(
+        crypto.randomUUID(), now, "Stawka kuponu " + (coupon.name ?? "MONEYBALL"),
+        couponId, user.id, finance.status,
+      ));
       if (finance.payout == null) {
-        statements.push(db.prepare(
-          "DELETE FROM bankroll_transactions WHERE owner_id = ? AND coupon_id = ? AND transaction_type = 'return' " +
-            "AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = ?)",
-        ).bind(user.id, couponId, couponId, user.id, finance.status));
+        statements.push(db.prepare(buildD1CouponReturnDeleteSql()).bind(
+          user.id, couponId, couponId, user.id, finance.status,
+        ));
       } else {
-        statements.push(db.prepare(
-          "INSERT INTO bankroll_transactions " +
-            "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
-            "SELECT ?, c.owner_id, 'return', ?, NULL, c.id, ?, ?, 'payout' " +
-            "FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = ? " +
-            "ON CONFLICT(coupon_id) WHERE coupon_id IS NOT NULL AND transaction_type = 'return' " +
-            "DO UPDATE SET amount = excluded.amount, occurred_at = excluded.occurred_at, note = excluded.note",
-        ).bind(
-          crypto.randomUUID(),
-          finance.payout,
-          now,
+        statements.push(db.prepare(buildD1CouponReturnUpsertSql()).bind(
+          crypto.randomUUID(), finance.payout, now,
           "Automatyczne rozliczenie MONEYBALL: " + (coupon.name ?? "kupon"),
-          couponId,
-          user.id,
-          finance.status,
+          couponId, user.id, finance.status,
         ));
       }
 

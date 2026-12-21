@@ -35,6 +35,27 @@ describe("classifyD1ScanMarketDecision", () => {
       .toBe("PROBABILITY_BELOW_THRESHOLD");
   });
 
+  it("does not let a rejected 1X2 selection reject Double Chance or Goals for the same fixture", () => {
+    const rejected1X2 = classifyD1ScanMarketDecision({
+      ...complete,
+      probability: 65,
+    });
+    const approvedDoubleChance = classifyD1ScanMarketDecision({
+      ...complete,
+      probability: 82,
+      expectedValuePercent: 4.1,
+    });
+    const approvedGoals = classifyD1ScanMarketDecision({
+      ...complete,
+      probability: 70,
+      expectedValuePercent: 3.5,
+    });
+
+    expect(rejected1X2).toBe("PROBABILITY_BELOW_THRESHOLD");
+    expect(approvedDoubleChance).toBeNull();
+    expect(approvedGoals).toBeNull();
+  });
+
   it("reports missing fresh odds independently of model quality", () => {
     expect(classifyD1ScanMarketDecision({ ...complete, freshQuoteAvailable: false }))
       .toBe("NO_FRESH_QUOTE");
@@ -43,6 +64,13 @@ describe("classifyD1ScanMarketDecision", () => {
   it("reports fresh quotes that do not clear the +3 percent EV gate", () => {
     expect(classifyD1ScanMarketDecision({ ...complete, expectedValuePercent: 2.99 }))
       .toBe("EV_BELOW_THRESHOLD");
+  });
+
+  it("does not round a sub-threshold raw EV up to an approval", () => {
+    expect(classifyD1ScanMarketDecision({ ...complete, expectedValuePercent: 2.9999 }))
+      .toBe("EV_BELOW_THRESHOLD");
+    expect(classifyD1ScanMarketDecision({ ...complete, expectedValuePercent: 3 }))
+      .toBeNull();
   });
 });
 

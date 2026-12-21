@@ -6,7 +6,11 @@ import {
   validOrigin,
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
-import { buildD1CouponPageData } from "../../../utils/d1-coupon-page";
+import {
+  attachD1CouponLedgerAggregates,
+  buildD1CouponPageData,
+  type D1CouponLedgerAggregate,
+} from "../../../utils/d1-coupon-page";
 import { D1_QUERY_CHUNK_SIZE } from "../../../utils/d1-query-chunk";
 import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
 import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
@@ -100,7 +104,7 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "BRUSSELS_DAY_RANGE_INVALID" }, 503);
     }
 
-    const [matchesResult, couponsResult, legsResult] = await Promise.all([
+    const [matchesResult, couponsResult, legsResult, couponLedgerResult] = await Promise.all([
       atStage("load_today_matches", db.prepare(
         "SELECT * FROM matches WHERE owner_id = ? AND " +
           "((kickoff_at >= ? AND kickoff_at < ?) OR (kickoff_at IS NULL AND kickoff_date = ?)) " +
@@ -112,6 +116,15 @@ export default defineHandler(async (event) => {
       atStage("load_coupon_legs", db.prepare(
         "SELECT * FROM coupon_legs WHERE owner_id = ? ORDER BY created_at ASC, leg_number ASC",
       ).bind(user.id).all<Record<string, unknown>>()),
+      atStage("load_coupon_ledger", db.prepare(
+        "SELECT coupon_id, " +
+          "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN amount ELSE 0 END) AS recorded_return, " +
+          "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN 1 ELSE 0 END) AS return_transaction_count, " +
+          "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN amount ELSE 0 END) AS recorded_stake, " +
+          "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN 1 ELSE 0 END) AS stake_transaction_count " +
+          "FROM bankroll_transactions WHERE owner_id = ? AND coupon_id IS NOT NULL " +
+          "AND lower(COALESCE(transaction_type, '')) IN ('stake','return') GROUP BY coupon_id",
+      ).bind(user.id).all<D1CouponLedgerAggregate>()),
     ]);
 
     const todayMatches = (matchesResult.results ?? []).filter((row) =>
@@ -127,7 +140,10 @@ export default defineHandler(async (event) => {
       }),
     );
     const todayMatchIds = todayMatches.map((row) => String(row["id"]));
-    const coupons = couponsResult.results ?? [];
+    const coupons = attachD1CouponLedgerAggregates(
+      couponsResult.results ?? [],
+      couponLedgerResult.results ?? [],
+    );
     const legs = legsResult.results ?? [];
     const linkedPredictionIds = legs.map((leg) => String(leg["prediction_id"] ?? "")).filter(Boolean);
 

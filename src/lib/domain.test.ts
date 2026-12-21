@@ -10,6 +10,7 @@ import {
   buildJackpotCoupon,
   buildJackpotCouponCandidatesForLiveQuotes,
   buildAutomaticCouponPackage,
+  buildAutomaticCouponGenerationGroups,
   requiredUniqueMatchesForAutomaticCouponPackage,
   couponPayout,
   couponStatus,
@@ -145,6 +146,31 @@ describe("expanded automatic package request IDs", () => {
   });
 });
 
+describe("automatic coupon allocation priority", () => {
+  it("reserves the high-confidence JACKPOT opportunity after MAIN and before MEGA consumes remaining fixtures", () => {
+    expect(buildAutomaticCouponGenerationGroups({
+      main: 3,
+      mega: 2,
+      jackpot: 1,
+      tadzia: 1,
+    })).toEqual([
+      { type: "MAIN", count: 3 },
+      { type: "JACKPOT", count: 1 },
+      { type: "MEGA", count: 2 },
+      { type: "TADZIA", count: 1 },
+    ]);
+  });
+
+  it("keeps partial groups ordered and removes missing or invalid counts", () => {
+    expect(buildAutomaticCouponGenerationGroups({
+      main: 0,
+      mega: 1.8,
+      jackpot: 0,
+      tadzia: -2,
+    })).toEqual([{ type: "MEGA", count: 1 }]);
+  });
+});
+
 describe("automatic coupon retry candidate availability", () => {
   it("keeps alternate markets from the same match after one prediction is rejected", () => {
     const candidates = [
@@ -225,7 +251,7 @@ describe("cross-coupon market selection reuse", () => {
     expect(europeanFixtureMarketSelectionKey(fixtureKey, null, null)).toBe(fixtureKey);
   });
 
-  it("allows MAIN singles to reuse a fixture only with a different selection", () => {
+  it("builds MAIN singles on distinct fixtures while keeping rejected-market alternatives available", () => {
     const candidates = [
       { id: "match-1-main", match_id: "match-1", fixture_key: fixtureKey, market: "1X2", selection: "1", probability: 88 },
       { id: "match-1-goals", match_id: "match-1", fixture_key: fixtureKey, market: "GOALS", selection: "OVER_2.5", probability: 82 },
@@ -233,10 +259,42 @@ describe("cross-coupon market selection reuse", () => {
     ];
     const result = buildSingleCouponBatchSeries(candidates, 2);
     expect(result).toHaveLength(2);
-    expect(result.map((coupon) => coupon[0]?.id)).toEqual(["match-1-main", "match-1-goals"]);
+    expect(result.map((coupon) => coupon[0]?.id)).toEqual(["match-1-main", "match-2-main"]);
+    // The alternate market remains available after the first market is rejected by the server.
+    expect(isCouponCandidateAvailable(
+      candidates[1]!,
+      new Set<string>(),
+      new Set(["match-1-main"]),
+      new Set<string>(),
+    )).toBe(true);
   });
 
-  it("allows MEGA coupon batches to reuse the same fixtures through different picks on separate coupons", () => {
+  it("builds MEGA coupons from disjoint fixtures and does not fabricate a second triple from alternate markets", () => {
+    const candidates = [
+      { id: "a-main", match_id: "a", fixture_key: "a", market: "1X2", selection: "1", probability: 90 },
+      { id: "a-goals", match_id: "a", fixture_key: "a", market: "GOALS", selection: "OVER_2.5", probability: 84 },
+      { id: "b-main", match_id: "b", fixture_key: "b", market: "1X2", selection: "1", probability: 89 },
+      { id: "b-goals", match_id: "b", fixture_key: "b", market: "GOALS", selection: "OVER_2.5", probability: 83 },
+      { id: "c-main", match_id: "c", fixture_key: "c", market: "1X2", selection: "1", probability: 88 },
+      { id: "c-goals", match_id: "c", fixture_key: "c", market: "GOALS", selection: "OVER_2.5", probability: 82 },
+      { id: "d-main", match_id: "d", fixture_key: "d", market: "1X2", selection: "1", probability: 81 },
+      { id: "d-goals", match_id: "d", fixture_key: "d", market: "GOALS", selection: "OVER_2.5", probability: 77 },
+      { id: "e-main", match_id: "e", fixture_key: "e", market: "1X2", selection: "1", probability: 80 },
+      { id: "e-goals", match_id: "e", fixture_key: "e", market: "GOALS", selection: "OVER_2.5", probability: 76 },
+      { id: "f-main", match_id: "f", fixture_key: "f", market: "1X2", selection: "1", probability: 79 },
+      { id: "f-goals", match_id: "f", fixture_key: "f", market: "GOALS", selection: "OVER_2.5", probability: 75 },
+    ];
+    const result = buildCouponBatchSeries(candidates, 2);
+    expect(result).toHaveLength(2);
+    expect(result.every((coupon) => coupon.length === 3)).toBe(true);
+    expect(result.every((coupon) => new Set(coupon.map((leg) => leg.match_id)).size === 3)).toBe(true);
+    expect(new Set(result.flat().map((leg) => leg.match_id)).size).toBe(6);
+    expect(result[0]?.map((leg) => leg.match_id)).toEqual(["a", "b", "c"]);
+    expect(result[1]?.map((leg) => leg.match_id)).toEqual(["d", "e", "f"]);
+    expect(result[1]?.some((leg) => leg.market === "GOALS" && ["a","b","c"].includes(leg.match_id))).toBe(false);
+  });
+
+  it("returns only one complete MEGA when exactly three unique fixtures exist", () => {
     const candidates = [
       { id: "a-main", match_id: "a", fixture_key: "a", market: "1X2", selection: "1", probability: 90 },
       { id: "a-goals", match_id: "a", fixture_key: "a", market: "GOALS", selection: "OVER_2.5", probability: 84 },
@@ -246,12 +304,8 @@ describe("cross-coupon market selection reuse", () => {
       { id: "c-goals", match_id: "c", fixture_key: "c", market: "GOALS", selection: "OVER_2.5", probability: 82 },
     ];
     const result = buildCouponBatchSeries(candidates, 2);
-    expect(result).toHaveLength(2);
-    expect(result.every((coupon) => coupon.length === 3)).toBe(true);
-    expect(result.every((coupon) => new Set(coupon.map((leg) => leg.match_id)).size === 3)).toBe(true);
-    expect(result[0]?.map((leg) => leg.market)).toEqual(["1X2", "1X2", "1X2"]);
-    expect(result[1]?.map((leg) => leg.market)).toEqual(["GOALS", "GOALS", "GOALS"]);
-    expect(result[0]?.map((leg) => leg.match_id)).toEqual(result[1]?.map((leg) => leg.match_id));
+    expect(result).toHaveLength(1);
+    expect(result[0]?.map((leg) => leg.match_id)).toEqual(["a","b","c"]);
   });
 });
 
@@ -881,7 +935,7 @@ describe("fresh bookmaker quote validation", () => {
     it("allows a manual price only when its source timestamp is recent", () => {
     expect(hasFreshConfirmedOdds(prediction("p", "m1", 2.1, { data_coverage: { ...fresh, odds_source: "manual", odds_source_url: "https://www.bwin.be/" } }), now)).toBe(true);
   });
-  it("keeps the first confirmed prematch quote valid as an immutable snapshot after six hours", () => {
+  it("keeps an old locked quote as history but rejects it as a fresh decision price", () => {
     const locked = {
       ...fresh,
       odds_captured_at: "2026-11-15T08:00:00.000Z",
@@ -891,7 +945,22 @@ describe("fresh bookmaker quote validation", () => {
       odds_lock_policy: "FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
       odds_locked_at: "2026-11-15T08:00:02.000Z",
     };
-    expect(hasFreshConfirmedOdds(prediction("p", "m1", 90, { data_coverage: locked }), now)).toBe(true);
+    const historicPrediction = prediction("p", "m1", 1.8, { data_coverage: locked });
+    expect(historicPrediction.odds).toBe(1.8);
+    expect(historicPrediction.data_coverage?.["odds_locked"]).toBe(true);
+    expect(historicPrediction.data_coverage?.["odds_captured_at"]).toBe("2026-11-15T08:00:00.000Z");
+    expect(hasFreshConfirmedOdds(historicPrediction, now)).toBe(false);
+  });
+
+  it("accepts a recently captured and polled OddsPapi offer with an older last-change timestamp", () => {
+    const oddspapi = {
+      ...fresh,
+      odds_source: "OddsPapi",
+      odds_captured_at: "2026-11-16T11:55:00.000Z",
+      odds_provider_polled_at: "2026-11-16T11:55:00.000Z",
+      odds_price_timestamp: "2026-11-14T11:55:00.000Z",
+    };
+    expect(hasFreshConfirmedOdds(prediction("p", "m1", 1.9, { data_coverage: oddspapi }), now)).toBe(true);
   });
   it("does not allow stale prices to bypass freshness without a valid lock record", () => {
     const stale = { ...fresh, odds_captured_at: "2026-11-15T08:00:00.000Z" };
@@ -1023,6 +1092,10 @@ describe("coupon candidates", () => {
       verdict: "ODRZUCONY",
       rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
     });
+    const verboseLowEv = prediction("verbose-low-ev", "m5", 78, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
+    });
     const lowProbability = prediction("low-p", "m3", 65, {
       verdict: "ODRZUCONY",
       rejection_reason: "Prawdopodobieństwo modelu nie przekracza 65%.",
@@ -1034,6 +1107,7 @@ describe("coupon candidates", () => {
     });
     expect(isCouponCandidateForFreshQuote(noOdds, match("m1"), now)).toBe(true);
     expect(isCouponCandidateForFreshQuote(lowEv, match("m2"), now)).toBe(true);
+    expect(isCouponCandidateForFreshQuote(verboseLowEv, match("m5"), now)).toBe(true);
     expect(isCouponCandidateForFreshQuote(lowProbability, match("m3"), now)).toBe(false);
     expect(isCouponCandidateForFreshQuote(poorHistory, match("m4"), now)).toBe(false);
     expect(isCouponCandidate(noOdds, match("m1"), now)).toBe(false);
@@ -1089,9 +1163,17 @@ describe("coupon persistence eligibility", () => {
       verdict: "ODRZUCONY",
       rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
     }))).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("a-market-specific", "m1", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+    }))).toBe(true);
     expect(isEligibleCouponPredictionForFreshQuote(prediction("b", "m2", 78, {
       verdict: "ODRZUCONY",
       rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
+    }))).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("b-verbose", "m2", 78, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
     }))).toBe(true);
     expect(isEligibleCouponPredictionForFreshQuote(prediction("c", "m3", 65, {
       verdict: "ODRZUCONY",

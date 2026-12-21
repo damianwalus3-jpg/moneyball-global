@@ -14,9 +14,9 @@ const coupon = (overrides: Partial<Coupon> = {}) => ({
 describe("coupon display totals", () => {
   it("keeps unavailable prices and returns blank instead of displaying false zeroes", () => {
     expect(getCouponDisplayTotals(coupon(), [
-      { odds: null, prediction_odds: null },
-      { odds: null, prediction_odds: null },
-      { odds: null, prediction_odds: null },
+      { odds: null, saved_quote_odds: null },
+      { odds: null, saved_quote_odds: null },
+      { odds: null, saved_quote_odds: null },
     ])).toEqual({
       stake: 5,
       combinedOdds: null,
@@ -28,7 +28,7 @@ describe("coupon display totals", () => {
   it("calculates combined odds and gross/net return from all three real leg prices", () => {
     expect(getCouponDisplayTotals(coupon(), [
       { odds: 1.8 },
-      { odds: null, prediction_odds: 1.6 },
+      { odds: 1.6 },
       { odds: 2.1 },
     ])).toEqual({
       stake: 5,
@@ -75,6 +75,34 @@ describe("coupon display totals", () => {
       combinedOdds: 1.68,
       grossReturn: 8.4,
       netProfit: 3.4,
+    });
+  });
+
+  it("does not present a two-leg JACKPOT as a complete coupon", () => {
+    expect(getCouponDisplayTotals(coupon({
+      coupon_type: "JACKPOT",
+      target_legs: 3,
+      combined_odds: 2.24,
+      potential_return: 11.2,
+    }), [
+      { odds: 1.4 },
+      { odds: 1.6 },
+    ], 2)).toMatchObject({
+      combinedOdds: null,
+      grossReturn: null,
+      netProfit: null,
+    });
+    expect(getCouponOddsIntegrity(coupon({
+      coupon_type: "JACKPOT",
+      target_legs: 3,
+      combined_odds: 2.24,
+    }), [
+      { odds: 1.4 },
+      { odds: 1.6 },
+    ], 2)).toMatchObject({
+      calculatedCombinedOdds: null,
+      verificationUnavailable: true,
+      hasMismatch: false,
     });
   });
 
@@ -155,6 +183,7 @@ describe("coupon odds integrity", () => {
       storedCombinedOdds: 3.07,
       calculatedCombinedOdds: 3.066,
       hasMismatch: false,
+      verificationUnavailable: false,
     });
   });
 
@@ -170,6 +199,7 @@ describe("coupon odds integrity", () => {
       storedCombinedOdds: 2.08,
       calculatedCombinedOdds: 3.066,
       hasMismatch: true,
+      verificationUnavailable: false,
     });
   });
 
@@ -182,7 +212,54 @@ describe("coupon odds integrity", () => {
       storedCombinedOdds: 2.08,
       calculatedCombinedOdds: null,
       hasMismatch: false,
+      verificationUnavailable: true,
     });
+  });
+
+  it("does not use a historical prediction price when the coupon has no saved leg quote", () => {
+    expect(getCouponDisplayTotals(coupon(), [
+      { odds: null, saved_quote_odds: null },
+      { odds: null, saved_quote_odds: null },
+      { odds: null, saved_quote_odds: null },
+    ])).toMatchObject({
+      combinedOdds: null,
+      grossReturn: null,
+      netProfit: null,
+    });
+    expect(getCouponOddsIntegrity(coupon({ combined_odds: 2.4 }), [
+      { odds: null },
+      { odds: null },
+      { odds: null },
+    ])).toMatchObject({
+      calculatedCombinedOdds: null,
+      verificationUnavailable: true,
+      hasMismatch: false,
+    });
+  });
+
+  it("uses the immutable quote snapshot only as a fallback for a missing coupon-leg price", () => {
+    expect(getCouponDisplayTotals(coupon(), [
+      { odds: 1.3, saved_quote_odds: 1.3 },
+      { odds: null, saved_quote_odds: 1.4 },
+      { odds: 1.5, saved_quote_odds: 1.5 },
+    ])).toMatchObject({ combinedOdds: 2.73, grossReturn: 13.65, netProfit: 8.65 });
+    expect(getCouponOddsIntegrity(coupon({ combined_odds: 2.73 }), [
+      { odds: 1.3, saved_quote_odds: 1.3 },
+      { odds: null, saved_quote_odds: 1.4 },
+      { odds: 1.5, saved_quote_odds: 1.5 },
+    ])).toMatchObject({
+      calculatedCombinedOdds: 2.73,
+      hasMismatch: false,
+      verificationUnavailable: false,
+    });
+  });
+
+  it("flags a mismatch between the coupon-leg price and its immutable quote evidence", () => {
+    expect(getCouponOddsIntegrity(coupon({ combined_odds: 2.73 }), [
+      { odds: 1.3, saved_quote_odds: 1.3 },
+      { odds: 1.45, saved_quote_odds: 1.4 },
+      { odds: 1.5, saved_quote_odds: 1.5 },
+    ])).toMatchObject({ hasMismatch: true });
   });
 
   it("calculates EV from the exact probability and saved coupon-leg price", () => {

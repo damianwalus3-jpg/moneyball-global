@@ -18,6 +18,11 @@ function freshTimestamp(value: unknown, nowMs: number): boolean {
   return Number.isFinite(timestamp) && timestamp <= nowMs && nowMs - timestamp <= SIX_HOURS_MS;
 }
 
+function validPastTimestamp(value: unknown, nowMs: number): boolean {
+  const timestamp = Date.parse(String(value ?? ""));
+  return Number.isFinite(timestamp) && timestamp <= nowMs;
+}
+
 function hasBookmaker(value: unknown): boolean {
   const name = String(value ?? "").trim();
   return name.length > 0 && !/^(unknown|n\/a|none|null)$/i.test(name);
@@ -44,7 +49,12 @@ export function isFreshConfirmedProviderQuote(quote: ProviderOddsQuote, nowMs = 
     && selection.length > 0
     && freshTimestamp(captured, nowMs)
     && freshTimestamp(polled, nowMs)
-    && freshTimestamp(priced, nowMs);
+    // OddsPapi price_timestamp is the provider's last price-change time. A
+    // quiet but active offer can be older than six hours; the snapshot and poll
+    // times prove that this price is present and still offered right now.
+    && (provider.toLowerCase() === "oddspapi"
+      ? validPastTimestamp(priced, nowMs)
+      : freshTimestamp(priced, nowMs));
 }
 
 /** Backwards-compatible alias; Belgian-only filtering is intentionally retired. */
