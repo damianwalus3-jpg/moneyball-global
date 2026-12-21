@@ -22,7 +22,12 @@ function coupon(
   return_transaction_count = ["won", "void", "cancelled", "canceled"].includes(String(status).toLowerCase()) ? 1 : 0,
   source_class: string | null = "USER",
 ): CouponAnalyticsRecord {
-  return { id, coupon_type, status, stake, potential_return, recorded_return, return_transaction_count, source_class };
+  return {
+    id, coupon_type, status, stake, potential_return, recorded_return, return_transaction_count,
+    recorded_stake: stake ?? 0,
+    stake_transaction_count: stake != null && stake > 0 ? 1 : 0,
+    source_class,
+  };
 }
 
 describe("coupon analytics", () => {
@@ -133,6 +138,8 @@ describe("coupon analytics", () => {
       potential_return: 20,
       recorded_return: -20,
       return_transaction_count: 1,
+      recorded_stake: 5,
+      stake_transaction_count: 1,
       source_class: "MODEL",
     })).toEqual({ payout: null, netProfit: null, complete: false });
     expect(summarizeCoupons([
@@ -144,6 +151,25 @@ describe("coupon analytics", () => {
       roi: null,
       financialRecordsMissing: 1,
     });
+  });
+
+  it("rejects missing, duplicate or wrong-amount stake ledger entries", () => {
+    const base = {
+      status: "won",
+      stake: 5,
+      potential_return: 12,
+      recorded_return: 12,
+      return_transaction_count: 1,
+      recorded_stake: 5,
+      stake_transaction_count: 1,
+      source_class: "MODEL",
+    };
+    expect(getCouponLedgerFinancials({ ...base, stake_transaction_count: 0 }))
+      .toMatchObject({ complete: false, payout: null, netProfit: null });
+    expect(getCouponLedgerFinancials({ ...base, stake_transaction_count: 2 }))
+      .toMatchObject({ complete: false, payout: null, netProfit: null });
+    expect(getCouponLedgerFinancials({ ...base, recorded_stake: 4.99 }))
+      .toMatchObject({ complete: false, payout: null, netProfit: null });
   });
 
   it("uses the actual ledger return, not potential_return, for money already paid", () => {
@@ -241,7 +267,7 @@ describe("coupon analytics", () => {
     })).toEqual({ payout: 12.5, netProfit: 7.5, complete: true });
     expect(getCouponLedgerFinancials({
       status: "won", stake: 5, potential_return: 9, recorded_return: null,
-      return_transaction_count: 0, source_class: "MODEL",
+      return_transaction_count: 0, recorded_stake: 5, stake_transaction_count: 1, source_class: "MODEL",
     })).toEqual({ payout: null, netProfit: null, complete: false });
   });
 
