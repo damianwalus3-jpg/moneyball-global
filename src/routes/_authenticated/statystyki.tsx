@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Target } from "lucide-react";
 import { d1CouponsQuery, liveD1StatisticsQuery } from "@/lib/queries";
-import { buildMonthlyCouponTrend, couponMatchesExactGroup, summarizeCoupons } from "@/lib/coupon-analytics";
+import { buildMonthlyCouponTrend, couponMatchesFinancialGroup, summarizeCoupons } from "@/lib/coupon-analytics";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageLoader, StatCard } from "@/components/app/ui-bits";
 import { fmtMoney, fmtPct } from "@/lib/format";
@@ -51,7 +51,7 @@ function Statystyki(){
     </div>
     <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
      {couponGroups.map(group=>{
-      const rows=couponRows.filter(c=>couponMatchesExactGroup(c.coupon_type,group.type as "MAIN"|"MEGA"|"JACKPOT"|"TADZIA"|"TEST"));
+      const rows=couponRows.filter(c=>couponMatchesFinancialGroup(c.coupon_type,group.type));
       const stats=summarizeCoupons(rows);
       const typeMonthlyTrend=buildMonthlyCouponTrend(rows,6);
       const width=Math.max(0,Math.min(100,stats.winRate??0));
