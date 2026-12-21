@@ -106,6 +106,35 @@ describe("D1 first-confirmed-price locking", () => {
     )?.id).toBe("p1");
   });
 
+  it("reuses only pending unpriced rejections that failed solely for missing odds", () => {
+    const missingQuote = make({
+      odds: null,
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      settlement_status: "pending",
+      verified: 0,
+    });
+    const lowEv = make({
+      odds: 1.3,
+      verdict: "ODRZUCONY",
+      rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
+      settlement_status: "pending",
+      verified: 0,
+    });
+    expect(findReusableUnpricedPrediction(
+      [missingQuote],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )?.id).toBe("p1");
+    expect(findReusableUnpricedPrediction(
+      [lowEv],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )).toBeNull();
+    expect(findReusableUnpricedPrediction(
+      [{ ...missingQuote, verified: 1 }],
+      "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0",
+    )).toBeNull();
+  });
+
   it("detects previous forecasts without a bookmaker price to suppress repeated rejects", () => {
     const noPrice = make({ odds: null, data_coverage: { model_method: "POISSON" } });
     expect(hasPriorUnpricedPrediction([noPrice], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")).toBe(true);
