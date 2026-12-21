@@ -122,3 +122,13 @@ A follow-up branch adds the same deterministic order to all three result-sync sc
 `ORDER BY blocked_until_ms DESC, scheduled_at DESC, id DESC LIMIT 1`
 
 The corresponding scalar-expression queries use the same `scheduled_at DESC, id DESC` tie-breaker. A regression test asserts that all three scalar subqueries include this ordering. This does not change the cooldown duration, source precedence, 5-minute fail-closed behaviour or query shape (still a five-row VALUES CTE, no compound UNION).
+
+
+## PR #403 deterministic source ordering
+
+- PR #403 merged at `2026-12-21T21:51:33Z` as `1d3e0fe5773fac1bf439598a322a4111b54606d3`.
+- Full PR CI: **83 test files PASS, 876 tests PASS**, TypeScript/build/Cron/Wrangler checks all PASS.
+- Cloudflare Worker deployed successfully as version `2ea1596c-6965-4bad-8b10-650f6604435f`.
+- Four D1 databases verified ready: 17/17 migrations, no missing tables.
+- The additional deterministic tie-breaker ensures the cooldown timestamp, source and failure code all come from the same result-sync row when cooldown timestamps are equal.
+- The latest health read still shows the 21:30 UTC result-sync; the next 22:00 UTC main Cron will be the first automatic result sync after PR #403 deployment.
