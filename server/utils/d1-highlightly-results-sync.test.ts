@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchHighlightly, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, parseHighlightlyMatches, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
+import { fetchHighlightly, getD1HighlightlyCandidateWindows, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseHighlightlyMatches, selectD1HighlightlyResultDate } from "./d1-highlightly-results-sync";
 
 const match = {
   external_id: "123",
@@ -7,6 +7,33 @@ const match = {
   home_team: "Club Brugge",
   away_team: "KAA Gent",
 };
+
+describe("Highlightly active-coupon lookback", () => {
+  it("keeps normal background lookback at seven days and active coupons at 180 days", () => {
+    const now = new Date("2026-12-21T21:30:00.000Z");
+    const windows = getD1HighlightlyCandidateWindows(now);
+    expect(windows.generalFromIso).toBe("2026-12-14T21:30:00.000Z");
+    expect(windows.couponFromIso).toBe("2026-06-24T21:30:00.000Z");
+  });
+
+  it("merges old active-coupon fixtures into the recent queue without duplicates", () => {
+    const recent = [{ id: "recent-1", kickoff_at: "2026-12-19T18:00:00.000Z" }];
+    const pending = [{ id: "pending-1", kickoff_at: "2026-12-18T18:00:00.000Z" }];
+    const coupons = [
+      { id: "coupon-old", kickoff_at: "2026-09-10T18:00:00.000Z" },
+      { id: "recent-1", kickoff_at: "2026-12-19T18:00:00.000Z" },
+    ];
+    const merged = mergeD1HighlightlyCandidates(recent, pending, coupons);
+    expect(merged.map((row) => row.id)).toEqual(["recent-1", "pending-1", "coupon-old"]);
+    expect(merged.filter((row) => row.id === "recent-1")).toHaveLength(1);
+  });
+
+  it("can prioritize an older coupon date outside the general seven-day batch", () => {
+    const dates = ["2026-12-19", "2026-09-10"];
+    const couponDates = ["2026-09-10"];
+    expect(selectD1HighlightlyResultDate(dates, couponDates, 0)).toBe("2026-09-10");
+  });
+});
 
 describe("Highlightly result parser", () => {
   it("parses a finished match and exact score", () => {
