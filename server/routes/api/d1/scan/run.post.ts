@@ -383,7 +383,7 @@ type OddsPapiImportStats = {
   fixtures_queried: number;
   fixtures_with_quotes: number;
   quotes_saved: number;
-  stale_quotes: number;
+  older_price_change_timestamps: number;
   missing_timestamps: number;
   bookmakers_available: number;
   bookmakers_with_quotes: number;
@@ -483,7 +483,7 @@ async function importOddsPapi(
     fixtures_queried: 0,
     fixtures_with_quotes: 0,
     quotes_saved: 0,
-    stale_quotes: 0,
+    older_price_change_timestamps: 0,
     missing_timestamps: 0,
     bookmakers_available: 0,
     bookmakers_with_quotes: 0,
@@ -570,7 +570,7 @@ async function importOddsPapi(
     ];
     const rows: Array<Array<string | number | null>> = [];
     const bookmakerNames = new Set<string>();
-    let staleQuotes = 0;
+    let olderPriceChangeTimestamps = 0;
     let missingTimestamps = 0;
     let fixturesQueried = 0;
     let fixturesWithQuotes = 0;
@@ -611,7 +611,7 @@ async function importOddsPapi(
         if (allowedBookmakers.size && !allowedBookmakers.has(bookmakerSlug)) continue;
         if (!bookmakerValue || typeof bookmakerValue !== "object" || Array.isArray(bookmakerValue)) continue;
         const bookmaker = bookmakerValue as Record<string, unknown>;
-        if (bookmaker["bookmakerIsActive"] !== true || bookmaker["suspended"] === true) continue;
+        if (bookmaker["bookmakerIsActive"] !== true || bookmaker["suspended"] !== false) continue;
         const fixtureMarkets = bookmaker["markets"] && typeof bookmaker["markets"] === "object"
           ? bookmaker["markets"] as Record<string, unknown>
           : {};
@@ -653,6 +653,12 @@ async function importOddsPapi(
                 (bookmakerChangedAt != null && !isValidOddsPapiChangedAt(bookmakerChangedAt, now))) {
               missingTimestamps++;
               continue;
+            }
+            const changedAtMs = Date.parse(changedAt);
+            if (Number.isFinite(changedAtMs) && now - changedAtMs > SIX_HOURS) {
+              // A long-unchanged quote is still valid when OddsPapi marks the
+              // bookmaker, market and selection active and the snapshot is current.
+              olderPriceChangeTimestamps++;
             }
             const priceTimestamp = capturedAt;
             const handicap = market["handicap"] == null ? null : String(market["handicap"]);
@@ -725,7 +731,7 @@ async function importOddsPapi(
       fixtures_queried: fixturesQueried,
       fixtures_with_quotes: fixturesWithQuotes,
       quotes_saved: rows.length,
-      stale_quotes: staleQuotes,
+      older_price_change_timestamps: olderPriceChangeTimestamps,
       missing_timestamps: missingTimestamps,
       bookmakers_available: allowedBookmakers.size,
       bookmakers_with_quotes: bookmakerNames.size,
@@ -1404,7 +1410,7 @@ export default defineHandler(async(event)=>{
           +"; nazwy: "+oddsProviderStats.bookmaker_names.join(", ")
           +"; pominięte limitem: "+oddsProviderStats.quota_skipped_fixtures
           +"; świeże kursy zapisane: "+oddsProviderStats.quotes_saved
-          +"; nieaktualne kursy: "+oddsProviderStats.stale_quotes
+          +"; ceny bez zmiany >6h przy aktywnym rynku: "+oddsProviderStats.older_price_change_timestamps
           +"; brak znaczników czasu: "+oddsProviderStats.missing_timestamps
           +"; zapytania dostawcy: "+oddsProviderStats.requests
           +(oddsProviderStats.error?"; błąd: "+oddsProviderStats.error:""):"")
