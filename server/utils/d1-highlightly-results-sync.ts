@@ -465,6 +465,10 @@ export async function fetchHighlightly(
     if (totalCount !== null && pageTotal !== totalCount) {
       throw new Error("HIGHLIGHTLY_PAGINATION_TOTAL_CHANGED");
     }
+    const expectedPageCount = Math.min(pageLimit, Math.max(0, pageTotal - pageOffset));
+    if (envelope.data.length !== expectedPageCount) {
+      throw new Error("HIGHLIGHTLY_PAGINATION_PAGE_INCOMPLETE");
+    }
     totalCount = pageTotal;
 
     allMatches.push(...envelope.data);
