@@ -399,9 +399,18 @@ function Mecze(){
   onSuccess:(result:D1ScanResult)=>{
    const oddsTier=result.selected_odds_by_bookmaker_tier;
    const oddsSummary=oddsTier
-    ?" · kursy: Bwin "+oddsTier.bwin+", inne belgijskie "+oddsTier.belgian_alternatives+", pozostałe "+oddsTier.other_fallback
+    ?" · kursy do typów: Bwin "+oddsTier.bwin+", belgijskie alternatywne "+oddsTier.belgian_alternatives+", pozostali "+oddsTier.other_fallback
     :"";
-   toast.success("Skan zakończony: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych propozycji rynkowych."+oddsSummary+
+   const reasons=result.market_rejection_breakdown;
+   const rejectionSummary=reasons?[
+    ["brak historii",reasons.INSUFFICIENT_HISTORY],
+    ["model bez prognozy",reasons.MODEL_NOT_CALCULATED],
+    ["P≤65%",reasons.PROBABILITY_BELOW_THRESHOLD],
+    ["brak świeżego kursu",reasons.NO_FRESH_QUOTE],
+    ["EV<+3%",reasons.EV_BELOW_THRESHOLD],
+   ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" "+count).join(", "):"";
+   toast.success("Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+oddsSummary+
+    (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
    // The scan request has completed. Refreshes and coupon generation are
    // post-scan work and must not keep the primary scan button in its pending state.
@@ -949,6 +958,17 @@ function Mecze(){
     <div className="mt-1 rounded-lg border border-border p-2 text-xs text-muted-foreground">
      **Wyjaśnienie zapisu prognoz:** nowe prognozy: {result.predictions_created} · wcześniejsze prognozy z niezmiennym kursem użyte ponownie: {result.locked_predictions_reused??0} · wcześniejsze odrzucenia bez kursu pominięte jako duplikaty: {result.duplicate_unpriced_predictions_skipped??0}.
      <div className="mt-1">Rynki modelu z potwierdzonym kursem: {result.model_markets_with_quotes??0}/{result.model_markets_evaluated??0}. Ponowne użycie istniejącego typu chroni jego pierwszy potwierdzony kurs i nie tworzy drugiego rekordu.</div>
+     {result.market_rejection_breakdown&&<div className="mt-2 rounded border border-border p-2 text-xs">
+      <strong>Powody odrzuceń w nowych ocenionych rynkach (pierwsza niespełniona bramka)</strong>
+      <div className="mt-1 grid grid-cols-2 gap-1">
+       <div>Brak historii / pokrycia: {result.market_rejection_breakdown.INSUFFICIENT_HISTORY}</div>
+       <div>Model nie wyliczył prognozy: {result.market_rejection_breakdown.MODEL_NOT_CALCULATED}</div>
+       <div>Prawdopodobieństwo ≤65%: {result.market_rejection_breakdown.PROBABILITY_BELOW_THRESHOLD}</div>
+       <div>Brak świeżego kursu: {result.market_rejection_breakdown.NO_FRESH_QUOTE}</div>
+       <div>EV poniżej +3%: {result.market_rejection_breakdown.EV_BELOW_THRESHOLD}</div>
+      </div>
+      <p className="mt-1 text-muted-foreground">Brak kursu nie oznacza błędu modelu. Żaden próg zatwierdzania nie został obniżony.</p>
+     </div>}
      {result.fixture_coverage&&<div className="mt-2 space-y-2"><div className="grid grid-cols-2 gap-1"><div>Mecze przeanalizowane: {result.fixture_coverage.analyzed}</div><div>Mecze z prognozą modelu: {result.fixture_coverage.with_model_picks}</div><div>Bez historii: {result.fixture_coverage.without_verified_history}</div><div>Ze świeżym kursem: {result.fixture_coverage.with_fresh_quotes}</div><div>Bez świeżego kursu: {result.fixture_coverage.without_fresh_quotes}</div></div>{(result.fixture_coverage.without_history_samples?.length??0)>0&&<div className="rounded border border-warning/30 p-2"><strong>Brak historii — konkretne mecze</strong>{result.fixture_coverage.without_history_samples?.map((sample,index)=><div key={index}>{sample.home} – {sample.away}: historia {sample.home_history_matches}/{sample.away_history_matches}, pokrycie {sample.coverage}%</div>)}</div>}{(result.fixture_coverage.without_quote_samples?.length??0)>0&&<div className="rounded border border-warning/30 p-2"><strong>Brak świeżego kursu — konkretne mecze</strong>{result.fixture_coverage.without_quote_samples?.map((sample,index)=><div key={index}>{sample.competition}: {sample.home} – {sample.away}</div>)}</div>}</div>}
     </div>
     {result.api_football_prediction_stats&&<div className="mt-3 rounded-lg border border-border p-3">
