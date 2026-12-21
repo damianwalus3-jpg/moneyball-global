@@ -37,6 +37,8 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
     expect(sql).toContain("upper(trim(COALESCE(c.source_class, 'UNCLASSIFIED'))) <> 'PAPER'");
     expect(sql).toContain("lower(trim(COALESCE(c.status, ''))) IN ('won','lost','void','cancelled','canceled')");
     expect(sql).toContain("status = 'won' AND return_count = 1");
+    expect(sql).toContain("(stake = 0 OR return_amount > stake)");
+    expect(sql).toContain("(stake > 0 AND return_amount <= stake)");
     expect(sql).toContain("status IN ('void','cancelled','canceled') AND return_count = 1");
     expect(sql).toContain("status = 'lost' AND return_count = 0");
     expect(sql).toContain("COALESCE(stake, 0) = 0 AND return_count = 0");
