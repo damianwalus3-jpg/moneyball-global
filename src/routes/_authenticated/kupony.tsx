@@ -437,16 +437,23 @@ function Kupony() {
               const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices, expectedLegCount);
               const normalizedCouponStatus = normalizeCouponStatus(coupon.status);
               const isCouponSettled = isSettledCouponStatus(coupon.status);
+              const isPaperCoupon = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
               const ledgerFinancials = getCouponLedgerFinancials(coupon);
-              const displayedGrossReturn = isCouponSettled
-                ? ledgerFinancials.complete ? ledgerFinancials.payout : null
-                : totals.grossReturn;
-              const displayedNetProfit = isCouponSettled
-                ? ledgerFinancials.complete ? ledgerFinancials.netProfit : null
-                : totals.netProfit;
-              const grossReturnLabel = isCouponSettled
-                ? "Rzeczywista wypłata / zwrot"
-                : "Potencjalny zwrot";
+              const displayedGrossReturn = isPaperCoupon && isCouponSettled
+                ? null
+                : isCouponSettled
+                  ? ledgerFinancials.complete ? ledgerFinancials.payout : null
+                  : totals.grossReturn;
+              const displayedNetProfit = isPaperCoupon
+                ? null
+                : isCouponSettled
+                  ? ledgerFinancials.complete ? ledgerFinancials.netProfit : null
+                  : totals.netProfit;
+              const grossReturnLabel = isPaperCoupon && isCouponSettled
+                ? "Poza oficjalnym bilansem"
+                : isCouponSettled
+                  ? "Rzeczywista wypłata / zwrot"
+                  : "Potencjalny zwrot";
 
               return (
                 <article key={coupon.id} className="surface-card coupon-ticket-card p-4 sm:p-5">
@@ -628,7 +635,7 @@ function Kupony() {
                       </strong>: {fmtMoney(displayedNetProfit)}.
                     </div>
                   )}
-                  {isCouponSettled && !ledgerFinancials.complete && (
+                  {isCouponSettled && !isPaperCoupon && !ledgerFinancials.complete && (
                     <div className="mt-2 rounded-md border border-warning/35 bg-warning/5 p-2 text-xs text-warning">
                       <strong>NIEPEŁNE ROZLICZENIE FINANSOWE.</strong>{" "}
                       Brakuje zgodnej transakcji stawki lub wymaganej wypłaty/zwrotu w rejestrze bankrolla.
