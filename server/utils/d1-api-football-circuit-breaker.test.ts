@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
 import {
   buildD1ApiFootballCircuitBreakerQuery,
+  classifyD1ApiFootballCooldownReadError,
   D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS,
   D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
   readD1ApiFootballCircuitBreaker,
@@ -59,11 +60,16 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(sql).toContain("mb_european_archive_fixture_stats");
     expect(sql).toContain("standings_last_error_code = 'RATE_LIMIT'");
     expect(sql).toContain("last_error_code = 'RATE_LIMIT'");
-    expect(sql).toContain("json_extract(summary, '$.api_football_cooldown_source')");
+    expect(sql).toContain("json_valid(summary)");
+    expect(sql).toContain("CASE WHEN json_valid(summary) THEN summary ELSE '{}' END");
+    expect(sql).toContain("results_sync_invalid_summary");
+    expect(sql).toContain("json_valid(summary) = 0");
+    expect(sql).toContain("COOLDOWN_STATE_INVALID");
+    expect(sql).toContain("json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_source')");
     expect(sql).toContain("'current_results_sync_rate_limit'");
     expect(sql).toContain("status = 'running'");
     expect(sql).toContain("results_sync_in_progress");
-    expect(sql).toContain("json_extract(summary, '$.api_football_cooldown_until')");
+    expect(sql).toContain("json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_until')");
     expect(sql).not.toContain("instr(COALESCE(provider_errors");
     expect(sql).toContain("ORDER BY blocked_until_ms DESC LIMIT 1");
     expect(sql).not.toContain("INSERT");
@@ -96,8 +102,22 @@ describe("shared API-Football rate-limit circuit breaker", () => {
         source: "results_sync",
         failure_code: "RATE_LIMIT",
       });
-      expect(query()).toContain("json_extract(summary, '$.api_football_cooldown_until')");
+      expect(query()).toContain("json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_until')");
       expect(bindings()).toEqual([now.getTime()]);
+    });
+  });
+
+
+  it("fails closed for a recent malformed result-sync summary instead of ignoring it", async () => {
+    const { db } = mockDatabase({
+      blocked_until_ms: now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
+      source: "results_sync_invalid_summary",
+      failure_code: "COOLDOWN_STATE_INVALID",
+    });
+    await expect(readD1ApiFootballCircuitBreaker(db, now)).resolves.toMatchObject({
+      blocked: true,
+      source: "results_sync_invalid_summary",
+      failure_code: "COOLDOWN_STATE_INVALID",
     });
   });
 
@@ -134,7 +154,43 @@ describe("shared API-Football rate-limit circuit breaker", () => {
       blocked_until: new Date(now.getTime() + D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS).toISOString(),
       source: "cooldown_state_unavailable",
       failure_code: "COOLDOWN_STATE_UNAVAILABLE",
+      diagnostic_code: "D1_READ_ERROR",
     });
+  });
+
+  it("classifies D1 errors without returning raw exception text", () => {
+    expect(classifyD1ApiFootballCooldownReadError(new Error("malformed JSON"))).toBe("D1_MALFORMED_JSON");
+    expect(classifyD1ApiFootballCooldownReadError(new Error("D1_ERROR 7429 DB overloaded"))).toBe("D1_OVERLOADED");
+    expect(classifyD1ApiFootballCooldownReadError(new Error("no such column: summary"))).toBe("D1_SQL_SCHEMA_ERROR");
+    expect(classifyD1ApiFootballCooldownReadError(new Error("D1 unavailable"))).toBe("D1_READ_ERROR");
+  });
+
+  it("retries D1 overloaded read failures and then returns the durable cooldown", async () => {
+    let attempts = 0;
+    const statement = {
+      bind() { return this; },
+      async first<T>() {
+        attempts += 1;
+        if (attempts < 3) throw new Error("D1_ERROR 7429: DB overloaded");
+        return {
+          blocked_until_ms: now.getTime() + 60_000,
+          source: "results_sync",
+          failure_code: "RATE_LIMIT",
+        } as T;
+      },
+    };
+    const db = {
+      prepare() { return statement; },
+      async batch() { return []; },
+    } as unknown as D1DatabaseBinding;
+    const state = await readD1ApiFootballCircuitBreaker(db, now);
+    expect(attempts).toBe(3);
+    expect(state).toMatchObject({
+      blocked: true,
+      source: "results_sync",
+      failure_code: "RATE_LIMIT",
+    });
+    expect(state.diagnostic_code).toBeUndefined();
   });
 
   it("tracks browser API keys only against the authenticated owner's scan history", async () => {

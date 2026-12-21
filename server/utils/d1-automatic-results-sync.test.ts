@@ -12,11 +12,33 @@ import {
   buildD1ReadyCouponReconciliationQuery,
   isReusableD1VerifiedResult,
   selectFairD1ResultDates,
+  prioritizeD1CouponLinkedMatches,
   selectIndependentResultForMatch,
   selectD1FreshHighlightlyObservation,
   confirmD1StoredHighlightlyWithAlternates,
 } from "./d1-automatic-results-sync";
 import { confirmPublicResult, type PublicScoreFixture } from "./d1-results-public-feeds";
+
+describe("coupon-linked result lookup priority", () => {
+  it("checks active coupon fixtures before general background fixtures", () => {
+    const matches = [
+      { id: "background-2", kickoff_at: "2026-12-20T10:00:00.000Z" },
+      { id: "coupon-2", kickoff_at: "2026-12-20T12:00:00.000Z" },
+      { id: "background-1", kickoff_at: "2026-12-20T09:00:00.000Z" },
+      { id: "coupon-1", kickoff_at: "2026-12-20T11:00:00.000Z" },
+    ];
+    expect(prioritizeD1CouponLinkedMatches(matches, ["coupon-1", "coupon-2"]).map((match) => match.id))
+      .toEqual(["coupon-1", "coupon-2", "background-1", "background-2"]);
+  });
+
+  it("keeps background ordering deterministic when no coupon matches are prioritized", () => {
+    const matches = [
+      { id: "b", kickoff_at: "2026-12-20T10:00:00.000Z" },
+      { id: "a", kickoff_at: "2026-12-20T10:00:00.000Z" },
+    ];
+    expect(prioritizeD1CouponLinkedMatches(matches, []).map((match) => match.id)).toEqual(["a", "b"]);
+  });
+});
 
 describe("D1 pending result ID batching", () => {
   it("keeps every bound-ID query at or below 40 unique IDs", () => {

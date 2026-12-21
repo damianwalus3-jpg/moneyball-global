@@ -51,6 +51,17 @@ export interface D1DueMatch {
 }
 type DueMatch = D1DueMatch;
 
+export function prioritizeD1CouponLinkedMatches<T extends { id: string; kickoff_at: string }>(
+  matches: T[],
+  priorityMatchIds: string[],
+): T[] {
+  const priority = new Set(priorityMatchIds);
+  return [...matches].sort((left, right) => {
+    const priorityOrder = Number(!priority.has(left.id)) - Number(!priority.has(right.id));
+    return priorityOrder || left.kickoff_at.localeCompare(right.kickoff_at) || left.id.localeCompare(right.id);
+  });
+}
+
 interface PendingPrediction {
   id: string;
   owner_id: string;
@@ -1221,6 +1232,7 @@ export interface D1ResultSyncSummary {
   stored_highlightly_confirmations?: number;
   stored_dual_source_results_reused?: number;
   provider_errors?: string[];
+  api_football_cooldown_diagnostic?: string | null;
 }
 
 function addProcessedD1MatchSummary(
@@ -1444,6 +1456,7 @@ export async function runD1AutomaticResultSync(
   // Keep active coupon dates ahead of background dates, but rotate both queues
   // so an unmatchable old fixture cannot permanently starve later result dates.
   const priorityCouponDates = [...new Set(priorityCouponMatches.map((match) => brusselsDay(match.kickoff_at)))];
+  const priorityCouponMatchIds = priorityCouponMatches.map((match) => match.id);
   const dates = selectFairD1ResultDates(
     [...byDate.keys()],
     priorityCouponDates,
@@ -1474,6 +1487,9 @@ export async function runD1AutomaticResultSync(
   // 15-minute archive importer. A previous 429 pauses both API-Football paths,
   // but independent public result feeds continue to be fetched and verified.
   const apiFootballCooldown = await readD1ApiFootballCircuitBreaker(db, now);
+  if (apiFootballCooldown.diagnostic_code) {
+    summary.api_football_cooldown_diagnostic = apiFootballCooldown.diagnostic_code;
+  }
   if (apiFootballCooldown.blocked) {
     summary.api_football_cooldown_until = apiFootballCooldown.blocked_until;
     summary.api_football_cooldown_source = apiFootballCooldown.source;
@@ -1538,7 +1554,7 @@ export async function runD1AutomaticResultSync(
     summary.provider_errors!.push(...publicFeeds.openLigaDb.errors);
     summary.unmapped_competitions = Number(summary.unmapped_competitions) + publicFeeds.unmappedCompetitions;
     summary.unmapped_competition_labels = [...new Set([...(summary.unmapped_competition_labels ?? []), ...publicFeeds.unmappedCompetitionLabels])];
-    for (const match of matches) {
+    for (const match of prioritizeD1CouponLinkedMatches(matches, priorityCouponMatchIds)) {
       const normalizedHome = normalizeResultTeam(match.home_team);
       const normalizedAway = normalizeResultTeam(match.away_team);
       const matchKickoff = Date.parse(match.kickoff_at);
