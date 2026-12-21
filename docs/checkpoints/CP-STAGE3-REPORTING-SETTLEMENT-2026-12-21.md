@@ -70,7 +70,7 @@ GitHub Actions PR CI run: [50879063608](https://github.com/damianwalus3-jpg/mone
 - Test files: **83 passed**
 - Tests: **854 passed**
 - TypeScript, production build, Cloudflare Cron/scheduled handler and Wrangler Worker bindings dry-run: **PASS**
-- The current PR head after this code head is a documentation-only checkpoint commit: `64a0f8594015e28b2813101d72574c4ab0f9c3ab`; its own workflow is separately validating the checkpoint update.
+- The checkpoint update is documentation-only after code head `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`. The previous documentation revision at `b1ce8b08b5caa6c121a6b884e856f1781bc9c540` passed CI run [50879406682](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879406682); this current documentation-only revision is validated separately by its own PR workflow.
 - Supabase Edge Runtime dependency and Edge Function type-check: PASS
 - D1 migration utilities and bounded/idempotent import validation: PASS
 - TypeScript `bunx tsc --noEmit`: PASS
