@@ -111,3 +111,14 @@ This reproduces the relevant D1 compound-select cap in local SQL tests. A post-d
 - OpenMatchday rotation selected `HUN_1_nb-i`; the ALB/BIH folders were not selected in that run's eight-file budget.
 
 This is the first production evidence that the D1 five-term query fix actually works. API-Football is still subject to genuine provider 429 cooldowns; the SQL bug is fixed, while provider shared-egress/rate-limit behaviour remains separate.
+
+
+## Additional deterministic tie-breaker review
+
+A final SQL review found that the three scalar subqueries for the result-sync candidate used the same cooldown value ordering but had no deterministic tie-breaker. If two rows had exactly the same `blocked_until_ms`, SQL could choose different rows for the returned timestamp, source and failure code.
+
+A follow-up branch adds the same deterministic order to all three result-sync scalar subqueries:
+
+`ORDER BY blocked_until_ms DESC, scheduled_at DESC, id DESC LIMIT 1`
+
+The corresponding scalar-expression queries use the same `scheduled_at DESC, id DESC` tie-breaker. A regression test asserts that all three scalar subqueries include this ordering. This does not change the cooldown duration, source precedence, 5-minute fail-closed behaviour or query shape (still a five-row VALUES CTE, no compound UNION).
