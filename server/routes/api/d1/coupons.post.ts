@@ -15,8 +15,8 @@ import {
 } from "../../../utils/d1-coupons";
 import {
   dailyCouponPackageRequestId,
-  dedupeEuropeanMatches,
   europeanFixtureKey,
+  europeanFixtureMarketSelectionKey,
   hasFreshConfirmedOdds,
   hasMinimumCouponExpectedValue,
   hasMinimumMainSingleOdds,
@@ -268,10 +268,6 @@ export default defineHandler(async (event) => {
     if (matches.length !== matchIds.length) {
       return jsonResponse({ ok: false, error: "MATCH_NOT_FOUND_OR_NOT_OWNED" }, 409);
     }
-    if (dedupeEuropeanMatches(matches as unknown as Match[]).length !== matches.length) {
-      return jsonResponse({ ok: false, error: "DUPLICATE_EUROPEAN_MATCH" }, 409);
-    }
-
     const nowMs = Date.now();
     const minimumExpectedValue = input.options.couponType === "TADZIA" ? 0.05 : input.options.couponType === "JACKPOT" ? JACKPOT_MIN_EXPECTED_VALUE : 0.03;
 
@@ -287,37 +283,78 @@ export default defineHandler(async (event) => {
     // MAIN, MEGA, JACKPOT and TADZIA are written in separate requests. Check against
     // previously saved active coupons and all same-day automatic coupon legs.
     const priorLegRows = await db.prepare(
-      "SELECT m.*, c.name AS linked_coupon_name, c.status AS linked_coupon_status, c.created_at AS linked_coupon_created_at " +
+      "SELECT m.*, l.prediction_id AS prior_prediction_id, l.prediction_type AS prior_prediction_type, l.pick AS prior_pick, " +
+        "c.name AS linked_coupon_name, c.status AS linked_coupon_status, c.created_at AS linked_coupon_created_at " +
         "FROM coupon_legs l " +
         "JOIN coupons c ON c.id = l.coupon_id AND c.owner_id = l.owner_id " +
         "JOIN matches m ON m.id = l.match_id AND m.owner_id = l.owner_id " +
         "WHERE l.owner_id = ?",
     ).bind(user.id).all<Record<string, unknown>>();
     const todayKey = brusselsDayKey(new Date(nowMs));
-    const priorMatches = (priorLegRows.results ?? []).filter((row) => {
+    const priorMarketSelectionKeys = new Set<string>();
+    const priorFixtureWildcardKeys = new Set<string>();
+    for (const row of priorLegRows.results ?? []) {
       const status = String(row["linked_coupon_status"] ?? "").toLowerCase();
       const active = ["pending", "open", "in_play"].includes(status);
       const automaticToday = String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO ") &&
         brusselsDayKey(String(row["linked_coupon_created_at"] ?? "")) === todayKey;
-      return (active || automaticToday) && isKickoffToday(String(row["kickoff_at"] ?? ""), nowMs);
-    }).map((row) => row as unknown as Match);
-    const priorUniqueMatches = dedupeEuropeanMatches(priorMatches);
-    const priorFixtureKeys = new Set(priorUniqueMatches.map((match) => europeanFixtureKey(match)));
-    const duplicateAcrossCoupons = matches.find((match) => priorFixtureKeys.has(europeanFixtureKey(match as unknown as Match)));
-    if (duplicateAcrossCoupons) {
-      return jsonResponse({
-        ok: false,
-        error: "DUPLICATE_EUROPEAN_MATCH",
-        match_id: duplicateAcrossCoupons.id,
-        message: "Ten sam mecz jest już wykorzystany w innym aktywnym lub dzisiejszym kuponie automatycznym.",
-      }, 409);
+      if (!(active || automaticToday) || !isKickoffToday(String(row["kickoff_at"] ?? ""), nowMs)) continue;
+      const fixtureKey = europeanFixtureKey(row as unknown as Match);
+      const market = row["prior_prediction_type"];
+      const selection = row["prior_pick"];
+      const marketSelectionKey = europeanFixtureMarketSelectionKey(fixtureKey, market, selection);
+      // Old/manual legacy legs without a reliable market/selection remain fixture-wide reservations.
+      if (marketSelectionKey === fixtureKey) priorFixtureWildcardKeys.add(fixtureKey);
+      else priorMarketSelectionKeys.add(marketSelectionKey);
     }
 
     const matchById = new Map(matches.map((match) => [match.id, match]));
+    // A fixture may be reused across separate coupons only with a different
+    // analyzed market selection. Within each individual coupon it stays unique.
+    for (const couponPredictionIds of input.coupons) {
+      const couponFixtureKeys = couponPredictionIds.map((predictionId) => {
+        const prediction = predictionById.get(predictionId);
+        const match = prediction ? matchById.get(prediction.match_id) : null;
+        return match ? europeanFixtureKey(match as unknown as Match) : "";
+      });
+      if (couponFixtureKeys.some((key) => !key) ||
+          new Set(couponFixtureKeys).size !== couponFixtureKeys.length) {
+        return jsonResponse({
+          ok: false,
+          error: "DUPLICATE_EUROPEAN_MATCH",
+          message: "Każdy pojedynczy kupon może zawierać tylko jeden typ z danego meczu.",
+        }, 409);
+      }
+    }
+
+    // Reject only an exact fixture + market + selection already present on a
+    // qualifying coupon. Other independently analyzed markets remain eligible.
+    for (const predictionId of predictionIds) {
+      const prediction = predictionById.get(predictionId);
+      const match = prediction ? matchById.get(prediction.match_id) : null;
+      if (!prediction || !match) continue;
+      const fixtureKey = europeanFixtureKey(match as unknown as Match);
+      const marketSelectionKey = europeanFixtureMarketSelectionKey(
+        fixtureKey,
+        prediction.market,
+        prediction.selection,
+      );
+      if (priorFixtureWildcardKeys.has(fixtureKey) || priorMarketSelectionKeys.has(marketSelectionKey)) {
+        return jsonResponse({
+          ok: false,
+          error: "DUPLICATE_MARKET_PICK",
+          match_id: match.id,
+          prediction_id: prediction.id,
+          market: prediction.market,
+          selection: prediction.selection,
+          message: "Ten dokładny typ z tego meczu (rynek + selekcja) jest już wykorzystany w innym aktywnym lub dzisiejszym kuponie.",
+        }, 409);
+      }
+    }
     const currentQuoteByPredictionId = new Map<string, AcceptedCouponQuote>();
     const effectiveProbabilityByPredictionId = new Map<string, number>();
     const calibrationDecisionByPredictionId = new Map<string, CouponProbabilityDecision>();
-    const usedMatchIds = new Set<string>();
+    const usedMarketSelectionKeys = new Set<string>();
     for (const predictionId of predictionIds) {
       const prediction = predictionById.get(predictionId)!;
       const match = matchById.get(prediction.match_id);
@@ -450,10 +487,23 @@ export default defineHandler(async (event) => {
       effectiveProbabilityByPredictionId.set(predictionId, calibrationDecision.effective_probability);
       calibrationDecisionByPredictionId.set(predictionId, calibrationDecision);
 
-      if (usedMatchIds.has(prediction.match_id)) {
-        return jsonResponse({ ok: false, error: "MATCH_REPEATED_IN_COUPON_BATCH", match_id: prediction.match_id }, 409);
+      const fixtureKey = europeanFixtureKey(match as unknown as Match);
+      const marketSelectionKey = europeanFixtureMarketSelectionKey(
+        fixtureKey,
+        prediction.market,
+        prediction.selection,
+      );
+      if (usedMarketSelectionKeys.has(marketSelectionKey)) {
+        return jsonResponse({
+          ok: false,
+          error: "DUPLICATE_MARKET_PICK",
+          match_id: prediction.match_id,
+          prediction_id: prediction.id,
+          market: prediction.market,
+          selection: prediction.selection,
+        }, 409);
       }
-      usedMatchIds.add(prediction.match_id);
+      usedMarketSelectionKeys.add(marketSelectionKey);
     }
 
     const couponIds: string[] = [];

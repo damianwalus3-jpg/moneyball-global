@@ -275,6 +275,19 @@ export function europeanFixtureKey(match: Pick<Match, "home_team" | "away_team" 
   return [date, normalize(match.home_team), normalize(match.away_team), match.gender ?? "men"].join("|");
 }
 
+/** Stable identity for one selection on one fixture; distinct markets remain independently reusable. */
+export function europeanFixtureMarketSelectionKey(
+  fixtureKey: string,
+  market: unknown,
+  selection: unknown,
+): string {
+  const normalizedMarket = String(market ?? "").trim().toUpperCase();
+  const normalizedSelection = String(selection ?? "").trim().toUpperCase();
+  // Untyped legacy coupon legs use the fixture key itself as a conservative wildcard.
+  if (!normalizedMarket || !normalizedSelection || normalizedSelection === "—") return fixtureKey;
+  return fixtureKey + "|" + normalizedMarket + "|" + normalizedSelection;
+}
+
 /** Deduplicate the same fixture imported under different provider IDs. Prefer FootyNomad, then the most recently updated row. */
 export function dedupeEuropeanMatches(matches: Match[]): Match[] {
   const keyOf = (match: Match) => europeanFixtureKey(match);
@@ -548,14 +561,39 @@ export function stakeBalances(existing: BankrollTransaction[], stake: number, co
  * server rejects only one prediction. A fixture is excluded only when it has
  * already been used or the server rejects the match itself.
  */
-export function isCouponCandidateAvailable<T extends { id: string; match_id: string; fixture_key?: string }>(
+export function couponCandidateMarketSelectionKey(candidate: {
+  match_id: string;
+  fixture_key?: string;
+  market?: string | null;
+  selection?: string | null;
+}): string {
+  return europeanFixtureMarketSelectionKey(
+    couponFixtureKey(candidate),
+    candidate.market,
+    candidate.selection,
+  );
+}
+
+/**
+ * A used selection blocks only the same market/selection on the same canonical
+ * fixture. A bare fixture key remains a conservative wildcard for legacy legs.
+ */
+export function isCouponCandidateAvailable<T extends {
+  id: string;
+  match_id: string;
+  fixture_key?: string;
+  market?: string | null;
+  selection?: string | null;
+}>(
   candidate: T,
-  usedFixtureKeys: ReadonlySet<string>,
+  usedMarketSelectionKeys: ReadonlySet<string>,
   rejectedPredictionIds: ReadonlySet<string>,
   rejectedMatchIds: ReadonlySet<string>,
 ): boolean {
   const fixtureKey = couponFixtureKey(candidate);
-  return !usedFixtureKeys.has(fixtureKey) &&
+  const marketSelectionKey = couponCandidateMarketSelectionKey(candidate);
+  return !usedMarketSelectionKeys.has(fixtureKey) &&
+    !usedMarketSelectionKeys.has(marketSelectionKey) &&
     !rejectedMatchIds.has(candidate.match_id) &&
     !rejectedMatchIds.has(fixtureKey) &&
     !rejectedPredictionIds.has(candidate.id);
@@ -765,6 +803,63 @@ export function buildSingleCouponBatch<T extends { match_id: string; fixture_key
     .sort((a, b) => Number(b.probability) - Number(a.probability))
     .slice(0, Math.max(0, Math.floor(count)))
     .map((candidate) => [candidate]);
+}
+
+/**
+ * Build a sequence of coupons without repeating an exact selection. Other
+ * markets from an already-used fixture remain eligible for later coupons.
+ */
+export function buildSingleCouponBatchSeries<T extends {
+  id: string;
+  match_id: string;
+  fixture_key?: string;
+  market?: string | null;
+  selection?: string | null;
+  probability: number | null;
+}>(
+  candidates: T[],
+  count: number,
+): T[][] {
+  const remaining = [...candidates];
+  const output: T[][] = [];
+  for (let index = 0; index < Math.max(0, Math.floor(count)); index += 1) {
+    const next = buildSingleCouponBatch(remaining, 1)[0];
+    if (!next?.length) break;
+    output.push(next);
+    const selected = new Set(next.map(couponCandidateMarketSelectionKey));
+    for (let cursor = remaining.length - 1; cursor >= 0; cursor -= 1) {
+      const candidate = remaining[cursor];
+      if (candidate && selected.has(couponCandidateMarketSelectionKey(candidate))) remaining.splice(cursor, 1);
+    }
+  }
+  return output;
+}
+
+/** Build several MEGA coupons, allowing a different market from the same fixture on another coupon. */
+export function buildCouponBatchSeries<T extends {
+  id: string;
+  match_id: string;
+  fixture_key?: string;
+  market?: string | null;
+  selection?: string | null;
+  probability: number | null;
+}>(
+  candidates: T[],
+  count: number,
+): T[][] {
+  const remaining = [...candidates];
+  const output: T[][] = [];
+  for (let index = 0; index < Math.max(0, Math.floor(count)); index += 1) {
+    const next = buildCouponBatch(remaining, 1)[0];
+    if (!next?.length) break;
+    output.push(next);
+    const selected = new Set(next.map(couponCandidateMarketSelectionKey));
+    for (let cursor = remaining.length - 1; cursor >= 0; cursor -= 1) {
+      const candidate = remaining[cursor];
+      if (candidate && selected.has(couponCandidateMarketSelectionKey(candidate))) remaining.splice(cursor, 1);
+    }
+  }
+  return output;
 }
 
 /** Build the complete daily package without reusing any fixture across coupons. */
