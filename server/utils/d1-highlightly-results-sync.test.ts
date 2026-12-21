@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildD1HighlightlyCursorDateQuery, clearD1HighlightlyPaginationCursor, D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET, fetchHighlightly, getD1HighlightlyCandidateWindows, getD1HighlightlyCursorDateUtcBounds, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseD1HighlightlyPaginationCursor, parseHighlightlyMatches, readD1HighlightlyPaginationCursor, saveD1HighlightlyPaginationCursor, selectD1HighlightlyResultDate, summarizeD1HighlightlyPaginationCursor } from "./d1-highlightly-results-sync";
+import { buildD1HighlightlyCursorDateQuery, clearD1HighlightlyPaginationCursor, D1_HIGHLIGHTLY_PAGINATION_CURSOR_DATASET, fetchHighlightly, getD1HighlightlyCandidateWindows, getD1HighlightlyCursorDateUtcBounds, getHighlightlyDiagnosticTeamSimilarity, inspectHighlightlyMatches, mergeD1HighlightlyCandidates, parseD1HighlightlyPaginationCursor, parseHighlightlyMatches, readD1HighlightlyPaginationCursor, saveD1HighlightlyPaginationCursor, selectD1HighlightlyResultDate, summarizeD1HighlightlyPaginationCursor, summarizeD1HighlightlyRunHistory } from "./d1-highlightly-results-sync";
 import type { D1DatabaseBinding, D1Result, D1Statement } from "./d1-auth";
 
 const match = {
@@ -373,6 +373,100 @@ function createHighlightlyCursorDatabase(options: { failWrites?: boolean } = {})
   };
   return { db, rows };
 }
+
+describe("Highlightly sanitized recent-run health history", () => {
+  it("returns only pagination metadata and counters, never provider samples or raw errors", () => {
+    const rows = summarizeD1HighlightlyRunHistory([{
+      scheduled_at: "2026-12-21T22:45:26.000Z",
+      completed_at: "2026-12-21T22:45:47.743Z",
+      status: "partial",
+      due_matches: 407,
+      provider_dates_requested: 1,
+      matched_fixtures: 26,
+      verified_results_saved: 25,
+      provider_errors: "[]",
+      summary: JSON.stringify({
+        provider_date_selected: "2026-12-19",
+        provider_offset_start: 0,
+        provider_next_offset: 200,
+        provider_has_more_pages: true,
+        provider_cursor_resumed: false,
+        provider_quota_exhausted: false,
+        provider_pages_fetched: 2,
+        provider_matches_available: 439,
+        provider_events_parsed_for_date: 200,
+        cursor_date_matches_loaded: 0,
+        provider_team_pair_samples: [{ home_team: "Private Sample", away_team: "Do Not Expose" }],
+        d1_team_pair_samples: [{ home_team: "Private D1", away_team: "Do Not Expose" }],
+        provider_errors: ["raw detail must not be included"],
+        owner_id: "private-owner",
+        coupon_id: "private-coupon",
+        stake: 5,
+      }),
+    }]);
+    expect(rows).toEqual([{
+      scheduled_at: "2026-12-21T22:45:26.000Z",
+      completed_at: "2026-12-21T22:45:47.743Z",
+      status: "partial",
+      due_matches: 407,
+      provider_dates_requested: 1,
+      provider_date_selected: "2026-12-19",
+      provider_offset_start: 0,
+      provider_next_offset: 200,
+      provider_has_more_pages: true,
+      provider_cursor_resumed: false,
+      provider_quota_exhausted: false,
+      provider_pages_fetched: 2,
+      provider_matches_available: 439,
+      provider_events_parsed_for_date: 200,
+      cursor_date_matches_loaded: 0,
+      matched_fixtures: 26,
+      verified_results_saved: 25,
+      provider_errors_count: 0,
+    }]);
+    expect(JSON.stringify(rows)).not.toContain("Private");
+    expect(JSON.stringify(rows)).not.toContain("private-owner");
+    expect(JSON.stringify(rows)).not.toContain("private-coupon");
+    expect(JSON.stringify(rows)).not.toContain("raw detail");
+  });
+
+  it("handles malformed summaries and missing optional pagination fields without throwing", () => {
+    expect(summarizeD1HighlightlyRunHistory([{
+      scheduled_at: null,
+      completed_at: null,
+      status: "blocked",
+      due_matches: null,
+      provider_dates_requested: null,
+      matched_fixtures: null,
+      verified_results_saved: null,
+      provider_errors: "not-json",
+      summary: "not-json",
+    }])).toEqual([{
+      scheduled_at: null,
+      completed_at: null,
+      status: "blocked",
+      due_matches: 0,
+      provider_dates_requested: 0,
+      provider_date_selected: null,
+      provider_offset_start: null,
+      provider_next_offset: null,
+      provider_has_more_pages: null,
+      provider_cursor_resumed: null,
+      provider_quota_exhausted: null,
+      provider_pages_fetched: null,
+      provider_matches_available: null,
+      provider_events_parsed_for_date: null,
+      cursor_date_matches_loaded: null,
+      matched_fixtures: 0,
+      verified_results_saved: 0,
+      provider_errors_count: 0,
+    }]);
+  });
+
+  it("supports an empty run history", () => {
+    expect(summarizeD1HighlightlyRunHistory([])).toEqual([]);
+  });
+});
 
 describe("Highlightly durable cursor health summary", () => {
   const now = new Date("2026-12-21T22:50:00.000Z");
