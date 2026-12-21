@@ -58,7 +58,7 @@ describe("D1 first-confirmed-price locking", () => {
       },
     });
     expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")?.id).toBe("first");
-    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1")?.odds).toBe(1.85);
+    expect(findFrozenPredictionQuote([later, first], "m1", "1X2", "1", "MONEYBALL D1 POISSON 1.0")?.odds).toBe(1.85);
   });
 
   it("rejects locked provider snapshots missing original provider timestamps", () => {
