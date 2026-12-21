@@ -1161,6 +1161,15 @@ function Mecze(){
          ?decisionQuoteStatus==="FRESH_CONFIRMED"?num(cov["decision_quote_odds"]):null
          :odds;
         const ev=num(cov["decision_quote_ev_percent"]??cov["ev_percent"]);
+        const quoteOddsLabel=decisionQuoteStatus==="FRESH_CONFIRMED"||decisionQuoteStatus==="NO_FRESH_QUOTE"
+         ?"Świeży kurs do decyzji"
+         :"Kurs zapisany (historyczny)";
+        const evLabel=decisionQuoteStatus
+         ?"EV przy kursie do decyzji"
+         :"EV historyczne przy zapisanym kursie";
+        const returnLabel=decisionQuoteStatus
+         ?"Zwrot brutto z 5 €"
+         :"Zwrot brutto przy zapisanym kursie";
         const gross=decisionOdds==null?null:Math.round(5*decisionOdds*100)/100;
        const modelCalibration=String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.data
         ?calibrateCouponLegProbability(Number(prob??0),String(p["market"]??""),String(p["selection"]??""),marketCalibrationQuery.data)
@@ -1170,9 +1179,9 @@ function Mecze(){
         {cov["odds_locked"]===true&&<div className="mt-1 text-xs text-muted-foreground">Pierwszy kurs zachowany do audytu: {val(cov["odds_bookmaker"])} · {fmtOdds(odds)} · {when(cov["odds_captured_at"])}</div>}
         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
          <div><span className="text-muted-foreground">Model Poissona · surowe P</span><div className="num font-semibold">{fmtPct(prob)}</div></div>
-         <div><span className="text-muted-foreground">Świeży kurs do decyzji</span><div className="num font-semibold">{fmtOdds(decisionOdds)}</div></div>
-         <div><span className="text-muted-foreground">EV przy kursie do decyzji</span><div className="num font-semibold">{ev==null?"—":(ev>0?"+":"")+ev.toFixed(2)+"%"}</div></div>
-         <div><span className="text-muted-foreground">Zwrot brutto z 5 €</span><div className="num font-semibold">{gross==null?"—":gross.toFixed(2)+" €"}</div></div>
+         <div><span className="text-muted-foreground">{quoteOddsLabel}</span><div className="num font-semibold">{fmtOdds(decisionOdds)}</div></div>
+         <div><span className="text-muted-foreground">{evLabel}</span><div className="num font-semibold">{ev==null?"—":(ev>0?"+":"")+ev.toFixed(2)+"%"}</div></div>
+         <div><span className="text-muted-foreground">{returnLabel}</span><div className="num font-semibold">{gross==null?"—":gross.toFixed(2)+" €"}</div></div>
         </div>
         {decisionQuoteStatus==="FRESH_CONFIRMED"&&<div className="mt-1 text-xs text-muted-foreground">Kurs do bieżącej decyzji: {val(cov["decision_quote_bookmaker"])} · {when(cov["decision_quote_captured_at"])}</div>}
         {decisionQuoteStatus==="NO_FRESH_QUOTE"&&<div className="mt-1 text-xs text-warning">Brak aktualnego potwierdzonego kursu. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu.</div>}
