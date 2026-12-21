@@ -63,3 +63,43 @@ describe("getRecentTeamMatches", () => {
     expect(result[0]?.expectedGoalsAgainst).toBeNull();
   });
 });
+
+
+describe("getTeamFormMetrics", () => {
+  it("returns all verified form, venue and xG aggregates from the saved snapshot", () => {
+    const metrics = getTeamFormMetrics({
+      matches: 10, wins: 6, draws: 2, losses: 2,
+      home_matches: 6, away_matches: 4,
+      archive_matches: 7, owner_verified_matches: 3, xg_matches: 5,
+      avg_goals_for: 1.8, avg_goals_against: 0.9,
+      avg_home_goals_for: 2.1, avg_home_goals_against: 0.7,
+      avg_away_goals_for: 1.35, avg_away_goals_against: 1.2,
+      avg_xg_for: 1.62, avg_xg_against: 0.88,
+    });
+    expect(metrics).toEqual({
+      matches: 10, wins: 6, draws: 2, losses: 2,
+      homeMatches: 6, awayMatches: 4,
+      archiveMatches: 7, ownerVerifiedMatches: 3, xgMatches: 5,
+      avgGoalsFor: 1.8, avgGoalsAgainst: 0.9,
+      avgHomeGoalsFor: 2.1, avgHomeGoalsAgainst: 0.7,
+      avgAwayGoalsFor: 1.35, avgAwayGoalsAgainst: 1.2,
+      avgXgFor: 1.62, avgXgAgainst: 0.88,
+    });
+  });
+
+  it("keeps unavailable or malformed aggregates explicit instead of inventing zeros", () => {
+    const metrics = getTeamFormMetrics({
+      matches: "10", wins: -1, draws: 2.5, losses: 1,
+      avg_goals_for: null, avg_goals_against: 99,
+      avg_xg_for: "1.5", avg_xg_against: 0.8,
+    });
+    expect(metrics.matches).toBe(0);
+    expect(metrics.wins).toBe(0);
+    expect(metrics.draws).toBe(0);
+    expect(metrics.losses).toBe(1);
+    expect(metrics.avgGoalsFor).toBeNull();
+    expect(metrics.avgGoalsAgainst).toBeNull();
+    expect(metrics.avgXgFor).toBeNull();
+    expect(metrics.avgXgAgainst).toBe(0.8);
+  });
+});
