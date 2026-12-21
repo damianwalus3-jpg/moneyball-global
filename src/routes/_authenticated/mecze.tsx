@@ -942,7 +942,7 @@ function Mecze(){
     <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
      <div>Mecze europejskie: {result.matches_found}</div>
      <div>Nowe prognozy zapisane: {result.predictions_created}</div>
-     <div>Kursy bukmacherskie: {result.fresh_bookmaker_quotes??result.fresh_belgian_quotes}</div>
+     <div>Kursy potwierdzone (wszyscy bukmacherzy): {result.fresh_bookmaker_quotes??0}</div>
      <div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div>
     </div>
     <div className="mt-2 text-xs text-muted-foreground">
