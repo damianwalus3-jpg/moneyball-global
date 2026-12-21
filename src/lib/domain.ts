@@ -476,6 +476,27 @@ export function isEligibleCouponPrediction(
     && hasSufficientPredictionEvidence(prediction);
 }
 
+/**
+ * A scan-time price/EV rejection is provisional: the coupon writer obtains a
+ * fresh provider quote and rechecks EV. Only those two rejection reasons may be
+ * retried; model, history, status and probability failures remain ineligible.
+ */
+export function isEligibleCouponPredictionForFreshQuote(
+  prediction: Pick<Prediction, "verdict" | "rejection_reason" | "settlement_status" | "probability" | "model_version" | "data_source" | "rationale" | "data_coverage" | "confidence">,
+): boolean {
+  const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
+    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
+    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%."
+  );
+  return (prediction.verdict === "WYBRANY" || retryablePriceRejection)
+    && prediction.settlement_status === "pending"
+    && prediction.probability != null
+    && Number.isFinite(Number(prediction.probability))
+    && Number(prediction.probability) > CANDIDATE_MIN_PROBABILITY
+    && Number(prediction.probability) <= 100
+    && hasSufficientPredictionEvidence(prediction);
+}
+
 export function isKickoffToday(kickoffAt: string | null | undefined, nowMs: number): boolean {
   if (!kickoffAt) return false;
   const kickoff = new Date(kickoffAt);
