@@ -396,12 +396,19 @@ function Kupony() {
               const currentOddsByMatch = new Map(
                 parseCouponCurrentOddsEvidence(coupon.notes).map((item) => [item.match_id, item]),
               );
-              const displayLegPrices = couponLegs.map((leg) => ({
-                odds: leg.odds,
-                prediction_odds: predictionById.get(leg.prediction_id)?.odds ?? null,
-              }));
-              const totals = getCouponDisplayTotals(coupon, displayLegPrices);
-              const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices);
+              const displayLegPrices = couponLegs.map((leg) => {
+                const linkedMatchId = predictionById.get(leg.prediction_id)?.match_id ?? leg.match_id ?? "";
+                return {
+                  odds: leg.odds,
+                  saved_quote_odds: currentOddsByMatch.get(linkedMatchId)?.odds ?? null,
+                };
+              });
+              const savedQuoteLegCount = currentOddsByMatch.size;
+              const expectedLegCount = coupon.coupon_type === "JACKPOT" && savedQuoteLegCount > 0
+                ? savedQuoteLegCount
+                : undefined;
+              const totals = getCouponDisplayTotals(coupon, displayLegPrices, expectedLegCount);
+              const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices, expectedLegCount);
 
               return (
                 <article key={coupon.id} className="surface-card coupon-ticket-card p-4 sm:p-5">
@@ -448,6 +455,13 @@ function Kupony() {
                       Dane kuponu wymagają kontroli; nie traktuj kwoty zwrotu jako niezależnie zweryfikowanej.
                     </div>
                   )}
+                  {oddsIntegrity.verificationUnavailable && (
+                    <div className="mt-2 rounded-lg border border-warning/35 bg-warning/5 px-3 py-2 text-xs text-warning">
+                      <strong>NIE MOŻNA ZWERYFIKOWAĆ KURSÓW.</strong>{" "}
+                      Brakuje pełnego zestawu zapisanych cen kuponu lub ich historycznego potwierdzenia.
+                      Kurs z rekordu prognozy nie zastępuje kursu zaakceptowanego przy zapisie kuponu.
+                    </div>
+                  )}
 
                   <div className="mt-3 grid gap-2">
                     {couponLegs.map((leg, index) => {
@@ -459,8 +473,8 @@ function Kupony() {
                         (leg.prediction_type === "DC" ? "DOUBLE_CHANCE" : leg.prediction_type);
                       const matchId = prediction?.match_id ?? leg.match_id ?? "";
                       const currentQuote = currentOddsByMatch.get(matchId);
-                      const price = leg.odds ?? prediction?.odds ?? null;
-                      const locked = Boolean(currentQuote) || coverage["odds_locked"] === true;
+                      const price = leg.odds ?? currentQuote?.odds ?? null;
+                      const locked = Boolean(currentQuote) || (leg.odds != null && coverage["odds_locked"] === true);
                       const matchResult = resultByMatchId.get(matchId);
                       const hasScore =
                         matchResult?.home_score != null && matchResult?.away_score != null;
