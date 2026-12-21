@@ -18,7 +18,7 @@ import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures"
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, hasPriorUnpricedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { isOddsPapiKeyConfigured } from "../../../../utils/d1-oddspapi";
-import { hasOddsPapiSoccerFixtureOdds, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
+import { hasOddsPapiSoccerFixtureOdds, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
@@ -558,7 +558,7 @@ async function importOddsPapi(
     await oddsPapiDelay(550);
     requests++;
     const marketPayload = await fetchOddsPapiPayload("/markets?language=en", apiKey);
-    const markets = oddsPapiList(marketPayload).filter(market => Number(market["sportId"]) === 10);
+    const markets = oddsPapiList(marketPayload).filter(isOddsPapiStandardSoccerMarket);
     const marketById = new Map(markets.map(market => [String(market["marketId"]), market]));
     const columns = [
       "id", "owner_id", "match_id", "provider", "provider_fixture_id", "bookmaker",
@@ -617,7 +617,7 @@ async function importOddsPapi(
         const bookmakerName = bookmakerSlug.replace(/\+/g, " ").trim();
         for (const [marketId, marketValue] of Object.entries(fixtureMarkets)) {
           const market = marketById.get(marketId);
-          if (!market || market["playerProp"] === true || !marketValue ||
+          if (!market || market["playerProp"] !== false || !marketValue ||
               typeof marketValue !== "object" || Array.isArray(marketValue) ||
               (marketValue as Record<string, unknown>)["marketActive"] !== true) continue;
           const outcomes = (marketValue as Record<string, unknown>)["outcomes"];
