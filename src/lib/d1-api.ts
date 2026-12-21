@@ -968,9 +968,11 @@ export interface D1ScanResult {
  market_rejection_breakdown?:{MODEL_NOT_CALCULATED:number;INSUFFICIENT_HISTORY:number;PROBABILITY_BELOW_THRESHOLD:number;NO_FRESH_QUOTE:number;EV_BELOW_THRESHOLD:number};
  odds_provider_diagnostic?:{code:string;message:string}|null;
  odds_provider_import_diagnostics?:{
-  status:"imported"|"no_quotes"|"no_key"|"provider_error";requests:number;tournaments_checked:number;
-  provider_fixtures:number;matched_fixtures:number;quotes_saved:number;stale_quotes:number;
-  missing_timestamps:number;bookmaker:"bwin.be";error?:string;
+  status:"imported"|"no_quotes"|"no_key"|"provider_error";
+  requests:number;tournaments_checked:number;provider_fixtures:number;matched_fixtures:number;
+  fixtures_queried:number;fixtures_with_quotes:number;quotes_saved:number;
+  stale_quotes:number;missing_timestamps:number;bookmakers_available:number;
+  bookmakers_with_quotes:number;bookmaker_names:string[];quota_skipped_fixtures:number;error?:string;
  }|null;
  api_football_transport?:"browser"|"worker";
  api_football_fixture_source?:"API-Football"|"FootyNomad";
