@@ -423,6 +423,9 @@ export interface HighlightlySyncSummary {
   provider_matches_available?: number;
   coupon_pending_matches_loaded?: number;
   coupon_priority_dates_available?: number;
+  provider_date_selected?: string | null;
+  selected_date_is_coupon_priority?: boolean;
+  coupon_matches_selected_date?: number;
   provider_events_parsed_for_date?: number;
   provider_invalid_events?: number;
   d1_candidates_for_date?: number;
@@ -573,6 +576,9 @@ export async function runD1HighlightlyResultsSync(
     ok: true, due_matches: due.length, provider_dates_requested: 1,
     coupon_pending_matches_loaded: couponPendingRows.length,
     coupon_priority_dates_available: priorityCouponDates.length,
+    provider_date_selected: date,
+    selected_date_is_coupon_priority: priorityCouponDates.includes(date),
+    coupon_matches_selected_date: matches.filter((match) => oldestCouponMatchIds.includes(match.id)).length,
     provider_pages_fetched: 0, provider_matches_available: 0,
     matched_fixtures: 0, verified_results_saved: 0, void_fixtures: 0,
     predictions_settled: 0, coupons_settled: 0,
