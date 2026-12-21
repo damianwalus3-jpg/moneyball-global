@@ -932,13 +932,15 @@ export default defineHandler(async(event)=>{
       };
     })()
     :null;
-  let oddsPagesFetched=Number(scanInput.api_football_odds_pages_fetched??0);
-  let oddsPagesTotal=Number(scanInput.api_football_odds_pages_total??0);
+  const rawOddsPagesFetched=scanInput.api_football_odds_pages_fetched;
+  const rawOddsPagesTotal=scanInput.api_football_odds_pages_total;
+  let oddsPagesFetched=Number(rawOddsPagesFetched??0);
+  let oddsPagesTotal=Number(rawOddsPagesTotal??0);
   let oddsPaginationComplete=browserMode
     ?hasCompleteOddsPagination({
       complete:scanInput.api_football_odds_complete,
-      pagesFetched:oddsPagesFetched,
-      pagesTotal:oddsPagesTotal,
+      pagesFetched:rawOddsPagesFetched,
+      pagesTotal:rawOddsPagesTotal,
       eligibleFixtures:browserFixtures?.length??0,
     })
     :!env.API_FOOTBALL_KEY;
