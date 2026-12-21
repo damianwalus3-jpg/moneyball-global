@@ -11,6 +11,8 @@ import {
   buildD1OldestPendingCouponMatchesQuery,
   buildD1ReadyCouponReconciliationQuery,
   isReusableD1VerifiedResult,
+  isD1TheSportsDbRateLimitError,
+  shouldRequestD1TheSportsDb,
   selectFairD1ResultDates,
   prioritizeD1CouponLinkedMatches,
   selectIndependentResultForMatch,
@@ -37,6 +39,22 @@ describe("coupon-linked result lookup priority", () => {
       { id: "a", kickoff_at: "2026-12-20T10:00:00.000Z" },
     ];
     expect(prioritizeD1CouponLinkedMatches(matches, []).map((match) => match.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("TheSportsDB rate-limit circuit", () => {
+  it("recognizes provider HTTP 429 and rate-limit errors", () => {
+    expect(isD1TheSportsDbRateLimitError(new Error("TheSportsDB HTTP 429"))).toBe(true);
+    expect(isD1TheSportsDbRateLimitError(new Error("rate limit exceeded"))).toBe(true);
+    expect(isD1TheSportsDbRateLimitError(new Error("HTTP 503 unavailable"))).toBe(false);
+    expect(isD1TheSportsDbRateLimitError(new Error("network timeout"))).toBe(false);
+  });
+
+  it("stops requests after the first 429 but keeps the remaining budget otherwise", () => {
+    expect(shouldRequestD1TheSportsDb(8, false)).toBe(true);
+    expect(shouldRequestD1TheSportsDb(1, false)).toBe(true);
+    expect(shouldRequestD1TheSportsDb(0, false)).toBe(false);
+    expect(shouldRequestD1TheSportsDb(8, true)).toBe(false);
   });
 });
 
