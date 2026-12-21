@@ -40,7 +40,7 @@ export async function handleD1ScheduledResults(
     cutoff,
   ).run();
   if (!startRecord.success) throw new Error("D1_SCHEDULER_START_RECORD_FAILED");
-  if (startRecord.meta.changes !== 1) {
+  if ((startRecord.meta?.changes ?? 0) !== 1) {
     console.log("[moneyball-d1-results-sync] skipped; another result sync owns the slot", JSON.stringify({ scheduledAt, cron: controller.cron }));
     return;
   }
