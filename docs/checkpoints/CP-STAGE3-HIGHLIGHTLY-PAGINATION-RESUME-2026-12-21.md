@@ -65,3 +65,13 @@ Branch: `fix/highlightly-resume-two-page-pagination-20261221`
 - A zero remaining quota header stops after the current page and returns the next offset for a 24-hour pause.
 - Incomplete page record counts are rejected before the offset advances.
 - Cursor validation rejects malformed JSON, impossible dates, non-positive offsets, completed offsets, invalid backoff timestamps and cursors older than 36 hours.
+
+
+## PR #402 merge and production release
+
+- PR #402 merged at `2026-12-21T21:41:04Z`, main commit `7a7d41cc4f3fd232ad1a03688edfec548b87728c`.
+- Full PR CI: **83 test files PASS, 876 tests PASS**, TypeScript PASS, build PASS, Cron handler check PASS, Wrangler D1 dry-run PASS.
+- Cloudflare deploy completed successfully. Production Worker version: `6785a67a-1813-4eff-9437-1251d48ab2ab`.
+- All four production D1 databases verified ready with 17/17 migrations and no missing tables.
+- The first post-deploy Highlightly Cron is scheduled for `2026-12-21T21:45:00Z`; it is not due until 21:45 UTC. Current Brussels time at this checkpoint was 22:43 (21:43 UTC), so pagination resume has not yet been runtime-verified.
+- Expected first-resume fields: `provider_cursor_resumed=true`, `provider_offset_start=200`, `provider_next_offset=null`, `provider_pages_fetched<=2`, and the selected date `2026-12-20` if its active coupon obligations remain due. A mismatch or changed provider total must not skip data.
