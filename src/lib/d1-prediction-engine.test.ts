@@ -47,6 +47,39 @@ describe("D1 Poisson prediction engine", () => {
     expect(form.avg_goals_for).not.toBeNull();
   });
 
+  it("excludes malformed scores and self-match rows from team form", () => {
+    const invalidRows: HistoricalMatchRow[] = [
+      {
+        id: "negative-score", home_team: "Arsenal", away_team: "Opponent Negative",
+        kickoff_at: "2026-11-15T18:00:00.000Z", home_score: -1, away_score: 0,
+      },
+      {
+        id: "fractional-score", home_team: "Arsenal", away_team: "Opponent Fractional",
+        kickoff_at: "2026-11-16T18:00:00.000Z", home_score: 1.5, away_score: 0,
+      },
+      {
+        id: "infinite-score", home_team: "Arsenal", away_team: "Opponent Infinite",
+        kickoff_at: "2026-11-17T18:00:00.000Z",
+        home_score: Number.POSITIVE_INFINITY, away_score: 0,
+      },
+      {
+        id: "nan-score", home_team: "Arsenal", away_team: "Opponent NaN",
+        kickoff_at: "2026-11-18T18:00:00.000Z", home_score: Number.NaN, away_score: 0,
+      },
+      {
+        id: "self-match", home_team: "Arsenal", away_team: "Arsenal",
+        kickoff_at: "2026-11-19T18:00:00.000Z", home_score: 8, away_score: 0,
+      },
+    ];
+    const form = summarizeTeamForm([...rows, ...invalidRows], "Arsenal");
+    expect(form.matches).toBe(5);
+    expect(form.recent_matches.some(game => game.opponent === "Arsenal")).toBe(false);
+    expect(form.recent_matches.every(game =>
+      Number.isSafeInteger(game.goals_for) && game.goals_for >= 0 &&
+      Number.isSafeInteger(game.goals_against) && game.goals_against >= 0,
+    )).toBe(true);
+  });
+
   it("keeps the ten-match display default but supports the 80-match 2025+ archive window", () => {
     const history: HistoricalMatchRow[] = Array.from({ length: 80 }, (_, index) => {
       const kickoff = new Date(Date.parse("2026-12-09T18:00:00.000Z") - index * 6 * 24 * 60 * 60 * 1000);
