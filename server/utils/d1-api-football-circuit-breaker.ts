@@ -23,50 +23,58 @@ export interface D1ApiFootballCircuitBreakerState {
  * cooldown marker in summary, while each archive queue stores next_attempt_at.
  */
 export function buildD1ApiFootballCircuitBreakerQuery(): string {
-  return (
-    "SELECT blocked_until_ms, source, failure_code FROM (" +
-      "SELECT CAST(strftime('%s', json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_until')) AS INTEGER) * 1000 " +
-        "AS blocked_until_ms, 'results_sync_in_progress' AS source, 'RATE_LIMIT' AS failure_code " +
-      "FROM moneyball_result_sync_runs " +
-      "WHERE status = 'running' " +
-        "AND json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
-      "UNION ALL " +
-      "SELECT CAST(strftime('%s', json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_until')) AS INTEGER) * 1000 " +
-        "AS blocked_until_ms, 'results_sync' AS source, 'RATE_LIMIT' AS failure_code " +
-      "FROM moneyball_result_sync_runs " +
-      "WHERE status <> 'running' AND completed_at IS NOT NULL " +
-        "AND json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, '$.api_football_cooldown_source') = 'current_results_sync_rate_limit' " +
-      "UNION ALL " +
-      // A malformed recent summary could hide an active cooldown. Do not ignore
-      // it: conservatively retain the normal 30-minute result-sync pause window.
-      "SELECT CAST(strftime('%s', CASE WHEN status = 'running' THEN scheduled_at ELSE completed_at END) AS INTEGER) * 1000 + " +
+  // D1 permits at most five SELECT terms in a compound statement. Use one
+  // VALUES CTE row per durable source instead of UNION ALL, and let each
+  // scalar subquery return only that source's latest active cooldown.
+  const resultSyncWhere =
+    "(status = 'running' OR completed_at IS NOT NULL) AND (" +
+      "(summary IS NOT NULL AND json_valid(summary) = 0) OR " +
+      "json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, " +
+        "'$.api_football_cooldown_source') = 'current_results_sync_rate_limit')";
+  const resultSyncBlockedUntil =
+    "CASE WHEN summary IS NOT NULL AND json_valid(summary) = 0 THEN " +
+      "CAST(strftime('%s', CASE WHEN status = 'running' THEN scheduled_at ELSE completed_at END) AS INTEGER) * 1000 + " +
         D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS +
-        " AS blocked_until_ms, 'results_sync_invalid_summary' AS source, 'COOLDOWN_STATE_INVALID' AS failure_code " +
-      "FROM moneyball_result_sync_runs " +
-      "WHERE summary IS NOT NULL AND json_valid(summary) = 0 " +
-        "AND (status = 'running' OR completed_at IS NOT NULL) " +
-      "UNION ALL " +
-      "SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 AS blocked_until_ms, " +
-        "'archive_catalog' AS source, 'RATE_LIMIT' AS failure_code " +
-      "FROM mb_european_archive_catalog " +
-      "WHERE last_error_code = 'RATE_LIMIT' AND next_attempt_at IS NOT NULL " +
-      "UNION ALL " +
-      "SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 AS blocked_until_ms, " +
-        "'archive_fixtures' AS source, 'RATE_LIMIT' AS failure_code " +
-      "FROM mb_european_archive_seasons " +
-      "WHERE last_error_code = 'RATE_LIMIT' AND next_attempt_at IS NOT NULL " +
-      "UNION ALL " +
-      "SELECT CAST(strftime('%s', standings_next_attempt_at) AS INTEGER) * 1000 AS blocked_until_ms, " +
-        "'archive_standings' AS source, 'RATE_LIMIT' AS failure_code " +
-      "FROM mb_european_archive_seasons " +
-      "WHERE standings_last_error_code = 'RATE_LIMIT' AND standings_next_attempt_at IS NOT NULL " +
-      "UNION ALL " +
-      "SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 AS blocked_until_ms, " +
-        "'archive_xg_statistics' AS source, 'RATE_LIMIT' AS failure_code " +
-      "FROM mb_european_archive_fixture_stats " +
-      "WHERE last_error_code = 'RATE_LIMIT' AND next_attempt_at IS NOT NULL" +
-    ") WHERE blocked_until_ms > ? " +
-    "ORDER BY blocked_until_ms DESC LIMIT 1"
+      " ELSE CAST(strftime('%s', json_extract(CASE WHEN json_valid(summary) THEN summary ELSE '{}' END, " +
+        "'$.api_football_cooldown_until')) AS INTEGER) * 1000 END";
+
+  return (
+    "WITH cooldown_candidates(blocked_until_ms, source, failure_code) AS (VALUES " +
+      "((" +
+        "SELECT " + resultSyncBlockedUntil + " AS blocked_until_ms " +
+        "FROM moneyball_result_sync_runs WHERE " + resultSyncWhere +
+        " ORDER BY blocked_until_ms DESC LIMIT 1" +
+      "), (" +
+        "SELECT CASE WHEN summary IS NOT NULL AND json_valid(summary) = 0 " +
+          "THEN 'results_sync_invalid_summary' " +
+          "WHEN status = 'running' THEN 'results_sync_in_progress' ELSE 'results_sync' END " +
+        "FROM moneyball_result_sync_runs WHERE " + resultSyncWhere +
+        " ORDER BY " + resultSyncBlockedUntil + " DESC LIMIT 1" +
+      "), (" +
+        "SELECT CASE WHEN summary IS NOT NULL AND json_valid(summary) = 0 " +
+          "THEN 'COOLDOWN_STATE_INVALID' ELSE 'RATE_LIMIT' END " +
+        "FROM moneyball_result_sync_runs WHERE " + resultSyncWhere +
+        " ORDER BY " + resultSyncBlockedUntil + " DESC LIMIT 1" +
+      ")), " +
+      "((SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 " +
+        "FROM mb_european_archive_catalog " +
+        "WHERE last_error_code = 'RATE_LIMIT' AND next_attempt_at IS NOT NULL " +
+        "ORDER BY next_attempt_at DESC LIMIT 1), 'archive_catalog', 'RATE_LIMIT'), " +
+      "((SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 " +
+        "FROM mb_european_archive_seasons " +
+        "WHERE last_error_code = 'RATE_LIMIT' AND next_attempt_at IS NOT NULL " +
+        "ORDER BY next_attempt_at DESC LIMIT 1), 'archive_fixtures', 'RATE_LIMIT'), " +
+      "((SELECT CAST(strftime('%s', standings_next_attempt_at) AS INTEGER) * 1000 " +
+        "FROM mb_european_archive_seasons " +
+        "WHERE standings_last_error_code = 'RATE_LIMIT' AND standings_next_attempt_at IS NOT NULL " +
+        "ORDER BY standings_next_attempt_at DESC LIMIT 1), 'archive_standings', 'RATE_LIMIT'), " +
+      "((SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 " +
+        "FROM mb_european_archive_fixture_stats " +
+        "WHERE last_error_code = 'RATE_LIMIT' AND next_attempt_at IS NOT NULL " +
+        "ORDER BY next_attempt_at DESC LIMIT 1), 'archive_xg_statistics', 'RATE_LIMIT')" +
+    ") " +
+    "SELECT blocked_until_ms, source, failure_code FROM cooldown_candidates " +
+    "WHERE blocked_until_ms > ? ORDER BY blocked_until_ms DESC LIMIT 1"
   );
 }
 
@@ -119,6 +127,7 @@ export function classifyD1ApiFootballCooldownReadError(error: unknown): string {
   const message = getSafeD1ApiFootballCooldownErrorDetail(error).toLowerCase();
   if (/malformed json|invalid json/.test(message)) return 'D1_MALFORMED_JSON';
   if (/\b7429\b|overloaded/.test(message)) return 'D1_OVERLOADED';
+  if (/too many terms in compound select/.test(message)) return 'D1_COMPOUND_SELECT_LIMIT';
   if (/no such table|no such column|syntax error|sqlite_error|sql logic error|database schema/.test(message)) return 'D1_SQL_SCHEMA_ERROR';
   if (/timeout|timed out|temporarily unavailable|database unavailable/.test(message)) return 'D1_TRANSIENT';
   return 'D1_READ_ERROR';
