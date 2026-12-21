@@ -90,3 +90,19 @@ Continue in this repository from `main` SHA `a4d8450a1b6f06b1b3240dfb856de3bd10f
 - `docs/checkpoints/CP-STAGE3-API-FOOTBALL-DEDICATED-EGRESS-2026-12-21.md`
 
 Do not repeat or revert merged PRs #401, #402, #403, #405, #406 or #407. Verify current live state before changing anything. Use conservative, fail-closed handling: no fabricated results, no manual settlement of unverified fixtures, no bankroll edits, no secret exposure, no increase to provider request budgets. Report Stage 3 progress as a gate-based estimate and only raise it after observable evidence.
+
+
+## Addendum — automatic result sync after the checkpoint (2026-12-21 22:30 UTC)
+
+- Production Cron scheduled `2026-12-21T22:30:46.000Z`, completed `22:31:16.759Z`, status `partial`.
+- Due fixtures: 407; verified/reused results: 110; predictions settled: 0; coupons settled: 0.
+- API-Football made one request and skipped three more after another real `RATE_LIMIT` response for 2026-12-17. Cooldown reported until `2026-12-21T23:00:46.756Z`.
+- No D1 SQL/cooldown-state error. This remains a provider/shared-egress RATE_LIMIT condition, not a D1 query failure.
+- Highlightly remains at the successful 22:15:26Z run for the coupon-priority date 2026-12-17 (110 total, 2 pages, 2 matches, 1 verified result, 0 settled predictions/coupons).
+- Pending coupon result diagnostics, Highlightly diagnostics and reconciliation readiness remained empty.
+- Finance integrity counters remained zero for missing returns, duplicates, payout mismatches, stake-count mismatches, bankroll balance mismatches and missing balance values. Rolling 24h health now showed 2 settled official losses and 0 wins.
+- All four D1 databases remained ready at 17/17 migrations.
+
+## Documentation release note
+
+The handoff checkpoint itself was first committed as `13f08b44a3b36c5f382ad43b75402671aedfe281`; this addendum records the later 22:30 UTC Cron result. The currently deployed application code remains merge SHA `a4d8450a1b6f06b1b3240dfb856de3bd10fef19c` / Worker version `85f059bf-569c-4aba-83ec-e531f9daaff8`. A checkpoint-only commit can trigger its own CI/deploy workflow; always distinguish documentation SHA from application-code release SHA.
