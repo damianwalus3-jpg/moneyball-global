@@ -1786,3 +1786,12 @@ Regression check:
 - Latest automatic result sync: partial due shared API-Football cooldown state unavailable and external mapping/rate-limit errors; separate Highlightly result-sync sample succeeded. Do not attribute these to the manual scan D1 overload.
 - `production_cutover=false` still holds; no coupon threshold or hit-rate claim is changed by this patch.
 
+
+## 2026-12-21 — API-Football fixture-specific odds fallback release
+
+- PR #388 merged to main as da7b5e8f81b317fbf578dff3fbcd6d469464ae1f. PR CI #50810777254, main CI #50811169391 and deploy #50811169272 all SUCCESS.
+- Worker version 393fb220-ec99-4727-a4d5-547ec87cf2f6. Live health ok=true, schema_ready=true; all four D1 databases 17/17, no missing tables.
+- User Android scan at 14:12 completed 9/9 date odds pages and did not hit D1 overload. Provider returned 36 date events; 2 matched, 1 live/finished and the remaining was stale >6h. Zero fresh mapped quotes accepted.
+- PR #388 adds quota-aware /odds?fixture={id} fallback, max five probes per scan, 3h cooldown, no probes while date pagination incomplete, quota headroom and strict six-hour quote freshness. Targeted results are shown in scan diagnostics.
+- The Android runtime test for targeted fixture odds remains pending. Do not claim any new quote was fetched until its report confirms returned bookmaker rows and mapped fresh quotes.
+- No coupon thresholds, hit-rate claims, bankroll rules, real-money execution or API key handling changed. production_cutover=false remains.
