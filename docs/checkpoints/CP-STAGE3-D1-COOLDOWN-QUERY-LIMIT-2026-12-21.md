@@ -65,3 +65,27 @@ This is a local syntax/semantics check only. CI and production verification rema
 - Confirm a future Highlightly run after PR #400 shows `provider_date_selected`, `selected_date_is_coupon_priority` and `coupon_matches_selected_date`.
 - Authenticated Android E2E for Coupons, History, Bankroll, Statistics and Tracker remains required.
 - Do not set `production_cutover=true` or claim Stage 3 100% before the remaining release and Android gates pass.
+
+
+## Release verification — PR #401
+
+- PR #401 merged to `main` at commit `0394153f7f036c8eff1eb760923acf0929a4c568`.
+- Full Moneyball CI: **83 test files PASS, 871 tests PASS**, TypeScript PASS, production build PASS, generated Cron verification PASS and Wrangler D1 dry-run PASS.
+- Cloudflare Worker deployed successfully as version `5c1e5914-e648-4801-af3e-2193602ff067`.
+- Production D1 verification: main, predictions A, predictions B and odds all ready, 17/17 migrations, no missing tables.
+
+## Query replay using the Cloudflare D1 limit
+
+Replayed the new `VALUES` candidate query in SQLite with `SQLITE_LIMIT_COMPOUND_SELECT=5` set explicitly:
+- Result-sync cooldown returned `results_sync / RATE_LIMIT`.
+- A later archive cooldown correctly outranked it and returned `archive_catalog / RATE_LIMIT`.
+- Query contains zero `UNION` tokens.
+
+This reproduces the relevant D1 compound-select cap in local SQL tests. A post-deploy production Cron is still required to prove the new query reads the actual production D1 rows correctly.
+
+## Latest settlement / finance snapshot
+
+- Production result-sync 21:00 UTC run settled 2 coupons and 5 predictions.
+- The post-run health endpoint showed zero pending coupon leg match diagnostics and zero pending Highlightly diagnostics.
+- Finance integrity counters: 3 official coupons settled in the last 24h, all 3 losses without return; missing required returns 0, duplicates 0, lost coupons with returns 0, return mismatches 0, stake-count mismatches 0, bankroll mismatches 0 and missing bankroll balances 0.
+- TheSportsDB stop-after-429 circuit remained active: 277 further requests skipped after a rate limit during that run.
