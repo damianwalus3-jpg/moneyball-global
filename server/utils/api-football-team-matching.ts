@@ -112,12 +112,11 @@ export function hasSameTeamsNearKickoff<T extends {
 function normalizeFixtureScope(value: unknown): string {
   return String(value ?? "")
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
-    .replace(/\\s+/g, " ");
-}
+    .replace(/\s+/g, " ");
 
 /** Exact country + competition scope required before a name/time fallback can bind odds. */
 export function sameFixtureCompetitionScope(
