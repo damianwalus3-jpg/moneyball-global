@@ -34,18 +34,17 @@ export default defineHandler(async (event) => {
                   'away_team', m.away_team,
                   'competition', m.competition,
                   'kickoff_at', m.kickoff_at,
-                  'market', COALESCE(NULLIF(l.prediction_type, ''), p.market),
-                  'selection', COALESCE(NULLIF(l.pick, ''), p.selection),
-                  'probability', p.probability,
+                  'market', l.prediction_type,
+                  'selection', l.pick,
+                  'probability', l.probability,
                   'home_score', r.home_score,
                   'away_score', r.away_score,
                   'result_verified', r.verified,
                   'result_source', r.source
                 ))
                 FROM coupon_legs l
-                LEFT JOIN predictions p ON p.id = l.prediction_id AND p.owner_id = l.owner_id
-                LEFT JOIN matches m ON m.id = COALESCE(l.match_id, p.match_id) AND m.owner_id = l.owner_id
-                LEFT JOIN match_results r ON r.match_id = COALESCE(l.match_id, p.match_id) AND r.owner_id = l.owner_id
+                LEFT JOIN matches m ON m.id = l.match_id AND m.owner_id = l.owner_id
+                LEFT JOIN match_results r ON r.match_id = l.match_id AND r.owner_id = l.owner_id
                 WHERE l.coupon_id = c.id AND l.owner_id = c.owner_id
               ), '[]') AS legs
          FROM coupons c
