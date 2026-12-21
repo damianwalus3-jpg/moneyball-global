@@ -3,6 +3,7 @@ import {
   asFrozenPredictionQuote,
   findFrozenPredictionQuote,
   findReusableUnpricedPrediction,
+  isPendingRejectedPrediction,
   shouldDeferUnpricedPredictionUntilOddsComplete,
   type ExistingPredictionQuote,
 } from "./d1-odds-lock";
@@ -84,6 +85,18 @@ describe("D1 first-confirmed-price locking", () => {
       "1",
       "MONEYBALL D1 POISSON 1.0",
     )).toBeNull();
+  });
+
+  it("re-evaluates pending rejected rows but keeps approved, verified and settled rows immutable", () => {
+    const rejected = make({
+      verdict: "ODRZUCONY",
+      settlement_status: "pending",
+      verified: false,
+    });
+    expect(isPendingRejectedPrediction(rejected)).toBe(true);
+    expect(isPendingRejectedPrediction({ ...rejected, verdict: "WYBRANY" })).toBe(false);
+    expect(isPendingRejectedPrediction({ ...rejected, verified: true })).toBe(false);
+    expect(isPendingRejectedPrediction({ ...rejected, settlement_status: "won" })).toBe(false);
   });
 
   it("reuses a frozen price only for the same model version", () => {
