@@ -158,8 +158,9 @@ export function findFrozenPredictionQuote(
 
 /** A pending rejected model row may be re-evaluated; approved or settled rows stay immutable. */
 export function isPendingRejectedPrediction(row: ExistingPredictionQuote): boolean {
-  return String(row.verdict ?? "ODRZUCONY").toUpperCase() === "ODRZUCONY" &&
-    String(row.settlement_status ?? "pending").toLowerCase() === "pending" &&
+  const verdict = String(row.verdict ?? "").trim().toUpperCase();
+  return (verdict === "ODRZUCONY" || verdict === "") &&
+    String(row.settlement_status ?? "pending").trim().toLowerCase() === "pending" &&
     !(row.verified === true || Number(row.verified) === 1);
 }
 
@@ -183,9 +184,7 @@ export function findReusableUnpricedPrediction(
       row.market.toUpperCase() === market.toUpperCase() &&
       row.selection.toUpperCase() === selection.toUpperCase() &&
       asFrozenPredictionQuote(row) === null &&
-      String(row.verdict ?? "").toUpperCase() === "ODRZUCONY" &&
-      String(row.settlement_status ?? "pending").toLowerCase() === "pending" &&
-      !(row.verified === true || Number(row.verified) === 1),
+      isPendingRejectedPrediction(row),
     )
     .sort(compareCreatedAt);
   return candidates[candidates.length - 1] ?? null;
