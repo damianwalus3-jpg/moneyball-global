@@ -117,11 +117,13 @@ export function buildCouponPackageQualityReport(
       wins >= 0 && losses >= 0 && voids >= 0 && pending >= 0 &&
       wins + losses + voids + pending === legCount;
 
-    const outcomeMatchesCouponStatus = status === "won"
-      ? wins === legCount && losses === 0 && voids === 0 && pending === 0
-      : status === "lost"
-        ? losses >= 1 && wins + losses === legCount && voids === 0 && pending === 0
-        : false;
+    const outcomeMatchesCouponStatus = legCount != null && wins != null &&
+      losses != null && voids != null && pending != null &&
+      (status === "won"
+        ? wins === legCount && losses === 0 && voids === 0 && pending === 0
+        : status === "lost"
+          ? losses >= 1 && wins + losses === legCount && voids === 0 && pending === 0
+          : false);
 
     if (!type || sourceClass === "PAPER" ||
         !Number.isFinite(createdAt) || createdAt < Date.parse(COUPON_HISTORY_START_UTC) ||
