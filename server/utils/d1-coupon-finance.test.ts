@@ -4,10 +4,21 @@ import {
   buildD1CouponReturnAggregateSql,
   calculateD1CouponFinance,
   isOfficialD1CouponFinanceSource,
+  isD1CancelledCouponStatus,
   buildD1CouponStakeInsertSql,
   buildD1CouponReturnUpsertSql,
   buildD1CouponReturnDeleteSql,
 } from "./d1-coupon-finance";
+
+describe("legacy cancellation status guard", () => {
+  it("recognizes both stored cancellation spellings without matching active or won coupons", () => {
+    expect(isD1CancelledCouponStatus("cancelled")).toBe(true);
+    expect(isD1CancelledCouponStatus("canceled")).toBe(true);
+    expect(isD1CancelledCouponStatus(" CANCELED ")).toBe(true);
+    expect(isD1CancelledCouponStatus("in play")).toBe(false);
+    expect(isD1CancelledCouponStatus("won")).toBe(false);
+  });
+});
 
 describe("coupon history return aggregation", () => {
   it("preserves ledger signs so a negative return cannot become a positive payout", () => {
