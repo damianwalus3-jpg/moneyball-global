@@ -10,6 +10,7 @@ export interface OddsPapiAccountAccess {
   request_limit: number;
   request_count: number;
   bookmaker_slugs: string[];
+  sport_ids: number[];
 }
 
 /**
@@ -53,12 +54,17 @@ export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAcc
     .map(slug => slug.trim())
     .filter(Boolean);
   if (!bookmakerSlugs.length) return null;
+  const sportIds = Array.isArray(selected["sport_ids"])
+    ? selected["sport_ids"].map(Number).filter(value => Number.isSafeInteger(value) && value > 0)
+    : [];
+  if (!sportIds.includes(10)) return null;
 
   return {
     subscription_id: subscriptionId,
     request_limit: requestLimit,
     request_count: requestCount,
     bookmaker_slugs: bookmakerSlugs,
+    sport_ids: sportIds,
   };
 }
 
