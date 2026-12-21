@@ -387,3 +387,13 @@ This section supersedes older progress statements and checkpoint numbers earlier
 - Authenticated Android /mecze acceptance remains pending. Preserve local browser storage/key, reload the page, press Continue once, and inspect the new result. Previous cursor was 34/49. No claim that the overload is fully resolved until runtime scan succeeds.
 - Automatic results sync partial / Highlightly blocked are separate provider/result issues; D1 production_cutover=false remains. No hit-rate or profitability improvement is claimed.
 - Detailed checkpoint: docs/checkpoints/CP_D1_SCAN_RESOURCE_BUDGET_2026-12-20.md.
+
+
+## D1 scanner overload — current production state (2026-12-21)
+
+- PR #374 (paced D1 batches + hot-path indexes, migration 0017) and PR #375 (serialize rescue diagnostics) are merged.
+- Latest main commit checked: `4c73fad5ff6cee05920b1558e82bc4e8e3ade6db`; CI #50796758530 SUCCESS; Cloudflare deploy #50796758489 SUCCESS; Worker `baf1b985-d995-43df-8375-4669131e4819`.
+- Live health: all four D1 databases 17/17, no missing tables. `production_cutover=false` remains.
+- Runtime acceptance is pending: user has not yet provided an authenticated Android `/mecze` continuation result after the D1 fix. Previous cursor was 34/49. Preserve browser storage/key and press Continue once only; inspect the returned status before any retry.
+- Detailed record: `docs/checkpoints/CP_D1_SCAN_RESOURCE_BUDGET_2026-12-20.md`.
+
