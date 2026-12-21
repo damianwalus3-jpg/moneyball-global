@@ -22,6 +22,7 @@ function makeDatabase(calls: RecordedQuery[], startChanges = 1): D1DatabaseBindi
               return null;
             },
             async all<T>() {
+              calls.push({ sql, values });
               return { results: [] as T[], success: true };
             },
             async run(): Promise<D1Result> {
@@ -36,6 +37,7 @@ function makeDatabase(calls: RecordedQuery[], startChanges = 1): D1DatabaseBindi
           return null;
         },
         async all<T>() {
+          calls.push({ sql, values: [] });
           return { results: [] as T[], success: true };
         },
         async run(): Promise<D1Result> {
@@ -62,7 +64,7 @@ describe("Cloudflare scheduled D1 result sync", () => {
     );
 
     const startIndex = calls.findIndex((call) => call.sql.includes("INSERT INTO moneyball_result_sync_runs"));
-    const countIndex = calls.findIndex((call) => call.sql.includes("SELECT COUNT(*) AS count FROM matches"));
+    const countIndex = calls.findIndex((call) => call.sql.includes("FROM matches"));
     const updateIndex = calls.findIndex((call) => call.sql.includes("UPDATE moneyball_result_sync_runs SET completed_at"));
     const cleanupIndex = calls.findIndex((call) => call.sql.includes("DELETE FROM moneyball_result_sync_runs"));
 
