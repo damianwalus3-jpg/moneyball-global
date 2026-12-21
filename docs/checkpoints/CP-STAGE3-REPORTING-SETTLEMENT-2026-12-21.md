@@ -7,9 +7,9 @@ Date: 2026-12-21 (Europe/Brussels)
 - Repository: `damianwalus3-jpg/moneyball-global`
 - Working branch: `fix/match-analysis-integrity-audit-20261221`
 - PR: #395 — **Harden full match analysis integrity and quote reuse**
-- Latest verified code head: `d9f8d72017885d7dfb790ac1f04e79c8070d0b90` (no code changes after this SHA).
-- Latest verified PR/checkpoint head: `cdcb04eee489f334c1f55b42936673c34469366a` (documentation-only commits after the code head).
-- PR #395 remains **open / Draft** (58 changed files). This checkpoint does not claim a merge or production deployment.
+- Latest verified code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41` (the last code commit verified by full CI).
+- Latest PR/checkpoint head at this update: `b1ce8b08b5caa6c121a6b884e856f1781bc9c540` (documentation-only commits after the verified code head).
+- PR #395 remains **open / Draft** (59 changed files at this head; broader PR includes Stage 1/2 scanner work as well as Stage 3). This checkpoint does not claim a merge or production deployment.
 - Reference policy: `docs/checkpoints/CP-COUPON-TYPE-FINANCIAL-STATS-2026-12-20.md` and `docs/D1_SETTLEMENT_RETRY_SAFETY_CHECKPOINT_2026-12-17.md`.
 
 ## Completed in code
@@ -95,3 +95,26 @@ GitHub Actions PR CI run: [50879063608](https://github.com/damianwalus3-jpg/mone
 ## Handoff
 
 Continue from this checkpoint and PR #395. Stage 3 code and automated CI are green at `d9f8d72017885d7dfb790ac1f04e79c8070d0b90`. Production deployment and authenticated end-to-end verification remain open gates. Preserve historical data and do not fabricate or backfill missing historical payouts.
+
+
+## Late audit follow-up — quota safety, legacy verdict reuse and exact checkpoint state
+
+Verified code head: `9c0b3c798d3289a1eb34271080eca7e4a9cb3a41`.
+
+- **OddsPapi first-use quota safety:** The monthly request budget now calculates the app ceiling using the provider's actual request limit/count, locally tracked requests and the protected 10% reserve. It checks available headroom before the first insert as well as on conflict/update; zero available headroom fails closed. Regression tests cover first-run zero budget, external provider usage and malformed counters.
+- **Legacy rejected prediction reuse:** The shared pending-rejection predicate and unpriced-prediction selector now accept both explicit `ODRZUCONY` and legacy NULL/blank `verdict`, only when the row remains pending and unverified. The scan SQL update repeats the same guard, so approved, verified or settled rows are not refreshed. Tests cover NULL and blank verdict cases.
+- **Legacy cancellation replay:** Manual reconciliation and cancellation replay use the common cancellation-status helper for both `cancelled` and `canceled`. A previously cancelled coupon cannot be reopened by a manual reconcile; replay remains idempotent and uses the original stored status in the guarded D1 repair statements.
+- **Coupon card clarity:** The settled return label is neutral for wins, losses and refunds; a losing coupon's zero actual return is no longer labelled as a refund.
+- **Checkpoint scope:** The Statistics headline remains the full official ledger, while the MAIN/MEGA/JACKPOT/TADZIA/TEST cards follow the clean-history rule. Legacy EXTRA remains excluded rather than being folded into MEGA.
+
+GitHub Actions PR CI run: [50879063608](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879063608) — **SUCCESS** for the exact code head above.
+
+- Test files: **83 passed**
+- Tests: **854 passed**
+- TypeScript: PASS
+- Production build: PASS
+- Cloudflare Cron/scheduled handler: PASS
+- Wrangler Worker bindings dry-run: PASS
+- Supabase Edge Function type-check and D1/import validation: PASS
+
+The current checkpoint/documentation head is `b1ce8b08b5caa6c121a6b884e856f1781bc9c540`; its documentation-only CI is [50879406682](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50879406682) and must be checked before treating the checkpoint update as fully validated.
