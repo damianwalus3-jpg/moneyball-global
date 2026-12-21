@@ -148,8 +148,8 @@ describe("settled no-vig market consensus comparison", () => {
       mean_model_probability_percent: 75,
       mean_market_probability_percent: 70,
       model_brier_score: 0.265,
-      market_brier_score: 0.5,
-      model_brier_improvement_vs_market: 0.235,
+      market_brier_score: 0.4,
+      model_brier_improvement_vs_market: 0.135,
       sample_warning: true,
     });
   });
