@@ -97,6 +97,8 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
     const returnSql=buildD1CouponReturnUpsertSql();
     expect(returnSql).toContain("ON CONFLICT(coupon_id)");
     expect(returnSql).toContain("transaction_type = 'return'");
+    expect(returnSql).toContain("DO UPDATE SET amount = excluded.amount, note = excluded.note");
+    expect(returnSql).not.toContain("occurred_at = excluded.occurred_at");
     expect(buildD1CouponReturnDeleteSql()).toContain("DELETE FROM bankroll_transactions");
   });
 });
