@@ -14,6 +14,7 @@ export interface D1ApiFootballCircuitBreakerState {
   source: string | null;
   failure_code: string | null;
   diagnostic_code?: string;
+  diagnostic_detail?: string;
 }
 
 /**
@@ -81,17 +82,50 @@ export function shouldPauseD1ApiFootballAfterError(errorCode: string | null): bo
   return errorCode === "RATE_LIMIT";
 }
 
+function collectD1CooldownErrorFields(error: unknown, depth = 0, seen = new Set<object>()): string[] {
+  if (error == null || depth > 3) return [];
+  if (typeof error === 'string' || typeof error === 'number') return [String(error)];
+  if (typeof error !== 'object') return [];
+  if (seen.has(error)) return [];
+  seen.add(error);
+  const record = error as Record<string, unknown>;
+  const parts: string[] = [];
+  for (const key of ['name', 'code', 'errno', 'message', 'status', 'cause', 'error', 'detail']) {
+    const value = record[key];
+    if (typeof value === 'string' || typeof value === 'number') {
+      parts.push(String(value));
+    } else if (value && typeof value === 'object') {
+      parts.push(...collectD1CooldownErrorFields(value, depth + 1, seen));
+    }
+  }
+  if (parts.length === 0 && error instanceof Error) parts.push(error.name, error.message);
+  return parts.filter(Boolean).slice(0, 12);
+}
+
+/** Keep only short, redacted diagnostic text; never return SQL, headers or credentials. */
+export function getSafeD1ApiFootballCooldownErrorDetail(error: unknown): string {
+  return collectD1CooldownErrorFields(error).join(' | ')
+    .replace(/bearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
+    .replace(/((?:api[-_ ]?key|token|authorization|secret|password)\s*[:=]\s*)[^;, ]+/gi, '$1[redacted]')
+    .replace(/https?:\/\/[^\s]+/gi, '[url]')
+    .replace(/\b[a-f0-9]{32,}\b/gi, '[redacted]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+}
+
 export function classifyD1ApiFootballCooldownReadError(error: unknown): string {
-  const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  if (message.includes('malformed json')) return 'D1_MALFORMED_JSON';
+  const message = getSafeD1ApiFootballCooldownErrorDetail(error).toLowerCase();
+  if (/malformed json|invalid json/.test(message)) return 'D1_MALFORMED_JSON';
   if (/\b7429\b|overloaded/.test(message)) return 'D1_OVERLOADED';
-  if (/no such table|no such column|syntax error/.test(message)) return 'D1_SQL_SCHEMA_ERROR';
+  if (/no such table|no such column|syntax error|sqlite_error|sql logic error|database schema/.test(message)) return 'D1_SQL_SCHEMA_ERROR';
   if (/timeout|timed out|temporarily unavailable|database unavailable/.test(message)) return 'D1_TRANSIENT';
   return 'D1_READ_ERROR';
 }
 
 function isD1OverloadedError(error: unknown): boolean {
-  const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  const message = getSafeD1ApiFootballCooldownErrorDetail(error).toLowerCase();
   return /\b7429\b|overloaded/.test(message);
 }
 
@@ -144,13 +178,21 @@ export async function readD1ApiFootballCircuitBreaker(
       failure_code: typeof row.failure_code === "string" ? row.failure_code : "RATE_LIMIT",
     };
   } catch (error) {
-    // Never fail open. Expose a non-sensitive diagnostic class, not raw SQL or row data.
+    // Never fail open. Return only redacted error metadata so the next run can
+    // distinguish a D1 SQL/schema fault from an overload or a generic failure.
+    const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
+    const diagnosticDetail = getSafeD1ApiFootballCooldownErrorDetail(error) || "no_safe_error_detail";
+    console.warn("[moneyball-d1-api-football-cooldown]", JSON.stringify({
+      diagnostic_code: diagnosticCode,
+      diagnostic_detail: diagnosticDetail,
+    }));
     return {
       blocked: true,
       blocked_until: new Date(nowMs + D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS).toISOString(),
       source: "cooldown_state_unavailable",
       failure_code: "COOLDOWN_STATE_UNAVAILABLE",
-      diagnostic_code: classifyD1ApiFootballCooldownReadError(error),
+      diagnostic_code: diagnosticCode,
+      diagnostic_detail: diagnosticDetail,
     };
   }
 }
