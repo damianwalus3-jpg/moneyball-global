@@ -121,7 +121,9 @@ export function summarizeTeamForm(
   const expectedCountry = normalizeCountry(targetCountry);
   const isGenericTargetCountry = ["world", "international", "europe", "uefa", "unknown"].includes(expectedCountry);
   for (const row of rows) {
-    if (row.home_score == null || row.away_score == null) continue;
+    if (!Number.isSafeInteger(row.home_score) || (row.home_score as number) < 0 ||
+        !Number.isSafeInteger(row.away_score) || (row.away_score as number) < 0 ||
+        !String(row.home_team ?? "").trim() || !String(row.away_team ?? "").trim()) continue;
     const rowCountry = normalizeCountry(row.country);
     if (row.source_type === "EUROPEAN_ARCHIVE") {
       if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
@@ -139,7 +141,8 @@ export function summarizeTeamForm(
         (!Number.isFinite(maxAgeMs) || maxAgeMs < 0 || asOfMs - kickoffMs > maxAgeMs)) continue;
     const isHome = teamNamesMatch(row.home_team, team);
     const isAway = teamNamesMatch(row.away_team, team);
-    if (!isHome && !isAway) continue;
+    // A row matching the requested team on both sides is not a valid team form observation.
+    if (isHome === isAway) continue;
     const goalsFor = isHome ? row.home_score : row.away_score;
     const goalsAgainst = isHome ? row.away_score : row.home_score;
     const homeXg = finiteExpectedGoals(row.home_expected_goals);
