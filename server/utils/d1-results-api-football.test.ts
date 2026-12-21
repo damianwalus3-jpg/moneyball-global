@@ -94,6 +94,40 @@ describe("API-Football Pro transport", () => {
     expect(result.error).toBeNull();
   });
 
+  it("uses the documented Worker PROXY secrets and keeps the provider key on the relay", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ errors: [], response: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const relayToken = "relay-token-" + "x".repeat(48);
+    const result = await fetchD1ApiFootballResults({
+      API_FOOTBALL_KEY: "direct-fallback-secret",
+      API_FOOTBALL_PROXY_URL: "https://relay.example",
+      API_FOOTBALL_PROXY_TOKEN: relayToken,
+    }, date);
+
+    expect(result.configured).toBe(true);
+    expect(result.error).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(String(url)).toBe(
+      "https://relay.example/v1/fixtures?date=2026-12-17&timezone=Europe%2FBrussels",
+    );
+    expect((init.headers as Record<string, string>)["authorization"]).toBe("Bearer " + relayToken);
+    expect((init.headers as Record<string, string>)["x-apisports-key"]).toBeUndefined();
+  });
+
+  it("does not fall back to shared Worker egress when the relay is partially configured", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ errors: [], response: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await fetchD1ApiFootballResults({
+      API_FOOTBALL_KEY: "direct-fallback-secret",
+      API_FOOTBALL_PROXY_URL: "https://relay.example",
+    }, date);
+
+    expect(result.configured).toBe(true);
+    expect(result.error).toBe("API_FOOTBALL_NETWORK_OR_TRANSPORT_ERROR");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("reports missing configuration without making an outbound request", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
