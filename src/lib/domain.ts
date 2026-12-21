@@ -426,6 +426,28 @@ export function isCouponCandidate(prediction: Prediction, match: Match | undefin
   return hasSufficientPredictionEvidence(prediction) && prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
 }
 
+/** Candidate gate for the automatic generator: permit only provisional price/EV rejections,
+ * because the authoritative coupon endpoint obtains a fresh quote and recalculates EV. */
+export function isCouponCandidateForFreshQuote(
+  prediction: Prediction,
+  match: Match | undefined,
+  nowMs: number,
+): boolean {
+  const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
+    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
+    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%."
+  );
+  if (!match || !isEligibleEuropeanMatch(match)) return false;
+  if ((prediction.verdict !== "WYBRANY" && !retryablePriceRejection) ||
+      prediction.settlement_status !== "pending") return false;
+  if (prediction.probability == null || !Number.isFinite(Number(prediction.probability)) ||
+      Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY || Number(prediction.probability) > 100) return false;
+  if (String(match.status ?? "").toLowerCase() !== "scheduled") return false;
+  if (!match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs) return false;
+  return hasSufficientPredictionEvidence(prediction) &&
+    prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
+}
+
 export function isMissingOddsRejectionReason(reason: string | null | undefined): boolean {
   return /Brak (?:aktualnego, )?potwierdzonego kursu/i.test(String(reason ?? ""));
 }
