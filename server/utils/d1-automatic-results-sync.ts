@@ -1206,8 +1206,6 @@ export interface D1ResultSyncSummary {
   the_sports_db_confirmations?: number;
   the_sports_db_rate_limited?: boolean;
   the_sports_db_requests_skipped_after_rate_limit?: number;
-  the_sports_db_rate_limited?: boolean;
-  the_sports_db_requests_skipped_after_rate_limit?: number;
   openligadb_leagues_queried?: string[];
   openligadb_fixtures_received?: number;
   openligadb_confirmations?: number;
@@ -1371,6 +1369,8 @@ export async function runD1AutomaticResultSync(
     the_sports_db_queries: 0,
     the_sports_db_fixtures_received: 0,
     the_sports_db_confirmations: 0,
+    the_sports_db_rate_limited: false,
+    the_sports_db_requests_skipped_after_rate_limit: 0,
     openligadb_leagues_queried: [],
     openligadb_fixtures_received: 0,
     openligadb_confirmations: 0,
