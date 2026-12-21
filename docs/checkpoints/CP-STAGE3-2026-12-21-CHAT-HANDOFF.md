@@ -1,0 +1,92 @@
+# MONEYBALL — Stage 3 handoff checkpoint
+
+Date/time: 2026-12-21 23:30 Europe/Brussels (22:30 UTC)
+Repository: `damianwalus3-jpg/moneyball-global`
+Current branch: `main`
+Current main SHA at checkpoint: `a4d8450a1b6f06b1b3240dfb856de3bd10fef19c`
+
+## Progress
+
+**Stage 3: 80% (estimated gate-based progress, not a raw code-line metric).**
+
+The implementation, regression coverage and multiple production releases are in place. The remaining 20% is mostly real-world end-to-end verification that cannot be replaced by unit tests or unauthenticated health endpoints.
+
+## PRs merged to main and verified
+
+- **PR #401** — D1 API-Football cooldown query repair. Replaced an over-limit compound SELECT with a five-row VALUES CTE, malformed JSON protection, bounded D1 read retries and safe diagnostic categories.
+  - Production verification: 21:30 UTC result sync successfully read cooldown state; no more D1 compound SELECT limit or cooldown-state-unavailable error. API-Football made 2 requests, skipped 2, and recorded a real provider RATE_LIMIT response.
+- **PR #402** — resumable Highlightly pagination.
+  - Preserves the maximum of 2 provider pages/requests per scheduled run.
+  - Returns partial results with nextOffset instead of discarding fetched pages when totalCount exceeds 200.
+  - Persists date/offset/expected total in existing `moneyball_import_state` under `highlightly_results_pagination_v1`; no migration.
+  - Resumes on a later Cron; validates expected total and offset; retains downloaded observations; quota-zero response pauses cursor for 24 hours; malformed/stale state fails closed.
+- **PR #403** — deterministic ordering of D1 result-sync cooldown selection:
+  `ORDER BY blocked_until_ms DESC, scheduled_at DESC, id DESC`.
+- **PR #405** — direct D1 cursor repository tests: save/read offset 200 of 355, clear malformed state, preserve unrelated OpenFootball cursor, and fail closed on unsuccessful writes.
+- **PR #406** — API-Football dedicated-egress environment bridge tests: Worker `API_FOOTBALL_PROXY_URL/TOKEN` route to the relay through Bearer auth; provider API key is not sent by Worker; partial relay configuration does not silently fall back to shared egress.
+- **PR #407** — Bankroll UI balance ordering fix. The UI helper now sorts by `occurred_at ASC, id ASC`, matching the D1 ledger/window order. Regression test covers deposit, stake and return rows with identical timestamps.
+
+All six PRs above are merged. PR #407 merge SHA: `a4d8450a1b6f06b1b3240dfb856de3bd10fef19c`.
+
+## Latest CI and deployment evidence
+
+- Exact main CI run for PR #407 merge: [50914005926](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50914005926) — **SUCCESS**.
+- Test suite at that SHA: **84 test files passed / 886 tests passed**.
+- TypeScript, build, generated Cron/scheduled-handler validation and Wrangler D1 dry-run: PASS.
+- Cloudflare deploy run: [50914005945](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/50914005945) — **SUCCESS**.
+- Production Worker version: `85f059bf-569c-4aba-83ec-e531f9daaff8`.
+- Production D1 databases: main, predictions_a, predictions_b and odds each ready, **17/17 migrations**, no missing tables.
+
+## Production health evidence at 22:30:22 UTC
+
+- Latest automatic result sync still visible at health read: scheduled `2026-12-21T22:00:46Z`, completed `22:01:56.255Z`, status `partial`.
+- Due fixtures: 400; verified/reused results: 102; predictions settled: 0; coupons settled: 0.
+- API-Football: one request made, three skipped after a real provider `RATE_LIMIT`; cooldown was reported until `22:30:46.626Z`. The D1 cooldown query itself is healthy; this is a provider/shared-egress rate-limit condition.
+- Latest Highlightly run: scheduled `22:15:26Z`, completed `22:15:30.549Z`, status `success`; selected coupon-priority date `2026-12-17`, 110 results in two pages, 2 fixture matches, 1 verified result saved, 0 predictions settled, 0 coupons settled, no provider errors.
+- Pending coupon result diagnostics: empty.
+- Coupon reconciliation readiness diagnostics: empty.
+- Finance integrity counters: missing required returns 0, duplicate return coupons 0, lost coupons with return 0, return amount mismatches 0, stake-count mismatches 0, bankroll balance mismatches 0, missing balance values 0.
+- Latest 24h official coupon aggregate in health: 3 settled losses, 0 wins. This confirms loss handling and current integrity; no production winning coupon payout example yet.
+- API transport still reports `direct`; no dedicated relay has been provisioned or activated.
+
+## Settlement integration test
+
+A test-only D1-compatible mock invokes the production `reconcileD1Coupon` helper:
+- Winning 3-leg JACKPOT, €5 stake, 3 × 1.40: combined odds 2.74, exactly one stake row, exactly one €13.70 return row, balance after €100 deposit = €108.70.
+- Retry after settlement: skipped, no second batch or duplicate transaction.
+- Lost coupon: one €5 stake, no return, balance €95.
+- All-void: one €5 stake and one €5 refund, balance €100.
+
+Boundary: this is an integration-style mock of the production helper, not a transaction executed against production D1. A real production win has not yet been observed.
+
+## Highlightly large-date pagination status
+
+- Provider pagination unit tests: 355 results → first run downloads offsets 0 and 100 and returns nextOffset 200; second run from offset 200 downloads the remaining 155 (offsets 200 and 300) and completes.
+- D1 persistence tests now cover reading/writing/clearing the cursor.
+- Production Highlightly runs so far after PR #402 completed dates of 190 and 110 results in two pages. Neither required a cursor.
+- The previous 355-result date from the pre-PR #402 failure occurred before cursor persistence existed, so there is no production cursor from that run to resume.
+- **Still required:** next production selected date with totalCount >200 should show `provider_has_more_pages=true` and `provider_next_offset=200`; the following run should show `provider_cursor_resumed=true`, start offset 200, and finish the date without exceeding two pages per run.
+
+## Remaining gates — do not mark Stage 3 100%
+
+1. Observe one production Highlightly date with more than 200 results and verify actual offset 0 → 200 persistence followed by a later resume at offset 200. No manual creation of cursor rows.
+2. Obtain a real due fixture with two independent exact-match final-score sources and trace the whole production chain: verified result → prediction settled → coupon leg settled → coupon reconciled → exactly one correct stake/return transaction → correct `balance_after` / bankroll.
+3. Observe one actual winning official coupon in production with exactly one return transaction matching the financial rules. Existing mock test is not a substitute.
+4. Authenticated Android E2E: open Kupony, Historia, Bankroll, Statystyki and Tracker; verify displayed amounts/statuses against the same production records. No authenticated Android session/device test has been performed by this verification run.
+5. API-Football dedicated static egress remains optional but unresolved: provider RATE_LIMIT persists in direct Cloudflare mode. OCI relay code/security/tests are in place; no OCI VM/IP or paid resource was created. Do not provision or incur cost without explicit budget approval. Do not repeatedly rescan in direct mode while provider rate limit is active.
+6. Keep financial integrity counters clean and do not set `production_cutover=true` until the actual production and Android gates pass.
+
+## Next run to inspect
+
+At the checkpoint health read, Brussels time was 23:30:22 (22:30:22 UTC). The automatic results Cron was expected around `22:30:46Z`; check the latest `automatic_results_sync` after that time and confirm cooldown handling remains healthy. Do not assume a result until it is visible in production health.
+
+## New chat instructions
+
+Continue in this repository from `main` SHA `a4d8450a1b6f06b1b3240dfb856de3bd10fef19c`. Read this checkpoint first and the related documents:
+- `docs/checkpoints/CP-STAGE3-D1-COOLDOWN-QUERY-LIMIT-2026-12-21.md`
+- `docs/checkpoints/CP-STAGE3-HIGHLIGHTLY-PAGINATION-RESUME-2026-12-21.md`
+- `docs/checkpoints/CP-STAGE3-COUPON-LEDGER-REPLAY-2026-12-21.md`
+- `docs/checkpoints/CP-STAGE3-REPORTING-SETTLEMENT-2026-12-21.md`
+- `docs/checkpoints/CP-STAGE3-API-FOOTBALL-DEDICATED-EGRESS-2026-12-21.md`
+
+Do not repeat or revert merged PRs #401, #402, #403, #405, #406 or #407. Verify current live state before changing anything. Use conservative, fail-closed handling: no fabricated results, no manual settlement of unverified fixtures, no bankroll edits, no secret exposure, no increase to provider request budgets. Report Stage 3 progress as a gate-based estimate and only raise it after observable evidence.
