@@ -126,6 +126,26 @@ describe("coupon analytics", () => {
     });
   });
 
+  it("rejects a negative return transaction instead of presenting it as positive winnings", () => {
+    expect(getCouponLedgerFinancials({
+      status: "won",
+      stake: 5,
+      potential_return: 20,
+      recorded_return: -20,
+      return_transaction_count: 1,
+      source_class: "MODEL",
+    })).toEqual({ payout: null, netProfit: null, complete: false });
+    expect(summarizeCoupons([
+      coupon("negative-return", "MAIN", "won", 5, 20, -20, 1),
+    ])).toMatchObject({
+      totalReturned: null,
+      totalStaked: null,
+      netProfit: null,
+      roi: null,
+      financialRecordsMissing: 1,
+    });
+  });
+
   it("uses the actual ledger return, not potential_return, for money already paid", () => {
     expect(summarizeCoupons([
       coupon("won", "MEGA", "won", 5, 10, 12.5, 1),
