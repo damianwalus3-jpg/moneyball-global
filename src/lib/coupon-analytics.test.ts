@@ -170,6 +170,14 @@ describe("coupon analytics", () => {
       .toMatchObject({ complete: false, payout: null, netProfit: null });
     expect(getCouponLedgerFinancials({ ...base, recorded_stake: 4.99 }))
       .toMatchObject({ complete: false, payout: null, netProfit: null });
+    expect(getCouponLedgerFinancials({
+      status: "cancelled", stake: 0, recorded_return: 0, return_transaction_count: 0,
+      recorded_stake: 0, stake_transaction_count: 0, source_class: "MODEL",
+    })).toEqual({ payout: 0, netProfit: 0, complete: true });
+    expect(getCouponLedgerFinancials({
+      status: "cancelled", stake: 0, recorded_return: 0, return_transaction_count: 0,
+      recorded_stake: 0, stake_transaction_count: 1, source_class: "MODEL",
+    })).toMatchObject({ complete: false, payout: null, netProfit: null });
   });
 
   it("uses the actual ledger return, not potential_return, for money already paid", () => {
