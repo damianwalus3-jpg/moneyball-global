@@ -7,8 +7,6 @@ export interface CouponAnalyticsRecord {
   /** Actual return transaction in the bankroll ledger, never a forecast. */
   recorded_return?: number | null;
   return_transaction_count?: number;
-  /** Forecast-only value; deliberately ignored by ledger reconciliation. */
-  potential_return?: number | null;
   source_class?: string | null;
   created_at?: string | null;
   settled_at?: string | null;
@@ -72,6 +70,8 @@ export interface CouponLedgerFinancialInput {
   stake: number | null;
   recorded_return?: number | null;
   return_transaction_count?: number;
+  /** Forecast-only value; deliberately ignored by ledger reconciliation. */
+  potential_return?: number | null;
   source_class?: string | null;
 }
 
