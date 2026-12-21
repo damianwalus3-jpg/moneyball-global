@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildMarketOddsShadowReport,
   buildMarketConsensusSnapshots,
+  buildMarketConsensusSnapshotsIfComplete,
   type MarketConsensusPrediction,
   type MarketConsensusQuote,
 } from "./provider-market-consensus";
@@ -191,6 +192,19 @@ describe("immutable no-vig market consensus snapshots", () => {
     expect(home?.probability_percent).toBeGreaterThan(45);
     expect(home?.probability_percent).toBeLessThan(50);
     expect(Date.parse(home?.captured_at ?? "")).toBeLessThanOrEqual(now);
+  });
+
+  it("never creates final consensus snapshots while odds pagination is partial", () => {
+    const quotes = [
+      quote("Bwin", "1X2", "1", 2.00),
+      quote("Bwin", "1X2", "X", 3.30),
+      quote("Bwin", "1X2", "2", 4.00),
+      quote("Unibet", "1X2", "1", 2.10),
+      quote("Unibet", "1X2", "X", 3.20),
+      quote("Unibet", "1X2", "2", 3.80),
+    ];
+    expect(buildMarketConsensusSnapshotsIfComplete(quotes, false, now)).toEqual([]);
+    expect(buildMarketConsensusSnapshotsIfComplete(quotes, true, now).length).toBeGreaterThan(0);
   });
 
   it("does not produce a snapshot from one bookmaker or stale quotes", () => {
