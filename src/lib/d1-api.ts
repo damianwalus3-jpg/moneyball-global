@@ -969,6 +969,7 @@ export interface D1ScanResult {
  api_football_odds_complete?:boolean;
  locked_predictions_reused?:number;
  deferred_unpriced_predictions?:number;
+ market_odds_snapshots_saved?:number;
  duplicate_unpriced_predictions_skipped?:number;
  model_markets_evaluated?:number;
  model_markets_with_quotes?:number;
@@ -1053,7 +1054,32 @@ export interface D1Statistics {
   development:MainValueShadowSplit;validation:MainValueShadowSplit;holdout:MainValueShadowSplit;
   promotion_gate_passed:false;promotion_gate_reason:string;note:string;
  };
- market_odds_shadow:{status:"ready"|"insufficient_quotes"|"insufficient_bookmakers";quote_rows_considered:number;complete_bookmaker_markets:number;predictions_reviewed:number;predictions_with_consensus:number;predictions_without_consensus:number;minimum_bookmakers:number;groups:Array<{market:string;selection:string;sample:number;bookmakers:number;mean_model_probability_percent:number;mean_market_probability_percent:number;mean_edge_percentage_points:number;model_above_market:number;model_below_market:number}>;note:string};
+ market_odds_shadow:{status:"ready"|"insufficient_quotes"|"insufficient_bookmakers";quote_rows_considered:number;complete_bookmaker_markets:number;predictions_reviewed:number;predictions_with_consensus:number;predictions_without_consensus:number;minimum_bookmakers:number;groups:Array<{market:string;selection:string;sample:number;bookmakers:number;mean_model_probability_percent:number;mean_market_probability_percent:number;mean_edge_percentage_points:number;model_above_market:number;model_below_market:number}>;note:string};;
+ market_consensus_settlement:{
+  status:"insufficient_sample"|"reviewable";
+  fixtures:number;
+  minimum_validation_holdout_fixtures:number;
+  development:{
+   fixtures:number;
+   moneyball:{sample:number;wins:number;losses:number;hit_rate_percent:number|null;mean_probability_percent:number|null;brier_score:number|null;log_loss:number|null;calibration_gap_percentage_points:number|null};
+   bookmaker_market:{sample:number;wins:number;losses:number;hit_rate_percent:number|null;mean_probability_percent:number|null;brier_score:number|null;log_loss:number|null;calibration_gap_percentage_points:number|null};
+   market_minus_model_brier:number|null;market_minus_model_log_loss:number|null;
+  };
+  validation:{
+   fixtures:number;
+   moneyball:{sample:number;wins:number;losses:number;hit_rate_percent:number|null;mean_probability_percent:number|null;brier_score:number|null;log_loss:number|null;calibration_gap_percentage_points:number|null};
+   bookmaker_market:{sample:number;wins:number;losses:number;hit_rate_percent:number|null;mean_probability_percent:number|null;brier_score:number|null;log_loss:number|null;calibration_gap_percentage_points:number|null};
+   market_minus_model_brier:number|null;market_minus_model_log_loss:number|null;
+  };
+  holdout:{
+   fixtures:number;
+   moneyball:{sample:number;wins:number;losses:number;hit_rate_percent:number|null;mean_probability_percent:number|null;brier_score:number|null;log_loss:number|null;calibration_gap_percentage_points:number|null};
+   bookmaker_market:{sample:number;wins:number;losses:number;hit_rate_percent:number|null;mean_probability_percent:number|null;brier_score:number|null;log_loss:number|null;calibration_gap_percentage_points:number|null};
+   market_minus_model_brier:number|null;market_minus_model_log_loss:number|null;
+  };
+  live_promotion_allowed:false;
+  note:string;
+ }
  provider_forecast_comparison:D1ProviderForecastComparison;
  fresh_quotes:number;
 }
