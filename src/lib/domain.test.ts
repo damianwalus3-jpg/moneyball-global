@@ -1023,6 +1023,10 @@ describe("coupon candidates", () => {
       verdict: "ODRZUCONY",
       rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
     });
+    const verboseLowEv = prediction("verbose-low-ev", "m5", 78, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
+    });
     const lowProbability = prediction("low-p", "m3", 65, {
       verdict: "ODRZUCONY",
       rejection_reason: "Prawdopodobieństwo modelu nie przekracza 65%.",
@@ -1034,6 +1038,7 @@ describe("coupon candidates", () => {
     });
     expect(isCouponCandidateForFreshQuote(noOdds, match("m1"), now)).toBe(true);
     expect(isCouponCandidateForFreshQuote(lowEv, match("m2"), now)).toBe(true);
+    expect(isCouponCandidateForFreshQuote(verboseLowEv, match("m5"), now)).toBe(true);
     expect(isCouponCandidateForFreshQuote(lowProbability, match("m3"), now)).toBe(false);
     expect(isCouponCandidateForFreshQuote(poorHistory, match("m4"), now)).toBe(false);
     expect(isCouponCandidate(noOdds, match("m1"), now)).toBe(false);
@@ -1096,6 +1101,10 @@ describe("coupon persistence eligibility", () => {
     expect(isEligibleCouponPredictionForFreshQuote(prediction("b", "m2", 78, {
       verdict: "ODRZUCONY",
       rejection_reason: "EV modelu jest niższe niż wymagane +3%.",
+    }))).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote(prediction("b-verbose", "m2", 78, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
     }))).toBe(true);
     expect(isEligibleCouponPredictionForFreshQuote(prediction("c", "m3", 65, {
       verdict: "ODRZUCONY",
