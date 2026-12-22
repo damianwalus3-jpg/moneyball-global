@@ -980,6 +980,10 @@ export interface D1ScanResult {
  footynomad_fixtures_added?:number;
  footynomad_fixtures_duplicates?:number;
  footynomad_fixture_error?:{message:string}|null;
+ daily_feed_fixture_candidates?:number;
+ daily_feed_fixtures_added?:number;
+ daily_feed_fixtures_duplicates?:number;
+ daily_feed_fixture_error?:{message:string}|null;
  persisted_fixture_candidates?:number;
  persisted_fixtures_added?:number;
  persisted_fixtures_duplicates?:number;
