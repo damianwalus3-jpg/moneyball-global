@@ -1,0 +1,104 @@
+# MONEYBALL — Global worldwide scope and rollout plan
+
+**Date:** 2026-12-22  
+**Repository:** `damianwalus3-jpg/moneyball-global`  
+**Base:** `main` at `cd4abef748481c45fd9df82fb537b6a406cedaee`  
+**Branch:** `feat/global-worldwide-scope-plan-20261222`  
+**Status:** architecture checkpoint; documentation-only; no production behavior changed.
+
+## User-approved product scope
+
+- Keep **EUROPA** and **GLOBAL** as two independent modes.
+- Each mode has its own fixture scan, history/model evidence, bookmaker quote selection, predictions, coupon groups and settlement boundary.
+- GLOBAL covers worldwide senior men's domestic leagues at tiers 1 and 2, plus selected major domestic cups and explicitly approved senior continental club competitions.
+- Exclude women's, youth, U-team, reserve/B-team, development, friendly and national-team competitions.
+- A competition's eligibility must be based on verified provider metadata and an auditable scope catalogue/rule. Do not infer a league tier from country alone or from a vague competition-name substring.
+- A missing source record, missing odds, incomplete history or unsupported market must be shown as a coverage gap, not silently discarded and never fabricated.
+
+## Current implementation facts
+
+- The existing Global Beta is an optional/manual analysis-only mode. It is not coupon eligible, does not import bookmaker odds and is excluded from European settlement.
+- The existing browser API-Football transport already has a `global` fixture scope and an opt-in team-history request path. It uses a local browser API key; never copy that key to the Worker, D1, logs, GitHub or chat.
+- The server currently derives `globalAnalysisOnly` directly from `scanScope === "global"`. This is a hard safety boundary. Do not simply remove this boolean or route Global Beta predictions into the existing Europe coupon generator.
+- The current global eligibility helper is broader than the newly approved product scope: it accepts provider-classified domestic League/Cup competitions worldwide. It must be narrowed/augmented with a verified tier-1/tier-2 and selected-cup catalogue before production GLOBAL coupons can be enabled.
+- The Europe scan, Europe automatic coupon generation, Europe odds cursor, Europe model namespace and Europe result settlement must remain unchanged.
+- PR #467 is merged to main as `cd4abef748481c45fd9df82fb537b6a406cedaee`. It changes coupon reservation to exact market+selection, allowing a different independently validated market on the same fixture in another coupon group while retaining exact duplicate protection.
+- Post-merge status for that commit showed Vercel rate-limited deployment. This is not proof of a failed TypeScript build; Cloudflare production deployment must be verified separately. Do not claim production deployment from the GitHub merge alone.
+
+## Required rollout — ordered gates
+
+### G0 — Preserve and baseline
+1. Record the current main SHA and verify the current Stage 3 checkpoint.
+2. Keep Europe as the default mode and retain all existing thresholds.
+3. Add regression tests proving Global records cannot enter Europe coupon generation or Europe settlement.
+4. No schema migration or production switch in this gate.
+
+### G1 — Competition catalogue and fixture discovery
+1. Build a versioned GLOBAL competition catalogue from API-Football `/leagues` metadata and current season records.
+2. Include only explicitly validated tier-1/tier-2 domestic leagues. The API coverage endpoint reports competition availability, but its coverage flags are not a guarantee of data on every fixture.
+3. Add a reviewed list of major domestic cups and the existing explicit continental senior club competitions.
+4. Record accepted/rejected competition counts, country, competition ID/name/type, season, tier evidence and rejection reason.
+5. Reject unknown tier/cup status by default; keep an auditable review queue rather than guessing.
+6. Verify fixture pagination and day/timezone boundaries; deduplicate by provider fixture ID and canonical fixture identity.
+
+### G2 — Historical evidence
+1. Use only finished, independently verified results dated before kickoff.
+2. Keep source, country, competition, gender and team identity attached to each history row.
+3. For domestic league form, do not mix countries or competitions without an explicit, tested cross-competition policy.
+4. Use bounded, resumable history backfill with request-budget reservation and cooldown handling.
+5. Show history depth per side (last 5/10/20 where available), sample size, recency and missing-data reasons.
+6. Validate chronological leakage prevention with tests and backtests.
+
+### G3 — GLOBAL model validation
+1. Start with the existing Poisson engine only after validating that its input history is scope-compatible.
+2. Compare model output against a transparent baseline and market-implied probabilities where genuine odds exist.
+3. Report Brier score, log loss, calibration and sample size by competition/country.
+4. Do not label the data-coverage heuristic as confidence.
+5. Do not activate coupon eligibility until a reproducible out-of-sample validation gate passes.
+
+### G4 — GLOBAL odds ingestion
+1. Reuse API-Football odds only where the provider actually returns a named bookmaker, mapped market/selection, pre-match phase, unsuspended price and valid timestamps.
+2. Check the competition-season `coverage.odds` flag as a planning hint, but verify actual fixture quotes. A true flag does not guarantee quote availability.
+3. Respect the provider's 10-results-per-page odds pagination and 7-day retained odds history; persist continuation cursors and never call a partial page set complete.
+4. Keep GLOBAL odds cursors, snapshots, diagnostics and idempotency keys isolated from EUROPA.
+5. Preserve immutable quote audit records and require fresh confirmed prices before any coupon decision.
+
+### G5 — Independent GLOBAL coupon generator
+1. Create a separate GLOBAL prediction/coupon namespace and server-side eligibility gate.
+2. Add independent GLOBAL MAIN/MEGA/JACKPOT groups only after G1–G4 pass.
+3. Preserve existing probability, EV, price freshness, market mapping, duplicate and stake controls. Any future threshold change requires a separate explicit decision.
+4. A missing odds quote means no eligible coupon leg; never substitute an estimated or stale price.
+5. Allow partial coupon packages when only some complete, valid groups can be formed; record why each other group was skipped.
+6. Prove with tests that GLOBAL picks cannot contaminate EUROPA groups and vice versa.
+
+### G6 — Settlement, UI and production rollout
+1. Give GLOBAL its own result-settlement scope and independent-source confirmation; never settle GLOBAL through Europe-only rules.
+2. Display EUROPA and GLOBAL separately, including discovered/analyzed/excluded fixtures, history depth, model coverage, odds coverage, bookmaker and exact quoted price.
+3. Deploy to Cloudflare and verify the actual Worker version and authenticated Android smoke test.
+4. Enable GLOBAL coupon generation only after all gates pass. Until then, Global Beta remains analysis-only.
+5. Keep rollback straightforward: disable GLOBAL coupon eligibility without affecting EUROPA.
+
+## Provider documentation reviewed
+
+- API-Football v3 documentation: https://www.api-football.com/documentation-v3
+- API-Football competition coverage: https://www.api-football.com/coverage
+- API-SPORTS guide to league-season data workflows: https://www.api-football.com/news/post/how-to-get-all-data-from-a-league-with-api-football
+- API-SPORTS beginner guide, including pagination and odds retention: https://www.api-football.com/news/post/how-to-get-started-with-api-football-the-complete-beginners-guide
+
+Important provider constraints confirmed in the documentation:
+- Competition coverage varies by season and fixture; a `true` coverage flag does not guarantee all requested data exists.
+- Pre-match odds are paginated at 10 results per page and the API retains seven days of odds history.
+- Provider predictions are not bookmaker odds and must not be presented as such.
+- API keys belong on a protected server or remain in the current local-browser-only design; never expose them in public source or logs.
+
+## Acceptance criteria before calling GLOBAL coupon-ready
+
+- 100% of scanned fixtures are accounted for as accepted, rejected with a reason, or unresolved provider/catalogue records.
+- Every accepted competition has auditable tier/cup evidence.
+- Every model forecast uses only eligible pre-kickoff history and reports sample size.
+- Every coupon leg has an actual fresh provider quote and server-validated market/selection/EV.
+- Europe regression suite remains green and Europe production smoke test is unchanged.
+- GLOBAL end-to-end tests cover history, quote ingestion, independent coupon generation, duplicates, partial packages, settlement and rollback.
+- Cloudflare deployment and authenticated Android verification are explicitly confirmed.
+
+**No claim of GLOBAL betting readiness is made by this checkpoint.**
