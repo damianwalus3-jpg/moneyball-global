@@ -1366,7 +1366,6 @@ export default defineHandler(async(event)=>{
         );
         if(frozen)lockedPredictionsReused++;
         if(frozen&&!shouldRefreshFrozenRejection){
-          if(pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
           const storedVerdict=String(frozen.verdict??"ODRZUCONY");
           if(storedVerdict==="WYBRANY")approved++;else rejected++;
           const existingLockAt=Date.parse(String(existingCoverage["odds_locked_at"]??""));
