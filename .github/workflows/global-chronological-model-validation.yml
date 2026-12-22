@@ -38,6 +38,10 @@ jobs:
           bunx wrangler d1 execute moneyball-provider-odds-db --remote --command="$odds_sql" --json > "$RUNNER_TEMP/global-odds.json"
           test -s "$RUNNER_TEMP/global-history.json"
           test -s "$RUNNER_TEMP/global-odds.json"
+          diagnostic_sql="$(cat scripts/d1/global-history-source-diagnostics.sql)"
+          bunx wrangler d1 execute moneyball-global-db --remote --command="$diagnostic_sql" --json > "$RUNNER_TEMP/global-history-source-diagnostics.json"
+          echo "Verified history source coverage (aggregate only):"
+          cat "$RUNNER_TEMP/global-history-source-diagnostics.json"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
