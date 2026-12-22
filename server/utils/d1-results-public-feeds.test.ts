@@ -152,4 +152,33 @@ describe("ESPN league rotation", () => {
     expect(rotateEspnLeagues(["a", "a", "b"], 0, 8)).toEqual(["a", "b"]);
     expect(rotateEspnLeagues(["a", "b"], 0, 0)).toEqual([]);
   });
+
+  it("requires country and competition to match for SportScore observations", () => {
+    const sportScore = {
+      source: "SportScore" as const,
+      external_match_id: "score-1",
+      fixture_id: "score-1",
+      status_short: "FT",
+      kickoff_at: match.kickoff_at,
+      home_team: match.home_team,
+      away_team: match.away_team,
+      home_score: 2,
+      away_score: 1,
+      country: "Belgium",
+      competition: "Pro League",
+    };
+    expect(confirmPublicResult(match, [footyNomadFixture()], [sportScore])).toEqual({
+      home: 2, away: 1, status: "finished",
+    });
+    expect(confirmPublicResult(
+      { ...match, competition: "Challenger Pro League" },
+      [footyNomadFixture()],
+      [sportScore],
+    )).toBeNull();
+    expect(confirmPublicResult(
+      { ...match, country: "Netherlands" },
+      [footyNomadFixture()],
+      [sportScore],
+    )).toBeNull();
+  });
 });
