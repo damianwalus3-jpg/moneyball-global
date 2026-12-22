@@ -253,6 +253,58 @@ export function selectIndependentResultForMatch(
   return { fixture: exact[0]!, failure: null };
 }
 
+export interface D1IndependentAlternateFeed {
+  fixtures: PublicScoreFixture[];
+  allowOpenMatchdayConsensus?: boolean;
+}
+
+export function confirmD1IndependentAlternatePair(
+  match: D1ResultMatchIdentity,
+  feeds: D1IndependentAlternateFeed[],
+): {
+  result: ReturnType<typeof confirmPublicResult>;
+  confirmedBy: string | null;
+  failure: string | null;
+} {
+  const observations: PublicScoreFixture[] = [];
+  for (const feed of feeds) {
+    const selected = selectIndependentResultForMatch(
+      match,
+      feed.fixtures,
+      feed.allowOpenMatchdayConsensus === true,
+    );
+    if (selected.failure) {
+      return { result: null, confirmedBy: null, failure: selected.failure };
+    }
+    if (!selected.fixture) continue;
+    const fixture = selected.fixture;
+    if (observations.some((item) => item.source === fixture.source)) {
+      return { result: null, confirmedBy: null, failure: "INDEPENDENT_RESULT_PROVIDER_NOT_DISTINCT" };
+    }
+    for (const prior of observations) {
+      const confirmed = confirmPublicResult(match, [prior], [fixture]);
+      if (confirmed) {
+        return {
+          result: confirmed,
+          confirmedBy: prior.source + "+" + fixture.source,
+          failure: null,
+        };
+      }
+      const priorState = classifyPublicFixtureStatus(prior.status_short);
+      const currentState = classifyPublicFixtureStatus(fixture.status_short);
+      if (priorState !== currentState ||
+        (priorState === "finished" && (
+          prior.home_score !== fixture.home_score || prior.away_score !== fixture.away_score
+        )) ||
+        (priorState === "void" && prior.status_short !== fixture.status_short)) {
+        return { result: null, confirmedBy: null, failure: "INDEPENDENT_ALTERNATE_SCORE_OR_STATUS_MISMATCH" };
+      }
+    }
+    observations.push(fixture);
+  }
+  return { result: null, confirmedBy: null, failure: null };
+}
+
 export interface D1HighlightlyAlternateFeed {
   fixtures: PublicScoreFixture[];
   allowOpenMatchdayConsensus?: boolean;
@@ -1729,12 +1781,17 @@ export async function runD1AutomaticResultSync(
       // Exact-source disagreement, ambiguity or incomplete final data is never
       // overridden by another provider. When both original feeds are missing,
       // the separate Highlightly-plus-alternate path below still requires two sources.
-      if (!confirmed && !additionalFailure && (check.failure === "FOOTYNOMAD_MATCH_MISSING" || check.failure === "ESPN_MATCH_MISSING")) {
-        const primary = check.failure === "FOOTYNOMAD_MATCH_MISSING"
-          ? publicFeeds.espn
-          : publicFeeds.footyNomad;
+      const primaryFallbackFeed = check.failure === "FOOTYNOMAD_MATCH_MISSING"
+        ? publicFeeds.espn
+        : publicFeeds.footyNomad;
+      if (
+        !confirmed &&
+        !additionalFailure &&
+        (check.failure === "FOOTYNOMAD_MATCH_MISSING" || check.failure === "ESPN_MATCH_MISSING") &&
+        getExactPublicFixtures(match, primaryFallbackFeed).length === 1
+      ) {
+        const primary = primaryFallbackFeed;
         const primaryMatches = getExactPublicFixtures(match, primary);
-        if (primaryMatches.length === 1) {
           const openLigaMatches = getExactPublicFixtures(match, publicFeeds.openLigaDb.fixtures);
           if (openLigaMatches.length > 0) {
             const openLigaConfirmation = confirmPublicResult(match, primaryMatches, openLigaMatches);
@@ -1858,6 +1915,33 @@ export async function runD1AutomaticResultSync(
             }
             }
           }
+        } else if (
+          check.failure === "FOOTYNOMAD_MATCH_MISSING" &&
+          getExactPublicFixtures(match, publicFeeds.espn).length === 0 &&
+          !storedHighlightlyResults.has(match.id)
+        ) {
+          // Both primary public feeds are missing. Confirm only by a pair of
+          // distinct, exact alternate providers; one free feed alone is never enough.
+          const alternatePair = confirmD1IndependentAlternatePair(match, [
+            { fixtures: publicFeeds.openLigaDb.fixtures },
+            { fixtures: openMatchday.fixtures, allowOpenMatchdayConsensus: true },
+            { fixtures: publicFeeds.sportScore.fixtures },
+          ]);
+          if (alternatePair.result) {
+            confirmed = alternatePair.result;
+            confirmedBy = alternatePair.confirmedBy ?? "independent-alternates";
+            if (confirmedBy.includes("OpenLigaDB")) {
+              summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
+            }
+            if (confirmedBy.includes("OpenMatchday")) {
+              summary.openmatchday_confirmations = Number(summary.openmatchday_confirmations ?? 0) + 1;
+            }
+            if (confirmedBy.includes("SportScore")) {
+              summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
+            }
+          } else if (alternatePair.failure) {
+            additionalFailure = alternatePair.failure;
+          }
         } else if (storedHighlightlyResults.has(match.id)) {
             // Both FootyNomad and ESPN may be missing the exact fixture. In that
             // case, pair the saved Highlightly observation with one exact
@@ -1934,7 +2018,6 @@ export async function runD1AutomaticResultSync(
               additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
             }
         }
-      }
 
       if (!confirmed) {
         const reason = additionalFailure ?? check.failure ?? "UNKNOWN_CONFIRMATION_FAILURE";
