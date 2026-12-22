@@ -66,8 +66,9 @@ function statusLabel(value: string) {
       } as Record<string, string>)[status] ?? value;
 }
 
-function couponTypeLabel(value: unknown) {
+function couponTypeLabel(value: unknown, targetLegs?: number) {
   const type = String(value ?? "").trim().toUpperCase();
+  if (type === "MEGA" && Number(targetLegs) === 1) return "MEGA · częściowy 1/3";
   return type === "TADZIA" ? "Kupony Tadzia" : ["MAIN", "MEGA", "JACKPOT", "TEST"].includes(type) ? type : "—";
 }
 
@@ -490,7 +491,7 @@ function Kupony() {
 
                   <div className="mt-1 text-xs text-muted-foreground">
                     {new Date(coupon.created_at).toLocaleString("pl-BE")} ·{" "}
-                    {couponTypeLabel(coupon.coupon_type)} · {couponLegs.length} zdarzenia
+                    {couponTypeLabel(coupon.coupon_type,coupon.target_legs)} · {couponLegs.length} zdarzenia
                   </div>
                   {oddsIntegrity.hasMismatch && (
                     <div className="mt-2 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2 text-xs text-destructive">

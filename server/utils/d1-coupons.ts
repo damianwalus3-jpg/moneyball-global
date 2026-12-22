@@ -42,8 +42,7 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
     throw new Error("Nieprawidłowy typ kuponu.");
   }
   if (
-    (targetLegs === 1 && couponType !== "MAIN") ||
-    (targetLegs === 3 && couponType !== "MEGA" && couponType !== "JACKPOT" && couponType !== "TADZIA")
+    targetLegs === 3 && couponType !== "MEGA" && couponType !== "JACKPOT" && couponType !== "TADZIA"
   ) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
@@ -63,6 +62,15 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   const notes = notesValue == null ? null : typeof notesValue === "string" ? notesValue.trim() : null;
   if (notes != null && notes.length > 500) {
     throw new Error("Notatka kuponu może mieć maksymalnie 500 znaków.");
+  }
+  const isMarkedPartialMega = couponType === "MEGA" &&
+    targetLegs === 1 &&
+    notes?.startsWith("MEGA_PARTIAL_SINGLE_V1") === true;
+  if (targetLegs === 1 && couponType === "MEGA" && !isMarkedPartialMega) {
+    throw new Error("Kupon MEGA z jednym zdarzeniem wymaga jawnego znacznika częściowego.");
+  }
+  if (targetLegs === 1 && couponType !== "MAIN" && !isMarkedPartialMega) {
+    throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
   const scanRunIdValue = opts["scanRunId"];
   const scanRunId =

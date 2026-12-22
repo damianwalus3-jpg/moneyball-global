@@ -819,7 +819,10 @@ export async function createD1CouponBatch(
     throw new Error("Kupony Tadzia pozwalają zapisać maksymalnie jeden kupon dziennie.");
   }
   if (options.stake !== 5) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 €.");
-  if ((options.targetLegs === 1 && options.couponType !== "MAIN") ||
+  const isMarkedPartialMega = options.couponType === "MEGA" &&
+    options.targetLegs === 1 &&
+    String(options.notes ?? "").startsWith("MEGA_PARTIAL_SINGLE_V1");
+  if ((options.targetLegs === 1 && options.couponType !== "MAIN" && !isMarkedPartialMega) ||
       (options.targetLegs === 3 && options.couponType !== "MEGA" && options.couponType !== "JACKPOT" && options.couponType !== "TADZIA")) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
