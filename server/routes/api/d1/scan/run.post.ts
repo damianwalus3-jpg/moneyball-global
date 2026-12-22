@@ -5,6 +5,7 @@ import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/f
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
+import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
@@ -76,7 +77,7 @@ async function readFixtures(day:string):Promise<Fixture[]>{
   return [...new Map(fixtures.map(x=>[x.external_id,x])).values()];
 }
 type ApiFootballHistoryStats={teams_requested:number;fixtures_received:number;results_saved:number;skipped_reason:string|null};
-async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:string,raw:unknown):Promise<ApiFootballHistoryStats>{
+async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:string,raw:unknown,scanScope:"europe"|"global"="europe"):Promise<ApiFootballHistoryStats>{
   const stats:ApiFootballHistoryStats={teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:null};
   if(!Array.isArray(raw)){stats.skipped_reason="HISTORY_PAYLOAD_MISSING";return stats;}
   const rows=new Map<string,{competition:string;country:string;home_team:string;away_team:string;kickoff_at:string;home_score:number;away_score:number}>();
@@ -84,11 +85,14 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
     if(!item||typeof item!=="object")continue;
     const x=item as Record<string,unknown>,id=String(x["external_id"]??"").trim();
     const country=String(x["country"]??"").trim(),competition=String(x["competition"]??"").trim();
+    const leagueType=String(x["league_type"]??"").trim();
     const home=String(x["home_team"]??"").trim(),away=String(x["away_team"]??"").trim();
     const kickoff=new Date(String(x["kickoff_at"]??"")),hs=Number(x["home_score"]),as=Number(x["away_score"]);
+    const eligibleHistory=isEligibleApiFootballHistoryLookupRecord({
+      scan_scope:scanScope,country,competition,league_type:leagueType,home_team:home,away_team:away,gender:"men",
+    });
     if(!id||!country||!competition||!home||!away||home===away||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||
-      !Number.isSafeInteger(hs)||hs<0||!Number.isSafeInteger(as)||as<0||!isEuropeanFootballCountry(country)||!isEligibleApiFootballSeniorCompetition(country,competition,"league")||
-      isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
+      !Number.isSafeInteger(hs)||hs<0||!Number.isSafeInteger(as)||as<0||!eligibleHistory)continue;
     rows.set(id,{competition,country,home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),home_score:hs,away_score:as});
   }
   stats.fixtures_received=raw.length;
@@ -1117,7 +1121,7 @@ export default defineHandler(async(event)=>{
     const browserHistoryLookupRequested=Array.isArray(scanInput.api_football_history)||
       Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
     const historySyncBase=browserMode&&browserHistoryLookupRequested
-      ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history)
+      ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history,scanScope)
       : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"PERSISTENT_D1_HISTORY"};
     const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object" ? scanInput.api_football_history_stats as Record<string,unknown> : {};
     const historyRequested=Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0);
@@ -1467,7 +1471,9 @@ export default defineHandler(async(event)=>{
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
-          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY":(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
+          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly
+            ?historySyncBase.results_saved>0?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY+API_FOOTBALL_HISTORY":"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY"
+            :(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
           odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
