@@ -1436,8 +1436,8 @@ export default defineHandler(async(event)=>{
           NO_FRESH_QUOTE:"Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
           EV_BELOW_THRESHOLD:"Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
         } as const;
-        const rejection=globalAnalysisOnly?globalDisposition?.rejectionReason??null:rejectionReason?rejectionMessages[rejectionReason]:null;
         const globalDisposition=globalAnalysisOnly?globalBetaAnalysisDisposition():null;
+        const rejection=globalDisposition?globalDisposition.rejectionReason:rejectionReason?rejectionMessages[rejectionReason]:null;
         // The stored verdict remains non-selectable; the explicit decision
         // marker and coupon gate identify this row as a research forecast only.
         const verdict=globalDisposition?.verdict??(rejection?"ODRZUCONY":"WYBRANY");
