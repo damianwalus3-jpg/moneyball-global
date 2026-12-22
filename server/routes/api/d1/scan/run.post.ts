@@ -1132,7 +1132,8 @@ export default defineHandler(async(event)=>{
     const historyClientError=clientHistoryStats["error"]&&typeof clientHistoryStats["error"]==="object"
       ?clientHistoryStats["error"] as Record<string,unknown>:null;
     const historyComplete=!browserHistoryLookupRequested||
-      (clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError);
+      (clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError&&
+        !(historySyncBase.fixtures_received>0&&historySyncBase.results_saved===0));
     const historySync=browserHistoryLookupRequested?{
       teams_total:historyTotal,
       teams_requested:historyRequested,
