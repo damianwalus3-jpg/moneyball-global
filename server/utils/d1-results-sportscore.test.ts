@@ -139,7 +139,7 @@ describe("SportScore daily fetch", () => {
     expect(result.datesQueried).toEqual(["2026-12-21"]);
     expect(result.errors).toEqual([]);
     expect(result.fixtures).toHaveLength(1);
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(1);
     const url = new URL(urls[0]!);
     expect(url.origin).toBe("https://sportscore.com");
     expect(url.pathname).toBe("/api/v1/fixtures/");
@@ -164,7 +164,7 @@ describe("SportScore daily fetch", () => {
       { ...match, external_id: "late", kickoff_at: "2026-12-22T02:30:00+01:00" },
     ], fetcher);
     expect(result.datesQueried).toEqual(["2026-12-21", "2026-12-22"]);
-    expect(urls).toHaveLength(1);
+    expect(urls).toHaveLength(2);
   });
 
   it("rejects a response with an incomplete count rather than using a partial page", async () => {
