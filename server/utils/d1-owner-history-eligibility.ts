@@ -113,7 +113,7 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
     // tier-1/tier-2 catalogue; keep that source on its stricter existing gate.
     return isEligibleDomesticSeniorLeague(country, competition);
   }
-  if (source === "api-football" || source === "api-football-history") {
+  if (source === "api-football" || source === "api-football-history" || source === "api-football-global-history") {
     const internationalClub = /\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/i.test(competition);
     const cup = internationalClub || /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition);
     return isEligibleApiFootballGlobalSeniorCompetition(country, competition, cup ? "Cup" : "League");
