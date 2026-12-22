@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   mergeD1TablePages,
+  normalizeD1ImportRow,
   partitionD1PredictionRows,
   toD1ImportValue,
 } from "./d1-table-data";
@@ -67,5 +68,84 @@ describe("D1 import bindings", () => {
 
   it("rejects malformed prediction UUIDs before assigning a shard", () => {
     expect(() => partitionD1PredictionRows([{ id: "not-a-uuid" }], new Set())).toThrow(/Invalid UUID/);
+  });
+});
+
+
+describe("owner-scoped D1 backup row normalization", () => {
+  const columns = ["id", "owner_id", "match_id", "home_team", "status"];
+
+  it("injects the authenticated owner when the backup row omits owner_id", () => {
+    expect(normalizeD1ImportRow("matches", {
+      id: "match-1",
+      match_id: "external-1",
+      home_team: "Home FC",
+      status: "scheduled",
+    }, "owner-session", columns)).toEqual({
+      id: "match-1",
+      owner_id: "owner-session",
+      match_id: "external-1",
+      home_team: "Home FC",
+      status: "scheduled",
+    });
+  });
+
+  it("rejects rows explicitly belonging to another owner", () => {
+    expect(() => normalizeD1ImportRow("matches", {
+      id: "match-foreign",
+      owner_id: "owner-other",
+      home_team: "Foreign FC",
+    }, "owner-session", columns)).toThrow("IMPORT_ROW_WRONG_OWNER");
+  });
+
+  it("does not allow a backup to override the authenticated owner ID", () => {
+    expect(normalizeD1ImportRow("matches", {
+      id: "match-owned",
+      owner_id: "owner-session",
+      home_team: "Home FC",
+      injected_admin_column: "must-not-import",
+    }, "owner-session", columns)).toEqual({
+      id: "match-owned",
+      owner_id: "owner-session",
+      home_team: "Home FC",
+    });
+  });
+
+  it("ignores columns not present in the live target schema", () => {
+    expect(normalizeD1ImportRow("matches", {
+      id: "match-1",
+      owner_id: "owner-session",
+      home_team: "Home FC",
+      obsolete_column: "legacy",
+    }, "owner-session", ["id", "owner_id", "home_team"])).toEqual({
+      id: "match-1",
+      owner_id: "owner-session",
+      home_team: "Home FC",
+    });
+  });
+
+  it("skips system or shared Tracker categories without importing them as user-owned rows", () => {
+    expect(normalizeD1ImportRow("moneyball_tracker_categories", {
+      id: "system-category",
+      owner_id: null,
+      is_system: 1,
+    }, "owner-session", ["id", "owner_id", "is_system"])).toBeNull();
+    expect(normalizeD1ImportRow("moneyball_tracker_categories", {
+      id: "system-category-2",
+      owner_id: "owner-session",
+      is_system: true,
+    }, "owner-session", ["id", "owner_id", "is_system"])).toBeNull();
+  });
+
+  it("fails closed when the target schema cannot enforce IDs and ownership", () => {
+    expect(() => normalizeD1ImportRow("matches", {
+      id: "match-1", owner_id: "owner-session",
+    }, "owner-session", ["id", "home_team"])).toThrow("D1_TARGET_SCHEMA_UNAVAILABLE");
+    expect(() => normalizeD1ImportRow("matches", {
+      home_team: "Home FC",
+    }, "owner-session", columns)).toThrow("IMPORT_ROW_ID_REQUIRED");
+    expect(() => normalizeD1ImportRow("matches", {
+      id: "x".repeat(129),
+    }, "owner-session", columns)).toThrow("IMPORT_ROW_ID_REQUIRED");
   });
 });

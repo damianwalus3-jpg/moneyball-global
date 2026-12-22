@@ -10,7 +10,7 @@ import {
   type D1Statement,
 } from "../../../utils/d1-auth";
 import { predictionShardForUuid } from "../../../utils/d1-shards";
-import { partitionD1PredictionRows, toD1ImportValue } from "../../../utils/d1-table-data";
+import { normalizeD1ImportRow, partitionD1PredictionRows, toD1ImportValue } from "../../../utils/d1-table-data";
 
 const ALLOWED = new Set<string>(TABLES_IN_ORDER);
 const MAX_ROWS = 50;
@@ -64,37 +64,6 @@ async function selectReferencedPredictionIds(
   return found;
 }
 
-function normalizeRow(
-  table: TableName,
-  row: Record<string, unknown>,
-  ownerId: string,
-  columns: readonly string[],
-): Record<string, unknown> | null {
-  const id = row["id"];
-  if (typeof id !== "string" || !id.trim() || id.length > 128) {
-    throw new Error("IMPORT_ROW_ID_REQUIRED");
-  }
-  if (table === "moneyball_tracker_categories" &&
-      (row["is_system"] === true || Number(row["is_system"] ?? 0) === 1 || row["owner_id"] === null)) {
-    return null;
-  }
-  if (row["owner_id"] !== undefined && String(row["owner_id"]) !== ownerId) {
-    throw new Error("IMPORT_ROW_WRONG_OWNER");
-  }
-  const available = new Set(columns);
-  if (!available.has("id") || !available.has("owner_id")) throw new Error("D1_TARGET_SCHEMA_UNAVAILABLE");
-
-  const normalized: Record<string, unknown> = {};
-  for (const column of columns) {
-    if (column === "owner_id") {
-      normalized[column] = ownerId;
-    } else if (Object.prototype.hasOwnProperty.call(row, column)) {
-      normalized[column] = row[column];
-    }
-  }
-  return normalized;
-}
-
 async function applyBatch(db: D1DatabaseBinding, statements: D1Statement[]): Promise<number> {
   let changes = 0;
   for (let offset = 0; offset < statements.length; offset += 40) {
@@ -113,7 +82,7 @@ async function insertRows(
 ): Promise<number> {
   if (!rows.length) return 0;
   const columns = await liveColumns(db, table);
-  const normalized = rows.map((row) => normalizeRow(table, row, ownerId, columns)).filter(
+  const normalized = rows.map((row) => normalizeD1ImportRow(table, row, ownerId, columns)).filter(
     (row): row is Record<string, unknown> => row !== null,
   );
   const statements = normalized.map((row) => {
@@ -241,7 +210,7 @@ export default defineHandler(async (event) => {
           return jsonResponse({ ok: false, error: "IMPORT_CELL_TOO_LARGE", row: index + 1 }, 413);
         }
       }
-      const normalized = normalizeRow(table, raw, user.id, columns);
+      const normalized = normalizeD1ImportRow(table, raw, user.id, columns);
       if (normalized) validRows.push(normalized);
     }
     if (!validRows.length) return jsonResponse({ ok: true, inserted: 0, skipped: rows.length });
