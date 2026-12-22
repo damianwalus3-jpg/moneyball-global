@@ -302,8 +302,12 @@ function normalizeSportScoreCountry(value: unknown): string {
   return aliases[country] ?? country;
 }
 
-function normalizeSportScoreCompetition(value: unknown): string {
-  const competition = normalizeResultTeam(value);
+function normalizeSportScoreCompetition(value: unknown, country?: unknown): string {
+  let competition = normalizeResultTeam(value);
+  const countryName = normalizeSportScoreCountry(country);
+  if (countryName && competition.startsWith(countryName + " ")) {
+    competition = competition.slice(countryName.length + 1);
+  }
   const aliases: Record<string, string> = {
     "jupiler pro league": "pro league",
     "belgian pro league": "pro league",
@@ -395,7 +399,7 @@ export function parseSportScoreResults(
     const rowHome = canonicalTeamName(home);
     const rowAway = canonicalTeamName(away);
     const rowCountry = normalizeSportScoreCountry(country);
-    const rowCompetition = normalizeSportScoreCompetition(competition);
+    const rowCompetition = normalizeSportScoreCompetition(competition, country);
     const rowDay = brusselsDay(kickoff);
     const rowTime = Date.parse(kickoff);
 
@@ -403,7 +407,7 @@ export function parseSportScoreResults(
       if (canonicalTeamName(match.home_team) !== rowHome) return false;
       if (canonicalTeamName(match.away_team) !== rowAway) return false;
       if (normalizeSportScoreCountry(match.country) !== rowCountry) return false;
-      if (normalizeSportScoreCompetition(match.competition) !== rowCompetition) return false;
+      if (normalizeSportScoreCompetition(match.competition, match.country) !== rowCompetition) return false;
       if (brusselsDay(match.kickoff_at ?? null) !== rowDay) return false;
       const matchTime = Date.parse(String(match.kickoff_at ?? ""));
       return Number.isFinite(matchTime) && Math.abs(matchTime - rowTime) <= 3 * 60 * 60 * 1000;
@@ -438,45 +442,84 @@ export function parseSportScoreResults(
   );
 }
 
+function previousUtcDate(date: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const timestamp = Date.parse(date + "T00:00:00Z");
+  if (!Number.isFinite(timestamp)) return null;
+  return new Date(timestamp - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * The documented daily fixtures endpoint covers the full UTC calendar day
+ * (not just the latest 50 live/recent matches). Brussels local dates overlap
+ * two UTC dates, so query the previous UTC day and the named UTC day.
+ */
+export function getSportScoreUtcDatesForBrusselsDay(date: string): string[] {
+  const previous = previousUtcDate(date);
+  return previous ? [previous, date] : [];
+}
+
 export async function fetchSportScoreResults(
+  utcDates: string[],
   matches: Array<D1ResultMatchIdentity & {
     country?: string;
     competition?: string;
     gender?: string;
   }>,
   fetcher: typeof fetch = fetch,
-): Promise<{ fixtures: PublicScoreFixture[]; itemsReceived: number; errors: string[] }> {
-  if (matches.length === 0) return { fixtures: [], itemsReceived: 0, errors: [] };
-  try {
-    const response = await fetcher(
-      "https://sportscore.com/api/widget/matches/?sport=football&limit=50&src=moneyball-global",
-      {
-        headers: {
-          "Accept": "application/json",
-          "User-Agent": "MoneyballGlobal/2.0",
-        },
-        signal: AbortSignal.timeout(8_000),
+): Promise<{ fixtures: PublicScoreFixture[]; itemsReceived: number; datesQueried: string[]; errors: string[] }> {
+  if (matches.length === 0 || utcDates.length === 0) {
+    return { fixtures: [], itemsReceived: 0, datesQueried: [], errors: [] };
+  }
+  const dates = [...new Set(utcDates.filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))].slice(0, 2);
+  const responses = await Promise.allSettled(dates.map(async (date) => {
+    const params = new URLSearchParams({
+      sport: "football",
+      date,
+      limit: "500",
+      src: "moneyball-global",
+    });
+    const url = "https://sportscore.com/api/v1/fixtures/?" + params.toString();
+    const response = await fetcher(url, {
+      headers: {
+        "Accept": "application/json",
+        "User-Agent": "MoneyballGlobal/2.0",
       },
-    );
-    if (!response.ok) throw new Error("SportScore HTTP " + response.status);
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) throw new Error("SportScore " + date + " HTTP " + response.status);
     const payload: unknown = await response.json();
     const envelope = payload && typeof payload === "object" && !Array.isArray(payload)
       ? payload as SportScoreEnvelope
       : null;
-    const itemsReceived = Array.isArray(envelope?.matches) ? envelope.matches.length : 0;
-    if (!envelope || envelope.sport !== "football" || !Array.isArray(envelope.matches)) {
-      throw new Error("SportScore returned an invalid football matches envelope");
+    if (!envelope || envelope.sport !== "football" || envelope.date !== date || !Array.isArray(envelope.matches)) {
+      throw new Error("SportScore " + date + " returned an invalid daily fixtures envelope");
     }
     return {
+      date,
+      itemsReceived: envelope.matches.length,
       fixtures: parseSportScoreResults(envelope, matches),
-      itemsReceived,
-      errors: [],
     };
-  } catch (error) {
-    return {
-      fixtures: [],
-      itemsReceived: 0,
-      errors: ["SportScore: " + (error instanceof Error ? error.message : "request_failed")],
-    };
+  }));
+
+  const fixtures: PublicScoreFixture[] = [];
+  const errors: string[] = [];
+  let itemsReceived = 0;
+  const fixtureIds = new Map<string, number>();
+  for (let index = 0; index < responses.length; index += 1) {
+    const result = responses[index];
+    const date = dates[index];
+    if (!result || !date) continue;
+    if (result.status === "rejected") {
+      errors.push("SportScore " + date + ": " + (result.reason instanceof Error ? result.reason.message : "request_failed"));
+      continue;
+    }
+    itemsReceived += result.value.itemsReceived;
+    for (const fixture of result.value.fixtures) {
+      fixtureIds.set(fixture.external_match_id, (fixtureIds.get(fixture.external_match_id) ?? 0) + 1);
+      fixtures.push(fixture);
+    }
   }
+  const uniqueFixtures = fixtures.filter((fixture) => fixtureIds.get(fixture.external_match_id) === 1);
+  return { fixtures: uniqueFixtures, itemsReceived, datesQueried: dates, errors };
 }
