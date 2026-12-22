@@ -380,3 +380,23 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Post-merge main CI run `51014013610`: **SUCCESS**. Post-merge Cloudflare production deploy run `51014013679`: **SUCCESS**, including read-only production SQL smoke tests and final four-database verification (check workflow for detailed step results).
 - Important external preview note: Vercel reported a preview deployment rate limit on an earlier intermediate branch commit. This did not block the final Cloudflare Worker production deployment; final post-merge deployment workflow completed SUCCESS.
 - Remaining acceptance: user must refresh/reopen authenticated Android app and run a fresh Europe scan. Inspect actual chosen bookmaker/odds per leg, EV, and coupon history persistence. A coupon should only be created when candidates meet every unchanged safety threshold. The prior 09:35 screenshot scan had 9 matches, 632 imported odds, 84 quote-backed markets, zero Bwin/Belgian quotes, 6 distinct fixtures, and no generated coupons; do not treat that pre-change result as acceptance evidence for PR #462.
+
+
+### Authenticated Android scan evidence after PR #462 deployment — 22 Dec 2026, 09:47 CET
+
+User supplied screenshots from the production Android app after the global bookmaker selection release.
+
+Observed scan:
+- Europe scope: 9 matches analyzed; API-Football returned 87 fixtures, 9 matched the Europe filter, 72 excluded as outside Europe and 6 excluded as reserve/youth; 0 country/league mismatch and 0 kickoff-time mismatch.
+- Odds: 632 imported, pagination 8/8 complete; 9/9 fixtures covered; 84/84 model markets with a quote; 6 accepted bookmakers. All 84 selected decision quotes came from non-Belgian fallback bookmakers (Bwin 0, Belgian alternatives 0). The API-Football response named William Hill, Bet365, Marathonbet, BetVictor, Pinnacle and 1xBet.
+- Scan result: 11 approved market decisions, 79 rejected; rejection breakdown shown: 6 model without forecast, 61 P<=65%, 12 EV<+3%. No new predictions were written because this run reused frozen prediction rows; counters show 84 reused with locked odds, 6 rejected rows refreshed, 73 unchanged-odds re-evaluations. Do not equate 0 new rows with 0 forecasts available.
+- Generator: 16 candidate market selections across 6 distinct fixtures. MAIN exhausted candidates with final `MAIN_ODDS_BELOW_MINIMUM`; JACKPOT lacked 3 distinct legs at calibrated P>=75%; MEGA and TADZIA did not find complete 3-leg sets. No coupon was created.
+- Optional OddsPapi source is not configured (`ODDSPAPI_KEY_NOT_CONFIGURED`). This is not a failure of API-Football import: API-Football successfully returned six bookmakers and 632 odds. Do not require OddsPapi or add paid configuration without user approval.
+
+### Audit conclusions / next diagnostic gate
+- PR #462 all-bookmaker selection is active in production evidence: all 84 selected quotes were non-Belgian bookmakers, so the former Belgian-only/priority limitation is no longer the blocker.
+- The displayed 16 candidates are pre-authoritative coupon checks, not 16 guaranteed EV-qualified selections. Server still enforces exact fresh decision snapshot, calibrated P>65%, MAIN odds >=1.40, standard EV >=+3%, JACKPOT P>=75% and EV>=+5%, and 3 distinct fixtures for MEGA/TADZIA. The screenshot's zero coupons is consistent with server-side exhaustion, but the screenshot alone does not expose per-candidate odds/EV/calibration values and cannot prove which exact gate rejected every candidate.
+- `bookmaker_catalog_status: not_checked` is a separate catalogue metadata diagnostic; it does not contradict the observed bookmaker names returned with odds and must not be used to claim no bookmaker catalog exists.
+- Do not lower any probability, EV, odds, freshness, match-scope, unique-fixture, or history thresholds to force coupons. No source code change is justified solely by these aggregate screenshots.
+- Next required engineering diagnostic: expose a compact, server-derived candidate rejection audit grouped by coupon type and exact gate (fresh decision quote, MAIN floor, calibrated probability, EV, distinct fixtures, AKO band), including counts but no secret or user-private data. Then authenticated Android rescan should show exactly why each group had zero eligible combinations. Inspect the 16 candidate rows' stored `decision_quote_options`, selected quote, raw/effective probability and EV through owner-scoped read-only diagnostics before changing selection logic.
+- Acceptance remains incomplete: no generated coupon exists in this scan. Do not mark Stage 3 coupon-generation acceptance complete or increase its verified percentage based on deployment/CI alone.
