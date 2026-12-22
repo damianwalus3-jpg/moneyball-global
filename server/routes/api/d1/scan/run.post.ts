@@ -1,6 +1,7 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding, type D1WorkerEnv } from "../../../../utils/d1-auth";
 import { runD1StatementBatches } from "../../../../utils/d1-write-batches";
+import { persistD1ApiFootballHistoryRows } from "../../../../utils/d1-api-football-history-persistence";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
@@ -77,7 +78,7 @@ async function readFixtures(day:string):Promise<Fixture[]>{
   return [...new Map(fixtures.map(x=>[x.external_id,x])).values()];
 }
 type ApiFootballHistoryStats={teams_requested:number;fixtures_received:number;results_saved:number;skipped_reason:string|null};
-async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:string,raw:unknown,scanScope:"europe"|"global"="europe"):Promise<ApiFootballHistoryStats>{
+async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,raw:unknown,scanScope:"europe"|"global"="europe"):Promise<ApiFootballHistoryStats>{
   const stats:ApiFootballHistoryStats={teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:null};
   if(!Array.isArray(raw)){stats.skipped_reason="HISTORY_PAYLOAD_MISSING";return stats;}
   const historySource=scanScope==="global"?"API-Football-Global-History":"API-Football-History";
@@ -99,22 +100,8 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
   }
   stats.fixtures_received=raw.length;
   if(!rows.size){stats.skipped_reason="NO_ELIGIBLE_FINISHED_RESULTS";return stats;}
-  const existing=await db.prepare("SELECT id,external_id FROM matches WHERE owner_id=? AND source=?").bind(owner,historySource).all<Record<string,unknown>>();
-  const byExternal=new Map((existing.results??[]).map(row=>[String(row["external_id"]),String(row["id"])]));
-  const now=new Date().toISOString(),statements=[] as ReturnType<typeof db.prepare>[];
-  for(const [externalId,row] of rows){
-    const matchId=byExternal.get(externalId)??crypto.randomUUID();
-    if(!byExternal.has(externalId)){
-      const localDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(row.kickoff_at));
-      statements.push(db.prepare("INSERT INTO matches (id,owner_id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status,created_at,updated_at,league,kickoff_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(matchId,owner,scanId,externalId,historySource,row.competition,row.country,"men",row.home_team,row.away_team,row.kickoff_at,"finished",now,now,row.competition,localDate));
-    }
-    const outcome=row.home_score>row.away_score?"1":row.home_score<row.away_score?"2":"X";
-    statements.push(db.prepare("INSERT INTO match_results (id,owner_id,match_id,home_score,away_score,outcome_1x2,verified,source,finished_at,verified_at,created_at,home_goals,away_goals) VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?) ON CONFLICT(owner_id,match_id) DO UPDATE SET home_score=excluded.home_score,away_score=excluded.away_score,outcome_1x2=excluded.outcome_1x2,verified=1,source=excluded.source,finished_at=excluded.finished_at,verified_at=excluded.verified_at,home_goals=excluded.home_goals,away_goals=excluded.away_goals")
-      .bind(crypto.randomUUID(),owner,matchId,row.home_score,row.away_score,outcome,historySource,row.kickoff_at,now,now,row.home_score,row.away_score));
-  }
-  await runD1StatementBatches(db,statements,{batchSize:40,pauseMs:75});
-  stats.results_saved=rows.size;stats.teams_requested=Number(new Set((raw as Record<string,unknown>[]).map(x=>String(x["team_id"]??"")).filter(Boolean)).size);
+  stats.results_saved=await persistD1ApiFootballHistoryRows(db,owner,rows,historySource);
+  stats.teams_requested=Number(new Set((raw as Record<string,unknown>[]).map(x=>String(x["team_id"]??"")).filter(Boolean)).size);
   return stats;
 }
 async function readHistory(db:D1DatabaseBinding,owner:string,scanScope:"europe"|"global"="europe"):Promise<HistoricalMatchRow[]>{
@@ -1126,7 +1113,7 @@ export default defineHandler(async(event)=>{
       Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
     scanStage="PERSIST_GLOBAL_OR_EUROPE_HISTORY";
     const historySyncBase=browserMode&&browserHistoryLookupRequested
-      ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history,scanScope)
+      ? await syncApiFootballHistory(db,user.id,scanInput.api_football_history,scanScope)
       : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"PERSISTENT_D1_HISTORY"};
     const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object" ? scanInput.api_football_history_stats as Record<string,unknown> : {};
     const historyRequested=Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0);
