@@ -108,6 +108,64 @@ describe("D1 prediction settlement", () => {
 });
 
 
+describe("complete active-market settlement matrix", () => {
+  it.each([
+    ["1X2 home", "1X2", "1", 2, 0, "won"],
+    ["1X2 draw", "1X2", "X", 1, 1, "won"],
+    ["1X2 away", "1X2", "2", 0, 2, "won"],
+    ["1X2 incorrect home", "1X2", "1", 0, 2, "lost"],
+    ["double chance 1X on home", "DOUBLE_CHANCE", "1X", 2, 0, "won"],
+    ["double chance 1X on draw", "DOUBLE_CHANCE", "1X", 1, 1, "won"],
+    ["double chance 1X against away", "DOUBLE_CHANCE", "1X", 0, 2, "lost"],
+    ["double chance X2 on draw", "DC", "X2", 1, 1, "won"],
+    ["double chance X2 on away", "DC", "X2", 0, 2, "won"],
+    ["double chance X2 against home", "DC", "X2", 2, 0, "lost"],
+    ["double chance 12 on home", "DOUBLE_CHANCE", "12", 2, 0, "won"],
+    ["double chance 12 on away", "DOUBLE_CHANCE", "12", 0, 2, "won"],
+    ["double chance 12 against draw", "DOUBLE_CHANCE", "12", 1, 1, "lost"],
+    ["BTTS yes when both score", "GOALS", "BTTS_YES", 2, 1, "won"],
+    ["BTTS yes when away scores zero", "GOALS", "BTTS_YES", 2, 0, "lost"],
+    ["BTTS no when one side scores zero", "GOALS", "BTTS_NO", 0, 2, "won"],
+    ["BTTS no when both score", "GOALS", "BTTS_NO", 1, 1, "lost"],
+    ["over 1.5 at two goals", "GOALS", "OVER_1.5", 1, 1, "won"],
+    ["under 1.5 at one goal", "GOALS", "UNDER_1.5", 1, 0, "won"],
+    ["over 2.5 at three goals", "GOALS", "OVER_2.5", 2, 1, "won"],
+    ["under 2.5 at two goals", "GOALS", "UNDER_2.5", 1, 1, "won"],
+    ["over 3.5 at four goals", "GOALS", "OVER_3.5", 2, 2, "won"],
+    ["under 3.5 at three goals", "GOALS", "UNDER_3.5", 2, 1, "won"],
+  ] as const)(
+    "calculates %s from the confirmed full-time score",
+    (_label, market, selection, home, away, expected) => {
+      expect(calculateD1PredictionSettlement(market, selection, home, away)).toBe(expected);
+    },
+  );
+
+  it.each([
+    ["production DOUBLE_CHANCE / 1X", "DOUBLE_CHANCE", "1X", 1, 1, "won"],
+    ["production GOALS / BTTS_YES", "GOALS", "BTTS_YES", 2, 1, "won"],
+    ["production GOALS / BTTS_YES losing case", "GOALS", "BTTS_YES", 2, 0, "lost"],
+  ] as const)(
+    "resolves the stored coupon market snapshot: %s",
+    (_label, market, selection, home, away, expected) => {
+      expect(resolveD1PredictionSettlementStatus(
+        "pending", market, selection, { home, away }, null,
+      )).toBe(expected);
+    },
+  );
+
+  it("does not settle invalid scores, unsupported markets or ambiguous selections", () => {
+    expect(calculateD1PredictionSettlement("DOUBLE_CHANCE", "1X", -1, 0)).toBeNull();
+    expect(calculateD1PredictionSettlement("GOALS", "BTTS_YES", 1.5, 1)).toBeNull();
+    expect(calculateD1PredictionSettlement("GOALS", "ASIAN_HANDICAP", 2, 1)).toBeNull();
+    expect(resolveD1PredictionSettlementStatus(
+      "pending", "GOALS", "YES", { home: 2, away: 1 }, null,
+    )).toBeNull();
+    expect(resolveD1PredictionSettlementStatus(
+      "pending", "DOUBLE_CHANCE", "1X", null, null,
+    )).toBeNull();
+  });
+});
+
 describe("retry-safe D1 prediction settlement", () => {
   const result = { home: 2, away: 1 };
 
