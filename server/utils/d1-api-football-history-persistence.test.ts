@@ -5,6 +5,7 @@ import { persistD1ApiFootballHistoryRows } from "./d1-api-football-history-persi
 function fakeDatabase(existingRows: Record<string, unknown>[] = []) {
   const batches: string[][] = [];
   const binds: unknown[][][] = [];
+  const insertedMatchIds = new Set<string>();
   const db = {
     prepare: vi.fn((query: string) => {
       let values: unknown[] = [];
@@ -13,7 +14,19 @@ function fakeDatabase(existingRows: Record<string, unknown>[] = []) {
         bind(...input: unknown[]) { values = input; return this; },
         async first() { return null; },
         async all() {
-          return { success: true, results: query.includes("SELECT id,external_id FROM matches") ? existingRows : [] };
+          if (query.includes("SELECT id,external_id FROM matches")) {
+            return { success: true, results: existingRows };
+          }
+          if (query.includes("SELECT id FROM matches WHERE owner_id=")) {
+            return {
+              success: true,
+              results: [
+                ...existingRows,
+                ...[...insertedMatchIds].map(id => ({ id })),
+              ],
+            };
+          }
+          return { success: true, results: [] };
         },
         async run() { return { success: true, meta: { changes: 1 } }; },
         get values() { return values; },
@@ -23,6 +36,11 @@ function fakeDatabase(existingRows: Record<string, unknown>[] = []) {
     batch: vi.fn(async (statements: D1Statement[]) => {
       batches.push(statements.map(statement => (statement as unknown as { query: string }).query));
       binds.push(statements.map(statement => (statement as unknown as { values: unknown[] }).values));
+      for (const statement of statements) {
+        const query = (statement as unknown as { query: string }).query;
+        const values = (statement as unknown as { values: unknown[] }).values;
+        if (query.includes("INSERT INTO matches")) insertedMatchIds.add(String(values[0]));
+      }
       return statements.map(() => ({ success: true, meta: { changes: 1 } } as D1Result));
     }),
   } as unknown as D1DatabaseBinding;
