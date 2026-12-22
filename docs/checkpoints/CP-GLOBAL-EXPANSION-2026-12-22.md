@@ -51,6 +51,6 @@
 
 ## Current status
 
-- Branch contains a bounded history-depth improvement and tests/UI copy updates.
-- PR and CI/deployment status are not yet established.
+- Branch contains a bounded history-depth improvement, regression expectations, Android explanatory copy and this staged roadmap.
+- PR #468 is open. Moneyball CI run 51034125766 was triggered against the earlier PR head and is still in progress; because the branch was updated after that run checked out its commit, a fresh exact-head CI result is still required. Vercel reports its existing 24-hour deployment rate limit; this is not a Moneyball build result.
 - Stage 3 remains at the last canonical checkpoint value until the existing Android/production E2E gates are verified.
