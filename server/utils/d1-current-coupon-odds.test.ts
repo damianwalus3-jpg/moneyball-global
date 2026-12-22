@@ -157,7 +157,7 @@ describe("selectFreshDecisionQuoteForCoupon", () => {
         ],
       },
     };
-    expect(selectScanDecision(prediction, 1.4)?.id).toBe("unibet-qualified");
+    expect(selectScanDecision(prediction, 1.4)?.id).toBe("pinnacle-higher-ev");
     expect(selectScanDecision(prediction, 1.4)?.odds).toBe(1.5);
   });
 
@@ -212,7 +212,7 @@ describe("selectFreshCurrentCouponQuote", () => {
     expect(selectFreshCurrentCouponQuote([lower, higher], now)?.id).toBe("higher");
   });
 
-  it("chooses a Belgian current quote when Bwin no longer meets the +3% EV gate", () => {
+  it("chooses the highest qualifying EV across all bookmakers", () => {
     const bwin = { ...fresh, id: "bwin-low-ev", bookmaker: "Bwin Belgium", odds: 1.4 };
     const unibet = { ...fresh, id: "unibet-qualified", bookmaker: "Unibet", odds: 1.5 };
     const pinnacle = { ...fresh, id: "pinnacle-higher-ev", bookmaker: "Pinnacle", odds: 1.8 };
@@ -220,19 +220,19 @@ describe("selectFreshCurrentCouponQuote", () => {
       .toBe("unibet-qualified");
   });
 
-  it("prefers an eligible bookmaker quote at or above the MAIN 1.40 floor over a shorter Bwin quote", () => {
+  it("chooses the best EV across all bookmakers after applying the MAIN 1.40 floor", () => {
     const bwin = { ...fresh, id: "bwin-below-main-floor", bookmaker: "Bwin Belgium", odds: 1.32 };
     const unibet = { ...fresh, id: "unibet-main-floor", bookmaker: "Unibet", odds: 1.5 };
     const pinnacle = { ...fresh, id: "pinnacle-main-floor", bookmaker: "Pinnacle", odds: 1.8 };
     expect(selectFreshCouponQuoteForExpectedValue([bwin, pinnacle, unibet], 70, now, 0.03, 1.4)?.id)
-      .toBe("unibet-main-floor");
+      .toBe("pinnacle-main-floor");
   });
 
-  it("keeps the preferred current quote when every bookmaker is below the MAIN floor for an explicit rejection", () => {
+  it("keeps the highest available quote when every bookmaker is below the MAIN floor for an explicit rejection", () => {
     const bwin = { ...fresh, id: "bwin-below-floor-only", bookmaker: "Bwin Belgium", odds: 1.32 };
     const unibet = { ...fresh, id: "unibet-below-floor-only", bookmaker: "Unibet", odds: 1.38 };
     expect(selectFreshCouponQuoteForExpectedValue([unibet, bwin], 70, now, 0.03, 1.4)?.id)
-      .toBe("bwin-below-floor-only");
+      .toBe("unibet-below-floor-only");
   });
 
   it("supports a stricter +5% EV threshold for Kupony Tadzia", () => {
@@ -240,21 +240,21 @@ describe("selectFreshCurrentCouponQuote", () => {
     const unibet = { ...fresh, id: "unibet-five-plus", bookmaker: "Unibet", odds: 1.51 };
     const pinnacle = { ...fresh, id: "pinnacle-high", bookmaker: "Pinnacle", odds: 1.8 };
     expect(selectFreshCouponQuoteForExpectedValue([bwin, pinnacle, unibet], 70, now, 0.05)?.id)
-      .toBe("unibet-five-plus");
+      .toBe("pinnacle-high");
   });
 
-  it("keeps Bwin when its current price clears +3% despite a higher fallback price", () => {
+  it("selects the highest qualifying EV even when Bwin also clears +3%", () => {
     const bwin = { ...fresh, id: "bwin-qualified", bookmaker: "Bwin", odds: 1.6 };
     const unibet = { ...fresh, id: "unibet-higher", bookmaker: "Unibet", odds: 1.9 };
     expect(selectFreshCouponQuoteForExpectedValue([unibet, bwin], 70, now)?.id)
-      .toBe("bwin-qualified");
+      .toBe("unibet-higher");
   });
 
-  it("retains the preferred fresh price for a transparent rejection when no price clears EV", () => {
+  it("retains the highest-EV fresh price for a transparent rejection when no price clears EV", () => {
     const bwin = { ...fresh, id: "bwin-no-value", bookmaker: "Bwin", odds: 1.2 };
     const unibet = { ...fresh, id: "unibet-no-value", bookmaker: "Unibet", odds: 1.25 };
     expect(selectFreshCouponQuoteForExpectedValue([unibet, bwin], 70, now)?.id)
-      .toBe("bwin-no-value");
+      .toBe("unibet-no-value");
   });
 
   it("does not mistake stale, future, suspended, fair-market or incomplete quotes for current prices", () => {
