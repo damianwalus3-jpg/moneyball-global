@@ -666,6 +666,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
     expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(result.api_football_account?.requests_per_minute_remaining).toBeNull();
+    expect(result.api_football_scan_scope).toBe("europe");
     expect(result.api_football_history).toMatchObject([
       { external_id: "7001", team_id: "2010", home_team: "Arsenal", away_team: "Tottenham", home_score: 2, away_score: 1 },
     ]);
