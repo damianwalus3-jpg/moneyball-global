@@ -278,3 +278,5 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Post-merge Moneyball CI #3342 (run `51009309941`) is in progress. Cloudflare production deploy workflow #1655 (run `51009310071`) is also in progress; at last observation it was applying additive D1 migrations to all four production databases. Do not claim production deployment complete until deploy step and post-deploy SQL checks pass.
 - Vercel free-plan deployment quota remains exhausted, but the Cloudflare preview has deployed, so Vercel is no longer blocking this fix's preview verification.
 - Stage 3 remains **94.0%** pending post-merge CI/deploy, production SQL verification and authenticated Android Europe scan proving current quote snapshots feed coupon generation. Do not inflate percentage based on merge alone.
+
+- Follow-up observation: production deployment workflow #1655 completed the **additive D1 migrations on all four production databases successfully**. Its test step is now running. Post-merge CI #3342 has passed its full test step and is currently on TypeScript. Build/deploy/SQL smoke checks remain pending.
