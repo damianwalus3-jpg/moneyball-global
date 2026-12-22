@@ -28,10 +28,11 @@ function mockDatabase(
 describe("durable TheSportsDB rate-limit circuit breaker", () => {
   const now = new Date("2026-12-22T16:00:00.000Z");
 
-  it("uses exponential cooldown with a strict 24-hour ceiling", () => {
+  it("uses a short exponential cooldown with a strict 15-minute ceiling", () => {
     expect(nextD1TheSportsDbCooldownMs(1)).toBe(D1_THESPORTSDB_RATE_LIMIT_BASE_COOLDOWN_MS);
     expect(nextD1TheSportsDbCooldownMs(2)).toBe(2 * D1_THESPORTSDB_RATE_LIMIT_BASE_COOLDOWN_MS);
-    expect(nextD1TheSportsDbCooldownMs(3)).toBe(4 * D1_THESPORTSDB_RATE_LIMIT_BASE_COOLDOWN_MS);
+    expect(nextD1TheSportsDbCooldownMs(3)).toBe(8 * 60 * 1000);
+    expect(nextD1TheSportsDbCooldownMs(4)).toBe(D1_THESPORTSDB_RATE_LIMIT_MAX_COOLDOWN_MS);
     expect(nextD1TheSportsDbCooldownMs(99)).toBe(D1_THESPORTSDB_RATE_LIMIT_MAX_COOLDOWN_MS);
     expect(nextD1TheSportsDbCooldownMs(Number.NaN)).toBe(D1_THESPORTSDB_RATE_LIMIT_BASE_COOLDOWN_MS);
   });
