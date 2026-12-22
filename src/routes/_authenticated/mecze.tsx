@@ -466,6 +466,9 @@ function Mecze(){
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" +"+count).join(", ");
    if(result.global_analysis_only){
     toast.success("GLOBAL BETA · "+result.matches_found+" meczów światowych · przedmeczowe: "+(result.global_analysis_fixtures_analyzed??coverage?.analyzed??0)+" · live/zakończone: "+(result.global_analysis_fixtures_not_pre_match??coverage?.not_pre_match??0)+" · wyliczone rynki modelu: "+(result.global_analysis_markets??0)+" · prognozy utworzone: "+(result.global_analysis_forecasts_created??0)+" · zaktualizowane: "+(result.global_analysis_forecasts_updated??0)+" · z wystarczającą historią: "+(result.global_analysis_fixtures_with_history??0)+" · bez historii: "+(result.global_analysis_fixtures_without_history??0)+" · kursy i kupony pominięte.");
+    if(result.history_sync){
+     toast.info("Historia API-Football · zapisano "+result.history_sync.results_saved+" wyników · zapytania "+result.history_sync.teams_requested+"/"+result.history_sync.teams_total+" · cache "+result.history_sync.cached_teams+" · oczekuje "+result.history_sync.teams_pending+(result.history_sync.skipped_reason?" · "+result.history_sync.skipped_reason:"")+".");
+    }
    }else{
     toast.success("Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
      (fixtureFilterSummary?" · odfiltrowane przez API: "+fixtureFilterSummary:"")+
