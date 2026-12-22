@@ -12,7 +12,8 @@ describe("API-Football safe diagnostics", () => {
     expect(isSupportedApiFootballRequestPath("/status")).toBe(true);
     expect(isSupportedApiFootballRequestPath("/odds?date=2026-12-20")).toBe(true);
     expect(isSupportedApiFootballRequestPath("/fixtures?date=2026-12-20&timezone=Europe%2FBrussels")).toBe(true);
-    expect(isSupportedApiFootballRequestPath("/leagues?season=2026&page=1")).toBe(true);
+    expect(isSupportedApiFootballRequestPath("/leagues?season=2026")).toBe(true);
+    expect(isSupportedApiFootballRequestPath("/leagues?season=2026&page=1")).toBe(false);
     expect(isSupportedApiFootballRequestPath("/standings?league=39&season=2026")).toBe(true);
     expect(isSupportedApiFootballRequestPath("//fixtures/statistics?fixture=123")).toBe(false);
   });
