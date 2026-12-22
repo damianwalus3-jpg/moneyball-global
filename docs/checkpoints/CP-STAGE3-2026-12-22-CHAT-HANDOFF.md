@@ -268,3 +268,13 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Cloudflare PR build for code SHA `1981a0d` is reported as **Building / not deployed yet**; no preview URL or successful preview result has been reported yet. Vercel preview is blocked by its free-plan daily API deployment limit (>100 deployments; retry after 24 hours).
 - Do not claim production deployment or end-to-end coupon success yet. After Cloudflare preview completes, merge/deploy only after confirming the deployed revision, then require authenticated Android Europe scan to prove current decision quote snapshots and coupon generation/validation on real data.
 - Stage 3 remains **94.0%** until Cloudflare preview/deployment and Android end-to-end verification are complete.
+
+
+### PR #460 merged — production verification in progress (22 Dec 2026)
+
+- PR #460 was successfully squash-merged into `main`. Merge commit: `a6cbf47ca43bbfdf2ad0a9dfeff019d2ab50f9e1`.
+- Pre-merge CI #3341 passed all checks: tests, TypeScript, build, Cron handler validation and Wrangler dry-run. CI #3339 also passed.
+- Cloudflare preview for checkpoint head `1d3f80c` deployed successfully at `https://2cdfe79d-moneyball-global.damianwalus3.workers.dev`. A public unauthenticated fetch returns `login_required`, as expected for the protected app; authenticated end-to-end verification is still outstanding.
+- Post-merge Moneyball CI #3342 (run `51009309941`) is in progress. Cloudflare production deploy workflow #1655 (run `51009310071`) is also in progress; at last observation it was applying additive D1 migrations to all four production databases. Do not claim production deployment complete until deploy step and post-deploy SQL checks pass.
+- Vercel free-plan deployment quota remains exhausted, but the Cloudflare preview has deployed, so Vercel is no longer blocking this fix's preview verification.
+- Stage 3 remains **94.0%** pending post-merge CI/deploy, production SQL verification and authenticated Android Europe scan proving current quote snapshots feed coupon generation. Do not inflate percentage based on merge alone.
