@@ -34,7 +34,7 @@ export function mapStoredDiscoveredFixture(
       !Number.isFinite(kickoffAt.getTime()) || brusselsFixtureDate(kickoffAt) !== day ||
       (gender && !["men", "male", "mens", "m"].includes(gender))) return null;
 
-  const competitionType = /\\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup|shield|taca)\\b/i.test(competition)
+  const competitionType = /\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup|shield|taca)\b/i.test(competition)
     ? "cup" : "league";
   if (!isGeographicEuropeCountry(country) ||
       !isEligibleApiFootballSeniorCompetition(country, competition, competitionType) ||
