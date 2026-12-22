@@ -520,7 +520,7 @@ function Mecze(){
     toast.error("Najpierw wklej i zapisz klucz API-Football.");
     return;
    }
-   autoScanAttemptedDate.current=today;
+   if(scanScope==="europe")autoScanAttemptedDate.current=today;
    scan.mutate(scanScope);
   }catch(e){
    toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");
