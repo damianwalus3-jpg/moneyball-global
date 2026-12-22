@@ -17,7 +17,7 @@ function fakeDatabase(existingRows: Record<string, unknown>[] = []) {
             return { success: true, results: existingRows };
           }
           if (query.includes("SELECT id,owner_id FROM matches")) {
-            return { success: true, results: values.slice(1).map(id => ({ id, owner_id: "owner-1" })) };
+            return { success: true, results: values.map(id => ({ id, owner_id: "owner-1" })) };
           }
           return { success: true, results: [] };
         },
