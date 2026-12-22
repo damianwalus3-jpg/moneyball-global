@@ -182,6 +182,62 @@ describe("selectFreshDecisionQuoteForCoupon", () => {
     expect(selectScanDecision(prediction, 1.4)?.id).toBe("unibet-captured-qualified");
     expect(selectScanDecision(prediction, 1.4)?.odds).toBe(1.5);
   });
+  it("uses a fresh captured alternative when the separately stored primary has expired", () => {
+    const prediction = {
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_captured_at: "2026-12-18T03:59:00.000Z",
+        decision_quote_provider_polled_at: "2026-12-18T03:59:00.000Z",
+        decision_quote_price_timestamp: "2026-12-18T03:58:00.000Z",
+        decision_quote_options: [{
+          id: "fresh-unibet-alternative",
+          odds: 1.8,
+          provider: "API-Football",
+          bookmaker: "Unibet",
+          phase: "prematch",
+          suspended: false,
+          mapped_market: "1X2",
+          mapped_selection: "1",
+          captured_at: "2026-12-18T09:56:00.000Z",
+          provider_polled_at: "2026-12-18T09:56:00.000Z",
+          price_timestamp: "2026-12-18T09:55:00.000Z",
+        }],
+      },
+    };
+    expect(selectScanDecision(prediction)?.id).toBe("fresh-unibet-alternative");
+    expect(selectScanDecision(prediction)?.bookmaker).toBe("Unibet");
+  });
+
+  it("compares the separately stored primary even when it falls outside the 30-option snapshot cap", () => {
+    const options = Array.from({ length: 30 }, (_, index) => ({
+      id: "capped-option-" + index,
+      odds: 1.5,
+      provider: "API-Football",
+      bookmaker: "Bookmaker " + index,
+      phase: "prematch",
+      suspended: false,
+      mapped_market: "1X2",
+      mapped_selection: "1",
+      captured_at: "2026-12-18T09:56:00.000Z",
+      provider_polled_at: "2026-12-18T09:56:00.000Z",
+      price_timestamp: "2026-12-18T09:55:00.000Z",
+    }));
+    const prediction = {
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_id: "primary-outside-capped-options",
+        decision_quote_odds: 2.2,
+        decision_quote_bookmaker: "Pinnacle",
+        decision_quote_options_complete: false,
+        decision_quote_options: options,
+      },
+    };
+    expect(selectScanDecision(prediction)?.id).toBe("primary-outside-capped-options");
+    expect(selectScanDecision(prediction)?.odds).toBe(2.2);
+  });
+
   it("does not use a manual quote through the provider snapshot path", () => {
     expect(selectScanDecision({
       ...scanDecisionPrediction,
