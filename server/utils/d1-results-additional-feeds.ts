@@ -270,3 +270,211 @@ export async function fetchOpenLigaDbResults(
   }
   return { fixtures, leaguesQueried, errors };
 }
+
+
+interface SportScoreMatch {
+  home?: string;
+  away?: string;
+  home_score?: string | number | null;
+  away_score?: string | number | null;
+  status?: string;
+  status_text?: string;
+  time?: string;
+  competition?: string;
+  country?: string;
+  url?: string;
+}
+
+interface SportScoreEnvelope {
+  sport?: string;
+  count?: number;
+  matches?: SportScoreMatch[];
+}
+
+function normalizeSportScoreCountry(value: unknown): string {
+  const country = normalizeResultTeam(value);
+  const aliases: Record<string, string> = {
+    deutschland: "germany",
+    turkiye: "turkey",
+    czechia: "czech republic",
+    "republic of ireland": "ireland",
+  };
+  return aliases[country] ?? country;
+}
+
+function normalizeSportScoreCompetition(value: unknown): string {
+  const competition = normalizeResultTeam(value);
+  const aliases: Record<string, string> = {
+    "jupiler pro league": "pro league",
+    "belgian pro league": "pro league",
+    "english premier league": "premier league",
+    "uefa champions league": "champions league",
+    "uefa europa league": "europa league",
+    "uefa conference league": "conference league",
+    "uefa europa conference league": "conference league",
+  };
+  return aliases[competition] ?? competition;
+}
+
+function mapSportScoreStatus(value: unknown): string | null {
+  const status = String(value ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+  if (["finished", "full_time", "ft", "aet", "pen"].includes(status)) return "FT";
+  if (["live", "in_progress", "inplay", "1h", "2h", "ht", "et", "pens"].includes(status)) return "LIVE";
+  if (["upcoming", "not_started", "scheduled", "ns"].includes(status)) return "NS";
+  if (["postponed", "pst"].includes(status)) return "PST";
+  if (["cancelled", "canceled", "canc"].includes(status)) return "CANC";
+  if (["abandoned", "abd"].includes(status)) return "ABD";
+  return null;
+}
+
+function sportScoreMatchId(value: unknown): string | null {
+  const raw = String(value ?? "").trim();
+  if (!raw || raw.length > 300) return null;
+  try {
+    const url = new URL(raw, "https://sportscore.com");
+    if (url.origin !== "https://sportscore.com" || !url.pathname.startsWith("/football/match/")) return null;
+    const id = url.pathname.split("/").filter(Boolean).at(-1) ?? "";
+    return /^[a-z0-9]{10,24}$/i.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parse only exact Moneyball fixtures from SportScore's documented keyless
+ * live/recent feed. Country, competition, home/away order, Brussels date and
+ * kickoff are all required; ambiguous rows are discarded.
+ */
+export function parseSportScoreResults(
+  payload: unknown,
+  matches: Array<D1ResultMatchIdentity & {
+    country?: string;
+    competition?: string;
+    gender?: string;
+  }>,
+): PublicScoreFixture[] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
+  const envelope = payload as SportScoreEnvelope;
+  if (String(envelope.sport ?? "").toLowerCase() !== "football" || !Array.isArray(envelope.matches)) return [];
+
+  const eligibleMatches = matches.filter((match) => {
+    const gender = String(match.gender ?? "men").trim().toLowerCase();
+    return gender === "men" &&
+      Boolean(String(match.country ?? "").trim()) &&
+      Boolean(String(match.competition ?? "").trim()) &&
+      !/(women|female|\bu\s?\d{1,2}\b|youth|academy|reserve|university|junior)/i.test(
+        [match.home_team, match.away_team, match.competition].join(" "),
+      );
+  });
+
+  const candidates = new Map<string, PublicScoreFixture[]>();
+  for (const raw of envelope.matches) {
+    if (!raw || typeof raw !== "object") continue;
+    const home = String(raw.home ?? "").trim();
+    const away = String(raw.away ?? "").trim();
+    const country = String(raw.country ?? "").trim();
+    const competition = String(raw.competition ?? "").trim();
+    const kickoffRaw = String(raw.time ?? "").trim();
+    const kickoff = Number.isFinite(Date.parse(kickoffRaw))
+      ? new Date(kickoffRaw).toISOString()
+      : null;
+    const status = mapSportScoreStatus(raw.status);
+    const id = sportScoreMatchId(raw.url);
+    const homeScore = parseScore(raw.home_score);
+    const awayScore = parseScore(raw.away_score);
+
+    if (!home || !away || !country || !competition || !kickoff || !status || !id) continue;
+    if (status === "FT" && (homeScore === null || awayScore === null)) continue;
+
+    const rowHasNonSeniorSignal =
+      /(women|female|\bu\s?\d{1,2}\b|youth|academy|reserve|university|junior)/i.test(
+        [home, away, competition].join(" "),
+      );
+    if (rowHasNonSeniorSignal) continue;
+
+    const rowHome = normalizeResultTeam(home);
+    const rowAway = normalizeResultTeam(away);
+    const rowCountry = normalizeSportScoreCountry(country);
+    const rowCompetition = normalizeSportScoreCompetition(competition);
+    const rowDay = brusselsDay(kickoff);
+    const rowTime = Date.parse(kickoff);
+
+    const exactMatches = eligibleMatches.filter((match) => {
+      if (normalizeResultTeam(match.home_team) !== rowHome) return false;
+      if (normalizeResultTeam(match.away_team) !== rowAway) return false;
+      if (normalizeSportScoreCountry(match.country) !== rowCountry) return false;
+      if (normalizeSportScoreCompetition(match.competition) !== rowCompetition) return false;
+      if (brusselsDay(match.kickoff_at ?? null) !== rowDay) return false;
+      const matchTime = Date.parse(String(match.kickoff_at ?? ""));
+      return Number.isFinite(matchTime) && Math.abs(matchTime - rowTime) <= 3 * 60 * 60 * 1000;
+    });
+
+    // Never use a broad team-name-only match to pick between same-day cup or
+    // league fixtures. A provider observation must identify exactly one D1 row.
+    if (exactMatches.length !== 1) continue;
+    const matchId = exactMatches[0]!.external_id;
+    const fixture: PublicScoreFixture = {
+      source: "SportScore",
+      external_match_id: id,
+      fixture_id: id,
+      status_short: status,
+      kickoff_at: kickoff,
+      home_team: home,
+      away_team: away,
+      home_score: homeScore,
+      away_score: awayScore,
+      country,
+      competition,
+    };
+    const list = candidates.get(matchId) ?? [];
+    list.push(fixture);
+    candidates.set(matchId, list);
+  }
+
+  return [...candidates.values()].flatMap((fixturesForMatch) =>
+    fixturesForMatch.length === 1 ? fixturesForMatch : []
+  );
+}
+
+export async function fetchSportScoreResults(
+  matches: Array<D1ResultMatchIdentity & {
+    country?: string;
+    competition?: string;
+    gender?: string;
+  }>,
+  fetcher: typeof fetch = fetch,
+): Promise<{ fixtures: PublicScoreFixture[]; itemsReceived: number; errors: string[] }> {
+  if (matches.length === 0) return { fixtures: [], itemsReceived: 0, errors: [] };
+  try {
+    const response = await fetcher(
+      "https://sportscore.com/api/widget/matches/?sport=football&limit=50&src=moneyball-global",
+      {
+        headers: {
+          "Accept": "application/json",
+          "User-Agent": "MoneyballGlobal/2.0",
+        },
+        signal: AbortSignal.timeout(8_000),
+      },
+    );
+    if (!response.ok) throw new Error("SportScore HTTP " + response.status);
+    const payload: unknown = await response.json();
+    const envelope = payload && typeof payload === "object" && !Array.isArray(payload)
+      ? payload as SportScoreEnvelope
+      : null;
+    const itemsReceived = Array.isArray(envelope?.matches) ? envelope.matches.length : 0;
+    if (!envelope || envelope.sport !== "football" || !Array.isArray(envelope.matches)) {
+      throw new Error("SportScore returned an invalid football matches envelope");
+    }
+    return {
+      fixtures: parseSportScoreResults(envelope, matches),
+      itemsReceived,
+      errors: [],
+    };
+  } catch (error) {
+    return {
+      fixtures: [],
+      itemsReceived: 0,
+      errors: ["SportScore: " + (error instanceof Error ? error.message : "request_failed")],
+    };
+  }
+}
