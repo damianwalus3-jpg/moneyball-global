@@ -15,13 +15,13 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
-import { mapPersistedDailyEuropeanFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
+import { mapPersistedDailyEuropeanFixture, mapPersistedDailyGlobalFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
 import { calculateOddsPapiMonthlyAppRequestLimit, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
-import { isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
+import { isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 
@@ -110,7 +110,7 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
   stats.results_saved=rows.size;stats.teams_requested=Number(new Set((raw as Record<string,unknown>[]).map(x=>String(x["team_id"]??"")).filter(Boolean)).size);
   return stats;
 }
-async function readHistory(db:D1DatabaseBinding,owner:string):Promise<HistoricalMatchRow[]>{
+async function readHistory(db:D1DatabaseBinding,owner:string,scanScope:"europe"|"global"="europe"):Promise<HistoricalMatchRow[]>{
   const r=await db.prepare(
     "SELECT m.id,m.source,m.gender,m.home_team,m.away_team,m.competition,m.country,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
     "FROM match_results r JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
@@ -121,8 +121,9 @@ async function readHistory(db:D1DatabaseBinding,owner:string):Promise<Historical
     "AND (r.finished_at>=? OR (r.finished_at IS NULL AND m.kickoff_at>=?)) " +
     "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
   ).bind(owner,EUROPEAN_ARCHIVE_HISTORY_START_AT,EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string,unknown>>();
+  const eligible = scanScope === "global" ? isEligibleOwnerVerifiedGlobalHistoryRecord : isEligibleOwnerVerifiedHistoryRecord;
   return (r.results??[])
-    .filter(isEligibleOwnerVerifiedHistoryRecord)
+    .filter(eligible)
     .map(x=>({id:String(x["id"]),home_team:String(x["home_team"]),away_team:String(x["away_team"]),competition:String(x["competition"]),country:String(x["country"]),kickoff_at:x["kickoff_at"]==null?null:String(x["kickoff_at"]),home_score:Number(x["home_score"]),away_score:Number(x["away_score"]),source_type:"OWNER_VERIFIED" as const}));
 }
 async function readExistingPredictions(
