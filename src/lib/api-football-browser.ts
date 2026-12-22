@@ -1745,9 +1745,15 @@ export async function prepareBrowserApiFootballScanInput(
     let history: Awaited<ReturnType<typeof fetchRecentTeamHistory>> | null = null;
     if (includeBrowserHistory) {
       try {
-        account = (await fetchApiFootballAccountStatus(key, false)).value;
+        // Force a fresh status for the locally saved key; the browser may
+        // have switched API keys since the previous 45-second account cache.
+        account = (await fetchApiFootballAccountStatus(key, true)).value;
       } catch (error) {
         accountError = providerError(error);
+      }
+      if (account && fixtureData.fixtures.length > 0) {
+        // Keep the first history request paced after the /status quota check.
+        await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
       }
       history = await fetchRecentTeamHistory(key, fixtureData.fixtures, account, "global");
       if (accountError) {
