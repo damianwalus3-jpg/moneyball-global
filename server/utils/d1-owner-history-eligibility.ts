@@ -74,7 +74,7 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
       isWomensTeam(home + " " + away + " " + competition)) return false;
 
   if (source === "footynomad") {
-    return isEligibleApiFootballGlobalSeniorCompetition(country, competition, /\\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\\b/i.test(competition) ? "Cup" : "League");
+    return isEligibleApiFootballGlobalSeniorCompetition(country, competition, /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition) ? "Cup" : "League");
   }
   if (source === "openmatchday") {
     // OpenMatchday currently publishes only the already-validated European
