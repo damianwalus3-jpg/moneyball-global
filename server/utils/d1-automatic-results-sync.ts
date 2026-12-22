@@ -24,7 +24,7 @@ import { partitionD1ResultMatches } from "./d1-result-match-scope";
 import { fetchD1EspnScoreboard, selectD1SupportedEspnLeagues } from "./d1-results-espn";
 import { checkPublicResultConfirmation, classifyPublicFixtureStatus, getExactPublicFixtures, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
 import { confirmPublicResult } from "./d1-results-public-feeds";
-import { fetchOpenLigaDbResults, fetchTheSportsDbResult } from "./d1-results-additional-feeds";
+import { fetchOpenLigaDbResults, fetchTheSportsDbResult, fetchSportScoreResults } from "./d1-results-additional-feeds";
 import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-results-open-matchday";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { fetchD1ApiFootballResults, getExactD1ApiFootballFixture } from "./d1-results-api-football";
@@ -448,6 +448,7 @@ export function isReusableD1VerifiedResult(
     "openmatchday-fixturedl",
     "openmatchday-soccerway",
     "openmatchday-fd.co.uk",
+    "sportscore",
   ]);
   if (homeScore == null || awayScore == null || String(homeScore).trim() === "" || String(awayScore).trim() === "") return false;
   const sources = String(source ?? "").split("+").map((value) => value.trim().toLowerCase()).filter(Boolean);
@@ -1220,6 +1221,10 @@ export interface D1ResultSyncSummary {
   the_sports_db_requests_skipped_after_rate_limit?: number;
   the_sports_db_cooldown_until?: string | null;
   the_sports_db_cooldown_count?: number;
+  sportscore_requests?: number;
+  sportscore_items_received?: number;
+  sportscore_exact_candidates?: number;
+  sportscore_confirmations?: number;
   openligadb_leagues_queried?: string[];
   openligadb_fixtures_received?: number;
   openligadb_confirmations?: number;
@@ -1366,7 +1371,7 @@ export async function runD1AutomaticResultSync(
     due_matches: due.length,
     out_of_scope_matches: scoped.excluded.length,
     provider_dates_requested: 0,
-    result_sources: ["API-Football", "FootyNomad", "ESPN", "Highlightly", "TheSportsDB", "OpenLigaDB", "OpenMatchday"],
+    result_sources: ["API-Football", "FootyNomad", "ESPN", "Highlightly", "TheSportsDB", "OpenLigaDB", "OpenMatchday", "SportScore"],
     public_feed_dates_requested: 0,
     api_football_configured: Boolean((env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim() || "") || (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim())),
     api_football_transport: (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim()) ? "dedicated_egress" : ((env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim()) ? "direct" : "not_configured"),
@@ -1387,6 +1392,10 @@ export async function runD1AutomaticResultSync(
     the_sports_db_requests_skipped_after_rate_limit: 0,
     the_sports_db_cooldown_until: null,
     the_sports_db_cooldown_count: 0,
+    sportscore_requests: 0,
+    sportscore_items_received: 0,
+    sportscore_exact_candidates: 0,
+    sportscore_confirmations: 0,
     openligadb_leagues_queried: [],
     openligadb_fixtures_received: 0,
     openligadb_confirmations: 0,
@@ -1512,6 +1521,15 @@ export async function runD1AutomaticResultSync(
   summary.openmatchday_competitions_queried = openMatchday.competitionsQueried;
   summary.openmatchday_fixtures_received = openMatchday.fixtures.length;
   summary.provider_errors!.push(...openMatchday.errors);
+
+  // SportScore is a free, keyless, globally aggregated live/recent feed. Fetch
+  // it once per scheduled run (not once per date); it is only ever a second
+  // observation and must match country, competition, home/away, day and time.
+  const sportScoreFeed = await fetchSportScoreResults(matchesNeedingProviderCheck, fetch);
+  summary.sportscore_requests = matchesNeedingProviderCheck.length > 0 ? 1 : 0;
+  summary.sportscore_items_received = sportScoreFeed.itemsReceived;
+  summary.sportscore_exact_candidates = sportScoreFeed.fixtures.length;
+  summary.provider_errors!.push(...sportScoreFeed.errors);
 
   // One shared D1 circuit breaker coordinates the results scheduler with the
   // 15-minute archive importer. A previous 429 pauses both API-Football paths,
@@ -1644,6 +1662,7 @@ export async function runD1AutomaticResultSync(
           publicFeeds.espn,
           publicFeeds.openLigaDb.fixtures,
           openMatchday.fixtures,
+          sportScoreFeed.fixtures,
           storedHighlightly ? [storedHighlightly] : [],
         ];
         for (const feed of independentFeeds) {
@@ -1731,6 +1750,28 @@ export async function runD1AutomaticResultSync(
                 additionalFailure = selectedOpenMatchday.failure ?? "OPENMATCHDAY_NOT_CONFIRMED";
               }
             } else {
+              // SportScore is a free keyless fallback, but never a sole source.
+              // Only use it when the exact primary feed exists and earlier
+              // OpenLigaDB/OpenMatchday sources had no exact fixture.
+              const sportScoreMatches = getExactPublicFixtures(match, sportScoreFeed.fixtures);
+              if (sportScoreMatches.length > 0) {
+                if (sportScoreMatches.length !== 1) {
+                  additionalFailure = "SPORTSCORE_MATCH_NOT_UNIQUE";
+                } else {
+                  const sportScoreConfirmation = confirmPublicResult(
+                    match,
+                    primaryMatches,
+                    sportScoreMatches,
+                  );
+                  if (sportScoreConfirmation) {
+                    confirmed = sportScoreConfirmation;
+                    confirmedBy = primaryMatches[0]!.source + "+SportScore";
+                    summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
+                  } else {
+                    additionalFailure = "SPORTSCORE_NOT_CONFIRMED";
+                  }
+                }
+              } else {
               // Highlightly observations were already matched to this canonical
               // fixture and persisted independently. Use one only when exactly
               // one original public feed is missing and it agrees on final state
@@ -1799,6 +1840,7 @@ export async function runD1AutomaticResultSync(
               } else {
                 additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
               }
+              }
             }
           }
         } else if (storedHighlightlyResults.has(match.id)) {
@@ -1814,6 +1856,7 @@ export async function runD1AutomaticResultSync(
               [
                 { fixtures: publicFeeds.openLigaDb.fixtures },
                 { fixtures: openMatchday.fixtures, allowOpenMatchdayConsensus: true },
+                { fixtures: sportScoreFeed.fixtures },
               ],
             );
             if (alternateConfirmation.result) {
@@ -1823,6 +1866,8 @@ export async function runD1AutomaticResultSync(
                 Number(summary.stored_highlightly_confirmations ?? 0) + 1;
               if (confirmedBy.startsWith("OpenLigaDB+")) {
                 summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
+              } else if (confirmedBy.startsWith("SportScore+")) {
+                summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
               } else {
                 summary.openmatchday_confirmations = Number(summary.openmatchday_confirmations ?? 0) + 1;
               }
