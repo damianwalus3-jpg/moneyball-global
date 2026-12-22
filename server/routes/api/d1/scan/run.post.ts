@@ -1480,6 +1480,8 @@ export default defineHandler(async(event)=>{
           odds_quote_id:lockedQuote?(frozen?String(existingCoverage["odds_quote_id"]??lockedQuote.id):String(lockedQuote.id)):null,
           decision_quote_status:quote?"FRESH_CONFIRMED":"NO_FRESH_QUOTE",
           decision_quote_decided_at:quote?now:null,
+          decision_quote_market:quote?String(quote.mapped_market):null,
+          decision_quote_selection:quote?String(quote.mapped_selection):null,
           decision_quote_odds:quote?Number(quote.odds):null,
           decision_quote_source:quote?String(quote.provider):null,
           decision_quote_bookmaker:quote?String(quote.bookmaker):null,
