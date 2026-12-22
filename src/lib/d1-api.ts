@@ -845,6 +845,7 @@ export async function createD1CouponBatch(
         stake: 5,
         notes: options.notes ?? null,
         targetLegs: options.targetLegs,
+        scanScope: options.scanScope ?? "europe",
       },
     }),
   });
