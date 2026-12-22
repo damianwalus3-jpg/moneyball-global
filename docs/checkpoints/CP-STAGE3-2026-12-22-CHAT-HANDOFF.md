@@ -258,3 +258,13 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - PR #460 is open and mergeable, branch is 4 commits ahead / 0 behind main at latest compare. PR #458 remains closed unmerged.
 - Vercel preview is still blocked by the free-plan daily API deployment limit. No current Cloudflare preview comment had appeared yet.
 - Do not merge/deploy or increase Stage 3 percentage until CI #3339 completes and the current Cloudflare preview plus authenticated Android end-to-end scan are verified. Stage 3 remains **94.0%**.
+
+
+### CI #3339 final result — all validation gates passed
+
+- Moneyball CI #3339, run ID `51008677877`, completed with job conclusion **success** on code commit `1981a0def4c6df64f45e70cbd7ba56f0e3d4d0e3`.
+- Confirmed successful steps: all unit tests; TypeScript type-check; application build; generated Cloudflare Cron Trigger and scheduled handler validation; Wrangler Worker bindings dry-run. Earlier geographic scope, provider quote validation, D1 import and Node 26 egress relay checks also passed.
+- PR #460 remains open, mergeable, latest head `78e2732298d07e827619d5d28786d360911fa80d`. The only commit after the tested code SHA is a documentation/checkpoint update; application source was not changed after CI #3339.
+- Cloudflare PR build for code SHA `1981a0d` is reported as **Building / not deployed yet**; no preview URL or successful preview result has been reported yet. Vercel preview is blocked by its free-plan daily API deployment limit (>100 deployments; retry after 24 hours).
+- Do not claim production deployment or end-to-end coupon success yet. After Cloudflare preview completes, merge/deploy only after confirming the deployed revision, then require authenticated Android Europe scan to prove current decision quote snapshots and coupon generation/validation on real data.
+- Stage 3 remains **94.0%** until Cloudflare preview/deployment and Android end-to-end verification are complete.
