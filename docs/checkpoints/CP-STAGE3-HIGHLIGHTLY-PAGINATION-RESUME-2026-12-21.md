@@ -156,3 +156,12 @@ PR #408:
 - Expected next scheduled run: `2026-12-21T23:15Z` (2026-12-22 00:15 CET). It must report `provider_cursor_resumed=true`, `provider_offset_start=200`, and expected `provider_next_offset=400`; the following run should start at 400 and clear the cursor after 39 remaining events.
 - The 100-item page size and maximum two pages per run remain unchanged. No provider quota increase, D1 mutation, settlement or bankroll edit occurred in this update.
 - Stage 3 remains **87.5%** until the resume is observed in production. A unit-test fixture with offset 200/400 is not production evidence.
+
+
+## Production completion — 439-result pagination fully resumed and cleared (2026-12-22)
+
+- Production `/api/d1/health` was checked after the scheduled sequence; its sanitized `highlightly_recent_runs` directly exposed both later invocations for the 2026-12-19 date (provider total 439).
+- Run `2026-12-22T02:15:26Z`: `provider_cursor_resumed=true`, start offset 200, next offset 400, two pages, 200 parsed events, 10 verified results saved, zero provider errors.
+- Run `2026-12-22T02:45:26Z`: `provider_cursor_resumed=true`, start offset 400, next offset null, one page, 39 parsed events, zero provider errors.
+- The separate read-only cursor endpoint now returns `status=none`, confirming that the durable continuation state is cleared after the last page.
+- This closes the live pagination gate and supports **Stage 3 = 90.0%**. It does not close production coupon settlement, an actual winning payout, or authenticated Android E2E. Page size 100 and max two pages per run remain unchanged; no manual cursor mutation or financial write was made.
