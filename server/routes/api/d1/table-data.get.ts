@@ -2,6 +2,7 @@ import { defineHandler } from "nitro";
 import { TABLES_IN_ORDER, type TableName } from "../../../../src/lib/types";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../utils/d1-auth";
 import { mergeD1TablePages } from "../../../utils/d1-table-data";
+import { buildD1TableExportQuery } from "../../../utils/d1-table-export";
 
 const ALLOWED = new Set<string>(TABLES_IN_ORDER);
 
@@ -39,12 +40,11 @@ export default defineHandler(async (event) => {
     // Export the complete live D1 row shape, not the legacy Supabase column
     // allowlist. This preserves D1-only fields such as kickoff_date, league,
     // locked match IDs and the expanded results/odds data.
-    const sourceLimit = table === "predictions" ? requestedLimit * 3 + 1 : requestedLimit + 1;
+    const exportQuery = buildD1TableExportQuery(table, user.id, cursor, requestedLimit);
     const pages = await Promise.all(stores.map(async (store) => {
-      const result = await store!.prepare(
-        "SELECT * FROM " + table +
-        " WHERE owner_id = ? AND id > ? ORDER BY id ASC LIMIT ?",
-      ).bind(user.id, cursor, sourceLimit).all<Record<string, unknown>>();
+      const result = await store!.prepare(exportQuery.sql)
+        .bind(...exportQuery.bindings)
+        .all<Record<string, unknown>>();
       return result.results ?? [];
     }));
     return jsonResponse({
