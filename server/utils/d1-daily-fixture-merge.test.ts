@@ -51,6 +51,13 @@ describe("persisted app-discovered daily European fixtures", () => {
     });
   });
 
+  it("normalizes provider status codes before deciding pre-match eligibility", () => {
+    expect(mapPersistedDailyEuropeanFixture(stored({ status: "NS" }), "2026-12-22")?.status).toBe("scheduled");
+    expect(mapPersistedDailyEuropeanFixture(stored({ status: "TBD" }), "2026-12-22")?.status).toBe("time_to_be_defined");
+    expect(mapPersistedDailyEuropeanFixture(stored({ status: "FT" }), "2026-12-22")?.status).toBe("finished");
+    expect(mapPersistedDailyEuropeanFixture(stored({ status: "1H" }), "2026-12-22")?.status).toBe("live");
+  });
+
   it("uses the legacy league label when competition is empty", () => {
     expect(mapPersistedDailyEuropeanFixture(stored({
       competition: null,
