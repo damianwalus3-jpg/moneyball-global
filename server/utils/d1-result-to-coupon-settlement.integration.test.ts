@@ -16,6 +16,7 @@ interface PredictionRecord {
   settlement_status: string | null;
   verdict: string | null;
   decision_status: string | null;
+  data_coverage: string | null;
   settled_at: string | null;
   profit_loss: number | null;
 }
@@ -68,6 +69,7 @@ interface ScenarioState {
   transactions: LedgerRecord[];
   batchCalls: number;
   failCouponLegBatch: boolean;
+  couponLegExists: boolean;
 }
 
 class MemoryStatement implements D1Statement {
@@ -96,6 +98,7 @@ class MemoryStatement implements D1Statement {
       return { results: [{ ...this.state.prediction } as T], success: true };
     }
     if (this.store === "main" && this.sql.includes("FROM coupon_legs WHERE owner_id = ? AND (match_id = ?")) {
+      if (!this.state.couponLegExists) return { results: [], success: true };
       return { results: [{
         id: this.state.leg.id,
         coupon_id: this.state.leg.coupon_id,
@@ -145,6 +148,7 @@ function createScenario(): { mainDb: D1DatabaseBinding; predictionDb: D1Database
       settlement_status: "pending",
       verdict: null,
       decision_status: "approved",
+      data_coverage: null,
       settled_at: null,
       profit_loss: null,
     },
@@ -188,6 +192,7 @@ function createScenario(): { mainDb: D1DatabaseBinding; predictionDb: D1Database
     }],
     batchCalls: 0,
     failCouponLegBatch: false,
+    couponLegExists: true,
   };
 
   const mainDb: D1DatabaseBinding = {
@@ -441,6 +446,38 @@ describe("verified result → prediction → coupon leg → bankroll settlement 
       }
     },
   );
+
+  it("never settles a Global Beta analysis-only prediction, even when its fixture is otherwise a European match", async () => {
+    const { mainDb, predictionDb, state } = createScenario();
+    state.prediction.data_coverage = JSON.stringify({ global_analysis_only: true });
+    state.couponLegExists = false;
+
+    const processed = await processMatchResult(
+      mainDb,
+      [{ name: "DB", db: predictionDb }],
+      match,
+      confirmedFixture,
+      now,
+      "FootyNomad+Highlightly",
+    );
+
+    expect(processed).toMatchObject({
+      status: "finished",
+      predictions: 0,
+      coupons: 0,
+      predictionsFound: 1,
+      pendingPredictionsBefore: 0,
+      couponLegsFound: 0,
+      pendingCouponLegsBefore: 0,
+      couponsExamined: 0,
+    });
+    expect(state.prediction.settlement_status).toBe("pending");
+    expect(state.prediction.settled_at).toBeNull();
+    expect(state.prediction.profit_loss).toBeNull();
+    expect(state.coupon.status).toBe("pending");
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(0);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(0);
+  });
 
   it("uses the immutable coupon-leg selection when its linked prediction was later edited", async () => {
     const { mainDb, predictionDb, state } = createScenario();
