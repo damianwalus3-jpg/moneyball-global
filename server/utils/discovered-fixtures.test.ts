@@ -55,6 +55,22 @@ describe("app-discovered European fixture reconciliation", () => {
     expect(mapStoredDiscoveredFixture(stored({ source: "API-Football-History" }), DAY)).toBeNull();
   });
 
+  it("keeps explicitly named UEFA competitions even when the provider country is continental", () => {
+    expect(mapStoredDiscoveredFixture(stored({
+      external_id: "uefa-404",
+      country: "World",
+      competition: "UEFA Champions League",
+    }), DAY)).toMatchObject({
+      external_id: "uefa-404",
+      competition: "UEFA Champions League",
+      country: "World",
+    });
+    expect(mapStoredDiscoveredFixture(stored({
+      country: "Israel",
+      competition: "Ligat ha'Al",
+    }), DAY)).toBeNull();
+  });
+
   it("preserves the API-Football primary row and deduplicates the same event across sources", () => {
     const candidate = mapStoredDiscoveredFixture(stored(), DAY)!;
     const result = mergeDiscoveredDayFixtures([primary], [candidate, candidate]);
