@@ -975,7 +975,10 @@ function Mecze(){
      <div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div>
     </div>
     <div className="mt-2 text-xs text-muted-foreground">
-     API-Football: {result.api_football_fixtures_total??result.matches_found} spotkań w odpowiedzi · {result.api_football_fixtures_eligible??result.matches_found} po filtrze lig europejskich · {Math.max(0,Number(result.api_football_fixtures_total??result.matches_found)-Number(result.api_football_fixtures_eligible??result.matches_found))} wykluczonych · źródło: {result.api_football_fixture_source??"—"} · kursy: {result.api_football_odds_pages_fetched??0}/{result.api_football_odds_pages_total??0} stron {result.api_football_odds_complete===false?"(częściowo)":""}
+     API-Football: {result.api_football_fixtures_total??result.matches_found} spotkań w odpowiedzi · {result.api_football_fixtures_eligible??result.matches_found} po filtrze europejskim · {Math.max(0,Number(result.api_football_fixtures_total??result.matches_found)-Number(result.api_football_fixtures_eligible??result.matches_found))} wykluczonych · strony terminarza: {result.api_football_fixture_pages_fetched??0}/{result.api_football_fixture_pages_total??0} · źródło główne: {result.api_football_fixture_source??"—"} · kursy: {result.api_football_odds_pages_fetched??0}/{result.api_football_odds_pages_total??0} stron {result.api_football_odds_complete===false?"(częściowo)":""}
+    </div>
+    <div className="mt-1 text-xs text-muted-foreground">
+     Inne źródła MONEYBALL: rozpoznane {result.app_discovered_fixtures_considered??0} · dołączone do skanu {result.app_discovered_fixtures_added??0} · duplikaty bezpiecznie pominięte {result.app_discovered_fixtures_duplicates??0} · rzeczywiście przeanalizowane przedmeczowo {result.fixture_coverage?.analyzed??0}.
     </div>
     {result.api_football_filter_diagnostics&&(
      <div className="mt-3 rounded-lg border border-border p-3">
