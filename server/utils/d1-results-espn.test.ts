@@ -8,6 +8,12 @@ describe("D1 ESPN league availability", () => {
     ])).toContain("bel.1");
   });
 
+  it("maps Romanian Liga I to the live-verified ESPN rou.1 scoreboard", () => {
+    expect(selectD1SupportedEspnLeagues([
+      { country: "Romania", league: "Liga I", gender: "men" },
+    ])).toContain("rou.1");
+  });
+
   it("does not call the independently verified unavailable Polish pol.1 slug", () => {
     expect(selectD1SupportedEspnLeagues([
       { country: "Poland", league: "Ekstraklasa", gender: "men" },
