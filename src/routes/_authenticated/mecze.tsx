@@ -17,6 +17,7 @@ import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { canGenerateAutomaticCouponsAfterScan, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
+import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -451,18 +452,10 @@ function Mecze(){
    const apiFixtureSummary=result.api_football_fixtures_total!=null
     ?" · API-Football: "+(result.api_football_fixtures_eligible??result.api_football_fixtures_total)+"/"+result.api_football_fixtures_total+" po filtrze"
     :"";
-   const filterLabels:Record<string,string>={
-    missing_metadata:"brak metadanych",
-    missing_league_catalog:"brak katalogu ligi",
-    invalid_league_catalog:"niepełny katalog ligi",
-    non_europe_country:"poza zakresem Europy",
-    excluded_team:"rezerwy/młodzież",
-    women:"rozgrywki kobiet",
-   };
    const fixtureFilterSummary=result.api_football_filter_diagnostics
     ?Object.entries(result.api_football_filter_diagnostics.reasons)
       .filter(([reason,count])=>reason!=="eligible"&&Number(count)>0)
-      .map(([reason,count])=>(filterLabels[reason]??reason)+" "+count).join(", ")
+      .map(([reason,count])=>labelApiFootballFixtureFilterReason(reason)+" "+count).join(", ")
     :"";
    const extraFixtureSummary=[
     ["FootyNomad",result.footynomad_fixtures_added],
@@ -1010,10 +1003,10 @@ function Mecze(){
       <div className="font-semibold">Katalog lig i przyczyny odrzucenia</div>
       <div className="mt-1 text-xs text-muted-foreground">Sezony katalogu: {result.api_football_filter_diagnostics.catalog_seasons.join(", ")||"brak"} · strony katalogu pobrane: {result.api_football_filter_diagnostics.catalog_pages_fetched}/{result.api_football_filter_diagnostics.catalog_pages_total} · trafienia pamięci lokalnej: {result.api_football_filter_diagnostics.catalog_cache_hits} · katalog użyty awaryjnie: {result.api_football_filter_diagnostics.stale_catalog_seasons.join(", ")||"nie"}</div>
       <div className="mt-1 grid grid-cols-2 gap-1 text-xs text-muted-foreground sm:grid-cols-3">
-       {Object.entries(result.api_football_filter_diagnostics.reasons).map(([reason,count])=><div key={reason}>{reason}: {count}</div>)}
+       {Object.entries(result.api_football_filter_diagnostics.reasons).map(([reason,count])=><div key={reason}>{labelApiFootballFixtureFilterReason(reason)}: {count}</div>)}
       </div>
       {result.api_football_filter_diagnostics.samples.length>0&&<div className="mt-2 space-y-1 text-xs text-muted-foreground">
-       {result.api_football_filter_diagnostics.samples.slice(0,8).map((sample,index)=><div key={index}>{sample.country} · {sample.competition} · typ katalogu: {sample.type||"brak"} · ID ligi: {sample.league_id||"brak"} · {sample.home} – {sample.away} → {sample.reason}</div>)}
+       {result.api_football_filter_diagnostics.samples.slice(0,8).map((sample,index)=><div key={index}>{sample.country} · {sample.competition} · typ katalogu: {sample.type||"brak"} · ID ligi: {sample.league_id||"brak"} · {sample.home} – {sample.away} → {labelApiFootballFixtureFilterReason(sample.reason)}</div>)}
       </div>}
      </div>
     )}
