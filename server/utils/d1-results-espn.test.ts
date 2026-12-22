@@ -8,6 +8,12 @@ describe("D1 ESPN league availability", () => {
     ])).toContain("bel.1");
   });
 
+  it("maps the live-verified Welsh Premier League wal.1 scoreboard", () => {
+    expect(selectD1SupportedEspnLeagues([
+      { country: "Wales", league: "Premier League", gender: "men" },
+    ])).toContain("wal.1");
+  });
+
   it("maps Romanian Liga I to the live-verified ESPN rou.1 scoreboard", () => {
     expect(selectD1SupportedEspnLeagues([
       { country: "Romania", league: "Liga I", gender: "men" },
