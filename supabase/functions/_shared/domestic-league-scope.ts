@@ -95,7 +95,7 @@ export function isEligibleApiFootballGlobalTargetCompetition(
   const countryKey = normalizeCompetition(country);
   const label = normalizeCompetition(competition);
   const type = normalizeCompetition(leagueType);
-  if (!countryKey || GLOBAL_NON_DOMESTIC_COUNTRIES.has(countryKey) ||
+  if (!countryKey ||
       ["unknown", "none", "null", "n a", "not available", "test country"].includes(countryKey) ||
       !label || !["league", "cup"].includes(type) ||
       GLOBAL_EXCLUDED_SENIOR_COMPETITION.test(label)) return false;
