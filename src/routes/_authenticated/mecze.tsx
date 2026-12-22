@@ -1176,7 +1176,7 @@ function Mecze(){
    {matches.map(match=>{
     const allRowsForMatch=byMatch.get(String(match["id"]))??[];
     const rows=allRowsForMatch.filter(row=>scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row));
-    const matchIsGlobalBeta=scanScope==="global"||String(match["scan_source"]??"").includes("Global Beta")||allRowsForMatch.some(predictionIsGlobal);
+    const matchIsGlobalBeta=scanScope==="global";
     const verifiedResult=getVerifiedD1MatchResult(match);
     const providerForecast=providerForecastByMatch.get(String(match["id"]))??rows.map(row=>{
      const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
