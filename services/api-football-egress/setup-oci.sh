@@ -34,7 +34,7 @@ apt-get install -y nginx certbot python3-certbot-nginx ca-certificates curl gnup
 # Install the supported Node.js 24 LTS line from its signed APT repository.
 install -d -m 0755 /etc/apt/keyrings
 curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
-  | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg
+  | gpg --batch --yes --dearmor -o /etc/apt/keyrings/nodesource.gpg
 chmod 0644 /etc/apt/keyrings/nodesource.gpg
 
 . /etc/os-release
@@ -52,7 +52,7 @@ case "${NODE_ARCH}" in
     ;;
 esac
 
-printf 'deb [arch=%s signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x %s main\\n' \
+printf 'deb [arch=%s signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x %s main\n' \
   "${NODE_ARCH}" "${VERSION_CODENAME}" \
   >/etc/apt/sources.list.d/nodesource.list
 
