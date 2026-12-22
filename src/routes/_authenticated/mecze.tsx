@@ -1392,5 +1392,8 @@ function Mecze(){
    })}
   </div>}
   <p className="mt-4 text-xs text-muted-foreground">Zwrot to szacunek brutto (stawka × kurs), a nie gwarantowana wygrana. xG, strzały, składy i kontuzje oznaczamy jako niedostępne, jeśli źródło ich nie dostarczy.</p>
+  <p className="mt-2 text-[11px] text-muted-foreground">
+   Dodatkowe wyniki i weryfikacja spotkań: <a href="https://sportscore.com/" target="_blank" rel="noopener noreferrer" title="Sports data by SportScore" className="font-medium underline underline-offset-2">Powered by SportScore</a>.
+  </p>
  </div>;
 }
