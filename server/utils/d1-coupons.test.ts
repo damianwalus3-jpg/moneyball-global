@@ -6,6 +6,7 @@ const request = (
   targetLegs: 1 | 3,
   notes: string | null,
   coupons: string[][] = [["00000000-0000-4000-8000-000000000001"]],
+  scanScope: "europe" | "global" = "europe",
 ) => ({
   request_id: "00000000-0000-4000-8000-202612220001",
   coupons,
@@ -17,7 +18,23 @@ const request = (
     stake: 5,
     notes,
     targetLegs,
+    scanScope,
   },
+});
+
+describe("D1 coupon scope guards", () => {
+  it("defaults existing callers to EUROPA and accepts explicit GLOBAL scope", () => {
+    const europe = parseMoneyballCouponCreateRequest(request("MAIN", 1, "MAIN"));
+    const global = parseMoneyballCouponCreateRequest(request("MAIN", 1, "GLOBAL", undefined, "global"));
+    expect(europe.options.scanScope).toBe("europe");
+    expect(global.options.scanScope).toBe("global");
+  });
+
+  it("rejects unknown coupon scopes", () => {
+    const invalid = request("MAIN", 1, "MAIN") as ReturnType<typeof request> & { options: { scanScope: string } };
+    invalid.options.scanScope = "world";
+    expect(() => parseMoneyballCouponCreateRequest(invalid)).toThrow("Nieprawidłowy zakres kuponu.");
+  });
 });
 
 describe("D1 coupon structure guards", () => {
