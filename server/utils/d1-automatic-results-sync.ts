@@ -1375,7 +1375,6 @@ export async function runD1AutomaticResultSync(
     api_football_requests_skipped: 0,
     api_football_cooldown_until: null,
     api_football_cooldown_source: null,
-    api_football_cooldown_transport: undefined,
     api_football_fixtures_received: 0,
     api_football_confirmations: 0,
     api_football_remaining_per_minute: null,
