@@ -1,5 +1,5 @@
 import {
-  isEligibleApiFootballGlobalSeniorCompetition,
+  isEligibleApiFootballGlobalTargetCompetition,
   isEligibleApiFootballSeniorCompetition,
   isEligibleDomesticSeniorLeague,
 } from "../../supabase/functions/_shared/domestic-league-scope";
@@ -44,7 +44,7 @@ export function isEligibleApiFootballHistoryLookupRecord(
       isWomensTeam(home + " " + away + " " + competition)) return false;
 
   if (row.scan_scope === "global") {
-    return isEligibleApiFootballGlobalSeniorCompetition(country, competition, leagueType);
+    return isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType);
   }
   return isEuropeanFootballCountry(country) &&
     isEligibleApiFootballSeniorCompetition(country, competition, leagueType || "League");
@@ -106,7 +106,7 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
       isWomensTeam(home + " " + away + " " + competition)) return false;
 
   if (source === "footynomad") {
-    return isEligibleApiFootballGlobalSeniorCompetition(country, competition, /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition) ? "Cup" : "League");
+    return isEligibleApiFootballGlobalTargetCompetition(country, competition, /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition) ? "Cup" : "League");
   }
   if (source === "openmatchday") {
     // OpenMatchday currently publishes only the already-validated European
@@ -116,7 +116,7 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
   if (source === "api-football" || source === "api-football-history" || source === "api-football-global-history") {
     const internationalClub = /\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/i.test(competition);
     const cup = internationalClub || /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition);
-    return isEligibleApiFootballGlobalSeniorCompetition(country, competition, cup ? "Cup" : "League");
+    return isEligibleApiFootballGlobalTargetCompetition(country, competition, cup ? "Cup" : "League");
   }
   return false;
 }
