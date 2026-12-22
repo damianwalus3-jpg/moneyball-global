@@ -18,14 +18,12 @@ function allowedTarget(url) {
   if (url.pathname === "/v1/status") return url.search === "" ? "/status" : null;
 
   if (url.pathname === "/v1/leagues") {
-    const allowed = new Set(["season", "page"]);
+    const allowed = new Set(["season"]);
     for (const key of url.searchParams.keys()) if (!allowed.has(key)) return null;
     const season = Number(url.searchParams.get("season") || "");
-    const page = Number(url.searchParams.get("page") || "1");
     const currentYear = new Date().getUTCFullYear();
     if (!Number.isInteger(season) || season < 2024 || season > currentYear + 1) return null;
-    if (!Number.isInteger(page) || page < 1 || page > 100) return null;
-    return "/leagues" + url.search;
+    return "/leagues?season=" + season;
   }
 
   if (url.pathname === "/v1/standings") {
