@@ -54,6 +54,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: moneyball-global-g3-chronological-report
-          path: ${{ runner.temp }}/global-g3-report.json
+          path: |
+            ${{ runner.temp }}/global-g3-report.json
+            ${{ runner.temp }}/global-history-source-diagnostics.json
           if-no-files-found: error
           retention-days: 30
