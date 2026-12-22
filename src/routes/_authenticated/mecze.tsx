@@ -476,7 +476,7 @@ function Mecze(){
     (extraFixtureSummary?" · dodatkowe źródła: "+extraFixtureSummary:"")+oddsSummary+
     (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
-   if(coverage&&coverage.analyzed>0&&coverage.with_fresh_quotes===0){
+   if(!result.global_analysis_only&&coverage&&coverage.analyzed>0&&coverage.with_fresh_quotes===0){
     toast.info("Analiza modelowa została wykonana dla "+coverage.analyzed+" meczów"+(coverage.with_model_picks>0?"; model wyliczył prognozy dla "+coverage.with_model_picks:"")+"; nie znaleziono świeżych potwierdzonych kursów. Brak zatwierdzonych typów wynika z braku ceny do sprawdzenia EV, a nie z pominięcia analizy.");
    }
    // The scan request has completed. Refreshes and coupon generation are
@@ -580,12 +580,12 @@ function Mecze(){
    <summary>
     <span className="min-w-0">
      <span className="block text-sm">API-Football · klucz zapisany lokalnie</span>
-     <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{apiKeySaved?"Klucz jest zapisany na tym urządzeniu":"Wymagany do pobrania terminarza i kursów"}</span>
+     <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{apiKeySaved?"Klucz jest zapisany na tym urządzeniu":scanScope==="global"?"Wymagany do pobrania globalnego terminarza":"Wymagany do pobrania terminarza i kursów"}</span>
     </span>
     <Badge variant={apiKeySaved?"success":"warning"}>{apiKeySaved?"ZAPISANY":"WYMAGANY"}</Badge>
    </summary>
    <div className="space-y-3 border-t border-border p-3 sm:p-4">
-    <p className="text-xs leading-5 text-muted-foreground">Klucz służy do pobrania terminarza i dostępnych kursów z API-Football. Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
+    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"Global Beta używa klucza wyłącznie do pobrania terminarza i katalogu rozgrywek; nie wysyła zapytań o kursy.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
     <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
     <div className="flex flex-wrap items-center gap-2">
      <Button size="sm" onClick={saveKey} disabled={!apiKeyInput.trim()}>Zapisz na tym urządzeniu</Button>
