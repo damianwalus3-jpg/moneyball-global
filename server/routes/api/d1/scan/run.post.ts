@@ -15,6 +15,7 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
+import { mapStoredDiscoveredFixture, mergeDiscoveredDayFixtures } from "../../../../utils/discovered-fixtures";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
@@ -175,66 +176,6 @@ function frozenQuoteRow(frozen:FrozenPredictionQuote):QuoteRow{
     mapped_selection:frozen.selection,
   };
 }
-function brusselsFixtureDate(value: unknown): string | null {
-  const timestamp = Date.parse(String(value ?? ""));
-  if (!Number.isFinite(timestamp)) return null;
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Brussels", year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(new Date(timestamp));
-}
-
-/** Accept only valid same-day European senior fixtures already discovered by another app source. */
-function mapStoredDiscoveredFixture(value: Record<string, unknown>, day: string): Fixture | null {
-  const externalId = String(value["external_id"] ?? "").trim();
-  const source = String(value["source"] ?? "").trim();
-  const competition = String(value["competition"] ?? "").trim();
-  const country = String(value["country"] ?? "").trim();
-  const home = String(value["home_team"] ?? "").trim();
-  const away = String(value["away_team"] ?? "").trim();
-  const kickoffAt = new Date(String(value["kickoff_at"] ?? ""));
-  const gender = String(value["gender"] ?? "").trim().toLowerCase();
-  if (!externalId || !source || source === "API-Football-History" ||
-      !competition || !country || !home || !away || home === away ||
-      !Number.isFinite(kickoffAt.getTime()) || brusselsFixtureDate(kickoffAt.toISOString()) !== day ||
-      (gender && !["men", "male", "mens", "m"].includes(gender))) return null;
-  const competitionType = /\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup)\b/i.test(competition)
-    ? "cup" : "league";
-  if (!isGeographicEuropeCountry(country) ||
-      !isEligibleApiFootballSeniorCompetition(country, competition, competitionType) ||
-      isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
-      isWomensTeam(home + " " + away + " " + competition)) return null;
-  const status = String(value["status"] ?? "scheduled").trim().toLowerCase() || "scheduled";
-  return {
-    external_id: externalId, source, competition, country, gender: "men",
-    home_team: home, away_team: away, kickoff_at: kickoffAt.toISOString(),
-    kickoff_date: day, status,
-  };
-}
-
-function mergeDiscoveredDayFixtures(
-  primary: Fixture[],
-  discovered: Fixture[],
-): { fixtures: Fixture[]; considered: number; added: number; duplicates: number } {
-  const fixtures = [...primary];
-  const exact = new Set(fixtures.map((item) => item.source + ":" + item.external_id));
-  let added = 0;
-  let duplicates = 0;
-  for (const candidate of discovered) {
-    const key = candidate.source + ":" + candidate.external_id;
-    if (exact.has(key) || findMatchingTeamFixtureInScope(
-      candidate.home_team, candidate.away_team, Date.parse(candidate.kickoff_at),
-      candidate.country, candidate.competition, fixtures,
-    )) {
-      duplicates++;
-      continue;
-    }
-    exact.add(key);
-    fixtures.push(candidate);
-    added++;
-  }
-  return { fixtures, considered: discovered.length, added, duplicates };
-}
-
 async function saveMatches(
   db:D1DatabaseBinding,
   owner:string,
