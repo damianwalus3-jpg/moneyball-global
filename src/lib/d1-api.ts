@@ -270,8 +270,21 @@ async function d1Request<T extends D1ApiEnvelope>(
       credentials: "same-origin",
       cache: "no-store",
     });
-  } catch {
-    throw new Error("Nie udało się połączyć z serwerem MONEYBALL D1. Sprawdź internet i spróbuj ponownie.");
+  } catch (cause) {
+    const errorName = cause instanceof Error ? cause.name : "UNKNOWN_NETWORK_ERROR";
+    const errorMessage = cause instanceof Error ? cause.message.slice(0, 120) : "";
+    const endpoint = path.split("?")[0] ?? path;
+    console.error("[MONEYBALL D1] Network request failed", {
+      endpoint,
+      errorName,
+      errorMessage,
+    });
+    throw new Error(
+      "Nie udało się połączyć z serwerem MONEYBALL D1 ("
+      + endpoint + "; " + errorName
+      + (errorMessage ? ": " + errorMessage : "")
+      + "). Sprawdź internet i spróbuj ponownie.",
+    );
   }
 
   let payload: D1ApiEnvelope;
