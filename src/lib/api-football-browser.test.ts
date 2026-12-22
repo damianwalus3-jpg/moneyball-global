@@ -379,7 +379,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(window.localStorage)).not.toContain("private@example.test");
   });
 
-  it("paginates the /leagues catalogue so fixtures beyond page one remain eligible", async () => {
+  it("loads the full season league catalogue in one supported /leagues request", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
@@ -389,13 +389,12 @@ describe("browser-direct API-Football full daily scan transport", () => {
       }))
       .mockResolvedValueOnce(response({
         errors: [],
-        response: [leagueEntry(999, "Foreign League", "USA", "League")],
-        paging: { current: 1, total: 2 },
-      }))
-      .mockResolvedValueOnce(response({
-        errors: [],
-        response: [leagueEntry(1010, "III Liga", "Poland", "League")],
-        paging: { current: 2, total: 2 },
+        // The filtered /leagues response contains the complete season catalogue;
+        // it does not support a page query parameter.
+        response: [
+          leagueEntry(999, "Foreign League", "USA", "League"),
+          leagueEntry(1010, "III Liga", "Poland", "League"),
+        ],
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
       .mockResolvedValueOnce(oddsForAllBookmakers(10));
@@ -403,19 +402,20 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY);
 
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("/leagues?season=2026&page=1");
-    expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/leagues?season=2026&page=2");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const catalogueUrl = String(fetchMock.mock.calls[1]?.[0]);
+    expect(catalogueUrl).toContain("/leagues?season=2026");
+    expect(catalogueUrl).not.toContain("page=");
     expect(result.api_football_fixtures_eligible).toBe(1);
     expect(result.api_football_fixtures.map(item =>
       (item["fixture"] as Record<string, unknown>)["id"],
     )).toEqual([10]);
     expect(result.api_football_filter_diagnostics).toMatchObject({
       reasons: { eligible: 1, missing_league_catalog: 0 },
-      catalog_pages_fetched: 2,
-      catalog_pages_total: 2,
+      catalog_pages_fetched: 1,
+      catalog_pages_total: 1,
     });
-    expect(window.localStorage.getItem("moneyball.apiFootball.leagueCatalog.v2.2026")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.leagueCatalog.v3.2026")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
