@@ -237,3 +237,11 @@ Important provider constraints confirmed in the documentation:
 - Those 4,571 records belong to the existing Europe history namespace and are intentionally excluded from G3. Reusing them would violate the G1/G2 scope boundary and create false GLOBAL sample size.
 - Other verified rows include FootyNomad/OpenMatchday and mixed-source records; they are not silently promoted into the GLOBAL API-Football history sample.
 - The next data action is a real GLOBAL scan with the existing API key in the authenticated Android browser. The scan must complete its bounded history supplement and odds pagination. Then rerun G3 and verify that GLOBAL-only results appear under the correct source.
+
+### G3 exact-head rerun with retained odds snapshot comparison — 2026-12-22 11:31 UTC
+
+- Latest benchmark run #51046446110: **SUCCESS** (read-only extraction, report and source diagnostics uploaded).
+- Result remains **BLOCKED_INSUFFICIENT_GLOBAL_HISTORY**: 0 eligible GLOBAL history fixtures; minimum 60.
+- The odds-D1 query returned 10,212 provider quote rows retained in the last seven days, but **0** complete, fresh, same-provider/bookmaker prematch 1X2 triplets could be matched to eligible GLOBAL target fixtures. This is expected while the GLOBAL result-history namespace is empty; it is not evidence that odds ingestion is broken.
+- Latest exact-head Moneyball CI #51046459320: **SUCCESS**.
+- PR #476 now contains the benchmark and anonymized diagnostics; no production runtime code is changed.
