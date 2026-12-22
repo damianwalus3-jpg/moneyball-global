@@ -55,6 +55,8 @@ jobs:
         run: node --check services/api-football-egress/server.mjs
       - name: Validate Oracle Always Free installer shell syntax
         run: bash -n services/api-football-egress/setup-oci.sh
+      - name: Test OCI relay installer Node.js LTS contract
+        run: bash services/api-football-egress/test-installer-contract.sh
       - name: Type-check
         run: bunx tsc --noEmit
       - name: Build
