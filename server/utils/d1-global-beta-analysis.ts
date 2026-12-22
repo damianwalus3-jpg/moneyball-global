@@ -8,6 +8,8 @@ export interface GlobalBetaPredictionRow {
   probability?: unknown;
   selection?: unknown;
   data_coverage?: unknown;
+  rejection_reason?: unknown;
+  decision_status?: unknown;
 }
 
 function readCoverage(value: unknown): Record<string, unknown> {
@@ -74,7 +76,14 @@ export function isGlobalBetaPlaceholderPrediction(row: GlobalBetaPredictionRow):
   const probability = Number(row.probability);
   const selection = String(row.selection ?? "").trim();
   const modelMethod = String(coverage["model_method"] ?? "").toUpperCase();
-  return row.probability == null ||
+  // Early Global Beta scans used the betting classifier and saved picks as
+  // rejected "no quote" rows. Do not present them as genuine research outputs
+  // until a corrected scan rewrites them with the analysis-only disposition.
+  const decisionStatus = String(row.decision_status ?? "").trim().toUpperCase();
+  const rejectionReason = String(row.rejection_reason ?? "").trim();
+  return decisionStatus !== "ANALYSIS_ONLY" ||
+    rejectionReason.length > 0 ||
+    row.probability == null ||
     !Number.isFinite(probability) ||
     !selection ||
     selection === "—" ||
