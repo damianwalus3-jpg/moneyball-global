@@ -37,12 +37,6 @@ curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
   | gpg --batch --yes --dearmor -o /etc/apt/keyrings/nodesource.gpg
 chmod 0644 /etc/apt/keyrings/nodesource.gpg
 
-. /etc/os-release
-if [[ -z "${VERSION_CODENAME:-}" ]]; then
-  echo "Unable to determine the Ubuntu/Debian release codename."
-  exit 1
-fi
-
 NODE_ARCH="$(dpkg --print-architecture)"
 case "${NODE_ARCH}" in
   amd64|arm64) ;;
@@ -52,9 +46,23 @@ case "${NODE_ARCH}" in
     ;;
 esac
 
-printf 'deb [arch=%s signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_26.x %s main\n' \
-  "${NODE_ARCH}" "${VERSION_CODENAME}" \
-  >/etc/apt/sources.list.d/nodesource.list
+# NodeSource uses the distribution-independent "nodistro" suite for current
+# Node.js repositories. Use deb822 so architecture and signed key are explicit.
+cat >/etc/apt/sources.list.d/nodesource.sources <<EOF
+Types: deb
+URIs: https://deb.nodesource.com/node_26.x
+Suites: nodistro
+Components: main
+Architectures: ${NODE_ARCH}
+Signed-By: /etc/apt/keyrings/nodesource.gpg
+EOF
+
+# Prefer the signed NodeSource package over an older distro Node.js package.
+cat >/etc/apt/preferences.d/nodesource-nodejs <<'EOF'
+Package: nodejs
+Pin: origin deb.nodesource.com
+Pin-Priority: 600
+EOF
 
 apt-get update
 apt-get install -y nodejs
