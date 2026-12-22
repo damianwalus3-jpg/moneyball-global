@@ -5,6 +5,8 @@ import {
   partitionD1PredictionRows,
   toD1ImportValue,
 } from "./d1-table-data";
+import { TABLES_IN_ORDER } from "../../src/lib/types";
+import { buildD1TableExportQuery } from "./d1-table-export";
 
 describe("D1 table export pagination", () => {
   it("merges, de-duplicates and sorts rows from multiple prediction stores", () => {
@@ -147,5 +149,45 @@ describe("owner-scoped D1 backup row normalization", () => {
     expect(() => normalizeD1ImportRow("matches", {
       id: "x".repeat(129),
     }, "owner-session", columns)).toThrow("IMPORT_ROW_ID_REQUIRED");
+  });
+});
+
+
+describe("owner-scoped D1 table export query", () => {
+  it.each(TABLES_IN_ORDER)("restricts %s exports to the authenticated owner with bound cursor/limit values", (table) => {
+    const query = buildD1TableExportQuery(table, "owner-session", "cursor-row", 250);
+
+    expect(query.sql).toBe(
+      "SELECT * FROM " + table + " WHERE owner_id = ? AND id > ? ORDER BY id ASC LIMIT ?",
+    );
+    expect(query.bindings).toEqual([
+      "owner-session",
+      "cursor-row",
+      table === "predictions" ? 751 : 251,
+    ]);
+  });
+
+  it("does not interpolate owner IDs, cursors or limit values into the SQL", () => {
+    const owner = "owner' OR 1=1 --";
+    const cursor = "x' OR 1=1 --";
+    const query = buildD1TableExportQuery("matches", owner, cursor, 17);
+
+    expect(query.sql).not.toContain(owner);
+    expect(query.sql).not.toContain(cursor);
+    expect(query.sql).not.toContain("17");
+    expect(query.bindings).toEqual([owner, cursor, 18]);
+  });
+
+  it("rejects table-name injection using the allowlist", () => {
+    expect(() => buildD1TableExportQuery("matches; DROP TABLE matches; --", "owner-1", "", 250))
+      .toThrow("INVALID_TABLE");
+  });
+
+  it("rejects invalid page limits, cursors and missing owner context", () => {
+    expect(() => buildD1TableExportQuery("matches", "owner-1", "", 0)).toThrow("INVALID_PAGE_LIMIT");
+    expect(() => buildD1TableExportQuery("matches", "owner-1", "", 501)).toThrow("INVALID_PAGE_LIMIT");
+    expect(() => buildD1TableExportQuery("matches", "owner-1", "x".repeat(129), 10)).toThrow("INVALID_CURSOR");
+    expect(() => buildD1TableExportQuery("matches", "owner-1", "bad\u0000cursor", 10)).toThrow("INVALID_CURSOR");
+    expect(() => buildD1TableExportQuery("matches", " ", "", 10)).toThrow("OWNER_REQUIRED");
   });
 });
