@@ -532,10 +532,11 @@ function Mecze(){
  };
  useEffect(()=>{
   if(!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
-  const lastScan=latestScanQuery.data;
-  if(lastScan&&lastScan.scan_date===today&&lastScan.completed_at&&
-    lastScan.status==="completed"&&lastScan.automatic_coupon_generation_ready===true){
-   void runAutomaticCouponGeneration(lastScan.id);
+  // Global Beta can be newer than today's European scan. Coupon recovery must
+  // still use the independently retained completed Europe scan ID and readiness.
+  const europeScan=latestScanQuery.data?.europe_scan_today;
+  if(europeScan?.automatic_coupon_generation_ready===true){
+   void runAutomaticCouponGeneration(europeScan.id);
   }
  },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,runAutomaticCouponGeneration]);
  useEffect(()=>{
