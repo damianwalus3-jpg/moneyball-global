@@ -1104,7 +1104,7 @@ async function fetchRecentTeamHistory(
       const body = await requestProviderPayload(
         key,
         "/fixtures?team=" + encodeURIComponent(String(id)) +
-          "&last=" + GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM + "&timezone=" + encodeURIComponent("Europe/Brussels"),
+          "&last=" + (scanScope === "global" ? GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM : 10) + "&timezone=" + encodeURIComponent("Europe/Brussels"),
       );
       const accepted: Array<Record<string, unknown>> = [];
       for (const raw of body.response as unknown[]) {
