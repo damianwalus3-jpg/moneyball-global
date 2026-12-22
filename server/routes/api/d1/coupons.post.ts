@@ -321,7 +321,7 @@ export default defineHandler(async (event) => {
       const prediction = predictionById.get(predictionId);
       const match = prediction ? matchById.get(prediction.match_id) : null;
       if (!prediction || !match) continue;
-      const fixtureKey = europeanFixtureKey(match as unknown as Match);
+      const fixtureKey = scopedFixtureKey(match as unknown as Match, input.options.scanScope);
       const marketSelectionKey = europeanFixtureMarketSelectionKey(
         fixtureKey,
         prediction.market,
