@@ -11,9 +11,15 @@ function errorMessage(error: unknown): string {
 }
 
 async function runHistoryForeignKeyProbe(db: D1DatabaseBinding, ownerId: string) {
-  const matchId = "mb-fk-probe-match-" + crypto.randomUUID();
-  const resultMatchId = "mb-fk-probe-result-match-" + crypto.randomUUID();
-  const resultId = "mb-fk-probe-result-" + crypto.randomUUID();
+  const matchIds = [
+    "mb-fk-probe-match-" + crypto.randomUUID(),
+    "mb-fk-probe-match-" + crypto.randomUUID(),
+  ];
+  const resultIds = [
+    "mb-fk-probe-result-" + crypto.randomUUID(),
+    "mb-fk-probe-result-" + crypto.randomUUID(),
+    "mb-fk-probe-result-" + crypto.randomUUID(),
+  ];
   const now = new Date().toISOString();
   const kickoffDate = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Brussels",
@@ -23,19 +29,19 @@ async function runHistoryForeignKeyProbe(db: D1DatabaseBinding, ownerId: string)
   }).format(new Date(now));
   const diagnosticSource = "API-Football-Global-History-DIAGNOSTIC";
 
-  const prepareMatch = (id: string, externalId: string): D1Statement =>
+  const matchStatement = (id: string, suffix: string): D1Statement =>
     db.prepare(
       "INSERT INTO matches (id,owner_id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status,created_at,updated_at,league,kickoff_date) VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     ).bind(
       id,
       ownerId,
-      externalId,
+      id,
       diagnosticSource,
       "D1 FK diagnostic",
       "D1 diagnostic",
       "men",
-      "D1 diagnostic home",
-      "D1 diagnostic away",
+      "D1 diagnostic home " + suffix,
+      "D1 diagnostic away " + suffix,
       now,
       "finished",
       now,
@@ -44,71 +50,148 @@ async function runHistoryForeignKeyProbe(db: D1DatabaseBinding, ownerId: string)
       kickoffDate,
     );
 
-  const matchProbe: ProbeStep = { ok: false, error: null };
-  try {
-    const statements = await db.batch([
-      prepareMatch(matchId, matchId),
-      db.prepare("DELETE FROM matches WHERE owner_id=? AND id=?").bind(ownerId, matchId),
-    ]);
-    if (statements.length !== 2 || statements.some((row: D1Result) => row.success !== true)) {
-      throw new Error("D1_MATCH_PROBE_BATCH_INCOMPLETE");
-    }
-    matchProbe.ok = true;
-  } catch (error) {
-    matchProbe.error = errorMessage(error);
-  }
+  const resultStatement = (
+    id: string,
+    matchId: string,
+    homeScore: number,
+    awayScore: number,
+  ): D1Statement => {
+    const outcome = homeScore > awayScore ? "1" : homeScore < awayScore ? "2" : "X";
+    return db.prepare(
+      "INSERT INTO match_results (id,owner_id,match_id,home_score,away_score,outcome_1x2,verified,source,finished_at,verified_at,created_at,home_goals,away_goals) VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?) ON CONFLICT(owner_id,match_id) DO UPDATE SET home_score=excluded.home_score,away_score=excluded.away_score,outcome_1x2=excluded.outcome_1x2,verified=1,source=excluded.source,finished_at=excluded.finished_at,verified_at=excluded.verified_at,home_goals=excluded.home_goals,away_goals=excluded.away_goals",
+    ).bind(
+      id,
+      ownerId,
+      matchId,
+      homeScore,
+      awayScore,
+      outcome,
+      diagnosticSource,
+      now,
+      now,
+      now,
+      homeScore,
+      awayScore,
+    );
+  };
 
-  const resultProbe: ProbeStep = { ok: false, error: null };
-  if (matchProbe.ok) {
-    try {
-      const statements = await db.batch([
-        prepareMatch(resultMatchId, resultMatchId),
-        db.prepare(
-          "INSERT INTO match_results (id,owner_id,match_id,home_score,away_score,outcome_1x2,verified,source,finished_at,verified_at,created_at,home_goals,away_goals) VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?)",
-        ).bind(
-          resultId,
-          ownerId,
-          resultMatchId,
-          1,
-          0,
-          "1",
-          diagnosticSource,
-          now,
-          now,
-          now,
-          1,
-          0,
-        ),
-        db.prepare("DELETE FROM match_results WHERE owner_id=? AND id=?").bind(ownerId, resultId),
-        db.prepare("DELETE FROM matches WHERE owner_id=? AND id=?").bind(ownerId, resultMatchId),
-      ]);
-      if (statements.length !== 4 || statements.some((row: D1Result) => row.success !== true)) {
-        throw new Error("D1_MATCH_RESULT_PROBE_BATCH_INCOMPLETE");
-      }
-      resultProbe.ok = true;
-    } catch (error) {
-      resultProbe.error = errorMessage(error);
+  const matchBatch: ProbeStep = { ok: false, error: null };
+  const parentVerification: ProbeStep = { ok: false, error: null };
+  const resultBatch: ProbeStep = { ok: false, error: null };
+  const resultUpsertVerification: ProbeStep = { ok: false, error: null };
+  let stage = "INSERT_HISTORY_MATCHES";
+  let cleanupError: string | null = null;
+
+  try {
+    // Match the production importer: commit the matches batch independently.
+    const matchResults: D1Result[] = await db.batch([
+      matchStatement(matchIds[0]!, "A"),
+      matchStatement(matchIds[1]!, "B"),
+    ]);
+    if (matchResults.length !== 2 || matchResults.some(row => row.success !== true)) {
+      throw new Error("D1_HISTORY_MATCH_BATCH_INCOMPLETE");
     }
-  } else {
-    resultProbe.error = "SKIPPED_MATCH_PROBE_FAILED";
+    matchBatch.ok = true;
+
+    stage = "VERIFY_HISTORY_MATCH_PARENTS";
+    const parents = await db.prepare(
+      "SELECT id,owner_id FROM matches WHERE id IN (?,?)",
+    ).bind(...matchIds).all<{ id: string; owner_id: string }>();
+    const parentRows = new Map((parents.results ?? []).map(row => [row.id, row.owner_id]));
+    if (matchIds.some(id => parentRows.get(id) !== ownerId)) {
+      throw new Error("D1_HISTORY_PROBE_MATCH_PARENT_MISSING");
+    }
+    parentVerification.ok = true;
+
+    // Commit results in a second independent batch, using the exact production
+    // INSERT ... ON CONFLICT(owner_id,match_id) upsert statement.
+    stage = "INSERT_HISTORY_RESULTS";
+    const resultRows: D1Result[] = await db.batch([
+      resultStatement(resultIds[0]!, matchIds[0]!, 1, 0),
+      resultStatement(resultIds[1]!, matchIds[1]!, 0, 1),
+      // Repeat match A to exercise the production idempotent upsert branch.
+      resultStatement(resultIds[2]!, matchIds[0]!, 2, 0),
+    ]);
+    if (resultRows.length !== 3 || resultRows.some(row => row.success !== true)) {
+      throw new Error("D1_HISTORY_RESULT_BATCH_INCOMPLETE");
+    }
+    resultBatch.ok = true;
+
+    stage = "VERIFY_HISTORY_RESULT_UPSERT";
+    const persistedResults = await db.prepare(
+      "SELECT id,owner_id,match_id,home_score,away_score FROM match_results WHERE owner_id=? AND match_id IN (?,?)",
+    ).bind(ownerId, ...matchIds).all<{
+      id: string; owner_id: string; match_id: string; home_score: number; away_score: number;
+    }>();
+    const resultByMatch = new Map((persistedResults.results ?? []).map(row => [row.match_id, row]));
+    const first = resultByMatch.get(matchIds[0]!);
+    const second = resultByMatch.get(matchIds[1]!);
+    if (
+      resultByMatch.size !== 2 ||
+      first?.home_score !== 2 ||
+      first?.away_score !== 0 ||
+      second?.home_score !== 0 ||
+      second?.away_score !== 1
+    ) {
+      throw new Error("D1_HISTORY_RESULT_UPSERT_VERIFICATION_FAILED");
+    }
+    resultUpsertVerification.ok = true;
+  } catch (error) {
+    const message = errorMessage(error);
+    if (!matchBatch.ok) matchBatch.error = message;
+    else if (!parentVerification.ok) parentVerification.error = message;
+    else if (!resultBatch.ok) resultBatch.error = message;
+    else resultUpsertVerification.error = message;
+  } finally {
+    // Always remove diagnostic children before parents. IDs are random and
+    // scoped to this request; no existing user records can be selected.
+    try {
+      const cleanup: D1Result[] = await db.batch([
+        db.prepare(
+          "DELETE FROM match_results WHERE owner_id=? AND match_id IN (?,?)",
+        ).bind(ownerId, ...matchIds),
+        db.prepare(
+          "DELETE FROM matches WHERE owner_id=? AND id IN (?,?)",
+        ).bind(ownerId, ...matchIds),
+      ]);
+      if (cleanup.length !== 2 || cleanup.some(row => row.success !== true)) {
+        throw new Error("D1_HISTORY_PROBE_CLEANUP_BATCH_INCOMPLETE");
+      }
+    } catch (error) {
+      cleanupError = errorMessage(error);
+    }
   }
 
   const [remainingMatches, remainingResults] = await Promise.all([
     db.prepare("SELECT COUNT(*) AS count FROM matches WHERE id IN (?,?)")
-      .bind(matchId, resultMatchId).first<{ count: number }>(),
-    db.prepare("SELECT COUNT(*) AS count FROM match_results WHERE id=?")
-      .bind(resultId).first<{ count: number }>(),
+      .bind(...matchIds).first<{ count: number }>(),
+    db.prepare("SELECT COUNT(*) AS count FROM match_results WHERE id IN (?,?,?) OR match_id IN (?,?)")
+      .bind(...resultIds, ...matchIds).first<{ count: number }>(),
   ]);
+  const remainingMatchCount = Number(remainingMatches?.count ?? 0);
+  const remainingResultCount = Number(remainingResults?.count ?? 0);
+
+  const firstFailure = [
+    ["INSERT_HISTORY_MATCHES", matchBatch],
+    ["VERIFY_HISTORY_MATCH_PARENTS", parentVerification],
+    ["INSERT_HISTORY_RESULTS", resultBatch],
+    ["VERIFY_HISTORY_RESULT_UPSERT", resultUpsertVerification],
+  ].find(([, step]) => !(step as ProbeStep).ok);
 
   return {
     requested: true,
-    transactional: true,
-    description: "Synthetic rows are inserted and deleted inside the same atomic D1 batch; no diagnostic rows should remain.",
-    matches_insert_delete: matchProbe,
-    match_results_insert_delete: resultProbe,
-    remaining_probe_matches: Number(remainingMatches?.count ?? 0),
-    remaining_probe_results: Number(remainingResults?.count ?? 0),
-    cleanup_ok: Number(remainingMatches?.count ?? 0) === 0 && Number(remainingResults?.count ?? 0) === 0,
+    production_write_sequence: true,
+    provider_requests_made: false,
+    description: "Uses the same two separate D1 batches as the production importer: matches first, results second, then validates the production ON CONFLICT upsert path. Synthetic rows are deleted immediately.",
+    matches_batch: matchBatch,
+    parent_verification: parentVerification,
+    match_results_batch: resultBatch,
+    result_upsert_verification: resultUpsertVerification,
+    failure_stage: firstFailure ? firstFailure[0] : null,
+    cleanup_ok: cleanupError === null && remainingMatchCount === 0 && remainingResultCount === 0,
+    cleanup_error: cleanupError,
+    remaining_probe_matches: remainingMatchCount,
+    remaining_probe_results: remainingResultCount,
   };
 }
 
