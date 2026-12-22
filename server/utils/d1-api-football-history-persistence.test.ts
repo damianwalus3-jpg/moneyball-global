@@ -46,11 +46,13 @@ describe("D1 API-Football history persistence", () => {
 
   it("writes archive matches first without a daily scan foreign key, then writes results", async () => {
     const { db, batches, binds } = fakeDatabase();
+    const stages: string[] = [];
     const saved = await persistD1ApiFootballHistoryRows(
-      db, "owner-1", rows(), source, () => "generated-id",
+      db, "owner-1", rows(), source, () => "generated-id", (stage) => stages.push(stage),
     );
 
     expect(saved).toBe(1);
+    expect(stages).toEqual(["MATCHES", "RESULTS"]);
     expect(batches).toHaveLength(2);
     expect(batches[0]?.[0]).toContain("INSERT INTO matches");
     expect(batches[0]?.[0]).toContain("VALUES (?,?,NULL,");
