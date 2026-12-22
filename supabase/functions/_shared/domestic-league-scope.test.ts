@@ -1,4 +1,4 @@
-import { isEligibleApiFootballDomesticSeniorLeague, isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition } from "./domestic-league-scope.ts";
+import { isEligibleApiFootballDomesticSeniorLeague, isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition } from "./domestic-league-scope.ts";
 
 Deno.test("raw source inventory includes senior men's domestic leagues at every tier", () => {
   const accepted: Array<[string,string]> = [
@@ -181,3 +181,95 @@ Deno.test("Global Beta never changes the existing Europe-specific API-Football s
     throw new Error("European domestic competition unexpectedly rejected");
   }
 });
+
+
+Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and selected major cups only", () => {
+  const accepted: Array<[string,string,string]> = [
+    ["United States","Major League Soccer","League"],
+    ["England","Championship","League"],
+    ["France","Ligue 2","League"],
+    ["Portugal","Liga Portugal 2","League"],
+    ["United States","USL Championship","League"],
+    ["Brazil","Serie A","League"],
+    ["Brazil","Serie B","League"],
+    ["Egypt","Premier League","League"],
+    ["Brazil","Brasileirao Serie A","League"],
+    ["Brazil","Brasileirao Serie B","League"],
+    ["Japan","J1 League","League"],
+    ["Japan","J2 League","League"],
+    ["South Korea","K League 1","League"],
+    ["South Korea","K League 2","League"],
+    ["Australia","A-League Men","League"],
+    ["Egypt","Egyptian Premier League","League"],
+    ["South Africa","Premier Soccer League","League"],
+    ["Saudi Arabia","Saudi Pro League","League"],
+    ["Uruguay","Segunda Division Uruguay","League"],
+    ["Venezuela","Liga FUTVE 2","League"],
+    ["Paraguay","Division Intermedia","League"],
+    ["New Zealand","New Zealand National League","League"],
+    ["Nigeria","Nigeria Premier League","League"],
+    ["South Africa","National First Division","League"],
+    ["England","FA Cup","Cup"],
+    ["Spain","Copa del Rey","Cup"],
+    ["Italy","Coppa Italia","Cup"],
+    ["France","Coupe de France","Cup"],
+    ["Germany","DFB Pokal","Cup"],
+    ["Netherlands","KNVB Beker","Cup"],
+    ["Belgium","Belgian Cup","Cup"],
+    ["United States","US Open Cup","Cup"],
+    ["Brazil","Copa do Brasil","Cup"],
+    ["Japan","Emperor's Cup","Cup"],
+    ["New Zealand","Chatham Cup","Cup"],
+    ["Thailand","Thai FA Cup","Cup"],
+    ["India","Indian Super Cup","Cup"],
+    ["Nigeria","Nigeria FA Cup","Cup"],
+    ["World","UEFA Champions League","Cup"],
+    ["World","AFC Champions League Elite","Cup"],
+    ["World","CAF Champions League","Cup"],
+    ["World","CONCACAF Champions Cup","Cup"],
+    ["World","Copa Libertadores","Cup"],
+    ["World","Copa Sudamericana","Cup"],
+    ["World","OFC Champions League","Cup"],
+    ["World","FIFA Club World Cup","Cup"],
+  ];
+  for (const [country, competition, type] of accepted) {
+    if (!isEligibleApiFootballGlobalTargetCompetition(country, competition, type)) {
+      throw new Error("Expected approved GLOBAL competition: " + country + " / " + competition + " / " + type);
+    }
+  }
+
+  const rejected: Array<[string,string,string]> = [
+    ["England","League One","League"],
+    ["England","League Two","League"],
+    ["Philippines","Liga 1","League"],
+    ["Philippines","Liga 2","League"],
+    ["Indonesia","Liga 3","League"],
+    ["Germany","Regionalliga Nord","League"],
+    ["Brazil","Serie C","League"],
+    ["United States","Premier League 2","League"],
+    ["Japan","J3 League","League"],
+    ["Brazil","Serie D","League"],
+    ["Venezuela","Liga FUTVE 3","League"],
+    ["South Korea","K League 3","League"],
+    ["World","FIFA World Cup","Cup"],
+    ["World","Africa Cup of Nations","Cup"],
+    ["World","AFC Asian Cup","Cup"],
+    ["World","CONCACAF Gold Cup","Cup"],
+    ["World","Copa America","Cup"],
+    ["United States","Unknown Cup","Cup"],
+    ["Peru","Copa Peru","Cup"],
+    ["Mexico","Copa MX","Cup"],
+    ["England","EFL Trophy","Cup"],
+    ["England","Premier League 2","League"],
+    ["Brazil","Brazilian Women's League","League"],
+    ["Japan","J League U21","League"],
+    ["United States","Club Friendlies","Cup"],
+    ["World","UEFA Youth League","Cup"],
+  ];
+  for (const [country, competition, type] of rejected) {
+    if (isEligibleApiFootballGlobalTargetCompetition(country, competition, type)) {
+      throw new Error("Unexpected approved GLOBAL competition: " + country + " / " + competition + " / " + type);
+    }
+  }
+});
+

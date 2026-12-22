@@ -1,5 +1,5 @@
 import { findMatchingTeamFixtureInScope } from "./api-football-team-matching";
-import { isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isMenGender, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 export interface DailyEuropeanFixture {
@@ -54,7 +54,7 @@ function mapPersistedDailyFixtureInScope(
   const cupMarker = /\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup|shield|taca)\b/i;
   const competitionType = cupMarker.test(competition) ? "cup" : "league";
   const eligible = scanScope === "global"
-    ? isEligibleApiFootballGlobalSeniorCompetition(country, competition, competitionType)
+    ? isEligibleApiFootballGlobalTargetCompetition(country, competition, competitionType)
     : isEligibleApiFootballSeniorCompetition(country, competition, competitionType);
   if (!eligible) return null;
 

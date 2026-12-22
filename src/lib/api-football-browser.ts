@@ -1,4 +1,4 @@
-import { isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { validateApiFootballPaginationPage } from "./api-football-pagination";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
@@ -614,7 +614,7 @@ function fixtureFilterReason(
     if (isWomensTeam(homeName + " " + awayName + " " + metadata.name)) return "women";
   }
   const eligible = scanScope === "global"
-    ? isEligibleApiFootballGlobalSeniorCompetition(metadata.country, metadata.name, metadata.type)
+    ? isEligibleApiFootballGlobalTargetCompetition(metadata.country, metadata.name, metadata.type)
     : isEligibleApiFootballSeniorCompetition(metadata.country, metadata.name, metadata.type);
   if (!eligible) return scanScope === "global" ? "non_global_competition" : "non_europe_country";
   if (scanScope === "europe") {
@@ -1123,7 +1123,7 @@ async function fetchRecentTeamHistory(
         const as = Number(goals["away"]);
         const leagueType = String(league["type"] ?? "").trim();
         const eligibleCompetition = scanScope === "global"
-          ? isEligibleApiFootballGlobalSeniorCompetition(country, competition, leagueType)
+          ? isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)
           : isEuropeanFootballCountry(country) &&
             isEligibleApiFootballSeniorCompetition(country, competition, "league");
         if (!externalId || !home || !away || !country || !competition ||

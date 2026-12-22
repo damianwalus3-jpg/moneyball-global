@@ -163,6 +163,45 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
+  it("GLOBAL fixture discovery rejects lower tiers and unapproved cups while retaining tier two and major cups", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const fixtures = [
+      fixture(811, "United States", "Major League Soccer", "Inter Miami", "LA Galaxy", "League"),
+      fixture(812, "United States", "USL Championship", "Louisville City", "Tampa Bay", "League"),
+      fixture(813, "United States", "USL League One", "Team C", "Team D", "League"),
+      fixture(814, "United States", "US Open Cup", "Team E", "Team F", "Cup"),
+      fixture(815, "United States", "Unknown Cup", "Team G", "Team H", "Cup"),
+      fixture(816, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League"),
+      fixture(817, "Brazil", "Serie C", "Team I", "Team J", "League"),
+      fixture(818, "Egypt", "Premier League", "Al Ahly", "Zamalek", "League"),
+      fixture(819, "United States", "Premier League 2", "Team K", "Team L", "League"),
+    ];
+    const catalog = [
+      leagueEntry(1811, "Major League Soccer", "United States", "League"),
+      leagueEntry(1812, "USL Championship", "United States", "League"),
+      leagueEntry(1813, "USL League One", "United States", "League"),
+      leagueEntry(1814, "US Open Cup", "United States", "Cup"),
+      leagueEntry(1815, "Unknown Cup", "United States", "Cup"),
+      leagueEntry(1816, "Serie A", "Brazil", "League"),
+      leagueEntry(1817, "Serie C", "Brazil", "League"),
+      leagueEntry(1818, "Premier League", "Egypt", "League"),
+      leagueEntry(1819, "Premier League 2", "United States", "League"),
+    ];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: fixtures, paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: catalog, paging: { current: 1, total: 1 } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY, false, "global");
+
+    expect(result.api_football_fixtures_total).toBe(9);
+    expect(result.api_football_fixtures_eligible).toBe(5);
+    expect(result.api_football_fixtures.map(item => String((item["league"] as Record<string, unknown>)["name"])))
+      .toEqual(["Major League Soccer", "USL Championship", "US Open Cup", "Serie A", "Premier League"]);
+    expect(result.api_football_filter_diagnostics.reasons["non_global_competition"]).toBe(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("captures an independent API-Football prediction once, stores it locally and reuses it on repeat scans", async () => {
     saveBrowserApiFootballKey(KEY);
     const futureKickoff = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();

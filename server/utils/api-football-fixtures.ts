@@ -1,4 +1,4 @@
-import { isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 export interface ApiFootballDailyFixture {
@@ -37,7 +37,7 @@ export function mapApiFootballFixtures(values: unknown[], day: string, scanScope
     if (!id || seen.has(id) || !homeName || !awayName || !country || !competition ||
         !Number.isFinite(kickoff.getTime())) continue;
     const eligible = scanScope === "global"
-      ? isEligibleApiFootballGlobalSeniorCompetition(country, competition, leagueType)
+      ? isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)
       : isEligibleApiFootballSeniorCompetition(country, competition, leagueType);
     if (!eligible) continue;
     if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName) ||

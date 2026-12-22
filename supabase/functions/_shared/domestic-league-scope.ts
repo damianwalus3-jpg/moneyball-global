@@ -76,7 +76,45 @@ const GLOBAL_NON_DOMESTIC_COUNTRIES = new Set([
 ]);
 const GLOBAL_KNOWN_SENIOR_CLUB_COMPETITIONS = /\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league(?: elite| two)?|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/;
 const GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION = /\b(?:friendly|friendlies|international|world cup|nations league|national team|qualifying|qualifier|champions league|europa league|conference league|continental|libertadores|sudamericana|champions cup|intercontinental|africa cup of nations|afcon|asian cup|gold cup|copa america|european championship|uefa euro|nations cup)\b/;
-const GLOBAL_EXCLUDED_SENIOR_COMPETITION = /\b(?:women|womens|woman|female|frauen|feminine|femminile|femenina|femenino|ladies|girls|youth|academy|reserve|reserves|development|u(?:15|16|17|18|19|20|21|23)|under ?(?:15|16|17|18|19|20|21|23))\b/;
+const GLOBAL_EXCLUDED_SENIOR_COMPETITION = /\b(?:premier league 2|pl2|professional development league|summer series|women|womens|woman|female|frauen|feminine|femminile|femenina|femenino|ladies|girls|youth|academy|reserve|reserves|development|u(?:15|16|17|18|19|20|21|23)|under ?(?:15|16|17|18|19|20|21|23))\b/;
+
+const GLOBAL_TOP_TWO_DOMESTIC_LEAGUE = /\b(?:premier league|serie a|serie b|major league soccer|mls|usl championship|liga mx|liga de expansion mx|brasileirao serie a|brasileirao serie b|campeonato brasileiro serie [ab]|primera division argentina|primera nacional|j1 league|j2 league|k league 1|k league 2|a league men|a league|chinese super league|china league one|saudi pro league|saudi first division|egyptian premier league|egyptian second division|premier soccer league|south african championship|indian super league|i league|uae pro league|uae first division|qatar stars league|qatar second division|botola pro|botola 2|morocco botola|algerian ligue [12]|tunisian ligue [12]|persian gulf pro league|azadegan league|argentina primera division|argentina primera nacional|primera division peru|liga 1 peru|primera a colombia|primera b colombia|liga betplay|liga profesional bolivia|liga paraguay|primera division uruguay|primera division chile|liga de primera chile|primera b chile|primera division ecuador|liga pro|serie b ecuador|primera division costa rica|liga de ascenso costa rica|liga nacional guatemala|primera division guatemala|honduras liga nacional|liga de ascenso honduras|jamaica premier league|canadian premier league|premier league india|indian super league|torneo betplay|division intermedia|segunda division uruguay|liga futve 2|liga de ascenso|national first division|saudi first division|uae division 1|uae first division|qatar second division|oman professional league|iraqi stars league|kuwait premier league|kuwait division one|bangladesh premier league|nigeria premier league|ghana premier league|kenya premier league|tanzania premier league|uganda premier league|senegal premier league|cameroon elite one|cameroon elite two|ivory coast ligue 1|ligue 1 cote d ivoire|linafoot|zimbabwe premier soccer league|new zealand national league|thai league 1|thai league 2|malaysia super league|vietnam v league 1|v league 2|indonesia liga 1|liga 2 indonesia|liga 1 indonesia)\b/i;
+const GLOBAL_MAJOR_DOMESTIC_CUP = /\b(?:fa cup|efl cup|league cup|copa del rey|coppa italia|coupe de france|dfb pokal|knvb beker|belgian cup|croky cup|taca de portugal|taça de portugal|scottish cup|greek cup|turkish cup|turkiye kupasi|us open cup|copa do brasil|copa argentina|copa chile|copa colombia|copa au f|copa paraguay|canadian championship|emperor s cup|j league cup|j league ybc levain cup|korean fa cup|korea fa cup|australia cup|chatham cup|new zealand cup|thailand fa cup|thai fa cup|malaysia fa cup|vietnam national cup|indian super cup|durand cup|ghana fa cup|kenya fkf cup|nigeria fa cup|bahrain king cup|kuwait emir cup|oman sultan qaboos cup|iraq fa cup|bangladesh federation cup|f a cup|chinese fa cup|china fa cup|king s cup|kings cup|saudi king cup|egypt cup|nedbank cup|mtn 8|morocco throne cup|coupe d algerie|algerian cup|tunisian cup|tunisia cup|uae president cup|qatar emir cup|qatar cup|crown prince cup|argentine cup|copa de la liga profesional)\b/i;
+
+/**
+ * Approved product scope for the independent worldwide GLOBAL mode.
+ * League tiers are admitted only when the competition name matches the
+ * reviewed top-two catalogue; cup admission uses an explicit major-cup list.
+ * Unknown competitions fail closed and remain visible in scope diagnostics.
+ */
+export function isEligibleApiFootballGlobalTargetCompetition(
+  country: unknown,
+  competition: unknown,
+  leagueType: unknown,
+): boolean {
+  const countryKey = normalizeCompetition(country);
+  const label = normalizeCompetition(competition);
+  const type = normalizeCompetition(leagueType);
+  if (!countryKey ||
+      ["unknown", "none", "null", "n a", "not available", "test country"].includes(countryKey) ||
+      !label || !["league", "cup"].includes(type) ||
+      GLOBAL_EXCLUDED_SENIOR_COMPETITION.test(label)) return false;
+
+  if (GLOBAL_NON_DOMESTIC_COUNTRIES.has(countryKey)) {
+    return type === "cup" && GLOBAL_KNOWN_SENIOR_CLUB_COMPETITIONS.test(label);
+  }
+  if (type === "league") {
+    if (GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION.test(label)) return false;
+    if (isGeographicEuropeCountry(country)) {
+      if (TOP_TWO_EXCLUSIONS.test(label)) return false;
+      return TOP_TWO_COMPETITION.test(label);
+    }
+    return GLOBAL_TOP_TWO_DOMESTIC_LEAGUE.test(label);
+  }
+
+  return GLOBAL_MAJOR_DOMESTIC_CUP.test(label) &&
+    !GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION.test(label);
+}
 
 /**
  * Global Beta scope: provider-classified domestic senior men's leagues and
