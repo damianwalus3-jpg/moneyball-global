@@ -1024,7 +1024,7 @@ export default defineHandler(async(event)=>{
   await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
     .bind(scanId,user.id,day,browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
   try{
-    const [primaryFixtures,footySupplemental,existing]=await Promise.all([
+    const [primaryFixtures,footySupplemental,existing,feedQuery]=await Promise.all([
       hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
       hasCanonicalBrowserFixtures
         ?readFixtures(day).then(fixtures=>({fixtures,error:null as string|null}))
@@ -1043,15 +1043,26 @@ export default defineHandler(async(event)=>{
         .bind(user.id,day,user.id,day,user.id).all<Record<string,unknown>&{
           home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
         }>(),
+      db.prepare(
+        "SELECT scan_date,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status " +
+        "FROM moneyball_global_fixture_feed WHERE scan_date=?"
+      ).bind(day).all<Record<string,unknown>>()
+        .then(result=>({rows:result.results??[],error:null as string|null}))
+        .catch(error=>({rows:[],error:(error instanceof Error?error.message:"DAILY_FIXTURE_FEED_UNAVAILABLE").slice(0,200)})),
     ]);
     const fixtureMerge=hasCanonicalBrowserFixtures
       ?mergeSupplementalDailyFixtures(primaryFixtures,footySupplemental.fixtures)
       :{fixtures:primaryFixtures,supplemental_received:0,supplemental_added:0,supplemental_duplicates:0};
+    const feedCandidates=feedQuery.rows.flatMap((row)=>{
+      const fixture=mapPersistedDailyEuropeanFixture(row,day);
+      return fixture?[fixture]:[];
+    });
+    const feedMerge=mergeSupplementalDailyFixtures(fixtureMerge.fixtures,feedCandidates);
     const persistedCandidates=(existing.results??[]).flatMap((row)=>{
       const fixture=mapPersistedDailyEuropeanFixture(row,day);
       return fixture?[fixture]:[];
     });
-    const persistedMerge=mergeSupplementalDailyFixtures(fixtureMerge.fixtures,persistedCandidates);
+    const persistedMerge=mergeSupplementalDailyFixtures(feedMerge.fixtures,persistedCandidates);
     const fixtures=persistedMerge.fixtures;
     const footyNomadFixtureCandidates=hasCanonicalBrowserFixtures
       ?footySupplemental.fixtures.length:primaryFixtures.length;
@@ -1561,6 +1572,10 @@ export default defineHandler(async(event)=>{
       footynomad_fixtures_added:fixtureMerge.supplemental_added,
       footynomad_fixtures_duplicates:fixtureMerge.supplemental_duplicates,
       footynomad_fixture_error:footyNomadFixtureError?{message:footyNomadFixtureError}:null,
+      daily_feed_fixture_candidates:feedCandidates.length,
+      daily_feed_fixtures_added:feedMerge.supplemental_added,
+      daily_feed_fixtures_duplicates:feedMerge.supplemental_duplicates,
+      daily_feed_fixture_error:feedQuery.error?{message:feedQuery.error}:null,
       persisted_fixture_candidates:persistedCandidates.length,
       persisted_fixtures_added:persistedMerge.supplemental_added,
       persisted_fixtures_duplicates:persistedMerge.supplemental_duplicates,
