@@ -93,6 +93,7 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
       scan_scope:scanScope,country,competition,league_type:leagueType,home_team:home,away_team:away,gender:"men",
     });
     if(!id||!country||!competition||!home||!away||home===away||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||
+      (scanScope==="global"&&kickoff.getTime()<Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT))||
       !Number.isSafeInteger(hs)||hs<0||!Number.isSafeInteger(as)||as<0||!eligibleHistory)continue;
     rows.set(id,{competition,country,home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),home_score:hs,away_score:as});
   }
