@@ -393,7 +393,13 @@ export default defineHandler(async (event) => {
         && hasFreshConfirmedOdds(prediction as never, nowMs)
         && !!coverage
         && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs);
-      const decisionQuote = selectFreshDecisionQuoteForCoupon(prediction, nowMs);
+      const decisionQuote = selectFreshDecisionQuoteForCoupon(
+        prediction,
+        calibrationDecision.effective_probability,
+        nowMs,
+        minimumExpectedValue,
+        input.options.couponType === "MAIN" ? 1.4 : 1,
+      );
       const currentQuote: AcceptedCouponQuote | null = manualQuoteIsCurrent && coverage
         ? {
             odds: Number(prediction.odds),
