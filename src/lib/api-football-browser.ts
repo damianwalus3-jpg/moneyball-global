@@ -13,6 +13,7 @@ const MAX_ODDS_PAGES_PER_SCAN = MAX_ODDS_PAGES;
 const MAX_TEAM_HISTORY_REQUESTS_PER_SCAN = 200;
 const API_REQUEST_MIN_INTERVAL_MS = 220;
 const MAX_FIXTURES = 5000;
+const MAX_FIXTURE_PAGES = 100;
 const MAX_LEAGUE_CATALOG_PAGES = 100;
 const LEAGUE_CATALOG_CACHE_PREFIX = "moneyball.apiFootball.leagueCatalog.v2.";
 const LEAGUE_CATALOG_TTL_MS = 12 * 60 * 60 * 1000;
@@ -384,7 +385,10 @@ function classifyProviderError(status: number | null, errors: unknown): BrowserO
 function providerError(error: unknown): BrowserOddsError {
   const diagnostic = (error as Error & { diagnostic?: BrowserOddsError })?.diagnostic;
   if (diagnostic) return diagnostic;
-  if (error instanceof Error && ["INVALID_API_RESPONSE", "EMPTY_LEAGUE_CATALOG", "INVALID_LEAGUE_CATALOG", "FIXTURE_RESPONSE_LIMIT", "INVALID_LEAGUE_CATALOG_PAGINATION", "EMPTY_LEAGUE_CATALOG_PAGE", "LEAGUE_CATALOG_PAGE_LIMIT"].includes(error.message)) {
+  if (error instanceof Error && error.message === "FIXTURE_PAGINATION_LIMIT") {
+    return { code: "PAGINATION_LIMIT", message: "API-Football ma więcej stron terminarza niż limit jednego skanu. Nie uznano terminarza za kompletny.", http_status: null };
+  }
+  if (error instanceof Error && ["INVALID_API_RESPONSE", "EMPTY_LEAGUE_CATALOG", "INVALID_LEAGUE_CATALOG", "FIXTURE_RESPONSE_LIMIT", "INVALID_LEAGUE_CATALOG_PAGINATION", "EMPTY_LEAGUE_CATALOG_PAGE", "LEAGUE_CATALOG_PAGE_LIMIT", "INVALID_FIXTURE_PAGINATION", "EMPTY_FIXTURE_PAGE"].includes(error.message)) {
     return { code: "INVALID_RESPONSE", message: "API-Football zwróciło nieprawidłową odpowiedź.", http_status: null };
   }
   return {
@@ -403,7 +407,7 @@ async function requestProviderPayload(key: string, path: string): Promise<Provid
     headers: { "x-apisports-key": key },
     signal: AbortSignal.timeout(25_000),
   });
-  if (response.status === 204) return { errors: [], response: [] };
+  if (response.status === 204) return { errors: [], response: [], paging: { current: 1, total: 1 } };
   const payload: unknown = await response.json().catch(() => null);
   if (!payload || typeof payload !== "object") throw new Error("INVALID_API_RESPONSE");
   const body = payload as ProviderPayload;
@@ -1554,20 +1558,62 @@ async function fetchFixtureOddsProbes(
 async function fetchDayFixtures(key: string, date: string): Promise<{
   fixtures: Array<Record<string, unknown>>;
   total: number;
+  pagesFetched: number;
+  pagesTotal: number;
   filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics>;
   catalogError?: BrowserOddsError;
 }> {
-  const body = await requestProviderPayload(
-    key,
-    "/fixtures?date=" + encodeURIComponent(date) + "&timezone=" + encodeURIComponent("Europe/Brussels"),
-  );
-  const all = (body.response as unknown[]).filter(asFixtureRecord);
-  if (all.length > MAX_FIXTURES) throw new Error("FIXTURE_RESPONSE_LIMIT");
+  // A date query can still be paginated by the provider. Read every declared
+  // page before filtering so fixtures from later pages are never silently lost.
+  // Missing or changing paging metadata fails closed instead of claiming a
+  // complete European slate from page one alone.
+  const allById = new Map<string, Record<string, unknown>>();
+  let pagesFetched = 0;
+  let pagesTotal = 0;
+  for (let page = 1; page <= MAX_FIXTURE_PAGES; page += 1) {
+    if (page > 1) {
+      await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+    }
+    const body = await requestProviderPayload(
+      key,
+      "/fixtures?date=" + encodeURIComponent(date) +
+        "&timezone=" + encodeURIComponent("Europe/Brussels") + "&page=" + page,
+    );
+    const pagination = validateApiFootballPaginationPage({
+      requestedPage: page,
+      reportedTotal: body.paging?.total,
+      expectedTotal: pagesTotal > 0 ? pagesTotal : null,
+    });
+    if (!pagination.ok ||
+        typeof body.paging?.current !== "number" ||
+        body.paging.current !== page) {
+      throw new Error("INVALID_FIXTURE_PAGINATION");
+    }
+    if (page === 1 && pagination.total > MAX_FIXTURE_PAGES) {
+      throw new Error("FIXTURE_PAGINATION_LIMIT");
+    }
+    pagesTotal = pagination.total;
+    const records = (body.response as unknown[]).filter(asFixtureRecord);
+    if (pagesTotal > 1 && records.length === 0) throw new Error("EMPTY_FIXTURE_PAGE");
+    records.forEach((record, index) => {
+      const fixture = asFixtureRecord(record["fixture"]) ? record["fixture"] : {};
+      const rawId = String(fixture["id"] ?? "").trim();
+      const key = rawId ? "fixture:" + rawId : "page:" + page + ":" + index;
+      if (!allById.has(key)) allById.set(key, record);
+    });
+    pagesFetched = page;
+    if (allById.size > MAX_FIXTURES) throw new Error("FIXTURE_RESPONSE_LIMIT");
+    if (page >= pagesTotal) break;
+  }
+  if (pagesFetched !== pagesTotal) throw new Error("FIXTURE_PAGINATION_LIMIT");
+  const all = [...allById.values()];
   if (all.length === 0) {
     const emptyCatalogs = new Map<string, ApiFootballLeagueMetadata>();
     return {
       fixtures: [],
       total: 0,
+      pagesFetched,
+      pagesTotal,
       filterDiagnostics: collectFixtureFilterDiagnostics([], emptyCatalogs, [], 0, []),
     };
   }
@@ -1619,6 +1665,8 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
   return {
     fixtures,
     total: all.length,
+    pagesFetched,
+    pagesTotal,
     filterDiagnostics,
     // Preserve the actionable provider error when no season catalogue loaded.
     // If at least one season succeeded, continue with its partial fixture coverage.
@@ -1638,7 +1686,7 @@ export async function prepareBrowserApiFootballScanInput(
 ): Promise<BrowserOddsInput> {
   if (!key) throw new Error("Zapisz swój klucz API-Football w polu na stronie Mecze.");
 
-  let fixtureData: { fixtures: Array<Record<string, unknown>>; total: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics>; catalogError?: BrowserOddsError };
+  let fixtureData: { fixtures: Array<Record<string, unknown>>; total: number; pagesFetched: number; pagesTotal: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics>; catalogError?: BrowserOddsError };
   try {
     fixtureData = await fetchDayFixtures(key, date);
   } catch (error) {
@@ -1649,6 +1697,8 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: [],
       api_football_fixtures_total: 0,
       api_football_fixtures_eligible: 0,
+      api_football_fixture_pages_fetched: 0,
+      api_football_fixture_pages_total: 0,
       api_football_filter_diagnostics: { reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0, stale_catalog_seasons: [], catalog_pages_fetched: 0, catalog_pages_total: 0 },
       api_football_odds: [],
       api_football_bookmakers_catalog: [],
@@ -1669,6 +1719,8 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: [],
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: 0,
+      api_football_fixture_pages_fetched: fixtureData.pagesFetched,
+      api_football_fixture_pages_total: fixtureData.pagesTotal,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: [],
       api_football_bookmakers_catalog: [],
@@ -1736,6 +1788,8 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: fixtureData.fixtures,
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: fixtureData.fixtures.length,
+      api_football_fixture_pages_fetched: fixtureData.pagesFetched,
+      api_football_fixture_pages_total: fixtureData.pagesTotal,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: odds.odds,
       api_football_odds_fixture_probes: odds.fixtureProbes,
