@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   fetchSportScoreResults,
   parseSportScoreResults,
+  parseSportScoreWidgetResults,
 } from "./d1-results-sportscore";
 import { confirmPublicResult } from "./d1-results-public-feeds";
 
@@ -33,6 +34,10 @@ function event(overrides: Record<string, unknown> = {}) {
 
 function envelope(matches: unknown[], date = "2026-12-21") {
   return { sport: "football", date, count: matches.length, matches };
+}
+
+function widgetEnvelope(matches: unknown[]) {
+  return { sport: "football", count: matches.length, matches, updated: "2026-12-22T19:00:00Z" };
 }
 
 describe("SportScore free daily fixtures adapter", () => {
@@ -145,12 +150,42 @@ describe("SportScore free daily fixtures adapter", () => {
   });
 });
 
+describe("SportScore free live/recent widget adapter", () => {
+  it("uses the same strict exact matching rules for the widget feed", () => {
+    expect(parseSportScoreWidgetResults(widgetEnvelope([event()]), [match])).toMatchObject([{
+      source: "SportScore",
+      fixture_id: "sportscore-123",
+      status_short: "FT",
+      home_score: 2,
+      away_score: 1,
+    }]);
+  });
+
+  it("rejects malformed, truncated and non-football widget envelopes", () => {
+    expect(parseSportScoreWidgetResults({ ...widgetEnvelope([event()]), sport: "basketball" }, [match])).toEqual([]);
+    expect(parseSportScoreWidgetResults({ ...widgetEnvelope([event()]), count: 51 }, [match])).toEqual([]);
+    expect(parseSportScoreWidgetResults({ ...widgetEnvelope([event()]), matches: Array.from({ length: 51 }, () => event()) }, [match])).toEqual([]);
+  });
+
+  it("does not use widget events outside the exact due match country, competition, teams and kickoff", () => {
+    expect(parseSportScoreWidgetResults(widgetEnvelope([
+      event({ country: "Netherlands" }),
+      event({ competition: "Eredivisie" }),
+      event({ away: "Ajax" }),
+    ]), [match])).toEqual([]);
+  });
+});
+
 describe("SportScore daily fetch", () => {
   it("uses one UTC date request per due day with the documented 200-row limit and app attribution source", async () => {
     const urls: string[] = [];
     const fetcher: typeof fetch = vi.fn(async (input) => {
       urls.push(String(input));
-      return new Response(JSON.stringify(envelope([event()])), {
+      const url = new URL(String(input));
+      const payload = url.pathname === "/api/widget/matches/"
+        ? widgetEnvelope([event()])
+        : envelope([event()]);
+      return new Response(JSON.stringify(payload), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -159,8 +194,15 @@ describe("SportScore daily fetch", () => {
     expect(result.datesQueried).toEqual(["2026-12-21"]);
     expect(result.errors).toEqual([]);
     expect(result.fixtures).toHaveLength(1);
-    expect(urls).toHaveLength(1);
+    expect(result.widgetQueried).toBe(true);
+    expect(result.widgetFixturesReceived).toBe(1);
+    expect(urls).toHaveLength(2);
     const url = new URL(urls[0]!);
+    const widgetUrl = new URL(urls[1]!);
+    expect(widgetUrl.pathname).toBe("/api/widget/matches/");
+    expect(widgetUrl.searchParams.get("sport")).toBe("football");
+    expect(widgetUrl.searchParams.get("limit")).toBe("50");
+    expect(widgetUrl.searchParams.get("src")).toBe("moneyball-global");
     expect(url.origin).toBe("https://sportscore.com");
     expect(url.pathname).toBe("/api/v1/fixtures/");
     expect(url.searchParams.get("sport")).toBe("football");
@@ -173,8 +215,11 @@ describe("SportScore daily fetch", () => {
     const urls: string[] = [];
     const fetcher: typeof fetch = vi.fn(async (input) => {
       urls.push(String(input));
-      const date = new URL(String(input)).searchParams.get("date")!;
-      return new Response(JSON.stringify(envelope([], date)), {
+      const url = new URL(String(input));
+      const payload = url.pathname === "/api/widget/matches/"
+        ? widgetEnvelope([])
+        : envelope([], url.searchParams.get("date")!);
+      return new Response(JSON.stringify(payload), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -184,12 +229,14 @@ describe("SportScore daily fetch", () => {
       { ...match, external_id: "late", kickoff_at: "2026-12-22T02:30:00+01:00" },
     ], fetcher);
     expect(result.datesQueried).toEqual(["2026-12-21", "2026-12-22"]);
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(3);
   });
 
   it("rejects a response with an incomplete count rather than using a partial page", async () => {
-    const fetcher: typeof fetch = vi.fn(async () => new Response(
-      JSON.stringify({ ...envelope([event()]), count: 152 }),
+    const fetcher: typeof fetch = vi.fn(async (input) => new Response(
+      JSON.stringify(new URL(String(input)).pathname === "/api/widget/matches/"
+        ? widgetEnvelope([])
+        : { ...envelope([event()]), count: 152 }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     ));
     const result = await fetchSportScoreResults([match], fetcher);
@@ -201,6 +248,9 @@ describe("SportScore daily fetch", () => {
     const fetcher: typeof fetch = vi.fn(async () => new Response("rate limited", { status: 429 }));
     const result = await fetchSportScoreResults([match], fetcher);
     expect(result.fixtures).toEqual([]);
-    expect(result.errors).toEqual(["SportScore 2026-12-21: HTTP 429"]);
+    expect(result.errors).toEqual([
+      "SportScore 2026-12-21: HTTP 429",
+      "SportScore live widget: HTTP 429",
+    ]);
   });
 });
