@@ -124,3 +124,13 @@ Important provider constraints confirmed in the documentation:
 3. Replace/extend name heuristics with a versioned, auditable provider league-ID catalogue after collecting real `/leagues` metadata. Unknown competitions must remain excluded and counted for review.
 4. Proceed to G2 verified GLOBAL history, G3 chronological model validation, G4 actual GLOBAL odds snapshots, G5 independent coupon generator and G6 independent settlement/deployment.
 5. Keep GLOBAL coupon eligibility disabled until G1–G6 acceptance criteria pass. EUROPA remains unchanged and independent.
+
+
+## Merge checkpoint — G1 scope gate (2026-12-22)
+
+- PR #470 merged by squash into `main`: `6dfa974ec6ba110fff8a20647e9983e7aab240a8`.
+- Exact PR-head CI #3397 on `7971d3979fc47640a316c18be52bc4fb8ab010eb`: SUCCESS — 91/91 Vitest files and 1080/1080 tests; Deno scope tests, Supabase Edge Function type-check, TypeScript, app build, Cron bundle check and Wrangler bindings dry-run all passed.
+- Post-merge main CI #3398 and Cloudflare deploy #1679 have been created and were queued at the time of this checkpoint. Their final results and the live Worker version must be added after completion.
+- The Vercel status remains separately rate-limited; it is not used as evidence of Cloudflare Worker build or deployment.
+- G1 scope gate is code-merged and PR-head CI-verified. Production deployment/runtime verification is still pending.
+- GLOBAL remains analysis-only. No bookmaker odds, GLOBAL coupons or GLOBAL settlement were enabled by this change. EUROPA behavior remains unchanged.
