@@ -1198,7 +1198,7 @@ export async function fetchD1ApiFootballCooldown():Promise<D1ApiFootballCooldown
  };
 }
 
-export async function runD1DailyScan(scanScope:"europe"|"global"="europe"):Promise<D1ScanResult>{
+export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeGlobalTeamHistory=false):Promise<D1ScanResult>{
  const cooldown=await fetchD1ApiFootballCooldown();
  if(cooldown.blocked){
   const next=cooldown.blocked_until
@@ -1234,7 +1234,11 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe"):Promi
  // as a transaction: restore it if D1 rejects or fails to commit this payload.
  const cursorBefore=snapshotBrowserApiFootballOddsCursor();
  try{
-  const providerInput=await prepareBrowserApiFootballScanInput(undefined,undefined,false,scanScope);
+  // API history requests are available only as an explicit manual Global Beta opt-in.
+  // Normal Europe scanning and automatic daily runs never request per-team history here.
+  const providerInput=await prepareBrowserApiFootballScanInput(
+   undefined,undefined,scanScope==="global"&&includeGlobalTeamHistory,scanScope,
+  );
   return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
  }catch(error){
   restoreBrowserApiFootballOddsCursor(cursorBefore);
