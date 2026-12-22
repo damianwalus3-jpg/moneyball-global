@@ -249,3 +249,12 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - New PR #460 is open and mergeable, 3 commits ahead / 0 behind main at latest compare. CI workflow run had not yet appeared at the time of this checkpoint; do not claim type-check/build success until a fresh run completes.
 - Vercel free-plan daily API deployment limit (>100 deployments; retry after 24 hours) is still blocking Vercel previews. Do not treat this as a source-code failure. Cloudflare preview and production verification for latest PR #460 are pending.
 - Stage 3 remains **94.0%**. No merge or production rollout until full CI, Cloudflare preview and authenticated Android Europe scan confirm same-scan quote snapshot and coupon flow.
+
+
+### CI #3339 launched on replacement PR #460
+
+- Fresh Moneyball CI run #3339 (run ID `51008677877`) is now running on head `1981a0def4c6df64f45e70cbd7ba56f0e3d4d0e3` of PR #460.
+- At the latest observation, setup and all early validation steps passed; the main test step was still running. TypeScript, build, Cron and Wrangler dry-run had not yet reported results.
+- PR #460 is open and mergeable, branch is 4 commits ahead / 0 behind main at latest compare. PR #458 remains closed unmerged.
+- Vercel preview is still blocked by the free-plan daily API deployment limit. No current Cloudflare preview comment had appeared yet.
+- Do not merge/deploy or increase Stage 3 percentage until CI #3339 completes and the current Cloudflare preview plus authenticated Android end-to-end scan are verified. Stage 3 remains **94.0%**.
