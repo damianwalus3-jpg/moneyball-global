@@ -1472,7 +1472,9 @@ export default defineHandler(async(event)=>{
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
-          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY":(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
+          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly
+            ?historySyncBase.results_saved>0?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY+API_FOOTBALL_HISTORY":"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY"
+            :(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
           odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
