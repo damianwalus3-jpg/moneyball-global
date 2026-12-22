@@ -1252,8 +1252,8 @@ export default defineHandler(async(event)=>{
       for(const match of matches){
         if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
         const available=quotes.get(match.id)??[];
-        const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
-        const away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
+        const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
+        const away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
         const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS});
         const likelyPicks=picks.filter(pick=>pick.probability!=null&&pick.probability>65&&pick.selection!=="—");
         const needsMarketPrice=likelyPicks.some(pick=>{
@@ -1469,7 +1469,7 @@ export default defineHandler(async(event)=>{
         const verdict=globalDisposition?.verdict??(rejection?"ODRZUCONY":"WYBRANY");
         const decisionStatus=globalDisposition?.decisionStatus??(verdict==="WYBRANY"?"FINAL":"REJECTED");
         const coverageData={
-          fixture_scope:scanScope,global_analysis_only:globalAnalysisOnly,model_source_type:globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
+          fixture_scope:scanScope,global_analysis_only:globalAnalysisOnly,history_scope_policy:globalAnalysisOnly?"SAME_COUNTRY_AND_EXACT_COMPETITION":"EUROPEAN_COUNTRY_SCOPE",model_source_type:globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
           model_coverage:coverage,home_history_matches:home.matches,away_history_matches:away.matches,
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,

@@ -113,12 +113,16 @@ export function summarizeTeamForm(
   maxAgeMs?: number,
   targetCountry?: string | null,
   maxMatches = 10,
+  targetCompetition?: string | null,
 ): TeamFormSummary {
   const games: RecentTeamGame[] = [];
   const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
   const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const expectedCountry = normalizeCountry(targetCountry);
+  const normalizeCompetition = (value: string | null | undefined) => String(value ?? "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const expectedCompetition = normalizeCompetition(targetCompetition);
   const isGenericTargetCountry = new Set([
     "world", "international", "international clubs", "europe", "uefa", "unknown",
     "asia", "africa", "north america", "south america", "central america",
@@ -129,6 +133,7 @@ export function summarizeTeamForm(
         !Number.isSafeInteger(row.away_score) || (row.away_score as number) < 0 ||
         !String(row.home_team ?? "").trim() || !String(row.away_team ?? "").trim()) continue;
     const rowCountry = normalizeCountry(row.country);
+    if (expectedCompetition && normalizeCompetition(row.competition) !== expectedCompetition) continue;
     if (row.source_type === "EUROPEAN_ARCHIVE") {
       if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
     } else if (expectedCountry &&
