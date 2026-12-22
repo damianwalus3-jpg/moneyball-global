@@ -242,6 +242,65 @@ describe("official coupon settlement and bankroll ledger integration", () => {
     expect(state.batchCalls).toBe(1);
   });
 
+  it("keeps a three-leg MEGA pending until every leg is terminal, then settles once", async () => {
+    const { db, state } = createFinanceDatabase(["won", "pending", "won"]);
+    state.coupon.coupon_type = "MEGA";
+
+    await expect(reconcileD1Coupon(db, "owner-1", "coupon-1", now)).resolves.toBe("pending");
+    expect(state.coupon.status).toBe("pending");
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(0);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(0);
+    expect(state.batchCalls).toBe(0);
+
+    state.legs[1]!.status = "won";
+    await expect(reconcileD1Coupon(db, "owner-1", "coupon-1", now)).resolves.toBe("won");
+    expect(state.coupon).toMatchObject({
+      status: "won",
+      combined_odds: 2.74,
+      total_odds: 2.74,
+      potential_return: 13.7,
+    });
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(1);
+    expect(state.transactions.find((tx) => tx.transaction_type === "return")?.amount).toBe(13.7);
+    expect(getLastLedgerBalance(state)).toBe(108.7);
+
+    const afterSettlement = JSON.stringify(state.transactions);
+    await expect(reconcileD1Coupon(db, "owner-1", "coupon-1", now)).resolves.toBe("skipped");
+    expect(JSON.stringify(state.transactions)).toBe(afterSettlement);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(1);
+    expect(state.batchCalls).toBe(1);
+  });
+
+  it("settles a losing multi-leg coupon immediately even while other legs are pending", async () => {
+    const { db, state } = createFinanceDatabase(["lost", "pending", "pending"]);
+    state.coupon.coupon_type = "MEGA";
+
+    await expect(reconcileD1Coupon(db, "owner-1", "coupon-1", now)).resolves.toBe("lost");
+    expect(state.coupon.status).toBe("lost");
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(0);
+    expect(getLastLedgerBalance(state)).toBe(95);
+  });
+
+  it("removes void legs from combined odds while keeping the remaining winning legs", async () => {
+    const { db, state } = createFinanceDatabase(["void", "won", "won"]);
+    state.coupon.coupon_type = "MEGA";
+
+    await expect(reconcileD1Coupon(db, "owner-1", "coupon-1", now)).resolves.toBe("won");
+    expect(state.coupon).toMatchObject({
+      status: "won",
+      combined_odds: 1.96,
+      total_odds: 1.96,
+      potential_return: 9.8,
+    });
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(1);
+    expect(state.transactions.find((tx) => tx.transaction_type === "return")?.amount).toBe(9.8);
+    expect(getLastLedgerBalance(state)).toBe(104.8);
+  });
+
   it("records the stake for a lost coupon but never creates a return transaction", async () => {
     const { db, state } = createFinanceDatabase(["lost", "won", "won"]);
 
