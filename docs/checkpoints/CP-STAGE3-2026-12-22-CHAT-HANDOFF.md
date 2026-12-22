@@ -1,9 +1,9 @@
 # MONEYBALL — Stage 3 canonical handoff
 
-**Updated:** 2026-12-22 07:04 UTC (08:04 Europe/Brussels)  
+**Updated:** 2026-12-22 07:25 UTC (08:25 Europe/Brussels)  
 **Repository:** `damianwalus3-jpg/moneyball-global`  
 **Canonical branch:** `main`  
-**Main SHA at handoff:** `13645c16167be0a2252c7a0287565843c4be8357`  
+**Main SHA at handoff:** `631ac0e696afdb2482fced06c36fa1c1a81dcf29`  
 **Stage 3 progress:** **94.0%** — gate-based estimate, not a code-line metric. The 439-event Highlightly pagination cursor was resumed through offset 400 and cleared by the 06:45 UTC scheduled run. The separate manual Global Beta analysis-only reporting fix (PR #447) is merged and deployed. Authenticated Android E2E, live coupon settlement and a real winning payout remain open.
 
 ## What changed in this handoff
@@ -146,3 +146,14 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - The durable cursor now reports `status=none`. This closes the currently observed 439-event pagination cycle; no manual cursor changes or provider request-budget increase occurred.
 - This does not close the remaining Stage 3 authenticated app and financial gates. **Stage 3 remains 94.0%** pending authenticated Android European scan/backup-restore E2E, real production coupon settlement, a genuine winning payout, owner-isolation and rollback proof.
 - Production remains `production_cutover=false`. Do not claim the Android Global Beta correction was runtime-verified until the user runs a new Global Beta scan on the signed-in Android browser and shares its updated counters.
+
+
+## Addendum — Android Global Beta runtime evidence (2026-12-22 07:21 UTC)
+
+- User-provided Android screenshot at 08:21 Europe/Brussels shows a completed `GLOBAL_BETA_ANALYSIS_ONLY` run after PR #447's production deployment.
+- Observed counters: 66 worldwide fixtures; 70 model markets; 70 Beta forecasts updated; 0 created; 5 fixtures with history; 56 without sufficient history; 0 approved bets; 0 rejected markets; odds explicitly skipped; coupon generator disabled.
+- This is consistent with the research-only contract: Global Beta calculates and updates eligible research forecasts, does not request bookmaker prices, does not approve picks, and does not generate coupons. The 56 low-history fixtures are not to be forced through the model or filled with placeholder forecasts.
+- This provides user-device runtime evidence for the Global Beta reporting path only. It is **not** the required Europe daily-scan E2E, does not prove fresh Belgian odds or MAIN/MEGA output, and does not close finance/backup/restore/owner-isolation gates.
+- Read-only production health fetched at 2026-12-22 07:24 Europe/Brussels: all four D1 databases ready at 17/17 migrations with no missing tables; latest automatic result-sync (07:00 UTC) was partial with 203 due matches, 171 verified/reused results, 0 predictions settled and 0 coupons settled. Provider issues included API-Football RATE_LIMIT, TheSportsDB HTTP 429 and an unmapped ESPN Romania/Liga I competition. Highlightly's 07:15 UTC scheduled run succeeded and saved one independently verified result; pagination cursor status was none.
+- Finance integrity at that health snapshot: 2 official settled coupons in the rolling 24h, both losses; 0 missing returns, duplicate returns, payout mismatches, stake-count mismatches or bankroll-balance mismatches. Two MAIN legs remained pending before their 19:00–20:00 UTC kickoffs. No production money rows were changed.
+- **Stage 3 remains 94.0%.** No percentage increase is justified by a Global Beta-only scan. Keep `production_cutover=false`; do not manufacture results, prices, settlements or a winning payout.
