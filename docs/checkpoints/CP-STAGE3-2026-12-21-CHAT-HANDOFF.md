@@ -1,15 +1,15 @@
 # MONEYBALL — Stage 3 handoff checkpoint
 
-Date/time: 2026-12-21 23:44 Europe/Brussels (22:44 UTC) — updated after PR #408 production release
+Date/time: 2026-12-22 05:23 Europe/Brussels (04:23 UTC) — after production Highlightly pagination completion
 Repository: `damianwalus3-jpg/moneyball-global`
 Current branch: `main`
 Current main SHA at checkpoint: `58158f01457cc3dad9892aba54afe110fde3ff43`
 
 ## Progress
 
-**Stage 3: 87.5% (estimated gate-based progress, not a raw code-line metric).**
+**Stage 3: 90.0% (estimated gate-based progress, not a raw code-line metric).**
 
-The implementation, regression coverage and multiple production releases are in place. PR #408 closed the cursor-preservation implementation gate; PR #410 added an independent read-only production check of the durable cursor row. Exact-head CI, Cloudflare builds and production deploys passed. A real 439-result date now has a directly confirmed persisted cursor at offset 200/439. The remaining 12.5% is primarily the later resume/completion Cron and real settlement/UI verification; it cannot be replaced by unit tests or an unauthenticated health endpoint.
+The implementation, regression coverage and multiple production releases are in place. PR #408 closed the cursor-preservation implementation gate; PR #410 added an independent read-only production check; PR #412 exposed sanitized run history. The real 439-result production date has now resumed at offsets 200 and 400, processed all remaining records and cleared its durable cursor. The remaining 10% is primarily real settlement and authenticated UI verification; it cannot be replaced by unit tests or an unauthenticated health endpoint.
 
 ## PRs merged to main and verified
 
@@ -195,3 +195,29 @@ The same health read still showed all four D1 databases ready at 17/17 migration
 - Durable cursor still reads valid: date `2026-12-19`, offset `200/439`, remaining `239`, updated at `2026-12-21T22:45:27.281Z`.
 - Current read-only finance counters remain zero for missing required returns, duplicates, payout mismatches, stake-count mismatches, bankroll balance mismatches and missing balances. No coupon is currently ready for reconciliation; no real winning-coupon return example is present in the last 24h. `production_cutover=false`.
 - **Stage 3 remains 87.5%.** The next expected Highlightly Cron is approximately `2026-12-21T23:15Z` (00:15 CET on 2026-12-22). It must select `2026-12-19`, report `provider_cursor_resumed=true`, and `provider_offset_start=200`. The following Cron should start at 400 and process the remaining 39 provider records. Do not mark the gate complete until these real production rows appear in `highlightly_recent_runs`.
+
+
+## Addendum — real production pagination completed (2026-12-22 05:23 CET / 04:23 UTC)
+
+### Live scheduled runs — verified from production /api/d1/health
+
+The durable Highlightly cursor created for Brussels date 2026-12-19 (provider total 439) was resumed and fully completed by two actual scheduled production invocations:
+
+- **2026-12-22T02:15:26Z** (03:15:26 CET), completed `02:15:43.710Z`, status `partial`: `provider_cursor_resumed=true`, `provider_offset_start=200`, `provider_next_offset=400`. Provider total remained 439; two pages / 200 events parsed; 11 exact fixture matches and 10 verified results saved; zero provider errors; `cursor_date_matches_loaded=19`.
+- **2026-12-22T02:45:26Z** (03:45:26 CET), completed `02:45:35.754Z`, status `success`: `provider_cursor_resumed=true`, `provider_offset_start=400`, `provider_next_offset=null`. Provider total 439; one final page; exactly 39 events parsed; zero fixture matches to save and zero provider errors.
+- The current production cursor read is `{status:"none"}`. The 439-result date is complete; no manual cursor creation, forced clearing, provider request-budget increase or financial mutation was used.
+
+### Independent post-pagination production health
+
+- Four production D1 databases: all `ready=true`, 17/17 migrations, no missing tables.
+- Latest automatic result sync: scheduled `2026-12-22T04:00:46Z`, completed `04:02:32.778Z`, status `partial`. It processed 211 due matches and saved/reused 179 verified results; 0 predictions and 0 coupons were settled in this invocation.
+- The result-sync summary explicitly reported zero pending predictions and zero pending coupon legs in the processed batch. The coupon reconciliation readiness and pending-leg health arrays were empty. Thus the absence of settlement is not evidence that a settlement was skipped; no production-ready pending item was exposed in this read.
+- Provider limitations remained visible: API-Football paused by shared `RATE_LIMIT` cooldown (four requests skipped), one TheSportsDB HTTP 429, and one unmapped ESPN competition label (`Malta / FA Trophy`). No request budget was increased and no provider outage was hidden.
+- Finance integrity remained clean: two official settled coupons in the rolling 24-hour window, both losses; zero missing returns, duplicates, payout mismatches, stake-count mismatches, bankroll balance mismatches or missing balance values. There is still no actual production winning-coupon return example.
+- `production_cutover=false` remains unchanged. Authenticated Android E2E is still not performed.
+
+### Progress update
+
+**Stage 3: 90.0% (gate-based estimate).** The complete real 439-result Highlightly pagination sequence (offset 0 → 200 → 400 → complete) is now closed by production runtime evidence. The remaining gates are the real production prediction → coupon-leg → reconciliation → single correct bankroll ledger transaction trace, an actual production winning coupon with one correct return, and authenticated Android E2E for Kupony/Historia/Bankroll/Statystyki/Tracker. Do not mark those gates complete from mocks, aggregate counters or the read-only public health endpoint.
+
+No production coupon, result, stake, bankroll or ledger row was manually changed in this verification.
