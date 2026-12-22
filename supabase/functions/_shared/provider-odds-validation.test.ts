@@ -126,12 +126,12 @@ Deno.test("uses the highest qualifying EV across multiple bookmakers", () => {
   }
 });
 
-Deno.test("returns preferred fresh quote when no provider meets EV so the caller can reject transparently", () => {
+Deno.test("returns the highest-EV fresh quote when no provider meets EV so the caller can reject transparently", () => {
   const bwin = { ...fresh, bookmaker: "Bwin", odds: 1.2 };
   const unibet = { ...fresh, bookmaker: "Unibet", odds: 1.25 };
   const selected = selectProviderQuoteForMinimumExpectedValue([unibet, bwin], 70, 0.03, now);
-  if (selected?.bookmaker !== "Bwin") {
-    throw new Error("When no price clears EV, retain preferred Bwin quote for explicit rejection.");
+  if (selected?.bookmaker !== "Unibet") {
+    throw new Error("When no price clears EV, retain the highest-EV quote for explicit rejection.");
   }
 });
 
