@@ -208,3 +208,13 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - The manual quote path remains separately validated by its source URL and freshness. Global Beta remains analysis-only and has no quote snapshot, no approval and no coupon generation.
 - No probability/history/EV/odds thresholds, bookmaker source rules, daily package structure, €5 virtual stake, fixture uniqueness, settlement, results or bankroll logic were weakened. No production data was edited and no API key/secret was changed.
 - Stage 3 remains **94.0%** until CI, deployment and one authenticated Android Europe scan confirm actual coupon generation and the remaining production/finance E2E gates pass.
+
+
+### Release evidence — same-scan quote snapshot coupon flow (2026-12-22)
+
+- PR #455 merged to `main` as `d65f32c29ffc676b3b41a36e5987c9af5225a303`.
+- PR-head Moneyball CI #3324: SUCCESS. Post-merge Moneyball CI #3325: SUCCESS. Post-merge Cloudflare deploy #1651: SUCCESS, including read-only production SQL smoke and verification of all four D1 databases at 17/17 migrations.
+- Post-deploy read-only `/api/d1/health`: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds all ready, 17/17 migrations and no missing tables.
+- Production `api_football_transport=direct` remains unchanged; `oddspapi_key_configured=false`. This release did not change provider keys, secrets or egress configuration and did not trigger an odds scan/provider request.
+- The authenticated Android user-side Europe scan is still required to prove the new quote snapshots appear on real current matches and that MAIN/MEGA/JACKPOT/TADZIA coupon creation uses those exact snapshots end-to-end. Global Beta remains a distinct research-only mode and must not be used to validate coupon creation.
+- Stage 3 remains **94.0%** until that Android end-to-end scan, actual coupon settlement / winning payout, finance and backup-restore checks, and owner-isolation/rollback proof are completed. Do not claim that coupon generation or profitability has improved from CI alone.
