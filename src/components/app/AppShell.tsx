@@ -95,6 +95,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="border-t border-sidebar-border p-4">
           <p className="text-xs text-muted-foreground">Prywatny dostęp zapisany na tym urządzeniu</p>
+          <a
+            href="https://sportscore.com/"
+            target="_blank"
+            rel="dofollow noopener noreferrer"
+            title="Sports data by SportScore"
+            className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-sidebar-foreground/70 underline underline-offset-2 hover:text-primary"
+          >
+            Powered by SportScore
+          </a>
         </div>
       </aside>
 
@@ -169,6 +178,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="border-t border-border pt-3">
             <p className="text-center text-xs text-muted-foreground">Prywatny dostęp zapisany na tym urządzeniu</p>
+            <p className="mt-2 text-center">
+              <a
+                href="https://sportscore.com/"
+                target="_blank"
+                rel="dofollow noopener noreferrer"
+                title="Sports data by SportScore"
+                className="text-xs font-semibold text-muted-foreground underline underline-offset-2 hover:text-primary"
+              >
+                Powered by SportScore
+              </a>
+            </p>
           </div>
         </SheetContent>
       </Sheet>
