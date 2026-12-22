@@ -1,15 +1,8 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, parseJson, validOrigin, type D1DatabaseBinding } from "../../../../utils/d1-auth";
+import { normalizeD1TrackerSourceAuditBackupRow } from "../../../../utils/d1-tracker-source-audit-restore";
 
-type BackupRow = Record<string, unknown>;
 type Group = { db: D1DatabaseBinding; rows: Array<{ id: string; entityType: string; entityId: string; previous: string | null; next: string; note: string | null; changedAt: string }> };
-
-function uuid(value: unknown): value is string {
-  return typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
-}
-function sourceClass(value: unknown): value is "USER" | "MODEL" | "PAPER" {
-  return value === "USER" || value === "MODEL" || value === "PAPER";
-}
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -19,7 +12,7 @@ export default defineHandler(async (event) => {
   if (!db || !a || !b) return jsonResponse({ ok: false, error: "D1_SHARD_BINDING_UNAVAILABLE" }, 503);
   const user = await getSessionUser(db, request);
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
-  const body = await parseJson<{ rows?: BackupRow[] }>(request);
+  const body = await parseJson<{ rows?: unknown[] }>(request);
   if (!body || !Array.isArray(body.rows) || body.rows.length > 500) {
     return jsonResponse({ ok: false, error: "INVALID_TRACKER_AUDIT_BACKUP" }, 400);
   }
@@ -27,21 +20,14 @@ export default defineHandler(async (event) => {
   const groups = new Map<D1DatabaseBinding, Group>();
   const stores = [db, a, b];
   try {
-    for (const raw of body.rows) {
-      const id = raw["id"];
-      const entityType = raw["entity_type"];
-      const entityId = raw["entity_id"];
-      const previous = raw["previous_source_class"];
-      const next = raw["new_source_class"];
-      const changedBy = raw["changed_by"];
-      const changedAt = raw["changed_at"];
-      const note = raw["note"] == null ? null : String(raw["note"]);
-      if (!uuid(id) || !uuid(entityId) || (entityType !== "prediction" && entityType !== "coupon") ||
-          !sourceClass(next) || (previous !== null && previous !== undefined && !sourceClass(previous)) ||
-          changedBy !== user.id || typeof changedAt !== "string" || !Number.isFinite(Date.parse(changedAt)) ||
-          (note?.length ?? 0) > 500) {
+    for (const value of body.rows) {
+      let normalized: ReturnType<typeof normalizeD1TrackerSourceAuditBackupRow>;
+      try {
+        normalized = normalizeD1TrackerSourceAuditBackupRow(value, user.id);
+      } catch {
         return jsonResponse({ ok: false, error: "INVALID_TRACKER_AUDIT_ROW" }, 400);
       }
+      const { id, entityType, entityId, previous, next, note, changedAt } = normalized;
       let target: D1DatabaseBinding | null = null;
       let currentClass: string | null = null;
       const candidates = entityType === "coupon" ? [db] : stores;
@@ -60,15 +46,7 @@ export default defineHandler(async (event) => {
         return jsonResponse({ ok: false, error: "TRACKER_AUDIT_ENTITY_MISMATCH" }, 409);
       }
       const group = groups.get(target) ?? { db: target, rows: [] };
-      group.rows.push({
-        id,
-        entityType,
-        entityId,
-        previous: previous == null ? null : String(previous),
-        next,
-        note: note?.trim() || null,
-        changedAt: new Date(changedAt).toISOString(),
-      });
+      group.rows.push({ id, entityType, entityId, previous, next, note, changedAt });
       groups.set(target, group);
     }
 
