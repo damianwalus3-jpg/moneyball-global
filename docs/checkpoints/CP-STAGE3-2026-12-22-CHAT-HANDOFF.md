@@ -218,3 +218,13 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Production `api_football_transport=direct` remains unchanged; `oddspapi_key_configured=false`. This release did not change provider keys, secrets or egress configuration and did not trigger an odds scan/provider request.
 - The authenticated Android user-side Europe scan is still required to prove the new quote snapshots appear on real current matches and that MAIN/MEGA/JACKPOT/TADZIA coupon creation uses those exact snapshots end-to-end. Global Beta remains a distinct research-only mode and must not be used to validate coupon creation.
 - Stage 3 remains **94.0%** until that Android end-to-end scan, actual coupon settlement / winning payout, finance and backup-restore checks, and owner-isolation/rollback proof are completed. Do not claim that coupon generation or profitability has improved from CI alone.
+
+
+### 22 Dec 2026 — current quote snapshot refresh follow-up, rebased onto latest main
+
+- User-provided completed Europe scan report: 9 matches, 11 approved picks, 79 rejected markets; quote tier summary Bwin 0, Belgian alternatives 0, other providers 73. Coupon generation still encountered stale/missing same-scan quote evidence.
+- Root cause: existing frozen predictions took an early `continue` before the scan could attach a new `decision_quote_*` snapshot. The immutable first-confirmed odds lock is intentionally historical and must not be used as current coupon evidence.
+- Implemented on branch `fix/refresh-frozen-decision-quote-snapshot-latest-main-20261222`, created from the latest main commit `dc0de4941bf8d7653ea63dc6a71ead729f1eb182` to preserve the intervening Global Beta history/quota changes.
+- For existing frozen predictions, the scan now matches current quotes for the exact market/selection, stores a separate fresh decision snapshot and up to 30 matching options, and clears stale snapshot fields if no eligible current quote exists. Historical locked `odds` and `odds_*` audit fields remain unchanged.
+- Metadata update is owner-, match-, market-, selection-, locked-odds-, pending-settlement- and unverified-scoped. The update does not alter verdict, probability, EV thresholds, or coupon approval.
+- Helper regression tests cover snapshot creation, clearing stale evidence, and >30 options truncation. Full CI on this latest-main branch is pending. Stage 3 stays at **94.0%** until CI, deployment, and a second authenticated Android Europe scan confirm actual coupon behavior.
