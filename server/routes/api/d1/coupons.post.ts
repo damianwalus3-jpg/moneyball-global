@@ -30,6 +30,7 @@ import {
 import type { Match } from "../../../../src/lib/types";
 import { brusselsDayKey } from "../../../../src/lib/time";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
+import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
 import { calibrateCouponLegProbability, type CouponProbabilityDecision } from "../../../../src/lib/coupon-market-calibration";
 import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
@@ -104,6 +105,23 @@ function normalizePrediction(row: D1PredictionRow): D1PredictionRow {
   };
 }
 
+function isGlobalCouponPrediction(prediction: D1PredictionRow): boolean {
+  const coverage = prediction.data_coverage && typeof prediction.data_coverage === "object"
+    ? prediction.data_coverage as Record<string, unknown> : {};
+  return prediction.model_version.toUpperCase().includes("GLOBAL_BETA") &&
+    (coverage["global_analysis_only"] === true || String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true") &&
+    String(coverage["fixture_scope"] ?? "").toLowerCase() === "global" &&
+    String(prediction.decision_status ?? "").toUpperCase() === "ANALYSIS_ONLY";
+}
+function isEligibleGlobalCouponMatch(match: D1MatchRow): boolean {
+  return Boolean(match.country && match.competition) &&
+    ["men", "male", "m", "mens", "men senior"].includes(String(match.gender ?? "").trim().toLowerCase()) &&
+    !isWomensTeam(match.home_team) && !isWomensTeam(match.away_team) &&
+    !isExcludedSeniorTeam(match.home_team) && !isExcludedSeniorTeam(match.away_team);
+}
+function scopedFixtureKey(match: Match, scope: "europe" | "global"): string {
+  return (scope === "global" ? "GLOBAL|" : "EUROPE|") + europeanFixtureKey(match);
+}
 function insertPredictionMirror(db: D1DatabaseBinding, prediction: D1PredictionRow) {
   const values = PREDICTION_COLUMNS.map((column) => {
     const value = prediction[column];
@@ -178,15 +196,16 @@ export default defineHandler(async (event) => {
 
     if (input.options.couponType === "TADZIA") {
       const tadziaDayKey = brusselsDayKey(new Date());
-      const requiredRequestId = dailyCouponPackageRequestId(tadziaDayKey, "TADZIA");
+      const requiredRequestId = dailyCouponPackageRequestId(tadziaDayKey, "TADZIA", 0, input.options.scanScope);
       if (input.request_id !== requiredRequestId) {
         return jsonResponse({ ok: false, error: "TADZIA_DAILY_IDEMPOTENCY_REQUIRED" }, 409);
       }
       const existingTadzia = await db.prepare(
-        "SELECT created_at FROM coupons WHERE owner_id = ? AND UPPER(TRIM(COALESCE(coupon_type, ''))) = 'TADZIA'",
-      ).bind(user.id).all<{ created_at: string }>();
+        "SELECT created_at, notes FROM coupons WHERE owner_id = ? AND UPPER(TRIM(COALESCE(coupon_type, ''))) = 'TADZIA'",
+      ).bind(user.id).all<{ created_at: string; notes: string | null }>();
       if ((existingTadzia.results ?? []).some((row) =>
-        brusselsDayKey(String(row.created_at ?? "")) === tadziaDayKey
+        brusselsDayKey(String(row.created_at ?? "")) === tadziaDayKey &&
+        (String(row.notes ?? "").includes("GLOBAL_COUPON_SCOPE_V1") === (input.options.scanScope === "global"))
       )) {
         return jsonResponse({
           ok: false,
@@ -217,6 +236,10 @@ export default defineHandler(async (event) => {
     if (predictionById.size !== predictionIds.length) {
       return jsonResponse({ ok: false, error: "PREDICTION_NOT_FOUND_OR_NOT_OWNED" }, 409);
     }
+    const predictionScopes = [...predictionById.values()].map(isGlobalCouponPrediction);
+    if (predictionScopes.some(isGlobal => isGlobal !== (input.options.scanScope === "global"))) {
+      return jsonResponse({ ok: false, error: "COUPON_SCOPE_MISMATCH", message: "Nie można mieszać prognoz EUROPA i GLOBAL w jednym żądaniu kuponowym." }, 409);
+    }
 
     const matchIds = [...new Set(predictionIds.map((id) => predictionById.get(id)!.match_id))];
     const matchPlaceholders = matchIds.map(() => "?").join(",");
@@ -246,7 +269,7 @@ export default defineHandler(async (event) => {
     // previously saved active coupons and all same-day automatic coupon legs.
     const priorLegRows = await db.prepare(
       "SELECT m.*, l.prediction_id AS prior_prediction_id, l.prediction_type AS prior_prediction_type, l.pick AS prior_pick, " +
-        "c.name AS linked_coupon_name, c.status AS linked_coupon_status, c.created_at AS linked_coupon_created_at " +
+        "c.name AS linked_coupon_name, c.notes AS linked_coupon_notes, c.status AS linked_coupon_status, c.created_at AS linked_coupon_created_at " +
         "FROM coupon_legs l " +
         "JOIN coupons c ON c.id = l.coupon_id AND c.owner_id = l.owner_id " +
         "JOIN matches m ON m.id = l.match_id AND m.owner_id = l.owner_id " +
@@ -261,7 +284,10 @@ export default defineHandler(async (event) => {
       const automaticToday = String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO ") &&
         brusselsDayKey(String(row["linked_coupon_created_at"] ?? "")) === todayKey;
       if (!(active || automaticToday) || !isKickoffToday(String(row["kickoff_at"] ?? ""), nowMs)) continue;
-      const fixtureKey = europeanFixtureKey(row as unknown as Match);
+      const priorGlobal = String(row["linked_coupon_notes"] ?? "").includes("GLOBAL_COUPON_SCOPE_V1") ||
+        String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO GLOBAL ");
+      if (priorGlobal !== (input.options.scanScope === "global")) continue;
+      const fixtureKey = scopedFixtureKey(row as unknown as Match, input.options.scanScope);
       const market = row["prior_prediction_type"];
       const selection = row["prior_pick"];
       const marketSelectionKey = europeanFixtureMarketSelectionKey(fixtureKey, market, selection);
@@ -277,7 +303,7 @@ export default defineHandler(async (event) => {
       const couponFixtureKeys = couponPredictionIds.map((predictionId) => {
         const prediction = predictionById.get(predictionId);
         const match = prediction ? matchById.get(prediction.match_id) : null;
-        return match ? europeanFixtureKey(match as unknown as Match) : "";
+        return match ? scopedFixtureKey(match as unknown as Match, input.options.scanScope) : "";
       });
       if (couponFixtureKeys.some((key) => !key) ||
           new Set(couponFixtureKeys).size !== couponFixtureKeys.length) {
@@ -320,15 +346,19 @@ export default defineHandler(async (event) => {
     for (const predictionId of predictionIds) {
       const prediction = predictionById.get(predictionId)!;
       const match = matchById.get(prediction.match_id);
-      if (!isEligibleCouponPredictionForFreshQuote(prediction as never)) {
+      const globalPrediction = isGlobalCouponPrediction(prediction);
+      const eligiblePrediction = globalPrediction ? { ...prediction, verdict: "WYBRANY", rejection_reason: null } : prediction;
+      if (!isEligibleCouponPredictionForFreshQuote(eligiblePrediction as never)) {
         return jsonResponse({ ok: false, error: "PREDICTION_NOT_ELIGIBLE", prediction_id: predictionId }, 409);
       }
       const kickoffMs = match?.kickoff_at ? Date.parse(match.kickoff_at) : NaN;
       const matchStatus = String(match?.status ?? "").toLowerCase();
       const matchReason = !match
         ? "MATCH_MISSING"
-        : !isEligibleEuropeanMatch(match as unknown as Match)
-          ? "EUROPEAN_COMPETITION_OR_TEAM_SCOPE"
+        : !(input.options.scanScope === "global"
+          ? globalPrediction && isEligibleGlobalCouponMatch(match)
+          : !globalPrediction && isEligibleEuropeanMatch(match as unknown as Match))
+          ? (input.options.scanScope === "global" ? "GLOBAL_COMPETITION_OR_TEAM_SCOPE" : "EUROPEAN_COMPETITION_OR_TEAM_SCOPE")
           : !match.kickoff_at || !Number.isFinite(kickoffMs)
             ? "KICKOFF_MISSING_OR_INVALID"
             : !isKickoffToday(match.kickoff_at, nowMs)
@@ -349,7 +379,7 @@ export default defineHandler(async (event) => {
         }, 409);
       }
 
-      const calibrationDecision: CouponProbabilityDecision = prediction.model_version === "MONEYBALL D1 POISSON 1.0"
+      const calibrationDecision: CouponProbabilityDecision = prediction.model_version.startsWith("MONEYBALL D1 POISSON 1.0")
         ? calibrateCouponLegProbability(
             Number(prediction.probability),
             prediction.market,
@@ -462,7 +492,7 @@ export default defineHandler(async (event) => {
       effectiveProbabilityByPredictionId.set(predictionId, calibrationDecision.effective_probability);
       calibrationDecisionByPredictionId.set(predictionId, calibrationDecision);
 
-      const fixtureKey = europeanFixtureKey(match as unknown as Match);
+      const fixtureKey = scopedFixtureKey(match as unknown as Match, input.options.scanScope);
       const marketSelectionKey = europeanFixtureMarketSelectionKey(
         fixtureKey,
         prediction.market,
@@ -546,6 +576,7 @@ export default defineHandler(async (event) => {
           calibration!.haircut_percentage_points.toFixed(1) + " pp)"
         ).join(" | ");
       const couponNotes = [
+        input.options.scanScope === "global" ? "GLOBAL_COUPON_SCOPE_V1" : "",
         input.options.notes?.trim() ?? "",
         "EV i łączne P kuponu liczone po korekcie historycznej wiarygodności rynku; źródłowe P prognozy pozostaje niezmienione.",
         calibrationEvidence ? "COUPON_MARKET_CALIBRATION_V1: " + calibrationEvidence : "",
