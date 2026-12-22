@@ -23,5 +23,5 @@ WHERE r.verified = 1
   AND m.competition IS NOT NULL
   AND trim(m.competition) <> ''
   AND COALESCE(r.finished_at, m.kickoff_at) >= '2024-01-01T00:00:00'
-  AND COALESCE(r.finished_at, m.kickoff_at) < datetime('now')
+  AND COALESCE(r.finished_at, m.kickoff_at) < strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 ORDER BY kickoff_at ASC, fixture_id ASC;
