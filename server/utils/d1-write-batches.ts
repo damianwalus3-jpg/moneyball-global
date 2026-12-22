@@ -31,8 +31,22 @@ export async function runD1StatementBatches(
   for (let offset = 0; offset < statements.length; offset += batchSize) {
     const chunk = statements.slice(offset, offset + batchSize);
     const results: D1Result[] = await db.batch(chunk);
-    if (results.length !== chunk.length || results.some((result) => result.success !== true)) {
-      throw new Error("D1_BATCH_FAILED: batch result count or statement status was incomplete.");
+    if (results.length !== chunk.length) {
+      throw new Error(
+        "D1_BATCH_FAILED: batch_offset=" + offset +
+        "; expected_results=" + chunk.length +
+        "; actual_results=" + results.length,
+      );
+    }
+    const failedIndex = results.findIndex((result) => result.success !== true);
+    if (failedIndex >= 0) {
+      const providerError = String(results[failedIndex]?.error ?? "D1 statement failed without an error message.");
+      throw new Error(
+        "D1_BATCH_FAILED: batch_offset=" + offset +
+        "; statement_index=" + failedIndex +
+        "; statement_offset=" + (offset + failedIndex) +
+        "; error=" + providerError.slice(0, 250),
+      );
     }
     if (offset + chunk.length < statements.length && pauseMs > 0) {
       await pause(pauseMs);
