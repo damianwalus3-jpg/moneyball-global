@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { BACKUP_FORMAT, backupReferencedPredictionIds, parseCsv, toCsv, validateBackup } from "./backup";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const d1BackupMocks = vi.hoisted(() => ({
+  fetchD1TableRows: vi.fn(),
+  importD1TableRows: vi.fn(),
+  fetchD1TrackerSourceAuditPage: vi.fn(),
+  restoreD1TrackerSourceAudit: vi.fn(),
+}));
+vi.mock("./d1-api", () => d1BackupMocks);
+import { BACKUP_FORMAT, backupReferencedPredictionIds, buildBackup, parseCsv, restoreBackup, toCsv, validateBackup } from "./backup";
 
 function backup(tables: Record<string, unknown>) {
   return { format: BACKUP_FORMAT, version: 1, exported_at: "2026-11-17T12:00:00.000Z", tables };
@@ -99,5 +107,102 @@ describe("backup prediction shard references", () => {
 
   it("returns an empty reference list when no operational rows reference predictions", () => {
     expect(backupReferencedPredictionIds({ matches: [{ id: "match-1" }] })).toEqual([]);
+  });
+});
+ 
+
+describe("D1 backup export and restore orchestration", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    d1BackupMocks.fetchD1TableRows.mockImplementation(async (table: string) => [{ id: table + "-row", owner_id: "owner-1" }]);
+    d1BackupMocks.fetchD1TrackerSourceAuditPage
+      .mockResolvedValueOnce(Array.from({ length: 500 }, (_, index) => ({ id: "audit-" + index })))
+      .mockResolvedValueOnce([{ id: "audit-last" }]);
+    d1BackupMocks.importD1TableRows.mockImplementation(async (_table: string, rows: unknown[]) => rows.length);
+    d1BackupMocks.restoreD1TrackerSourceAudit.mockResolvedValue(501);
+  });
+
+  it("exports each operational table and paginates the Tracker audit until the final short page", async () => {
+    const result = await buildBackup();
+
+    expect(result.format).toBe(BACKUP_FORMAT);
+    expect(result.version).toBe(1);
+    expect(Object.keys(result.tables)).toHaveLength(10);
+    expect(result.tables.matches).toEqual([{ id: "matches-row", owner_id: "owner-1" }]);
+    expect(d1BackupMocks.fetchD1TableRows).toHaveBeenCalledTimes(10);
+    expect(d1BackupMocks.fetchD1TableRows.mock.calls.map(call => call[0])).toEqual([
+      "scan_runs",
+      "matches",
+      "match_results",
+      "predictions",
+      "odds_snapshots",
+      "coupons",
+      "coupon_legs",
+      "bankroll_transactions",
+      "moneyball_tracker_categories",
+      "moneyball_jackpot_entries",
+    ]);
+    expect(d1BackupMocks.fetchD1TrackerSourceAuditPage.mock.calls).toEqual([
+      [0, 500],
+      [500, 500],
+    ]);
+    expect(result.tracker_source_audit).toHaveLength(501);
+    // Raw provider_odds belongs to the separate ODDS shard and is intentionally
+    // excluded from this owner JSON backup.
+    expect(Object.keys(result.tables)).not.toContain("provider_odds");
+  });
+
+  it("restores FK-ordered tables, keeps referenced predictions in the operational DB, then restores audit", async () => {
+    const result = await restoreBackup({
+      ...backup({
+        coupons: [{ id: "coupon-1", owner_id: "owner-1" }],
+        bankroll_transactions: [{ id: "txn-1", owner_id: "owner-1" }],
+        matches: [{ id: "match-1", owner_id: "owner-1" }],
+        odds_snapshots: [{ id: "odds-1", prediction_id: "prediction-a", owner_id: "owner-1" }],
+        coupon_legs: [{ id: "leg-1", prediction_id: "prediction-a", owner_id: "owner-1" }],
+        predictions: [{ id: "prediction-a", match_id: "match-1", owner_id: "owner-1" }],
+      }),
+      tracker_source_audit: [{
+        id: "123e4567-e89b-42d3-a456-426614174000",
+        entity_id: "123e4567-e89b-42d3-a456-426614174001",
+        changed_by: "123e4567-e89b-42d3-a456-426614174002",
+        entity_type: "prediction",
+        new_source_class: "MODEL",
+        changed_at: "2026-11-17T13:00:00Z",
+      }],
+    });
+
+    expect(d1BackupMocks.importD1TableRows.mock.calls.map(call => call[0])).toEqual([
+      "matches",
+      "predictions",
+      "odds_snapshots",
+      "coupons",
+      "coupon_legs",
+      "bankroll_transactions",
+    ]);
+    const predictionImport = d1BackupMocks.importD1TableRows.mock.calls.find(call => call[0] === "predictions");
+    expect(predictionImport?.[2]).toEqual(["prediction-a"]);
+    expect(d1BackupMocks.restoreD1TrackerSourceAudit).toHaveBeenCalledTimes(1);
+    expect(d1BackupMocks.restoreD1TrackerSourceAudit.mock.invocationCallOrder[0])
+      .toBeGreaterThan(d1BackupMocks.importD1TableRows.mock.invocationCallOrder.at(-1)!);
+    expect(result).toEqual({
+      matches: 1,
+      predictions: 1,
+      odds_snapshots: 1,
+      coupons: 1,
+      coupon_legs: 1,
+      bankroll_transactions: 1,
+      tracker_source_audit: 501,
+    });
+  });
+
+  it("rejects an invalid backup before invoking any D1 import or audit restore", async () => {
+    await expect(restoreBackup(backup({
+      matches: [{ id: "duplicate" }, { id: "duplicate" }],
+      coupons: [{ id: "coupon-1" }],
+    }))).rejects.toThrow(/Powtórzone id/);
+
+    expect(d1BackupMocks.importD1TableRows).not.toHaveBeenCalled();
+    expect(d1BackupMocks.restoreD1TrackerSourceAudit).not.toHaveBeenCalled();
   });
 });
