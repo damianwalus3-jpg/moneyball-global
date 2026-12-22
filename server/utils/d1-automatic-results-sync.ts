@@ -1781,12 +1781,17 @@ export async function runD1AutomaticResultSync(
       // Exact-source disagreement, ambiguity or incomplete final data is never
       // overridden by another provider. When both original feeds are missing,
       // the separate Highlightly-plus-alternate path below still requires two sources.
-      if (!confirmed && !additionalFailure && (check.failure === "FOOTYNOMAD_MATCH_MISSING" || check.failure === "ESPN_MATCH_MISSING")) {
-        const primary = check.failure === "FOOTYNOMAD_MATCH_MISSING"
-          ? publicFeeds.espn
-          : publicFeeds.footyNomad;
+      const primaryFallbackFeed = check.failure === "FOOTYNOMAD_MATCH_MISSING"
+        ? publicFeeds.espn
+        : publicFeeds.footyNomad;
+      if (
+        !confirmed &&
+        !additionalFailure &&
+        (check.failure === "FOOTYNOMAD_MATCH_MISSING" || check.failure === "ESPN_MATCH_MISSING") &&
+        getExactPublicFixtures(match, primaryFallbackFeed).length === 1
+      ) {
+        const primary = primaryFallbackFeed;
         const primaryMatches = getExactPublicFixtures(match, primary);
-        if (primaryMatches.length === 1) {
           const openLigaMatches = getExactPublicFixtures(match, publicFeeds.openLigaDb.fixtures);
           if (openLigaMatches.length > 0) {
             const openLigaConfirmation = confirmPublicResult(match, primaryMatches, openLigaMatches);
