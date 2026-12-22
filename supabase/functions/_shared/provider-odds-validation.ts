@@ -130,8 +130,6 @@ export function selectProviderQuoteForMinimumExpectedValue<T extends ProviderOdd
   );
   const pool = eligible.length ? eligible : valid;
   pool.sort((left, right) => {
-    const tierDelta = bookmakerPreferenceTier(left.bookmaker) - bookmakerPreferenceTier(right.bookmaker);
-    if (tierDelta !== 0) return tierDelta;
     const valueDelta = expectedValue(right) - expectedValue(left);
     if (Math.abs(valueDelta) > Number.EPSILON) return valueDelta;
     return compareProviderQuotes(left, right);
