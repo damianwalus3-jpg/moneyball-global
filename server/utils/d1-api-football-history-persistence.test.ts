@@ -11,9 +11,15 @@ function fakeDatabase(existingRows: Record<string, unknown>[] = []) {
       const statement = {
         query,
         bind(...input: unknown[]) { values = input; return this; },
-        async first() { return null; },
+        async first() { return query.includes("SELECT id FROM app_users") ? { id: "owner-1" } : null; },
         async all() {
-          return { success: true, results: query.includes("SELECT id,external_id FROM matches") ? existingRows : [] };
+          if (query.includes("SELECT id,external_id FROM matches")) {
+            return { success: true, results: existingRows };
+          }
+          if (query.includes("SELECT id,owner_id FROM matches")) {
+            return { success: true, results: values.map(id => ({ id, owner_id: "owner-1" })) };
+          }
+          return { success: true, results: [] };
         },
         async run() { return { success: true, meta: { changes: 1 } }; },
         get values() { return values; },
@@ -46,11 +52,13 @@ describe("D1 API-Football history persistence", () => {
 
   it("writes archive matches first without a daily scan foreign key, then writes results", async () => {
     const { db, batches, binds } = fakeDatabase();
+    const stages: string[] = [];
     const saved = await persistD1ApiFootballHistoryRows(
-      db, "owner-1", rows(), source, () => "generated-id",
+      db, "owner-1", rows(), source, () => "generated-id", (stage) => stages.push(stage),
     );
 
     expect(saved).toBe(1);
+    expect(stages).toEqual(["MATCHES", "RESULTS"]);
     expect(batches).toHaveLength(2);
     expect(batches[0]?.[0]).toContain("INSERT INTO matches");
     expect(batches[0]?.[0]).toContain("VALUES (?,?,NULL,");
