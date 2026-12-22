@@ -1013,9 +1013,8 @@ export default defineHandler(async(event)=>{
       eligibleFixtures:browserFixtures?.length??0,
     })
     :!env.API_FOOTBALL_KEY;
-  // Global Beta has no odds phase by design; do not treat 0/0 as complete odds.
-  if(globalAnalysisOnly)oddsPaginationComplete=false;
-  const latest=await db.prepare("SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day).first<{id:string;started_at:string;status:string;notes:string|null}>();
+  const scanSource=globalAnalysisOnly?"API-Football Global Beta · analysis only":browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson";
+  const latest=await db.prepare("SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day,scanSource).first<{id:string;started_at:string;status:string;notes:string|null}>();
   const last=Date.parse(String(latest?.started_at??""));
   const nowMs=Date.now();
   const canResume=canResumePartialOddsScan({
@@ -1035,7 +1034,7 @@ export default defineHandler(async(event)=>{
     return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
   const scanId=crypto.randomUUID(),started=new Date().toISOString();
   await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
-    .bind(scanId,user.id,day,globalAnalysisOnly?"API-Football Global Beta · analysis only":browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
+    .bind(scanId,user.id,day,scanSource,started,started).run();
   try{
     const [primaryFixtures,footySupplemental,existing,feedQuery]=await Promise.all([
       globalAnalysisOnly
@@ -1196,20 +1195,18 @@ export default defineHandler(async(event)=>{
       }else if((browserFixtures??[]).length===0){
         apiStatus="checked_no_quotes";
         apiDiagnostic={code:globalAnalysisOnly?"NO_GLOBAL_SENIOR_FIXTURES":"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze "+(globalAnalysisOnly?"światowych rozgrywek seniorów mężczyzn":"europejskich krajowych lig seniorów mężczyzn")+" nie znaleziono spotkań na ten dzień.",http_status:200};
-      }else if(globalAnalysisOnly){
-        apiStatus="global_beta_analysis_only";
-        apiDiagnostic={code:"GLOBAL_BETA_ANALYSIS_ONLY",message:"Pobrano globalny terminarz do eksperymentalnej analizy modelowej. Ten tryb nie pobiera kursów, nie zatwierdza typów i nie generuje kuponów.",http_status:200};
       }else{
         importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[],browserBookmakerCatalog,browserBookmakerCatalogTotal,browserBookmakerCatalogStatus,browserBookmakerCatalogError);
-        // Browser pagination is validated from the exact cursor/page counters
-        // supplied by the device; keep import diagnostics consistent with it.
+        // Both scopes use the same strict provider quote importer. The scan
+        // scope remains in the scan/prediction namespace; GLOBAL never becomes
+        // coupon-eligible merely because real bookmaker odds were imported.
         importDiagnostic.pages_fetched=oddsPagesFetched;
         importDiagnostic.pages_total=oddsPagesTotal;
         importDiagnostic.pagination_complete=oddsPaginationComplete;
         imported=importDiagnostic.imported;
         apiStatus=!oddsPaginationComplete?"checked_partial":imported>0?"checked":"checked_no_quotes";
-        if(!oddsPaginationComplete)apiDiagnostic={code:"PAGINATION_INCOMPLETE",message:"Pobrano "+oddsPagesFetched+" z "+oddsPagesTotal+" stron kursów. Terminarz obejmuje "+matches.length+" europejskich meczów; pokrycie kursów jest częściowe.",http_status:200};
-        else if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:"Terminarz API-Football objął "+matches.length+" europejskich meczów. Kursy dopasowano po niezmiennym ID wydarzenia; zaimportowano "+imported+" kursów.",http_status:200};
+        if(!oddsPaginationComplete)apiDiagnostic={code:"PAGINATION_INCOMPLETE",message:"GLOBAL: pobrano "+oddsPagesFetched+" z "+oddsPagesTotal+" stron kursów; pokrycie pozostaje częściowe.",http_status:200};
+        else if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:(globalAnalysisOnly?"GLOBAL: ":"")+"Terminarz API-Football objął "+matches.length+" meczów. Kursy dopasowano po niezmiennym ID wydarzenia; zaimportowano "+imported+" kursów.",http_status:200};
         else if(importDiagnostic.provider_fixtures===0&&browserBookmakerQueries.some(query=>query.status==="skipped_quota"))apiDiagnostic={code:"BOOKMAKER_QUERIES_SKIPPED_QUOTA",message:"Zapytania o kursy bukmacherów pominięto z powodu limitu lub braku potwierdzenia planu API-Football. Sprawdź pakiet i pozostały limit; nie ponawiaj skanu.",http_status:200};
         else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Terminarz "+matches.length+" meczów został pobrany, ale API-Football nie udostępniło kursów przedmeczowych na tę datę.",http_status:200};
         else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Kraj i liga pasowały, ale godzina rozpoczęcia różniła się dla "+importDiagnostic.team_names_matched+" par drużyn.",http_status:200};
@@ -1246,7 +1243,7 @@ export default defineHandler(async(event)=>{
     // Load the primary source before deciding which fixtures need a secondary search.
     // The fallback is fixture-scoped and is also triggered when a likely pick has
     // no exact market/selection price or no source clears the +3% EV requirement.
-    let quotes=globalAnalysisOnly?new Map<string,QuoteRow[]>():await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
+    let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     const matchesNeedingOddsFallback:MatchRow[]=[];
     if(!globalAnalysisOnly&&oddsPapiKeyConfigured){
       for(const match of matches){
