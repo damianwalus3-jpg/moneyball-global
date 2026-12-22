@@ -23,7 +23,7 @@ OCI documents Always Free compute for the life of the account, including up to t
 
 ## Supported Node.js runtime
 
-The installer explicitly adds the signed NodeSource **26.x** APT repository and verifies that the installed major version is at least 26. Do not rely on Ubuntu 24.04's default `nodejs` package: its package catalogue lists Node.js 18.19.1, and Node 18 is end-of-life. Node.js 26 is the Active LTS release line, with scheduled end-of-life on 2029-04-30. The installer supports OCI's common `amd64` and `arm64` compute architectures and fails closed on other architectures.
+The installer explicitly adds the signed NodeSource **26.x** APT repository using NodeSource's documented `nodistro` suite, pins the NodeSource `nodejs` package at priority 600, and verifies that the installed major version is at least 26. Do not rely on Ubuntu 24.04's default `nodejs` package: its package catalogue lists Node.js 18.19.1, and Node 18 is end-of-life. Node.js 26 is the Active LTS release line, with scheduled end-of-life on 2029-04-30. The installer supports OCI's common `amd64` and `arm64` compute architectures and fails closed on other architectures.
 
 ## 1. Create only an Always Free VM
 
