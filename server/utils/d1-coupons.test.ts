@@ -38,7 +38,7 @@ describe("D1 coupon structure guards", () => {
       "MEGA",
       1,
       "ordinary MEGA notes",
-    ))).toThrow("Typ kuponu nie pasuje do liczby zdarzeń.");
+    ))).toThrow("Kupon MEGA z jednym zdarzeniem wymaga jawnego znacznika częściowego.");
   });
 
   it("preserves MAIN as the normal one-leg coupon type", () => {
@@ -62,12 +62,12 @@ describe("D1 coupon structure guards", () => {
       "JACKPOT",
       1,
       "MEGA_PARTIAL_SINGLE_V1",
-    ))).toThrow("Kupon jednokrotny wymaga MAIN albo jawnie oznaczonego MEGA częściowego.");
+    ))).toThrow("Typ kuponu nie pasuje do liczby zdarzeń.");
     expect(() => parseMoneyballCouponCreateRequest(request(
       "TADZIA",
       1,
       "MEGA_PARTIAL_SINGLE_V1",
-    ))).toThrow("Kupon jednokrotny wymaga MAIN albo jawnie oznaczonego MEGA częściowego.");
+    ))).toThrow("Typ kuponu nie pasuje do liczby zdarzeń.");
   });
 
   it("rejects repeated prediction IDs across separate partial tickets", () => {
