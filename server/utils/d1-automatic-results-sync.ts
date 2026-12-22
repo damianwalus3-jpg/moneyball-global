@@ -1751,6 +1751,21 @@ export async function runD1AutomaticResultSync(
                 additionalFailure = selectedOpenMatchday.failure ?? "OPENMATCHDAY_NOT_CONFIRMED";
               }
             } else {
+              const sportScoreMatches = getExactPublicFixtures(match, publicFeeds.sportScore.fixtures);
+              if (sportScoreMatches.length > 0) {
+                if (sportScoreMatches.length !== 1) {
+                  additionalFailure = "SPORTSCORE_MATCH_NOT_UNIQUE";
+                } else {
+                  const sportScoreConfirmation = confirmPublicResult(match, primaryMatches, sportScoreMatches);
+                  if (sportScoreConfirmation) {
+                    confirmed = sportScoreConfirmation;
+                    confirmedBy = primaryMatches[0]!.source + "+SportScore";
+                    summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
+                  } else {
+                    additionalFailure = "SPORTSCORE_NOT_CONFIRMED";
+                  }
+                }
+              } else {
               // Highlightly observations were already matched to this canonical
               // fixture and persisted independently. Use one only when exactly
               // one original public feed is missing and it agrees on final state
@@ -1820,6 +1835,7 @@ export async function runD1AutomaticResultSync(
                 additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
               }
             }
+            }
           }
         } else if (storedHighlightlyResults.has(match.id)) {
             // Both FootyNomad and ESPN may be missing the exact fixture. In that
@@ -1834,6 +1850,7 @@ export async function runD1AutomaticResultSync(
               [
                 { fixtures: publicFeeds.openLigaDb.fixtures },
                 { fixtures: openMatchday.fixtures, allowOpenMatchdayConsensus: true },
+                { fixtures: publicFeeds.sportScore.fixtures },
               ],
             );
             if (alternateConfirmation.result) {
@@ -1843,6 +1860,8 @@ export async function runD1AutomaticResultSync(
                 Number(summary.stored_highlightly_confirmations ?? 0) + 1;
               if (confirmedBy.startsWith("OpenLigaDB+")) {
                 summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
+              } else if (confirmedBy.startsWith("SportScore+")) {
+                summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
               } else {
                 summary.openmatchday_confirmations = Number(summary.openmatchday_confirmations ?? 0) + 1;
               }
