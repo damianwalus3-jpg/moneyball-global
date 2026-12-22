@@ -415,6 +415,15 @@ export interface D1ResultsSyncSummary {
   the_sports_db_queries?: number;
   the_sports_db_fixtures_received?: number;
   the_sports_db_confirmations?: number;
+  the_sports_db_enabled?: boolean;
+  the_sports_db_disabled_reason?: string | null;
+  sportscore_dates_queried?: string[];
+  sportscore_widget_queried?: boolean;
+  sportscore_widget_fixtures_received?: number;
+  sportscore_fixtures_received?: number;
+  sportscore_confirmations?: number;
+  espn_global_scoreboard_queried?: boolean;
+  espn_global_fixtures_received?: number;
   openligadb_leagues_queried?: string[];
   openligadb_fixtures_received?: number;
   openligadb_confirmations?: number;
