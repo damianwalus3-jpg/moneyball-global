@@ -390,6 +390,86 @@ describe("verified result → prediction → coupon leg → bankroll settlement 
     expect(state.matchStatus).toBe("finished");
   });
 
+  it.each([
+    ["DOUBLE_CHANCE / 1X", "DOUBLE_CHANCE", "1X", 2, 1, "won", 10],
+    ["GOALS / BTTS_YES", "GOALS", "BTTS_YES", 2, 1, "won", 10],
+    ["GOALS / BTTS_YES losing result", "GOALS", "BTTS_YES", 2, 0, "lost", null],
+  ] as const)(
+    "settles the full result-to-ledger path for active market %s",
+    async (_label, market, selection, homeScore, awayScore, expected, payout) => {
+      const { mainDb, predictionDb, state } = createScenario();
+      state.prediction.market = market;
+      state.prediction.selection = selection;
+      state.prediction.prediction_type = market;
+      state.prediction.pick = selection;
+      state.leg.prediction_type = market;
+      state.leg.pick = selection;
+
+      const processed = await processMatchResult(
+        mainDb,
+        [{ name: "DB", db: predictionDb }],
+        match,
+        { ...confirmedFixture, home_score: homeScore, away_score: awayScore },
+        now,
+        "FootyNomad+Highlightly",
+      );
+
+      expect(processed).toMatchObject({
+        status: "finished",
+        predictions: 1,
+        coupons: 1,
+        predictionsFound: 1,
+        couponLegsFound: 1,
+        pendingCouponLegsBefore: 1,
+        couponsExamined: 1,
+      });
+      expect(state.matchResult).toMatchObject({
+        verified: true,
+        home_score: homeScore,
+        away_score: awayScore,
+      });
+      expect(state.prediction.settlement_status).toBe(expected);
+      expect(state.leg).toMatchObject({ status: expected, result_status: expected });
+      expect(state.coupon.status).toBe(expected);
+      expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
+      expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(expected === "won" ? 1 : 0);
+      if (payout == null) {
+        expect(lastBalance(state)).toBe(95);
+      } else {
+        expect(state.transactions.find((tx) => tx.transaction_type === "return")?.amount).toBe(payout);
+        expect(lastBalance(state)).toBe(100 + payout - 5);
+      }
+    },
+  );
+
+  it("uses the immutable coupon-leg selection when its linked prediction was later edited", async () => {
+    const { mainDb, predictionDb, state } = createScenario();
+    // The later prediction edit says away win, which loses on a 2-1 home result.
+    state.prediction.market = "1X2";
+    state.prediction.selection = "2";
+    state.prediction.prediction_type = "1X2";
+    state.prediction.pick = "2";
+    // The accepted coupon snapshot remains home-or-draw and must win.
+    state.leg.prediction_type = "DOUBLE_CHANCE";
+    state.leg.pick = "1X";
+
+    await processMatchResult(
+      mainDb,
+      [{ name: "DB", db: predictionDb }],
+      match,
+      confirmedFixture,
+      now,
+      "FootyNomad+Highlightly",
+    );
+
+    expect(state.prediction.settlement_status).toBe("lost");
+    expect(state.leg).toMatchObject({ status: "won", result_status: "won" });
+    expect(state.coupon.status).toBe("won");
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(1);
+    expect(lastBalance(state)).toBe(105);
+  });
+
   it("does not mark a match terminal when the coupon-leg batch fails", async () => {
     const { mainDb, predictionDb, state } = createScenario();
     state.failCouponLegBatch = true;
