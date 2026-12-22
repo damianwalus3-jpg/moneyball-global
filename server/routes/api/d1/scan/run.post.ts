@@ -1364,6 +1364,19 @@ export default defineHandler(async(event)=>{
           String(q.mapped_market).toUpperCase()===pick.market&&
           String(q.mapped_selection).toUpperCase()===pick.selection
         );
+        const toDecisionQuoteSnapshotOption=(option:typeof matchingQuotes[number])=>({
+          id:String(option.id??""),
+          odds:Number(option.odds),
+          provider:String(option.provider??""),
+          bookmaker:String(option.bookmaker??""),
+          phase:String(option.phase??""),
+          suspended:option.suspended===true||Number(option.suspended)===1,
+          mapped_market:String(option.mapped_market??""),
+          mapped_selection:String(option.mapped_selection??""),
+          captured_at:String(option.captured_at??""),
+          provider_polled_at:String(option.provider_polled_at??""),
+          price_timestamp:String(option.price_timestamp??""),
+        });
         if(frozen)lockedPredictionsReused++;
         if(frozen&&!shouldRefreshFrozenRejection){
           const storedVerdict=String(frozen.verdict??"ODRZUCONY");
@@ -1402,8 +1415,8 @@ export default defineHandler(async(event)=>{
             odds_locked_at:isLocked?existingCoverage["odds_locked_at"]:now,
             odds_status:isLocked?existingCoverage["odds_status"]:"CONFIRMED",
             ...buildDecisionQuoteSnapshotCoverage(
-              currentDecisionQuote,
-              currentDecisionQuote?matchingQuotes:[],
+              currentDecisionQuote?toDecisionQuoteSnapshotOption(currentDecisionQuote):null,
+              currentDecisionQuote?matchingQuotes.map(toDecisionQuoteSnapshotOption):[],
               now,
               pick.market,
               pick.selection,
@@ -1486,8 +1499,8 @@ export default defineHandler(async(event)=>{
           odds_locked_at:lockedQuote?(frozen?String(existingCoverage["odds_locked_at"]??now):now):null,
           odds_quote_id:lockedQuote?(frozen?String(existingCoverage["odds_quote_id"]??lockedQuote.id):String(lockedQuote.id)):null,
           ...buildDecisionQuoteSnapshotCoverage(
-            quote,
-            quote?matchingQuotes:[],
+            quote?toDecisionQuoteSnapshotOption(quote):null,
+            quote?matchingQuotes.map(toDecisionQuoteSnapshotOption):[],
             now,
             pick.market,
             pick.selection,
