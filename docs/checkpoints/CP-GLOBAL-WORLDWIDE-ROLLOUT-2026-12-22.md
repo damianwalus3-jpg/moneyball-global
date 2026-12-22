@@ -147,3 +147,29 @@ Important provider constraints confirmed in the documentation:
 - The existing scheduled result sync remained a separate partial operational result (provider pagination/cooldown and source coverage); no result, coupon, stake, return or bankroll was manually changed by this release.
 - G1 worldwide competition-scope gate is now code-merged, fully CI-verified and deployed. This does **not** mean GLOBAL odds, independent GLOBAL coupon generation, or GLOBAL settlement are ready. GLOBAL is still analysis-only until G2–G6 are implemented and independently validated.
 - No authenticated Android scan was performed by this deployment workflow. The first signed-in device scan remains required to validate the user-visible fixture catalogue and ensure EUROPA still operates as before.
+
+
+## G2 — exact competition history isolation (2026-12-22)
+
+- PR #471 merged to main as `ab5ece470f4413d80a63f14ae7a43717c300f707`.
+- The team-form summarizer now accepts an optional target competition. When GLOBAL analysis is used, each side's history must match both the exact normalized country and exact normalized competition; Europe calls retain their previous policy.
+- GLOBAL prediction audit metadata now records `history_scope_policy=SAME_COUNTRY_AND_EXACT_COMPETITION`.
+- Regression test proves MLS form excludes same-country US Open Cup and USL Championship matches, as well as a similarly named fixture from Canada.
+- Exact PR-head CI #3401: SUCCESS — 91/91 Vitest files and 1081/1081 tests; Deno scope tests, Supabase Edge Function type-check, TypeScript, build, Cron bundle check and Wrangler bindings dry-run all passed.
+- Post-merge main CI #3403: SUCCESS.
+- Post-merge Cloudflare deploy #1681: SUCCESS. Worker URL: https://moneyball-global.damianwalus3.workers.dev. Worker version: `2d7b7de8-410f-4178-be89-631f329fdde4`.
+- Production read-only health/migration verification passed for all four D1 databases: main, predictions_a, predictions_b and odds each ready at 17/17 migrations, no missing tables.
+- This is a conservative evidence rule. It can reduce the number of available history rows and therefore reduce forecasts, especially for cup fixtures. Missing evidence remains missing; do not broaden across competitions just to increase coupon volume.
+- G2 does not enable bookmaker odds, coupon generation, or settlement. Global Beta remains analysis-only, and EUROPA behavior remains unchanged.
+
+## Current global rollout gate status
+
+- G0 Preserve/baseline: complete.
+- G1 Competition scope gate: code-merged, PR-head CI-verified and deployed.
+- G2 History isolation: code-merged, PR-head and post-merge CI-verified, deployed.
+- G3 Chronological GLOBAL model benchmark/calibration: not complete.
+- G4 GLOBAL odds ingestion and immutable snapshots: not complete.
+- G5 Independent GLOBAL coupon generator and separate MAIN/MEGA/JACKPOT groups: not complete.
+- G6 Independent GLOBAL settlement, Android E2E and final production enablement: not complete.
+
+**Important:** The current production application still exposes Global Beta as analysis-only. Do not describe the selected EUROPA/GLOBAL independent-coupon product as fully delivered until G3–G6 pass. The last confirmed Stage 3 canonical progress remains 94.0%; no percentage increase is claimed from the G1/G2 global work alone.
