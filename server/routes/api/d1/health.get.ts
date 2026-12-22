@@ -293,7 +293,7 @@ export default defineHandler(async (event) => {
     auth_crypto_ready: authCryptoReady,
     api_football_key_configured: isApiFootballConfigured(apiFootballEnv),
     api_football_transport: apiFootballTransportMode(apiFootballEnv),
-    result_providers: ["API-Football", "FootyNomad", "ESPN", "Highlightly", "TheSportsDB", "OpenLigaDB", "OpenMatchday"],
+    result_providers: [...D1_RESULT_PROVIDERS],
     highlightly_api_key_configured: Boolean(env.HIGHLIGHTLY_API_KEY),
     result_provider_policy: "dual-source-agreement-required",
     oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
