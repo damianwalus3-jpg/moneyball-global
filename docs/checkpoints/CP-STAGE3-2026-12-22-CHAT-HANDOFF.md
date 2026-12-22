@@ -432,3 +432,42 @@ This exactly matched the screenshot sequence: MAIN exhausted safe substitutes, t
 - Inspect generation outcome and coupon history. If a valid candidate still fails, capture the exact type/code/prediction ID and continue with a narrowly scoped fix; never lower any gate or fabricate picks.
 - No coupon or finance row was manually inserted. The assistant has no access to the user's authenticated session for a real account-level E2E write.
 - Keep Stage 3 verified completion at **98%** until authenticated Android acceptance proves successful coupon creation and persistence. Do not mark the stage complete based on CI/deploy alone.
+
+
+### Android acceptance follow-up — PR #464 and calibrated-EV preflight PR #465, 22 Dec 2026
+
+#### User evidence at 10:26–10:27 CET
+- Android scan showed 632 fresh stored bookmaker quotes in D1 but new API-Football pagination was incomplete (0/0 pages / generic provider error); the coupon generator correctly proceeded from the stored quote snapshots after PR #464.
+- The generator showed 16 market candidates across 6 fixtures. MAIN was blocked by the 1.40 minimum; JACKPOT lacked 3 different legs at calibrated P>=75%; the one MEGA batch candidate was rejected by the authoritative coupon API with `EXPECTED_VALUE_TOO_LOW`; TADZIA lacked 3 additional unique fixtures.
+- The coupon page showed 25 total coupons, 2 in play, 12 won, 11 lost and 23 settled. The generator toast was the no-save branch (no “Moneyball sam zapisał” success toast); do not claim a new coupon was persisted from this scan.
+- Exact diagnosis: the scan stores quote snapshots using raw Poisson probability. The auto generator and coupon writer apply market calibration. Before PR #465 the client built candidate batches mostly by calibrated probability but did not preflight the exact fresh scan quote against the calibrated probability's coupon-type EV. A candidate could therefore enter a proposed MEGA set and be rejected at write time with `EXPECTED_VALUE_TOO_LOW`.
+
+#### PR #464 — use still-fresh stored odds after partial scan
+- PR #464 merged to main as `bdab6f22ca891da989651f02b3230301e792e33b`.
+- Allows an automatic coupon-validation attempt when new odds pagination is incomplete if the latest authenticated scan result reports at least one fresh stored provider quote. Explicit incomplete requested team history remains a hard block.
+- Added safe API-Football diagnostics: HTTP status plus bounded redacted error detail (no API key/token/account PII).
+- PR CI: 89 test files / 1066 tests PASS. Post-merge CI and Cloudflare production deploy SUCCESS; all four D1 databases ready at 17/17 migrations; production SQL smoke tests PASS.
+- Android scan confirmed the generator proceeded with 632 saved fresh quotes. It did not yet produce a persisted coupon because the selected MEGA leg subsequently failed the calibrated EV check.
+
+#### PR #465 — align generator preflight with calibrated server decision
+- PR #465 merged to main as `c5d8ace7eb4bb0c785cc356ffedbb9916b032b6c`.
+- Extracted the exact same-scan quote selector to shared `src/lib/coupon-decision-odds.ts`, used by both the browser generator and authoritative server coupon writer.
+- Generator now preflights each candidate separately for MAIN, MEGA, JACKPOT and TADZIA using the effective calibrated probability, exact fresh confirmed market/selection quote, correct EV threshold and MAIN odds floor. Unqualified legs are excluded before constructing batches.
+- JACKPOT AKO construction uses the same fresh decision quote odds that the server will validate, not the immutable first historical odds lock.
+- No thresholds changed: standard P>65%, EV>=+3%; MAIN odds>=1.40; JACKPOT P>=75%, EV>=+5% and existing AKO 2.80–3.00; TADZIA EV>=+5%; fresh-confirmed prematch quote, unsuspended, exact selection, unique fixtures and €5 virtual stake.
+- New regression tests cover same-scan alternative selection, calibrated EV, MAIN 1.40 floor, JACKPOT 75% floor, TADZIA +5%, and rejection of stale/missing quotes.
+- PR CI: 90 test files / 1073 tests PASS; Edge type-check, app TypeScript, build, Cron handler validation and Wrangler dry-run PASS.
+- Post-merge CI: SUCCESS. Cloudflare production deploy: SUCCESS. Read-only SQL smoke tests: PASS. All four production D1 databases ready, each 17/17 migrations, no missing tables.
+
+#### API-Football investigation and remaining diagnostic
+- Official API-Football documentation confirms direct requests must be GET and use the `x-apisports-key` header; only supported headers should be sent. Official API-SPORTS guidance confirms network-level protection can be triggered by shared public IP traffic even when the user's account quota remains; do not loop/retry scans after a provider block.
+- Current app code is browser-direct when the local phone key is used. Do not assume Cloudflare shared-egress is the cause of the specific Android `PROVIDER_ERROR`; inspect the new HTTP status and sanitized `detail` field from the next scan report first.
+- If the next diagnostic identifies RATE_LIMIT/firewall/IP protection, the documented architecture is a dedicated static egress relay. Google Cloud Run with Cloud NAT is not free at idle (NAT gateway, traffic processing and static IP are billable); Oracle Always Free compute resources may be a no-cost option subject to home-region capacity and service terms. Do not provision paid infrastructure without the user's explicit approval.
+- Never ask the user to paste/reveal their API key. It remains local on the Android browser; no credential was added to GitHub or the repository.
+
+#### Final user acceptance gate
+- Both code fixes are merged and deployed; deployment gates are green.
+- User must refresh/reopen the authenticated Android app and run one fresh Europe scan on the current production version.
+- Inspect the scan report's API-Football HTTP/status/detail, the per-type generator message, and the Kupony history/ledger for an actual new MAIN/MEGA/JACKPOT/TADZIA write.
+- If no coupon is eligible after calibrated fresh-quote preflight, report the exact number of qualifying selections and unique fixtures; do not force a coupon or lower EV/probability/odds/freshness rules.
+- Keep Stage 3 verified completion at **98%** until authenticated Android coupon creation and persistence is visible.
