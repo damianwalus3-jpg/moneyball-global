@@ -31,8 +31,8 @@ describe("D1 coupon scope guards", () => {
   });
 
   it("rejects unknown coupon scopes", () => {
-    const invalid = request("MAIN", 1, "MAIN") as ReturnType<typeof request> & { options: { scanScope: string } };
-    invalid.options.scanScope = "world";
+    const invalid = request("MAIN", 1, "MAIN");
+    (invalid.options as { scanScope: string }).scanScope = "world";
     expect(() => parseMoneyballCouponCreateRequest(invalid)).toThrow("Nieprawidłowy zakres kuponu.");
   });
 });
