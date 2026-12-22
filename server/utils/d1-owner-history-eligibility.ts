@@ -3,7 +3,7 @@ import {
   isEligibleApiFootballSeniorCompetition,
   isEligibleDomesticSeniorLeague,
 } from "../../supabase/functions/_shared/domestic-league-scope";
-import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
+import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 import {
   isExcludedSeniorTeam,
   isMenGender,
@@ -18,6 +18,38 @@ export interface OwnerVerifiedHistorySourceRecord {
   home_team?: unknown;
   away_team?: unknown;
 }
+
+export interface ApiFootballHistoryLookupRecord {
+  scan_scope: "europe" | "global";
+  country?: unknown;
+  competition?: unknown;
+  league_type?: unknown;
+  home_team?: unknown;
+  away_team?: unknown;
+  gender?: unknown;
+}
+
+/** Strict server-side mirror of the browser's API-Football history filter. */
+export function isEligibleApiFootballHistoryLookupRecord(
+  row: ApiFootballHistoryLookupRecord,
+): boolean {
+  const country = String(row.country ?? "").trim();
+  const competition = String(row.competition ?? "").trim();
+  const leagueType = String(row.league_type ?? "").trim();
+  const home = String(row.home_team ?? "").trim();
+  const away = String(row.away_team ?? "").trim();
+  if (!isMenGender(row.gender ?? "men") || !country || !competition ||
+      !home || !away || home === away ||
+      isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
+      isWomensTeam(home + " " + away + " " + competition)) return false;
+
+  if (row.scan_scope === "global") {
+    return isEligibleApiFootballGlobalSeniorCompetition(country, competition, leagueType);
+  }
+  return isEuropeanFootballCountry(country) &&
+    isEligibleApiFootballSeniorCompetition(country, competition, leagueType || "League");
+}
+
 
 /**
  * Owner-verified results are only model history when their original fixture
