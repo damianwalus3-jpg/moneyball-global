@@ -394,6 +394,7 @@ function Mecze(){
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
+ const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(false);
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null)=>{
   const attemptKey=scanRunId??brusselsDateKey();
@@ -432,7 +433,7 @@ function Mecze(){
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
  const scan=useMutation({
-  mutationFn:(scope:"europe"|"global")=>runD1DailyScan(scope),
+  mutationFn:(args:{scope:"europe"|"global";includeGlobalTeamHistory:boolean})=>runD1DailyScan(args.scope,args.includeGlobalTeamHistory),
   onSuccess:(result:D1ScanResult)=>{
    const oddsTier=result.global_analysis_only?null:result.selected_odds_by_bookmaker_tier;
    const oddsSummary=oddsTier
@@ -525,7 +526,10 @@ function Mecze(){
     return;
    }
    if(scanScope==="europe")autoScanAttemptedDate.current=today;
-   scan.mutate(scanScope);
+   scan.mutate({
+    scope:scanScope,
+    includeGlobalTeamHistory:scanScope==="global"&&globalHistoryEnabled,
+   });
   }catch(e){
    toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");
   }
@@ -544,7 +548,7 @@ function Mecze(){
   autoScanAttemptedDate.current=today;
   if(shouldRunEuropeDailyScan(latestScanQuery.data,today)){
    toast.info("Automatycznie uruchamiam dzienny skan europejskich lig.");
-   scan.mutate("europe");
+   scan.mutate({scope:"europe",includeGlobalTeamHistory:false});
   }
  },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  if(query.isPending)return <PageLoader/>;
