@@ -230,3 +230,10 @@ Important provider constraints confirmed in the documentation:
 - Deployment applied additive migrations to all four production D1 databases, completed Deno geographic-scope tests, Edge type-check, full tests, TypeScript, Worker build, Cron validation, read-only archive SQL smoke tests and four-database 17/17 migration verification: all PASS.
 - This closes the code deployment part of G4. The authenticated Android GLOBAL scan, real upcoming GLOBAL fixture/bookmaker quote coverage, exact quote freshness/identity audit and EUROPA regression smoke remain unverified.
 - G3 remains blocked by zero verified GLOBAL history rows in the first read-only production benchmark. Keep G5 coupon creation disabled and G6 settlement unenabled.
+
+### Source-isolation diagnostic — 2026-12-22 11:30 UTC
+
+- Read-only aggregate diagnostics found **4,571** verified men's results under `match_source=API-Football-History` / `result_source=API-Football`, but **zero** rows under the distinct `API-Football-Global-History` source.
+- Those 4,571 records belong to the existing Europe history namespace and are intentionally excluded from G3. Reusing them would violate the G1/G2 scope boundary and create false GLOBAL sample size.
+- Other verified rows include FootyNomad/OpenMatchday and mixed-source records; they are not silently promoted into the GLOBAL API-Football history sample.
+- The next data action is a real GLOBAL scan with the existing API key in the authenticated Android browser. The scan must complete its bounded history supplement and odds pagination. Then rerun G3 and verify that GLOBAL-only results appear under the correct source.
