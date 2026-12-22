@@ -134,3 +134,16 @@ Important provider constraints confirmed in the documentation:
 - The Vercel status remains separately rate-limited; it is not used as evidence of Cloudflare Worker build or deployment.
 - G1 scope gate is code-merged and PR-head CI-verified. Production deployment/runtime verification is still pending.
 - GLOBAL remains analysis-only. No bookmaker odds, GLOBAL coupons or GLOBAL settlement were enabled by this change. EUROPA behavior remains unchanged.
+
+
+## Production release verification — 2026-12-22 10:38 UTC
+
+- Post-merge main CI #3398: SUCCESS. Full tests, Supabase Edge Function checks, TypeScript, build, Cron bundle verification and Wrangler bindings dry-run all passed.
+- Cloudflare deploy workflow #1679 / run `51035946447`: SUCCESS.
+- Deployed Worker URL: https://moneyball-global.damianwalus3.workers.dev
+- Deployed Worker version: `3bb95876-0f46-41c8-9005-42bc79e3c6df`
+- The deployment workflow's read-only production health and migration checks passed: `main`, `predictions_a`, `predictions_b` and `odds` each ready at 17/17 migrations, no missing tables.
+- The production health check still reports `production_cutover=false`; this release does not change the existing verified-import/parallel-cutover boundary.
+- The existing scheduled result sync remained a separate partial operational result (provider pagination/cooldown and source coverage); no result, coupon, stake, return or bankroll was manually changed by this release.
+- G1 worldwide competition-scope gate is now code-merged, fully CI-verified and deployed. This does **not** mean GLOBAL odds, independent GLOBAL coupon generation, or GLOBAL settlement are ready. GLOBAL is still analysis-only until G2–G6 are implemented and independently validated.
+- No authenticated Android scan was performed by this deployment workflow. The first signed-in device scan remains required to validate the user-visible fixture catalogue and ensure EUROPA still operates as before.
