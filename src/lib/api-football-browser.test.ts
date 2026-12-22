@@ -579,6 +579,37 @@ describe("browser-direct API-Football full daily scan transport", () => {
     });
   });
 
+  it("does not fetch Global Beta team history when the API-Football subscription is inactive", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [fixture(812, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(1812, "Serie A", "Brazil", "League")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: {
+          subscription: { plan: "Pro", active: false },
+          requests: { current: 10, limit_day: 7_500 },
+        },
+      }, 200, { "X-RateLimit-Remaining": "7" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/fixtures?team="))).toBe(false);
+    expect(result.api_football_history).toEqual([]);
+    expect(result.api_football_history_stats).toMatchObject({
+      teams_total: 2, teams_requested: 0, teams_pending: 2, cached_teams: 0,
+      complete: false, error: { code: "PLAN_ACCESS" },
+    });
+  });
+
   it("uses persistent D1 history by default without requesting per-team match history", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
