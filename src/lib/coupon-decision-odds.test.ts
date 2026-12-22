@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { assessFreshCouponDecisionCandidate } from "./coupon-decision-odds";
+
+const now = Date.parse("2026-12-22T10:00:00.000Z");
+
+function quote(id: string, odds: number) {
+  return {
+    id,
+    odds,
+    provider: "API-Football",
+    bookmaker: id.includes("pinnacle") ? "Pinnacle" : "Unibet",
+    phase: "prematch",
+    suspended: false,
+    mapped_market: "1X2",
+    mapped_selection: "1",
+    captured_at: "2026-12-22T09:55:00.000Z",
+    provider_polled_at: "2026-12-22T09:55:00.000Z",
+    price_timestamp: "2026-12-22T09:54:00.000Z",
+  };
+}
+
+function prediction(primaryOdds: number, options = [quote("primary", primaryOdds)]) {
+  return {
+    market: "1X2",
+    selection: "1",
+    data_coverage: {
+      decision_quote_status: "FRESH_CONFIRMED",
+      decision_quote_market: "1X2",
+      decision_quote_selection: "1",
+      decision_quote_id: "primary",
+      decision_quote_odds: primaryOdds,
+      decision_quote_source: "API-Football",
+      decision_quote_bookmaker: "Unibet",
+      decision_quote_captured_at: "2026-12-22T09:55:00.000Z",
+      decision_quote_decided_at: "2026-12-22T09:55:01.000Z",
+      decision_quote_provider_polled_at: "2026-12-22T09:55:00.000Z",
+      decision_quote_price_timestamp: "2026-12-22T09:54:00.000Z",
+      decision_quote_phase: "prematch",
+      decision_quote_suspended: false,
+      decision_quote_options: options,
+    },
+  };
+}
+
+describe("calibrated coupon EV preflight", () => {
+  it("uses the same-scan alternative that clears standard MEGA EV after calibration", () => {
+    const candidate = prediction(1.45, [
+      quote("primary", 1.45),
+      quote("pinnacle-qualified", 1.52),
+    ]);
+    const result = assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", now);
+    expect(result.eligible).toBe(true);
+    expect(result.quote?.id).toBe("pinnacle-qualified");
+    expect(result.ev_percent).toBeCloseTo(6.4, 8);
+    expect(result.minimum_expected_value).toBe(0.03);
+  });
+
+  it("rejects a fresh price when calibrated probability leaves EV below +3%", () => {
+    const result = assessFreshCouponDecisionCandidate(prediction(1.45), 70, "MEGA", now);
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe("EXPECTED_VALUE_TOO_LOW");
+    expect(result.ev_percent).toBeCloseTo(1.5, 8);
+  });
+
+  it("applies the +5% gate to TADZIA using effective probability and the current quote", () => {
+    expect(assessFreshCouponDecisionCandidate(prediction(1.51), 70, "TADZIA", now).eligible).toBe(true);
+    const rejected = assessFreshCouponDecisionCandidate(prediction(1.48), 70, "TADZIA", now);
+    expect(rejected.eligible).toBe(false);
+    expect(rejected.reason).toBe("EXPECTED_VALUE_TOO_LOW");
+  });
+
+  it("applies MAIN's independent 1.40 floor without weakening its +3% EV gate", () => {
+    const belowFloor = assessFreshCouponDecisionCandidate(prediction(1.39), 80, "MAIN", now);
+    expect(belowFloor.eligible).toBe(false);
+    expect(belowFloor.reason).toBe("MAIN_ODDS_BELOW_MINIMUM");
+    const floorButLowEv = assessFreshCouponDecisionCandidate(prediction(1.4), 70, "MAIN", now);
+    expect(floorButLowEv.eligible).toBe(false);
+    expect(floorButLowEv.reason).toBe("EXPECTED_VALUE_TOO_LOW");
+  });
+
+  it("requires JACKPOT probability of at least 75% before checking its +5% EV quote", () => {
+    const result = assessFreshCouponDecisionCandidate(prediction(1.8), 74.99, "JACKPOT", now);
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe("JACKPOT_PROBABILITY_TOO_LOW");
+  });
+
+  it("rejects stale scan snapshots instead of switching to arbitrary stored prices", () => {
+    const stale = prediction(2.1);
+    stale.data_coverage.decision_quote_decided_at = "2026-12-22T03:59:00.000Z";
+    const result = assessFreshCouponDecisionCandidate(stale, 80, "MEGA", now);
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe("NO_FRESH_DECISION_QUOTE");
+  });
+
+  it("never permits a prediction with no current scan decision quote", () => {
+    const missing = prediction(2.1);
+    missing.data_coverage.decision_quote_status = "NO_FRESH_QUOTE";
+    const result = assessFreshCouponDecisionCandidate(missing, 80, "MEGA", now);
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe("NO_FRESH_DECISION_QUOTE");
+  });
+});
