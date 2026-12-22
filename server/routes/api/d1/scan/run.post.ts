@@ -1303,7 +1303,7 @@ export default defineHandler(async(event)=>{
         if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
         const predictionKey=match.id+"|"+scanModelVersion+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
         const previous=predictionByKey.get(predictionKey)??[];
-        const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection,scanModelVersion);
+        const frozen=globalAnalysisOnly?null:findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection,scanModelVersion);
         const shouldRefreshFrozenRejection=Boolean(frozen&&isPendingRejectedPrediction(frozen));
         const existingCoverage=frozen?coverageRecord(frozen.data_coverage):{};
         const freshMarketConsensusSnapshot=pick.probability==null?null:
@@ -1418,7 +1418,7 @@ export default defineHandler(async(event)=>{
           home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY":(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
-          odds_selection_policy:"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
+          odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
           odds_captured_at:lockedQuote?String(lockedQuote.captured_at):null,odds_provider_polled_at:lockedQuote?String(lockedQuote.provider_polled_at):null,
           odds_price_timestamp:lockedQuote?String(lockedQuote.price_timestamp):null,odds_phase:lockedQuote?String(lockedQuote.phase):null,
           odds_suspended:lockedQuote?false:null,odds_source_url:frozen?(existingCoverage["odds_source_url"]??null):null,
