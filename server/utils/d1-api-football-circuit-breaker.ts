@@ -6,6 +6,15 @@ import type { D1DatabaseBinding } from "./d1-auth";
  * the shared breaker extends that window to every API-Football consumer.
  */
 export const D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS = 30 * 60 * 1000;
+// Direct Cloudflare egress can be rate-limited by a shared provider-facing IP.
+// Avoid retrying that same shared route every 30 minutes until a static relay is configured.
+export const D1_API_FOOTBALL_DIRECT_EGRESS_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
+export function getD1ApiFootballResultCooldownMs(transport: "direct" | "dedicated_egress" | "not_configured" | "misconfigured"): number {
+  return transport === "direct"
+    ? D1_API_FOOTBALL_DIRECT_EGRESS_COOLDOWN_MS
+    : D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS;
+}
 export const D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS = 5 * 60 * 1000;
 
 export interface D1ApiFootballCircuitBreakerState {
@@ -262,8 +271,12 @@ export async function readD1BrowserApiFootballCooldown(
 export async function recordD1ApiFootballRateLimitDuringRun(
   db: D1DatabaseBinding,
   now = new Date(),
+  cooldownMs = D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
 ): Promise<boolean> {
-  const blockedUntil = new Date(now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS).toISOString();
+  const safeCooldownMs = Number.isFinite(cooldownMs)
+    ? Math.max(30_000, Math.min(24 * 60 * 60 * 1000, Math.trunc(cooldownMs)))
+    : D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS;
+  const blockedUntil = new Date(now.getTime() + safeCooldownMs).toISOString();
   try {
     const result = await db.prepare(
       "UPDATE moneyball_result_sync_runs SET summary = json_set(" +
