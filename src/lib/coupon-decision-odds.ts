@@ -17,7 +17,7 @@ export interface CouponDecisionQuote {
 export interface CouponDecisionQuotePrediction {
   market: string;
   selection: string;
-  data_coverage: Record<string, unknown> | string | null;
+  data_coverage?: Record<string, unknown> | string | null;
 }
 
 function readDecisionCoverage(value: CouponDecisionQuotePrediction["data_coverage"]): Record<string, unknown> | null {
