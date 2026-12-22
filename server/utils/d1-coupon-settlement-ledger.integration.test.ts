@@ -57,6 +57,8 @@ class CouponFinanceStatement implements D1Statement {
 
   async first<T>(): Promise<T | null> {
     if (this.sql.includes("FROM coupons WHERE id = ? AND owner_id = ?")) {
+      const [couponId, ownerId] = this.values;
+      if (couponId !== this.state.coupon.id || ownerId !== this.state.coupon.owner_id) return null;
       return { ...this.state.coupon } as T;
     }
     return null;
@@ -64,6 +66,10 @@ class CouponFinanceStatement implements D1Statement {
 
   async all<T>(): Promise<{ results: T[]; success: boolean }> {
     if (this.sql.includes("FROM coupon_legs WHERE owner_id = ? AND coupon_id = ?")) {
+      const [ownerId, couponId] = this.values;
+      if (ownerId !== this.state.coupon.owner_id || couponId !== this.state.coupon.id) {
+        return { results: [], success: true };
+      }
       return { results: this.state.legs.map((leg) => ({ ...leg })) as T[], success: true };
     }
     return { results: [], success: true };
@@ -215,6 +221,19 @@ function getLastLedgerBalance(state: FinanceState): number | null {
 
 describe("official coupon settlement and bankroll ledger integration", () => {
   const now = "2026-12-21T21:00:00.000Z";
+
+  it("does not settle or write finance rows when the caller does not own the coupon", async () => {
+    const { db, state } = createFinanceDatabase(["won", "won", "won"]);
+    const transactionsBefore = JSON.stringify(state.transactions);
+
+    await expect(reconcileD1Coupon(db, "owner-2", "coupon-1", now)).resolves.toBe("skipped");
+
+    expect(state.coupon.status).toBe("pending");
+    expect(state.batchCalls).toBe(0);
+    expect(JSON.stringify(state.transactions)).toBe(transactionsBefore);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(0);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(0);
+  });
 
   it("writes exactly one stake and one winning return, recalculates balance, and is idempotent on retry", async () => {
     const { db, state } = createFinanceDatabase(["won", "won", "won"]);
