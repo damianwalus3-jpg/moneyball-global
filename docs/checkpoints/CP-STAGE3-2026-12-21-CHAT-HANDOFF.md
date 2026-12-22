@@ -3,7 +3,7 @@
 Date/time: 2026-12-22 05:23 Europe/Brussels (04:23 UTC) — after production Highlightly pagination completion
 Repository: `damianwalus3-jpg/moneyball-global`
 Current branch: `main`
-Main SHA at checkpoint: `f35efb09f9a0a10c669bcc8f12214d9aba3a3613` (PR #415 test-only merge; deployed code behavior unchanged)
+Main SHA at checkpoint: `dbfcea3813a19e92e0bcdad4d013bd445a9803ef` (PR #419 sanitized production run-history endpoint)
 
 ## Progress
 
@@ -247,3 +247,32 @@ No production coupon, result, stake, bankroll or ledger row was manually changed
 - The actual 04:30:46Z production sync completed at 04:31:27.794Z with status `partial`: 215 due matches, 184 verified/reused results, 0 predictions and 0 coupons settled. No pending prediction or coupon leg was reported in this run; no coupon was ready for reconciliation.
 - Production D1 remains 4/4 ready at 17/17 migrations. Financial integrity counters are clean; the rolling 24h has two official losses and zero wins. `production_cutover=false`.
 - Stage 3 remains **90.0%**. The production settlement trace, actual winning payout and authenticated Android E2E are still open. No production finance or user record was changed.
+
+
+## Production result-sync history and active coupon diagnostics — 2026-12-22 04:41 UTC
+
+### New safe observability release
+
+- PR #419 adds `automatic_results_recent_runs` to public read-only `/api/d1/health`, capped at 10 entries.
+- The field is live after merge `dbfcea3813a19e92e0bcdad4d013bd445a9803ef`; exact-head CI and Cloudflare Worker build succeeded, and post-merge Moneyball CI run `50973950319` and Cloudflare deployment run `50973950329` both succeeded.
+- Returned fields are aggregate timestamps/status/counts only: due matches, provider dates requested, verified results, void fixtures, predictions settled and coupons settled. It does not expose run IDs, owner IDs, match IDs, coupon IDs, raw provider errors or raw summary JSON.
+
+### Live production facts from the new endpoint
+
+- All four production D1 databases are ready with 17/17 migrations and no missing tables.
+- `user_data_migrated=true`; mode remains `verified-import-parallel-cutover-pending`; `production_cutover=false` and must remain false until authenticated Android E2E, owner isolation, rollback proof and explicit approval are complete.
+- Latest result sync: scheduled `2026-12-22T04:30:46Z`, completed `04:31:27.794Z`, status `partial`; 215 due, 184 verified/reused results, 0 predictions settled, 0 coupons settled.
+- The ten-run history contains one recent run at `2026-12-22T00:30:46Z` that processed 404 due matches, saved/reused 368 verified results and settled **59 predictions**, but **0 coupons**. All other nine displayed runs have 0 predictions settled and 0 coupons settled.
+- Current production reconciliation readiness is one aggregate row for MAIN: 2 active coupons, 2 structurally complete, 2 with pending legs, 0 with lost legs, 0 with all legs terminal and 0 ready for reconciliation.
+- Pending-leg selection aggregates show one `DOUBLE_CHANCE / 1X` and one `GOALS / BTTS_YES`, each one pending leg. Aggregate match diagnostics identify both as `NOT_YET_KICKED_OFF` (2 legs total). Highlightly-specific blockers are empty. This means these two matches have not started yet; it is not evidence of a failed settlement or a finance bug. Never force them terminal or write a return.
+- The last-24-hour finance integrity aggregates remain clean: two official settled coupons, both losses; 0 missing required returns, 0 duplicate returns, 0 amount mismatches, 0 stake-count mismatches, 0 bankroll balance mismatches and 0 missing balances. No actual winning production payout exists in the sample.
+
+### PR #418 retry recovery test
+
+- PR #418 merged as `549225d5a16c0f7d46cd1020134c2a950575246e`; the new test replays the same confirmed result after a coupon-leg batch failure and asserts that there remains exactly one stake and one return, with the expected final balance. The test is an in-memory D1-compatible mock, not a live production transaction.
+
+### Current progress and next real event
+
+**Stage 3 remains 90.0%.** The production result → prediction helper path now has direct recent production evidence (59 predictions settled), but the same run and all ten exposed runs report 0 coupons settled. The two current pending MAIN legs are future fixtures (`NOT_YET_KICKED_OFF`), so next verify them after their kickoffs/results via actual scheduled Cron. Do not mark the real coupon settlement gate complete until a coupon becomes terminal and production finance integrity confirms the required ledger entries. The actual winning payout and authenticated Android E2E remain open.
+
+No production coupon, result, prediction, stake, bankroll or ledger row was manually changed.
