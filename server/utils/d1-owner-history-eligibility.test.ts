@@ -117,8 +117,11 @@ describe("isEligibleOwnerVerifiedGlobalHistoryRecord", () => {
     };
     expect(isEligibleOwnerVerifiedGlobalHistoryRecord(globalApiHistory)).toBe(true);
     expect(isEligibleOwnerVerifiedHistoryRecord(globalApiHistory)).toBe(false);
+    const isolatedGlobalImport = { ...globalApiHistory, source: "API-Football-Global-History" };
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord(isolatedGlobalImport)).toBe(true);
+    expect(isEligibleOwnerVerifiedHistoryRecord(isolatedGlobalImport)).toBe(false);
     expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
-      ...globalApiHistory, competition: "U20 League",
+      ...isolatedGlobalImport, competition: "U20 League",
     })).toBe(false);
   });
 
