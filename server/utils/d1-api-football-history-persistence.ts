@@ -23,6 +23,9 @@ export async function persistD1ApiFootballHistoryRows(
 ): Promise<number> {
   if (rows.size === 0) return 0;
 
+  // Set a precise stage before even the preflight reads, so a thrown D1
+  // exception cannot fall back to the broad outer scan stage.
+  onStage("MATCHES");
   const owner = await db.prepare(
     "SELECT id FROM app_users WHERE id=? LIMIT 1",
   ).bind(ownerId).first<{ id: string }>();
@@ -65,7 +68,6 @@ export async function persistD1ApiFootballHistoryRows(
     ));
   }
 
-  onStage("MATCHES");
   await runD1StatementBatches(db, matchStatements, { batchSize: 40, pauseMs: 75 });
 
   const allMatchIds = [...new Set(matchIdByExternal.values())];
