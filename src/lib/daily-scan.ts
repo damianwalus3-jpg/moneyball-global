@@ -1,3 +1,23 @@
+import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
+
+export type MoneyballMatchScope = "europe" | "global";
+
+export function isMoneyballMatchInScope(input: {
+  country?: unknown;
+  competition?: unknown;
+  scanSource?: unknown;
+  hasGlobalAnalysisPrediction?: boolean;
+}, scope: MoneyballMatchScope): boolean {
+  const scanIsGlobal = String(input.scanSource ?? "").includes("Global Beta");
+  const isGlobal = scanIsGlobal || input.hasGlobalAnalysisPrediction === true;
+  if (scope === "global") return isGlobal;
+
+  // Fixtures are shared across scopes; their latest scan source can change.
+  // Use the canonical M49 geographic boundary and explicit UEFA exception.
+  return isGeographicEuropeCountry(input.country) ||
+    /\buefa\b/i.test(String(input.competition ?? ""));
+}
+
 export const EUROPE_DAILY_SCAN_SOURCE = "API-Football Europe + D1 Poisson";
 
 export interface DailyScanIdentity {
