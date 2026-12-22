@@ -110,6 +110,43 @@ describe("D1 Poisson prediction engine", () => {
     expect(summarizeTeamForm(history, "Inter Miami", "2026-12-10T20:00:00.000Z", undefined, "United States").matches).toBe(1);
   });
 
+  it("isolates GLOBAL team form to the target domestic competition", () => {
+    const history: HistoricalMatchRow[] = [
+      {
+        id: "mls-1", home_team: "Inter Miami", away_team: "Orlando City",
+        competition: "Major League Soccer", country: "United States",
+        kickoff_at: "2026-11-20T18:00:00.000Z", home_score: 2, away_score: 1,
+      },
+      {
+        id: "mls-2", home_team: "Atlanta United", away_team: "Inter Miami",
+        competition: "major league soccer", country: "United States",
+        kickoff_at: "2026-11-10T18:00:00.000Z", home_score: 0, away_score: 2,
+      },
+      {
+        id: "us-open-cup", home_team: "Inter Miami", away_team: "Tampa Bay",
+        competition: "US Open Cup", country: "United States",
+        kickoff_at: "2026-10-30T18:00:00.000Z", home_score: 3, away_score: 0,
+      },
+      {
+        id: "usl", home_team: "Inter Miami", away_team: "Louisville City",
+        competition: "USL Championship", country: "United States",
+        kickoff_at: "2026-10-20T18:00:00.000Z", home_score: 1, away_score: 0,
+      },
+      {
+        id: "canada", home_team: "Inter Miami", away_team: "Toronto FC",
+        competition: "Major League Soccer", country: "Canada",
+        kickoff_at: "2026-10-10T18:00:00.000Z", home_score: 1, away_score: 1,
+      },
+    ];
+
+    const unrestricted = summarizeTeamForm(history, "Inter Miami", "2026-12-10T20:00:00.000Z", undefined, "United States", 80);
+    const isolated = summarizeTeamForm(history, "Inter Miami", "2026-12-10T20:00:00.000Z", undefined, "United States", 80, "Major League Soccer");
+
+    expect(unrestricted.matches).toBe(4);
+    expect(isolated.matches).toBe(2);
+    expect(isolated.recent_matches.map(game => game.source_match_id)).toEqual(["mls-1", "mls-2"]);
+  });
+
   it("keeps the ten-match display default but supports the 80-match 2025+ archive window", () => {
     const history: HistoricalMatchRow[] = Array.from({ length: 80 }, (_, index) => {
       const kickoff = new Date(Date.parse("2026-12-09T18:00:00.000Z") - index * 6 * 24 * 60 * 60 * 1000);
