@@ -1,7 +1,7 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 
-export const D1_THESPORTSDB_RATE_LIMIT_BASE_COOLDOWN_MS = 60 * 60 * 1000;
-export const D1_THESPORTSDB_RATE_LIMIT_MAX_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+export const D1_THESPORTSDB_RATE_LIMIT_BASE_COOLDOWN_MS = 2 * 60 * 1000;
+export const D1_THESPORTSDB_RATE_LIMIT_MAX_COOLDOWN_MS = 15 * 60 * 1000;
 export const D1_THESPORTSDB_COOLDOWN_READ_FAIL_CLOSED_MS = 5 * 60 * 1000;
 
 export interface D1TheSportsDbCircuitBreakerState {
