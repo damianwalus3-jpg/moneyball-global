@@ -67,6 +67,25 @@ describe("Global Beta analysis-only result handling", () => {
     })).toBe(false);
   });
 
+  it("hides old calculated picks that were incorrectly rejected for missing bookmaker odds", () => {
+    expect(isGlobalBetaPlaceholderPrediction({
+      model_version: "MONEYBALL D1 POISSON 1.0 GLOBAL_BETA",
+      probability: 72,
+      selection: "1",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      decision_status: "REJECTED",
+      data_coverage: { global_analysis_only: true, model_method: "POISSON" },
+    })).toBe(true);
+    expect(isGlobalBetaPlaceholderPrediction({
+      model_version: "MONEYBALL D1 POISSON 1.0 GLOBAL_BETA",
+      probability: 72,
+      selection: "1",
+      rejection_reason: null,
+      decision_status: "ANALYSIS_ONLY",
+      data_coverage: { global_analysis_only: true, model_method: "POISSON" },
+    })).toBe(false);
+  });
+
   it("marks forecasts as analysis only and never as an approved bet", () => {
     expect(globalBetaAnalysisDisposition()).toEqual({
       verdict: "ODRZUCONY",
