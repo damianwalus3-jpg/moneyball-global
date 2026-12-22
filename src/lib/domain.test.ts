@@ -11,6 +11,7 @@ import {
   buildJackpotCouponCandidatesForLiveQuotes,
   buildAutomaticCouponPackage,
   buildAutomaticCouponGenerationGroups,
+  isCouponRejectionGroupSpecific,
   requiredUniqueMatchesForAutomaticCouponPackage,
   couponPayout,
   couponStatus,
@@ -143,6 +144,27 @@ describe("expanded automatic package request IDs", () => {
     expect(new Set([firstMain, secondMain, thirdMain]).size).toBe(3);
     expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", -1)).toThrow();
     expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", 99)).toThrow();
+  });
+});
+
+describe("coupon-type-specific rejection scope", () => {
+  it("does not let MAIN's 1.40 floor discard picks for later MEGA groups", () => {
+    expect(isCouponRejectionGroupSpecific("MAIN", "MAIN_ODDS_BELOW_MINIMUM")).toBe(true);
+    expect(isCouponRejectionGroupSpecific("MEGA", "MAIN_ODDS_BELOW_MINIMUM")).toBe(false);
+  });
+
+  it("keeps JACKPOT-only probability and +5% EV failures available to MEGA", () => {
+    expect(isCouponRejectionGroupSpecific("JACKPOT", "JACKPOT_PROBABILITY_TOO_LOW")).toBe(true);
+    expect(isCouponRejectionGroupSpecific("JACKPOT", "EXPECTED_VALUE_TOO_LOW")).toBe(true);
+    expect(isCouponRejectionGroupSpecific("MEGA", "EXPECTED_VALUE_TOO_LOW")).toBe(false);
+  });
+
+  it("keeps global safety failures global across all coupon types", () => {
+    for (const type of ["MAIN", "JACKPOT", "MEGA", "TADZIA"] as const) {
+      expect(isCouponRejectionGroupSpecific(type, "ODDS_NOT_CURRENT")).toBe(false);
+      expect(isCouponRejectionGroupSpecific(type, "CALIBRATION_ADJUSTED_PROBABILITY_TOO_LOW")).toBe(false);
+      expect(isCouponRejectionGroupSpecific(type, "MATCH_NOT_ELIGIBLE")).toBe(false);
+    }
   });
 });
 

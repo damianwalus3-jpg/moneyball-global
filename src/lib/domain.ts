@@ -51,6 +51,23 @@ export function buildAutomaticCouponGenerationGroups(
 }
 
 
+/**
+ * Some validation failures are specific to one coupon type and must not
+ * poison the shared candidate pool for later, less restrictive groups.
+ * MAIN's 1.40 floor does not apply to MEGA; JACKPOT's P>=75% and EV>=5%
+ * gates do not apply to MEGA/TADZIA's respective candidate selection.
+ */
+export function isCouponRejectionGroupSpecific(
+  couponType: AutomaticCouponType,
+  rejectionCode: string,
+): boolean {
+  if (couponType === "MAIN") return rejectionCode === "MAIN_ODDS_BELOW_MINIMUM";
+  if (couponType === "JACKPOT") {
+    return rejectionCode === "JACKPOT_PROBABILITY_TOO_LOW" || rejectionCode === "EXPECTED_VALUE_TOO_LOW";
+  }
+  return false;
+}
+
 export function dailyCouponRequestId(dateKey: string, couponType: AutomaticCouponType): string {
   const compactDate = dateKey.replace(/-/g, "");
   if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
