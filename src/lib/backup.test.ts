@@ -119,7 +119,7 @@ describe("D1 backup export and restore orchestration", () => {
       .mockResolvedValueOnce(Array.from({ length: 500 }, (_, index) => ({ id: "audit-" + index })))
       .mockResolvedValueOnce([{ id: "audit-last" }]);
     d1BackupMocks.importD1TableRows.mockImplementation(async (_table: string, rows: unknown[]) => rows.length);
-    d1BackupMocks.restoreD1TrackerSourceAudit.mockResolvedValue(501);
+    d1BackupMocks.restoreD1TrackerSourceAudit.mockResolvedValue(1);
   });
 
   it("exports each operational table and paginates the Tracker audit until the final short page", async () => {
@@ -192,7 +192,7 @@ describe("D1 backup export and restore orchestration", () => {
       coupons: 1,
       coupon_legs: 1,
       bankroll_transactions: 1,
-      tracker_source_audit: 501,
+      tracker_source_audit: 1,
     });
   });
 
