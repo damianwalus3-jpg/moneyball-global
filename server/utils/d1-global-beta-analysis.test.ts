@@ -4,6 +4,7 @@ import {
   hasGlobalBetaModelHistory,
   isGlobalBetaModelPick,
   isGlobalBetaPlaceholderPrediction,
+  selectGlobalBetaAnalysisPicks,
 } from "./d1-global-beta-analysis";
 
 describe("Global Beta analysis-only result handling", () => {
@@ -20,6 +21,27 @@ describe("Global Beta analysis-only result handling", () => {
     expect(isGlobalBetaModelPick({ probability: null, selection: "—" })).toBe(false);
     expect(isGlobalBetaModelPick({ probability: 80, selection: "—" })).toBe(false);
     expect(isGlobalBetaModelPick({ probability: Infinity, selection: "1" })).toBe(false);
+  });
+
+  it("creates no forecast rows when same-country history is below the gate", () => {
+    const picks = [
+      { market: "1X2", selection: "1", probability: 70 },
+      { market: "GOALS", selection: "OVER_2_5", probability: 62 },
+    ];
+    expect(selectGlobalBetaAnalysisPicks(picks, {
+      homeMatches: 3, awayMatches: 9, coveragePercent: 75,
+    })).toEqual([]);
+  });
+
+  it("retains every real calculated market after the strict history gate", () => {
+    const picks = [
+      { market: "1X2", selection: "1", probability: 70 },
+      { market: "1X2", selection: "X", probability: 21 },
+      { market: "GOALS", selection: "—", probability: null },
+    ];
+    expect(selectGlobalBetaAnalysisPicks(picks, {
+      homeMatches: 4, awayMatches: 5, coveragePercent: 60,
+    })).toEqual(picks.slice(0, 2));
   });
 
   it("hides only legacy Global Beta no-forecast placeholders", () => {
