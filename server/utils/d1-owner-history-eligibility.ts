@@ -3,7 +3,7 @@ import {
   isEligibleApiFootballSeniorCompetition,
   isEligibleDomesticSeniorLeague,
 } from "../../supabase/functions/_shared/domestic-league-scope";
-import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
+import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 import {
   isExcludedSeniorTeam,
   isMenGender,
@@ -46,7 +46,7 @@ export function isEligibleApiFootballHistoryLookupRecord(
   if (row.scan_scope === "global") {
     return isEligibleApiFootballGlobalSeniorCompetition(country, competition, leagueType);
   }
-  return isGeographicEuropeCountry(country) &&
+  return isEuropeanFootballCountry(country) &&
     isEligibleApiFootballSeniorCompetition(country, competition, leagueType || "League");
 }
 
