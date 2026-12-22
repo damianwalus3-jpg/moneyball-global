@@ -50,6 +50,20 @@ describe("paced D1 write batches", () => {
       .rejects.toThrow("batch_offset=2; statement_index=0; statement_offset=2; error=FOREIGN KEY constraint failed");
   });
 
+  it("reports transaction-level D1 batch exceptions with chunk offset and native cause", async () => {
+    const failure = new Error("D1_ERROR: batch transaction failed") as Error & { cause?: Error };
+    failure.cause = new Error("FOREIGN KEY constraint failed");
+    const db = {
+      batch: vi.fn()
+        .mockResolvedValueOnce([{ success: true }, { success: true }])
+        .mockRejectedValueOnce(failure),
+    } as unknown as D1DatabaseBinding;
+    const statements = Array.from({ length: 3 }, () => ({}) as D1Statement);
+
+    await expect(runD1StatementBatches(db, statements, { batchSize: 2, pauseMs: 0 }))
+      .rejects.toThrow("D1_BATCH_THROWN: batch_offset=2; batch_size=1; error=D1_ERROR: batch transaction failed | cause=FOREIGN KEY constraint failed");
+  });
+
   it("does not hide an underlying D1 overload error", async () => {
     const db = {
       batch: vi.fn(async () => {
