@@ -8,8 +8,15 @@ import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/fun
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 type RecordValue = Record<string, unknown>;
-interface Target extends HistoricalMatchRow {
+interface Target extends Omit<HistoricalMatchRow, "country" | "competition" | "kickoff_at" | "home_team" | "away_team" | "home_score" | "away_score"> {
   fixture_id: string;
+  country: string;
+  competition: string;
+  kickoff_at: string;
+  home_team: string;
+  away_team: string;
+  home_score: number;
+  away_score: number;
   actual: "1" | "X" | "2";
 }
 interface Score {
@@ -116,7 +123,10 @@ function baselineProbabilities(target: Target, history: Target[]): [number, numb
     Date.parse(row.kickoff_at ?? "") < cutoff);
   if (prior.length < 10) return null;
   const counts = [1, 1, 1];
-  for (const row of prior) counts[row.actual === "1" ? 0 : row.actual === "X" ? 1 : 2]++;
+  for (const row of prior) {
+    const index = row.actual === "1" ? 0 : row.actual === "X" ? 1 : 2;
+    counts[index] = (counts[index] ?? 0) + 1;
+  }
   const total = counts.reduce((sum, value) => sum + value, 0);
   return counts.map(value => value / total) as [number, number, number];
 }
@@ -133,7 +143,7 @@ function metrics(rows: Score[], key: "model" | "baseline"): Metrics {
     brier += probabilities.reduce((sum, probability, index) => sum + (probability - (index === actualIndex ? 1 : 0)) ** 2, 0);
     logLoss += -Math.log(Math.max(1e-12, probabilities[actualIndex]));
     const confidence = probabilities[predictedIndex];
-    const bin = bins[Math.min(9, Math.floor(confidence * 10))];
+    const bin = bins[Math.min(9, Math.floor(confidence * 10))]!;
     bin.values.push(confidence);
     bin.hits.push(hit);
   }
