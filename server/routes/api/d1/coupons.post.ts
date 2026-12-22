@@ -5,7 +5,6 @@ import {
   jsonResponse,
   parseJson,
   validOrigin,
-  type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
 import {
   calculateCouponOdds,
@@ -30,7 +29,7 @@ import {
 import type { Match } from "../../../../src/lib/types";
 import { brusselsDayKey } from "../../../../src/lib/time";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
-import { selectFreshCouponQuoteForExpectedValue } from "../../../utils/d1-current-coupon-odds";
+import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
 import { calibrateCouponLegProbability, type CouponProbabilityDecision } from "../../../../src/lib/coupon-market-calibration";
 import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
 
@@ -122,46 +121,8 @@ interface AcceptedCouponQuote {
   provider: string;
   bookmaker: string;
   capturedAt: string;
-}
-
-async function findCurrentProviderCouponQuote(
-  oddsDb: D1DatabaseBinding | undefined,
-  ownerId: string,
-  prediction: Pick<D1PredictionRow, "match_id" | "market" | "selection" | "probability">,
-  nowMs: number,
-  minimumExpectedValue = 0.03,
-  minimumOdds = 1,
-): Promise<AcceptedCouponQuote | null> {
-  if (!oddsDb) return null;
-  const result = await oddsDb.prepare(
-    "SELECT id, match_id, provider, bookmaker, odds, suspended, phase, price_timestamp, provider_polled_at, captured_at, mapped_market, mapped_selection " +
-      "FROM provider_odds WHERE owner_id = ? AND match_id = ? " +
-      "AND upper(trim(COALESCE(mapped_market, ''))) = ? " +
-      "AND upper(trim(COALESCE(mapped_selection, ''))) = ? " +
-      "AND captured_at >= ? AND captured_at <= ? " +
-      "ORDER BY captured_at DESC, id DESC LIMIT 100",
-  ).bind(
-    ownerId,
-    prediction.match_id,
-    prediction.market.trim().toUpperCase(),
-    prediction.selection.trim().toUpperCase(),
-    new Date(nowMs - 6 * 60 * 60 * 1000).toISOString(),
-    new Date(nowMs).toISOString(),
-  ).all<Record<string, unknown>>();
-  const quote = selectFreshCouponQuoteForExpectedValue(
-    result.results ?? [],
-    Number(prediction.probability),
-    nowMs,
-    minimumExpectedValue,
-    minimumOdds,
-  );
-  if (!quote) return null;
-  return {
-    odds: Number(quote["odds"]),
-    provider: String(quote["provider"] ?? ""),
-    bookmaker: String(quote["bookmaker"] ?? ""),
-    capturedAt: String(quote["captured_at"] ?? ""),
-  };
+  quoteId: string;
+  decidedAt: string;
 }
 
 export default defineHandler(async (event) => {
@@ -420,8 +381,10 @@ export default defineHandler(async (event) => {
         probability: calibrationDecision.effective_probability,
       };
 
-      // Keep the immutable prediction quote as historical evidence. A new coupon
-      // must independently use a quote captured within the six-hour live window.
+      // Reuse the exact fresh quote snapshot used by the completed scan decision.
+      // Do not query the provider-odds cache again or silently switch bookmaker/price
+      // between the model decision and coupon creation. The first historical odds
+      // lock remains separately immutable for audit.
       const coverage = prediction.data_coverage && typeof prediction.data_coverage === "object"
         ? prediction.data_coverage as Record<string, unknown>
         : null;
@@ -430,27 +393,32 @@ export default defineHandler(async (event) => {
         && hasFreshConfirmedOdds(prediction as never, nowMs)
         && !!coverage
         && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs);
+      const decisionQuote = selectFreshDecisionQuoteForCoupon(prediction, nowMs);
       const currentQuote: AcceptedCouponQuote | null = manualQuoteIsCurrent && coverage
         ? {
             odds: Number(prediction.odds),
             provider: "manual",
             bookmaker: String(coverage["odds_bookmaker"] ?? ""),
             capturedAt: String(coverage["odds_captured_at"] ?? ""),
+            quoteId: String(coverage["odds_quote_id"] ?? ("manual:" + prediction.id)),
+            decidedAt: String(coverage["odds_captured_at"] ?? ""),
           }
-        : await findCurrentProviderCouponQuote(
-            env?.ODDS,
-            user.id,
-            probabilityForDecision,
-            nowMs,
-            minimumExpectedValue,
-            input.options.couponType === "MAIN" ? 1.4 : 1,
-          );
+        : decisionQuote
+          ? {
+              odds: decisionQuote.odds,
+              provider: decisionQuote.provider,
+              bookmaker: decisionQuote.bookmaker,
+              capturedAt: decisionQuote.capturedAt,
+              quoteId: decisionQuote.id,
+              decidedAt: decisionQuote.decidedAt,
+            }
+          : null;
       if (!currentQuote) {
         return jsonResponse({
           ok: false,
           error: "ODDS_NOT_CURRENT",
           prediction_id: predictionId,
-          message: "Nie znaleziono świeżego, potwierdzonego kursu dla tego samego meczu i rynku. Zachowany kurs historyczny nie wystarcza do nowego kuponu.",
+          message: "Brak świeżego snapshotu kursu z decyzji skanu dla dokładnego rynku i selekcji. Uruchom kompletny skan Europe; kupon nie będzie szukał ani podmieniał kursu po skanie.",
         }, 409);
       }
       if (input.options.couponType === "JACKPOT" && !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
@@ -553,10 +521,14 @@ export default defineHandler(async (event) => {
       }).join(" | ");
       const quoteEvidenceSnapshot = selectedWithQuotes.map(({ prediction, quote }) => ({
         match_id: prediction.match_id,
+        prediction_id: prediction.id,
         odds: quote.odds,
         provider: quote.provider,
         bookmaker: quote.bookmaker,
         captured_at: quote.capturedAt,
+        decision_quote_id: quote.quoteId,
+        decision_at: quote.decidedAt,
+        quote_policy: "SAME_SCAN_DECISION_SNAPSHOT",
       }));
       const calibrationEvidence = selectedWithQuotes
         .filter((item) => (item.calibration?.haircut_percentage_points ?? 0) > 0)
@@ -570,7 +542,7 @@ export default defineHandler(async (event) => {
         input.options.notes?.trim() ?? "",
         "EV i łączne P kuponu liczone po korekcie historycznej wiarygodności rynku; źródłowe P prognozy pozostaje niezmienione.",
         calibrationEvidence ? "COUPON_MARKET_CALIBRATION_V1: " + calibrationEvidence : "",
-        "Kursy potwierdzone przy zapisie kuponu: " + quoteEvidence,
+        "Kursy użyte przez kompletny skan i zamrożone przy zapisie kuponu: " + quoteEvidence,
         "CURRENT_ODDS_SNAPSHOT_V1:" + JSON.stringify(quoteEvidenceSnapshot),
       ].filter(Boolean).join(" | ");
 
