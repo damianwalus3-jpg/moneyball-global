@@ -185,6 +185,13 @@ describe("TheSportsDB free v1 result adapter", () => {
       .toMatchObject({ status_short: "LIVE" });
   });
 
+  it("propagates HTTP 429 so the shared durable circuit breaker can pause the feed", async () => {
+    const fetcher: typeof fetch = vi.fn(async () => new Response("rate limit", { status: 429 }));
+    await expect(fetchTheSportsDbDayResults("2026-12-18", [belgianMatch], fetcher))
+      .rejects.toThrow("TheSportsDB HTTP 429");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("fetches one free date-wide events request and does not search separately per match", async () => {
     const event = {
       idEvent: "2496822",
@@ -260,6 +267,18 @@ describe("OpenLigaDB free result adapter", () => {
       home_score: 5,
       away_score: 1,
     }]);
+  });
+
+  it("rejects OpenLigaDB observations more than three hours from the Moneyball kickoff", () => {
+    const payload = [{
+      matchID: 83156,
+      matchDateTimeUTC: "2026-08-28T22:00:00Z",
+      matchIsFinished: true,
+      team1: { teamName: "FC Bayern München" },
+      team2: { teamName: "VfB Stuttgart" },
+      matchResults: [{ resultTypeKind: "After90Minutes", pointsTeam1: 5, pointsTeam2: 1 }],
+    }];
+    expect(parseOpenLigaDbResults(payload, [germanyMatch])).toEqual([]);
   });
 
   it("does not mark a match final without an After90Minutes result", () => {
