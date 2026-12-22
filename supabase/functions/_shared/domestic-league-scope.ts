@@ -69,6 +69,43 @@ export function isEligibleOpenMatchdayTier(value: unknown): boolean {
 }
 
 
+const GLOBAL_NON_DOMESTIC_COUNTRIES = new Set([
+  "world", "international", "international clubs", "europe", "asia", "africa",
+  "north america", "south america", "central america", "oceania", "caribbean",
+  "uefa", "caf", "afc", "concacaf", "ofc",
+]);
+const GLOBAL_KNOWN_SENIOR_CLUB_COMPETITIONS = /\\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league(?: elite| two)?|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\\b/;
+const GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION = /\\b(?:friendly|friendlies|international|world cup|nations league|national team|qualifying|qualifier|champions league|europa league|conference league|continental|libertadores|sudamericana|champions cup|intercontinental)\\b/;
+const GLOBAL_EXCLUDED_SENIOR_COMPETITION = /\\b(?:women|womens|woman|female|frauen|feminine|femminile|femenina|femenino|ladies|girls|youth|academy|reserve|reserves|development|u(?:15|16|17|18|19|20|21|23)|under ?(?:15|16|17|18|19|20|21|23))\\b/;
+
+/**
+ * Global Beta scope: provider-classified domestic senior men's leagues and
+ * cups in any country, plus a small explicit allowlist of senior continental
+ * club tournaments. National-team fixtures, friendlies, unknown world events,
+ * women's and youth competitions remain excluded until separately validated.
+ *
+ * This gate is analysis-only. It must not be used by the Europe coupon or
+ * result-settlement policy.
+ */
+export function isEligibleApiFootballGlobalSeniorCompetition(
+  country: unknown,
+  competition: unknown,
+  leagueType: unknown,
+): boolean {
+  const countryKey = normalizeCompetition(country);
+  const label = normalizeCompetition(competition);
+  const type = normalizeCompetition(leagueType);
+  if (!countryKey || !label || !["league", "cup"].includes(type)) return false;
+  if (GLOBAL_EXCLUDED_SENIOR_COMPETITION.test(label)) return false;
+
+  const knownInternationalClubCompetition = GLOBAL_KNOWN_SENIOR_CLUB_COMPETITIONS.test(label);
+  if (GLOBAL_NON_DOMESTIC_COUNTRIES.has(countryKey)) {
+    return knownInternationalClubCompetition;
+  }
+  if (GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION.test(label)) return false;
+  return true;
+}
+
 /** All API-Football senior men's competitions in Europe, including domestic cups
  * and UEFA club/national-team competitions. Youth and women's competitions are
  * excluded by explicit competition markers and team checks at the call site.
