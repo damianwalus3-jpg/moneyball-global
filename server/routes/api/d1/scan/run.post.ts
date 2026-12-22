@@ -1582,7 +1582,7 @@ export default defineHandler(async(event)=>{
       api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",scan_scope:scanScope,global_analysis_only:globalAnalysisOnly,
       api_football_prediction_stats:apiFootballPredictionStats,
       api_football_prediction_snapshots_saved:providerForecastStatements.length,
-      api_football_fixture_source:hasCanonicalBrowserFixtures?(globalAnalysisOnly?"API-Football Global Beta":footyNomadFixtureError?"API-Football":"API-Football + FootyNomad"):"FootyNomad",
+      api_football_fixture_source:globalAnalysisOnly?"API-Football Global Beta":hasCanonicalBrowserFixtures?(footyNomadFixtureError?"API-Football":"API-Football + FootyNomad"):"FootyNomad",
       footynomad_fixture_candidates:footyNomadFixtureCandidates,
       footynomad_fixtures_added:fixtureMerge.supplemental_added,
       footynomad_fixtures_duplicates:fixtureMerge.supplemental_duplicates,
