@@ -43,6 +43,8 @@ function resultConfirmationReasonLabel(reason: string): string {
     THESPORTSDB_NOT_CONFIRMED: "TheSportsDB nie potwierdził końcowego wyniku",
     THESPORTSDB_REQUEST_FAILED: "błąd połączenia z TheSportsDB",
     THESPORTSDB_QUERY_LIMIT_REACHED: "limit dodatkowych zapytań TheSportsDB w tym przebiegu",
+    SPORTSCORE_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący mecz w SportScore",
+    SPORTSCORE_NOT_CONFIRMED: "SportScore nie potwierdził wyniku z drugiego źródła",
     OPENMATCHDAY_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący rekord Open Matchday",
     OPENMATCHDAY_SOURCE_CONFLICT: "różne źródła Open Matchday podają inny wynik",
     OPENMATCHDAY_NOT_CONFIRMED: "Open Matchday nie potwierdził końcowego wyniku",
@@ -140,7 +142,7 @@ function Wyniki() {
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          Źródło zbiorcze: <a className="underline" href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noreferrer">Open Matchday</a> (dane odświeżane raz dziennie; używane tylko rekordy fixturedl, soccerway i fd.co.uk, bez kopii ESPN/OpenLigaDB; użytek niekomercyjny).
+          Źródło zbiorcze: <a className="underline" href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noreferrer">Open Matchday</a> (dane odświeżane raz dziennie; używane tylko rekordy fixturedl, soccerway i fd.co.uk, bez kopii ESPN/OpenLigaDB; użytek niekomercyjny). Dodatkowe wyniki live/recent: <a className="underline" href="https://sportscore.com/" target="_blank" rel="dofollow">Powered by SportScore</a>.
         </p>
         {(syncReport.provider_errors?.length ?? 0) > 0 && (
           <div className="text-xs text-warning">Uwagi źródeł i mapowania: {syncReport.provider_errors?.length}. Szczegóły zapisano w audycie synchronizacji.</div>
