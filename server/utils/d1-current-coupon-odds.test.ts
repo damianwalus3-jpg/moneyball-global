@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   selectFreshCurrentCouponQuote,
   selectFreshCouponQuoteForExpectedValue,
+  selectFreshDecisionQuoteForCoupon,
 } from "./d1-current-coupon-odds";
 
 const now = Date.parse("2026-12-18T10:00:00.000Z");
@@ -19,6 +20,120 @@ const fresh = {
   provider_polled_at: "2026-12-18T09:55:00.000Z",
   price_timestamp: "2026-12-18T09:54:00.000Z",
 };
+
+const scanDecisionPrediction = {
+  market: "1X2",
+  selection: "1",
+  data_coverage: {
+    decision_quote_status: "FRESH_CONFIRMED",
+    decision_quote_market: "1X2",
+    decision_quote_selection: "1",
+    decision_quote_id: "scan-quote-123",
+    decision_quote_odds: 2.1,
+    decision_quote_source: "API-Football",
+    decision_quote_bookmaker: "Bwin Belgium",
+    decision_quote_captured_at: "2026-12-18T09:55:00.000Z",
+    decision_quote_decided_at: "2026-12-18T09:55:01.000Z",
+    decision_quote_provider_polled_at: "2026-12-18T09:55:00.000Z",
+    decision_quote_price_timestamp: "2026-12-18T09:54:00.000Z",
+    decision_quote_phase: "prematch",
+    decision_quote_suspended: false,
+  },
+};
+
+describe("selectFreshDecisionQuoteForCoupon", () => {
+  it("returns the exact quote snapshot already used by the scan", () => {
+    expect(selectFreshDecisionQuoteForCoupon(scanDecisionPrediction, now)).toEqual({
+      id: "scan-quote-123",
+      odds: 2.1,
+      provider: "API-Football",
+      bookmaker: "Bwin Belgium",
+      capturedAt: "2026-12-18T09:55:00.000Z",
+      decidedAt: "2026-12-18T09:55:01.000Z",
+    });
+  });
+
+  it("does not substitute a different price when the scan has no confirmed decision quote", () => {
+    expect(selectFreshDecisionQuoteForCoupon({
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_status: "NO_FRESH_QUOTE",
+      },
+    }, now)).toBeNull();
+  });
+
+  it("rejects a decision snapshot older than six hours", () => {
+    expect(selectFreshDecisionQuoteForCoupon({
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_decided_at: "2026-12-18T03:59:59.000Z",
+      },
+    }, now)).toBeNull();
+  });
+
+  it("rejects a future decision timestamp", () => {
+    expect(selectFreshDecisionQuoteForCoupon({
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_decided_at: "2026-12-18T10:01:00.000Z",
+      },
+    }, now)).toBeNull();
+  });
+
+  it("rejects a snapshot for a different market or selection", () => {
+    expect(selectFreshDecisionQuoteForCoupon({
+      ...scanDecisionPrediction,
+      market: "GOALS",
+    }, now)).toBeNull();
+    expect(selectFreshDecisionQuoteForCoupon({
+      ...scanDecisionPrediction,
+      selection: "X",
+    }, now)).toBeNull();
+  });
+
+  it("rejects stale, future, suspended and incomplete decision quotes", () => {
+    const base = scanDecisionPrediction.data_coverage;
+    const cases = [
+      { ...base, decision_quote_captured_at: "2026-12-18T03:59:00.000Z", decision_quote_provider_polled_at: "2026-12-18T03:59:00.000Z", decision_quote_price_timestamp: "2026-12-18T03:58:00.000Z" },
+      { ...base, decision_quote_provider_polled_at: "2026-12-18T10:01:00.000Z" },
+      { ...base, decision_quote_price_timestamp: "2026-12-18T10:01:00.000Z" },
+      { ...base, decision_quote_suspended: true },
+      { ...base, decision_quote_id: "" },
+      { ...base, decision_quote_bookmaker: "" },
+    ];
+    for (const data_coverage of cases) {
+      expect(selectFreshDecisionQuoteForCoupon({
+        ...scanDecisionPrediction,
+        data_coverage,
+      }, now)).toBeNull();
+    }
+  });
+
+  it("accepts an OddsPapi snapshot with an old last-price-change timestamp when capture and poll are fresh", () => {
+    const prediction = {
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_source: "OddsPapi",
+        decision_quote_price_timestamp: "2026-12-17T10:00:00.000Z",
+      },
+    };
+    expect(selectFreshDecisionQuoteForCoupon(prediction, now)?.provider).toBe("OddsPapi");
+  });
+
+  it("does not use a manual quote through the provider snapshot path", () => {
+    expect(selectFreshDecisionQuoteForCoupon({
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_source: "manual",
+      },
+    }, now)).toBeNull();
+  });
+});
 
 describe("selectFreshCurrentCouponQuote", () => {
   it("prefers a fresh Bwin quote over a newer quote from another bookmaker", () => {
