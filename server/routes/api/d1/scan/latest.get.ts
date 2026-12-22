@@ -25,7 +25,10 @@ export default defineHandler(async (event) => {
       ).bind(user.id).first<Record<string, unknown>>(),
       db.prepare(
         "SELECT id,started_at,completed_at,status,notes FROM scan_runs WHERE owner_id = ? AND scan_date = ? AND source = ? AND status = 'completed' ORDER BY started_at DESC LIMIT 1",
-      ).bind(user.id, today, "API-Football Europe + D1 Poisson").first<{ id: string }>(),
+      ).bind(user.id, today, "API-Football Europe + D1 Poisson").first<{
+        id: string; started_at: string; completed_at: string | null;
+        status: string; notes: string | null;
+      }>(),
     ]);
 
     const completion = scan
