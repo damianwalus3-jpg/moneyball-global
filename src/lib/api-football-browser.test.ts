@@ -206,7 +206,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_fixtures.map(item => String((item["league"] as Record<string, unknown>)["name"])))
       .toEqual(["Major League Soccer", "USL Championship", "US Open Cup", "Serie A", "Premier League"]);
     expect(result.api_football_filter_diagnostics.reasons["non_global_competition"]).toBe(4);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/status");
   });
 
   it("captures an independent API-Football prediction once, stores it locally and reuses it on repeat scans", async () => {
@@ -565,15 +566,17 @@ describe("browser-direct API-Football full daily scan transport", () => {
       ] }))
       .mockResolvedValueOnce(response({ errors: [], response: [
         teamHistoryMatch(7005, "Brazil", "Serie A", "League", "Flamengo", "Corinthians", 3810, 9013),
-      ] }));
+      ] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [], results: 0, paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/status");
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&last=20");
     expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&last=20");
+    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/odds?date=");
     expect(fetchMock.mock.calls.some(([url]) => /\/(?:odds|predictions|bookmakers)(?:\?|$)/.test(String(url)))).toBe(false);
     expect(result.api_football_scan_scope).toBe("global");
     expect(result.api_football_odds).toEqual([]);
@@ -616,7 +619,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/odds?"))).toBe(false);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/fixtures?team="))).toBe(false);
     expect(result.api_football_history).toEqual([]);
     expect(result.api_football_history_stats).toMatchObject({
