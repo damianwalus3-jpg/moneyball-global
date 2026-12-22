@@ -13,7 +13,7 @@ import type {
 import { brusselsDayKey } from "./time";
 import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stake.ts";
 export { FIXED_STAKE_EUR };
-import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
+import { isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization.ts";
 import { isFreshConfirmedManualQuote, isFreshConfirmedProviderQuote } from "../../supabase/functions/_shared/provider-odds-validation.ts";
 
@@ -524,6 +524,8 @@ export function isGlobalCouponCandidateForFreshQuote(
       !prediction.model_version.toUpperCase().includes("GLOBAL_BETA") ||
       prediction.decision_status !== "ANALYSIS_ONLY") return false;
   if (!match.country || !match.competition ||
+      !(isEligibleApiFootballGlobalTargetCompetition(match.country, match.competition, "League") ||
+        isEligibleApiFootballGlobalTargetCompetition(match.country, match.competition, "Cup")) ||
       !["men", "male", "m", "mens", "men senior"].includes(String(match.gender ?? "").trim().toLowerCase()) ||
       isWomensTeamName(match.home_team) || isWomensTeamName(match.away_team) ||
       isExcludedSeniorTeamName(match.home_team) || isExcludedSeniorTeamName(match.away_team)) return false;
