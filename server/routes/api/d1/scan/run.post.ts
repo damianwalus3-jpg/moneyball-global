@@ -17,7 +17,7 @@ import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApi
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { mapPersistedDailyEuropeanFixture, mapPersistedDailyGlobalFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
-import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
+import { buildDecisionQuoteSnapshotCoverage, findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks, summarizeGlobalBetaCountryHistoryCoverage } from "../../../../utils/d1-global-beta-analysis";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
@@ -1369,7 +1369,6 @@ export default defineHandler(async(event)=>{
           :freshMarketConsensusSnapshot;
         if(frozen)lockedPredictionsReused++;
         if(frozen&&!shouldRefreshFrozenRejection){
-          if(pick.probability!=null&&pick.selection!=="—")modelMarketsWithQuotes++;
           const storedVerdict=String(frozen.verdict??"ODRZUCONY");
           if(storedVerdict==="WYBRANY")approved++;else rejected++;
           const existingLockAt=Date.parse(String(existingCoverage["odds_locked_at"]??""));
@@ -1382,31 +1381,45 @@ export default defineHandler(async(event)=>{
           // Backfill older frozen-odds predictions only after a complete odds scan.
           // Preserve the first market snapshot once one has been stored.
           const needsMarketConsensusSnapshot=Boolean(marketConsensusSnapshot&&!existingCoverage["market_consensus_snapshot"]);
-          if(!isLocked||needsShadowForecast||needsMarketConsensusSnapshot){
-            const lockedCoverage={
-              ...existingCoverage,
-              ...(needsShadowForecast?{
-                api_football_pro_forecast:shadowForecast,
-                api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
-              }:{}),
-              ...(needsMarketConsensusSnapshot?{
-                market_consensus_snapshot:{...marketConsensusSnapshot,kickoff_at:match.kickoff_at},
-                market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION",
-              }:{}),
-              odds_locked:true,
-              odds_lock_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
-              odds_locked_at:isLocked?existingCoverage["odds_locked_at"]:now,
-              odds_status:isLocked?existingCoverage["odds_status"]:"CONFIRMED",
-            };
-            const storeDb=frozen.storage==="a"?env.PREDICTIONS_A:frozen.storage==="b"?env.PREDICTIONS_B:db;
-            if(storeDb){
-              lockStatements.push({
-                store:frozen.storage??"main",
-                statement:storeDb.prepare(
-                  "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND odds=? AND json_valid(data_coverage)=1 AND (json_extract(data_coverage,'$.odds_locked') IS NULL OR json_extract(data_coverage,'$.odds_locked')!=1 OR json_extract(data_coverage,'$.api_football_pro_forecast') IS NULL OR json_extract(data_coverage,'$.market_consensus_snapshot') IS NULL)"
-                ).bind(JSON.stringify(lockedCoverage),frozen.id,user.id,frozen.odds),
-              });
-            }
+          const currentDecisionQuote=pick.probability==null?null:
+            selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
+          if(currentDecisionQuote&&pick.probability!=null&&pick.selection!=="—"){
+            modelMarketsWithQuotes++;
+            const tier=bookmakerPreferenceTier(currentDecisionQuote.bookmaker);
+            if(tier===0)bwinQuotesSelected++;
+            else if(tier===1)belgianAlternativeQuotesSelected++;
+            else otherBookmakerFallbackQuotesSelected++;
+          }
+          const lockedCoverage={
+            ...existingCoverage,
+            ...(needsShadowForecast?{
+              api_football_pro_forecast:shadowForecast,
+              api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
+            }:{}),
+            ...(needsMarketConsensusSnapshot?{
+              market_consensus_snapshot:{...marketConsensusSnapshot,kickoff_at:match.kickoff_at},
+              market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION",
+            }:{}),
+            odds_locked:true,
+            odds_lock_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
+            odds_locked_at:isLocked?existingCoverage["odds_locked_at"]:now,
+            odds_status:isLocked?existingCoverage["odds_status"]:"CONFIRMED",
+            ...buildDecisionQuoteSnapshotCoverage(
+              currentDecisionQuote?toDecisionQuoteSnapshotOption(currentDecisionQuote):null,
+              currentDecisionQuote?matchingQuotes.map(toDecisionQuoteSnapshotOption):[],
+              now,
+              pick.market,
+              pick.selection,
+            ),
+          };
+          const storeDb=frozen.storage==="a"?env.PREDICTIONS_A:frozen.storage==="b"?env.PREDICTIONS_B:db;
+          if(storeDb){
+            lockStatements.push({
+              store:frozen.storage??"main",
+              statement:storeDb.prepare(
+                "UPDATE predictions SET data_coverage=? WHERE id=? AND owner_id=? AND match_id=? AND market=? AND selection=? AND odds=? AND settlement_status='pending' AND verified=0 AND json_valid(data_coverage)=1"
+              ).bind(JSON.stringify(lockedCoverage),frozen.id,user.id,match.id,pick.market,pick.selection,frozen.odds),
+            });
           }
           continue;
         }
@@ -1415,17 +1428,23 @@ export default defineHandler(async(event)=>{
           String(q.mapped_market).toUpperCase()===pick.market&&
           String(q.mapped_selection).toUpperCase()===pick.selection
         );
-        // The first confirmed quote is never overwritten, but a stale locked
-        // snapshot cannot approve a new prediction. Use a currently polled quote
-        // for the exact market/selection when the historical lock has expired.
-        const frozenQuoteFresh=Boolean(frozen&&isFrozenPredictionQuoteFresh(frozen,Date.parse(now)));
-        const quote=frozen
-          ?frozenQuoteFresh
-            ?frozenQuoteRow(frozen)
-            :pick.probability==null?null
-              :selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null
-          :pick.probability==null?null
-            :selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
+        const toDecisionQuoteSnapshotOption=(option:typeof matchingQuotes[number])=>({
+          id:String(option.id??""),
+          odds:Number(option.odds),
+          provider:String(option.provider??""),
+          bookmaker:String(option.bookmaker??""),
+          phase:String(option.phase??""),
+          suspended:option.suspended===true||Number(option.suspended)===1,
+          mapped_market:String(option.mapped_market??""),
+          mapped_selection:String(option.mapped_selection??""),
+          captured_at:String(option.captured_at??""),
+          provider_polled_at:String(option.provider_polled_at??""),
+          price_timestamp:String(option.price_timestamp??""),
+        });
+        // The immutable first-confirmed odds lock is audit history only.
+        // Every scan creates a separate current decision snapshot from fresh quotes.
+        const quote=pick.probability==null?null:
+          selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
         const lockedQuote=frozen?frozenQuoteRow(frozen):quote;
         if(quote&&pick.probability!=null&&pick.selection!=="—"){
           modelMarketsWithQuotes++;
@@ -1487,28 +1506,13 @@ export default defineHandler(async(event)=>{
           odds_locked:lockedQuote!=null,odds_lock_policy:lockedQuote?"FIRST_CONFIRMED_PREMATCH_SNAPSHOT":null,
           odds_locked_at:lockedQuote?(frozen?String(existingCoverage["odds_locked_at"]??now):now):null,
           odds_quote_id:lockedQuote?(frozen?String(existingCoverage["odds_quote_id"]??lockedQuote.id):String(lockedQuote.id)):null,
-          decision_quote_status:quote?"FRESH_CONFIRMED":"NO_FRESH_QUOTE",
-          decision_quote_decided_at:quote?now:null,
-          decision_quote_market:quote?String(quote.mapped_market):null,
-          decision_quote_selection:quote?String(quote.mapped_selection):null,
-          decision_quote_options_complete:quote?matchingQuotes.length<=30:false,
-          decision_quote_options:quote?matchingQuotes.slice(0,30).map(option=>({
-            id:String(option.id),odds:Number(option.odds),provider:String(option.provider),
-            bookmaker:String(option.bookmaker),phase:String(option.phase),
-            suspended:option.suspended===true||Number(option.suspended)===1,
-            mapped_market:String(option.mapped_market),mapped_selection:String(option.mapped_selection),
-            captured_at:String(option.captured_at),provider_polled_at:String(option.provider_polled_at),
-            price_timestamp:String(option.price_timestamp),
-          })):[],
-          decision_quote_odds:quote?Number(quote.odds):null,
-          decision_quote_source:quote?String(quote.provider):null,
-          decision_quote_bookmaker:quote?String(quote.bookmaker):null,
-          decision_quote_id:quote?String(quote.id):null,
-          decision_quote_captured_at:quote?String(quote.captured_at):null,
-          decision_quote_provider_polled_at:quote?String(quote.provider_polled_at):null,
-          decision_quote_price_timestamp:quote?String(quote.price_timestamp):null,
-          decision_quote_phase:quote?String(quote.phase):null,
-          decision_quote_suspended:quote?(quote.suspended===true||Number(quote.suspended)===1):null,
+          ...buildDecisionQuoteSnapshotCoverage(
+            quote?toDecisionQuoteSnapshotOption(quote):null,
+            quote?matchingQuotes.map(toDecisionQuoteSnapshotOption):[],
+            now,
+            pick.market,
+            pick.selection,
+          ),
           decision_quote_source_url:quote&&String(quote.provider).toLowerCase()==="manual"
             ?(existingCoverage["odds_source_url"]??null):null,
           decision_quote_ev_percent:decisionQuoteMetrics.ev_percent,
