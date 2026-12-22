@@ -8,6 +8,20 @@ export interface D1BatchOptions {
 const pause = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
+function d1ErrorDetail(error: unknown): string {
+  if (!(error instanceof Error)) return String(error).slice(0, 250);
+  const cause = (error as Error & { cause?: unknown }).cause;
+  const causeMessage = cause instanceof Error
+    ? cause.message
+    : cause && typeof cause === "object" && "message" in cause
+      ? String((cause as { message?: unknown }).message ?? "")
+      : "";
+  return [
+    error.message,
+    causeMessage && causeMessage !== error.message ? "cause=" + causeMessage : "",
+  ].filter(Boolean).join(" | ").slice(0, 250);
+}
+
 /**
  * Persist idempotent scan writes in bounded batches.
  *
@@ -30,7 +44,19 @@ export async function runD1StatementBatches(
 
   for (let offset = 0; offset < statements.length; offset += batchSize) {
     const chunk = statements.slice(offset, offset + batchSize);
-    const results: D1Result[] = await db.batch(chunk);
+    let results: D1Result[];
+    try {
+      results = await db.batch(chunk);
+    } catch (error) {
+      // D1 batch() throws for transaction-level failures (including FK errors)
+      // and rolls the entire transaction back. Preserve the chunk location and
+      // native cause instead of leaking only the generic outer scan stage.
+      throw new Error(
+        "D1_BATCH_THROWN: batch_offset=" + offset +
+        "; batch_size=" + chunk.length +
+        "; error=" + d1ErrorDetail(error),
+      );
+    }
     if (results.length !== chunk.length) {
       throw new Error(
         "D1_BATCH_FAILED: batch_offset=" + offset +
