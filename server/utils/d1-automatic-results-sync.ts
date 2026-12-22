@@ -1815,6 +1815,9 @@ export async function runD1AutomaticResultSync(
             if (independentFixture.source === "SportScore") {
               summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
             }
+            if (independentFixture.source === "TheSportsDB") {
+              summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
+            }
             break;
           }
           // Two terminal observations disagree. Never overwrite this with a
@@ -1964,6 +1967,9 @@ export async function runD1AutomaticResultSync(
             if (confirmedBy.includes("SportScore")) {
               summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
             }
+            if (confirmedBy.includes("TheSportsDB")) {
+              summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
+            }
           } else if (alternatePair.failure) {
             additionalFailure = alternatePair.failure;
           }
@@ -1991,6 +1997,8 @@ export async function runD1AutomaticResultSync(
                 Number(summary.stored_highlightly_confirmations ?? 0) + 1;
               if (confirmedBy.startsWith("OpenLigaDB+")) {
                 summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
+              } else if (confirmedBy.includes("TheSportsDB")) {
+                summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
               } else if (confirmedBy.startsWith("SportScore+")) {
                 summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
               } else {
