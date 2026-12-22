@@ -210,7 +210,7 @@ export default defineHandler(async (event) => {
           return jsonResponse({ ok: false, error: "IMPORT_CELL_TOO_LARGE", row: index + 1 }, 413);
         }
       }
-      const normalized = normalizeRow(table, raw, user.id, columns);
+      const normalized = normalizeD1ImportRow(table, raw, user.id, columns);
       if (normalized) validRows.push(normalized);
     }
     if (!validRows.length) return jsonResponse({ ok: true, inserted: 0, skipped: rows.length });
