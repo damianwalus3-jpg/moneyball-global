@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildDecisionQuoteSnapshotCoverage,
   asFrozenPredictionQuote,
   findFrozenPredictionQuote,
   findReusableUnpricedPrediction,
@@ -305,3 +306,29 @@ describe("partial odds scan prediction deferral", () => {
     expect(shouldDeferUnpricedPredictionUntilOddsComplete(true, true)).toBe(false);
   });
 });
+
+describe("current decision quote snapshots", () => {
+  const quote = {
+    id: "provider|Unibet Belgium|1X2|1|1.72|2026-12-22T08:59:00.000Z",
+    odds: 1.72, provider: "API-Football", bookmaker: "Unibet Belgium",
+    phase: "prematch", suspended: false, mapped_market: "1X2", mapped_selection: "1",
+    captured_at: "2026-12-22T08:59:00.000Z",
+    provider_polled_at: "2026-12-22T08:59:00.000Z",
+    price_timestamp: "2026-12-22T08:58:00.000Z",
+  };
+  it("stores the current scan quote separately from the immutable odds lock", () => {
+    expect(buildDecisionQuoteSnapshotCoverage(quote, [quote], "2026-12-22T09:00:00.000Z", "1X2", "1"))
+      .toMatchObject({decision_quote_status:"FRESH_CONFIRMED",decision_quote_id:quote.id,decision_quote_odds:1.72,decision_quote_bookmaker:"Unibet Belgium",decision_quote_options_complete:true});
+  });
+  it("clears stale current quote evidence when no matching quote exists", () => {
+    expect(buildDecisionQuoteSnapshotCoverage(null, [], "2026-12-22T09:00:00.000Z", "1X2", "1"))
+      .toMatchObject({decision_quote_status:"NO_FRESH_QUOTE",decision_quote_id:null,decision_quote_odds:null,decision_quote_options:[]});
+  });
+  it("marks the alternatives incomplete when more than thirty were captured", () => {
+    const options=Array.from({length:31},(_,index)=>({...quote,id:"quote-"+index,odds:1.5+index/100}));
+    const snapshot=buildDecisionQuoteSnapshotCoverage(quote,options,"2026-12-22T09:00:00.000Z","1X2","1");
+    expect(snapshot["decision_quote_options_complete"]).toBe(false);
+    expect((snapshot["decision_quote_options"] as unknown[]).length).toBe(30);
+  });
+});
+

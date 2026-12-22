@@ -237,3 +237,34 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Post-merge Cloudflare production deploy `51006888233`: SUCCESS. Read-only production health reported `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds each ready at 17/17 migrations with no missing tables. The migration markers remained complete and `production_cutover=false`.
 - No real Global Beta history supplement scan has been launched as part of this deployment. The user must reload the Android app, select Global Beta, tick the history option and run a manual scan to see actual added history. Do not claim that 56 missing-history fixtures have been resolved until that runtime report is observed.
 - **Stage 3 remains 94.0%.** The new code and production deployment close an implementation gate but not the authenticated Android runtime/coverage gate. Real production coupon settlement, a genuine winning payout, Android Europe scan with exact same-scan bookmaker quote use, authenticated finance/backup-restore E2E and owner-isolation/rollback proof are still open. Keep `production_cutover=false`.
+
+
+### 22 Dec 2026 — CI #3334 failure analysis and replacement PR #460
+
+- Moneyball CI #3334 (run `51007916045`) completed **FAILURE**. Unit tests passed: **89/89 files, 1059/1059 tests**. TypeScript failed with seven errors in `server/routes/api/d1/scan/run.post.ts`: quote declarations were scoped inside the frozen branch; `ProviderOddsQuote` has no `id`; and unknown `odds` values needed numeric normalization at D1 binds. Build/Cron/Wrangler steps were skipped as downstream of type-check failure.
+- The first branch had fallen one commit behind main and PR #458 became non-mergeable. Closed PR #458 without merging.
+- Recreated the fix from latest main (`678e645d2c51071cc02cf4743b53b19da674b64e`) on branch `fix/current-quote-snapshot-latest-main-20261222`.
+- Corrected declaration scope by placing exact-market quote matching and snapshot conversion before the frozen-prediction early exit. Removed unsupported provider quote `id` dependency; use deterministic identity built from provider/bookmaker/market/selection/price/capture time. Numeric quote odds are normalized before D1 binds.
+- Reintroduced helper and regression tests on the new branch. Commit: `7447995317844dffed75e055a4d0049c6e618c86`.
+- New PR #460 is open and mergeable, 3 commits ahead / 0 behind main at latest compare. CI workflow run had not yet appeared at the time of this checkpoint; do not claim type-check/build success until a fresh run completes.
+- Vercel free-plan daily API deployment limit (>100 deployments; retry after 24 hours) is still blocking Vercel previews. Do not treat this as a source-code failure. Cloudflare preview and production verification for latest PR #460 are pending.
+- Stage 3 remains **94.0%**. No merge or production rollout until full CI, Cloudflare preview and authenticated Android Europe scan confirm same-scan quote snapshot and coupon flow.
+
+
+### CI #3339 launched on replacement PR #460
+
+- Fresh Moneyball CI run #3339 (run ID `51008677877`) is now running on head `1981a0def4c6df64f45e70cbd7ba56f0e3d4d0e3` of PR #460.
+- At the latest observation, setup and all early validation steps passed; the main test step was still running. TypeScript, build, Cron and Wrangler dry-run had not yet reported results.
+- PR #460 is open and mergeable, branch is 4 commits ahead / 0 behind main at latest compare. PR #458 remains closed unmerged.
+- Vercel preview is still blocked by the free-plan daily API deployment limit. No current Cloudflare preview comment had appeared yet.
+- Do not merge/deploy or increase Stage 3 percentage until CI #3339 completes and the current Cloudflare preview plus authenticated Android end-to-end scan are verified. Stage 3 remains **94.0%**.
+
+
+### CI #3339 final result — all validation gates passed
+
+- Moneyball CI #3339, run ID `51008677877`, completed with job conclusion **success** on code commit `1981a0def4c6df64f45e70cbd7ba56f0e3d4d0e3`.
+- Confirmed successful steps: all unit tests; TypeScript type-check; application build; generated Cloudflare Cron Trigger and scheduled handler validation; Wrangler Worker bindings dry-run. Earlier geographic scope, provider quote validation, D1 import and Node 26 egress relay checks also passed.
+- PR #460 remains open, mergeable, latest head `78e2732298d07e827619d5d28786d360911fa80d`. The only commit after the tested code SHA is a documentation/checkpoint update; application source was not changed after CI #3339.
+- Cloudflare PR build for code SHA `1981a0d` is reported as **Building / not deployed yet**; no preview URL or successful preview result has been reported yet. Vercel preview is blocked by its free-plan daily API deployment limit (>100 deployments; retry after 24 hours).
+- Do not claim production deployment or end-to-end coupon success yet. After Cloudflare preview completes, merge/deploy only after confirming the deployed revision, then require authenticated Android Europe scan to prove current decision quote snapshots and coupon generation/validation on real data.
+- Stage 3 remains **94.0%** until Cloudflare preview/deployment and Android end-to-end verification are complete.

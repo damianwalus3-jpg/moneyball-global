@@ -197,3 +197,62 @@ export function shouldDeferUnpricedPredictionUntilOddsComplete(
 ): boolean {
   return !oddsPaginationComplete && !quoteAvailable;
 }
+
+
+export interface CurrentDecisionQuoteSnapshotOption {
+  id: string;
+  odds: number;
+  provider: string;
+  bookmaker: string;
+  phase: string;
+  suspended: boolean;
+  mapped_market: string;
+  mapped_selection: string;
+  captured_at: string;
+  provider_polled_at: string;
+  price_timestamp: string;
+}
+
+/** Store current scan evidence separately from the immutable first-confirmed odds lock. */
+export function buildDecisionQuoteSnapshotCoverage(
+  quote: CurrentDecisionQuoteSnapshotOption | null,
+  options: readonly CurrentDecisionQuoteSnapshotOption[],
+  decidedAt: string,
+  market: string,
+  selection: string,
+): Record<string, unknown> {
+  if (!quote) return {
+    decision_quote_status: "NO_FRESH_QUOTE",
+    decision_quote_decided_at: null,
+    decision_quote_market: market,
+    decision_quote_selection: selection,
+    decision_quote_options_complete: false,
+    decision_quote_options: [],
+    decision_quote_odds: null,
+    decision_quote_source: null,
+    decision_quote_bookmaker: null,
+    decision_quote_id: null,
+    decision_quote_captured_at: null,
+    decision_quote_provider_polled_at: null,
+    decision_quote_price_timestamp: null,
+    decision_quote_phase: null,
+    decision_quote_suspended: null,
+  };
+  return {
+    decision_quote_status: "FRESH_CONFIRMED",
+    decision_quote_decided_at: decidedAt,
+    decision_quote_market: market,
+    decision_quote_selection: selection,
+    decision_quote_options_complete: options.length <= 30,
+    decision_quote_options: options.slice(0, 30),
+    decision_quote_odds: Number(quote.odds),
+    decision_quote_source: quote.provider,
+    decision_quote_bookmaker: quote.bookmaker,
+    decision_quote_id: quote.id,
+    decision_quote_captured_at: quote.captured_at,
+    decision_quote_provider_polled_at: quote.provider_polled_at,
+    decision_quote_price_timestamp: quote.price_timestamp,
+    decision_quote_phase: quote.phase,
+    decision_quote_suspended: quote.suspended,
+  };
+}
