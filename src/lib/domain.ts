@@ -393,6 +393,10 @@ export function hasSufficientPredictionEvidence(
   const coverage = prediction.data_coverage ?? {};
   const dataSource = String(prediction.data_source ?? "").trim().toUpperCase();
   if (!dataSource || !String(prediction.rationale ?? "").trim()) return false;
+  // Global Beta is deliberately analytical only. Even a later manually added
+  // quote must not promote its predictions into the Europe MAIN/MEGA pipeline.
+  if (coverage["global_analysis_only"] === true ||
+      String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true") return false;
   if (coverage["baseline_only"] === true || String(coverage["baseline_only"] ?? "").toLowerCase() === "true") return false;
   const books = Number(coverage["books"]);
   const normalized = coverage["normalised"] === true || String(coverage["normalised"] ?? "").toLowerCase() === "true";
