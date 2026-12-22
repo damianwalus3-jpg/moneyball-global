@@ -209,6 +209,20 @@ export function europeanArchiveLeagueCatalogPath(seasonYear: number): string {
   return "/leagues?season=" + seasonYear;
 }
 
+/**
+ * API-Football /fixtures returns the season-scoped fixture collection directly.
+ * Unlike /odds, this endpoint does not accept a page query parameter.
+ */
+export function europeanArchiveFixturesPath(leagueId: number, seasonYear: number): string {
+  if (!Number.isSafeInteger(leagueId) || leagueId <= 0) {
+    throw new Error("INVALID_EUROPEAN_ARCHIVE_LEAGUE_ID");
+  }
+  if (!Number.isInteger(seasonYear) || seasonYear < 2024 || seasonYear > 2200) {
+    throw new Error("INVALID_EUROPEAN_ARCHIVE_SEASON");
+  }
+  return "/fixtures?league=" + leagueId + "&season=" + seasonYear + "&timezone=Europe%2FBrussels";
+}
+
 export function parseEuropeanArchiveLeagueSeasons(raw: unknown, seasonYear: number): EuropeanArchiveLeagueSeason[] {
   if (!Array.isArray(raw)) return [];
   const output = new Map<number, EuropeanArchiveLeagueSeason>();
@@ -726,26 +740,22 @@ export async function runD1EuropeanArchiveBatch(
       fixtures_coverage:seasonRow["fixtures_coverage"]==null?null:Number(seasonRow["fixtures_coverage"])===1,
       standings_coverage:seasonRow["standings_coverage"]==null?null:Number(seasonRow["standings_coverage"])===1,
     };
-    const page=Math.max(1,Number(seasonRow["next_page"])||1);
     try {
       if (lastRequestAt) await new Promise<void>((resolve)=>setTimeout(resolve,API_REQUEST_GAP_MS));
       lastRequestAt=Date.now();
-      const path="/fixtures?league="+leagueSeason.league_id+"&season="+leagueSeason.season+
-        "&page="+page+"&timezone=Europe%2FBrussels";
-      const result=await requestApiFootball(env,path);
+      const result=await requestApiFootball(env,europeanArchiveFixturesPath(leagueSeason.league_id,leagueSeason.season));
       summary.api_requests++;
       const parsed=parseEuropeanArchiveFixtures(result.payload["response"],leagueSeason);
       await saveFixturePage(db,parsed,nowIso);
-      const paging=isRecord(result.payload["paging"])?result.payload["paging"]:{};
-      const pageCurrent=Math.max(1,asInt(paging["current"])??page);
-      const complete=pageCurrent>=result.pagesTotal;
       const count=await db.prepare(
         "SELECT COUNT(*) AS count FROM mb_european_archive_fixtures WHERE league_id=? AND season=?",
       ).bind(leagueSeason.league_id,leagueSeason.season).first<{count:number}>();
+      // /fixtures?league=...&season=... returns the full fixture set in one
+      // response. The endpoint does not accept page=, so persist it as one
+      // completed import instead of retrying an unsupported pagination cursor.
       await db.prepare(
-        "UPDATE mb_european_archive_seasons SET status=?,next_page=?,pages_total=?,fixtures_count=?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,last_error_detail=NULL,updated_at=? WHERE league_id=? AND season=?",
-      ).bind(complete?"complete":"queued",complete?page:pageCurrent+1,result.pagesTotal,
-        Number(count?.count??0),nowIso,nowIso,leagueSeason.league_id,leagueSeason.season).run();
+        "UPDATE mb_european_archive_seasons SET status='complete',next_page=1,pages_total=1,fixtures_count=?,last_synced_at=?,next_attempt_at=NULL,last_error_code=NULL,last_error_detail=NULL,updated_at=? WHERE league_id=? AND season=?",
+      ).bind(Number(count?.count??0),nowIso,nowIso,leagueSeason.league_id,leagueSeason.season).run();
       summary.fixture_pages_saved++;
       summary.fixtures_saved+=parsed.length;
     } catch (error) {
