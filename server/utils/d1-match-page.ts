@@ -45,8 +45,10 @@ export function latestD1MatchPredictions(rows: D1MatchPredictionRow[]): D1MatchP
 
   const seen = new Set<string>();
   return ordered.filter((row) => {
+    const globalBeta = String(row["model_version"] ?? "").toUpperCase().includes("GLOBAL_BETA");
+    const scope = globalBeta ? "GLOBAL_BETA" : "EUROPE";
     const key = String(row["match_id"] ?? "") + "|" +
-      String(row["market"] ?? "") + "|" + String(row["selection"] ?? "—");
+      String(row["market"] ?? "") + "|" + String(row["selection"] ?? "—") + "|" + scope;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
