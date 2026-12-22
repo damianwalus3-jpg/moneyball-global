@@ -1006,6 +1006,8 @@ export default defineHandler(async(event)=>{
       eligibleFixtures:browserFixtures?.length??0,
     })
     :!env.API_FOOTBALL_KEY;
+  // Global Beta has no odds phase by design; do not treat 0/0 as complete odds.
+  if(globalAnalysisOnly)oddsPaginationComplete=false;
   const latest=await db.prepare("SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day).first<{id:string;started_at:string;status:string;notes:string|null}>();
   const last=Date.parse(String(latest?.started_at??""));
   const nowMs=Date.now();
@@ -1029,11 +1031,15 @@ export default defineHandler(async(event)=>{
     .bind(scanId,user.id,day,globalAnalysisOnly?"API-Football Global Beta · analysis only":browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
   try{
     const [primaryFixtures,footySupplemental,existing,feedQuery]=await Promise.all([
-      hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
-      hasCanonicalBrowserFixtures
-        ?readFixtures(day).then(fixtures=>({fixtures,error:null as string|null}))
-          .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
-        :Promise.resolve({fixtures:[],error:null as string|null}),
+      globalAnalysisOnly
+        ?Promise.resolve(browserFixtures??[])
+        :hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
+      globalAnalysisOnly
+        ?Promise.resolve({fixtures:[],error:null as string|null})
+        :hasCanonicalBrowserFixtures
+          ?readFixtures(day).then(fixtures=>({fixtures,error:null as string|null}))
+            .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
+          :Promise.resolve({fixtures:[],error:null as string|null}),
       db.prepare(
         "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND kickoff_date=? " +
