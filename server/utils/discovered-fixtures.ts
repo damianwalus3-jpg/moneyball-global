@@ -22,7 +22,7 @@ export function mapStoredDiscoveredFixture(
 ): DiscoveredDayFixture | null {
   const externalId = String(value["external_id"] ?? "").trim();
   const source = String(value["source"] ?? "").trim();
-  const competition = String(value["competition"] ?? "").trim();
+  const competition = String(value["competition"] ?? "").trim() || String(value["league"] ?? "").trim();
   const country = String(value["country"] ?? "").trim();
   const home = String(value["home_team"] ?? "").trim();
   const away = String(value["away_team"] ?? "").trim();
