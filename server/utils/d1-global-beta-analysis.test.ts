@@ -56,6 +56,8 @@ describe("Global Beta analysis-only result handling", () => {
       model_version: "MONEYBALL D1 POISSON 1.0 GLOBAL_BETA",
       probability: 72.4,
       selection: "1",
+      rejection_reason: null,
+      decision_status: "ANALYSIS_ONLY",
       data_coverage: { global_analysis_only: true, model_method: "POISSON" },
     })).toBe(false);
 
