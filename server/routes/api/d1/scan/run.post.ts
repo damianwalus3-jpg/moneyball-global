@@ -1035,6 +1035,7 @@ export default defineHandler(async(event)=>{
   const scanId=crypto.randomUUID(),started=new Date().toISOString();
   await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
     .bind(scanId,user.id,day,scanSource,started,started).run();
+  let scanStage="LOAD_FIXTURE_INPUTS";
   try{
     const [primaryFixtures,footySupplemental,existing,feedQuery]=await Promise.all([
       globalAnalysisOnly
@@ -1085,6 +1086,7 @@ export default defineHandler(async(event)=>{
     const footyNomadFixtureError=hasCanonicalBrowserFixtures?footySupplemental.error:null;
     // Previously discovered same-day fixtures from every persisted app source
     // are part of this scan too, not just records used for duplicate matching.
+    scanStage="PERSIST_DAILY_FIXTURES";
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
     // Persist the provider's independent forecast against the fixture itself.
     // It must not depend on a Moneyball prediction row or bookmaker odds.
@@ -1118,9 +1120,11 @@ export default defineHandler(async(event)=>{
         typeof forecast["advice"]==="string"?forecast["advice"]:null
       ));
     }
+    scanStage="PERSIST_API_FOOTBALL_FORECASTS";
     await runD1StatementBatches(db,providerForecastStatements,{batchSize:40,pauseMs:75});
     const browserHistoryLookupRequested=Array.isArray(scanInput.api_football_history)||
       Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
+    scanStage="PERSIST_GLOBAL_OR_EUROPE_HISTORY";
     const historySyncBase=browserMode&&browserHistoryLookupRequested
       ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history,scanScope)
       : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"PERSISTENT_D1_HISTORY"};
@@ -1573,12 +1577,14 @@ export default defineHandler(async(event)=>{
         }
       }
     }
+    scanStage="PERSIST_PREDICTIONS";
     for(const store of ["main","a","b"] as const){
       const batch=lockStatements.filter(item=>item.store===store).map(item=>item.statement);
       const target=store==="a"?env.PREDICTIONS_A:store==="b"?env.PREDICTIONS_B:db;
       if(batch.length&&target)await runD1StatementBatches(target,batch,{batchSize:40,pauseMs:75});
     }
     await runD1StatementBatches(db,statements,{batchSize:40,pauseMs:100});
+    scanStage="FINALIZE_SCAN_RUN";
     const completed=new Date().toISOString();
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='completed',matches_found=?,matches_count=?,notes=? WHERE id=? AND owner_id=?")
       .bind(completed,matches.length,matches.length,
@@ -1709,7 +1715,7 @@ export default defineHandler(async(event)=>{
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
-    const message=error instanceof Error?error.message:"UNKNOWN_SCAN_ERROR";
+    const message=(scanStage+" | "+(error instanceof Error?error.message:"UNKNOWN_SCAN_ERROR")).slice(0,350);
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='failed',notes=? WHERE id=? AND owner_id=?")
       .bind(new Date().toISOString(),"Skan nieudany: "+message.slice(0,350),scanId,user.id).run().catch(()=>null);
     return jsonResponse({ok:false,error:"SCAN_FAILED",message},503);
