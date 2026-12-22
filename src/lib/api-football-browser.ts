@@ -1731,9 +1731,25 @@ export async function prepareBrowserApiFootballScanInput(
   }
 
   if (scanScope === "global") {
-    // Global Beta deliberately consumes only the fixture + season-catalogue
-    // calls. It does not request odds, bookmaker fan-out, per-team history or
-    // Pro predictions; European odds-pagination cursors remain untouched.
+    // Default Global Beta remains fixture-only. Team history is an explicit
+    // user opt-in and uses a separate 12-hour cache, confirmed quota counters,
+    // a ten-request hard cap, and exact global senior-men competition checks.
+    // Odds, bookmaker fan-out, Pro predictions and Europe cursors stay untouched.
+    let account: ApiFootballAccountStatus | null = null;
+    let accountError: BrowserOddsError | undefined;
+    let history: Awaited<ReturnType<typeof fetchRecentTeamHistory>> | null = null;
+    if (includeBrowserHistory) {
+      try {
+        account = (await fetchApiFootballAccountStatus(key, false)).value;
+      } catch (error) {
+        accountError = providerError(error);
+      }
+      history = await fetchRecentTeamHistory(key, fixtureData.fixtures, account, "global");
+      if (accountError) {
+        history.stats.complete = false;
+        history.stats.error = accountError;
+      }
+    }
     return {
       api_football_source: "browser",
       api_football_date: date,
@@ -1750,6 +1766,9 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
       api_football_odds_complete: false,
+      ...(history ? { api_football_history: history.rows, api_football_history_stats: history.stats } : {}),
+      ...(includeBrowserHistory ? { api_football_account: account } : {}),
+      ...(accountError ? { api_football_account_error: accountError } : {}),
     };
   }
 
