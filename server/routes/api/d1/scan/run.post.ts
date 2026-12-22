@@ -1512,7 +1512,7 @@ export default defineHandler(async(event)=>{
                 scanModelVersion,pick.probability,
                 null,
                 verdict,rationale,now,(frozen?frozen.odds:quote?.odds??null),globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
-                verdict,rejection,scanId,globalAnalysisOnly?null:STAKE,historicalPotentialReturn,decisionStatus,
+                verdict,rejection,scanId,STAKE,historicalPotentialReturn,decisionStatus,
                 reusableUnpriced.id,user.id,match.id,scanModelVersion,pick.market,pick.selection,String(reusableUnpriced.rejection_reason??""),reusableUnpriced.odds
               ),
             });
@@ -1528,7 +1528,7 @@ export default defineHandler(async(event)=>{
             crypto.randomUUID(),user.id,match.id,scanModelVersion,pick.market,pick.selection,pick.probability,
             null,
             verdict,rationale,now,quote?.odds??null,globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
-            verdict,rejection,scanId,globalAnalysisOnly?null:STAKE,historicalPotentialReturn,decisionStatus
+            verdict,rejection,scanId,STAKE,historicalPotentialReturn,decisionStatus
           ));
           if(globalAnalysisOnly)globalAnalysisForecastsCreated++;
         }
