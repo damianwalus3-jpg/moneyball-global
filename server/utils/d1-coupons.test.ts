@@ -38,7 +38,7 @@ describe("D1 coupon structure guards", () => {
       "MEGA",
       1,
       "ordinary MEGA notes",
-    ))).toThrow("Kupon jednokrotny wymaga MAIN albo jawnie oznaczonego MEGA częściowego.");
+    ))).toThrow("Typ kuponu nie pasuje do liczby zdarzeń.");
   });
 
   it("preserves MAIN as the normal one-leg coupon type", () => {
