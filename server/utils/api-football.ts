@@ -158,7 +158,18 @@ export function isSupportedApiFootballRequestPath(pathAndQuery: string): boolean
 
   const queryIndex = pathAndQuery.indexOf("?");
   const pathname = queryIndex < 0 ? pathAndQuery : pathAndQuery.slice(0, queryIndex);
-  return new Set(["/status", "/odds", "/fixtures", "/leagues", "/standings"]).has(pathname);
+  if (pathname === "/leagues") {
+    try {
+      const url = new URL(pathAndQuery, "https://api-football.invalid");
+      const keys = [...url.searchParams.keys()];
+      const season = Number(url.searchParams.get("season") ?? "");
+      return keys.length === 1 && keys[0] === "season" &&
+        Number.isInteger(season) && season >= 1900 && season <= 2200;
+    } catch {
+      return false;
+    }
+  }
+  return new Set(["/status", "/odds", "/fixtures", "/standings"]).has(pathname);
 }
 
 export async function fetchApiFootball(

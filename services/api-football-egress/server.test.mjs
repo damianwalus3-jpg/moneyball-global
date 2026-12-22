@@ -30,6 +30,8 @@ describe("dedicated API-Football egress relay", () => {
     expect((await handler(request("/v1/odds?date=2026-12-16&page=1"))).status).toBe(400);
     expect((await handler(request("/v1/odds?date=2026-12-16&timezone=Europe%2FBrussels&page=11"))).status).toBe(400);
     expect((await handler(request("/v1/odds?date=2026-12-16&timezone=Europe%2FBrussels&page=1&foo=bar"))).status).toBe(400);
+    expect((await handler(request("/v1/leagues?season=2026&page=1"))).status).toBe(400);
+    expect((await handler(request("/v1/leagues?season=2026&season=2026"))).status).toBe(400);
     expect((await handler(request("/v1/leagues?season=2026&page=1&foo=bar"))).status).toBe(400);
     expect((await handler(request("/v1/fixtures?league=39&season=2026&timezone=Europe%2FBrussels&page=101"))).status).toBe(400);
     expect((await handler(request("/v1/standings?league=39&season=2026&foo=bar"))).status).toBe(400);
@@ -77,10 +79,10 @@ describe("dedicated API-Football egress relay", () => {
   it("allows league-season catalogue and fixture archive requests without exposing the API key", async () => {
     const urls = [];
     const handler = createHandler({ env, fetchImpl: async (url) => { urls.push(String(url)); return new Response(JSON.stringify({ response: [] }), { status: 200 }); } });
-    expect((await handler(request("/v1/leagues?season=2026&page=2"))).status).toBe(200);
+    expect((await handler(request("/v1/leagues?season=2026"))).status).toBe(200);
     expect((await handler(request("/v1/fixtures?league=39&season=2026&page=3&timezone=Europe%2FBrussels"))).status).toBe(200);
     expect(urls).toEqual([
-      "https://v3.football.api-sports.io/leagues?season=2026&page=2",
+      "https://v3.football.api-sports.io/leagues?season=2026",
       "https://v3.football.api-sports.io/fixtures?league=39&season=2026&page=3&timezone=Europe%2FBrussels",
     ]);
   });

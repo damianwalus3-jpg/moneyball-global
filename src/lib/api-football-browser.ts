@@ -13,8 +13,7 @@ const MAX_ODDS_PAGES_PER_SCAN = MAX_ODDS_PAGES;
 const MAX_TEAM_HISTORY_REQUESTS_PER_SCAN = 200;
 const API_REQUEST_MIN_INTERVAL_MS = 220;
 const MAX_FIXTURES = 5000;
-const MAX_LEAGUE_CATALOG_PAGES = 100;
-const LEAGUE_CATALOG_CACHE_PREFIX = "moneyball.apiFootball.leagueCatalog.v2.";
+const LEAGUE_CATALOG_CACHE_PREFIX = "moneyball.apiFootball.leagueCatalog.v3.";
 const LEAGUE_CATALOG_TTL_MS = 12 * 60 * 60 * 1000;
 const LEAGUE_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 const BOOKMAKER_CATALOG_CACHE_KEY = "moneyball.apiFootball.bookmakers.v1";
@@ -384,7 +383,7 @@ function classifyProviderError(status: number | null, errors: unknown): BrowserO
 function providerError(error: unknown): BrowserOddsError {
   const diagnostic = (error as Error & { diagnostic?: BrowserOddsError })?.diagnostic;
   if (diagnostic) return diagnostic;
-  if (error instanceof Error && ["INVALID_API_RESPONSE", "EMPTY_LEAGUE_CATALOG", "INVALID_LEAGUE_CATALOG", "FIXTURE_RESPONSE_LIMIT", "INVALID_LEAGUE_CATALOG_PAGINATION", "EMPTY_LEAGUE_CATALOG_PAGE", "LEAGUE_CATALOG_PAGE_LIMIT"].includes(error.message)) {
+  if (error instanceof Error && ["INVALID_API_RESPONSE", "EMPTY_LEAGUE_CATALOG", "INVALID_LEAGUE_CATALOG", "FIXTURE_RESPONSE_LIMIT"].includes(error.message)) {
     return { code: "INVALID_RESPONSE", message: "API-Football zwróciło nieprawidłową odpowiedź.", http_status: null };
   }
   return {
@@ -526,54 +525,30 @@ async function fetchLeagueCatalog(key: string, season: number): Promise<LeagueCa
       cacheHit: true,
       stale: false,
       pagesFetched: 0,
-      pagesTotal: cached.pagesTotal,
+      pagesTotal: 1,
     };
   }
 
   try {
-    // /leagues is explicitly paginated (20 competitions per page). Reading only
-    // page 1 silently omits most league IDs and causes their fixtures to be
-    // rejected as missing_league_catalog. Cache only after every page is read.
+    // API-Football /leagues?season=... returns the full filtered catalogue
+    // in one response. It does NOT support a page query parameter; only
+    // endpoints documented as paginated (for example /odds) should use one.
+    const body = await requestProviderPayload(
+      key,
+      "/leagues?season=" + encodeURIComponent(String(season)),
+    );
+    const records = (body.response as unknown[]).filter(asFixtureRecord);
+    if (records.length === 0) throw new Error("EMPTY_LEAGUE_CATALOG");
     const entries = new Map<string, ApiFootballLeagueMetadata>();
-    let pagesTotal = 0;
-    let pagesFetched = 0;
-    for (let page = 1; page <= MAX_LEAGUE_CATALOG_PAGES; page += 1) {
-      if (page > 1) {
-        await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
-      }
-      const body = await requestProviderPayload(
-        key,
-        "/leagues?season=" + encodeURIComponent(String(season)) + "&page=" + page,
-      );
-      const pagination = validateApiFootballPaginationPage({
-        requestedPage: page,
-        reportedTotal: body.paging?.total,
-        expectedTotal: pagesTotal > 0 ? pagesTotal : null,
-      });
-      if (!pagination.ok ||
-          typeof body.paging?.current !== "number" ||
-          body.paging.current !== page) {
-        throw new Error("INVALID_LEAGUE_CATALOG_PAGINATION");
-      }
-      if (page === 1 && pagination.total > MAX_LEAGUE_CATALOG_PAGES) {
-        throw new Error("LEAGUE_CATALOG_PAGE_LIMIT");
-      }
-      pagesTotal = pagination.total;
-      const records = (body.response as unknown[]).filter(asFixtureRecord);
-      if (records.length === 0) throw new Error(page === 1 ? "EMPTY_LEAGUE_CATALOG" : "EMPTY_LEAGUE_CATALOG_PAGE");
-      for (const record of records) {
-        const metadata = toLeagueMetadata(record, season);
-        if (metadata) entries.set(metadata.id, metadata);
-      }
-      pagesFetched = page;
-      if (page >= pagesTotal) break;
+    for (const record of records) {
+      const metadata = toLeagueMetadata(record, season);
+      if (metadata) entries.set(metadata.id, metadata);
     }
-    if (pagesFetched !== pagesTotal) throw new Error("LEAGUE_CATALOG_PAGE_LIMIT");
     if (entries.size === 0) throw new Error("INVALID_LEAGUE_CATALOG");
 
     const stored: CachedLeagueCatalog = {
       cachedAt: Date.now(),
-      pagesTotal,
+      pagesTotal: 1,
       entries: Object.fromEntries(entries),
     };
     try {
@@ -581,23 +556,22 @@ async function fetchLeagueCatalog(key: string, season: number): Promise<LeagueCa
     } catch {
       // The scan remains correct even if device storage is full or unavailable.
     }
-    return { entries, cacheHit: false, stale: false, pagesFetched, pagesTotal };
+    return { entries, cacheHit: false, stale: false, pagesFetched: 1, pagesTotal: 1 };
   } catch (error) {
-    // A recent complete cached catalogue is a safe temporary fallback when the
-    // provider is rate-limited. Never cache or trust an incomplete page set.
+    // A recent complete catalogue is a safe temporary fallback when API-Football
+    // is rate-limited; never infer type from an absent or incomplete catalogue.
     if (cached && age >= 0 && age < LEAGUE_CATALOG_STALE_MAX_MS) {
       return {
         entries: new Map(Object.entries(cached.entries)),
         cacheHit: true,
         stale: true,
         pagesFetched: 0,
-        pagesTotal: cached.pagesTotal,
+        pagesTotal: 1,
       };
     }
     throw error;
   }
 }
-
 function fixtureSeason(item: Record<string, unknown>, fallbackYear: number): number {
   const league = item["league"] as Record<string, unknown> | undefined;
   const value = Number(league?.["season"]);

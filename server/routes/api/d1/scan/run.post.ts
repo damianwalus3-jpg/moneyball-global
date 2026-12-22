@@ -15,6 +15,7 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
+import { mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
@@ -197,6 +198,14 @@ async function saveMatches(
     );
     if(old){
       const id=String(old["id"]),oldStatus=String(old["status"]??"scheduled").toLowerCase();
+      // A supplemental FootyNomad row must never replace or mutate a
+      // previously stored API-Football identity. API-Football remains the
+      // authority for kickoff/status and its stable ID keeps frozen odds and
+      // provider forecasts attached to the original fixture row.
+      if(f.source==="FootyNomad"&&String(old["source"]??"")==="API-Football"){
+        saved.push({...old,id,owner_id:owner} as MatchRow);
+        continue;
+      }
       const status=f.source==="API-Football"?f.status:(["finished","ft","aet","pen","live","inplay","1h","2h","ht"].includes(oldStatus)?oldStatus:f.status);
       const changed=!same(old["scan_run_id"],scan)||!same(old["external_id"],f.external_id)||!same(old["source"],f.source)||
         !same(old["competition"],f.competition)||!same(old["country"],f.country)||!same(old["gender"],f.gender)||
@@ -1015,8 +1024,12 @@ export default defineHandler(async(event)=>{
   await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
     .bind(scanId,user.id,day,browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
   try{
-    const [fixtures,existing]=await Promise.all([
+    const [primaryFixtures,footySupplemental,existing]=await Promise.all([
       hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
+      hasCanonicalBrowserFixtures
+        ?readFixtures(day).then(fixtures=>({fixtures,error:null as string|null}))
+          .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
+        :Promise.resolve({fixtures:[],error:null as string|null}),
       db.prepare(
         "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND kickoff_date=? " +
@@ -1031,6 +1044,13 @@ export default defineHandler(async(event)=>{
           home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
         }>(),
     ]);
+    const fixtureMerge=hasCanonicalBrowserFixtures
+      ?mergeSupplementalDailyFixtures(primaryFixtures,footySupplemental.fixtures)
+      :{fixtures:primaryFixtures,supplemental_received:0,supplemental_added:0,supplemental_duplicates:0};
+    const fixtures=fixtureMerge.fixtures;
+    const footyNomadFixtureCandidates=hasCanonicalBrowserFixtures
+      ?footySupplemental.fixtures.length:primaryFixtures.length;
+    const footyNomadFixtureError=hasCanonicalBrowserFixtures?footySupplemental.error:null;
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
     // Persist the provider's independent forecast against the fixture itself.
     // It must not depend on a Moneyball prediction row or bookmaker odds.
@@ -1529,7 +1549,11 @@ export default defineHandler(async(event)=>{
       api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",
       api_football_prediction_stats:apiFootballPredictionStats,
       api_football_prediction_snapshots_saved:providerForecastStatements.length,
-      api_football_fixture_source:hasBrowserFixturePayload?"API-Football":"FootyNomad",
+      api_football_fixture_source:hasCanonicalBrowserFixtures?(footyNomadFixtureError?"API-Football":"API-Football + FootyNomad"):"FootyNomad",
+      footynomad_fixture_candidates:footyNomadFixtureCandidates,
+      footynomad_fixtures_added:fixtureMerge.supplemental_added,
+      footynomad_fixtures_duplicates:fixtureMerge.supplemental_duplicates,
+      footynomad_fixture_error:footyNomadFixtureError?{message:footyNomadFixtureError}:null,
       api_football_fixtures_total:Number(scanInput.api_football_fixtures_total??matches.length),
       api_football_fixtures_eligible:hasBrowserFixturePayload?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,
       api_football_filter_diagnostics:hasBrowserFixturePayload&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
