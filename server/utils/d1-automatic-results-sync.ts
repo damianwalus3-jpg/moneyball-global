@@ -2018,7 +2018,6 @@ export async function runD1AutomaticResultSync(
               additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
             }
         }
-      }
 
       if (!confirmed) {
         const reason = additionalFailure ?? check.failure ?? "UNKNOWN_CONFIRMATION_FAILURE";
