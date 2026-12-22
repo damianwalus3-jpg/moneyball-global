@@ -102,3 +102,48 @@ export function globalBetaAnalysisDisposition(): {
     decisionStatus: "ANALYSIS_ONLY",
   };
 }
+
+export interface GlobalBetaHistoryCoverageRow {
+  country?: unknown;
+  competition?: unknown;
+  home?: unknown;
+  away?: unknown;
+  homeMatches: number;
+  awayMatches: number;
+  coveragePercent: number;
+  hasHistory: boolean;
+}
+
+export interface GlobalBetaCountryHistoryCoverage {
+  country: string;
+  fixtures: number;
+  fixtures_with_history: number;
+  fixtures_without_history: number;
+}
+
+/**
+ * Aggregate same-country Global Beta evidence gaps without exposing match IDs
+ * or mixing countries. These are diagnostics only; they never affect eligibility.
+ */
+export function summarizeGlobalBetaCountryHistoryCoverage(
+  rows: GlobalBetaHistoryCoverageRow[],
+): GlobalBetaCountryHistoryCoverage[] {
+  const groups = new Map<string, GlobalBetaCountryHistoryCoverage>();
+  for (const row of rows) {
+    const country = String(row.country ?? "").trim() || "Nieznany kraj";
+    const key = country.toLocaleLowerCase("en-US");
+    const current = groups.get(key) ?? {
+      country,
+      fixtures: 0,
+      fixtures_with_history: 0,
+      fixtures_without_history: 0,
+    };
+    current.fixtures++;
+    if (row.hasHistory) current.fixtures_with_history++;
+    else current.fixtures_without_history++;
+    groups.set(key, current);
+  }
+  return [...groups.values()].sort((a, b) =>
+    b.fixtures - a.fixtures || a.country.localeCompare(b.country, "en"),
+  );
+}

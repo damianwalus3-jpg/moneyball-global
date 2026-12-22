@@ -962,8 +962,13 @@ export interface D1ScanResult {
  global_analysis_markets?:number;
  global_analysis_forecasts_created?:number;
  global_analysis_forecasts_updated?:number;
+ global_analysis_fixtures_analyzed?:number;
+ global_analysis_fixtures_not_pre_match?:number;
  global_analysis_fixtures_with_history?:number;
  global_analysis_fixtures_without_history?:number;
+ global_analysis_country_history_coverage?:Array<{
+  country:string;fixtures:number;fixtures_with_history:number;fixtures_without_history:number;
+ }>;
  fresh_bookmaker_quotes?:number;fresh_belgian_quotes:number|null;api_football_odds_imported:number;api_football_status:string;
  odds_provider?:"OddsPapi";
  odds_provider_key_configured?:boolean;
@@ -1010,7 +1015,7 @@ export interface D1ScanResult {
  refreshed_locked_rejections?:number;
  model_markets_evaluated?:number;
  model_markets_with_quotes?:number;
- fixture_coverage?:{discovered?:number;analyzed:number;not_pre_match?:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;without_history_samples?:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;without_quote_samples?:Array<{home:string;away:string;competition:string}>};
+ fixture_coverage?:{discovered?:number;analyzed:number;not_pre_match?:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;without_history_samples?:Array<{country?:string;competition?:string;home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;without_quote_samples?:Array<{home:string;away:string;competition:string}>};
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_prediction_stats?:{
   upcoming_fixtures_considered:number;forecasts_available:number;no_data:number;
