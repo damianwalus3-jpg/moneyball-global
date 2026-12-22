@@ -45,5 +45,8 @@ describe("D1 match results query", () => {
     expect(D1_MATCHES_SELECT).toMatch(/WHERE m\.owner_id\s*=\s*\?/i);
     expect(D1_MATCHES_SELECT).toContain("r.home_score AS result_home_score");
     expect(D1_MATCHES_SELECT).toContain("r.away_score AS result_away_score");
+    expect(D1_MATCHES_SELECT).toMatch(/s\.source\s+AS\s+scan_source/i);
+    expect(D1_MATCHES_SELECT).toMatch(/LEFT JOIN scan_runs s/i);
+    expect(D1_MATCHES_SELECT).toMatch(/s\.owner_id\s*=\s*m\.owner_id/i);
   });
 });
