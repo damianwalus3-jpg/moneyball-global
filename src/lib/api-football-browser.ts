@@ -971,6 +971,7 @@ const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistor
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 10;
 const GLOBAL_TEAM_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
+const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 20;
 
 /**
  * Explicit fallback only: reserve calls for paginated odds, then spend any
@@ -1103,7 +1104,7 @@ async function fetchRecentTeamHistory(
       const body = await requestProviderPayload(
         key,
         "/fixtures?team=" + encodeURIComponent(String(id)) +
-          "&last=10&timezone=" + encodeURIComponent("Europe/Brussels"),
+          "&last=" + GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM + "&timezone=" + encodeURIComponent("Europe/Brussels"),
       );
       const accepted: Array<Record<string, unknown>> = [];
       for (const raw of body.response as unknown[]) {
