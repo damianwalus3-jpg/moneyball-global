@@ -8,6 +8,14 @@ grep -Fq 'https://deb.nodesource.com/node_26.x' "${INSTALLER}" || {
   echo "Installer must use the signed Node.js 26 APT repository."
   exit 1
 }
+grep -Fq 'Suites: nodistro' "${INSTALLER}" || {
+  echo "Installer must use NodeSource's nodistro APT suite."
+  exit 1
+}
+grep -Fq 'Pin-Priority: 600' "${INSTALLER}" || {
+  echo "Installer must prioritize the NodeSource nodejs package."
+  exit 1
+}
 grep -Fq 'signed-by=/etc/apt/keyrings/nodesource.gpg' "${INSTALLER}" || {
   echo "Installer must bind the NodeSource repository to its signing key."
   exit 1
