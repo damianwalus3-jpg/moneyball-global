@@ -444,10 +444,36 @@ function Mecze(){
     ["brak świeżego kursu",reasons.NO_FRESH_QUOTE],
     ["EV<+3%",reasons.EV_BELOW_THRESHOLD],
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" "+count).join(", "):"";
-   toast.success("Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+oddsSummary+
+   const coverage=result.fixture_coverage;
+   const fixtureCoverageSummary=coverage
+    ?" · przedmeczowo: "+coverage.analyzed+"/"+(coverage.discovered??result.matches_found)
+    :"";
+   const apiFixtureSummary=result.api_football_fixtures_total!=null
+    ?" · API-Football: "+(result.api_football_fixtures_eligible??result.api_football_fixtures_total)+"/"+result.api_football_fixtures_total+" po filtrze"
+    :"";
+   const filterLabels:Record<string,string>={
+    missing_metadata:"brak metadanych",
+    missing_league_catalog:"brak katalogu ligi",
+    invalid_league_catalog:"niepełny katalog ligi",
+    non_europe_country:"poza zakresem Europy",
+    excluded_team:"rezerwy/młodzież",
+    women:"rozgrywki kobiet",
+   };
+   const fixtureFilterSummary=result.api_football_filter_diagnostics
+    ?Object.entries(result.api_football_filter_diagnostics.reasons)
+      .filter(([reason,count])=>reason!=="eligible"&&Number(count)>0)
+      .map(([reason,count])=>(filterLabels[reason]??reason)+" "+count).join(", ")
+    :"";
+   const extraFixtureSummary=[
+    ["FootyNomad",result.footynomad_fixtures_added],
+    ["cache D1",result.daily_feed_fixtures_added],
+    ["zapisane",result.persisted_fixtures_added],
+   ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" +"+count).join(", ");
+   toast.success("Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
+    (fixtureFilterSummary?" · odfiltrowane przez API: "+fixtureFilterSummary:"")+
+    (extraFixtureSummary?" · dodatkowe źródła: "+extraFixtureSummary:"")+oddsSummary+
     (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
-   const coverage=result.fixture_coverage;
    if(coverage&&coverage.analyzed>0&&coverage.with_fresh_quotes===0){
     toast.info("Analiza modelowa została wykonana dla "+coverage.analyzed+" meczów"+(coverage.with_model_picks>0?"; model wyliczył prognozy dla "+coverage.with_model_picks:"")+"; nie znaleziono świeżych potwierdzonych kursów. Brak zatwierdzonych typów wynika z braku ceny do sprawdzenia EV, a nie z pominięcia analizy.");
    }
