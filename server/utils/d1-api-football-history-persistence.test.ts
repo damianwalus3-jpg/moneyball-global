@@ -4,7 +4,7 @@ import { persistD1ApiFootballHistoryRows } from "./d1-api-football-history-persi
 
 function fakeDatabase(existingRows: Record<string, unknown>[] = []) {
   const batches: string[][] = [];
-  const binds: unknown[][] = [];
+  const binds: unknown[][][] = [];
   const db = {
     prepare: vi.fn((query: string) => {
       let values: unknown[] = [];
@@ -22,7 +22,7 @@ function fakeDatabase(existingRows: Record<string, unknown>[] = []) {
     }),
     batch: vi.fn(async (statements: D1Statement[]) => {
       batches.push(statements.map(statement => (statement as unknown as { query: string }).query));
-      binds.push(statements.map(statement => (statement as unknown as { values: unknown[] }).values) as unknown[]);
+      binds.push(statements.map(statement => (statement as unknown as { values: unknown[] }).values));
       return statements.map(() => ({ success: true, meta: { changes: 1 } } as D1Result));
     }),
   } as unknown as D1DatabaseBinding;
