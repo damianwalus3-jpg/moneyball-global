@@ -17,6 +17,7 @@ import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreM
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { mapPersistedDailyEuropeanFixture, mapPersistedDailyGlobalFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
+import { globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks } from "../../../../utils/d1-global-beta-analysis";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
 import { calculateOddsPapiMonthlyAppRequestLimit, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
@@ -1277,7 +1278,7 @@ export default defineHandler(async(event)=>{
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
-    let approved=0,rejected=0,lockedPredictionsReused=0,refreshedUnpricedPredictions=0,refreshedLockedRejections=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0;
+    let approved=0,rejected=0,lockedPredictionsReused=0,refreshedUnpricedPredictions=0,refreshedLockedRejections=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0,globalAnalysisForecastsCreated=0,globalAnalysisForecastsUpdated=0;
     const marketRejectionBreakdown=createD1ScanMarketRejectionCounts();
     let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0;
@@ -1296,15 +1297,36 @@ export default defineHandler(async(event)=>{
       const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
+      // Global Beta uses the same strict minimum history floor, but never invents
+      // placeholder market rows when a team lacks enough verified same-country results.
+      const globalModelPicks=globalAnalysisOnly
+        ?selectGlobalBetaAnalysisPicks(picks,{homeMatches:home.matches,awayMatches:away.matches,coveragePercent:coverage})
+        :picks;
+      const globalHistoryReady=!globalAnalysisOnly||globalModelPicks.length>0;
       // Snapshot capture is stricter than legacy scan defaults: the caller must explicitly confirm every odds page was fetched.
       const marketConsensusSnapshots=buildMarketConsensusSnapshotsIfComplete(available,oddsPaginationComplete,Date.parse(now));
-      if(picks.length)fixturesWithModelPicks++;else{fixturesWithoutHistory++;if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});}
-      if(available.length)fixturesWithQuotes++;else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
-      const markets=picks.length?picks:[
-        {market:"1X2",selection:"—",probability:null},
-        {market:"DOUBLE_CHANCE",selection:"—",probability:null},
-        {market:"GOALS",selection:"—",probability:null},
-      ];
+      if(globalAnalysisOnly){
+        if(globalHistoryReady)fixturesWithModelPicks++;
+        else{
+          fixturesWithoutHistory++;
+          if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});
+        }
+      }else if(picks.length)fixturesWithModelPicks++;
+      else{
+        fixturesWithoutHistory++;
+        if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});
+      }
+      if(!globalAnalysisOnly){
+        if(available.length)fixturesWithQuotes++;
+        else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
+      }
+      const markets=globalAnalysisOnly
+        ?(globalHistoryReady?globalModelPicks:[])
+        :picks.length?picks:[
+          {market:"1X2",selection:"—",probability:null},
+          {market:"DOUBLE_CHANCE",selection:"—",probability:null},
+          {market:"GOALS",selection:"—",probability:null},
+        ];
       for(const pick of markets){
         if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
         const predictionKey=match.id+"|"+scanModelVersion+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
@@ -1397,7 +1419,7 @@ export default defineHandler(async(event)=>{
         // Legacy fields are tied to the first locked quote. Current decision metrics stay separate.
         const historicalQuoteMetrics=calculateQuoteMetrics(pick.probability,lockedQuote?.odds??null,STAKE);
         const decisionQuoteMetrics=calculateQuoteMetrics(pick.probability,quote?.odds??null,STAKE);
-        const rejectionReason=classifyD1ScanMarketDecision({
+        const rejectionReason=globalAnalysisOnly?null:classifyD1ScanMarketDecision({
           probability:pick.probability==null?null:probability,
           homeMatches:home.matches,
           awayMatches:away.matches,
@@ -1413,8 +1435,12 @@ export default defineHandler(async(event)=>{
           NO_FRESH_QUOTE:"Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
           EV_BELOW_THRESHOLD:"Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
         } as const;
-        const rejection=rejectionReason?rejectionMessages[rejectionReason]:null;
-        const verdict=rejection?"ODRZUCONY":"WYBRANY";
+        const globalDisposition=globalAnalysisOnly?globalBetaAnalysisDisposition():null;
+        const rejection=globalDisposition?globalDisposition.rejectionReason:rejectionReason?rejectionMessages[rejectionReason]:null;
+        // The stored verdict remains non-selectable; the explicit decision
+        // marker and coupon gate identify this row as a research forecast only.
+        const verdict=globalDisposition?.verdict??(rejection?"ODRZUCONY":"WYBRANY");
+        const decisionStatus=globalDisposition?.decisionStatus??(verdict==="WYBRANY"?"FINAL":"REJECTED");
         const coverageData={
           fixture_scope:scanScope,global_analysis_only:globalAnalysisOnly,model_source_type:globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
           model_coverage:coverage,home_history_matches:home.matches,away_history_matches:away.matches,
@@ -1425,6 +1451,8 @@ export default defineHandler(async(event)=>{
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
           odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
+          global_analysis_only:globalAnalysisOnly,
+          global_analysis_disposition:globalAnalysisOnly?"MODEL_FORECAST_ONLY_NO_BET_DECISION":null,
           odds_captured_at:lockedQuote?String(lockedQuote.captured_at):null,odds_provider_polled_at:lockedQuote?String(lockedQuote.provider_polled_at):null,
           odds_price_timestamp:lockedQuote?String(lockedQuote.price_timestamp):null,odds_phase:lockedQuote?String(lockedQuote.phase):null,
           odds_suspended:lockedQuote?false:null,odds_source_url:frozen?(existingCoverage["odds_source_url"]??null):null,
@@ -1464,7 +1492,7 @@ export default defineHandler(async(event)=>{
           ((home.archive_matches+away.archive_matches)>0?". Dodatkowo wykorzystano wspólne archiwum sezonów europejskich: gospodarze "+home.archive_matches+", goście "+away.archive_matches+" meczów.":"")+
           ". Oczekiwane gole "+pick.expected_home_goals.toFixed(2)+":"+pick.expected_away_goals.toFixed(2)+
           ". xG, strzały, potwierdzone składy i kontuzje nie były dostępne w tym skanie.";
-        const historicalPotentialReturn=verdict==="WYBRANY"?historicalQuoteMetrics.potential_return:null;
+        const historicalPotentialReturn=!globalAnalysisOnly&&verdict==="WYBRANY"?historicalQuoteMetrics.potential_return:null;
         if(reusableUnpriced){
           // Refresh the existing pending rejection with this scan's latest
           // probability, history and decision. For a previously locked quote,
@@ -1483,12 +1511,13 @@ export default defineHandler(async(event)=>{
               ).bind(
                 scanModelVersion,pick.probability,
                 null,
-                verdict,rationale,now,(frozen?frozen.odds:quote?.odds??null),"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
-                verdict,rejection,scanId,STAKE,historicalPotentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED",
+                verdict,rationale,now,(frozen?frozen.odds:quote?.odds??null),globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
+                verdict,rejection,scanId,globalAnalysisOnly?null:STAKE,historicalPotentialReturn,decisionStatus,
                 reusableUnpriced.id,user.id,match.id,scanModelVersion,pick.market,pick.selection,String(reusableUnpriced.rejection_reason??""),reusableUnpriced.odds
               ),
             });
-            if(shouldRefreshFrozenRejection)refreshedLockedRejections++;
+            if(globalAnalysisOnly)globalAnalysisForecastsUpdated++;
+            else if(shouldRefreshFrozenRejection)refreshedLockedRejections++;
             else refreshedUnpricedPredictions++;
           }
         }else{
@@ -1498,11 +1527,14 @@ export default defineHandler(async(event)=>{
           ).bind(
             crypto.randomUUID(),user.id,match.id,scanModelVersion,pick.market,pick.selection,pick.probability,
             null,
-            verdict,rationale,now,quote?.odds??null,"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
-            verdict,rejection,scanId,STAKE,historicalPotentialReturn,verdict==="WYBRANY"?"FINAL":"REJECTED"
+            verdict,rationale,now,quote?.odds??null,globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
+            verdict,rejection,scanId,globalAnalysisOnly?null:STAKE,historicalPotentialReturn,decisionStatus
           ));
+          if(globalAnalysisOnly)globalAnalysisForecastsCreated++;
         }
-        if(verdict==="WYBRANY")approved++;else rejected++;
+        if(!globalAnalysisOnly){
+          if(verdict==="WYBRANY")approved++;else rejected++;
+        }
       }
     }
     for(const store of ["main","a","b"] as const){
@@ -1514,8 +1546,9 @@ export default defineHandler(async(event)=>{
     const completed=new Date().toISOString();
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='completed',matches_found=?,matches_count=?,notes=? WHERE id=? AND owner_id=?")
       .bind(completed,matches.length,matches.length,
-         (globalAnalysisOnly?"SCAN_MODE=GLOBAL_BETA_ANALYSIS_ONLY; ":"")+"Mecze: "+matches.length+"; prognozy: "+statements.length+"; zatwierdzone: "+approved+
-        "; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus+
+         (globalAnalysisOnly
+          ?"SCAN_MODE=GLOBAL_BETA_ANALYSIS_ONLY; Mecze światowe: "+matches.length+"; prognozy modelu: "+modelMarketsEvaluated+"; wpisy utworzone: "+globalAnalysisForecastsCreated+"; wpisy zaktualizowane: "+globalAnalysisForecastsUpdated+"; mecze z historią: "+fixturesWithModelPicks+"; bez wystarczającej historii: "+fixturesWithoutHistory+"; zakłady zatwierdzone: 0; odrzucone rynki: 0; kursy: POMINIĘTE; API-Football: "+apiStatus
+          :"Mecze: "+matches.length+"; prognozy: "+statements.length+"; zatwierdzone: "+approved+"; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus)+
         (apiDiagnostic?"; diagnoza: "+apiDiagnostic.code+" — "+apiDiagnostic.message:"")+
         (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
           +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
@@ -1542,14 +1575,16 @@ export default defineHandler(async(event)=>{
             +"; oczekujące="+apiFootballPredictionStats.fixtures_pending
           :"")
         +"; niezależne prognozy API-Football zapisane: "+providerForecastStatements.length
-        +"; prognozy odroczone do pełnych kursów: "+deferredUnpricedPredictions
-        +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
-        +"; odrzucone prognozy bez zablokowanego kursu odświeżone: "+refreshedUnpricedPredictions
-         +"; odrzucone prognozy z niezmiennym kursem ponownie ocenione: "+refreshedLockedRejections
-        +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
-        +"; wybrane kursy: Bwin="+bwinQuotesSelected
-        +", pozostali belgijscy="+belgianAlternativeQuotesSelected
-        +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected
+        +(globalAnalysisOnly
+          ?"; rynki analizy modelowej: "+modelMarketsEvaluated+"; prognozy Beta utworzone: "+globalAnalysisForecastsCreated+"; prognozy Beta zaktualizowane: "+globalAnalysisForecastsUpdated+"; kursy i EV: pominięte; generator kuponów: wyłączony"
+          :"; prognozy odroczone do pełnych kursów: "+deferredUnpricedPredictions
+            +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
+            +"; odrzucone prognozy bez zablokowanego kursu odświeżone: "+refreshedUnpricedPredictions
+            +"; odrzucone prognozy z niezmiennym kursem ponownie ocenione: "+refreshedLockedRejections
+            +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
+            +"; wybrane kursy: Bwin="+bwinQuotesSelected
+            +", pozostali belgijscy="+belgianAlternativeQuotesSelected
+            +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected)
         +(historySync
           ?"; historia drużyn: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
             +"; cache="+historySync.cached_teams
@@ -1558,7 +1593,7 @@ export default defineHandler(async(event)=>{
             +"; history_complete="+String(historySync.complete)
             +(historySync.skipped_reason?"; historia_powód="+historySync.skipped_reason:"")
           :"; historia drużyn: wspólna baza D1")
-        +((browserMode||Boolean(env.API_FOOTBALL_KEY))?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
+        +(globalAnalysisOnly?"; kursy strony: POMINIĘTE":(browserMode||Boolean(env.API_FOOTBALL_KEY))?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
         +(browserFixtureOddsProbes?"; sprawdzenia kursów po ID: próby="+browserFixtureOddsProbes.attempted
           +"; odpowiedzi="+browserFixtureOddsProbes.returned
           +"; puste="+browserFixtureOddsProbes.empty
@@ -1621,7 +1656,12 @@ export default defineHandler(async(event)=>{
       odds_provider_import_diagnostics:oddsProviderStats,
       locked_predictions_reused:lockedPredictionsReused,refreshed_unpriced_predictions:refreshedUnpricedPredictions,refreshed_locked_rejections:refreshedLockedRejections,deferred_unpriced_predictions:deferredUnpricedPredictions,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
-      odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
+      global_analysis_markets:globalAnalysisOnly?modelMarketsEvaluated:undefined,
+      global_analysis_forecasts_created:globalAnalysisOnly?globalAnalysisForecastsCreated:undefined,
+      global_analysis_forecasts_updated:globalAnalysisOnly?globalAnalysisForecastsUpdated:undefined,
+      global_analysis_fixtures_with_history:globalAnalysisOnly?fixturesWithModelPicks:undefined,
+      global_analysis_fixtures_without_history:globalAnalysisOnly?fixturesWithoutHistory:undefined,
+      odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
       market_rejection_breakdown:marketRejectionBreakdown,
       fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
