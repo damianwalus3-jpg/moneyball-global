@@ -75,7 +75,7 @@ const GLOBAL_NON_DOMESTIC_COUNTRIES = new Set([
   "uefa", "caf", "afc", "concacaf", "ofc",
 ]);
 const GLOBAL_KNOWN_SENIOR_CLUB_COMPETITIONS = /\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league(?: elite| two)?|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/;
-const GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION = /\b(?:friendly|friendlies|international|world cup|nations league|national team|qualifying|qualifier|champions league|europa league|conference league|continental|libertadores|sudamericana|champions cup|intercontinental)\b/;
+const GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION = /\b(?:friendly|friendlies|international|world cup|nations league|national team|qualifying|qualifier|champions league|europa league|conference league|continental|libertadores|sudamericana|champions cup|intercontinental|africa cup of nations|afcon|asian cup|gold cup|copa america|european championship|uefa euro|nations cup)\b/;
 const GLOBAL_EXCLUDED_SENIOR_COMPETITION = /\b(?:women|womens|woman|female|frauen|feminine|femminile|femenina|femenino|ladies|girls|youth|academy|reserve|reserves|development|u(?:15|16|17|18|19|20|21|23)|under ?(?:15|16|17|18|19|20|21|23))\b/;
 
 /**
@@ -95,7 +95,8 @@ export function isEligibleApiFootballGlobalSeniorCompetition(
   const countryKey = normalizeCompetition(country);
   const label = normalizeCompetition(competition);
   const type = normalizeCompetition(leagueType);
-  if (!countryKey || !label || !["league", "cup"].includes(type)) return false;
+  if (!countryKey || ["unknown", "none", "null", "n a", "not available", "test country"].includes(countryKey) ||
+      !label || !["league", "cup"].includes(type)) return false;
   if (GLOBAL_EXCLUDED_SENIOR_COMPETITION.test(label)) return false;
 
   const knownInternationalClubCompetition = GLOBAL_KNOWN_SENIOR_CLUB_COMPETITIONS.test(label);
