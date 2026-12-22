@@ -167,6 +167,24 @@ describe("TheSportsDB free v1 result adapter", () => {
     expect(fixtures).toHaveLength(1);
   });
 
+  it("maps first-half and second-half event statuses to live, never to final", () => {
+    const base = {
+      idEvent: "2496822",
+      idAPIfootball: "1558707",
+      strSport: "Soccer",
+      strTimestamp: "2026-12-18T19:45:00",
+      dateEvent: "2026-12-18",
+      strHomeTeam: "Antwerp",
+      strAwayTeam: "Oud-Heverlee Leuven",
+      intHomeScore: "1",
+      intAwayScore: "0",
+    };
+    expect(parseTheSportsDbDayResults({ events: [{ ...base, strStatus: "1H" }] }, [belgianMatch], "2026-12-18")[0])
+      .toMatchObject({ status_short: "LIVE", home_score: 1, away_score: 0 });
+    expect(parseTheSportsDbDayResults({ events: [{ ...base, strStatus: "2H" }] }, [belgianMatch], "2026-12-18")[0])
+      .toMatchObject({ status_short: "LIVE" });
+  });
+
   it("fetches one free date-wide events request and does not search separately per match", async () => {
     const event = {
       idEvent: "2496822",
