@@ -26,9 +26,11 @@ export async function persistD1ApiFootballHistoryRows(
   rows: Map<string, D1ApiFootballHistoryRow>,
   historySource: D1ApiFootballHistorySource,
   createId: () => string = () => crypto.randomUUID(),
+  onStage: (stage: string) => void = () => undefined,
 ): Promise<number> {
   if (rows.size === 0) return 0;
 
+  onStage("READ_EXISTING_HISTORY_MATCHES");
   const existing = await db.prepare(
     "SELECT id,external_id FROM matches WHERE owner_id=? AND source=?",
   ).bind(owner, historySource).all<Record<string, unknown>>();
@@ -39,6 +41,7 @@ export async function persistD1ApiFootballHistoryRows(
   const now = new Date().toISOString();
   const matchStatements: D1Statement[] = [];
   const resultStatements: D1Statement[] = [];
+  const matchIds: string[] = [];
 
   for (const [externalId, row] of rows) {
     let matchId = byExternal.get(externalId);
@@ -61,6 +64,7 @@ export async function persistD1ApiFootballHistoryRows(
       ));
     }
 
+    matchIds.push(matchId);
     const outcome = row.home_score > row.away_score ? "1"
       : row.home_score < row.away_score ? "2" : "X";
     resultStatements.push(db.prepare(
@@ -71,7 +75,25 @@ export async function persistD1ApiFootballHistoryRows(
     ));
   }
 
+  onStage("INSERT_HISTORY_MATCHES");
   await runD1StatementBatches(db, matchStatements, { batchSize: 40, pauseMs: 75 });
+
+  onStage("VERIFY_HISTORY_MATCH_PARENTS");
+  for (let offset = 0; offset < matchIds.length; offset += 80) {
+    const chunk = [...new Set(matchIds.slice(offset, offset + 80))];
+    if (!chunk.length) continue;
+    const placeholders = chunk.map(() => "?").join(",");
+    const found = await db.prepare(
+      "SELECT id FROM matches WHERE owner_id=? AND id IN (" + placeholders + ")",
+    ).bind(owner, ...chunk).all<{ id: string }>();
+    const foundIds = new Set((found.results ?? []).map(row => String(row.id)));
+    const missing = chunk.filter(id => !foundIds.has(id));
+    if (missing.length) {
+      throw new Error("HISTORY_MATCH_PARENT_MISSING_AFTER_INSERT: " + missing.length);
+    }
+  }
+
+  onStage("INSERT_HISTORY_RESULTS");
   await runD1StatementBatches(db, resultStatements, { batchSize: 40, pauseMs: 75 });
   return rows.size;
 }
