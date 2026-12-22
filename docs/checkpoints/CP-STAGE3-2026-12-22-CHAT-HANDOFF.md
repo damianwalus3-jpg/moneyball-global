@@ -347,3 +347,14 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Verification of all four production D1 databases and all seventeen migrations: **PASS**.
 - Therefore PR #461 is merged, post-merge CI is green, Cloudflare production deploy is green, and all production SQL/database gates are green.
 - Still outstanding: authenticated Android acceptance after user refresh/reopen and a fresh scan. Verify whether the fixed selector actually chooses captured alternatives and whether valid MAIN/other coupons persist to history. A zero-coupon outcome may still be legitimate if no captured quote passes probability/EV/odds and distinct-fixture rules.
+
+
+### Android evidence received after PR #461 rollout — scan shown at 22 Dec 09:35 CET
+
+- User screenshots show a completed Europe scan: 9 fixtures, 632 imported API-Football odds, 84/84 model markets with a matched quote, 11 approved market types, 79 rejected markets; six bookmakers had accepted quotes.
+- Selected bookmaker tiers: Bwin 0, configured Belgian alternatives 0, other fallback providers 84. API-Football reported 9/87 fixtures after the European filter; 72 outside Europe and 6 reserve/youth-team fixtures were filtered out.
+- Rejection breakdown shown: 6 markets without model forecasts, 61 with P <= 65%, 12 with EV < +3%.
+- Coupon generator report: MAIN skipped with MAIN_ODDS_BELOW_MINIMUM; JACKPOT had fewer than 3 distinct events at P >= 75%; MEGA had no complete 3-distinct-fixture set; TADZIA lacked 3 additional unique events. Available types 16 / unique matches 6; coupon history still empty.
+- Code inspection on main confirms the current decision-quote selector evaluates individually validated stored same-scan alternatives even when the option snapshot is truncated. This does not guarantee a qualifying alternative exists. Scan selection remains Bwin-first / Belgian-alternatives-second / other fallback and reports the observed tiers.
+- Interpretation: this scan does not show evidence that Belgian bookmaker prices were returned for these fixtures. It also shows the main model bottleneck is probability/EV eligibility and the small set of six unique fixtures, not a failure to import odds. Do not relax P, EV, freshness, MAIN 1.40, or distinct-fixture rules to force coupons.
+- Next action: confirm whether this 09:35 scan was run after the PR #461 production deployment. If yes, inspect the exact MAIN candidate's stored decision_quote_options and quote-level eligibility (odds, bookmaker, timestamps, exact mapped market/selection, probability and EV) to explain why no captured alternative passed 1.40 + EV. If it predates deployment, run a new scan after refresh. Also investigate API-Football bookmaker coverage for the user's enabled Belgian books using the provider's available bookmaker catalogue/fixture odds; distinguish not offered for those fixtures from slug-mapping or account entitlement defects.
