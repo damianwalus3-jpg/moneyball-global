@@ -31,7 +31,7 @@ apt-get update
 apt-get install -y nginx certbot python3-certbot-nginx ca-certificates curl gnupg
 
 # Ubuntu 24.04's archive package is Node.js 18, which is end-of-life.
-# Install the supported Node.js 24 LTS line from its signed APT repository.
+# Install the supported Node.js 26 Active LTS line from its signed APT repository.
 install -d -m 0755 /etc/apt/keyrings
 curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
   | gpg --batch --yes --dearmor -o /etc/apt/keyrings/nodesource.gpg
@@ -47,12 +47,12 @@ NODE_ARCH="$(dpkg --print-architecture)"
 case "${NODE_ARCH}" in
   amd64|arm64) ;;
   *)
-    echo "Unsupported CPU architecture for the Node.js 24 relay package: ${NODE_ARCH}"
+    echo "Unsupported CPU architecture for the Node.js 26 relay package: ${NODE_ARCH}"
     exit 1
     ;;
 esac
 
-printf 'deb [arch=%s signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x %s main\n' \
+printf 'deb [arch=%s signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_26.x %s main\n' \
   "${NODE_ARCH}" "${VERSION_CODENAME}" \
   >/etc/apt/sources.list.d/nodesource.list
 
@@ -60,8 +60,8 @@ apt-get update
 apt-get install -y nodejs
 
 NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
-if [[ "${NODE_MAJOR}" -lt 24 ]]; then
-  echo "Node.js 24+ required; found $(node --version)."
+if [[ "${NODE_MAJOR}" -lt 26 ]]; then
+  echo "Node.js 26+ required; found $(node --version)."
   exit 1
 fi
 
