@@ -175,6 +175,66 @@ function frozenQuoteRow(frozen:FrozenPredictionQuote):QuoteRow{
     mapped_selection:frozen.selection,
   };
 }
+function brusselsFixtureDate(value: unknown): string | null {
+  const timestamp = Date.parse(String(value ?? ""));
+  if (!Number.isFinite(timestamp)) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Brussels", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date(timestamp));
+}
+
+/** Accept only valid same-day European senior fixtures already discovered by another app source. */
+function mapStoredDiscoveredFixture(value: Record<string, unknown>, day: string): Fixture | null {
+  const externalId = String(value["external_id"] ?? "").trim();
+  const source = String(value["source"] ?? "").trim();
+  const competition = String(value["competition"] ?? "").trim();
+  const country = String(value["country"] ?? "").trim();
+  const home = String(value["home_team"] ?? "").trim();
+  const away = String(value["away_team"] ?? "").trim();
+  const kickoffAt = new Date(String(value["kickoff_at"] ?? ""));
+  const gender = String(value["gender"] ?? "").trim().toLowerCase();
+  if (!externalId || !source || source === "API-Football-History" ||
+      !competition || !country || !home || !away || home === away ||
+      !Number.isFinite(kickoffAt.getTime()) || brusselsFixtureDate(kickoffAt.toISOString()) !== day ||
+      (gender && !["men", "male", "mens", "m"].includes(gender))) return null;
+  const competitionType = /\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup)\b/i.test(competition)
+    ? "cup" : "league";
+  if (!isGeographicEuropeCountry(country) ||
+      !isEligibleApiFootballSeniorCompetition(country, competition, competitionType) ||
+      isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
+      isWomensTeam(home + " " + away + " " + competition)) return null;
+  const status = String(value["status"] ?? "scheduled").trim().toLowerCase() || "scheduled";
+  return {
+    external_id: externalId, source, competition, country, gender: "men",
+    home_team: home, away_team: away, kickoff_at: kickoffAt.toISOString(),
+    kickoff_date: day, status,
+  };
+}
+
+function mergeDiscoveredDayFixtures(
+  primary: Fixture[],
+  discovered: Fixture[],
+): { fixtures: Fixture[]; considered: number; added: number; duplicates: number } {
+  const fixtures = [...primary];
+  const exact = new Set(fixtures.map((item) => item.source + ":" + item.external_id));
+  let added = 0;
+  let duplicates = 0;
+  for (const candidate of discovered) {
+    const key = candidate.source + ":" + candidate.external_id;
+    if (exact.has(key) || findMatchingTeamFixtureInScope(
+      candidate.home_team, candidate.away_team, Date.parse(candidate.kickoff_at),
+      candidate.country, candidate.competition, fixtures,
+    )) {
+      duplicates++;
+      continue;
+    }
+    exact.add(key);
+    fixtures.push(candidate);
+    added++;
+  }
+  return { fixtures, considered: discovered.length, added, duplicates };
+}
+
 async function saveMatches(
   db:D1DatabaseBinding,
   owner:string,
@@ -818,7 +878,8 @@ export default defineHandler(async(event)=>{
     api_football_source?:unknown;api_football_date?:unknown;
     api_football_fixture_source?:unknown;api_football_fixtures?:unknown;
     api_football_fixture_error?:unknown;api_football_history?:unknown;api_football_history_stats?:unknown;api_football_fixtures_total?:unknown;
-    api_football_fixtures_eligible?:unknown;api_football_filter_diagnostics?:unknown;
+    api_football_fixtures_eligible?:unknown;api_football_fixture_pages_fetched?:unknown;api_football_fixture_pages_total?:unknown;
+    api_football_filter_diagnostics?:unknown;
     api_football_bookmakers_catalog?:unknown;api_football_bookmakers_catalog_total?:unknown;
     api_football_bookmakers_catalog_status?:unknown;api_football_bookmakers_catalog_error?:unknown;
     api_football_bookmaker_queries?:unknown;api_football_account?:unknown;api_football_account_error?:unknown;api_football_odds_coverage?:unknown;
@@ -841,9 +902,13 @@ export default defineHandler(async(event)=>{
     ?providerPredictionStatsForRateLimit["error"] as Record<string,unknown>:null;
   const hasBrowserFixturePayload=browserMode&&scanInput.api_football_fixture_source==="api-football"
     &&Array.isArray(scanInput.api_football_fixtures);
-  const hasCanonicalBrowserFixtures=hasBrowserFixturePayload&&!browserFixtureError;
+  const fixturePagesFetched=Number(scanInput.api_football_fixture_pages_fetched??0);
+  const fixturePagesTotal=Number(scanInput.api_football_fixture_pages_total??0);
+  const hasCompleteFixturePagination=Number.isSafeInteger(fixturePagesFetched)&&fixturePagesFetched>=1&&
+    Number.isSafeInteger(fixturePagesTotal)&&fixturePagesTotal>=1&&fixturePagesFetched===fixturePagesTotal;
+  const hasCanonicalBrowserFixtures=hasBrowserFixturePayload&&!browserFixtureError&&hasCompleteFixturePagination;
   const browserFixtures=hasCanonicalBrowserFixtures
-    ?mapApiFootballFixtures((scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000),day)
+    ?mapApiFootballFixtures((scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,5000),day)
     :null;
   const browserOdds=browserMode
     ?(Array.isArray(scanInput.api_football_odds)
@@ -1015,8 +1080,10 @@ export default defineHandler(async(event)=>{
   await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
     .bind(scanId,user.id,day,browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
   try{
-    const [fixtures,existing]=await Promise.all([
-      hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
+    const [footyNomadFixtures,existing]=await Promise.all([
+      // FootyNomad is a supplementary app source when API-Football succeeds,
+      // and the primary fallback when its browser feed is unavailable.
+      readFixtures(day).catch(()=>[]),
       db.prepare(
         "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND kickoff_date=? " +
@@ -1031,6 +1098,16 @@ export default defineHandler(async(event)=>{
           home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
         }>(),
     ]);
+    const primaryFixtures=hasCanonicalBrowserFixtures?(browserFixtures??[]):footyNomadFixtures;
+    const storedDiscovered=(existing.results??[]).flatMap((row)=> {
+      const fixture=mapStoredDiscoveredFixture(row,day);
+      return fixture?[fixture]:[];
+    });
+    const mergedFixtures=mergeDiscoveredDayFixtures(
+      primaryFixtures,
+      [...footyNomadFixtures,...storedDiscovered],
+    );
+    const fixtures=mergedFixtures.fixtures;
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
     // Persist the provider's independent forecast against the fixture itself.
     // It must not depend on a Moneyball prediction row or bookmaker odds.
@@ -1532,6 +1609,11 @@ export default defineHandler(async(event)=>{
       api_football_fixture_source:hasBrowserFixturePayload?"API-Football":"FootyNomad",
       api_football_fixtures_total:Number(scanInput.api_football_fixtures_total??matches.length),
       api_football_fixtures_eligible:hasBrowserFixturePayload?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,
+      api_football_fixture_pages_fetched:fixturePagesFetched,
+      api_football_fixture_pages_total:fixturePagesTotal,
+      app_discovered_fixtures_considered:mergedFixtures.considered,
+      app_discovered_fixtures_added:mergedFixtures.added,
+      app_discovered_fixtures_duplicates:mergedFixtures.duplicates,
       api_football_filter_diagnostics:hasBrowserFixturePayload&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
       api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
       api_football_odds_fixture_probes:browserFixtureOddsProbes,
