@@ -325,7 +325,13 @@ export async function fetchOpenLigaDbResultsForMatches(
     if (!shortcut) continue;
     const parsedKickoff = Date.parse(String(match.kickoff_at ?? ""));
     if (!Number.isFinite(parsedKickoff)) continue;
-    const season = openLigaDbSeason(new Date(parsedKickoff).toISOString().slice(0, 10));
+    const brusselsDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Brussels",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(parsedKickoff));
+    const season = openLigaDbSeason(brusselsDate);
     const key = shortcut + "|" + season;
     const group = groups.get(key) ?? { shortcut, season, matches: [] };
     group.matches.push(match);
