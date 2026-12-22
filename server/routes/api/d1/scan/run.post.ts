@@ -1334,7 +1334,7 @@ export default defineHandler(async(event)=>{
       }else if(picks.length)fixturesWithModelPicks++;
       else{
         fixturesWithoutHistory++;
-        if(withoutHistorySamples.length<10)withoutHistorySamples.push({home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});
+        if(withoutHistorySamples.length<10)withoutHistorySamples.push({country:match.country,competition:match.competition??"Nieznane rozgrywki",home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});
       }
       if(!globalAnalysisOnly){
         if(available.length)fixturesWithQuotes++;
