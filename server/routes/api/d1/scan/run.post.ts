@@ -100,7 +100,17 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,raw:unkn
   }
   stats.fixtures_received=raw.length;
   if(!rows.size){stats.skipped_reason="NO_ELIGIBLE_FINISHED_RESULTS";return stats;}
-  stats.results_saved=await persistD1ApiFootballHistoryRows(db,owner,rows,historySource,undefined,onStage);
+  try {
+    stats.results_saved=await persistD1ApiFootballHistoryRows(db,owner,rows,historySource,undefined,onStage);
+  } catch(error) {
+    const detail=error instanceof Error?error.message:"UNKNOWN_D1_HISTORY_ERROR";
+    throw new Error(
+      "HISTORY_ROWS: raw="+raw.length+
+      "; eligible="+rows.size+
+      "; scope="+scanScope+
+      "; "+detail.slice(0,250)
+    );
+  }
   stats.teams_requested=Number(new Set((raw as Record<string,unknown>[]).map(x=>String(x["team_id"]??"")).filter(Boolean)).size);
   return stats;
 }
