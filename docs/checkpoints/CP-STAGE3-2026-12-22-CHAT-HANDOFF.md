@@ -1,9 +1,9 @@
 # MONEYBALL — Stage 3 canonical handoff
 
-**Updated:** 2026-12-22 07:25 UTC (08:25 Europe/Brussels)  
+**Updated:** 2026-12-22 07:37 UTC (08:37 Europe/Brussels)
 **Repository:** `damianwalus3-jpg/moneyball-global`  
 **Canonical branch:** `main`  
-**Main SHA at handoff:** `631ac0e696afdb2482fced06c36fa1c1a81dcf29`  
+**Main SHA at handoff:** `37978366fa64f4aef798a8fe55370cb74b6373dd`  
 **Stage 3 progress:** **94.0%** — gate-based estimate, not a code-line metric. The 439-event Highlightly pagination cursor was resumed through offset 400 and cleared by the 06:45 UTC scheduled run. The separate manual Global Beta analysis-only reporting fix (PR #447) is merged and deployed. Authenticated Android E2E, live coupon settlement and a real winning payout remain open.
 
 ## What changed in this handoff
@@ -157,3 +157,33 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Read-only production health fetched at 2026-12-22 07:24 Europe/Brussels: all four D1 databases ready at 17/17 migrations with no missing tables; latest automatic result-sync (07:00 UTC) was partial with 203 due matches, 171 verified/reused results, 0 predictions settled and 0 coupons settled. Provider issues included API-Football RATE_LIMIT, TheSportsDB HTTP 429 and an unmapped ESPN Romania/Liga I competition. Highlightly's 07:15 UTC scheduled run succeeded and saved one independently verified result; pagination cursor status was none.
 - Finance integrity at that health snapshot: 2 official settled coupons in the rolling 24h, both losses; 0 missing returns, duplicate returns, payout mismatches, stake-count mismatches or bankroll-balance mismatches. Two MAIN legs remained pending before their 19:00–20:00 UTC kickoffs. No production money rows were changed.
 - **Stage 3 remains 94.0%.** No percentage increase is justified by a Global Beta-only scan. Keep `production_cutover=false`; do not manufacture results, prices, settlements or a winning payout.
+
+
+## Addendum — Global Beta country diagnostics + OCI Node.js 26 relay installer (2026-12-22 07:37 UTC)
+
+### PR #452 — country-level Global Beta history coverage
+- Merged to `main` as `37978366fa64f4aef798a8fe55370cb74b6373dd`.
+- The Global Beta scan now separates discovered fixtures from eligible pre-match fixtures and fixtures that are already live/finished/non-pre-match.
+- It exposes an aggregate country-level history coverage breakdown and includes country + competition on bounded missing-history examples.
+- This is diagnostic only. The existing Global Beta selection floor remains unchanged: at least 4 verified prior matches per team and at least 55% history coverage from the same country. No cross-country history borrowing, Europe archive borrowing, odds fetch, coupon generation, settlement, bankroll or production data mutation was introduced.
+- The 08:21 Brussels user screenshot remains a pre-PR #452 runtime snapshot (66 worldwide fixtures, 5 with history, 56 without, 70 model markets/updates). The new country-level and pre-match split counters still require one fresh signed-in Android Global Beta scan to verify in the UI.
+
+### PR #453 — supported OCI API-Football relay runtime
+- Merged squash commit: `e9bf37d29e17b8f7bdad4d029843f4002b444539`.
+- The OCI installer now uses Node.js 26 Active LTS through the signed NodeSource `node_26.x` repository and `nodistro` suite, pins the package, checks `amd64/arm64`, and fails closed if Node.js major version is below 26.
+- CI tests the relay syntax under Node.js 26, then restores Node.js 22 for the Moneyball application toolchain.
+- Exact PR-head CI run `51001131039`: SUCCESS. Post-merge main CI run `51001535974`: SUCCESS.
+- No OCI VM was provisioned, no Cloudflare secret was changed, and no API-Football scan or extra provider request was triggered. Production still reports `api_football_transport=direct`; the dedicated egress relay is not yet activated.
+
+### Post-merge production verification
+- Cloudflare deployment run `51001536018` (workflow #1648) completed SUCCESS for the post-PR #452 main release, including build, Cron handler, deploy, read-only archive SQL smoke and production health verification.
+- Latest read-only `/api/d1/health` after that release: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds each ready at 17/17 migrations with no missing tables.
+- The latest recorded automatic result-sync (scheduled 07:30:46 UTC, completed 07:31:10 UTC) was partial: 152 due matches, 118 verified/reused results, 0 predictions settled, 0 coupons settled. API-Football remains in direct mode and reported RATE_LIMIT; its cooldown at that run extended to 08:00:46 UTC. TheSportsDB returned HTTP 429; ESPN returned HTTP 403 for several leagues and two competition labels remain unmapped. Do not retry repeatedly or bypass provider cooldowns.
+- Highlightly cursor remains `status=none`; latest visible scheduled run at 07:15 UTC completed successfully, matching 2 fixtures and saving 1 verified result.
+- Finance integrity snapshot: 2 official settled coupons in the rolling 24h, both losses; no missing/duplicate returns, payout mismatches, stake-count mismatches or bankroll-balance mismatches. Two MAIN legs remained pending before their 19:00–20:00 UTC kickoffs; no reconciliation was ready.
+- `production_cutover=false` remains unchanged. No production coupon, result, stake, return, bankroll or historical record was manually modified.
+
+### Stage 3 decision
+- **Stage 3 remains 94.0%.** PR #452 diagnostics, PR #453 installer work and green CI/deploy do not replace the required authenticated Android Europe daily-scan E2E, fresh Belgian bookmaker quotes and MAIN/MEGA output, actual production coupon settlement, genuine winning payout, Android finance/backup-restore E2E, and production owner-isolation/rollback proof.
+- Preserve all current probability/EV/odds freshness/Belgian bookmaker/coupon thresholds. Do not fabricate missing history, results, odds or wins. Keep `production_cutover=false`.
+- Next device verification: run Global Beta once to inspect the new pre-match and country history breakdown, then run the separate Europe mode to validate European scan coverage, odds pagination, fresh Belgian quotes and MAIN/MEGA output. Never treat the Global Beta scan as the European scan gate.
