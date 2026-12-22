@@ -1582,12 +1582,12 @@ export default defineHandler(async(event)=>{
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='completed',matches_found=?,matches_count=?,notes=? WHERE id=? AND owner_id=?")
       .bind(completed,matches.length,matches.length,
          (globalAnalysisOnly
-          ?"SCAN_MODE=GLOBAL_BETA_ANALYSIS_ONLY; Mecze światowe: "+matches.length+"; mecze przedmeczowe: "+fixturesAnalyzed+"; rozpoczęte/zakończone/pominięte przedmeczowo: "+globalAnalysisFixturesNotPreMatch+"; prognozy modelu: "+modelMarketsEvaluated+"; wpisy utworzone: "+globalAnalysisForecastsCreated+"; wpisy zaktualizowane: "+globalAnalysisForecastsUpdated+"; mecze z historią: "+fixturesWithModelPicks+"; bez wystarczającej historii: "+fixturesWithoutHistory+"; zakłady zatwierdzone: 0; odrzucone rynki: 0; kursy: POMINIĘTE; API-Football: "+apiStatus
+          ?"SCAN_MODE=GLOBAL_WITH_INDEPENDENT_COUPONS; Mecze światowe: "+matches.length+"; mecze przedmeczowe: "+fixturesAnalyzed+"; rozpoczęte/zakończone/pominięte przedmeczowo: "+globalAnalysisFixturesNotPreMatch+"; prognozy modelu: "+modelMarketsEvaluated+"; wpisy utworzone: "+globalAnalysisForecastsCreated+"; wpisy zaktualizowane: "+globalAnalysisForecastsUpdated+"; mecze z historią: "+fixturesWithModelPicks+"; bez wystarczającej historii: "+fixturesWithoutHistory+"; typy EUROPA niezależne: 0; prognozy GLOBAL oddzielne; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus
           :"Mecze: "+matches.length+"; prognozy: "+statements.length+"; zatwierdzone: "+approved+"; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus)+
         (apiDiagnostic?"; diagnoza: "+apiDiagnostic.code+" — "+apiDiagnostic.message:"")+
         (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
           +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
-          +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
+          +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")
         +(oddsProviderStats?"; zapasowe kursy OddsPapi/wielu bukmacherów: "+oddsProviderStats.status
           +"; wydarzenia dostawcy: "+oddsProviderStats.provider_fixtures
           +"; dopasowane mecze: "+oddsProviderStats.matched_fixtures
@@ -1611,7 +1611,7 @@ export default defineHandler(async(event)=>{
           :"")
         +"; niezależne prognozy API-Football zapisane: "+providerForecastStatements.length
         +(globalAnalysisOnly
-          ?"; rynki analizy modelowej: "+modelMarketsEvaluated+"; prognozy Beta utworzone: "+globalAnalysisForecastsCreated+"; prognozy Beta zaktualizowane: "+globalAnalysisForecastsUpdated+"; kursy i EV: pominięte; generator kuponów: wyłączony"
+          ?"; rynki modelu GLOBAL: "+modelMarketsEvaluated+"; prognozy GLOBAL utworzone: "+globalAnalysisForecastsCreated+"; prognozy GLOBAL zaktualizowane: "+globalAnalysisForecastsUpdated+"; rynki z kursami: "+modelMarketsWithQuotes+"; kupony: niezależny generator GLOBAL"
           :"; prognozy odroczone do pełnych kursów: "+deferredUnpricedPredictions
             +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
             +"; odrzucone prognozy bez zablokowanego kursu odświeżone: "+refreshedUnpricedPredictions
