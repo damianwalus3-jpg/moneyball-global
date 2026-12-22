@@ -119,7 +119,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const urls = fetchMock.mock.calls.map(call => String(call[0]));
     expect(urls[0]).toContain("/fixtures?date=");
     expect(urls[1]).toContain("/leagues?season=2026");
-    expect(urls.some(url => /\\/(?:odds|bookmakers|predictions|status)(?:\\?|$)/.test(url))).toBe(false);
+    expect(urls.some(url => ["/odds?", "/bookmakers?", "/predictions?", "/status?"].some(path => url.includes(path)))).toBe(false);
     expect(result).toMatchObject({
       api_football_scan_scope: "global",
       api_football_fixture_source: "api-football",
