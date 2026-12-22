@@ -173,3 +173,13 @@ Important provider constraints confirmed in the documentation:
 - G6 Independent GLOBAL settlement, Android E2E and final production enablement: not complete.
 
 **Important:** The current production application still exposes Global Beta as analysis-only. Do not describe the selected EUROPA/GLOBAL independent-coupon product as fully delivered until G3–G6 pass. The last confirmed Stage 3 canonical progress remains 94.0%; no percentage increase is claimed from the G1/G2 global work alone.
+
+
+## G1/G2 + history-depth release update — 2026-12-22 10:52 UTC
+
+- PR #468 merged as `c6eb04bb45d6cadd2c132e7558d71245ab7c262e`; exact PR CI #3406 and post-merge CI #3407 both succeeded with 91/91 Vitest files and 1081/1081 tests. TypeScript, app/Worker build, Deno shared-scope tests, Edge type-check, Cron validation and Wrangler dry-run all passed.
+- GLOBAL history supplement now requests `last=20` per team (still maximum 10 requests per manual scan, known-quota-only, 220 ms pacing, isolated 12-hour cache, 2024 lower bound). Europe remains at `last=10`, explicitly regression-tested.
+- Cloudflare deploy #1683 succeeded. Worker version: `af185b61-0511-4c41-9488-451fe8b14dc2`. Production read-only verification passed: all four D1 databases at 17/17 migrations, no missing tables; `production_cutover=false`.
+- G1 competition scope, G2 exact country+competition history isolation, and bounded history-depth supplement are merged/deployed. Missing history remains a coverage gap; no cross-competition or cross-country borrowing.
+- G3 chronological GLOBAL model benchmark/calibration, G4 GLOBAL bookmaker odds ingestion, G5 independent GLOBAL coupons and G6 GLOBAL settlement/device rollout remain incomplete. GLOBAL stays analysis-only.
+- Provider operations remain constrained: the latest health snapshot showed API-Football RATE_LIMIT cooldown and TheSportsDB HTTP 429; no quota was increased and no retries were forced.
