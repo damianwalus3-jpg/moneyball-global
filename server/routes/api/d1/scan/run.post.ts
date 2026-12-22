@@ -5,6 +5,7 @@ import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/f
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
 import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
+import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
@@ -76,24 +77,29 @@ async function readFixtures(day:string):Promise<Fixture[]>{
   return [...new Map(fixtures.map(x=>[x.external_id,x])).values()];
 }
 type ApiFootballHistoryStats={teams_requested:number;fixtures_received:number;results_saved:number;skipped_reason:string|null};
-async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:string,raw:unknown):Promise<ApiFootballHistoryStats>{
+async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:string,raw:unknown,scanScope:"europe"|"global"="europe"):Promise<ApiFootballHistoryStats>{
   const stats:ApiFootballHistoryStats={teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:null};
   if(!Array.isArray(raw)){stats.skipped_reason="HISTORY_PAYLOAD_MISSING";return stats;}
+  const historySource=scanScope==="global"?"API-Football-Global-History":"API-Football-History";
   const rows=new Map<string,{competition:string;country:string;home_team:string;away_team:string;kickoff_at:string;home_score:number;away_score:number}>();
   for(const item of raw){
     if(!item||typeof item!=="object")continue;
     const x=item as Record<string,unknown>,id=String(x["external_id"]??"").trim();
     const country=String(x["country"]??"").trim(),competition=String(x["competition"]??"").trim();
+    const leagueType=String(x["league_type"]??"").trim();
     const home=String(x["home_team"]??"").trim(),away=String(x["away_team"]??"").trim();
     const kickoff=new Date(String(x["kickoff_at"]??"")),hs=Number(x["home_score"]),as=Number(x["away_score"]);
+    const eligibleHistory=isEligibleApiFootballHistoryLookupRecord({
+      scan_scope:scanScope,country,competition,league_type:leagueType,home_team:home,away_team:away,gender:"men",
+    });
     if(!id||!country||!competition||!home||!away||home===away||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||
-      !Number.isSafeInteger(hs)||hs<0||!Number.isSafeInteger(as)||as<0||!isEuropeanFootballCountry(country)||!isEligibleApiFootballSeniorCompetition(country,competition,"league")||
-      isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
+      (scanScope==="global"&&kickoff.getTime()<Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT))||
+      !Number.isSafeInteger(hs)||hs<0||!Number.isSafeInteger(as)||as<0||!eligibleHistory)continue;
     rows.set(id,{competition,country,home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),home_score:hs,away_score:as});
   }
   stats.fixtures_received=raw.length;
   if(!rows.size){stats.skipped_reason="NO_ELIGIBLE_FINISHED_RESULTS";return stats;}
-  const existing=await db.prepare("SELECT id,external_id FROM matches WHERE owner_id=? AND source='API-Football-History'").bind(owner).all<Record<string,unknown>>();
+  const existing=await db.prepare("SELECT id,external_id FROM matches WHERE owner_id=? AND source=?").bind(owner,historySource).all<Record<string,unknown>>();
   const byExternal=new Map((existing.results??[]).map(row=>[String(row["external_id"]),String(row["id"])]));
   const now=new Date().toISOString(),statements=[] as ReturnType<typeof db.prepare>[];
   for(const [externalId,row] of rows){
@@ -101,11 +107,11 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
     if(!byExternal.has(externalId)){
       const localDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(row.kickoff_at));
       statements.push(db.prepare("INSERT INTO matches (id,owner_id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status,created_at,updated_at,league,kickoff_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(matchId,owner,scanId,externalId,"API-Football-History",row.competition,row.country,"men",row.home_team,row.away_team,row.kickoff_at,"finished",now,now,row.competition,localDate));
+        .bind(matchId,owner,scanId,externalId,historySource,row.competition,row.country,"men",row.home_team,row.away_team,row.kickoff_at,"finished",now,now,row.competition,localDate));
     }
     const outcome=row.home_score>row.away_score?"1":row.home_score<row.away_score?"2":"X";
-    statements.push(db.prepare("INSERT INTO match_results (id,owner_id,match_id,home_score,away_score,outcome_1x2,verified,source,finished_at,verified_at,created_at,home_goals,away_goals) VALUES (?,?,?,?,?,?,1,'API-Football',?,?,?,?,?) ON CONFLICT(owner_id,match_id) DO UPDATE SET home_score=excluded.home_score,away_score=excluded.away_score,outcome_1x2=excluded.outcome_1x2,verified=1,source=excluded.source,finished_at=excluded.finished_at,verified_at=excluded.verified_at,home_goals=excluded.home_goals,away_goals=excluded.away_goals")
-      .bind(crypto.randomUUID(),owner,matchId,row.home_score,row.away_score,outcome,row.kickoff_at,now,now,row.home_score,row.away_score));
+    statements.push(db.prepare("INSERT INTO match_results (id,owner_id,match_id,home_score,away_score,outcome_1x2,verified,source,finished_at,verified_at,created_at,home_goals,away_goals) VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?) ON CONFLICT(owner_id,match_id) DO UPDATE SET home_score=excluded.home_score,away_score=excluded.away_score,outcome_1x2=excluded.outcome_1x2,verified=1,source=excluded.source,finished_at=excluded.finished_at,verified_at=excluded.verified_at,home_goals=excluded.home_goals,away_goals=excluded.away_goals")
+      .bind(crypto.randomUUID(),owner,matchId,row.home_score,row.away_score,outcome,historySource,row.kickoff_at,now,now,row.home_score,row.away_score));
   }
   await runD1StatementBatches(db,statements,{batchSize:40,pauseMs:75});
   stats.results_saved=rows.size;stats.teams_requested=Number(new Set((raw as Record<string,unknown>[]).map(x=>String(x["team_id"]??"")).filter(Boolean)).size);
@@ -117,7 +123,7 @@ async function readHistory(db:D1DatabaseBinding,owner:string,scanScope:"europe"|
     "FROM match_results r JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
     "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
     "AND lower(trim(COALESCE(m.gender,''))) IN ('men','male','m','mens','men senior') " +
-    "AND lower(trim(COALESCE(m.source,''))) IN ('footynomad','api-football','api-football-history') " +
+    "AND lower(trim(COALESCE(m.source,''))) IN ('footynomad','api-football','api-football-history','api-football-global-history') " +
     "AND m.country IS NOT NULL AND trim(m.country)!='' AND m.competition IS NOT NULL AND trim(m.competition)!='' " +
     "AND (r.finished_at>=? OR (r.finished_at IS NULL AND m.kickoff_at>=?)) " +
     "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
@@ -1117,7 +1123,7 @@ export default defineHandler(async(event)=>{
     const browserHistoryLookupRequested=Array.isArray(scanInput.api_football_history)||
       Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
     const historySyncBase=browserMode&&browserHistoryLookupRequested
-      ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history)
+      ? await syncApiFootballHistory(db,user.id,scanId,scanInput.api_football_history,scanScope)
       : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"PERSISTENT_D1_HISTORY"};
     const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object" ? scanInput.api_football_history_stats as Record<string,unknown> : {};
     const historyRequested=Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0);
@@ -1127,7 +1133,8 @@ export default defineHandler(async(event)=>{
     const historyClientError=clientHistoryStats["error"]&&typeof clientHistoryStats["error"]==="object"
       ?clientHistoryStats["error"] as Record<string,unknown>:null;
     const historyComplete=!browserHistoryLookupRequested||
-      (clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError);
+      (clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError&&
+        !(historySyncBase.fixtures_received>0&&historySyncBase.results_saved===0));
     const historySync=browserHistoryLookupRequested?{
       teams_total:historyTotal,
       teams_requested:historyRequested,
@@ -1467,7 +1474,9 @@ export default defineHandler(async(event)=>{
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
-          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY":(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
+          home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly
+            ?historySyncBase.results_saved>0?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY+API_FOOTBALL_GLOBAL_HISTORY":"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY"
+            :(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
           odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
