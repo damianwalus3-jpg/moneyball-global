@@ -96,7 +96,7 @@ describe("SportScore free daily fixtures adapter", () => {
     expect(parseSportScoreResults(envelope([event()]), [match, secondCompetition], "2026-12-21")).toHaveLength(1);
     const ambiguous = [
       match,
-      { ...match, competition: "Belgian Pro League Cup" },
+      { ...match, kickoff_at: "2026-12-21T20:00:00.000Z" },
     ];
     expect(parseSportScoreResults(envelope([event()]), ambiguous, "2026-12-21")).toHaveLength(1);
   });
@@ -139,7 +139,7 @@ describe("SportScore daily fetch", () => {
     expect(result.datesQueried).toEqual(["2026-12-21"]);
     expect(result.errors).toEqual([]);
     expect(result.fixtures).toHaveLength(1);
-    expect(urls).toHaveLength(1);
+    expect(urls).toHaveLength(2);
     const url = new URL(urls[0]!);
     expect(url.origin).toBe("https://sportscore.com");
     expect(url.pathname).toBe("/api/v1/fixtures/");
