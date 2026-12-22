@@ -17,6 +17,14 @@ describe("D1 match-page shard prediction merge", () => {
     ]);
   });
 
+  it("keeps Global Beta shadow analysis separate from a same-market Europe prediction", () => {
+    const rows = [
+      { id: "europe", match_id: "match-1", model_version: "MONEYBALL D1 POISSON 1.0", market: "1X2", selection: "1", created_at: "2026-12-17T08:00:00.000Z" },
+      { id: "global", match_id: "match-1", model_version: "MONEYBALL D1 POISSON 1.0 GLOBAL_BETA", market: "1X2", selection: "1", created_at: "2026-12-17T09:00:00.000Z", data_coverage: { global_analysis_only: true } },
+    ];
+    expect(latestD1MatchPredictions(rows).map(row => row["id"])).toEqual(["global", "europe"]);
+  });
+
   it("uses a deterministic id tie-breaker and treats missing dates as oldest", () => {
     const rows = [
       { id: "oldest", match_id: "m", market: "GOALS", selection: "UNDER_2.5" },
