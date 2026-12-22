@@ -358,3 +358,12 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Code inspection on main confirms the current decision-quote selector evaluates individually validated stored same-scan alternatives even when the option snapshot is truncated. This does not guarantee a qualifying alternative exists. Scan selection remains Bwin-first / Belgian-alternatives-second / other fallback and reports the observed tiers.
 - Interpretation: this scan does not show evidence that Belgian bookmaker prices were returned for these fixtures. It also shows the main model bottleneck is probability/EV eligibility and the small set of six unique fixtures, not a failure to import odds. Do not relax P, EV, freshness, MAIN 1.40, or distinct-fixture rules to force coupons.
 - Next action: confirm whether this 09:35 scan was run after the PR #461 production deployment. If yes, inspect the exact MAIN candidate's stored decision_quote_options and quote-level eligibility (odds, bookmaker, timestamps, exact mapped market/selection, probability and EV) to explain why no captured alternative passed 1.40 + EV. If it predates deployment, run a new scan after refresh. Also investigate API-Football bookmaker coverage for the user's enabled Belgian books using the provider's available bookmaker catalogue/fixture odds; distinguish not offered for those fixtures from slug-mapping or account entitlement defects.
+
+
+### User bookmaker-selection preference — confirmed 22 Dec 2026
+
+- User explicitly confirms that coupon odds do NOT have to come only from Belgian bookmakers. The system may use qualifying odds from different named bookmakers/providers.
+- Bwin and Belgian bookmakers may remain preferred when available, but their absence must not by itself block coupon creation.
+- Use other bookmakers as valid fallbacks when their exact market/selection quote is fresh, confirmed, named, pre-match, unsuspended and passes all existing probability, EV, MAIN minimum-odds and coupon-specific constraints.
+- Do not weaken any probability, EV, freshness, calibration, or distinct-fixture rules. Do not mix prices across different selections or treat imported quote counts as eligible picks.
+- Android evidence from 22 Dec 09:35 already showed 84 selected fallback quotes and zero Bwin/Belgian alternatives. This confirms the app is already selecting fallback-provider prices during scanning; the remaining task is to verify that the coupon generator evaluates those valid fallback offers consistently and does not apply an unnecessary Belgium-only restriction downstream.
