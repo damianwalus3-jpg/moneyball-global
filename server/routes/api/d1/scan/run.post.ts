@@ -1381,6 +1381,23 @@ export default defineHandler(async(event)=>{
           // Backfill older frozen-odds predictions only after a complete odds scan.
           // Preserve the first market snapshot once one has been stored.
           const needsMarketConsensusSnapshot=Boolean(marketConsensusSnapshot&&!existingCoverage["market_consensus_snapshot"]);
+        const matchingQuotes=available.filter(q=>
+          String(q.mapped_market).toUpperCase()===pick.market&&
+          String(q.mapped_selection).toUpperCase()===pick.selection
+        );
+        const toDecisionQuoteSnapshotOption=(option:typeof matchingQuotes[number])=>({
+          id:String(option.id??""),
+          odds:Number(option.odds),
+          provider:String(option.provider??""),
+          bookmaker:String(option.bookmaker??""),
+          phase:String(option.phase??""),
+          suspended:option.suspended===true||Number(option.suspended)===1,
+          mapped_market:String(option.mapped_market??""),
+          mapped_selection:String(option.mapped_selection??""),
+          captured_at:String(option.captured_at??""),
+          provider_polled_at:String(option.provider_polled_at??""),
+          price_timestamp:String(option.price_timestamp??""),
+        });
           const currentDecisionQuote=pick.probability==null?null:
             selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
           if(currentDecisionQuote&&pick.probability!=null&&pick.selection!=="—"){
@@ -1424,23 +1441,6 @@ export default defineHandler(async(event)=>{
           continue;
         }
 
-        const matchingQuotes=available.filter(q=>
-          String(q.mapped_market).toUpperCase()===pick.market&&
-          String(q.mapped_selection).toUpperCase()===pick.selection
-        );
-        const toDecisionQuoteSnapshotOption=(option:typeof matchingQuotes[number])=>({
-          id:String(option.id??""),
-          odds:Number(option.odds),
-          provider:String(option.provider??""),
-          bookmaker:String(option.bookmaker??""),
-          phase:String(option.phase??""),
-          suspended:option.suspended===true||Number(option.suspended)===1,
-          mapped_market:String(option.mapped_market??""),
-          mapped_selection:String(option.mapped_selection??""),
-          captured_at:String(option.captured_at??""),
-          provider_polled_at:String(option.provider_polled_at??""),
-          price_timestamp:String(option.price_timestamp??""),
-        });
         // The immutable first-confirmed odds lock is audit history only.
         // Every scan creates a separate current decision snapshot from fresh quotes.
         const quote=pick.probability==null?null:
