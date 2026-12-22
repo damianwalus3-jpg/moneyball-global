@@ -281,7 +281,7 @@ async function main(): Promise<void> {
   const oddsRows = oddsPayload == null ? [] : extractRows(oddsPayload);
   const oddsByFixture = parseMarketOdds(oddsRows, targets);
   if (targets.length < 60) {
-    console.log(JSON.stringify({ gate: "BLOCKED_INSUFFICIENT_GLOBAL_HISTORY", unique_verified_fixtures: targets.length, minimum_required: 60 }, null, 2));
+    console.log(JSON.stringify({ gate: "BLOCKED_INSUFFICIENT_GLOBAL_HISTORY", unique_verified_fixtures: targets.length, minimum_required: 60, provider_odds_rows_in_7d: oddsRows.length, matched_prematch_1x2_triplets: oddsByFixture.size }, null, 2));
     process.exitCode = 0;
     return;
   }
