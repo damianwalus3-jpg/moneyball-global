@@ -502,3 +502,28 @@ This exactly matched the screenshot sequence: MAIN exhausted safe substitutes, t
 - Check coupon history for `MEGA · częściowy 1/3`, the exact selected market/fixture, saved quote/bookmaker, €5 stake and matching bankroll transaction.
 - If no partial ticket is saved, use the new per-type reason and actual eligible count; do not lower any probability/EV/odds/freshness thresholds or write a coupon manually.
 - Keep Stage 3 verified completion at **98%** until authenticated Android production coupon creation and persistence is visible. Do not claim acceptance from PR/CI/deploy alone.
+
+
+## Addendum — post-PR #466 / #468 production verification (2026-12-22 10:52 UTC)
+
+### Stage 3 — coupon pipeline and current acceptance
+- PR #466 (partial MEGA fallback) is merged and deployed; PR #465's calibrated-probability/same-scan quote preflight and PR #464's still-fresh stored-odds fallback remain active.
+- Production health after the latest release reports 3 active MAIN coupons and 2 active MEGA coupons, each with `target_legs=1`; 5 pending coupon legs total. This aggregate is consistent with partial one-leg MEGA support being used, but the health endpoint does not expose coupon IDs, marker, bookmaker/quote snapshot, stake transaction or bankroll row. Do not claim the full authenticated acceptance chain solely from these aggregate counters.
+- All five pending legs are blocked only by `NOT_YET_KICKED_OFF` in the latest snapshot; no settlement was ready. Rolling-24-hour finance integrity still reports zero missing returns, duplicate returns, payout mismatches, stake-count mismatches, bankroll-balance mismatches or missing balances. No manual finance mutation was performed.
+- The production health endpoint still reports `production_cutover=false`. The user must refresh the Android app and inspect Kupony/Historia/Bankroll for the actual new partial MEGA entry, its exact fresh quote/bookmaker, €5 stake and matching ledger transaction.
+- **Stage 3 remains 98% engineering-complete; final authenticated Android acceptance remains open.** Do not mark Stage 3 100% or close its final gate from CI/deploy or aggregate health alone.
+
+### PR #468 — bounded GLOBAL history depth
+- PR #468 merged to main as `c6eb04bb45d6cadd2c132e7558d71245ab7c262e`.
+- Global Beta requests up to 20 recent fixtures per team, but still accepts only eligible completed senior men's history from 2024 onward and retains exact-country/competition filtering.
+- Global per-scan history requests remain capped at 10 and require known API-Football daily/per-minute quota; existing 220 ms pacing and isolated 12-hour cache remain. No quota increase or paid infrastructure was added.
+- Europe remains at `last=10`; the latest test explicitly asserts the Europe scope remains unchanged.
+- Exact PR-head CI #3406: SUCCESS — 91/91 files, 1081/1081 tests; Deno scope, Edge type-check, app TypeScript, build, Cron and Wrangler dry-run all PASS.
+- Post-merge main CI #3407: SUCCESS — 91/91 files, 1081/1081 tests.
+- Cloudflare deploy #1683: SUCCESS. Worker URL: https://moneyball-global.damianwalus3.workers.dev. Worker version: `af185b61-0511-4c41-9488-451fe8b14dc2`.
+- Production read-only verification: main, predictions_a, predictions_b and odds each ready at 17/17 migrations, no missing tables; `production_cutover=false`.
+- The latest health snapshot still showed the automatic result sync as partial due provider limits/mapping gaps (API-Football RATE_LIMIT cooldown, TheSportsDB HTTP 429, and unmapped ESPN labels). Do not bypass cooldowns or infer complete result coverage. The Highlightly 439-event cursor was already cleared and remains `status=none`.
+
+### Scope boundary
+- Stage 3 coupon work and the separate GLOBAL rollout are not the same gate. Stage 3's 98% status refers to the current Europe coupon/finance engineering stage; GLOBAL G1/G2 are separate worldwide product gates.
+- GLOBAL G1 and G2 are complete and deployed. G3 chronological model benchmark/calibration, G4 GLOBAL odds, G5 independent GLOBAL coupon generation, and G6 independent GLOBAL settlement/device rollout remain pending.
