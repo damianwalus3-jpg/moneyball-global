@@ -619,7 +619,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/odds?"))).toBe(false);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/fixtures?team="))).toBe(false);
     expect(result.api_football_history).toEqual([]);
