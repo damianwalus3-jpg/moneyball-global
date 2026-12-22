@@ -113,11 +113,15 @@ export function selectFreshDecisionQuoteForCoupon(
   const rawOptions = Array.isArray(coverage["decision_quote_options"])
     ? coverage["decision_quote_options"] as unknown[]
     : [];
-  const options = optionsComplete
-    ? rawOptions.map((option) => toDecisionQuoteOption(option, market, selection))
-      .filter((option): option is ProviderOddsQuote & { id: string } =>
-        option !== null && isFreshConfirmedProviderQuote(option, nowMs))
-    : [];
+  // Even when the provider returned more alternatives than the bounded snapshot
+  // can retain, every stored option is still individually captured scan evidence.
+  // Use a qualifying quote from that verified subset rather than discarding all
+  // alternatives and falling back to a shorter primary price. Completeness only
+  // tells us whether the subset is exhaustive; it does not invalidate its members.
+  const options = rawOptions
+    .map((option) => toDecisionQuoteOption(option, market, selection))
+    .filter((option): option is ProviderOddsQuote & { id: string } =>
+      option !== null && isFreshConfirmedProviderQuote(option, nowMs));
   const selected = options.length
     ? selectFreshCouponQuoteForExpectedValue(options, probabilityPercent, nowMs, minimumExpectedValue, minimumOdds)
     : primary;
