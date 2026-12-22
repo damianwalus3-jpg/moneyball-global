@@ -1341,8 +1341,7 @@ export default defineHandler(async(event)=>{
         if(withoutHistorySamples.length<10)withoutHistorySamples.push({country:match.country,competition:match.competition??"Nieznane rozgrywki",home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});
       }
       if(available.length)fixturesWithQuotes++;
-        else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
-      }
+      else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
       const markets=globalAnalysisOnly
         ?(globalHistoryReady?globalModelPicks:[])
         :picks.length?picks:[
