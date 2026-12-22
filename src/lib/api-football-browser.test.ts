@@ -379,6 +379,66 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(window.localStorage)).not.toContain("private@example.test");
   });
 
+  it("fetches every daily fixture page before applying the European competition filter", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const first = fixture(10, "England", "Premier League", "Arsenal", "Chelsea");
+    const second = fixture(20, "Poland", "III Liga", "Team C", "Team D");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [first], paging: { current: 1, total: 2 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [second], paging: { current: 2, total: 2 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [
+          leagueEntry(1010, "Premier League", "England", "League", true),
+          leagueEntry(1020, "III Liga", "Poland", "League", true),
+        ],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [
+          { fixture: { id: 10, date: "2026-12-16T20:00:00+01:00" }, update: new Date().toISOString(), bookmakers: [] },
+          { fixture: { id: 20, date: "2026-12-16T20:00:00+01:00" }, update: new Date().toISOString(), bookmakers: [] },
+        ],
+        paging: { current: 1, total: 1 },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY);
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/fixtures?date=2026-12-16");
+    expect(new URL(String(fetchMock.mock.calls[0]?.[0])).searchParams.get("page")).toBe("1");
+    expect(new URL(String(fetchMock.mock.calls[1]?.[0])).searchParams.get("page")).toBe("2");
+    expect(result.api_football_fixtures_total).toBe(2);
+    expect(result.api_football_fixtures_eligible).toBe(2);
+    expect(result.api_football_fixture_pages_fetched).toBe(2);
+    expect(result.api_football_fixture_pages_total).toBe(2);
+    expect(result.api_football_fixtures.map(item =>
+      (item["fixture"] as Record<string, unknown>)["id"],
+    )).toEqual([10, 20]);
+  });
+
+  it("fails closed when the provider omits daily fixture pagination metadata", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const fetchMock = vi.fn().mockResolvedValueOnce(response({
+      errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.api_football_fixture_error?.code).toBe("INVALID_RESPONSE");
+    expect(result.api_football_fixture_pages_fetched).toBe(0);
+    expect(result.api_football_fixture_pages_total).toBe(0);
+    expect(result.api_football_fixtures_eligible).toBe(0);
+  });
+
   it("paginates the /leagues catalogue so fixtures beyond page one remain eligible", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
