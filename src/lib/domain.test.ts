@@ -23,6 +23,7 @@ import {
   groupHitRates,
   isCouponCandidate,
   isCouponCandidateForFreshQuote,
+  isGlobalCouponCandidateForFreshQuote,
   isEligibleCouponPrediction,
   isEligibleCouponPredictionForFreshQuote,
   hasFreshConfirmedOdds,
@@ -113,6 +114,51 @@ describe("deterministic daily coupon request IDs", () => {
 
   it("rejects malformed date keys", () => {
     expect(() => dailyCouponRequestId("not-a-date", "MAIN")).toThrow();
+  });
+});
+
+describe("independent GLOBAL coupon scope", () => {
+  it("uses a separate idempotency namespace from EUROPA", () => {
+    const europe = dailyCouponPackageRequestId("2026-12-22", "MAIN");
+    const global = dailyCouponPackageRequestId("2026-12-22", "MAIN", 0, "global");
+    expect(europe).not.toBe(global);
+    expect(global).toBe("00000000-0000-4000-8000-202612222001");
+  });
+
+  it("admits only explicitly tagged GLOBAL analysis forecasts with same-scan evidence", () => {
+    const now = new Date("2026-12-22T10:00:00+01:00").getTime();
+    const globalPrediction = prediction("global-prediction", "global-match", 78, {
+      model_version: "MONEYBALL D1 POISSON 1.0 GLOBAL_BETA",
+      verdict: "ODRZUCONY",
+      decision_status: "ANALYSIS_ONLY",
+      data_coverage: {
+        global_analysis_only: true,
+        fixture_scope: "global",
+        model_source_type: "D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA",
+        model_coverage: 75,
+        home_history_matches: 8,
+        away_history_matches: 9,
+        baseline_only: false,
+      },
+    });
+    const globalMatch = {
+      ...match("global-match", "2026-12-22T18:00:00.000Z"),
+      country: "Brazil",
+      competition: "Serie A",
+      source: "api-football",
+    };
+    expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(true);
+    expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, match("global-match", "2026-12-22T18:00:00.000Z"), now)).toBe(true);
+    expect(isGlobalCouponCandidateForFreshQuote(
+      { ...globalPrediction, data_coverage: { ...globalPrediction.data_coverage, fixture_scope: "europe" } },
+      globalMatch,
+      now,
+    )).toBe(false);
+    expect(isGlobalCouponCandidateForFreshQuote(
+      { ...globalPrediction, decision_status: "FINAL" },
+      globalMatch,
+      now,
+    )).toBe(false);
   });
 });
 
