@@ -31,6 +31,7 @@ describe("dedicated API-Football egress relay", () => {
     expect((await handler(request("/v1/odds?date=2026-12-16&timezone=Europe%2FBrussels&page=11"))).status).toBe(400);
     expect((await handler(request("/v1/odds?date=2026-12-16&timezone=Europe%2FBrussels&page=1&foo=bar"))).status).toBe(400);
     expect((await handler(request("/v1/leagues?season=2026&page=1"))).status).toBe(400);
+    expect((await handler(request("/v1/leagues?season=2026&season=2026"))).status).toBe(400);
     expect((await handler(request("/v1/leagues?season=2026&page=1&foo=bar"))).status).toBe(400);
     expect((await handler(request("/v1/fixtures?league=39&season=2026&timezone=Europe%2FBrussels&page=101"))).status).toBe(400);
     expect((await handler(request("/v1/standings?league=39&season=2026&foo=bar"))).status).toBe(400);
