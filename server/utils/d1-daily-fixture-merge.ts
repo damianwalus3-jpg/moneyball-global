@@ -54,6 +54,23 @@ export function mapPersistedDailyEuropeanFixture(
   const competitionType = cupMarker.test(competition) ? "cup" : "league";
   if (!isEligibleApiFootballSeniorCompetition(country, competition, competitionType)) return null;
 
+  const rawStatus = String(value["status"] ?? "scheduled").trim().toLowerCase();
+  const status = ["scheduled", "not started", "not_started", "ns", "fixture", "upcoming"].includes(rawStatus)
+    ? "scheduled"
+    : ["tbd", "time_to_be_defined", "time to be defined", "to be defined"].includes(rawStatus)
+      ? "time_to_be_defined"
+      : ["live", "inplay", "in_play", "1h", "2h", "ht", "et", "bt", "susp", "suspended"].includes(rawStatus)
+        ? "live"
+        : ["finished", "ft", "aet", "pen", "final", "ended"].includes(rawStatus)
+          ? "finished"
+          : ["pst", "postponed"].includes(rawStatus)
+            ? "postponed"
+            : ["canc", "cancelled", "canceled"].includes(rawStatus)
+              ? "cancelled"
+              : ["abd", "abandoned"].includes(rawStatus)
+                ? "abandoned"
+                : rawStatus || "unknown";
+
   return {
     external_id,
     source,
@@ -64,7 +81,7 @@ export function mapPersistedDailyEuropeanFixture(
     away_team,
     kickoff_at: kickoff.toISOString(),
     kickoff_date,
-    status: String(value["status"] ?? "scheduled").trim().toLowerCase() || "scheduled",
+    status,
   };
 }
 
