@@ -400,3 +400,35 @@ Observed scan:
 - Do not lower any probability, EV, odds, freshness, match-scope, unique-fixture, or history thresholds to force coupons. No source code change is justified solely by these aggregate screenshots.
 - Next required engineering diagnostic: expose a compact, server-derived candidate rejection audit grouped by coupon type and exact gate (fresh decision quote, MAIN floor, calibrated probability, EV, distinct fixtures, AKO band), including counts but no secret or user-private data. Then authenticated Android rescan should show exactly why each group had zero eligible combinations. Inspect the 16 candidate rows' stored `decision_quote_options`, selected quote, raw/effective probability and EV through owner-scoped read-only diagnostics before changing selection logic.
 - Acceptance remains incomplete: no generated coupon exists in this scan. Do not mark Stage 3 coupon-generation acceptance complete or increase its verified percentage based on deployment/CI alone.
+
+
+### Critical coupon-generation fix — PR #463 merged and deployed 22 Dec 2026
+
+#### Confirmed root cause from the 09:47 Android run
+The user-visible generator tried MAIN first, then JACKPOT, then MEGA, then TADZIA. The client generator had one shared `rejectedPredictionIds` set for all coupon types. Thus a prediction rejected only by a stricter group was removed from every later group:
+- MAIN `MAIN_ODDS_BELOW_MINIMUM` (its special 1.40 leg floor) could poison the candidate pool for MEGA, which does not have that minimum odds floor.
+- JACKPOT `JACKPOT_PROBABILITY_TOO_LOW` (P>=75%) and its +5% `EXPECTED_VALUE_TOO_LOW` could poison the candidate pool for MEGA, whose normal gates are P>65% and EV>=+3%.
+This exactly matched the screenshot sequence: MAIN exhausted safe substitutes, then MEGA incorrectly reported no complete 3-match sets despite the scan showing 16 market candidates across 6 fixtures. This was a real cross-group candidate-state bug, not simply missing bookmakers.
+
+#### Changes
+- Added `isCouponRejectionGroupSpecific(couponType, rejectionCode)` in `src/lib/domain.ts`.
+- Generator now tracks prediction rejections separately for each coupon group. MAIN floor rejections are scoped to MAIN; JACKPOT-only probability/EV rejections are scoped to JACKPOT. The same candidate remains available to a later group with less restrictive rules.
+- Fixture-scope failures, missing/stale/invalid exact-match quotes, calibrated probability <=65%, and other genuinely global safety failures remain globally excluded. Match-level errors still reserve the entire fixture where appropriate.
+- Improved decision-quote resolution: an invalid/expired separately stored primary no longer hides a different individually fresh alternative captured in the same scan. Also compare the separately persisted primary against the option list even when the options snapshot is truncated to 30 entries.
+- No thresholds changed: MAIN odds >=1.40; standard P>65% and EV>=+3%; JACKPOT per-leg P>=75% and EV>=+5% with existing AKO band; TADZIA existing +5%; freshness, pre-match, suspension, exact-market/selection, Europe senior-men scope, unique fixtures, stake and idempotency remain intact.
+
+#### Regression validation and release
+- PR #463: https://github.com/damianwalus3-jpg/moneyball-global/pull/463
+- Branch: `fix/preserve-candidates-across-coupon-types-20261222`
+- PR head: `ddb7006a8eaab95a0dee22aeecd7b1cc70f9719f`
+- PR validation run #51016133338: **SUCCESS** — 89 test files, **1064/1064 tests PASS**, fresh all-bookmaker odds validation PASS, Supabase Edge type-check PASS, app TypeScript PASS, build PASS, Cron/scheduled-handler validation PASS, Wrangler Worker bindings dry-run PASS.
+- Merge commit on main: `f8df9e7f823c539c3e0244c976e5fbf63ae817aa`.
+- Post-merge CI run #51016539349: **SUCCESS**.
+- Cloudflare production deploy run #51016539347: **SUCCESS**. All steps PASS: additive D1 migrations on all four production databases, Edge type-check, tests, API-Football egress relay syntax, app TypeScript, Worker build, Cron handler validation, Cloudflare deploy, read-only production SQL smoke tests, and verification of all four D1 databases with all seventeen migrations.
+
+#### User-facing acceptance still required
+- Production code is deployed; this is not yet proof that the next authenticated Android scan creates/saves a coupon. The old 09:47 result predates PR #463.
+- User must refresh/reopen the authenticated Android app and run a new Europe scan. The new generator should now retry picks that fail MAIN/JACKPOT-specific checks in later MEGA/TADZIA groups where those picks can pass the relevant lower gates.
+- Inspect generation outcome and coupon history. If a valid candidate still fails, capture the exact type/code/prediction ID and continue with a narrowly scoped fix; never lower any gate or fabricate picks.
+- No coupon or finance row was manually inserted. The assistant has no access to the user's authenticated session for a real account-level E2E write.
+- Keep Stage 3 verified completion at **98%** until authenticated Android acceptance proves successful coupon creation and persistence. Do not mark the stage complete based on CI/deploy alone.
