@@ -1197,9 +1197,9 @@ export default defineHandler(async(event)=>{
         apiDiagnostic={code:globalAnalysisOnly?"NO_GLOBAL_SENIOR_FIXTURES":"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze "+(globalAnalysisOnly?"światowych rozgrywek seniorów mężczyzn":"europejskich krajowych lig seniorów mężczyzn")+" nie znaleziono spotkań na ten dzień.",http_status:200};
       }else{
         importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[],browserBookmakerCatalog,browserBookmakerCatalogTotal,browserBookmakerCatalogStatus,browserBookmakerCatalogError);
-        // Both scopes use the same strict provider quote importer. The scan
-        // scope remains in the scan/prediction namespace; GLOBAL never becomes
-        // coupon-eligible merely because real bookmaker odds were imported.
+        // Both scopes use the same strict provider quote importer. GLOBAL forecasts
+        // remain ANALYSIS_ONLY and enter only the separately scoped coupon writer,
+        // which independently rechecks calibrated probability, fresh quote and EV.
         importDiagnostic.pages_fetched=oddsPagesFetched;
         importDiagnostic.pages_total=oddsPagesTotal;
         importDiagnostic.pagination_complete=oddsPaginationComplete;
@@ -1703,7 +1703,7 @@ export default defineHandler(async(event)=>{
       market_rejection_breakdown:marketRejectionBreakdown,
       fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
        archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
-       stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified match_results only · same country · no European archive":archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
+       stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified match_results only · same country and exact competition · no European archive":archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
