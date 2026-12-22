@@ -967,7 +967,9 @@ async function fetchAllBookmakerOdds(
 }
 
 const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
+const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v1.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 10;
 
 /**
  * Explicit fallback only: reserve calls for paginated odds, then spend any
@@ -982,10 +984,28 @@ export function calculateTeamHistoryRequestBudget(availableRequests: number, mis
   return Math.min(MAX_TEAM_HISTORY_REQUESTS_PER_SCAN, missing, Math.max(0, available - reserveForOdds));
 }
 
+/**
+ * Global Beta history lookups are explicitly user-triggered, never automatic.
+ * Require both provider quota counters to be known, and cap each run at ten
+ * per-team requests. No odds quota is involved in this analysis-only mode.
+ */
+export function calculateGlobalTeamHistoryRequestBudget(
+  dailyRemaining: number | null,
+  perMinuteRemaining: number | null,
+  missingTeams: number,
+): number {
+  if (dailyRemaining == null || perMinuteRemaining == null) return 0;
+  const daily = Number.isFinite(dailyRemaining) ? Math.max(0, Math.floor(dailyRemaining)) : 0;
+  const minute = Number.isFinite(perMinuteRemaining) ? Math.max(0, Math.floor(perMinuteRemaining)) : 0;
+  const missing = Number.isFinite(missingTeams) ? Math.max(0, Math.floor(missingTeams)) : 0;
+  return Math.min(MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN, daily, minute, missing);
+}
+
 async function fetchRecentTeamHistory(
   key: string,
   fixtures: Array<Record<string, unknown>>,
-  account: ApiFootballAccountStatus,
+  account: ApiFootballAccountStatus | null,
+  scanScope: ApiFootballScanScope = "europe",
 ): Promise<{
   rows: Array<Record<string, unknown>>;
   stats: {
@@ -1020,7 +1040,8 @@ async function fetchRecentTeamHistory(
   const missing: Array<[number, string]> = [];
 
   for (const [id] of teams) {
-    const raw = storage()?.getItem(TEAM_HISTORY_CACHE_PREFIX + id);
+    const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
+    const raw = storage()?.getItem(cachePrefix + id);
     let value: Record<string, unknown> | null = null;
     try {
       const parsed = raw ? JSON.parse(raw) : null;
@@ -1043,15 +1064,31 @@ async function fetchRecentTeamHistory(
     }
   }
 
-  // An unknown per-minute quota is not zero. Use the verified daily counter,
-  // but keep a hard cap and pace requests below the Pro 5-requests/second rate.
-  const dailyAvailable = account.requests_remaining;
-  const minuteAvailable = account.requests_per_minute_remaining;
+  // Global Beta fails closed unless both quota counters are explicitly known.
+  // Europe retains its existing shared-history fallback and odds reservation.
+  const dailyAvailable = account?.requests_remaining ?? null;
+  const minuteAvailable = account?.requests_per_minute_remaining ?? null;
   const available = dailyAvailable == null && minuteAvailable == null
     ? 0
     : Math.min(dailyAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES,
         minuteAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES);
-  const budget = calculateTeamHistoryRequestBudget(available, missing.length);
+  const globalSubscriptionVerified = scanScope !== "global" || account?.subscription_active === true;
+  const budget = scanScope === "global"
+    ? globalSubscriptionVerified
+      ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length)
+      : 0
+    : calculateTeamHistoryRequestBudget(available, missing.length);
+  if (missing.length > 0 && budget === 0 && !error) {
+    error = {
+      code: account?.subscription_active === false ? "PLAN_ACCESS" : account ? "RATE_LIMIT" : "PROVIDER_ERROR",
+      message: scanScope === "global"
+        ? account?.subscription_active !== true
+          ? "Global Beta nie pobrał historii, ponieważ status aktywnej subskrypcji API-Football nie został potwierdzony. Nie wysłano zapytań historii."
+          : "Global Beta nie pobrał historii, ponieważ limit dzienny lub minutowy API-Football jest wyczerpany albo nieznany. Nie wysłano zapytań historii."
+        : "Nie potwierdzono limitu API-Football; nie wysłano zapytań historii.",
+      http_status: null,
+    };
+  }
 
   for (const [id] of missing.slice(0, budget)) {
     try {
@@ -1083,18 +1120,22 @@ async function fetchRecentTeamHistory(
         const externalId = String(fixture["id"] ?? "").trim();
         const hs = Number(goals["home"]);
         const as = Number(goals["away"]);
+        const leagueType = String(league["type"] ?? "").trim();
+        const eligibleCompetition = scanScope === "global"
+          ? isEligibleApiFootballGlobalSeniorCompetition(country, competition, leagueType)
+          : isEuropeanFootballCountry(country) &&
+            isEligibleApiFootballSeniorCompetition(country, competition, "league");
         if (!externalId || !home || !away || !country || !competition ||
             !Number.isFinite(kickoff.getTime()) || kickoff.getTime() >= Date.now() ||
             !["FT", "AET", "PEN"].includes(status) || !Number.isInteger(hs) || !Number.isInteger(as) ||
-            !isEuropeanFootballCountry(country) ||
-            !isEligibleApiFootballSeniorCompetition(country, competition, "league") ||
-            isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
+            !eligibleCompetition || isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
             isWomensTeam(home + " " + away + " " + competition)) continue;
 
         accepted.push({
           external_id: externalId,
           team_id: String(id),
           competition,
+          league_type: leagueType,
           country,
           home_team: home,
           away_team: away,
@@ -1110,7 +1151,8 @@ async function fetchRecentTeamHistory(
       }
       completed++;
       try {
-        storage()?.setItem(TEAM_HISTORY_CACHE_PREFIX + id, JSON.stringify({ cachedAt: Date.now(), rows: accepted }));
+        const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
+        storage()?.setItem(cachePrefix + id, JSON.stringify({ cachedAt: Date.now(), rows: accepted }));
       } catch {
         // A blocked/full localStorage cannot stop the scan; this team will be retried.
       }
@@ -1694,9 +1736,25 @@ export async function prepareBrowserApiFootballScanInput(
   }
 
   if (scanScope === "global") {
-    // Global Beta deliberately consumes only the fixture + season-catalogue
-    // calls. It does not request odds, bookmaker fan-out, per-team history or
-    // Pro predictions; European odds-pagination cursors remain untouched.
+    // Default Global Beta remains fixture-only. Team history is an explicit
+    // user opt-in and uses a separate 12-hour cache, confirmed quota counters,
+    // a ten-request hard cap, and exact global senior-men competition checks.
+    // Odds, bookmaker fan-out, Pro predictions and Europe cursors stay untouched.
+    let account: ApiFootballAccountStatus | null = null;
+    let accountError: BrowserOddsError | undefined;
+    let history: Awaited<ReturnType<typeof fetchRecentTeamHistory>> | null = null;
+    if (includeBrowserHistory) {
+      try {
+        account = (await fetchApiFootballAccountStatus(key, false)).value;
+      } catch (error) {
+        accountError = providerError(error);
+      }
+      history = await fetchRecentTeamHistory(key, fixtureData.fixtures, account, "global");
+      if (accountError) {
+        history.stats.complete = false;
+        history.stats.error = accountError;
+      }
+    }
     return {
       api_football_source: "browser",
       api_football_date: date,
@@ -1713,6 +1771,9 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
       api_football_odds_complete: false,
+      ...(history ? { api_football_history: history.rows, api_football_history_stats: history.stats } : {}),
+      ...(includeBrowserHistory ? { api_football_account: account } : {}),
+      ...(accountError ? { api_football_account_error: accountError } : {}),
     };
   }
 
