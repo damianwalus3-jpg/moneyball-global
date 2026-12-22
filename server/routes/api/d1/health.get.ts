@@ -1,6 +1,7 @@
 import { defineHandler } from "nitro";
 import { apiFootballTransportMode, isApiFootballConfigured } from "../../../utils/api-football-transport";
 import { isOddsPapiKeyConfigured } from "../../../utils/d1-oddspapi";
+import { D1_RESULT_PROVIDERS } from "../../../utils/d1-result-provider-list";
 import { buildD1CouponFinanceIntegrityQuery } from "../../../utils/d1-coupon-finance";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
 import {
