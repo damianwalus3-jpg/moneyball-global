@@ -161,16 +161,17 @@ describe("selectFreshDecisionQuoteForCoupon", () => {
     expect(selectScanDecision(prediction, 1.4)?.odds).toBe(1.5);
   });
 
-  it("uses only the primary scan quote when its captured alternatives were truncated", () => {
+  it("uses a qualifying captured alternative even when the stored option list is truncated", () => {
     const prediction = {
       ...scanDecisionPrediction,
       data_coverage: {
         ...scanDecisionPrediction.data_coverage,
         decision_quote_id: "bwin-primary",
+        decision_quote_odds: 1.32,
         decision_quote_options_complete: false,
         decision_quote_options: [
           {
-            id: "unibet-not-complete", odds: 1.5, provider: "API-Football", bookmaker: "Unibet Belgium",
+            id: "unibet-captured-qualified", odds: 1.5, provider: "API-Football", bookmaker: "Unibet Belgium",
             phase: "prematch", suspended: false, mapped_market: "1X2", mapped_selection: "1",
             captured_at: "2026-12-18T09:56:00.000Z", provider_polled_at: "2026-12-18T09:56:00.000Z",
             price_timestamp: "2026-12-18T09:55:00.000Z",
@@ -178,9 +179,9 @@ describe("selectFreshDecisionQuoteForCoupon", () => {
         ],
       },
     };
-    expect(selectScanDecision(prediction)?.id).toBe("bwin-primary");
+    expect(selectScanDecision(prediction, 1.4)?.id).toBe("unibet-captured-qualified");
+    expect(selectScanDecision(prediction, 1.4)?.odds).toBe(1.5);
   });
-
   it("does not use a manual quote through the provider snapshot path", () => {
     expect(selectScanDecision({
       ...scanDecisionPrediction,
