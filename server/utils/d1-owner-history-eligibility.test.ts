@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "./d1-owner-history-eligibility";
+import { isEligibleApiFootballHistoryLookupRecord, isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "./d1-owner-history-eligibility";
 
 const base = {
   source: "FootyNomad",
@@ -132,6 +132,52 @@ describe("isEligibleOwnerVerifiedGlobalHistoryRecord", () => {
   it("does not widen the European owner-history gate", () => {
     expect(isEligibleOwnerVerifiedHistoryRecord({
       ...base, country: "United States", competition: "Major League Soccer",
+    })).toBe(false);
+  });
+});
+
+
+describe("isEligibleApiFootballHistoryLookupRecord", () => {
+  const base = {
+    country: "Brazil",
+    competition: "Serie A",
+    league_type: "League",
+    home_team: "Palmeiras",
+    away_team: "Santos",
+    gender: "men",
+  };
+
+  it("accepts named-country Global Beta senior leagues and cups with provider type", () => {
+    expect(isEligibleApiFootballHistoryLookupRecord({ ...base, scan_scope: "global" })).toBe(true);
+    expect(isEligibleApiFootballHistoryLookupRecord({
+      ...base, scan_scope: "global", competition: "Copa do Brasil", league_type: "Cup",
+    })).toBe(true);
+    expect(isEligibleApiFootballHistoryLookupRecord({
+      ...base, scan_scope: "global", country: "World", competition: "Copa Libertadores", league_type: "Cup",
+    })).toBe(true);
+  });
+
+  it("rejects unknown provider types, international friendlies, youth and women's history", () => {
+    expect(isEligibleApiFootballHistoryLookupRecord({
+      ...base, scan_scope: "global", league_type: "",
+    })).toBe(false);
+    expect(isEligibleApiFootballHistoryLookupRecord({
+      ...base, scan_scope: "global", competition: "International Friendly",
+    })).toBe(false);
+    expect(isEligibleApiFootballHistoryLookupRecord({
+      ...base, scan_scope: "global", competition: "U20 League",
+    })).toBe(false);
+    expect(isEligibleApiFootballHistoryLookupRecord({
+      ...base, scan_scope: "global", competition: "Women's League",
+    })).toBe(false);
+  });
+
+  it("keeps the Europe history importer geographically scoped", () => {
+    expect(isEligibleApiFootballHistoryLookupRecord({
+      ...base, scan_scope: "europe", country: "England", competition: "Premier League",
+    })).toBe(true);
+    expect(isEligibleApiFootballHistoryLookupRecord({
+      ...base, scan_scope: "europe", country: "Japan", competition: "J1 League",
     })).toBe(false);
   });
 });
