@@ -443,9 +443,10 @@ function Mecze(){
   },
   onError:(error:Error)=>toast.error("Nie udało się wykonać backtestu: "+error.message),
  });
+ const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
  const [quotaClock,setQuotaClock]=useState(()=>Date.now());
  const today=brusselsDateKey(new Date(quotaClock));
- const oddsContinuation=getBrowserApiFootballOddsContinuationState(today,quotaClock);
+ const oddsContinuation=getBrowserApiFootballOddsContinuationState(today,quotaClock,scanScope);
  useEffect(()=>{
   if(!oddsContinuation.pending)return;
   const interval=window.setInterval(()=>setQuotaClock(Date.now()),
@@ -456,7 +457,6 @@ function Mecze(){
  const autoCouponAttemptedScan=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
- const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(false);
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe")=>{
@@ -577,10 +577,6 @@ function Mecze(){
   onError:(e:Error)=>toast.error(e.message),
  });
  const startScan=()=>{
-  if(scanScope==="global"&&oddsContinuation.pending){
-   toast.error("Najpierw dokończ europejski pobór stron kursów. Global Beta nie może przejąć ani zmienić jego zapisanego kursora.");
-   return;
-  }
   if(oddsContinuation.blockedReason==="DAILY_LIMIT"){
    toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; kursy można wznowić po odnowieniu limitu.");
    return;
@@ -666,8 +662,8 @@ function Mecze(){
    description={scanScope==="global"?"GLOBAL: światowe ligi krajowe poziomu 1–2, wybrane puchary i rozgrywki klubowe seniorów mężczyzn. Historia modelu jest izolowana według kraju i rozgrywek; kursy oraz kupony GLOBAL mają osobny zakres od EUROPA.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
    actions={<div className="flex flex-col items-end gap-1">
     <div className="flex gap-1">
-     <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>{setScanScope("europe");setGlobalHistoryEnabled(false);}} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Europa</Button>
-     <Button size="sm" variant={scanScope==="global"?"default":"outline"} onClick={()=>setScanScope("global")} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Global</Button>
+     <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>{setScanScope("europe");setGlobalHistoryEnabled(false);}} disabled={scan.isPending}>Europa</Button>
+     <Button size="sm" variant={scanScope==="global"?"default":"outline"} onClick={()=>setScanScope("global")} disabled={scan.isPending}>Global</Button>
     </div>
     {scanScope==="global"&&<label className="flex w-full items-start gap-2 rounded-lg border border-border p-2 text-left text-xs leading-5">
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
