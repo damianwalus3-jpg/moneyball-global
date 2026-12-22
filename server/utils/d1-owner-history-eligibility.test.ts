@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isEligibleOwnerVerifiedHistoryRecord } from "./d1-owner-history-eligibility";
+import { isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "./d1-owner-history-eligibility";
 
 const base = {
   source: "FootyNomad",
@@ -90,6 +90,48 @@ describe("isEligibleOwnerVerifiedHistoryRecord", () => {
       ...base,
       source: "FootyNomad",
       competition: "Mato Grosso",
+    })).toBe(false);
+  });
+});
+
+
+describe("isEligibleOwnerVerifiedGlobalHistoryRecord", () => {
+  it("accepts verified domestic senior men's history from worldwide countries", () => {
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
+      ...base, country: "United States", competition: "Major League Soccer",
+    })).toBe(true);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
+      ...base, country: "Brazil", competition: "Serie A",
+    })).toBe(true);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
+      ...base, country: "Japan", competition: "J1 League",
+    })).toBe(true);
+  });
+
+  it("allows explicit continental senior club tournaments but not national-team events", () => {
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
+      ...base, country: "World", competition: "Copa Libertadores",
+    })).toBe(true);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
+      ...base, country: "World", competition: "FIFA World Cup",
+    })).toBe(false);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
+      ...base, country: "World", competition: "International Friendly",
+    })).toBe(false);
+  });
+
+  it("rejects unknown gender, country, source, women's, youth and reserve data", () => {
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, gender: "unknown", country: "USA" })).toBe(false);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, country: "", source: "API-Football" })).toBe(false);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, source: "manual", country: "USA" })).toBe(false);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, country: "USA", competition: "Women's League" })).toBe(false);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, country: "USA", away_team: "Chelsea U21" })).toBe(false);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, country: "USA", home_team: "Arsenal Reserves" })).toBe(false);
+  });
+
+  it("does not widen the European owner-history gate", () => {
+    expect(isEligibleOwnerVerifiedHistoryRecord({
+      ...base, country: "United States", competition: "Major League Soccer",
     })).toBe(false);
   });
 });
