@@ -111,6 +111,7 @@ export function parseSportScoreResults(
   if (String(envelope.sport ?? "").toLowerCase() !== "football") return [];
   if (envelope.date !== requestedUtcDate) return [];
   if (!Array.isArray(envelope.matches) || envelope.matches.length > 200) return [];
+  if (!Number.isSafeInteger(envelope.count) || envelope.count !== envelope.matches.length || envelope.count > 200) return [];
 
   const output: PublicScoreFixture[] = [];
   for (const row of envelope.matches) {
