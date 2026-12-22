@@ -33,22 +33,44 @@ function readDecisionCoverage(value: CouponDecisionQuotePrediction["data_coverag
   }
 }
 
+function toDecisionQuoteOption(value: unknown, market: string, selection: string): (ProviderOddsQuote & { id: string }) | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const id = String(row["id"] ?? "").trim();
+  const mappedMarket = String(row["mapped_market"] ?? "").trim().toUpperCase();
+  const mappedSelection = String(row["mapped_selection"] ?? "").trim().toUpperCase();
+  if (!id || mappedMarket !== market || mappedSelection !== selection) return null;
+  return {
+    id,
+    odds: row["odds"],
+    provider: row["provider"],
+    bookmaker: row["bookmaker"],
+    phase: row["phase"],
+    suspended: row["suspended"] === true || String(row["suspended"] ?? "").toLowerCase() === "true",
+    mapped_market: mappedMarket,
+    mapped_selection: mappedSelection,
+    captured_at: row["captured_at"],
+    provider_polled_at: row["provider_polled_at"],
+    price_timestamp: row["price_timestamp"],
+  };
+}
+
 /**
- * Return the exact quote snapshot already used by the completed model scan.
- * Coupon creation must not select a different/latest quote from the provider
- * cache: the scan decision, EV check and saved coupon leg must share one price.
- *
- * The snapshot is eligible only while the original scan decision and the
- * provider observation are still fresh. A later scan can create a new decision
- * snapshot without mutating the prediction's immutable first-quote audit lock.
+ * Select only from the confirmed quote snapshots captured by the completed scan.
+ * The coupon writer never queries API-Football or the provider-odds D1 cache again.
+ * When a complete option set exists, apply the coupon type's EV and odds floor to
+ * those same-scan prices; a truncated legacy set falls back to the scan's primary
+ * decision quote. The immutable first-quote audit lock is not changed.
  */
 export function selectFreshDecisionQuoteForCoupon(
   prediction: CouponDecisionQuotePrediction,
+  probabilityPercent: number,
   nowMs = Date.now(),
+  minimumExpectedValue = 0.03,
+  minimumOdds = 1,
 ): CouponDecisionQuote | null {
   const coverage = readDecisionCoverage(prediction.data_coverage);
-  if (!coverage) return null;
-  if (String(coverage["decision_quote_status"] ?? "").toUpperCase() !== "FRESH_CONFIRMED") {
+  if (!coverage || String(coverage["decision_quote_status"] ?? "").toUpperCase() !== "FRESH_CONFIRMED") {
     return null;
   }
 
@@ -71,27 +93,42 @@ export function selectFreshDecisionQuoteForCoupon(
     return null;
   }
 
-  const quote = {
+  const primary = toDecisionQuoteOption({
+    id,
     odds: coverage["decision_quote_odds"],
     provider,
     bookmaker,
     phase: coverage["decision_quote_phase"],
-    suspended: coverage["decision_quote_suspended"] === true ||
-      String(coverage["decision_quote_suspended"] ?? "").toLowerCase() === "true",
+    suspended: coverage["decision_quote_suspended"],
     mapped_market: market,
     mapped_selection: selection,
     captured_at: capturedAt,
     provider_polled_at: coverage["decision_quote_provider_polled_at"],
     price_timestamp: coverage["decision_quote_price_timestamp"],
-  };
-  if (!isFreshConfirmedProviderQuote(quote, nowMs)) return null;
+  }, market, selection);
+  if (!primary || !isFreshConfirmedProviderQuote(primary, nowMs)) return null;
+
+  const optionsComplete = coverage["decision_quote_options_complete"] === true ||
+    String(coverage["decision_quote_options_complete"] ?? "").toLowerCase() === "true";
+  const rawOptions = Array.isArray(coverage["decision_quote_options"])
+    ? coverage["decision_quote_options"] as unknown[]
+    : [];
+  const options = optionsComplete
+    ? rawOptions.map((option) => toDecisionQuoteOption(option, market, selection))
+      .filter((option): option is ProviderOddsQuote & { id: string } =>
+        option !== null && isFreshConfirmedProviderQuote(option, nowMs))
+    : [];
+  const selected = options.length
+    ? selectFreshCouponQuoteForExpectedValue(options, probabilityPercent, nowMs, minimumExpectedValue, minimumOdds)
+    : primary;
+  if (!selected) return null;
 
   return {
-    id,
-    odds: Number(quote.odds),
-    provider,
-    bookmaker,
-    capturedAt,
+    id: String(selected.id),
+    odds: Number(selected.odds),
+    provider: String(selected.provider ?? ""),
+    bookmaker: String(selected.bookmaker ?? ""),
+    capturedAt: String(selected.captured_at ?? ""),
     decidedAt,
   };
 }
