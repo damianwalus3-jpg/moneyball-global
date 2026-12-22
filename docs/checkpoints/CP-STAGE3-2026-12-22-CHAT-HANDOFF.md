@@ -237,3 +237,15 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Post-merge Cloudflare production deploy `51006888233`: SUCCESS. Read-only production health reported `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds each ready at 17/17 migrations with no missing tables. The migration markers remained complete and `production_cutover=false`.
 - No real Global Beta history supplement scan has been launched as part of this deployment. The user must reload the Android app, select Global Beta, tick the history option and run a manual scan to see actual added history. Do not claim that 56 missing-history fixtures have been resolved until that runtime report is observed.
 - **Stage 3 remains 94.0%.** The new code and production deployment close an implementation gate but not the authenticated Android runtime/coverage gate. Real production coupon settlement, a genuine winning payout, Android Europe scan with exact same-scan bookmaker quote use, authenticated finance/backup-restore E2E and owner-isolation/rollback proof are still open. Keep `production_cutover=false`.
+
+
+### 22 Dec 2026 — CI #3334 failure analysis and replacement PR #460
+
+- Moneyball CI #3334 (run `51007916045`) completed **FAILURE**. Unit tests passed: **89/89 files, 1059/1059 tests**. TypeScript failed with seven errors in `server/routes/api/d1/scan/run.post.ts`: quote declarations were scoped inside the frozen branch; `ProviderOddsQuote` has no `id`; and unknown `odds` values needed numeric normalization at D1 binds. Build/Cron/Wrangler steps were skipped as downstream of type-check failure.
+- The first branch had fallen one commit behind main and PR #458 became non-mergeable. Closed PR #458 without merging.
+- Recreated the fix from latest main (`678e645d2c51071cc02cf4743b53b19da674b64e`) on branch `fix/current-quote-snapshot-latest-main-20261222`.
+- Corrected declaration scope by placing exact-market quote matching and snapshot conversion before the frozen-prediction early exit. Removed unsupported provider quote `id` dependency; use deterministic identity built from provider/bookmaker/market/selection/price/capture time. Numeric quote odds are normalized before D1 binds.
+- Reintroduced helper and regression tests on the new branch. Commit: `7447995317844dffed75e055a4d0049c6e618c86`.
+- New PR #460 is open and mergeable, 3 commits ahead / 0 behind main at latest compare. CI workflow run had not yet appeared at the time of this checkpoint; do not claim type-check/build success until a fresh run completes.
+- Vercel free-plan daily API deployment limit (>100 deployments; retry after 24 hours) is still blocking Vercel previews. Do not treat this as a source-code failure. Cloudflare preview and production verification for latest PR #460 are pending.
+- Stage 3 remains **94.0%**. No merge or production rollout until full CI, Cloudflare preview and authenticated Android Europe scan confirm same-scan quote snapshot and coupon flow.
