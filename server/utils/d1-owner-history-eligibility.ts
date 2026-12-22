@@ -1,4 +1,5 @@
 import {
+  isEligibleApiFootballGlobalSeniorCompetition,
   isEligibleApiFootballSeniorCompetition,
   isEligibleDomesticSeniorLeague,
 } from "../../supabase/functions/_shared/domestic-league-scope";
@@ -48,6 +49,37 @@ export function isEligibleOwnerVerifiedHistoryRecord(
   }
   if (source === "api-football" || source === "api-football-history") {
     return isEligibleApiFootballSeniorCompetition(country, competition, "league");
+  }
+  return false;
+}
+
+
+/**
+ * Global Beta may use owner-verified history from any named country, but it
+ * still requires explicit senior-men metadata and exact country matching in
+ * summarizeTeamForm. European/open-source records retain their existing gate.
+ */
+export function isEligibleOwnerVerifiedGlobalHistoryRecord(
+  row: OwnerVerifiedHistorySourceRecord,
+): boolean {
+  const source = String(row.source ?? "").trim().toLowerCase();
+  const country = String(row.country ?? "").trim();
+  const competition = String(row.competition ?? "").trim();
+  const home = String(row.home_team ?? "").trim();
+  const away = String(row.away_team ?? "").trim();
+
+  if (!isMenGender(row.gender) || !country || !competition ||
+      !home || !away || home === away ||
+      isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
+      isWomensTeam(home + " " + away + " " + competition)) return false;
+
+  if (source === "footynomad" || source === "openmatchday") {
+    return isEligibleDomesticSeniorLeague(country, competition);
+  }
+  if (source === "api-football" || source === "api-football-history") {
+    const internationalClub = /\\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\\b/i.test(competition);
+    const cup = internationalClub || /\\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\\b/i.test(competition);
+    return isEligibleApiFootballGlobalSeniorCompetition(country, competition, cup ? "Cup" : "League");
   }
   return false;
 }
