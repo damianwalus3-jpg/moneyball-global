@@ -1482,8 +1482,8 @@ export default defineHandler(async(event)=>{
           decision_quote_decided_at:quote?now:null,
           decision_quote_market:quote?String(quote.mapped_market):null,
           decision_quote_selection:quote?String(quote.mapped_selection):null,
-          decision_quote_options_complete:quote?matchingQuotes.length<=20:false,
-          decision_quote_options:quote?matchingQuotes.slice(0,20).map(option=>({
+          decision_quote_options_complete:quote?matchingQuotes.length<=30:false,
+          decision_quote_options:quote?matchingQuotes.slice(0,30).map(option=>({
             id:String(option.id),odds:Number(option.odds),provider:String(option.provider),
             bookmaker:String(option.bookmaker),phase:String(option.phase),
             suspended:option.suspended===true||Number(option.suspended)===1,
