@@ -18,6 +18,7 @@ import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsC
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { canGenerateAutomaticCouponsAfterScan, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
+import { isGeographicEuropeCountry } from "../../../supabase/functions/_shared/geographic-europe";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -563,14 +564,15 @@ function Mecze(){
  };
  const matches=allMatches.filter(match=>{
   const rows=byMatch.get(String(match["id"]))??[];
-  const source=String(match["scan_source"]??"");
-  const sourceIsGlobal=source.includes("Global Beta");
-  const sourceIsEurope=source.includes("Europe");
+  const sourceIsGlobal=String(match["scan_source"]??"").includes("Global Beta");
   const hasGlobalRows=rows.some(predictionIsGlobal);
-  const hasEuropeRows=rows.some(row=>!predictionIsGlobal(row));
   const isGlobal=sourceIsGlobal||hasGlobalRows;
-  const isEurope=sourceIsEurope||hasEuropeRows||!isGlobal;
-  return scanScope==="global"?isGlobal:isEurope;
+  // Match rows are shared between the two scopes and their latest scan_run_id
+  // can change when Global Beta is run. Determine Europe from the canonical
+  // geographic-Europe/UEFA competition boundary, not the last scan source.
+  const isEuropeanScope=isGeographicEuropeCountry(match["country"])||
+    /\buefa\b/i.test(String(match["competition"]??""));
+  return scanScope==="global"?isGlobal:isEuropeanScope;
  });
  const bettingPredictions=predictions.filter(row=>{
   const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
