@@ -100,11 +100,12 @@ function teamHistoryMatch(
   away: string,
   homeId: number,
   awayId: number,
+  kickoffAt = "2026-12-10T18:00:00+00:00",
 ) {
   return {
     fixture: {
       id,
-      date: "2026-12-10T18:00:00+00:00",
+      date: kickoffAt,
       status: { short: "FT", long: "Match Finished" },
     },
     league: { id: id + 1000, name: competition, country, type: leagueType },
@@ -514,6 +515,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
         teamHistoryMatch(7002, "Brazil", "Copa do Brasil", "Cup", "Palmeiras", "Bahia", 2810, 9011),
         teamHistoryMatch(7003, "Brazil", "U20 League", "League", "Palmeiras U20", "Santos U20", 2810, 9012),
         teamHistoryMatch(7004, "Brazil", "International Friendly", "League", "Palmeiras", "Santos", 2810, 9010),
+        teamHistoryMatch(7006, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010, "2023-12-31T18:00:00+00:00"),
       ] }))
       .mockResolvedValueOnce(response({ errors: [], response: [
         teamHistoryMatch(7005, "Brazil", "Serie A", "League", "Flamengo", "Corinthians", 3810, 9013),
@@ -539,7 +541,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_history?.some(row => ["7003", "7004", "europe-only"].includes(String(row["external_id"])))).toBe(false);
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2, teams_requested: 2, teams_pending: 0,
-      fixtures_received: 5, cached_teams: 0, complete: true,
+      fixtures_received: 6, cached_teams: 0, complete: true,
     });
     expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v1.2810")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
