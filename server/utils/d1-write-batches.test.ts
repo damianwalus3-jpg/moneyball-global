@@ -25,14 +25,29 @@ describe("paced D1 write batches", () => {
     expect(db.batch).not.toHaveBeenCalled();
   });
 
-  it("fails closed when D1 reports a partial or failed batch", async () => {
+  it("reports the exact failing statement index and native D1 error without exposing bound values", async () => {
     const db = {
-      batch: vi.fn(async () => [{ success: true }, { success: false }]),
+      batch: vi.fn(async () => [
+        { success: true },
+        { success: false, error: "FOREIGN KEY constraint failed" },
+      ]),
     } as unknown as D1DatabaseBinding;
     const statements = Array.from({ length: 2 }, () => ({}) as D1Statement);
 
     await expect(runD1StatementBatches(db, statements, { batchSize: 2, pauseMs: 0 }))
-      .rejects.toThrow("D1_BATCH_FAILED");
+      .rejects.toThrow("D1_BATCH_FAILED: batch_offset=0; statement_index=1; statement_offset=1; error=FOREIGN KEY constraint failed");
+  });
+
+  it("reports the global statement offset when a later batch fails", async () => {
+    const db = {
+      batch: vi.fn()
+        .mockResolvedValueOnce([{ success: true }, { success: true }])
+        .mockResolvedValueOnce([{ success: false, error: "FOREIGN KEY constraint failed" }]),
+    } as unknown as D1DatabaseBinding;
+    const statements = Array.from({ length: 3 }, () => ({}) as D1Statement);
+
+    await expect(runD1StatementBatches(db, statements, { batchSize: 2, pauseMs: 0 }))
+      .rejects.toThrow("batch_offset=2; statement_index=0; statement_offset=2; error=FOREIGN KEY constraint failed");
   });
 
   it("does not hide an underlying D1 overload error", async () => {
