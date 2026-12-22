@@ -1072,14 +1072,19 @@ async function fetchRecentTeamHistory(
     ? 0
     : Math.min(dailyAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES,
         minuteAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES);
+  const globalSubscriptionVerified = scanScope !== "global" || account?.subscription_active === true;
   const budget = scanScope === "global"
-    ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length)
+    ? globalSubscriptionVerified
+      ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length)
+      : 0
     : calculateTeamHistoryRequestBudget(available, missing.length);
   if (missing.length > 0 && budget === 0 && !error) {
     error = {
-      code: account?.subscription_active === false ? "PLAN_ACCESS" : "RATE_LIMIT",
+      code: account?.subscription_active === false ? "PLAN_ACCESS" : account ? "RATE_LIMIT" : "PROVIDER_ERROR",
       message: scanScope === "global"
-        ? "Global Beta nie pobrał historii, ponieważ limit dzienny lub minutowy API-Football jest nieaktywny, wyczerpany albo nieznany. Nie wysłano zapytań historii."
+        ? account?.subscription_active !== true
+          ? "Global Beta nie pobrał historii, ponieważ status aktywnej subskrypcji API-Football nie został potwierdzony. Nie wysłano zapytań historii."
+          : "Global Beta nie pobrał historii, ponieważ limit dzienny lub minutowy API-Football jest wyczerpany albo nieznany. Nie wysłano zapytań historii."
         : "Nie potwierdzono limitu API-Football; nie wysłano zapytań historii.",
       http_status: null,
     };
