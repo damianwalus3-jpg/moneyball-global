@@ -3,8 +3,9 @@ import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1Dat
 import { runD1StatementBatches } from "../../../../utils/d1-write-batches";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
-import { isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
+import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
@@ -87,13 +88,11 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,scanId:s
     const leagueType=String(x["league_type"]??"").trim();
     const home=String(x["home_team"]??"").trim(),away=String(x["away_team"]??"").trim();
     const kickoff=new Date(String(x["kickoff_at"]??"")),hs=Number(x["home_score"]),as=Number(x["away_score"]);
-    const eligibleCompetition=scanScope==="global"
-      ?isEligibleApiFootballGlobalSeniorCompetition(country,competition,leagueType)
-      :isEligibleApiFootballSeniorCompetition(country,competition,leagueType||"League");
+    const eligibleHistory=isEligibleApiFootballHistoryLookupRecord({
+      scan_scope:scanScope,country,competition,league_type:leagueType,home_team:home,away_team:away,gender:"men",
+    });
     if(!id||!country||!competition||!home||!away||home===away||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||
-      !Number.isSafeInteger(hs)||hs<0||!Number.isSafeInteger(as)||as<0||!eligibleCompetition||
-      (scanScope==="europe"&&!isEuropeanFootballCountry(country))||
-      isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
+      !Number.isSafeInteger(hs)||hs<0||!Number.isSafeInteger(as)||as<0||!eligibleHistory)continue;
     rows.set(id,{competition,country,home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),home_score:hs,away_score:as});
   }
   stats.fixtures_received=raw.length;
