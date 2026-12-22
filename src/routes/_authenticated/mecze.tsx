@@ -1160,6 +1160,7 @@ function Mecze(){
   {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description="Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów." action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
    {matches.map(match=>{
     const rows=byMatch.get(String(match["id"]))??[];
+    const matchIsGlobalBeta=String(match["scan_source"]??"").includes("Global Beta");
     const verifiedResult=getVerifiedD1MatchResult(match);
     const providerForecast=providerForecastByMatch.get(String(match["id"]))??rows.map(row=>{
      const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
@@ -1171,7 +1172,7 @@ function Mecze(){
     const homeFormSnapshot=matchCoverage["home_form"]&&typeof matchCoverage["home_form"]==="object"?matchCoverage["home_form"] as R:{};
     const awayFormSnapshot=matchCoverage["away_form"]&&typeof matchCoverage["away_form"]==="object"?matchCoverage["away_form"] as R:{};
     return <article key={String(match["id"])} data-status={String(match["status"] ?? "").toLowerCase()} className="surface-card match-card p-4">
-     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="mt-2 flex flex-wrap items-center gap-2"><span className="num text-xs text-muted-foreground">{when(match["kickoff_at"])}</span><Badge variant={matchStatusVariant(match["status"])}>{matchStatus(match["status"])}</Badge>{String(match["scan_source"]??"").includes("Global Beta")&&<Badge variant="outline">GLOBAL BETA · ANALIZA</Badge>}</div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
+     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="mt-2 flex flex-wrap items-center gap-2"><span className="num text-xs text-muted-foreground">{when(match["kickoff_at"])}</span><Badge variant={matchStatusVariant(match["status"])}>{matchStatus(match["status"])}</Badge>{String(match["scan_source"]??"").includes("Global Beta")&&<Badge variant="outline">GLOBAL BETA · ANALIZA</Badge>}</div></div><Badge variant="outline">{rows.length} {matchIsGlobalBeta?"prognoz modelu":"prognoz"}</Badge></div>
      {verifiedResult&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-muted/40 p-3"><Badge variant="success">WYNIK POTWIERDZONY</Badge><strong className="num text-2xl tabular-nums">{verifiedResult.homeScore}:{verifiedResult.awayScore}</strong><span className="text-xs text-muted-foreground">{verifiedResult.source?"Źródło: "+verifiedResult.source:"Źródło: potwierdzone"}{verifiedResult.finishedAt?" · "+when(verifiedResult.finishedAt):""}</span></div>}
      {providerForecast&&<div className="mt-3 rounded-lg border border-border bg-muted/30 p-3">
       <div className="text-xs font-semibold">API-Football Pro · niezależna prognoza (nie wpływa na typ Moneyball)</div>
@@ -1227,10 +1228,11 @@ function Mecze(){
        </div>;
       })}
      </div>}
-     {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
+     {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":matchIsGlobalBeta?"Brak prognozy Global Beta: wymagane są co najmniej 4 zweryfikowane mecze każdej drużyny i pokrycie historii 55% w tym samym kraju. W tym trybie kursy nie są pobierane.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
        const odds=num(p["odds"]),prob=num(p["probability"]),chosen=p["verdict"]==="WYBRANY";
+        const isGlobalAnalysis=cov["global_analysis_only"]===true||String(cov["global_analysis_only"]??"").toLowerCase()==="true";
         const decisionQuoteStatus=String(cov["decision_quote_status"]??"");
         const decisionOdds=decisionQuoteStatus
          ?decisionQuoteStatus==="FRESH_CONFIRMED"?num(cov["decision_quote_odds"]):null
@@ -1239,27 +1241,33 @@ function Mecze(){
         const decisionMetrics=decisionQuoteStatus==="FRESH_CONFIRMED"
          ?calculateQuoteMetrics(prob,decisionOdds,5)
          :null;
-        const ev=decisionQuoteStatus==="FRESH_CONFIRMED"
+        const ev=isGlobalAnalysis?null:decisionQuoteStatus==="FRESH_CONFIRMED"
          ?decisionMetrics?.ev_percent??null
          :decisionQuoteStatus==="NO_FRESH_QUOTE"
           ?null
           :historicalMetrics.ev_percent;
-        const quoteOddsLabel=decisionQuoteStatus==="FRESH_CONFIRMED"
-         ?"Świeży kurs do decyzji"
-         :decisionQuoteStatus==="NO_FRESH_QUOTE"
-          ?"Brak świeżego kursu"
-          :"Kurs zapisany (historyczny)";
-        const evLabel=decisionQuoteStatus==="FRESH_CONFIRMED"
-         ?"EV przy świeżym kursie · surowe P"
-         :decisionQuoteStatus==="NO_FRESH_QUOTE"
-          ?"EV bieżące — brak kursu"
-          :"EV historyczne przy zapisanym kursie";
-        const returnLabel=decisionQuoteStatus==="FRESH_CONFIRMED"
-         ?"Zwrot brutto z 5 €"
-         :decisionQuoteStatus==="NO_FRESH_QUOTE"
-          ?"Zwrot — brak kursu"
-          :"Zwrot brutto przy zapisanym kursie";
-        const gross=decisionQuoteStatus==="FRESH_CONFIRMED"
+        const quoteOddsLabel=isGlobalAnalysis
+         ?"Kursy pominięte w Global Beta"
+         :decisionQuoteStatus==="FRESH_CONFIRMED"
+          ?"Świeży kurs do decyzji"
+          :decisionQuoteStatus==="NO_FRESH_QUOTE"
+           ?"Brak świeżego kursu"
+           :"Kurs zapisany (historyczny)";
+        const evLabel=isGlobalAnalysis
+         ?"EV nie jest obliczane"
+         :decisionQuoteStatus==="FRESH_CONFIRMED"
+          ?"EV przy świeżym kursie · surowe P"
+          :decisionQuoteStatus==="NO_FRESH_QUOTE"
+           ?"EV bieżące — brak kursu"
+           :"EV historyczne przy zapisanym kursie";
+        const returnLabel=isGlobalAnalysis
+         ?"Kupony wyłączone"
+         :decisionQuoteStatus==="FRESH_CONFIRMED"
+          ?"Zwrot brutto z 5 €"
+          :decisionQuoteStatus==="NO_FRESH_QUOTE"
+           ?"Zwrot — brak kursu"
+           :"Zwrot brutto przy zapisanym kursie";
+        const gross=isGlobalAnalysis?null:decisionQuoteStatus==="FRESH_CONFIRMED"
          ?decisionMetrics?.potential_return??null
          :decisionQuoteStatus==="NO_FRESH_QUOTE"
           ?null
@@ -1271,7 +1279,7 @@ function Mecze(){
         ?calculateQuoteMetrics(modelCalibration.effective_probability,decisionOdds,5).ev_percent
         :null;
        return <div key={String(p["id"])} className="match-prediction-card">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={chosen?"success":"destructive"}>{chosen?"ZATWIERDZONY":"ODRZUCONY"}</Badge></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={isGlobalAnalysis?"outline":chosen?"success":"destructive"}>{isGlobalAnalysis?"ANALIZA · BEZ KURSU":chosen?"ZATWIERDZONY":"ODRZUCONY"}</Badge></div>
         {cov["odds_locked"]===true&&<div className="mt-1 text-xs text-muted-foreground">Pierwszy kurs zachowany do audytu: {val(cov["odds_bookmaker"])} · {fmtOdds(odds)} · {when(cov["odds_captured_at"])}</div>}
         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
          <div><span className="text-muted-foreground">Model Poissona · surowe P</span><div className="num font-semibold">{fmtPct(prob)}</div></div>
@@ -1280,7 +1288,8 @@ function Mecze(){
          <div><span className="text-muted-foreground">{returnLabel}</span><div className="num font-semibold">{gross==null?"—":gross.toFixed(2)+" €"}</div></div>
         </div>
         {decisionQuoteStatus==="FRESH_CONFIRMED"&&<div className="mt-1 text-xs text-muted-foreground">Kurs do bieżącej decyzji: {val(cov["decision_quote_bookmaker"])} · {when(cov["decision_quote_captured_at"])}</div>}
-        {decisionQuoteStatus==="NO_FRESH_QUOTE"&&<div className="mt-1 text-xs text-warning">Brak aktualnego potwierdzonego kursu. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu.</div>}
+        {!isGlobalAnalysis&&decisionQuoteStatus==="NO_FRESH_QUOTE"&&<div className="mt-1 text-xs text-warning">Brak aktualnego potwierdzonego kursu. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu.</div>}
+        {isGlobalAnalysis&&<div className="mt-1 text-xs text-muted-foreground">Prognoza wyłącznie badawcza. Nie jest typem bukmacherskim i nie może trafić do MAIN, MEGA ani JACKPOT.</div>}
         {modelCalibration&&<div className="mt-2 rounded-md border border-border/70 bg-muted/30 p-2 text-xs">
          <div className="font-semibold">P do doboru kuponu po korekcie wiarygodności rynku: {modelCalibration.effective_probability.toFixed(1)}%</div>
          {decisionMetrics&&<div className="mt-1 font-semibold">EV po korekcie P do doboru kuponu: {calibratedDecisionEv==null?"—":(calibratedDecisionEv>0?"+":"")+calibratedDecisionEv.toFixed(2)+"%"}</div>}
@@ -1290,7 +1299,7 @@ function Mecze(){
         </div>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isLoading&&<p className="mt-1 text-[11px] text-muted-foreground">Pobieram kalibrację rynku…</p>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isError&&<p className="mt-1 text-[11px] text-warning">Nie udało się odczytać profilu kalibracji. P surowe nie jest tu przedstawiane jako prawdopodobieństwo po korekcie.</p>}
-        <p className="mt-1 text-[11px] text-muted-foreground">EV przy świeżym kursie pokazuje wynik surowego P modelu. EV po korekcie pokazuje P używane przy doborze kuponu. Pierwszy kurs i jego historyczne EV pozostają niezmienne. Zapis kuponu ponownie weryfikuje aktualną cenę.</p>
+        {!isGlobalAnalysis&&<p className="mt-1 text-[11px] text-muted-foreground">EV przy świeżym kursie pokazuje wynik surowego P modelu. EV po korekcie pokazuje P używane przy doborze kuponu. Pierwszy kurs i jego historyczne EV pozostają niezmienne. Zapis kuponu ponownie weryfikuje aktualną cenę.</p>}
 
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{val(p["rejection_reason"]??p["rationale"])}</p>
        </div>;
