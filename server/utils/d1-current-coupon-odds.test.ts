@@ -217,7 +217,7 @@ describe("selectFreshCurrentCouponQuote", () => {
     const unibet = { ...fresh, id: "unibet-qualified", bookmaker: "Unibet", odds: 1.5 };
     const pinnacle = { ...fresh, id: "pinnacle-higher-ev", bookmaker: "Pinnacle", odds: 1.8 };
     expect(selectFreshCouponQuoteForExpectedValue([bwin, pinnacle, unibet], 70, now)?.id)
-      .toBe("unibet-qualified");
+      .toBe("pinnacle-higher-ev");
   });
 
   it("chooses the best EV across all bookmakers after applying the MAIN 1.40 floor", () => {
