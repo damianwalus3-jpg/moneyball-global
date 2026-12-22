@@ -47,6 +47,16 @@ describe("app-discovered European fixture reconciliation", () => {
     });
   });
 
+  it("falls back to the legacy league field when competition is empty", () => {
+    expect(mapStoredDiscoveredFixture(stored({
+      competition: null,
+      league: "Premier League",
+    }), DAY)).toMatchObject({
+      competition: "Premier League",
+      country: "England",
+    });
+  });
+
   it("rejects wrong-day, non-European, women's, youth and historical-source rows", () => {
     expect(mapStoredDiscoveredFixture(stored({ kickoff_at: "2026-12-23T00:00:00.000Z" }), DAY)).toBeNull();
     expect(mapStoredDiscoveredFixture(stored({ country: "Brazil" }), DAY)).toBeNull();
