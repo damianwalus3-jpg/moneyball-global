@@ -169,15 +169,21 @@ export function selectOpenLigaDbShortcut(
 ): string | null {
   const country = normalizeResultTeam(match.country);
   const competition = normalizeResultTeam(match.competition);
+  const kickoff = typeof match.kickoff_at === "string" ? match.kickoff_at : "";
+  const seasonDate = kickoff.slice(0, 10);
+  const hasValidSeasonDate = /^\d{4}-\d{2}-\d{2}$/.test(seasonDate) &&
+    Number.isFinite(Date.parse(seasonDate + "T12:00:00Z"));
 
   // Exact live-verified OpenLigaDB competition shortcuts for the 2026/27 season.
   // UEFA competitions are matched by competition title, not a club's country.
-  if (/\bchampions league\b/.test(competition) && !/\bwomen|female\b/.test(competition)) return "ucl";
+  if (/\bchampions league\b/.test(competition) && !/\bwomen|female\b/.test(competition)) {
+    return hasValidSeasonDate ? "ucl" : null;
+  }
   if (/\bconference league\b/.test(competition) && !/\bwomen|female\b/.test(competition)) {
-    return "uecl" + openLigaDbSeason(match.kickoff_at);
+    return hasValidSeasonDate ? "uecl" + openLigaDbSeason(seasonDate) : null;
   }
   if (/\beuropa league\b/.test(competition) && !/\bwomen|female\b/.test(competition)) {
-    return "uel" + openLigaDbSeason(match.kickoff_at);
+    return hasValidSeasonDate ? "uel" + openLigaDbSeason(seasonDate) : null;
   }
 
   if (country === "germany" || country === "deutschland") {
