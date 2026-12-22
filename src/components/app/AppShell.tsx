@@ -103,7 +103,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Brand compact />
         <div className="min-w-0 flex-1 pl-2">
           <div className="truncate text-xs font-semibold text-foreground">{activeNavigation?.label ?? "Centrum"}</div>
-          <div className="eyebrow mt-0.5 text-[9px] tracking-[0.13em] text-muted-foreground">MONEYBALL · EUROPE</div>
+          <div className="eyebrow mt-0.5 text-[9px] tracking-[0.13em] text-muted-foreground">MONEYBALL · FOOTBALL INTELLIGENCE</div>
         </div>
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/20 bg-primary/5 px-2 py-1.5 text-[9px] font-bold tracking-wide text-primary"><span className="size-1.5 rounded-full bg-primary" /> CET</span>
       </header>
