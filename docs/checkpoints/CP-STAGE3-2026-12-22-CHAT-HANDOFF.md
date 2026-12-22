@@ -288,3 +288,12 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Cloudflare production deploy workflow #1655 (run `51009310071`) was **CANCELLED** after the four additive D1 migrations succeeded. Its test step was cancelled and type-check/build/deploy/SQL smoke tests/database migration verification steps were skipped. This is not a successful deployment. Logs show the test process was explicitly cancelled while tests were still running.
 - The earlier PR preview deployed successfully, but unauthenticated fetch returned `login_required`; authenticated app scan and coupon flow remain unverified.
 - Current Stage 3 remains **94.0%**. The next safe step is a fresh controlled production deployment run, then verify all four D1 DBs and 17 migrations, production SQL smoke tests, and an authenticated Android Europe scan proving the fresh decision quote snapshot is used by coupon generation. Do not count D1 migrations alone as completed production rollout.
+
+
+### Production rollout verified — 22 Dec 2026
+
+- Deployment workflow #1655 (run `51009310071`, attempt 2) completed **SUCCESS** on main commit `a6cbf47ca43bbfdf2ad0a9dfeff019d2ab50f9e1`.
+- Confirmed successful gates: additive D1 migrations on all four production databases; geographic Europe-scope helper test; Supabase Edge Functions type-check; full tests; API-Football egress relay syntax validation; TypeScript; Cloudflare Worker build; generated Cron Trigger/scheduled handler validation; production Cloudflare deployment; read-only archive-backtest SQL smoke tests; verification of all four production D1 databases and seventeen migrations.
+- Post-merge CI #3342 also completed **SUCCESS** (tests, TypeScript, build, Cron validation, Wrangler dry-run).
+- Stage 3 server-side deployment and database gates are now verified. Stage 3 progress is recorded as **98%**. Remaining 2% is the authenticated Android end-to-end acceptance test: sign in, run today's Europe scan, confirm current quote snapshots appear and coupon generation uses the refreshed evidence. This needs a real authenticated app session on the user's device; do not claim it has been run by automation.
+- Production deployment is complete; no further code change is required before the device acceptance test unless that test exposes a defect.
