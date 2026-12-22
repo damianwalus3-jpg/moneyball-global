@@ -1217,7 +1217,9 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
  // avoids spending provider quota on a request that D1 is guaranteed to reject.
  const today=brusselsDateKey();
  const latestScan=await fetchD1LatestScanRun();
- if(latestScan?.scan_date===today&&latestScan.status==="started"){
+ const latestIsGlobal=String(latestScan?.source??"").includes("Global Beta");
+ const latestMatchesScope=scanScope==="global"?latestIsGlobal:!latestIsGlobal;
+ if(latestMatchesScope&&latestScan?.scan_date===today&&latestScan.status==="started"){
   const startedAt=Date.parse(latestScan.started_at);
   const elapsed=Date.now()-startedAt;
   if(Number.isFinite(startedAt)&&elapsed>=0&&elapsed<10*60*1000){
@@ -1225,17 +1227,16 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
    throw new Error("Poprzedni skan MONEYBALL nadal trwa. Spróbuj ponownie po "+next+"; nie pobieram kolejnych stron, żeby nie zużyć limitu API ani nie zgubić kursów.");
   }
  }
- if(scanScope==="europe"){
-  reconcileBrowserApiFootballOddsCursor({
-   date:today,
-   status:latestScan?.status??"",
-   notes:latestScan?.notes??null,
-  });
- }
+ reconcileBrowserApiFootballOddsCursor({
+  date:today,
+  status:latestMatchesScope?latestScan?.status??"": "",
+  notes:latestMatchesScope?latestScan?.notes??null:null,
+  scope:scanScope,
+ });
 
  // The provider fetch writes its page cursor incrementally. Treat that cursor
  // as a transaction: restore it if D1 rejects or fails to commit this payload.
- const cursorBefore=snapshotBrowserApiFootballOddsCursor();
+ const cursorBefore=snapshotBrowserApiFootballOddsCursor(scanScope);
  try{
   // API history requests are available only as an explicit manual Global Beta opt-in.
   // Normal Europe scanning and automatic daily runs never request per-team history here.
@@ -1244,7 +1245,7 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
   );
   return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
  }catch(error){
-  restoreBrowserApiFootballOddsCursor(cursorBefore);
+  restoreBrowserApiFootballOddsCursor(cursorBefore,scanScope);
   throw error;
  }
 }
