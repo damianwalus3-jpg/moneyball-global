@@ -127,6 +127,11 @@ describe("cross-provider API-Football team matching", () => {
     expect(isUpcomingPreMatchFixture("finished", "2026-12-16T17:00:00.000Z", now)).toBe(false);
     expect(isUpcomingPreMatchFixture("live", "2026-12-16T18:30:00.000Z", now)).toBe(false);
     expect(isUpcomingPreMatchFixture("scheduled", "not-a-date", now)).toBe(false);
+    // TBD kickoffs commonly use midnight placeholders; keep them in today's
+    // analysis even when the placeholder time has already passed.
+    expect(isUpcomingPreMatchFixture("time_to_be_defined", "2026-12-16T00:00:00.000Z", now)).toBe(true);
+    expect(isUpcomingPreMatchFixture("time_to_be_defined", "2026-12-17T00:00:00.000Z", now)).toBe(true);
+    expect(isUpcomingPreMatchFixture("time_to_be_defined", "2026-12-15T22:00:00.000Z", now)).toBe(false);
   });
 
 });
