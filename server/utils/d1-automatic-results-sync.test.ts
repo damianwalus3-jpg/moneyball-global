@@ -359,6 +359,17 @@ describe("independent alternate pair confirmation when both primary feeds are mi
     });
   });
 
+  it("allows an exact TheSportsDB daily observation to confirm another distinct provider", () => {
+    expect(confirmD1IndependentAlternatePair(match, [
+      { fixtures: [fixture("OpenLigaDB")] },
+      { fixtures: [fixture("TheSportsDB")] },
+    ])).toEqual({
+      result: { home: 2, away: 1, status: "finished" },
+      confirmedBy: "OpenLigaDB+TheSportsDB",
+      failure: null,
+    });
+  });
+
   it("uses OpenMatchday consensus as one independent observation", () => {
     expect(confirmD1IndependentAlternatePair(match, [
       {
