@@ -393,6 +393,7 @@ function Mecze(){
  const autoCouponAttemptedScan=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
+ const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null)=>{
   const attemptKey=scanRunId??brusselsDateKey();
@@ -431,7 +432,7 @@ function Mecze(){
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
  const scan=useMutation({
-  mutationFn:runD1DailyScan,
+  mutationFn:(scope:"europe"|"global")=>runD1DailyScan(scope),
   onSuccess:(result:D1ScanResult)=>{
    const oddsTier=result.selected_odds_by_bookmaker_tier;
    const oddsSummary=oddsTier
@@ -462,12 +463,12 @@ function Mecze(){
     ["cache D1",result.daily_feed_fixtures_added],
     ["zapisane",result.persisted_fixtures_added],
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" +"+count).join(", ");
-   toast.success("Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
+   toast.success((result.global_analysis_only?"GLOBAL BETA · analiza bez kursów i kuponów · ":"")+"Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
     (fixtureFilterSummary?" · odfiltrowane przez API: "+fixtureFilterSummary:"")+
     (extraFixtureSummary?" · dodatkowe źródła: "+extraFixtureSummary:"")+oddsSummary+
     (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
-   if(coverage&&coverage.analyzed>0&&coverage.with_fresh_quotes===0){
+   if(!result.global_analysis_only&&coverage&&coverage.analyzed>0&&coverage.with_fresh_quotes===0){
     toast.info("Analiza modelowa została wykonana dla "+coverage.analyzed+" meczów"+(coverage.with_model_picks>0?"; model wyliczył prognozy dla "+coverage.with_model_picks:"")+"; nie znaleziono świeżych potwierdzonych kursów. Brak zatwierdzonych typów wynika z braku ceny do sprawdzenia EV, a nie z pominięcia analizy.");
    }
    // The scan request has completed. Refreshes and coupon generation are
@@ -479,7 +480,9 @@ function Mecze(){
     client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
     client.invalidateQueries({queryKey:["live-d1-statistics"]}),
    ]);
-   if(canGenerateAutomaticCouponsAfterScan({
+   if(result.global_analysis_only||result.scan_scope==="global"){
+    toast.info("Global Beta zapisuje wyłącznie eksperymentalną analizę modelową. Nie pobiera kursów, nie zatwierdza typów i nie uruchamia generatora kuponów.");
+   }else if(canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
     historyComplete:result.history_sync?.complete,
    })){
@@ -489,12 +492,16 @@ function Mecze(){
      result.api_football_odds_complete===false?"kursy bukmacherskie — "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??0)+" stron":""
      ,result.history_sync?.complete===false?"historia drużyn — pozostało "+result.history_sync.teams_pending+" zespołów":""
     ].filter(Boolean);
-    toast.info("Kupony odroczone do zakończenia pobierania danych: "+pendingReasons.join("; ")+". Dokończ pobieranie, a generator uruchomi się po pełnym skanie.");
+    if(pendingReasons.length)toast.info("Kupony odroczone do zakończenia pobierania danych: "+pendingReasons.join("; ")+". Dokończ pobieranie, a generator uruchomi się po pełnym skanie.");
    }
   },
   onError:(e:Error)=>toast.error(e.message),
  });
  const startScan=()=>{
+  if(scanScope==="global"&&oddsContinuation.pending){
+   toast.error("Najpierw dokończ europejski pobór stron kursów. Global Beta nie może przejąć ani zmienić jego zapisanego kursora.");
+   return;
+  }
   if(oddsContinuation.blockedReason==="DAILY_LIMIT"){
    toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; kursy można wznowić po odnowieniu limitu.");
    return;
@@ -513,8 +520,8 @@ function Mecze(){
     toast.error("Najpierw wklej i zapisz klucz API-Football.");
     return;
    }
-   autoScanAttemptedDate.current=today;
-   scan.mutate();
+   if(scanScope==="europe")autoScanAttemptedDate.current=today;
+   scan.mutate(scanScope);
   }catch(e){
    toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");
   }
@@ -532,7 +539,7 @@ function Mecze(){
   autoScanAttemptedDate.current=today;
   if(shouldRunEuropeDailyScan(latestScanQuery.data,today)){
    toast.info("Automatycznie uruchamiam dzienny skan europejskich lig.");
-   scan.mutate();
+   scan.mutate("europe");
   }
  },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  if(query.isPending)return <PageLoader/>;
@@ -551,19 +558,26 @@ function Mecze(){
  const liveMatches=matches.filter(match=>["live","inplay","1h","2h","ht","et","p"].includes(String(match["status"]??"").toLowerCase())).length;
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
-  <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
-   description="Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."
-   actions={<div className="flex flex-col items-end gap-1"><Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>{oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}</div>}/>
+  <PageHeader eyebrow={scanScope==="global"?"Global Beta · terminarz światowy · analiza eksperymentalna":"Terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
+   description={scanScope==="global"?"GLOBAL BETA: światowe krajowe ligi i puchary seniorów mężczyzn oraz wybrane rozgrywki klubowe. Ten tryb pobiera terminarz i analizuje tylko zweryfikowaną historię tej samej drużyny i kraju; nie pobiera kursów, nie zatwierdza typów i nie generuje kuponów.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
+   actions={<div className="flex flex-col items-end gap-1">
+    <div className="flex gap-1">
+     <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>setScanScope("europe")} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Europa</Button>
+     <Button size="sm" variant={scanScope==="global"?"default":"outline"} onClick={()=>setScanScope("global")} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Global · Beta</Button>
+    </div>
+    <Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null||(scanScope==="global"&&oddsContinuation.pending)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":scanScope==="global"?"Uruchom Global Beta":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
+    {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}
+   </div>}/>
   <details className="settings-disclosure mb-4" open={!apiKeySaved}>
    <summary>
     <span className="min-w-0">
      <span className="block text-sm">API-Football · klucz zapisany lokalnie</span>
-     <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{apiKeySaved?"Klucz jest zapisany na tym urządzeniu":"Wymagany do pobrania terminarza i kursów"}</span>
+     <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{apiKeySaved?"Klucz jest zapisany na tym urządzeniu":scanScope==="global"?"Wymagany do pobrania globalnego terminarza":"Wymagany do pobrania terminarza i kursów"}</span>
     </span>
     <Badge variant={apiKeySaved?"success":"warning"}>{apiKeySaved?"ZAPISANY":"WYMAGANY"}</Badge>
    </summary>
    <div className="space-y-3 border-t border-border p-3 sm:p-4">
-    <p className="text-xs leading-5 text-muted-foreground">Klucz służy do pobrania terminarza i dostępnych kursów z API-Football. Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
+    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"Global Beta używa klucza wyłącznie do pobrania terminarza i katalogu rozgrywek; nie wysyła zapytań o kursy.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
     <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
     <div className="flex flex-wrap items-center gap-2">
      <Button size="sm" onClick={saveKey} disabled={!apiKeyInput.trim()}>Zapisz na tym urządzeniu</Button>
@@ -1139,7 +1153,7 @@ function Mecze(){
     const homeFormSnapshot=matchCoverage["home_form"]&&typeof matchCoverage["home_form"]==="object"?matchCoverage["home_form"] as R:{};
     const awayFormSnapshot=matchCoverage["away_form"]&&typeof matchCoverage["away_form"]==="object"?matchCoverage["away_form"] as R:{};
     return <article key={String(match["id"])} data-status={String(match["status"] ?? "").toLowerCase()} className="surface-card match-card p-4">
-     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="mt-2 flex flex-wrap items-center gap-2"><span className="num text-xs text-muted-foreground">{when(match["kickoff_at"])}</span><Badge variant={matchStatusVariant(match["status"])}>{matchStatus(match["status"])}</Badge></div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
+     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="mt-2 flex flex-wrap items-center gap-2"><span className="num text-xs text-muted-foreground">{when(match["kickoff_at"])}</span><Badge variant={matchStatusVariant(match["status"])}>{matchStatus(match["status"])}</Badge>{String(match["scan_source"]??"").includes("Global Beta")&&<Badge variant="outline">GLOBAL BETA · ANALIZA</Badge>}</div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
      {verifiedResult&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-muted/40 p-3"><Badge variant="success">WYNIK POTWIERDZONY</Badge><strong className="num text-2xl tabular-nums">{verifiedResult.homeScore}:{verifiedResult.awayScore}</strong><span className="text-xs text-muted-foreground">{verifiedResult.source?"Źródło: "+verifiedResult.source:"Źródło: potwierdzone"}{verifiedResult.finishedAt?" · "+when(verifiedResult.finishedAt):""}</span></div>}
      {providerForecast&&<div className="mt-3 rounded-lg border border-border bg-muted/30 p-3">
       <div className="text-xs font-semibold">API-Football Pro · niezależna prognoza (nie wpływa na typ Moneyball)</div>

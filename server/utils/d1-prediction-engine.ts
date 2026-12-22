@@ -119,7 +119,11 @@ export function summarizeTeamForm(
   const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const expectedCountry = normalizeCountry(targetCountry);
-  const isGenericTargetCountry = ["world", "international", "europe", "uefa", "unknown"].includes(expectedCountry);
+  const isGenericTargetCountry = new Set([
+    "world", "international", "international clubs", "europe", "uefa", "unknown",
+    "asia", "africa", "north america", "south america", "central america",
+    "oceania", "caribbean", "caf", "afc", "concacaf", "ofc",
+  ]).has(expectedCountry);
   for (const row of rows) {
     if (!Number.isSafeInteger(row.home_score) || (row.home_score as number) < 0 ||
         !Number.isSafeInteger(row.away_score) || (row.away_score as number) < 0 ||

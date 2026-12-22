@@ -1,4 +1,4 @@
-import { isEligibleApiFootballDomesticSeniorLeague, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition } from "./domestic-league-scope.ts";
+import { isEligibleApiFootballDomesticSeniorLeague, isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition } from "./domestic-league-scope.ts";
 
 Deno.test("raw source inventory includes senior men's domestic leagues at every tier", () => {
   const accepted: Array<[string,string]> = [
@@ -120,5 +120,64 @@ Deno.test("API-Football senior competition scope is geographic-Europe plus expli
     if (isEligibleApiFootballSeniorCompetition(country,competition,type)) {
       throw new Error("Unexpected out-of-scope fixture: " + country + " / " + competition);
     }
+  }
+});
+
+
+Deno.test("Global Beta admits worldwide domestic senior leagues and cups but only named senior club tournaments", () => {
+  const accepted: Array<[string,string,string]> = [
+    ["United States","Major League Soccer","League"],
+    ["Brazil","Serie A","League"],
+    ["Japan","J1 League","League"],
+    ["Egypt","Premier League","League"],
+    ["Australia","A-League Men","League"],
+    ["South Africa","Premier Soccer League","League"],
+    ["United States","US Open Cup","Cup"],
+    ["Brazil","Copa do Brasil","Cup"],
+    ["World","UEFA Champions League","Cup"],
+    ["World","AFC Champions League Elite","Cup"],
+    ["World","CAF Champions League","Cup"],
+    ["World","CONCACAF Champions Cup","Cup"],
+    ["World","Copa Libertadores","Cup"],
+    ["World","Copa Sudamericana","Cup"],
+    ["World","OFC Champions League","Cup"],
+    ["World","FIFA Club World Cup","Cup"],
+  ];
+  for (const [country,competition,type] of accepted) {
+    if (!isEligibleApiFootballGlobalSeniorCompetition(country,competition,type)) {
+      throw new Error("Expected Global Beta fixture: " + country + " / " + competition + " / " + type);
+    }
+  }
+
+  const rejected: Array<[string,string,string]> = [
+    ["","Major League Soccer","League"],
+    ["Unknown","Premier League","League"],
+    ["World","Africa Cup of Nations","Cup"],
+    ["World","AFC Asian Cup","Cup"],
+    ["World","CONCACAF Gold Cup","Cup"],
+    ["World","Copa America","Cup"],
+    ["World","Unknown Cup","Cup"],
+    ["World","FIFA World Cup","Cup"],
+    ["World","Asian Champions League","Cup"],
+    ["World","International Friendly","Cup"],
+    ["United States","Club Friendlies","Cup"],
+    ["Brazil","Brazilian Women's League","League"],
+    ["Japan","J League U21","League"],
+    ["Egypt","Reserve League","League"],
+    ["United States","Major League Soccer","Regional"],
+  ];
+  for (const [country,competition,type] of rejected) {
+    if (isEligibleApiFootballGlobalSeniorCompetition(country,competition,type)) {
+      throw new Error("Unexpected Global Beta fixture: " + country + " / " + competition + " / " + type);
+    }
+  }
+});
+
+Deno.test("Global Beta never changes the existing Europe-specific API-Football scope", () => {
+  if (isEligibleApiFootballSeniorCompetition("United States","Major League Soccer","League")) {
+    throw new Error("Global mode must not broaden European production scope");
+  }
+  if (!isEligibleApiFootballSeniorCompetition("Belgium","Jupiler Pro League","League")) {
+    throw new Error("European domestic competition unexpectedly rejected");
   }
 });

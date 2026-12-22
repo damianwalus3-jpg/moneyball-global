@@ -99,6 +99,46 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(calculateApiFootballPredictionRequestBudget(7_490, 7, 1, 0)).toBe(0);
   });
 
+  it("Global Beta fetches worldwide fixtures and the league catalogue only, without odds or PRO requests", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const globalFixture = fixture(810, "United States", "Major League Soccer", "Inter Miami", "LA Galaxy", "League");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [globalFixture], results: 1, paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [leagueEntry(1810, "Major League Soccer", "United States", "League", true)],
+        paging: { current: 1, total: 1 },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY, false, "global");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const urls = fetchMock.mock.calls.map(call => String(call[0]));
+    expect(urls[0]).toContain("/fixtures?date=");
+    expect(urls[1]).toContain("/leagues?season=2026");
+    expect(urls.some(url => ["/odds?", "/bookmakers?", "/predictions?", "/status?"].some(path => url.includes(path)))).toBe(false);
+    expect(result).toMatchObject({
+      api_football_scan_scope: "global",
+      api_football_fixture_source: "api-football",
+      api_football_fixtures_total: 1,
+      api_football_fixtures_eligible: 1,
+      api_football_odds: [],
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: false,
+    });
+    expect(result.api_football_fixtures).toHaveLength(1);
+    expect(result.api_football_fixtures[0]?.["league"]).toMatchObject({
+      id: 1810,
+      name: "Major League Soccer",
+      country: "United States",
+    });
+    expect(JSON.stringify(result)).not.toContain(KEY);
+  });
+
   it("captures an independent API-Football prediction once, stores it locally and reuses it on repeat scans", async () => {
     saveBrowserApiFootballKey(KEY);
     const futureKickoff = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();

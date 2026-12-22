@@ -1,5 +1,5 @@
 import { findMatchingTeamFixtureInScope } from "./api-football-team-matching";
-import { isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isMenGender, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 export interface DailyEuropeanFixture {
@@ -23,9 +23,10 @@ export interface SupplementalFixtureMergeResult<T extends DailyEuropeanFixture> 
 }
 
 /** Map a previously persisted app-discovered match into today's safe analysis set. */
-export function mapPersistedDailyEuropeanFixture(
+function mapPersistedDailyFixtureInScope(
   value: Record<string, unknown>,
   day: string,
+  scanScope: "europe" | "global",
 ): DailyEuropeanFixture | null {
   const external_id = String(value["external_id"] ?? "").trim();
   const source = String(value["source"] ?? "").trim();
@@ -52,7 +53,10 @@ export function mapPersistedDailyEuropeanFixture(
 
   const cupMarker = /\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup|shield|taca)\b/i;
   const competitionType = cupMarker.test(competition) ? "cup" : "league";
-  if (!isEligibleApiFootballSeniorCompetition(country, competition, competitionType)) return null;
+  const eligible = scanScope === "global"
+    ? isEligibleApiFootballGlobalSeniorCompetition(country, competition, competitionType)
+    : isEligibleApiFootballSeniorCompetition(country, competition, competitionType);
+  if (!eligible) return null;
 
   const rawStatus = String(value["status"] ?? "scheduled").trim().toLowerCase();
   const status = ["scheduled", "not started", "not_started", "ns", "fixture", "upcoming"].includes(rawStatus)
@@ -83,6 +87,22 @@ export function mapPersistedDailyEuropeanFixture(
     kickoff_date,
     status,
   };
+}
+
+/** Existing Europe scan: strict geographic-Europe/UEFA rule remains unchanged. */
+export function mapPersistedDailyEuropeanFixture(
+  value: Record<string, unknown>,
+  day: string,
+): DailyEuropeanFixture | null {
+  return mapPersistedDailyFixtureInScope(value, day, "europe");
+}
+
+/** Global Beta mapping is opt-in and is never used by the Europe scan. */
+export function mapPersistedDailyGlobalFixture(
+  value: Record<string, unknown>,
+  day: string,
+): DailyEuropeanFixture | null {
+  return mapPersistedDailyFixtureInScope(value, day, "global");
 }
 
 /**

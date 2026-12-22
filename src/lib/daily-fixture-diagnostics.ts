@@ -4,6 +4,7 @@ const LABELS: Record<string, string> = {
   missing_league_catalog: "brak wpisu w katalogu ligi",
   invalid_league_catalog: "niepełne metadane ligi",
   non_europe_country: "poza zakresem Europy",
+  non_global_competition: "poza zakresem Global Beta",
   cup: "puchar wyłączony z zakresu",
   excluded_competition: "rozgrywki wyłączone",
   excluded_team: "rezerwy lub drużyna młodzieżowa",

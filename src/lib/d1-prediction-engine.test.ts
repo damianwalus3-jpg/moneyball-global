@@ -81,6 +81,35 @@ describe("D1 Poisson prediction engine", () => {
     )).toBe(true);
   });
 
+  it("never uses cross-country history when a global fixture has only a continent or confederation label", () => {
+    const history: HistoricalMatchRow[] = [
+      {
+        id: "inter-miami-us",
+        home_team: "Inter Miami",
+        away_team: "Orlando City",
+        country: "United States",
+        kickoff_at: "2026-10-01T18:00:00.000Z",
+        home_score: 2,
+        away_score: 1,
+        source_type: "OWNER_VERIFIED",
+      },
+      {
+        id: "inter-miami-canada",
+        home_team: "Inter Miami",
+        away_team: "Toronto FC",
+        country: "Canada",
+        kickoff_at: "2026-09-01T18:00:00.000Z",
+        home_score: 1,
+        away_score: 1,
+        source_type: "OWNER_VERIFIED",
+      },
+    ];
+    for (const genericCountry of ["World", "Asia", "Africa", "AFC", "CAF", "CONCACAF", "OFC", "South America"]) {
+      expect(summarizeTeamForm(history, "Inter Miami", "2026-12-10T20:00:00.000Z", undefined, genericCountry).matches).toBe(0);
+    }
+    expect(summarizeTeamForm(history, "Inter Miami", "2026-12-10T20:00:00.000Z", undefined, "United States").matches).toBe(1);
+  });
+
   it("keeps the ten-match display default but supports the 80-match 2025+ archive window", () => {
     const history: HistoricalMatchRow[] = Array.from({ length: 80 }, (_, index) => {
       const kickoff = new Date(Date.parse("2026-12-09T18:00:00.000Z") - index * 6 * 24 * 60 * 60 * 1000);

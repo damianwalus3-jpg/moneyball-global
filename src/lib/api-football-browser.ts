@@ -1,4 +1,4 @@
-import { isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { validateApiFootballPaginationPage } from "./api-football-pagination";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
@@ -272,6 +272,7 @@ export function reconcileBrowserApiFootballOddsCursor(input: {
 export interface BrowserOddsInput {
   api_football_source: "browser";
   api_football_date: string;
+  api_football_scan_scope: ApiFootballScanScope;
   api_football_fixture_source: "api-football";
   api_football_fixtures: Array<Record<string, unknown>>;
   api_football_fixtures_total: number;
@@ -415,12 +416,15 @@ async function requestProviderPayload(key: string, path: string): Promise<Provid
   return body;
 }
 
+export type ApiFootballScanScope = "europe" | "global";
+
 type FixtureFilterReason =
   | "eligible"
   | "missing_metadata"
   | "missing_league_catalog"
   | "invalid_league_catalog"
   | "non_europe_country"
+  | "non_global_competition"
   | "cup"
   | "excluded_competition"
   | "excluded_team"
@@ -590,6 +594,7 @@ function leagueMetadataForFixture(
 function fixtureFilterReason(
   item: Record<string, unknown>,
   catalogs: Map<string, ApiFootballLeagueMetadata>,
+  scanScope: ApiFootballScanScope = "europe",
 ): FixtureFilterReason {
   const teams = item["teams"] as Record<string, unknown> | undefined;
   const home = teams?.["home"] as Record<string, unknown> | undefined;
@@ -604,9 +609,18 @@ function fixtureFilterReason(
   const metadata = leagueMetadataForFixture(item, catalogs);
   if (!metadata) return "missing_league_catalog";
   if (!metadata.country || !metadata.name || !metadata.type) return "invalid_league_catalog";
-  if (!isEligibleApiFootballSeniorCompetition(metadata.country, metadata.name, metadata.type)) return "non_europe_country";
-  if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return "excluded_team";
-  if (isWomensTeam(homeName + " " + awayName + " " + metadata.name)) return "women";
+  if (scanScope === "global") {
+    if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return "excluded_team";
+    if (isWomensTeam(homeName + " " + awayName + " " + metadata.name)) return "women";
+  }
+  const eligible = scanScope === "global"
+    ? isEligibleApiFootballGlobalSeniorCompetition(metadata.country, metadata.name, metadata.type)
+    : isEligibleApiFootballSeniorCompetition(metadata.country, metadata.name, metadata.type);
+  if (!eligible) return scanScope === "global" ? "non_global_competition" : "non_europe_country";
+  if (scanScope === "europe") {
+    if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return "excluded_team";
+    if (isWomensTeam(homeName + " " + awayName + " " + metadata.name)) return "women";
+  }
   return "eligible";
 }
 
@@ -618,14 +632,15 @@ function collectFixtureFilterDiagnostics(
   staleCatalogSeasons: number[],
   catalogPagesFetched = 0,
   catalogPagesTotal = 0,
+  scanScope: ApiFootballScanScope = "europe",
 ) {
   const reasons: Record<string, number> = {
     eligible: 0, missing_metadata: 0, missing_league_catalog: 0, invalid_league_catalog: 0,
-    non_europe_country: 0, cup: 0, excluded_competition: 0, excluded_team: 0, women: 0,
+    non_europe_country: 0, non_global_competition: 0, cup: 0, excluded_competition: 0, excluded_team: 0, women: 0,
   };
   const samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }> = [];
   for (const item of all) {
-    const reason = fixtureFilterReason(item, catalogs);
+    const reason = fixtureFilterReason(item, catalogs, scanScope);
     reasons[reason] = (reasons[reason] ?? 0) + 1;
     if (reason !== "eligible" && samples.length < 12) {
       const rawLeague = item["league"] as Record<string, unknown> | undefined;
@@ -1525,7 +1540,7 @@ async function fetchFixtureOddsProbes(
   return { odds, requestsMade, stats };
 }
 
-async function fetchDayFixtures(key: string, date: string): Promise<{
+async function fetchDayFixtures(key: string, date: string, scanScope: ApiFootballScanScope = "europe"): Promise<{
   fixtures: Array<Record<string, unknown>>;
   total: number;
   filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics>;
@@ -1573,7 +1588,7 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
     }
   }
 
-  const eligible = all.filter((item) => fixtureFilterReason(item, catalogs) === "eligible");
+  const eligible = all.filter((item) => fixtureFilterReason(item, catalogs, scanScope) === "eligible");
   const fixtures = eligible.map((item) => {
     const rawLeague = item["league"] as Record<string, unknown>;
     const metadata = leagueMetadataForFixture(item, catalogs)!;
@@ -1589,7 +1604,7 @@ async function fetchDayFixtures(key: string, date: string): Promise<{
       },
     };
   });
-  const filterDiagnostics = collectFixtureFilterDiagnostics(all, catalogs, seasons, cacheHits.value, staleSeasons, catalogPagesFetched.value, catalogPagesTotal.value);
+  const filterDiagnostics = collectFixtureFilterDiagnostics(all, catalogs, seasons, cacheHits.value, staleSeasons, catalogPagesFetched.value, catalogPagesTotal.value, scanScope);
   return {
     fixtures,
     total: all.length,
@@ -1609,16 +1624,18 @@ export async function prepareBrowserApiFootballScanInput(
   date = brusselsDateKey(),
   key = readBrowserApiFootballKey(),
   includeBrowserHistory = false,
+  scanScope: ApiFootballScanScope = "europe",
 ): Promise<BrowserOddsInput> {
   if (!key) throw new Error("Zapisz swój klucz API-Football w polu na stronie Mecze.");
 
   let fixtureData: { fixtures: Array<Record<string, unknown>>; total: number; filterDiagnostics: ReturnType<typeof collectFixtureFilterDiagnostics>; catalogError?: BrowserOddsError };
   try {
-    fixtureData = await fetchDayFixtures(key, date);
+    fixtureData = await fetchDayFixtures(key, date, scanScope);
   } catch (error) {
     return {
       api_football_source: "browser",
       api_football_date: date,
+      api_football_scan_scope: scanScope,
       api_football_fixture_source: "api-football",
       api_football_fixtures: [],
       api_football_fixtures_total: 0,
@@ -1639,6 +1656,7 @@ export async function prepareBrowserApiFootballScanInput(
     return {
       api_football_source: "browser",
       api_football_date: date,
+      api_football_scan_scope: scanScope,
       api_football_fixture_source: "api-football",
       api_football_fixtures: [],
       api_football_fixtures_total: fixtureData.total,
@@ -1659,6 +1677,7 @@ export async function prepareBrowserApiFootballScanInput(
     return {
       api_football_source: "browser",
       api_football_date: date,
+      api_football_scan_scope: scanScope,
       api_football_fixture_source: "api-football",
       api_football_fixtures: [],
       api_football_fixtures_total: fixtureData.total,
@@ -1671,6 +1690,29 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_odds_pages_fetched: 0,
       api_football_odds_pages_total: 0,
       api_football_odds_complete: true,
+    };
+  }
+
+  if (scanScope === "global") {
+    // Global Beta deliberately consumes only the fixture + season-catalogue
+    // calls. It does not request odds, bookmaker fan-out, per-team history or
+    // Pro predictions; European odds-pagination cursors remain untouched.
+    return {
+      api_football_source: "browser",
+      api_football_date: date,
+      api_football_scan_scope: "global",
+      api_football_fixture_source: "api-football",
+      api_football_fixtures: fixtureData.fixtures,
+      api_football_fixtures_total: fixtureData.total,
+      api_football_fixtures_eligible: fixtureData.fixtures.length,
+      api_football_filter_diagnostics: fixtureData.filterDiagnostics,
+      api_football_odds: [],
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: false,
     };
   }
 
@@ -1706,6 +1748,7 @@ export async function prepareBrowserApiFootballScanInput(
     return {
       api_football_source: "browser",
       api_football_date: date,
+      api_football_scan_scope: scanScope,
       api_football_fixture_source: "api-football",
       api_football_fixtures: fixtureData.fixtures,
       api_football_fixtures_total: fixtureData.total,
@@ -1733,6 +1776,7 @@ export async function prepareBrowserApiFootballScanInput(
     return {
       api_football_source: "browser",
       api_football_date: date,
+      api_football_scan_scope: scanScope,
       api_football_fixture_source: "api-football",
       api_football_fixtures: fixtureData.fixtures,
       api_football_fixtures_total: fixtureData.total,

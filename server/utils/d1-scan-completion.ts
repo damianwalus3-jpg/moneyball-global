@@ -3,6 +3,7 @@ export interface D1ScanCompletion {
   historyComplete: boolean;
   oddsPagesFetched: number | null;
   oddsPagesTotal: number | null;
+  analysisOnly: boolean;
   automaticCouponGenerationReady: boolean;
 }
 
@@ -18,6 +19,7 @@ export function readD1ScanCompletion(
 ): D1ScanCompletion {
   const notes = String(notesValue ?? "");
   const status = String(statusValue ?? "").trim().toLowerCase();
+  const analysisOnly = notes.includes("SCAN_MODE=GLOBAL_BETA_ANALYSIS_ONLY");
   const oddsMatch = notes.match(/kursy strony:\s*(\d+)\s*\/\s*(\d+)\s*\((pełne|częściowo)\)/i);
   const oddsPagesFetched = oddsMatch ? Number(oddsMatch[1]) : null;
   const oddsPagesTotal = oddsMatch ? Number(oddsMatch[2]) : null;
@@ -34,7 +36,8 @@ export function readD1ScanCompletion(
     historyComplete,
     oddsPagesFetched,
     oddsPagesTotal,
-    automaticCouponGenerationReady: status === "completed" && oddsComplete && historyComplete,
+    analysisOnly,
+    automaticCouponGenerationReady: !analysisOnly && status === "completed" && oddsComplete && historyComplete,
   };
 }
 
