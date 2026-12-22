@@ -240,12 +240,18 @@ export function evaluateGlobalCompetitionBacktest(
     targetCounts.set(key, group);
   }
 
-  const splitIndex = Math.max(1, Math.min(scored.length - 1, Math.floor(scored.length * (1 - holdoutFraction))));
-  const train = scored.slice(0, Math.max(0, splitIndex));
-  const holdout = scored.slice(Math.max(0, splitIndex));
-  const holdoutTotalTargets = Math.max(0, targets.length - splitIndex);
+  const splitIndex = scored.length > 1
+    ? Math.max(1, Math.min(scored.length - 1, Math.floor(scored.length * (1 - holdoutFraction))))
+    : 0;
+  const train = scored.slice(0, splitIndex);
+  const holdout = scored.slice(splitIndex);
+  const holdoutStartAt = holdout[0]?.kickoff_at;
+  const holdoutTotalTargets = holdoutStartAt
+    ? targets.filter(target => Date.parse(target.kickoff_at) >= Date.parse(holdoutStartAt)).length
+    : 0;
+  const trainTotalTargets = Math.max(0, targets.length - holdoutTotalTargets);
   const overall = metricsFor(scored, targets.length);
-  const trainMetrics = metricsFor(train, splitIndex);
+  const trainMetrics = metricsFor(train, trainTotalTargets);
   const holdoutMetrics = metricsFor(holdout, holdoutTotalTargets);
   const perCompetition = [...targetCounts.values()]
     .sort((a, b) => a.country.localeCompare(b.country) || a.competition.localeCompare(b.competition))
