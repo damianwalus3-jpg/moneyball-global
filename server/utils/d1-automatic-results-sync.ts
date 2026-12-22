@@ -29,12 +29,16 @@ import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-re
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { fetchD1ApiFootballResults, getExactD1ApiFootballFixture } from "./d1-results-api-football";
 import {
-  D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
+  getD1ApiFootballResultCooldownMs,
   readD1ApiFootballCircuitBreaker,
   recordD1ApiFootballRateLimitDuringRun,
   shouldPauseD1ApiFootballAfterError,
   shouldSkipD1ApiFootballRequest,
 } from "./d1-api-football-circuit-breaker";
+import {
+  nextD1TheSportsDbCooldownMs,
+  readD1TheSportsDbCircuitBreaker,
+} from "./d1-the-sports-db-circuit-breaker";
 
 export interface D1DueMatch {
   id: string;
@@ -1203,6 +1207,7 @@ export interface D1ResultSyncSummary {
   api_football_requests_skipped?: number;
   api_football_cooldown_until?: string | null;
   api_football_cooldown_source?: string | null;
+  api_football_cooldown_transport?: "direct" | "dedicated_egress" | "not_configured" | "misconfigured";
   api_football_fixtures_received?: number;
   api_football_confirmations?: number;
   api_football_remaining_per_minute?: number | null;
@@ -1213,6 +1218,8 @@ export interface D1ResultSyncSummary {
   the_sports_db_confirmations?: number;
   the_sports_db_rate_limited?: boolean;
   the_sports_db_requests_skipped_after_rate_limit?: number;
+  the_sports_db_cooldown_until?: string | null;
+  the_sports_db_cooldown_count?: number;
   openligadb_leagues_queried?: string[];
   openligadb_fixtures_received?: number;
   openligadb_confirmations?: number;
@@ -1378,6 +1385,8 @@ export async function runD1AutomaticResultSync(
     the_sports_db_confirmations: 0,
     the_sports_db_rate_limited: false,
     the_sports_db_requests_skipped_after_rate_limit: 0,
+    the_sports_db_cooldown_until: null,
+    the_sports_db_cooldown_count: 0,
     openligadb_leagues_queried: [],
     openligadb_fixtures_received: 0,
     openligadb_confirmations: 0,
@@ -1524,8 +1533,22 @@ export async function runD1AutomaticResultSync(
     );
   }
   let apiFootballRateLimitedThisRun = false;
+  const apiFootballCooldownMs = getD1ApiFootballResultCooldownMs(
+    summary.api_football_transport ?? "not_configured",
+  );
   let theSportsDbQueriesRemaining = MAX_THESPORTSDB_QUERIES_PER_RUN;
-  let theSportsDbRateLimitedThisRun = false;
+  const theSportsDbCooldown = await readD1TheSportsDbCircuitBreaker(db, now);
+  let theSportsDbFailureCount = theSportsDbCooldown.failure_count;
+  let theSportsDbRateLimitedThisRun = theSportsDbCooldown.blocked;
+  summary.the_sports_db_cooldown_count = theSportsDbFailureCount;
+  summary.the_sports_db_cooldown_until = theSportsDbCooldown.blocked_until;
+  if (theSportsDbCooldown.blocked) {
+    summary.the_sports_db_rate_limited = true;
+    summary.provider_errors!.push(
+      "TheSportsDB paused by durable rate-limit cooldown until " +
+      String(theSportsDbCooldown.blocked_until ?? "unknown"),
+    );
+  }
   for (const date of dates) {
     const matches = byDate.get(date) ?? [];
     // Paid API-Football Pro is preferred, but never trust one source alone.
@@ -1548,10 +1571,15 @@ export async function runD1AutomaticResultSync(
         if (shouldPauseD1ApiFootballAfterError(apiFootball.error)) {
           apiFootballRateLimitedThisRun = true;
           summary.api_football_cooldown_source = "current_results_sync_rate_limit";
+          summary.api_football_cooldown_transport = summary.api_football_transport ?? "not_configured";
           summary.api_football_cooldown_until = new Date(
-            now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
+            now.getTime() + apiFootballCooldownMs,
           ).toISOString();
-          const cooldownRecorded = await recordD1ApiFootballRateLimitDuringRun(db, now);
+          const cooldownRecorded = await recordD1ApiFootballRateLimitDuringRun(
+            db,
+            now,
+            apiFootballCooldownMs,
+          );
           if (!cooldownRecorded) {
             summary.provider_errors!.push("API-Football cooldown marker could not be persisted during active results sync.");
           }
@@ -1729,6 +1757,9 @@ export async function runD1AutomaticResultSync(
                 summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
                 try {
                   const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
+                  theSportsDbFailureCount = 0;
+                  summary.the_sports_db_cooldown_count = 0;
+                  summary.the_sports_db_cooldown_until = null;
                   summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
                   const exactSportsDbFixtures = getExactPublicFixtures(match, sportsDbFixtures);
                   const sportsDbConfirmation = confirmPublicResult(match, primaryMatches, exactSportsDbFixtures);
@@ -1750,6 +1781,12 @@ export async function runD1AutomaticResultSync(
                   if (isD1TheSportsDbRateLimitError(error)) {
                     theSportsDbRateLimitedThisRun = true;
                     summary.the_sports_db_rate_limited = true;
+                    theSportsDbFailureCount += 1;
+                    const cooldownUntil = new Date(
+                      now.getTime() + nextD1TheSportsDbCooldownMs(theSportsDbFailureCount),
+                    ).toISOString();
+                    summary.the_sports_db_cooldown_count = theSportsDbFailureCount;
+                    summary.the_sports_db_cooldown_until = cooldownUntil;
                   }
                   summary.provider_errors!.push(
                     "TheSportsDB " + match.external_id + ": " +
@@ -1796,6 +1833,9 @@ export async function runD1AutomaticResultSync(
               summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
               try {
                 const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
+                  theSportsDbFailureCount = 0;
+                  summary.the_sports_db_cooldown_count = 0;
+                  summary.the_sports_db_cooldown_until = null;
                 summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
                 const sportsDbConfirmation = confirmD1StoredHighlightlyWithAlternates(
                   match,
@@ -1813,9 +1853,15 @@ export async function runD1AutomaticResultSync(
               } catch (error) {
                 additionalFailure = "THESPORTSDB_REQUEST_FAILED";
                 if (isD1TheSportsDbRateLimitError(error)) {
-                  theSportsDbRateLimitedThisRun = true;
-                  summary.the_sports_db_rate_limited = true;
-                }
+                    theSportsDbRateLimitedThisRun = true;
+                    summary.the_sports_db_rate_limited = true;
+                    theSportsDbFailureCount += 1;
+                    const cooldownUntil = new Date(
+                      now.getTime() + nextD1TheSportsDbCooldownMs(theSportsDbFailureCount),
+                    ).toISOString();
+                    summary.the_sports_db_cooldown_count = theSportsDbFailureCount;
+                    summary.the_sports_db_cooldown_until = cooldownUntil;
+                  }
                 summary.provider_errors!.push(
                   "TheSportsDB " + match.external_id + ": " +
                   (error instanceof Error ? error.message : "request_failed"),

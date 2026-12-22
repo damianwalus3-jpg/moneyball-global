@@ -5,6 +5,8 @@ import {
   classifyD1ApiFootballCooldownReadError,
   getSafeD1ApiFootballCooldownErrorDetail,
   D1_API_FOOTBALL_COOLDOWN_STATE_FAIL_CLOSED_MS,
+  D1_API_FOOTBALL_DIRECT_EGRESS_COOLDOWN_MS,
+  getD1ApiFootballResultCooldownMs,
   D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS,
   readD1ApiFootballCircuitBreaker,
   readD1BrowserApiFootballCooldown,
@@ -89,6 +91,26 @@ describe("shared API-Football rate-limit circuit breaker", () => {
     expect(query()).toContain("WHERE status = 'running'");
     expect(bindings()).toEqual([
       new Date(now.getTime() + D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS).toISOString(),
+    ]);
+  });
+
+  it("uses a six-hour backoff for shared direct egress and keeps the normal interval for a dedicated relay", () => {
+    expect(D1_API_FOOTBALL_DIRECT_EGRESS_COOLDOWN_MS).toBe(6 * 60 * 60 * 1000);
+    expect(getD1ApiFootballResultCooldownMs("direct")).toBe(6 * 60 * 60 * 1000);
+    expect(getD1ApiFootballResultCooldownMs("dedicated_egress")).toBe(D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS);
+    expect(getD1ApiFootballResultCooldownMs("not_configured")).toBe(D1_API_FOOTBALL_RESULT_SYNC_COOLDOWN_MS);
+  });
+
+  it("persists the selected direct-egress backoff in the active result-sync row", async () => {
+    const { db, bindings } = mockDatabase();
+    const recorded = await recordD1ApiFootballRateLimitDuringRun(
+      db,
+      now,
+      D1_API_FOOTBALL_DIRECT_EGRESS_COOLDOWN_MS,
+    );
+    expect(recorded).toBe(true);
+    expect(bindings()).toEqual([
+      new Date(now.getTime() + D1_API_FOOTBALL_DIRECT_EGRESS_COOLDOWN_MS).toISOString(),
     ]);
   });
 
