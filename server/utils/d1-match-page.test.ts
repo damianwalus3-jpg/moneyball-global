@@ -25,6 +25,15 @@ describe("D1 match-page shard prediction merge", () => {
     expect(latestD1MatchPredictions(rows).map(row => row["id"])).toEqual(["global", "europe"]);
   });
 
+  it("does not display legacy Global Beta placeholders as forecasts", () => {
+    const rows = [
+      { id: "global-empty", match_id: "match-1", model_version: "MONEYBALL D1 POISSON 1.0 GLOBAL_BETA", market: "1X2", selection: "—", probability: null, created_at: "2026-12-17T10:00:00.000Z", data_coverage: { global_analysis_only: true, model_method: "NOT_CALCULATED" } },
+      { id: "global-real", match_id: "match-1", model_version: "MONEYBALL D1 POISSON 1.0 GLOBAL_BETA", market: "1X2", selection: "1", probability: 71.2, created_at: "2026-12-17T09:00:00.000Z", data_coverage: { global_analysis_only: true, model_method: "POISSON" } },
+      { id: "europe-empty", match_id: "match-2", model_version: "MONEYBALL D1 POISSON 1.0", market: "1X2", selection: "—", probability: null, created_at: "2026-12-17T08:00:00.000Z" },
+    ];
+    expect(latestD1MatchPredictions(rows).map(row => row["id"])).toEqual(["global-real", "europe-empty"]);
+  });
+
   it("uses a deterministic id tie-breaker and treats missing dates as oldest", () => {
     const rows = [
       { id: "oldest", match_id: "m", market: "GOALS", selection: "UNDER_2.5" },
