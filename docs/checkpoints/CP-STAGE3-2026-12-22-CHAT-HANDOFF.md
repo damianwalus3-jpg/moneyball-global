@@ -338,3 +338,12 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - User Android scan before this fix showed 9 fixtures, 632 odds, 84 fallback-provider markets, zero Bwin/Belgian bookmaker matches, 16 coupon candidate types across 6 fixtures, and empty coupon history. Must rerun scan after deployment, inspect selected quote/market/selection/price, coupon validation response and history persistence. A coupon is only expected if a real quote meets all thresholds.
 - Next chat must continue polling run #51011559056 (job #157489662471) until SQL smoke tests and DB verification complete; then check production endpoint/worker status, ask user to refresh/reopen app and run a fresh Europe scan, and inspect screenshot. Do not claim user-visible coupon generation is fixed without that test.
 - Current technical status: code merged, post-merge CI green, Cloudflare production deploy step green; final DB/SQL gates and Android acceptance test still outstanding. Do not invent completion percentage; report deployment gates separately from user-facing coupon acceptance.
+
+
+### Final post-deploy gates completed — 22 Dec 2026
+
+- Production deploy workflow #51011559056 / run #1662, attempt 2, completed **SUCCESS**.
+- Read-only production SQL smoke tests for archive backtest: **PASS**.
+- Verification of all four production D1 databases and all seventeen migrations: **PASS**.
+- Therefore PR #461 is merged, post-merge CI is green, Cloudflare production deploy is green, and all production SQL/database gates are green.
+- Still outstanding: authenticated Android acceptance after user refresh/reopen and a fresh scan. Verify whether the fixed selector actually chooses captured alternatives and whether valid MAIN/other coupons persist to history. A zero-coupon outcome may still be legitimate if no captured quote passes probability/EV/odds and distinct-fixture rules.
