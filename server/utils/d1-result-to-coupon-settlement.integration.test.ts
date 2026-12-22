@@ -93,24 +93,24 @@ class MemoryStatement implements D1Statement {
 
   async all<T>(): Promise<{ results: T[]; success: boolean }> {
     if (this.store === "predictions" && this.sql.includes("FROM predictions WHERE owner_id = ? AND match_id = ?")) {
-      return [{ ...this.state.prediction } as T];
+      return { results: [{ ...this.state.prediction } as T], success: true };
     }
     if (this.store === "main" && this.sql.includes("FROM coupon_legs WHERE owner_id = ? AND (match_id = ?")) {
-      return [{
+      return { results: [{
         id: this.state.leg.id,
         coupon_id: this.state.leg.coupon_id,
         prediction_id: this.state.leg.prediction_id,
         status: this.state.leg.status,
         prediction_type: this.state.leg.prediction_type,
         pick: this.state.leg.pick,
-      } as T];
+      } as T], success: true };
     }
     if (this.store === "main" && this.sql.includes("FROM coupon_legs WHERE owner_id = ? AND coupon_id = ?")) {
-      return [{
+      return { results: [{
         id: this.state.leg.id,
         status: this.state.leg.status,
         odds: this.state.leg.odds,
-      } as T];
+      } as T], success: true };
     }
     return { results: [], success: true };
   }
