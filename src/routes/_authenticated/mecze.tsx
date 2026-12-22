@@ -552,11 +552,26 @@ function Mecze(){
   <p className="mt-2 text-xs break-words">{query.error instanceof Error?query.error.message:"Serwer nie zwrócił szczegółów błędu. Odśwież stronę i spróbuj ponownie."}</p>
   <Button className="mt-3" variant="outline" size="sm" onClick={()=>void query.refetch()}>Spróbuj ponownie</Button>
  </div>;
- const data=query.data,matches=data.matches as R[],predictions=data.predictions as R[];
+ const data=query.data,predictions=data.predictions as R[],allMatches=data.matches as R[];
  const providerForecastRows=(Array.isArray(data.api_football_forecasts)?data.api_football_forecasts:[]) as R[];
  const providerForecastByMatch=new Map(providerForecastRows.map(row=>[String(row["match_id"]??""),row]));
  const byMatch=new Map<string,R[]>();
  for(const p of predictions){const id=String(p["match_id"]??"");const rows=byMatch.get(id)??[];rows.push(p);byMatch.set(id,rows);}
+ const predictionIsGlobal=(row:R)=>{
+  const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
+  return coverage["global_analysis_only"]===true||String(coverage["global_analysis_only"]??"").toLowerCase()==="true"||String(row["model_version"]??"").toUpperCase().includes("GLOBAL_BETA");
+ };
+ const matches=allMatches.filter(match=>{
+  const rows=byMatch.get(String(match["id"]))??[];
+  const source=String(match["scan_source"]??"");
+  const sourceIsGlobal=source.includes("Global Beta");
+  const sourceIsEurope=source.includes("Europe");
+  const hasGlobalRows=rows.some(predictionIsGlobal);
+  const hasEuropeRows=rows.some(row=>!predictionIsGlobal(row));
+  const isGlobal=sourceIsGlobal||hasGlobalRows;
+  const isEurope=sourceIsEurope||hasEuropeRows||!isGlobal;
+  return scanScope==="global"?isGlobal:isEurope;
+ });
  const bettingPredictions=predictions.filter(row=>{
   const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
   return coverage["global_analysis_only"]!==true&&String(coverage["global_analysis_only"]??"").toLowerCase()!=="true";
@@ -1159,8 +1174,9 @@ function Mecze(){
   )}
   {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description={scanScope==="global"?"Global Beta pobiera dzisiejsze światowe ligi i puchary seniorów mężczyzn oraz wybrane turnieje klubowe.":"Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów."} action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
    {matches.map(match=>{
-    const rows=byMatch.get(String(match["id"]))??[];
-    const matchIsGlobalBeta=String(match["scan_source"]??"").includes("Global Beta");
+    const allRowsForMatch=byMatch.get(String(match["id"]))??[];
+    const rows=allRowsForMatch.filter(row=>scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row));
+    const matchIsGlobalBeta=scanScope==="global"||String(match["scan_source"]??"").includes("Global Beta")||allRowsForMatch.some(predictionIsGlobal);
     const verifiedResult=getVerifiedD1MatchResult(match);
     const providerForecast=providerForecastByMatch.get(String(match["id"]))??rows.map(row=>{
      const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
