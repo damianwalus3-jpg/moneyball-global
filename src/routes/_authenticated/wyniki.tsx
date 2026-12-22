@@ -43,6 +43,9 @@ function resultConfirmationReasonLabel(reason: string): string {
     THESPORTSDB_NOT_CONFIRMED: "TheSportsDB nie potwierdził końcowego wyniku",
     THESPORTSDB_REQUEST_FAILED: "błąd połączenia z TheSportsDB",
     THESPORTSDB_QUERY_LIMIT_REACHED: "limit dodatkowych zapytań TheSportsDB w tym przebiegu",
+    SPORTSCORE_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący mecz w SportScore",
+    SPORTSCORE_NOT_CONFIRMED: "SportScore nie potwierdził wyniku z drugiego źródła",
+    SPORTSCORE_REQUEST_FAILED: "błąd pobierania danych SportScore",
     OPENMATCHDAY_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący rekord Open Matchday",
     OPENMATCHDAY_SOURCE_CONFLICT: "różne źródła Open Matchday podają inny wynik",
     OPENMATCHDAY_NOT_CONFIRMED: "Open Matchday nie potwierdził końcowego wyniku",
@@ -94,13 +97,19 @@ function Wyniki() {
       <section className="surface-card mb-4 grid gap-3 p-4" aria-live="polite">
         <div>
           <h2 className="font-semibold">Diagnostyka ostatniej synchronizacji</h2>
-          <p className="text-xs text-muted-foreground">Wynik jest zapisywany dopiero po zgodnym potwierdzeniu przez dwa niezależne źródła. Gdy FootyNomad lub ESPN nie ma meczu, system może użyć TheSportsDB albo OpenLigaDB; konflikt źródeł zawsze blokuje rozliczenie.</p>
+          <p className="text-xs text-muted-foreground">Wynik jest zapisywany dopiero po zgodnym potwierdzeniu przez dwa niezależne źródła. Gdy FootyNomad lub ESPN nie ma meczu, system może użyć OpenLigaDB, Open Matchday lub SportScore. Wspólny darmowy klucz TheSportsDB jest wstrzymany po powtarzających się HTTP 429; konflikt źródeł zawsze blokuje rozliczenie.</p>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div><div className="text-xs text-muted-foreground">FootyNomad · mecze</div><div className="num text-lg font-bold">{syncReport.footynomad_fixture_candidates ?? "—"}</div></div>
           <div><div className="text-xs text-muted-foreground">ESPN · ligi sprawdzone</div><div className="num text-lg font-bold">{syncReport.espn_leagues_queried ?? "—"}</div></div>
           <div><div className="text-xs text-muted-foreground">ESPN · mecze</div><div className="num text-lg font-bold">{syncReport.espn_fixtures_received ?? "—"}</div></div>
-          <div><div className="text-xs text-muted-foreground">TheSportsDB · zapytania / mecze</div><div className="num text-lg font-bold">{syncReport.the_sports_db_queries ?? 0} / {syncReport.the_sports_db_fixtures_received ?? 0}</div></div>
+          <div>
+            <div className="text-xs text-muted-foreground">TheSportsDB · status</div>
+            <div className="num text-sm font-bold">{syncReport.the_sports_db_enabled === false ? "Wstrzymane · HTTP 429" : (syncReport.the_sports_db_queries ?? 0) + " / " + (syncReport.the_sports_db_fixtures_received ?? 0)}</div>
+          </div>
+          <div><div className="text-xs text-muted-foreground">SportScore · wyniki dzienne</div><div className="num text-lg font-bold">{syncReport.sportscore_fixtures_received ?? 0}</div></div>
+          <div><div className="text-xs text-muted-foreground">SportScore · live/recent</div><div className="num text-lg font-bold">{syncReport.sportscore_widget_queried ? (syncReport.sportscore_widget_fixtures_received ?? 0) : "—"}</div></div>
+          <div><div className="text-xs text-muted-foreground">ESPN · global scoreboard</div><div className="num text-lg font-bold">{syncReport.espn_global_scoreboard_queried ? (syncReport.espn_global_fixtures_received ?? 0) : "—"}</div></div>
           <div><div className="text-xs text-muted-foreground">OpenLigaDB · ligi / mecze</div><div className="num text-lg font-bold">{syncReport.openligadb_leagues_queried?.length ?? 0} / {syncReport.openligadb_fixtures_received ?? 0}</div></div>
           <div><div className="text-xs text-muted-foreground">Open Matchday · ligi / mecze</div><div className="num text-lg font-bold">{syncReport.openmatchday_competitions_queried?.length ?? 0} / {syncReport.openmatchday_fixtures_received ?? 0}</div></div>
           <div><div className="text-xs text-muted-foreground">Rozgrywki bez mapowania ESPN</div><div className="num text-lg font-bold">{syncReport.unmapped_competitions ?? "—"}</div></div>
@@ -130,6 +139,7 @@ function Wyniki() {
           <span className="rounded-full border border-border px-3 py-1.5">OpenLigaDB potwierdził: {syncReport.openligadb_confirmations ?? 0}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Open Matchday potwierdził: {syncReport.openmatchday_confirmations ?? 0}</span>
           <span className="rounded-full border border-border px-3 py-1.5">TheSportsDB potwierdził: {syncReport.the_sports_db_confirmations ?? 0}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">SportScore potwierdził: {syncReport.sportscore_confirmations ?? 0}</span>
         </div>
         {Object.keys(syncReport.unconfirmed_reasons ?? {}).length > 0 && (
           <div className="grid gap-1 text-sm">
@@ -140,7 +150,7 @@ function Wyniki() {
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          Źródło zbiorcze: <a className="underline" href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noreferrer">Open Matchday</a> (dane odświeżane raz dziennie; używane tylko rekordy fixturedl, soccerway i fd.co.uk, bez kopii ESPN/OpenLigaDB; użytek niekomercyjny).
+          Źródło zbiorcze: <a className="underline" href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noreferrer">Open Matchday</a> (dane odświeżane raz dziennie; używane tylko rekordy fixturedl, soccerway i fd.co.uk, bez kopii ESPN/OpenLigaDB; użytek niekomercyjny). Wyniki dzienne i live/recent: <a className="underline" href="https://sportscore.com/" target="_blank" rel="dofollow noopener noreferrer">Powered by SportScore</a>.
         </p>
         {(syncReport.provider_errors?.length ?? 0) > 0 && (
           <div className="text-xs text-warning">Uwagi źródeł i mapowania: {syncReport.provider_errors?.length}. Szczegóły zapisano w audycie synchronizacji.</div>
