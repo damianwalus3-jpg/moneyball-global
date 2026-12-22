@@ -155,6 +155,7 @@ describe("independent GLOBAL coupon scope", () => {
       source: "api-football",
     };
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(true);
+    expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, competition: "Serie C" }, now)).toBe(false);
     expect(isEligibleCouponPredictionForFreshQuote(globalPrediction, false)).toBe(false);
     expect(isEligibleCouponPredictionForFreshQuote({ ...globalPrediction, verdict: "WYBRANY" }, true)).toBe(true);
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, match("global-match", "2026-12-22T18:00:00.000Z"), now)).toBe(true);
