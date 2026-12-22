@@ -998,7 +998,7 @@ export interface D1ScanResult {
  refreshed_locked_rejections?:number;
  model_markets_evaluated?:number;
  model_markets_with_quotes?:number;
- fixture_coverage?:{analyzed:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;without_history_samples?:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;without_quote_samples?:Array<{home:string;away:string;competition:string}>};
+ fixture_coverage?:{discovered?:number;analyzed:number;not_pre_match?:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;without_history_samples?:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;without_quote_samples?:Array<{home:string;away:string;competition:string}>};
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_prediction_stats?:{
   upcoming_fixtures_considered:number;forecasts_available:number;no_data:number;
