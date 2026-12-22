@@ -1825,3 +1825,13 @@ Regression check:
 - The first post-release authenticated Android `/mecze` scan remains required to validate the actual daily response, final odds page count, complete history status, fresh bookmaker quotes and generated coupon report. The API key remains on the user's device; this deployment did not trigger a user scan or additional paid API calls.
 - `production_cutover=false` remains. Supabase is still preserved as rollback; this release does not claim decommission/cutover.
 - No changes to Poisson parameters, model probabilities, market calibration, P/EV thresholds, odds freshness, bookmaker locking, coupon structures, stakes, bankroll or historical records. No hit-rate or profitability improvement is claimed until future coupons settle and are measured.
+
+
+## 2026-12-22 — GLOBAL D1 history FK production probe
+
+- Saved checkpoint: `docs/checkpoints/CP_GLOBAL_HISTORY_FK_PRODUCTION_PROBE_2026-12-22.md`.
+- Production authenticated FK probe passed for matches insert, parent verification, results insert, ON CONFLICT update and cleanup; no probe rows remain.
+- CI #51080163627 SUCCESS: 92 files / 1086 tests PASS. Cloudflare deploy #51080163600 SUCCESS. Worker version `052fa0b7-dd03-4b42-98a1-bb8bd17941d5`.
+- D1 error reporting now preserves Cloudflare's per-statement `error` field and reports batch offset, statement index and global statement offset. The real historical provider import has not yet been revalidated after the latest deploy.
+- Health at 15:20 Europe/Brussels showed shared API-Football `results_sync` cooldown until 15:30:46. Do not run GLOBAL before cooldown expires.
+- Next: exactly one authenticated Android Global Beta + history scan; inspect the exact history stage / failed statement if any. Stage 3 remains 94%; Global coupons stay disabled and production cutover remains false.
