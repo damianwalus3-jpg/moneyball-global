@@ -31,6 +31,7 @@ import {
 import type { Match } from "../../../../src/lib/types";
 import { brusselsDayKey } from "../../../../src/lib/time";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
+import { isEligibleApiFootballGlobalTargetCompetition } from "../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
 import { calibrateCouponLegProbability, type CouponProbabilityDecision } from "../../../../src/lib/coupon-market-calibration";
@@ -116,6 +117,8 @@ function isGlobalCouponPrediction(prediction: D1PredictionRow): boolean {
 }
 function isEligibleGlobalCouponMatch(match: D1MatchRow): boolean {
   return Boolean(match.country && match.competition) &&
+    (isEligibleApiFootballGlobalTargetCompetition(match.country, match.competition, "League") ||
+      isEligibleApiFootballGlobalTargetCompetition(match.country, match.competition, "Cup")) &&
     ["men", "male", "m", "mens", "men senior"].includes(String(match.gender ?? "").trim().toLowerCase()) &&
     !isWomensTeam(match.home_team) && !isWomensTeam(match.away_team) &&
     !isExcludedSeniorTeam(match.home_team) && !isExcludedSeniorTeam(match.away_team);
