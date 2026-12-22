@@ -5,6 +5,8 @@ import {
   parseOpenLigaDbResults,
   parseTheSportsDbResult,
   selectOpenLigaDbShortcut,
+  parseSportScoreResults,
+  fetchSportScoreResults,
 } from "./d1-results-additional-feeds";
 
 const belgianMatch = {
@@ -156,3 +158,86 @@ describe("OpenLigaDB free result adapter", () => {
     expect(openLigaDbSeason("2027-04-04")).toBe(2026);
   });
 });
+
+describe("SportScore free live/recent result feed", () => {
+  const match = {
+    external_id: "match-1",
+    kickoff_at: "2026-12-22T00:30:00.000Z",
+    home_team: "SV Estrella",
+    away_team: "Racing Club Aruba",
+    country: "Aruba",
+    competition: "Aruba Division Di Honor",
+    gender: "men",
+  };
+
+  const row = {
+    home: "SV Estrella",
+    away: "Racing Club Aruba",
+    home_score: "1",
+    away_score: "4",
+    status: "finished",
+    status_text: "Finished",
+    time: "2026-12-22T00:30:00+00:00",
+    competition: "Aruba Division Di Honor",
+    country: "Aruba",
+    url: "/football/match/racing-club-aruba-vs-sv-estrella/6ypq3nhk0w5zmd7/",
+  };
+
+  it("parses a current senior men's fixture only when country, competition, home/away and kickoff match exactly", () => {
+    expect(parseSportScoreResults({ sport: "football", count: 1, matches: [row] }, [match])).toEqual([{
+      source: "SportScore",
+      external_match_id: "6ypq3nhk0w5zmd7",
+      fixture_id: "6ypq3nhk0w5zmd7",
+      status_short: "FT",
+      kickoff_at: "2026-12-22T00:30:00.000Z",
+      home_team: "SV Estrella",
+      away_team: "Racing Club Aruba",
+      home_score: 1,
+      away_score: 4,
+      country: "Aruba",
+      competition: "Aruba Division Di Honor",
+    }]);
+  });
+
+  it("rejects wrong competition, country, reversed teams, wrong kickoff and non-senior competitions", () => {
+    expect(parseSportScoreResults({ sport: "football", matches: [{ ...row, country: "Jamaica" }] }, [match])).toEqual([]);
+    expect(parseSportScoreResults({ sport: "football", matches: [{ ...row, competition: "Jamaica Premier League" }] }, [match])).toEqual([]);
+    expect(parseSportScoreResults({ sport: "football", matches: [{ ...row, home: "Racing Club Aruba", away: "SV Estrella" }] }, [match])).toEqual([]);
+    expect(parseSportScoreResults({ sport: "football", matches: [{ ...row, time: "2026-12-23T12:00:00Z" }] }, [match])).toEqual([]);
+    expect(parseSportScoreResults({ sport: "football", matches: [{ ...row, competition: "Aruba U18 Women's League" }] }, [match])).toEqual([]);
+    expect(parseSportScoreResults({ sport: "football", matches: [row] }, [{ ...match, gender: "women" }])).toEqual([]);
+  });
+
+  it("rejects ambiguous duplicate candidates for the same Moneyball fixture", () => {
+    expect(parseSportScoreResults({ sport: "football", matches: [row, { ...row, url: "/football/match/duplicate/6ypq3nhk0w5zmd8/" }] }, [match])).toEqual([]);
+  });
+
+  it("keeps live and scheduled rows non-final and rejects finished rows without complete scores", () => {
+    expect(parseSportScoreResults({ sport: "football", matches: [{ ...row, status: "live", home_score: "1", away_score: "4" }] }, [match])[0])
+      .toMatchObject({ status_short: "LIVE", home_score: 1, away_score: 4 });
+    expect(parseSportScoreResults({ sport: "football", matches: [{ ...row, home_score: null }] }, [match])).toEqual([]);
+  });
+
+  it("fetches the public endpoint once without an API key and reports HTTP failures safely", async () => {
+    const calls: string[] = [];
+    const fetcher: typeof fetch = async (input) => {
+      calls.push(String(input));
+      return new Response(JSON.stringify({ sport: "football", count: 1, matches: [row] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const result = await fetchSportScoreResults([match], fetcher);
+    expect(calls).toEqual([
+      "https://sportscore.com/api/widget/matches/?sport=football&limit=50&src=moneyball-global",
+    ]);
+    expect(result.itemsReceived).toBe(1);
+    expect(result.fixtures).toHaveLength(1);
+    expect(result.errors).toEqual([]);
+
+    const failed = await fetchSportScoreResults([match], async () => new Response("limited", { status: 429 }));
+    expect(failed.fixtures).toEqual([]);
+    expect(failed.errors[0]).toContain("SportScore HTTP 429");
+  });
+});
+
