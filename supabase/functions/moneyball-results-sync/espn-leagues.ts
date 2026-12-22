@@ -5,13 +5,13 @@ const COUNTRY_PREFIX: Record<string, string> = {
   france: "fra", belgium: "bel", netherlands: "ned", portugal: "por",
   scotland: "sco", austria: "aut", greece: "gre", turkey: "tur",
   russia: "rus", sweden: "swe", denmark: "den", norway: "nor",
-  poland: "pol", ukraine: "ukr", switzerland: "sui", romania: "rou",
+  poland: "pol", ukraine: "ukr", switzerland: "sui", romania: "rou", wales: "wal",
 };
 
 const TOP_TIER = new Set([
   "eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "bel.1", "ned.1", "por.1",
   "sco.1", "aut.1", "gre.1", "tur.1", "rus.1", "swe.1", "den.1", "nor.1",
-  "pol.1", "ukr.1", "sui.1", "rou.1",
+  "pol.1", "ukr.1", "sui.1", "rou.1", "wal.1",
 ]);
 const SECOND_TIER = new Set(["eng.2", "esp.2", "ita.2", "ger.2", "fra.2"]);
 const WOMEN: Record<string, string[]> = {
