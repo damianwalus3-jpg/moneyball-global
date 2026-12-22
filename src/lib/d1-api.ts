@@ -20,6 +20,7 @@ export interface D1CouponWriteOptions {
   stake: 5;
   notes?: string | null;
   targetLegs: 1 | 3;
+  scanScope?: "europe" | "global";
 }
 
 export interface D1CouponWriteResult {
@@ -844,6 +845,7 @@ export async function createD1CouponBatch(
         stake: 5,
         notes: options.notes ?? null,
         targetLegs: options.targetLegs,
+        scanScope: options.scanScope ?? "europe",
       },
     }),
   });

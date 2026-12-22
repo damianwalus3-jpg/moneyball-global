@@ -1013,7 +1013,7 @@ export default defineHandler(async(event)=>{
       eligibleFixtures:browserFixtures?.length??0,
     })
     :!env.API_FOOTBALL_KEY;
-  const scanSource=globalAnalysisOnly?"API-Football Global Beta · analysis only":browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson";
+  const scanSource=globalAnalysisOnly?"API-Football Global + D1 Poisson":browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson";
   const latest=await db.prepare("SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day,scanSource).first<{id:string;started_at:string;status:string;notes:string|null}>();
   const last=Date.parse(String(latest?.started_at??""));
   const nowMs=Date.now();
@@ -1158,13 +1158,13 @@ export default defineHandler(async(event)=>{
     const history = mergedHistory.rows;
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
-    if(!globalAnalysisOnly)await mirrorD1MatchesToOdds(oddsDb,matches);
+    await mirrorD1MatchesToOdds(oddsDb,matches);
     let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
     let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
     let apiAccount:ApiFootballAccountStatus|null=browserApiAccount;
     let importDiagnostic:OddsImportStats|null=null;
     let oddsProviderStats:OddsPapiImportStats|null=null;
-    const oddsPapiKeyConfigured=!globalAnalysisOnly&&isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
+    const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
     if(browserMode){
       const browserError=[
         browserFixtureError,
@@ -1197,9 +1197,9 @@ export default defineHandler(async(event)=>{
         apiDiagnostic={code:globalAnalysisOnly?"NO_GLOBAL_SENIOR_FIXTURES":"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze "+(globalAnalysisOnly?"światowych rozgrywek seniorów mężczyzn":"europejskich krajowych lig seniorów mężczyzn")+" nie znaleziono spotkań na ten dzień.",http_status:200};
       }else{
         importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[],browserBookmakerCatalog,browserBookmakerCatalogTotal,browserBookmakerCatalogStatus,browserBookmakerCatalogError);
-        // Both scopes use the same strict provider quote importer. The scan
-        // scope remains in the scan/prediction namespace; GLOBAL never becomes
-        // coupon-eligible merely because real bookmaker odds were imported.
+        // Both scopes use the same strict provider quote importer. GLOBAL forecasts
+        // remain ANALYSIS_ONLY and enter only the separately scoped coupon writer,
+        // which independently rechecks calibrated probability, fresh quote and EV.
         importDiagnostic.pages_fetched=oddsPagesFetched;
         importDiagnostic.pages_total=oddsPagesTotal;
         importDiagnostic.pagination_complete=oddsPaginationComplete;
@@ -1245,7 +1245,7 @@ export default defineHandler(async(event)=>{
     // no exact market/selection price or no source clears the +3% EV requirement.
     let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     const matchesNeedingOddsFallback:MatchRow[]=[];
-    if(!globalAnalysisOnly&&oddsPapiKeyConfigured){
+    if(oddsPapiKeyConfigured){
       for(const match of matches){
         if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
         const available=quotes.get(match.id)??[];
@@ -1267,7 +1267,7 @@ export default defineHandler(async(event)=>{
         if(needsMarketPrice||!available.length)matchesNeedingOddsFallback.push(match);
       }
     }
-    if(!globalAnalysisOnly&&matchesNeedingOddsFallback.length>0){
+    if(matchesNeedingOddsFallback.length>0){
       oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY!,day,matchesNeedingOddsFallback,db,oddsDb);
       quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     }else if(oddsPapiKeyConfigured){
@@ -1302,7 +1302,7 @@ export default defineHandler(async(event)=>{
         continue;
       }
       fixturesAnalyzed++;
-      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),coverage=modelCoverage(home,away);
+      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
       // Global Beta uses the same strict minimum history floor, but never invents
@@ -1340,10 +1340,8 @@ export default defineHandler(async(event)=>{
         fixturesWithoutHistory++;
         if(withoutHistorySamples.length<10)withoutHistorySamples.push({country:match.country,competition:match.competition??"Nieznane rozgrywki",home:match.home_team,away:match.away_team,home_history_matches:home.matches,away_history_matches:away.matches,coverage});
       }
-      if(!globalAnalysisOnly){
-        if(available.length)fixturesWithQuotes++;
-        else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
-      }
+      if(available.length)fixturesWithQuotes++;
+      else{fixturesWithoutQuotes++;if(withoutQuoteSamples.length<10)withoutQuoteSamples.push({home:match.home_team,away:match.away_team,competition:match.competition??"Nieznane"});}
       const markets=globalAnalysisOnly
         ?(globalHistoryReady?globalModelPicks:[])
         :picks.length?picks:[
@@ -1476,8 +1474,8 @@ export default defineHandler(async(event)=>{
             :(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
-          odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
-          global_analysis_disposition:globalAnalysisOnly?"MODEL_FORECAST_ONLY_NO_BET_DECISION":null,
+          odds_selection_policy:"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",
+          global_analysis_disposition:globalAnalysisOnly?"GLOBAL_MODEL_FORECAST_PENDING_INDEPENDENT_COUPON_GATES":null,
           odds_captured_at:lockedQuote?String(lockedQuote.captured_at):null,odds_provider_polled_at:lockedQuote?String(lockedQuote.provider_polled_at):null,
           odds_price_timestamp:lockedQuote?String(lockedQuote.price_timestamp):null,odds_phase:lockedQuote?String(lockedQuote.phase):null,
           odds_suspended:lockedQuote?false:null,odds_source_url:frozen?(existingCoverage["odds_source_url"]??null):null,
@@ -1524,7 +1522,7 @@ export default defineHandler(async(event)=>{
         const reusableUnpriced=shouldRefreshFrozenRejection?frozen:
           findReusableUnpricedPrediction(previous,match.id,pick.market,pick.selection,scanModelVersion);
         const rationale=pick.probability==null?"Model nie wyliczył prognozy z powodu braku historii.":
-          globalAnalysisOnly?"GLOBAL BETA — Poisson wyłącznie na podstawie wcześniejszych, zweryfikowanych wyników D1 tej samej drużyny i kraju; bez kursów bukmacherskich, zatwierdzeń i kuponów. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+".":"Poisson z maksymalnie 80 wcześniejszych wyników na drużynę od 01.01.2025, z zachowaniem odcięcia chronologicznego. Historia łączy zweryfikowane wyniki D1 ze wspólnym archiwum sezonów europejskich. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
+          globalAnalysisOnly?"GLOBAL — Poisson wyłącznie na podstawie wcześniejszych, zweryfikowanych wyników D1 tej samej drużyny, kraju i rozgrywek; kursy oceniane oddzielnie tymi samymi świeżymi snapshotami i progami co EUROPA. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+".":"Poisson z maksymalnie 80 wcześniejszych wyników na drużynę od 01.01.2025, z zachowaniem odcięcia chronologicznego. Historia łączy zweryfikowane wyniki D1 ze wspólnym archiwum sezonów europejskich. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
           ((home.archive_matches+away.archive_matches)>0?". Dodatkowo wykorzystano wspólne archiwum sezonów europejskich: gospodarze "+home.archive_matches+", goście "+away.archive_matches+" meczów.":"")+
           ". Oczekiwane gole "+pick.expected_home_goals.toFixed(2)+":"+pick.expected_away_goals.toFixed(2)+
           ". xG, strzały, potwierdzone składy i kontuzje nie były dostępne w tym skanie.";
@@ -1583,12 +1581,12 @@ export default defineHandler(async(event)=>{
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='completed',matches_found=?,matches_count=?,notes=? WHERE id=? AND owner_id=?")
       .bind(completed,matches.length,matches.length,
          (globalAnalysisOnly
-          ?"SCAN_MODE=GLOBAL_BETA_ANALYSIS_ONLY; Mecze światowe: "+matches.length+"; mecze przedmeczowe: "+fixturesAnalyzed+"; rozpoczęte/zakończone/pominięte przedmeczowo: "+globalAnalysisFixturesNotPreMatch+"; prognozy modelu: "+modelMarketsEvaluated+"; wpisy utworzone: "+globalAnalysisForecastsCreated+"; wpisy zaktualizowane: "+globalAnalysisForecastsUpdated+"; mecze z historią: "+fixturesWithModelPicks+"; bez wystarczającej historii: "+fixturesWithoutHistory+"; zakłady zatwierdzone: 0; odrzucone rynki: 0; kursy: POMINIĘTE; API-Football: "+apiStatus
+          ?"SCAN_MODE=GLOBAL_WITH_INDEPENDENT_COUPONS; Mecze światowe: "+matches.length+"; mecze przedmeczowe: "+fixturesAnalyzed+"; rozpoczęte/zakończone/pominięte przedmeczowo: "+globalAnalysisFixturesNotPreMatch+"; prognozy modelu: "+modelMarketsEvaluated+"; wpisy utworzone: "+globalAnalysisForecastsCreated+"; wpisy zaktualizowane: "+globalAnalysisForecastsUpdated+"; mecze z historią: "+fixturesWithModelPicks+"; bez wystarczającej historii: "+fixturesWithoutHistory+"; typy EUROPA niezależne: 0; prognozy GLOBAL oddzielne; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus
           :"Mecze: "+matches.length+"; prognozy: "+statements.length+"; zatwierdzone: "+approved+"; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus)+
         (apiDiagnostic?"; diagnoza: "+apiDiagnostic.code+" — "+apiDiagnostic.message:"")+
         (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
           +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
-          +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
+          +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")
         +(oddsProviderStats?"; zapasowe kursy OddsPapi/wielu bukmacherów: "+oddsProviderStats.status
           +"; wydarzenia dostawcy: "+oddsProviderStats.provider_fixtures
           +"; dopasowane mecze: "+oddsProviderStats.matched_fixtures
@@ -1612,7 +1610,7 @@ export default defineHandler(async(event)=>{
           :"")
         +"; niezależne prognozy API-Football zapisane: "+providerForecastStatements.length
         +(globalAnalysisOnly
-          ?"; rynki analizy modelowej: "+modelMarketsEvaluated+"; prognozy Beta utworzone: "+globalAnalysisForecastsCreated+"; prognozy Beta zaktualizowane: "+globalAnalysisForecastsUpdated+"; kursy i EV: pominięte; generator kuponów: wyłączony"
+          ?"; rynki modelu GLOBAL: "+modelMarketsEvaluated+"; prognozy GLOBAL utworzone: "+globalAnalysisForecastsCreated+"; prognozy GLOBAL zaktualizowane: "+globalAnalysisForecastsUpdated+"; rynki z kursami: "+modelMarketsWithQuotes+"; kupony: niezależny generator GLOBAL"
           :"; prognozy odroczone do pełnych kursów: "+deferredUnpricedPredictions
             +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
             +"; odrzucone prognozy bez zablokowanego kursu odświeżone: "+refreshedUnpricedPredictions
@@ -1629,7 +1627,7 @@ export default defineHandler(async(event)=>{
             +"; history_complete="+String(historySync.complete)
             +(historySync.skipped_reason?"; historia_powód="+historySync.skipped_reason:"")
           :"; historia drużyn: wspólna baza D1")
-        +(globalAnalysisOnly?"; kursy strony: POMINIĘTE":(browserMode||Boolean(env.API_FOOTBALL_KEY))?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
+        +((browserMode||Boolean(env.API_FOOTBALL_KEY))?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
         +(browserFixtureOddsProbes?"; sprawdzenia kursów po ID: próby="+browserFixtureOddsProbes.attempted
           +"; odpowiedzi="+browserFixtureOddsProbes.returned
           +"; puste="+browserFixtureOddsProbes.empty
@@ -1670,7 +1668,7 @@ export default defineHandler(async(event)=>{
       api_football_filter_diagnostics:hasBrowserFixturePayload&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
       api_football_odds_pages_fetched:oddsPagesFetched,api_football_odds_pages_total:oddsPagesTotal,
       api_football_odds_fixture_probes:browserFixtureOddsProbes,
-      api_football_odds_complete:globalAnalysisOnly?false:oddsPaginationComplete,
+      api_football_odds_complete:oddsPaginationComplete,
       api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,
       ...(historySync?{history_sync:historySync}:{}),
       api_football_account_error:browserApiAccountError?{code:String(browserApiAccountError["code"]??"PROVIDER_ERROR"),message:String(browserApiAccountError["message"]??"Nie udało się odczytać statusu konta."),http_status:nullableApiNumber(browserApiAccountError["http_status"])}:null,
@@ -1700,12 +1698,12 @@ export default defineHandler(async(event)=>{
       global_analysis_fixtures_with_history:globalAnalysisOnly?fixturesWithModelPicks:undefined,
       global_analysis_fixtures_without_history:globalAnalysisOnly?fixturesWithoutHistory:undefined,
       global_analysis_country_history_coverage:globalAnalysisOnly?summarizeGlobalBetaCountryHistoryCoverage(globalBetaHistoryCoverageRows):undefined,
-      odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
+      odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
       market_rejection_breakdown:marketRejectionBreakdown,
       fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
        archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
-       stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified match_results only · same country · no European archive":archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
+       stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified match_results only · same country and exact competition · no European archive":archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
