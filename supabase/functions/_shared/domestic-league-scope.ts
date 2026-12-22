@@ -100,6 +100,9 @@ export function isEligibleApiFootballGlobalTargetCompetition(
       !label || !["league", "cup"].includes(type) ||
       GLOBAL_EXCLUDED_SENIOR_COMPETITION.test(label)) return false;
 
+  if (GLOBAL_NON_DOMESTIC_COUNTRIES.has(countryKey)) {
+    return type === "cup" && GLOBAL_KNOWN_SENIOR_CLUB_COMPETITIONS.test(label);
+  }
   if (type === "league") {
     if (GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION.test(label)) return false;
     if (TOP_TWO_EXCLUSIONS.test(label)) return false;
