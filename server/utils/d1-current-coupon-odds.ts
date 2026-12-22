@@ -89,41 +89,52 @@ export function selectFreshDecisionQuoteForCoupon(
   const capturedAt = String(coverage["decision_quote_captured_at"] ?? "").trim();
   const decidedAt = String(coverage["decision_quote_decided_at"] ?? "").trim();
   const decidedMs = Date.parse(decidedAt);
-  if (!id || !Number.isFinite(decidedMs) || decidedMs > nowMs || nowMs - decidedMs > 6 * 60 * 60 * 1000 ||
-      provider.toLowerCase() === "manual") {
+  if (!Number.isFinite(decidedMs) || decidedMs > nowMs || nowMs - decidedMs > 6 * 60 * 60 * 1000) {
     return null;
   }
 
-  const primary = toDecisionQuoteOption({
-    id,
-    odds: coverage["decision_quote_odds"],
-    provider,
-    bookmaker,
-    phase: coverage["decision_quote_phase"],
-    suspended: coverage["decision_quote_suspended"],
-    mapped_market: market,
-    mapped_selection: selection,
-    captured_at: capturedAt,
-    provider_polled_at: coverage["decision_quote_provider_polled_at"],
-    price_timestamp: coverage["decision_quote_price_timestamp"],
-  }, market, selection);
-  if (!primary || !isFreshConfirmedProviderQuote(primary, nowMs)) return null;
+  // The chosen primary is stored separately from the capped alternatives list.
+  // Validate it independently, but do not let an expired/invalid primary hide
+  // another fresh captured option from the same completed scan.
+  const primary = id && provider && provider.toLowerCase() !== "manual"
+    ? toDecisionQuoteOption({
+        id,
+        odds: coverage["decision_quote_odds"],
+        provider,
+        bookmaker,
+        phase: coverage["decision_quote_phase"],
+        suspended: coverage["decision_quote_suspended"],
+        mapped_market: market,
+        mapped_selection: selection,
+        captured_at: capturedAt,
+        provider_polled_at: coverage["decision_quote_provider_polled_at"],
+        price_timestamp: coverage["decision_quote_price_timestamp"],
+      }, market, selection)
+    : null;
+  const freshPrimary = primary && isFreshConfirmedProviderQuote(primary, nowMs) ? primary : null;
 
   const rawOptions = Array.isArray(coverage["decision_quote_options"])
     ? coverage["decision_quote_options"] as unknown[]
     : [];
-  // Even when the provider returned more alternatives than the bounded snapshot
-  // can retain, every stored option is still individually captured scan evidence.
-  // Use a qualifying quote from that verified subset rather than discarding all
-  // alternatives and falling back to a shorter primary price. Completeness only
-  // tells us whether the subset is exhaustive; it does not invalidate its members.
+  // Validate every stored member independently. The options array can be
+  // truncated, so also include the separately persisted primary quote; it may
+  // be the best quote even when it did not fit in the first 30 option slots.
   const options = rawOptions
     .map((option) => toDecisionQuoteOption(option, market, selection))
     .filter((option): option is ProviderOddsQuote & { id: string } =>
       option !== null && isFreshConfirmedProviderQuote(option, nowMs));
-  const selected = options.length
-    ? selectFreshCouponQuoteForExpectedValue(options, probabilityPercent, nowMs, minimumExpectedValue, minimumOdds)
-    : primary;
+  const candidates = [...options];
+  if (freshPrimary && !candidates.some((option) => option.id === freshPrimary.id)) {
+    candidates.push(freshPrimary);
+  }
+  if (!candidates.length) return null;
+  const selected = selectFreshCouponQuoteForExpectedValue(
+    candidates,
+    probabilityPercent,
+    nowMs,
+    minimumExpectedValue,
+    minimumOdds,
+  );
   if (!selected) return null;
 
   return {
