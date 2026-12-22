@@ -96,13 +96,14 @@ function Wyniki() {
       <section className="surface-card mb-4 grid gap-3 p-4" aria-live="polite">
         <div>
           <h2 className="font-semibold">Diagnostyka ostatniej synchronizacji</h2>
-          <p className="text-xs text-muted-foreground">Wynik jest zapisywany dopiero po zgodnym potwierdzeniu przez dwa niezależne źródła. Gdy FootyNomad lub ESPN nie ma meczu, system może użyć TheSportsDB albo OpenLigaDB; konflikt źródeł zawsze blokuje rozliczenie.</p>
+          <p className="text-xs text-muted-foreground">Wynik jest zapisywany dopiero po zgodnym potwierdzeniu przez dwa niezależne źródła. Gdy FootyNomad lub ESPN nie ma meczu, system może użyć OpenLigaDB, Open Matchday, SportScore lub TheSportsDB; konflikt źródeł zawsze blokuje rozliczenie.</p>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div><div className="text-xs text-muted-foreground">FootyNomad · mecze</div><div className="num text-lg font-bold">{syncReport.footynomad_fixture_candidates ?? "—"}</div></div>
           <div><div className="text-xs text-muted-foreground">ESPN · ligi sprawdzone</div><div className="num text-lg font-bold">{syncReport.espn_leagues_queried ?? "—"}</div></div>
           <div><div className="text-xs text-muted-foreground">ESPN · mecze</div><div className="num text-lg font-bold">{syncReport.espn_fixtures_received ?? "—"}</div></div>
           <div><div className="text-xs text-muted-foreground">TheSportsDB · zapytania / mecze</div><div className="num text-lg font-bold">{syncReport.the_sports_db_queries ?? 0} / {syncReport.the_sports_db_fixtures_received ?? 0}</div></div>
+          <div><div className="text-xs text-muted-foreground">SportScore · pobrane / dokładne</div><div className="num text-lg font-bold">{syncReport.sportscore_items_received ?? 0} / {syncReport.sportscore_exact_candidates ?? 0}</div></div>
           <div><div className="text-xs text-muted-foreground">OpenLigaDB · ligi / mecze</div><div className="num text-lg font-bold">{syncReport.openligadb_leagues_queried?.length ?? 0} / {syncReport.openligadb_fixtures_received ?? 0}</div></div>
           <div><div className="text-xs text-muted-foreground">Open Matchday · ligi / mecze</div><div className="num text-lg font-bold">{syncReport.openmatchday_competitions_queried?.length ?? 0} / {syncReport.openmatchday_fixtures_received ?? 0}</div></div>
           <div><div className="text-xs text-muted-foreground">Rozgrywki bez mapowania ESPN</div><div className="num text-lg font-bold">{syncReport.unmapped_competitions ?? "—"}</div></div>
@@ -132,6 +133,7 @@ function Wyniki() {
           <span className="rounded-full border border-border px-3 py-1.5">OpenLigaDB potwierdził: {syncReport.openligadb_confirmations ?? 0}</span>
           <span className="rounded-full border border-border px-3 py-1.5">Open Matchday potwierdził: {syncReport.openmatchday_confirmations ?? 0}</span>
           <span className="rounded-full border border-border px-3 py-1.5">TheSportsDB potwierdził: {syncReport.the_sports_db_confirmations ?? 0}</span>
+          <span className="rounded-full border border-border px-3 py-1.5">SportScore potwierdził: {syncReport.sportscore_confirmations ?? 0}</span>
         </div>
         {Object.keys(syncReport.unconfirmed_reasons ?? {}).length > 0 && (
           <div className="grid gap-1 text-sm">
