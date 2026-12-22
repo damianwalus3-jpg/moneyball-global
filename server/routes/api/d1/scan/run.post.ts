@@ -17,7 +17,7 @@ import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreM
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { mapPersistedDailyEuropeanFixture, mapPersistedDailyGlobalFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
-import { globalBetaAnalysisDisposition, hasGlobalBetaModelHistory, isGlobalBetaModelPick } from "../../../../utils/d1-global-beta-analysis";
+import { globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks } from "../../../../utils/d1-global-beta-analysis";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
 import { calculateOddsPapiMonthlyAppRequestLimit, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
@@ -1299,11 +1299,10 @@ export default defineHandler(async(event)=>{
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
       // Global Beta uses the same strict minimum history floor, but never invents
       // placeholder market rows when a team lacks enough verified same-country results.
-      const globalModelPicks=globalAnalysisOnly?picks.filter(isGlobalBetaModelPick):picks;
-      const globalHistoryReady=!globalAnalysisOnly||(
-        hasGlobalBetaModelHistory({homeMatches:home.matches,awayMatches:away.matches,coveragePercent:coverage}) &&
-        globalModelPicks.length>0
-      );
+      const globalModelPicks=globalAnalysisOnly
+        ?selectGlobalBetaAnalysisPicks(picks,{homeMatches:home.matches,awayMatches:away.matches,coveragePercent:coverage})
+        :picks;
+      const globalHistoryReady=!globalAnalysisOnly||globalModelPicks.length>0;
       // Snapshot capture is stricter than legacy scan defaults: the caller must explicitly confirm every odds page was fetched.
       const marketConsensusSnapshots=buildMarketConsensusSnapshotsIfComplete(available,oddsPaginationComplete,Date.parse(now));
       if(globalAnalysisOnly){
