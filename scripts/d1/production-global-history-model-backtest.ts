@@ -27,6 +27,7 @@ interface Score {
   actual: "1" | "X" | "2";
   model: [number, number, number];
   baseline: [number, number, number];
+  market?: [number, number, number];
 }
 interface Metrics {
   sample: number;
@@ -130,12 +131,72 @@ function baselineProbabilities(target: Target, history: Target[]): [number, numb
   const total = counts.reduce((sum, value) => sum + value, 0);
   return counts.map(value => value / total) as [number, number, number];
 }
-function metrics(rows: Score[], key: "model" | "baseline"): Metrics {
-  if (!rows.length) return { sample: 0, accuracy_percent: null, brier_score: null, log_loss: null, top_label_ece: null, calibration_bins: [] };
+interface OddsQuote {
+  fixture_id: string;
+  provider: string;
+  bookmaker: string;
+  selection: "1" | "X" | "2";
+  odds: number;
+  captured_at: string;
+  price_timestamp: string;
+}
+function parseMarketOdds(rows: RecordValue[], targets: Target[]): Map<string, [number, number, number]> {
+  const kickoffById = new Map(targets.map(target => [target.fixture_id, Date.parse(target.kickoff_at)]));
+  const groups = new Map<string, Map<string, OddsQuote>>();
+  for (const row of rows) {
+    const fixture_id = text(row["fixture_id"]);
+    const provider = text(row["provider"]);
+    const bookmaker = text(row["bookmaker"]);
+    const selection = text(row["selection"]);
+    const odds = Number(row["odds"]);
+    const captured_at = text(row["captured_at"]);
+    const price_timestamp = text(row["price_timestamp"]);
+    const phase = String(row["phase"] ?? "").trim().toLowerCase();
+    const suspended = row["suspended"] === true || Number(row["suspended"]) === 1 ||
+      String(row["suspended"] ?? "").trim().toLowerCase() === "true";
+    if (!fixture_id || !kickoffById.has(fixture_id) || !provider || !bookmaker ||
+        !["1", "X", "2"].includes(selection ?? "") || !Number.isFinite(odds) || odds <= 1 ||
+        !captured_at || !price_timestamp || !Number.isFinite(Date.parse(captured_at)) ||
+        !Number.isFinite(Date.parse(price_timestamp)) || suspended ||
+        !["prematch", "pre_match"].includes(phase)) continue;
+    const key = fixture_id + "|" + provider + "|" + bookmaker;
+    const group = groups.get(key) ?? new Map<string, OddsQuote>();
+    const quote: OddsQuote = { fixture_id, provider, bookmaker, selection: selection as OddsQuote["selection"], odds, captured_at, price_timestamp };
+    const previous = group.get(quote.selection);
+    if (!previous || Date.parse(quote.captured_at) > Date.parse(previous.captured_at)) group.set(quote.selection, quote);
+    groups.set(key, group);
+  }
+  const output = new Map<string, [number, number, number]>();
+  const newestByFixture = new Map<string, number>();
+  for (const group of groups.values()) {
+    const first = group.values().next().value as OddsQuote | undefined;
+    if (!first || group.size !== 3) continue;
+    const kickoff = kickoffById.get(first.fixture_id);
+    if (kickoff == null) continue;
+    const quotes = ["1", "X", "2"].map(selection => group.get(selection)!).filter(Boolean);
+    if (quotes.length !== 3) continue;
+    const captured = quotes.map(quote => Date.parse(quote.captured_at));
+    const prices = quotes.map(quote => Date.parse(quote.price_timestamp));
+    if (captured.some(time => time > kickoff || kickoff - time > 6 * 60 * 60 * 1000) ||
+        prices.some(time => time > kickoff || kickoff - time > 6 * 60 * 60 * 1000) ||
+        Math.max(...captured) - Math.min(...captured) > 60 * 60 * 1000) continue;
+    const latest = Math.max(...captured);
+    if (latest <= (newestByFixture.get(first.fixture_id) ?? -Infinity)) continue;
+    const inverse = quotes.map(quote => 1 / quote.odds);
+    const total = inverse.reduce((sum, value) => sum + value, 0);
+    if (!Number.isFinite(total) || total <= 0) continue;
+    output.set(first.fixture_id, inverse.map(value => value / total) as [number, number, number]);
+    newestByFixture.set(first.fixture_id, latest);
+  }
+  return output;
+}
+function metrics(rows: Score[], key: "model" | "baseline" | "market"): Metrics {
+  const usable = rows.filter(row => key !== "market" || row.market != null);
+  if (!usable.length) return { sample: 0, accuracy_percent: null, brier_score: null, log_loss: null, top_label_ece: null, calibration_bins: [] };
   let correct = 0, brier = 0, logLoss = 0;
   const bins = Array.from({ length: 10 }, (_, index) => ({ lower: index / 10, upper: (index + 1) / 10, values: [] as number[], hits: [] as number[] }));
-  for (const row of rows) {
-    const probabilities = row[key];
+  for (const row of usable) {
+    const probabilities = key === "market" ? row.market! : key === "model" ? row.model : row.baseline;
     const actualIndex = row.actual === "1" ? 0 : row.actual === "X" ? 1 : 2;
     const predictedIndex = probabilities.indexOf(Math.max(...probabilities));
     const hit = predictedIndex === actualIndex ? 1 : 0;
@@ -153,17 +214,17 @@ function metrics(rows: Score[], key: "model" | "baseline"): Metrics {
     observed_rate: bin.hits.length ? bin.hits.reduce((a, b) => a + b, 0) / bin.hits.length : null,
   }));
   const ece = calibrationBins.reduce((sum, bin) =>
-    sum + (bin.sample / rows.length) * (bin.mean_probability == null || bin.observed_rate == null ? 0 : Math.abs(bin.mean_probability - bin.observed_rate)), 0);
+    sum + (bin.sample / usable.length) * (bin.mean_probability == null || bin.observed_rate == null ? 0 : Math.abs(bin.mean_probability - bin.observed_rate)), 0);
   return {
-    sample: rows.length,
-    accuracy_percent: correct / rows.length * 100,
-    brier_score: brier / rows.length,
-    log_loss: logLoss / rows.length,
+    sample: usable.length,
+    accuracy_percent: correct / usable.length * 100,
+    brier_score: brier / usable.length,
+    log_loss: logLoss / usable.length,
     top_label_ece: ece,
     calibration_bins: calibrationBins,
   };
 }
-function evaluate(targets: Target[], history: Target[]): Score[] {
+function evaluate(targets: Target[], history: Target[], oddsByFixture: Map<string, [number, number, number]>): Score[] {
   const output: Score[] = [];
   for (const target of targets) {
     const home = summarizeTeamForm(history, target.home_team, target.kickoff_at ?? undefined, undefined, target.country, 80, target.competition);
@@ -186,6 +247,7 @@ function evaluate(targets: Target[], history: Target[]): Score[] {
       actual: target.actual,
       model: [p1 / total, px / total, p2 / total],
       baseline,
+      ...(oddsByFixture.has(target.fixture_id) ? { market: oddsByFixture.get(target.fixture_id)! } : {}),
     });
   }
   return output;
@@ -214,15 +276,19 @@ async function main(): Promise<void> {
   if (!inputPath) throw new Error("Missing read-only GLOBAL D1 benchmark JSON path.");
   const payload: unknown = JSON.parse(await readFile(inputPath, "utf8"));
   const targets = parseTargets(extractRows(payload));
+  const oddsPath = process.argv[3];
+  const oddsPayload: unknown = oddsPath ? JSON.parse(await readFile(oddsPath, "utf8")) : null;
+  const oddsRows = oddsPayload == null ? [] : extractRows(oddsPayload);
+  const oddsByFixture = parseMarketOdds(oddsRows, targets);
   if (targets.length < 60) {
     console.log(JSON.stringify({ gate: "BLOCKED_INSUFFICIENT_GLOBAL_HISTORY", unique_verified_fixtures: targets.length, minimum_required: 60 }, null, 2));
     process.exitCode = 0;
     return;
   }
   const chronological = split(targets);
-  const dev = evaluate(chronological.development, targets);
-  const validation = evaluate(chronological.validation, targets);
-  const holdout = evaluate(chronological.holdout, targets);
+  const dev = evaluate(chronological.development, targets, oddsByFixture);
+  const validation = evaluate(chronological.validation, targets, oddsByFixture);
+  const holdout = evaluate(chronological.holdout, targets, oddsByFixture);
   const devModel = metrics(dev, "model"), devBaseline = metrics(dev, "baseline");
   const validationModel = metrics(validation, "model"), validationBaseline = metrics(validation, "baseline");
   const holdoutModel = metrics(holdout, "model"), holdoutBaseline = metrics(holdout, "baseline");
@@ -246,7 +312,14 @@ async function main(): Promise<void> {
       untouched_holdout: { targets: chronological.holdout.length, evaluated: holdout.length, model: holdoutModel, baseline: holdoutBaseline },
     },
     by_country_competition: grouped([...dev, ...validation, ...holdout]),
-    market_implied_comparison: { status: "NOT_AVAILABLE_IN_GLOBAL_HISTORY_RESULT_EXPORT", sample: 0, note: "No historical pre-kickoff bookmaker snapshots were included in this verified-result-only export. G4 snapshots must be joined in a separate read-only odds-D1 query when available." },
+    market_implied_comparison: {
+      status: oddsByFixture.size ? "COMPARABLE_PREMATCH_SNAPSHOTS_FOUND" : "NO_MATCHED_HISTORICAL_PREMATCH_SNAPSHOTS",
+      sample: oddsByFixture.size,
+      development: { model: metrics(dev, "model"), market: metrics(dev, "market"), baseline: metrics(dev, "baseline"), paired_sample: dev.filter(row => row.market).length },
+      validation: { model: metrics(validation, "model"), market: metrics(validation, "market"), baseline: metrics(validation, "baseline"), paired_sample: validation.filter(row => row.market).length },
+      untouched_holdout: { model: metrics(holdout, "model"), market: metrics(holdout, "market"), baseline: metrics(holdout, "baseline"), paired_sample: holdout.filter(row => row.market).length },
+      note: "Only complete 1X2 triplets from the same provider/bookmaker, unsuspended prematch phase, captured and priced no more than six hours before kickoff, with all three selections captured within one hour, are compared.",
+    },
     leakage_policy: "Each target uses only same-country, exact-competition results with kickoff strictly earlier than the target. Targets are chronologically split 60/20/20; no random split.",
     promotion_policy: "At least 30 evaluated forecasts in validation and untouched holdout; Brier <= baseline +0.01, log loss <= baseline +0.02 and top-label ECE <= baseline +0.03 in both blocks.",
   };
