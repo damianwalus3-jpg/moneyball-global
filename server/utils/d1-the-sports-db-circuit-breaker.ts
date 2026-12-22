@@ -1,5 +1,10 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 
+// The shared public v1 key continues returning HTTP 429 from Cloudflare's
+// shared egress even after minute-scale cooldowns. Keep it paused until a
+// provider-approved dedicated key or dedicated egress is configured.
+export const D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED = false;
+
 export const D1_THESPORTSDB_RATE_LIMIT_BASE_COOLDOWN_MS = 2 * 60 * 1000;
 export const D1_THESPORTSDB_RATE_LIMIT_MAX_COOLDOWN_MS = 15 * 60 * 1000;
 export const D1_THESPORTSDB_COOLDOWN_READ_FAIL_CLOSED_MS = 5 * 60 * 1000;
