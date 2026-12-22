@@ -405,6 +405,9 @@ export interface D1ResultsSyncSummary {
   public_feed_dates_requested?: number;
   api_football_configured?: boolean;
   api_football_transport?: "direct" | "dedicated_egress" | "not_configured" | "misconfigured";
+  api_football_cooldown_source?: string | null;
+  api_football_cooldown_transport?: "direct" | "dedicated_egress" | "not_configured" | "misconfigured";
+  api_football_cooldown_until?: string | null;
   api_football_http_status?: number | null;
   api_football_requests?: number;
   api_football_fixtures_received?: number;
@@ -415,6 +418,10 @@ export interface D1ResultsSyncSummary {
   the_sports_db_queries?: number;
   the_sports_db_fixtures_received?: number;
   the_sports_db_confirmations?: number;
+  the_sports_db_rate_limited?: boolean;
+  the_sports_db_cooldown_count?: number;
+  the_sports_db_cooldown_until?: string | null;
+  the_sports_db_requests_skipped_after_rate_limit?: number;
   openligadb_leagues_queried?: string[];
   openligadb_fixtures_received?: number;
   openligadb_confirmations?: number;

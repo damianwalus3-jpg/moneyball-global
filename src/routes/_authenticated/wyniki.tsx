@@ -42,6 +42,8 @@ function resultConfirmationReasonLabel(reason: string): string {
     THESPORTSDB_MATCH_MISSING: "brak dokładnego meczu w TheSportsDB",
     THESPORTSDB_NOT_CONFIRMED: "TheSportsDB nie potwierdził końcowego wyniku",
     THESPORTSDB_REQUEST_FAILED: "błąd połączenia z TheSportsDB",
+    THESPORTSDB_RATE_LIMITED_REST_OF_RUN: "TheSportsDB wstrzymany po limicie HTTP 429",
+    API_FOOTBALL_INDEPENDENT_SCORE_OR_STATUS_MISMATCH: "API-Football nie zgadza się z niezależnym źródłem",
     THESPORTSDB_QUERY_LIMIT_REACHED: "limit dodatkowych zapytań TheSportsDB w tym przebiegu",
     OPENMATCHDAY_MATCH_NOT_UNIQUE: "więcej niż jeden pasujący rekord Open Matchday",
     OPENMATCHDAY_SOURCE_CONFLICT: "różne źródła Open Matchday podają inny wynik",
@@ -105,6 +107,32 @@ function Wyniki() {
           <div><div className="text-xs text-muted-foreground">Open Matchday · ligi / mecze</div><div className="num text-lg font-bold">{syncReport.openmatchday_competitions_queried?.length ?? 0} / {syncReport.openmatchday_fixtures_received ?? 0}</div></div>
           <div><div className="text-xs text-muted-foreground">Rozgrywki bez mapowania ESPN</div><div className="num text-lg font-bold">{syncReport.unmapped_competitions ?? "—"}</div></div>
         </div>
+        {(syncReport.api_football_cooldown_until || syncReport.the_sports_db_cooldown_until || syncReport.api_football_transport) && (
+          <div className="rounded-lg border border-border p-3 text-xs">
+            <div className="mb-2 font-semibold">Ochrona źródeł przed limitami</div>
+            {syncReport.api_football_transport && (
+              <div>
+                API-Football · {syncReport.api_football_transport === "direct"
+                  ? "bezpośrednie wyjście Cloudflare (współdzielony adres IP)"
+                  : syncReport.api_football_transport === "dedicated_egress"
+                    ? "dedykowany relay"
+                    : syncReport.api_football_transport}
+                {syncReport.api_football_cooldown_until
+                  ? " · wstrzymany do " + new Date(syncReport.api_football_cooldown_until).toLocaleString("pl-BE")
+                  : ""}
+              </div>
+            )}
+            {syncReport.the_sports_db_cooldown_until && (
+              <div className="mt-1">
+                TheSportsDB · przerwa po HTTP 429 do {new Date(syncReport.the_sports_db_cooldown_until).toLocaleString("pl-BE")}
+                {" · seria limitów: " + (syncReport.the_sports_db_cooldown_count ?? 0)}
+              </div>
+            )}
+            {syncReport.the_sports_db_rate_limited && !syncReport.the_sports_db_cooldown_until && (
+              <div className="mt-1">TheSportsDB · limit zapytań wykryty; pozostałe zapytania pominięte.</div>
+            )}
+          </div>
+        )}
         {syncReport.espn_leagues_requested?.length ? (
           <div className="text-xs text-muted-foreground">Kody lig ESPN odpytane: {syncReport.espn_leagues_requested.join(", ")}</div>
         ) : null}
