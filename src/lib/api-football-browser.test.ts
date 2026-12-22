@@ -190,7 +190,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_fixtures_eligible).toBe(3);
     expect(result.api_football_fixtures.map(item => String((item["league"] as Record<string, unknown>)["name"])))
       .toEqual(["Major League Soccer", "USL Championship", "US Open Cup"]);
-    expect(result.api_football_filter_diagnostics.reasons.non_global_competition).toBe(2);
+    expect(result.api_football_filter_diagnostics.reasons["non_global_competition"]).toBe(2);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
