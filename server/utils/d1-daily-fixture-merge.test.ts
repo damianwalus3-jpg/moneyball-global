@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapPersistedDailyEuropeanFixture, mergeSupplementalDailyFixtures, type DailyEuropeanFixture } from "./d1-daily-fixture-merge";
+import { mapPersistedDailyEuropeanFixture, mapPersistedDailyGlobalFixture, mergeSupplementalDailyFixtures, type DailyEuropeanFixture } from "./d1-daily-fixture-merge";
 
 function fixture(
   external_id: string,
@@ -133,6 +133,68 @@ describe("persisted app-discovered daily European fixtures", () => {
     expect(merged.fixtures).toEqual(primary);
     expect(merged.supplemental_added).toBe(0);
     expect(merged.supplemental_duplicates).toBe(1);
+  });
+});
+
+describe("Global Beta persisted fixture mapping", () => {
+  const stored = (overrides: Record<string, unknown> = {}) => ({
+    external_id: "global-101",
+    source: "API-Football",
+    competition: "Major League Soccer",
+    country: "United States",
+    gender: "men",
+    home_team: "Inter Miami",
+    away_team: "LA Galaxy",
+    kickoff_at: "2026-12-22T19:00:00.000Z",
+    status: "NS",
+    ...overrides,
+  });
+
+  it("accepts same-day senior domestic fixtures from any named country", () => {
+    expect(mapPersistedDailyGlobalFixture(stored(), "2026-12-22")).toMatchObject({
+      external_id: "global-101",
+      country: "United States",
+      competition: "Major League Soccer",
+      gender: "men",
+      status: "scheduled",
+    });
+    expect(mapPersistedDailyGlobalFixture(stored({
+      country: "Japan",
+      competition: "J1 League",
+      home_team: "Kawasaki Frontale",
+      away_team: "Yokohama F. Marinos",
+    }), "2026-12-22")).not.toBeNull();
+  });
+
+  it("keeps explicit continental club competitions but rejects unknown world events and national friendlies", () => {
+    expect(mapPersistedDailyGlobalFixture(stored({
+      country: "World",
+      competition: "Copa Libertadores",
+    }), "2026-12-22")).not.toBeNull();
+    expect(mapPersistedDailyGlobalFixture(stored({
+      country: "World",
+      competition: "FIFA World Cup",
+    }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyGlobalFixture(stored({
+      country: "World",
+      competition: "International Friendly",
+    }), "2026-12-22")).toBeNull();
+  });
+
+  it("rejects unknown gender, youth, women's fixtures, wrong dates and history-only rows", () => {
+    expect(mapPersistedDailyGlobalFixture(stored({ gender: "" }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyGlobalFixture(stored({ competition: "J League U21" }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyGlobalFixture(stored({ competition: "Women's Super League" }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyGlobalFixture(stored({ kickoff_at: "2026-12-23T00:00:00.000Z" }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyGlobalFixture(stored({ source: "API-Football-History" }), "2026-12-22")).toBeNull();
+  });
+
+  it("does not widen the existing Europe mapper", () => {
+    expect(mapPersistedDailyEuropeanFixture(stored(), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyEuropeanFixture(stored({
+      country: "Belgium",
+      competition: "Jupiler Pro League",
+    }), "2026-12-22")).not.toBeNull();
   });
 });
 
