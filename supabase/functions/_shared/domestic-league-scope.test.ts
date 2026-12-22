@@ -186,6 +186,9 @@ Deno.test("Global Beta never changes the existing Europe-specific API-Football s
 Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and selected major cups only", () => {
   const accepted: Array<[string,string,string]> = [
     ["United States","Major League Soccer","League"],
+    ["England","Championship","League"],
+    ["France","Ligue 2","League"],
+    ["Portugal","Liga Portugal 2","League"],
     ["United States","USL Championship","League"],
     ["Brazil","Brasileirao Serie A","League"],
     ["Brazil","Brasileirao Serie B","League"],
@@ -225,6 +228,9 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
   const rejected: Array<[string,string,string]> = [
     ["England","League One","League"],
     ["England","League Two","League"],
+    ["Philippines","Liga 1","League"],
+    ["Philippines","Liga 2","League"],
+    ["Indonesia","Liga 3","League"],
     ["Germany","Regionalliga Nord","League"],
     ["Brazil","Serie C","League"],
     ["Japan","J3 League","League"],
