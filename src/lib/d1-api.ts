@@ -959,6 +959,11 @@ export async function importD1Scan(
 export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
  scan_scope?:"europe"|"global";global_analysis_only?:boolean;
+ global_analysis_markets?:number;
+ global_analysis_forecasts_created?:number;
+ global_analysis_forecasts_updated?:number;
+ global_analysis_fixtures_with_history?:number;
+ global_analysis_fixtures_without_history?:number;
  fresh_bookmaker_quotes?:number;fresh_belgian_quotes:number|null;api_football_odds_imported:number;api_football_status:string;
  odds_provider?:"OddsPapi";
  odds_provider_key_configured?:boolean;
