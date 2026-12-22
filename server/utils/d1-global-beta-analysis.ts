@@ -41,6 +41,15 @@ export function hasGlobalBetaModelHistory(input: {
     input.coveragePercent >= 55;
 }
 
+/** Select real model markets only after the same-country history gate has passed. */
+export function selectGlobalBetaAnalysisPicks<T extends GlobalBetaModelPick>(
+  picks: T[],
+  history: { homeMatches: number; awayMatches: number; coveragePercent: number },
+): T[] {
+  if (!hasGlobalBetaModelHistory(history)) return [];
+  return picks.filter(isGlobalBetaModelPick);
+}
+
 /** Only an actual finite Poisson market probability is a Global Beta forecast. */
 export function isGlobalBetaModelPick(pick: GlobalBetaModelPick): boolean {
   const probability = Number(pick.probability);
