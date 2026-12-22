@@ -59,8 +59,9 @@ function toDecisionQuoteOption(value: unknown, market: string, selection: string
  * Select only from the confirmed quote snapshots captured by the completed scan.
  * The coupon writer never queries API-Football or the provider-odds D1 cache again.
  * When a complete option set exists, apply the coupon type's EV and odds floor to
- * those same-scan prices; a truncated legacy set falls back to the scan's primary
- * decision quote. The immutable first-quote audit lock is not changed.
+ * those same-scan prices; a bounded/truncated set may still contribute any
+ * individually verified captured alternatives, while the primary remains the
+ * fallback when no captured alternative qualifies. The immutable first-quote audit lock is not changed.
  */
 export function selectFreshDecisionQuoteForCoupon(
   prediction: CouponDecisionQuotePrediction,
@@ -108,8 +109,6 @@ export function selectFreshDecisionQuoteForCoupon(
   }, market, selection);
   if (!primary || !isFreshConfirmedProviderQuote(primary, nowMs)) return null;
 
-  const optionsComplete = coverage["decision_quote_options_complete"] === true ||
-    String(coverage["decision_quote_options_complete"] ?? "").toLowerCase() === "true";
   const rawOptions = Array.isArray(coverage["decision_quote_options"])
     ? coverage["decision_quote_options"] as unknown[]
     : [];
