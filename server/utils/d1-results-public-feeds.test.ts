@@ -7,9 +7,13 @@ const match = {
   kickoff_at: "2026-12-17T19:00:00.000Z",
   home_team: "Club Brugge",
   away_team: "KAA Gent",
+  country: "Belgium",
+  competition: "Pro League",
 };
 
 const footyHtml = '<h1>Football matches on 17 December 2026</h1><a class="ticket ticket-ft" href="/fixture/998"><span class="ticket-home">Club Brugge</span><span class="ticket-hs">2</span>–<span class="ticket-as">1</span><span class="ticket-away">KAA Gent</span><time datetime="2026-12-17T19:00:00Z">19:00</time></a>';
+
+const footyNomadFixture = () => parseFootyNomadResultsForMatches(footyHtml, "2026-12-17", [match]);
 
 const espnPayload = {
   events: [{
