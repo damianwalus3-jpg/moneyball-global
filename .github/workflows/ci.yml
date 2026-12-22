@@ -51,12 +51,22 @@ jobs:
         run: python3 scripts/test_check_d1_import.py
       - name: Run tests
         run: bun run test
-      - name: Validate API-Football egress relay syntax
+      - name: Set up Node.js 26 for egress relay validation
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Confirm Node.js 26 runtime
+        run: node --version
+      - name: Validate API-Football egress relay syntax on Node.js 26
         run: node --check services/api-football-egress/server.mjs
       - name: Validate Oracle Always Free installer shell syntax
         run: bash -n services/api-football-egress/setup-oci.sh
       - name: Test OCI relay installer Node.js LTS contract
         run: bash services/api-football-egress/test-installer-contract.sh
+      - name: Restore Node.js 22 for the app toolchain
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Type-check
         run: bunx tsc --noEmit
       - name: Build
