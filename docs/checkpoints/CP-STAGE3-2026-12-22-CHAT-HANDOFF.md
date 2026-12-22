@@ -3,8 +3,8 @@
 **Updated:** 2026-12-22 05:04 UTC (06:04 Europe/Brussels)  
 **Repository:** `damianwalus3-jpg/moneyball-global`  
 **Canonical branch:** `main`  
-**Main SHA at handoff:** `b4002ddd9ab13ef3dd1a657a27831f153fe99140`  
-**Stage 3 progress:** **91.0%** — gate-based estimate, not a code-line metric.
+**Main SHA at handoff:** `3206c12bf28a034dad1f6d80e4230619bf75a82b`  
+**Stage 3 progress:** **91.0%** — gate-based estimate, not a code-line metric. The PR #430 owner-scope case is only an isolated D1-compatible test; production owner isolation and rollback proof remain open.
 
 ## What changed in this handoff
 
@@ -25,6 +25,7 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - PR #427: expanded 1X2, Double Chance, BTTS and goal-line outcome matrix; explicit resolver tests for the active production selections `DOUBLE_CHANCE / 1X` and `GOALS / BTTS_YES`; full `processMatchResult` integration for both; verifies immutable coupon-leg selection still wins even when its linked prediction was later edited.
 - PR #427 also covers multi-leg MEGA reconciliation: remain pending while one leg is unresolved; settle exactly once when all legs are terminal; one lost leg can settle the accumulator as lost while other legs are pending; void legs are removed from combined odds.
 - Exact PR #427 CI: **86 test files passed / 942 tests passed**, with TypeScript, build, Cron bundle check, Wrangler dry-run and Workers build all successful.
+- PR #430 adds a negative owner-scope settlement test: calling `reconcileD1Coupon` as `owner-2` against `owner-1`'s coupon returns `skipped`, does not run a D1 batch, and does not create stake/return or alter the ledger. Exact-head PR CI and Workers build succeeded; merge SHA `3206c12bf28a034dad1f6d80e4230619bf75a82b`. Post-merge CI/deploy were queued/running at checkpoint preparation; verify their final status before treating the main release as complete.
 - Post-merge CI: `50977457912` — SUCCESS. Post-merge Cloudflare deploy: `50977457275` — SUCCESS. Main merge SHA: `b4002ddd9ab13ef3dd1a657a27831f153fe99140`.
 
 **Boundary:** All settlement integration tests use isolated in-memory D1-compatible mocks. They do not prove an actual production D1 winning payout or an authenticated Android session.
