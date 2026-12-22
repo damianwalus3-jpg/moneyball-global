@@ -208,6 +208,31 @@ export default defineHandler(async (event) => {
     }
   }
 
+  let automaticResultsRecentRuns: Record<string, unknown>[] | null = null;
+  try {
+    const recentRuns = await env.DB?.prepare(
+      "SELECT scheduled_at, completed_at, status, due_matches, provider_dates_requested, " +
+      "verified_results_saved, void_fixtures, predictions_settled, coupons_settled " +
+      "FROM moneyball_result_sync_runs ORDER BY scheduled_at DESC LIMIT 10",
+    ).all<Record<string, unknown>>();
+    // Expose only aggregate counters and timestamps. Do not return run IDs,
+    // owner IDs, match/coupon IDs, raw provider errors or raw summary JSON.
+    automaticResultsRecentRuns = (recentRuns?.results ?? []).map((row) => ({
+      scheduled_at: row["scheduled_at"] ?? null,
+      completed_at: row["completed_at"] ?? null,
+      status: row["status"] ?? null,
+      due_matches: Number(row["due_matches"] ?? 0),
+      provider_dates_requested: Number(row["provider_dates_requested"] ?? 0),
+      verified_results_saved: Number(row["verified_results_saved"] ?? 0),
+      void_fixtures: Number(row["void_fixtures"] ?? 0),
+      predictions_settled: Number(row["predictions_settled"] ?? 0),
+      coupons_settled: Number(row["coupons_settled"] ?? 0),
+    }));
+  } catch {
+    // Keep health available even if this optional, read-only history query fails.
+    automaticResultsRecentRuns = null;
+  }
+
   let couponReconciliationReadiness: Record<string, unknown>[] | null = null;
   let pendingCouponLegSelections: Record<string, unknown>[] | null = null;
   let pendingCouponLegMatchDiagnostics: Record<string, unknown>[] | null = null;
@@ -278,6 +303,7 @@ export default defineHandler(async (event) => {
     schema_ready: schemaReady,
     databases,
     automatic_results_sync: automaticResultsSync,
+    automatic_results_recent_runs: automaticResultsRecentRuns,
     highlightly_results_sync: highlightlyResultsSync,
     highlightly_pagination_cursor: highlightlyPaginationCursor,
     highlightly_recent_runs: highlightlyRecentRuns,
