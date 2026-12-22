@@ -83,14 +83,33 @@ describe("daily European scan version gate", () => {
 
 
 describe("automatic coupon generation readiness", () => {
-  it("waits until all bookmaker odds pages have been fetched", () => {
+  it("waits for more odds pages when no fresh stored quotes are available", () => {
     expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false })).toBe(false);
+    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false, freshBookmakerQuotes: 0 })).toBe(false);
     expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: true })).toBe(true);
   });
 
-  it("waits when an explicitly requested team-history batch is incomplete", () => {
+  it("allows a safe generator attempt from existing fresh quotes when new odds pagination fails", () => {
+    expect(canGenerateAutomaticCouponsAfterScan({
+      oddsComplete: false,
+      freshBookmakerQuotes: 84,
+      historyComplete: true,
+    })).toBe(true);
+  });
+
+  it("still blocks when explicitly requested team history is incomplete", () => {
+    expect(canGenerateAutomaticCouponsAfterScan({
+      oddsComplete: false,
+      freshBookmakerQuotes: 84,
+      historyComplete: false,
+    })).toBe(false);
     expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: true, historyComplete: false })).toBe(false);
     expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: true, historyComplete: true })).toBe(true);
+  });
+
+  it("does not treat invalid or negative quote counts as fresh evidence", () => {
+    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false, freshBookmakerQuotes: -1 })).toBe(false);
+    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false, freshBookmakerQuotes: 1.5 })).toBe(false);
   });
 
   it("keeps compatible behavior for scan sources without pagination/history fields", () => {
