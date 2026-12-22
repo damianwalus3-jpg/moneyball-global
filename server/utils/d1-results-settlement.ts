@@ -145,6 +145,27 @@ export function isD1RejectedPredictionForSettlement(verdict: unknown, decisionSt
   return normalizedVerdict === "ODRZUCONY" || normalizedDecision === "REJECTED";
 }
 
+
+/**
+ * Global Beta predictions are for model comparison only. They must never be
+ * resolved by the European automatic result-sync, even when the underlying
+ * fixture is also a valid European fixture.
+ */
+export function isD1GlobalAnalysisOnlyPrediction(dataCoverage: unknown): boolean {
+  let value = dataCoverage;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const marker = (value as Record<string, unknown>)["global_analysis_only"];
+  return marker === true || marker === 1 ||
+    (typeof marker === "string" && marker.trim().toLowerCase() === "true");
+}
+
 /**
  * Coupon legs can be imported from older stores with non-canonical active
  * labels. Only the three explicit financial outcomes are terminal; unknown
