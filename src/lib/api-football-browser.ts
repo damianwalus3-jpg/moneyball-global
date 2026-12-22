@@ -278,6 +278,8 @@ export interface BrowserOddsInput {
   api_football_fixtures: Array<Record<string, unknown>>;
   api_football_fixtures_total: number;
   api_football_fixtures_eligible: number;
+  api_football_fixture_pages_fetched: number;
+  api_football_fixture_pages_total: number;
   api_football_filter_diagnostics: { reasons: Record<string, number>; samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }>; catalog_seasons: number[]; catalog_cache_hits: number; stale_catalog_seasons: number[]; catalog_pages_fetched: number; catalog_pages_total: number };
   api_football_odds: Array<Record<string, unknown>>;
   api_football_odds_fixture_probes?: ApiFootballFixtureOddsProbeStats;
@@ -1741,6 +1743,8 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: [],
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: 0,
+      api_football_fixture_pages_fetched: fixtureData.pagesFetched,
+      api_football_fixture_pages_total: fixtureData.pagesTotal,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: [],
       api_football_bookmakers_catalog: [],
@@ -1817,6 +1821,8 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: fixtureData.fixtures,
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: fixtureData.fixtures.length,
+      api_football_fixture_pages_fetched: fixtureData.pagesFetched,
+      api_football_fixture_pages_total: fixtureData.pagesTotal,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
       api_football_odds: [],
       api_football_bookmakers_catalog: [],
