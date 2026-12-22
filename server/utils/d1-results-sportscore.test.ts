@@ -167,6 +167,16 @@ describe("SportScore daily fetch", () => {
     expect(urls).toHaveLength(1);
   });
 
+  it("rejects a response with an incomplete count rather than using a partial page", async () => {
+    const fetcher: typeof fetch = vi.fn(async () => new Response(
+      JSON.stringify({ ...envelope([event()]), count: 152 }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ));
+    const result = await fetchSportScoreResults([match], fetcher);
+    expect(result.fixtures).toEqual([]);
+    expect(result.errors).toEqual(["SportScore 2026-12-21: incomplete_or_mismatched_daily_response"]);
+  });
+
   it("records provider errors without failing the whole results sync", async () => {
     const fetcher: typeof fetch = vi.fn(async () => new Response("rate limited", { status: 429 }));
     const result = await fetchSportScoreResults([match], fetcher);
