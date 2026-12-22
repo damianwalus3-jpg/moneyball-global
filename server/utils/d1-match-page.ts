@@ -9,12 +9,16 @@ export const D1_MATCHES_SELECT = `
   SELECT
     m.id, m.external_id, m.source, m.competition, m.country, m.gender,
     m.home_team, m.away_team, m.kickoff_at, m.kickoff_date, m.status,
+    s.source AS scan_source,
     r.home_score AS result_home_score,
     r.away_score AS result_away_score,
     r.verified AS result_verified,
     r.source AS result_source,
     r.finished_at AS result_finished_at
   FROM matches m
+  LEFT JOIN scan_runs s
+    ON s.id = m.scan_run_id
+   AND s.owner_id = m.owner_id
   LEFT JOIN match_results r
     ON r.owner_id = m.owner_id
    AND r.match_id = m.id
