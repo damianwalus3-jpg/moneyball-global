@@ -975,7 +975,11 @@ export interface D1ScanResult {
   bookmakers_with_quotes:number;bookmaker_names:string[];quota_skipped_fixtures:number;error?:string;
  }|null;
  api_football_transport?:"browser"|"worker";
- api_football_fixture_source?:"API-Football"|"FootyNomad";
+ api_football_fixture_source?:"API-Football"|"FootyNomad"|"API-Football + FootyNomad";
+ footynomad_fixture_candidates?:number;
+ footynomad_fixtures_added?:number;
+ footynomad_fixtures_duplicates?:number;
+ footynomad_fixture_error?:{message:string}|null;
  api_football_fixtures_total?:number;
  api_football_fixtures_eligible?:number;
  api_football_filter_diagnostics?:{reasons:Record<string,number>;samples:Array<{country:string;competition:string;type:string;home:string;away:string;league_id:string;season:number|null;reason:string}>;catalog_seasons:number[];catalog_cache_hits:number;stale_catalog_seasons:number[];catalog_pages_fetched:number;catalog_pages_total:number}|null;
