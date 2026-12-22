@@ -103,11 +103,11 @@ export function compareBelgianProviderQuotes(left: ProviderOddsQuote, right: Pro
 }
 
 /**
- * Select an executable quote using the actual model probability:
- * - Prefer Bwin when its current price clears the EV gate.
- * - Otherwise fall back to a Belgian alternative that clears the gate.
- * - Only then use another named bookmaker as a fallback.
- * If no quote clears the gate, return the preferred fresh quote so the caller
+ * Select the best executable quote using the actual model probability.
+ * Compare all named bookmakers by EV first; Bwin and configured Belgian books
+ * are only tie-break preferences. This lets coupon legs use different books
+ * and prevents a lower preferred-book price hiding a better valid fallback.
+ * If no quote clears the gate, return the highest-EV fresh quote so the caller
  * can persist a transparent rejection reason rather than silently dropping it.
  *
  * minimumExpectedValue is decimal EV (0.03 = +3%).
