@@ -408,14 +408,18 @@ function hasBookmakerName(value: unknown): boolean {
 /** Model evidence gate shared by manual-odds promotion, coupons and dashboard candidates. */
 export function hasSufficientPredictionEvidence(
   prediction: Pick<Prediction, "model_version" | "data_source" | "rationale" | "data_coverage" | "confidence">,
+  allowGlobalAnalysis = false,
 ): boolean {
   const coverage = prediction.data_coverage ?? {};
   const dataSource = String(prediction.data_source ?? "").trim().toUpperCase();
   if (!dataSource || !String(prediction.rationale ?? "").trim()) return false;
-  // Global Beta is deliberately analytical only. Even a later manually added
-  // quote must not promote its predictions into the Europe MAIN/MEGA pipeline.
-  if (coverage["global_analysis_only"] === true ||
-      String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true") return false;
+  // Global Beta stays excluded from EUROPA. Explicit opt-in is used only by
+  // the separately scoped GLOBAL coupon generator and requires its marker.
+  const isGlobalAnalysis = coverage["global_analysis_only"] === true ||
+    String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true";
+  if (isGlobalAnalysis && (!allowGlobalAnalysis ||
+      !String(prediction.model_version ?? "").toUpperCase().includes("GLOBAL_BETA") ||
+      String(coverage["fixture_scope"] ?? "").toLowerCase() !== "global")) return false;
   if (coverage["baseline_only"] === true || String(coverage["baseline_only"] ?? "").toLowerCase() === "true") return false;
   const books = Number(coverage["books"]);
   const normalized = coverage["normalised"] === true || String(coverage["normalised"] ?? "").toLowerCase() === "true";
@@ -528,7 +532,7 @@ export function isGlobalCouponCandidateForFreshQuote(
       !match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs ||
       !isKickoffToday(match.kickoff_at, nowMs)) return false;
   const bettingEquivalent = { ...prediction, verdict: "WYBRANY" as const, rejection_reason: null };
-  return hasSufficientPredictionEvidence(bettingEquivalent) &&
+  return hasSufficientPredictionEvidence(bettingEquivalent, true) &&
     prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
 }
 
@@ -611,6 +615,7 @@ export function isEligibleCouponPrediction(
  */
 export function isEligibleCouponPredictionForFreshQuote(
   prediction: Pick<Prediction, "verdict" | "rejection_reason" | "settlement_status" | "probability" | "model_version" | "data_source" | "rationale" | "data_coverage" | "confidence">,
+  allowGlobalAnalysis = false,
 ): boolean {
   const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
@@ -624,7 +629,7 @@ export function isEligibleCouponPredictionForFreshQuote(
     && Number.isFinite(Number(prediction.probability))
     && Number(prediction.probability) > CANDIDATE_MIN_PROBABILITY
     && Number(prediction.probability) <= 100
-    && hasSufficientPredictionEvidence(prediction);
+    && hasSufficientPredictionEvidence(prediction, allowGlobalAnalysis);
 }
 
 export function isKickoffToday(kickoffAt: string | null | undefined, nowMs: number): boolean {
