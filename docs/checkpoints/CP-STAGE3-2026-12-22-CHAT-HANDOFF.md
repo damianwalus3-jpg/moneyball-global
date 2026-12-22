@@ -187,3 +187,12 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - **Stage 3 remains 94.0%.** PR #452 diagnostics, PR #453 installer work and green CI/deploy do not replace the required authenticated Android Europe daily-scan E2E, fresh Belgian bookmaker quotes and MAIN/MEGA output, actual production coupon settlement, genuine winning payout, Android finance/backup-restore E2E, and production owner-isolation/rollback proof.
 - Preserve all current probability/EV/odds freshness/Belgian bookmaker/coupon thresholds. Do not fabricate missing history, results, odds or wins. Keep `production_cutover=false`.
 - Next device verification: run Global Beta once to inspect the new pre-match and country history breakdown, then run the separate Europe mode to validate European scan coverage, odds pagination, fresh Belgian quotes and MAIN/MEGA output. Never treat the Global Beta scan as the European scan gate.
+
+
+### Addendum — historical archive fixture endpoint parameter fix (2026-12-22)
+
+- Android screenshot at 08:40 exposed a 2024 England / Premier League importer failure: API-Football returned HTTP 200 with `page: The Page field do not exist`.
+- Code inspection found the archive catalogue already uses `/leagues?season=YYYY` without `page`, but the fixture importer still appended `page=1` to `/fixtures?league=...&season=...`.
+- The official API-Football v3 `/fixtures` parameter list includes league, season and timezone but not page. The importer is being corrected to request the full league-season fixture collection in one response and persist it as one completed import. Regression coverage asserts no page query parameter.
+- The archive still issues at most one provider request per 15-minute run (96/day). Existing retry timestamps/cooldowns are respected; no production data, historical rows or financial entries are manually changed.
+- Stage 3 remains **94.0%** until the fixed importer is observed succeeding on production and the remaining authenticated Europe/finance/restore/owner-isolation gates pass. Do not claim new API-Football fixture/standings/xG coverage based solely on CI.
