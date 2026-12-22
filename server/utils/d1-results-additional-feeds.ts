@@ -81,7 +81,8 @@ function mapTheSportsDbStatus(value: unknown): string {
   if (/POSTPON/.test(status)) return "PST";
   if (/CANCEL/.test(status)) return "CANC";
   if (/ABANDON/.test(status)) return "ABD";
-  if (/LIVE|IN.?PROGRESS|HALF.?TIME/.test(status)) return "LIVE";
+  if (/^(?:1H|2H|HT|ET|BT|P|LIVE)$/.test(status)) return "LIVE";
+  if (/LIVE|IN.?PROGRESS|HALF.?TIME|SUSPENDED|INTERRUPTED/.test(status)) return "LIVE";
   return "NS";
 }
 
@@ -268,7 +269,7 @@ function parseOpenLigaDbMatch(
   const matchTime = Date.parse(String(match.kickoff_at ?? ""));
   const eventTime = Date.parse(kickoff);
   if (!Number.isFinite(matchTime) || !Number.isFinite(eventTime) ||
-    Math.abs(matchTime - eventTime) > 6 * 60 * 60 * 1000) return [];
+    Math.abs(matchTime - eventTime) > 3 * 60 * 60 * 1000) return [];
 
   const finalResult = (event.matchResults ?? []).find((result) =>
     String(result.resultTypeKind ?? "").toLowerCase() === "after90minutes"
