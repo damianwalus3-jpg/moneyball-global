@@ -77,8 +77,8 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
     return isEligibleDomesticSeniorLeague(country, competition);
   }
   if (source === "api-football" || source === "api-football-history") {
-    const internationalClub = /\\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\\b/i.test(competition);
-    const cup = internationalClub || /\\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\\b/i.test(competition);
+    const internationalClub = /\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/i.test(competition);
+    const cup = internationalClub || /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition);
     return isEligibleApiFootballGlobalSeniorCompetition(country, competition, cup ? "Cup" : "League");
   }
   return false;
