@@ -19,7 +19,7 @@ export function readD1ScanCompletion(
 ): D1ScanCompletion {
   const notes = String(notesValue ?? "");
   const status = String(statusValue ?? "").trim().toLowerCase();
-  const analysisOnly = /(?:^|\\s|;)SCAN_MODE=GLOBAL_BETA_ANALYSIS_ONLY(?:;|\\s|$)/i.test(notes);
+  const analysisOnly = notes.includes("SCAN_MODE=GLOBAL_BETA_ANALYSIS_ONLY");
   const oddsMatch = notes.match(/kursy strony:\s*(\d+)\s*\/\s*(\d+)\s*\((pełne|częściowo)\)/i);
   const oddsPagesFetched = oddsMatch ? Number(oddsMatch[1]) : null;
   const oddsPagesTotal = oddsMatch ? Number(oddsMatch[2]) : null;
