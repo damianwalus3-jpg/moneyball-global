@@ -18,6 +18,22 @@ describe("daily European scan version gate", () => {
     }, "2026-12-16")).toBe(true);
   });
 
+  it("does not rerun Europe after Global Beta when a Europe scan already completed today", () => {
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: "API-Football Global Beta · analysis only",
+      europe_scan_completed_today: true,
+    }, "2026-12-16")).toBe(false);
+  });
+
+  it("still runs Europe after Global Beta if no Europe scan has completed today", () => {
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: "API-Football Global Beta · analysis only",
+      europe_scan_completed_today: false,
+    }, "2026-12-16")).toBe(true);
+  });
+
   it("does not automatically repeat today's full European scan", () => {
     expect(shouldRunEuropeDailyScan({ scan_date: "2026-12-16", source: EUROPE_DAILY_SCAN_SOURCE }, "2026-12-16")).toBe(false);
   });
