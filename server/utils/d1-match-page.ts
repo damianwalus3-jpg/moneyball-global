@@ -1,3 +1,5 @@
+import { isGlobalBetaPlaceholderPrediction } from "./d1-global-beta-analysis";
+
 
 /**
  * Return today's owner-scoped fixtures with their independently verified final
@@ -49,6 +51,7 @@ export function latestD1MatchPredictions(rows: D1MatchPredictionRow[]): D1MatchP
 
   const seen = new Set<string>();
   return ordered.filter((row) => {
+    if (isGlobalBetaPlaceholderPrediction(row)) return false;
     const globalBeta = String(row["model_version"] ?? "").toUpperCase().includes("GLOBAL_BETA");
     const scope = globalBeta ? "GLOBAL_BETA" : "EUROPE";
     const key = String(row["match_id"] ?? "") + "|" +

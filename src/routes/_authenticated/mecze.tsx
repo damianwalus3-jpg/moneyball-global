@@ -16,7 +16,7 @@ import { isActivePredictionVersion, isCouponCandidateForFreshQuote, isKickoffTod
 import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
-import { canGenerateAutomaticCouponsAfterScan, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
+import { canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -434,11 +434,11 @@ function Mecze(){
  const scan=useMutation({
   mutationFn:(scope:"europe"|"global")=>runD1DailyScan(scope),
   onSuccess:(result:D1ScanResult)=>{
-   const oddsTier=result.selected_odds_by_bookmaker_tier;
+   const oddsTier=result.global_analysis_only?null:result.selected_odds_by_bookmaker_tier;
    const oddsSummary=oddsTier
     ?" · kursy do typów: Bwin "+oddsTier.bwin+", belgijskie alternatywne "+oddsTier.belgian_alternatives+", pozostali "+oddsTier.other_fallback
     :"";
-   const reasons=result.market_rejection_breakdown;
+   const reasons=result.global_analysis_only?null:result.market_rejection_breakdown;
    const rejectionSummary=reasons?[
     ["brak historii",reasons.INSUFFICIENT_HISTORY],
     ["model bez prognozy",reasons.MODEL_NOT_CALCULATED],
@@ -451,7 +451,7 @@ function Mecze(){
     ?" · przedmeczowo: "+coverage.analyzed+"/"+(coverage.discovered??result.matches_found)
     :"";
    const apiFixtureSummary=result.api_football_fixtures_total!=null
-    ?" · API-Football: "+(result.api_football_fixtures_eligible??result.api_football_fixtures_total)+"/"+result.api_football_fixtures_total+" po filtrze"
+    ?" · API-Football: "+(result.api_football_fixtures_eligible??result.api_football_fixtures_total)+"/"+result.api_football_fixtures_total+(result.global_analysis_only?" po filtrze Global Beta":" po filtrze europejskim")
     :"";
    const fixtureFilterSummary=result.api_football_filter_diagnostics
     ?Object.entries(result.api_football_filter_diagnostics.reasons)
@@ -463,11 +463,15 @@ function Mecze(){
     ["cache D1",result.daily_feed_fixtures_added],
     ["zapisane",result.persisted_fixtures_added],
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" +"+count).join(", ");
-   toast.success((result.global_analysis_only?"GLOBAL BETA · analiza bez kursów i kuponów · ":"")+"Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
-    (fixtureFilterSummary?" · odfiltrowane przez API: "+fixtureFilterSummary:"")+
-    (extraFixtureSummary?" · dodatkowe źródła: "+extraFixtureSummary:"")+oddsSummary+
-    (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
-    (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
+   if(result.global_analysis_only){
+    toast.success("GLOBAL BETA · "+result.matches_found+" meczów światowych · wyliczone rynki modelu: "+(result.global_analysis_markets??0)+" · prognozy utworzone: "+(result.global_analysis_forecasts_created??0)+" · zaktualizowane: "+(result.global_analysis_forecasts_updated??0)+" · mecze z wystarczającą historią: "+(result.global_analysis_fixtures_with_history??0)+" · bez historii: "+(result.global_analysis_fixtures_without_history??0)+" · kursy i kupony pominięte.");
+   }else{
+    toast.success("Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
+     (fixtureFilterSummary?" · odfiltrowane przez API: "+fixtureFilterSummary:"")+
+     (extraFixtureSummary?" · dodatkowe źródła: "+extraFixtureSummary:"")+oddsSummary+
+     (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
+     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
+   }
    if(!result.global_analysis_only&&coverage&&coverage.analyzed>0&&coverage.with_fresh_quotes===0){
     toast.info("Analiza modelowa została wykonana dla "+coverage.analyzed+" meczów"+(coverage.with_model_picks>0?"; model wyliczył prognozy dla "+coverage.with_model_picks:"")+"; nie znaleziono świeżych potwierdzonych kursów. Brak zatwierdzonych typów wynika z braku ceny do sprawdzenia EV, a nie z pominięcia analizy.");
    }
@@ -528,10 +532,11 @@ function Mecze(){
  };
  useEffect(()=>{
   if(!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
-  const lastScan=latestScanQuery.data;
-  if(lastScan&&lastScan.scan_date===today&&lastScan.completed_at&&
-    lastScan.status==="completed"&&lastScan.automatic_coupon_generation_ready===true){
-   void runAutomaticCouponGeneration(lastScan.id);
+  // Global Beta can be newer than today's European scan. Coupon recovery must
+  // still use the independently retained completed Europe scan ID and readiness.
+  const europeScan=latestScanQuery.data?.europe_scan_today;
+  if(europeScan?.automatic_coupon_generation_ready===true){
+   void runAutomaticCouponGeneration(europeScan.id);
   }
  },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,runAutomaticCouponGeneration]);
  useEffect(()=>{
@@ -548,12 +553,33 @@ function Mecze(){
   <p className="mt-2 text-xs break-words">{query.error instanceof Error?query.error.message:"Serwer nie zwrócił szczegółów błędu. Odśwież stronę i spróbuj ponownie."}</p>
   <Button className="mt-3" variant="outline" size="sm" onClick={()=>void query.refetch()}>Spróbuj ponownie</Button>
  </div>;
- const data=query.data,matches=data.matches as R[],predictions=data.predictions as R[];
+ const data=query.data,predictions=data.predictions as R[],allMatches=data.matches as R[];
  const providerForecastRows=(Array.isArray(data.api_football_forecasts)?data.api_football_forecasts:[]) as R[];
  const providerForecastByMatch=new Map(providerForecastRows.map(row=>[String(row["match_id"]??""),row]));
  const byMatch=new Map<string,R[]>();
  for(const p of predictions){const id=String(p["match_id"]??"");const rows=byMatch.get(id)??[];rows.push(p);byMatch.set(id,rows);}
- const approved=predictions.filter(x=>x["verdict"]==="WYBRANY").length,rejected=predictions.length-approved;
+ const predictionIsGlobal=(row:R)=>{
+  const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
+  return coverage["global_analysis_only"]===true||String(coverage["global_analysis_only"]??"").toLowerCase()==="true"||String(row["model_version"]??"").toUpperCase().includes("GLOBAL_BETA");
+ };
+ const matches=allMatches.filter(match=>{
+  const rows=byMatch.get(String(match["id"]))??[];
+  return isMoneyballMatchInScope({
+   country:match["country"],
+   competition:match["competition"],
+   scanSource:match["scan_source"],
+   hasGlobalAnalysisPrediction:rows.some(predictionIsGlobal),
+  },scanScope);
+ });
+ const bettingPredictions=predictions.filter(row=>{
+  const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
+  return coverage["global_analysis_only"]!==true&&String(coverage["global_analysis_only"]??"").toLowerCase()!=="true";
+ });
+ const approved=bettingPredictions.filter(x=>x["verdict"]==="WYBRANY").length,rejected=bettingPredictions.length-approved;
+ const globalAnalysisPredictionCount=predictions.filter(row=>{
+  const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
+  return coverage["global_analysis_only"]===true||String(coverage["global_analysis_only"]??"").toLowerCase()==="true";
+ }).length;
  const finishedMatches=matches.filter(match=>getVerifiedD1MatchResult(match)!==null).length;
  const liveMatches=matches.filter(match=>["live","inplay","1h","2h","ht","et","p"].includes(String(match["status"]??"").toLowerCase())).length;
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
@@ -592,8 +618,8 @@ function Mecze(){
      <div className="rounded-xl border border-primary/20 bg-primary/10 p-2 text-primary"><Database className="size-5"/></div>
      <div className="min-w-0">
       <div className="eyebrow text-primary">Pamięć długoterminowa · wspólna baza D1</div>
-      <h2 className="mt-1 font-bold">Archiwum sezonów lig europejskich</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Sezony od 2024 roku · europejskie ligi krajowe seniorów mężczyzn. API-Football dostarcza katalog, wyniki i dostępne tabele; OpenFootball uzupełnia wybrane sezony bez klucza API. Każde źródło ma osobny status i identyfikację danych.</p>
+      <h2 className="mt-1 font-bold">{scanScope==="global"?"Archiwum europejskie · niezależne od Global Beta":"Archiwum sezonów lig europejskich"}</h2>
+      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">{scanScope==="global"?"To archiwum zawiera wyłącznie europejskie ligi krajowe od 2024 roku. Global Beta go nie używa — opiera się wyłącznie na zweryfikowanej historii D1 tej samej drużyny i kraju.":"Sezony od 2024 roku · europejskie ligi krajowe seniorów mężczyzn. API-Football dostarcza katalog, wyniki i dostępne tabele; OpenFootball uzupełnia wybrane sezony bez klucza API. Każde źródło ma osobny status i identyfikację danych."}</p>
      </div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -990,8 +1016,10 @@ function Mecze(){
    <StatCard label="Mecze dzisiaj" value={matches.length} icon={CalendarDays}/>
    <StatCard label="Na żywo" value={liveMatches} tone={liveMatches>0?"warning":"default"}/>
    <StatCard label="Wyniki potwierdzone" value={finishedMatches} tone="primary" icon={CheckCircle2}/>
-   <StatCard label="Zatwierdzone typy" value={approved} tone="primary"/>
-   <StatCard label="Odrzucone typy" value={rejected} tone="warning" icon={XCircle}/>
+   {scanScope==="global"
+    ?<StatCard label="Prognozy modelu · Global Beta" value={globalAnalysisPredictionCount} tone="primary"/>
+    :<><StatCard label="Zatwierdzone typy" value={approved} tone="primary"/>
+      <StatCard label="Odrzucone typy" value={rejected} tone="warning" icon={XCircle}/></>}
   </div>
   <div className="surface-card mb-4 flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
    <div><div className="font-semibold">Ostatni skan · {val(latest?.["status"],"brak")}</div><div className="text-muted-foreground">{when(latest?.["started_at"])} · {val(latest?.["notes"],"Jeszcze nie wykonano")}</div></div>
@@ -1002,19 +1030,23 @@ function Mecze(){
    <div className="surface-card mb-4 p-3 text-sm">
     <strong>Raport bieżącego skanu</strong>
     <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
-     <div>Mecze europejskie: {result.matches_found}</div>
-     <div>Nowe prognozy zapisane: {result.predictions_created}</div>
-     <div>Kursy potwierdzone (wszyscy bukmacherzy): {result.fresh_bookmaker_quotes??0}</div>
+     <div>{result.global_analysis_only?"Mecze światowe":"Mecze europejskie"}: {result.matches_found}</div>
+     {result.global_analysis_only
+      ?<div>Rynki modelu wyliczone: {result.global_analysis_markets??0}</div>
+      :<div>Nowe prognozy zapisane: {result.predictions_created}</div>}
+     {result.global_analysis_only
+      ?<div>Prognozy: +{result.global_analysis_forecasts_created??0} nowe / {result.global_analysis_forecasts_updated??0} zaktualizowane</div>
+      :<div>Kursy potwierdzone (wszyscy bukmacherzy): {result.fresh_bookmaker_quotes??0}</div>}
      <div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div>
     </div>
     <div className="mt-2 text-xs text-muted-foreground">
-     API-Football: {result.api_football_fixtures_total??result.matches_found} spotkań w odpowiedzi · {result.api_football_fixtures_eligible??result.matches_found} po filtrze lig europejskich · {Math.max(0,Number(result.api_football_fixtures_total??result.matches_found)-Number(result.api_football_fixtures_eligible??result.matches_found))} wykluczonych · źródło: {result.api_football_fixture_source??"—"} · FootyNomad: {result.footynomad_fixture_candidates??0} kandydatów / {result.footynomad_fixtures_added??0} dodanych / {result.footynomad_fixtures_duplicates??0} duplikatów · cache dzienny MONEYBALL: {result.daily_feed_fixture_candidates??0} kandydatów / {result.daily_feed_fixtures_added??0} dodanych / {result.daily_feed_fixtures_duplicates??0} duplikatów · zapisane źródła: {result.persisted_fixture_candidates??0} kandydatów / {result.persisted_fixtures_added??0} dołączonych / {result.persisted_fixtures_duplicates??0} duplikatów · kursy: {result.api_football_odds_pages_fetched??0}/{result.api_football_odds_pages_total??0} stron {result.api_football_odds_complete===false?"(częściowo)":""}
+     API-Football: {result.api_football_fixtures_total??result.matches_found} spotkań w odpowiedzi · {result.api_football_fixtures_eligible??result.matches_found} {result.global_analysis_only?"po filtrze Global Beta":"po filtrze lig europejskich"} · {Math.max(0,Number(result.api_football_fixtures_total??result.matches_found)-Number(result.api_football_fixtures_eligible??result.matches_found))} wykluczonych · źródło: {result.api_football_fixture_source??"—"} · FootyNomad: {result.footynomad_fixture_candidates??0} kandydatów / {result.footynomad_fixtures_added??0} dodanych / {result.footynomad_fixtures_duplicates??0} duplikatów · cache dzienny MONEYBALL: {result.daily_feed_fixture_candidates??0} kandydatów / {result.daily_feed_fixtures_added??0} dodanych / {result.daily_feed_fixtures_duplicates??0} duplikatów · zapisane źródła: {result.persisted_fixture_candidates??0} kandydatów / {result.persisted_fixtures_added??0} dołączonych / {result.persisted_fixtures_duplicates??0} duplikatów{result.global_analysis_only?" · kursy: pominięte w Global Beta": " · kursy: "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??0)+" stron "+(result.api_football_odds_complete===false?"(częściowo)":"")}
     </div>
      {result.footynomad_fixture_error&&<div className="mt-1 text-xs text-warning">Uzupełniający terminarz FootyNomad niedostępny: {result.footynomad_fixture_error.message}</div>}
      {result.daily_feed_fixture_error&&<div className="mt-1 text-xs text-warning">Cache dzienny źródeł MONEYBALL niedostępny: {result.daily_feed_fixture_error.message}</div>}
     {result.api_football_filter_diagnostics&&(
      <div className="mt-3 rounded-lg border border-border p-3">
-      <div className="font-semibold">Katalog lig i przyczyny odrzucenia</div>
+      <div className="font-semibold">{result.global_analysis_only?"Katalog rozgrywek Global Beta i przyczyny wykluczenia":"Katalog lig i przyczyny odrzucenia"}</div>
       <div className="mt-1 text-xs text-muted-foreground">Sezony katalogu: {result.api_football_filter_diagnostics.catalog_seasons.join(", ")||"brak"} · strony katalogu pobrane: {result.api_football_filter_diagnostics.catalog_pages_fetched}/{result.api_football_filter_diagnostics.catalog_pages_total} · trafienia pamięci lokalnej: {result.api_football_filter_diagnostics.catalog_cache_hits} · katalog użyty awaryjnie: {result.api_football_filter_diagnostics.stale_catalog_seasons.join(", ")||"nie"}</div>
       <div className="mt-1 grid grid-cols-2 gap-1 text-xs text-muted-foreground sm:grid-cols-3">
        {Object.entries(result.api_football_filter_diagnostics.reasons).map(([reason,count])=><div key={reason}>{labelApiFootballFixtureFilterReason(reason)}: {count}</div>)}
@@ -1139,9 +1171,11 @@ function Mecze(){
     )}
    </div>
   )}
-  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description="Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów." action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
+  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description={scanScope==="global"?"Global Beta pobiera dzisiejsze światowe ligi i puchary seniorów mężczyzn oraz wybrane turnieje klubowe.":"Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów."} action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
    {matches.map(match=>{
-    const rows=byMatch.get(String(match["id"]))??[];
+    const allRowsForMatch=byMatch.get(String(match["id"]))??[];
+    const rows=allRowsForMatch.filter(row=>scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row));
+    const matchIsGlobalBeta=scanScope==="global";
     const verifiedResult=getVerifiedD1MatchResult(match);
     const providerForecast=providerForecastByMatch.get(String(match["id"]))??rows.map(row=>{
      const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"?row["data_coverage"] as R:{};
@@ -1153,7 +1187,7 @@ function Mecze(){
     const homeFormSnapshot=matchCoverage["home_form"]&&typeof matchCoverage["home_form"]==="object"?matchCoverage["home_form"] as R:{};
     const awayFormSnapshot=matchCoverage["away_form"]&&typeof matchCoverage["away_form"]==="object"?matchCoverage["away_form"] as R:{};
     return <article key={String(match["id"])} data-status={String(match["status"] ?? "").toLowerCase()} className="surface-card match-card p-4">
-     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="mt-2 flex flex-wrap items-center gap-2"><span className="num text-xs text-muted-foreground">{when(match["kickoff_at"])}</span><Badge variant={matchStatusVariant(match["status"])}>{matchStatus(match["status"])}</Badge>{String(match["scan_source"]??"").includes("Global Beta")&&<Badge variant="outline">GLOBAL BETA · ANALIZA</Badge>}</div></div><Badge variant="outline">{rows.length} prognoz</Badge></div>
+     <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="eyebrow">{val(match["country"])} · {val(match["competition"])}</div><h2 className="mt-1 text-lg font-bold">{val(match["home_team"])} — {val(match["away_team"])}</h2><div className="mt-2 flex flex-wrap items-center gap-2"><span className="num text-xs text-muted-foreground">{when(match["kickoff_at"])}</span><Badge variant={matchStatusVariant(match["status"])}>{matchStatus(match["status"])}</Badge>{String(match["scan_source"]??"").includes("Global Beta")&&<Badge variant="outline">GLOBAL BETA · ANALIZA</Badge>}</div></div><Badge variant="outline">{rows.length} {matchIsGlobalBeta?"prognoz modelu":"prognoz"}</Badge></div>
      {verifiedResult&&<div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-muted/40 p-3"><Badge variant="success">WYNIK POTWIERDZONY</Badge><strong className="num text-2xl tabular-nums">{verifiedResult.homeScore}:{verifiedResult.awayScore}</strong><span className="text-xs text-muted-foreground">{verifiedResult.source?"Źródło: "+verifiedResult.source:"Źródło: potwierdzone"}{verifiedResult.finishedAt?" · "+when(verifiedResult.finishedAt):""}</span></div>}
      {providerForecast&&<div className="mt-3 rounded-lg border border-border bg-muted/30 p-3">
       <div className="text-xs font-semibold">API-Football Pro · niezależna prognoza (nie wpływa na typ Moneyball)</div>
@@ -1209,10 +1243,11 @@ function Mecze(){
        </div>;
       })}
      </div>}
-     {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
+     {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":matchIsGlobalBeta?"Brak prognozy Global Beta: wymagane są co najmniej 4 zweryfikowane mecze każdej drużyny i pokrycie historii 55% w tym samym kraju. W tym trybie kursy nie są pobierane.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
        const odds=num(p["odds"]),prob=num(p["probability"]),chosen=p["verdict"]==="WYBRANY";
+        const isGlobalAnalysis=cov["global_analysis_only"]===true||String(cov["global_analysis_only"]??"").toLowerCase()==="true";
         const decisionQuoteStatus=String(cov["decision_quote_status"]??"");
         const decisionOdds=decisionQuoteStatus
          ?decisionQuoteStatus==="FRESH_CONFIRMED"?num(cov["decision_quote_odds"]):null
@@ -1221,27 +1256,33 @@ function Mecze(){
         const decisionMetrics=decisionQuoteStatus==="FRESH_CONFIRMED"
          ?calculateQuoteMetrics(prob,decisionOdds,5)
          :null;
-        const ev=decisionQuoteStatus==="FRESH_CONFIRMED"
+        const ev=isGlobalAnalysis?null:decisionQuoteStatus==="FRESH_CONFIRMED"
          ?decisionMetrics?.ev_percent??null
          :decisionQuoteStatus==="NO_FRESH_QUOTE"
           ?null
           :historicalMetrics.ev_percent;
-        const quoteOddsLabel=decisionQuoteStatus==="FRESH_CONFIRMED"
-         ?"Świeży kurs do decyzji"
-         :decisionQuoteStatus==="NO_FRESH_QUOTE"
-          ?"Brak świeżego kursu"
-          :"Kurs zapisany (historyczny)";
-        const evLabel=decisionQuoteStatus==="FRESH_CONFIRMED"
-         ?"EV przy świeżym kursie · surowe P"
-         :decisionQuoteStatus==="NO_FRESH_QUOTE"
-          ?"EV bieżące — brak kursu"
-          :"EV historyczne przy zapisanym kursie";
-        const returnLabel=decisionQuoteStatus==="FRESH_CONFIRMED"
-         ?"Zwrot brutto z 5 €"
-         :decisionQuoteStatus==="NO_FRESH_QUOTE"
-          ?"Zwrot — brak kursu"
-          :"Zwrot brutto przy zapisanym kursie";
-        const gross=decisionQuoteStatus==="FRESH_CONFIRMED"
+        const quoteOddsLabel=isGlobalAnalysis
+         ?"Kursy pominięte w Global Beta"
+         :decisionQuoteStatus==="FRESH_CONFIRMED"
+          ?"Świeży kurs do decyzji"
+          :decisionQuoteStatus==="NO_FRESH_QUOTE"
+           ?"Brak świeżego kursu"
+           :"Kurs zapisany (historyczny)";
+        const evLabel=isGlobalAnalysis
+         ?"EV nie jest obliczane"
+         :decisionQuoteStatus==="FRESH_CONFIRMED"
+          ?"EV przy świeżym kursie · surowe P"
+          :decisionQuoteStatus==="NO_FRESH_QUOTE"
+           ?"EV bieżące — brak kursu"
+           :"EV historyczne przy zapisanym kursie";
+        const returnLabel=isGlobalAnalysis
+         ?"Kupony wyłączone"
+         :decisionQuoteStatus==="FRESH_CONFIRMED"
+          ?"Zwrot brutto z 5 €"
+          :decisionQuoteStatus==="NO_FRESH_QUOTE"
+           ?"Zwrot — brak kursu"
+           :"Zwrot brutto przy zapisanym kursie";
+        const gross=isGlobalAnalysis?null:decisionQuoteStatus==="FRESH_CONFIRMED"
          ?decisionMetrics?.potential_return??null
          :decisionQuoteStatus==="NO_FRESH_QUOTE"
           ?null
@@ -1253,7 +1294,7 @@ function Mecze(){
         ?calculateQuoteMetrics(modelCalibration.effective_probability,decisionOdds,5).ev_percent
         :null;
        return <div key={String(p["id"])} className="match-prediction-card">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={chosen?"success":"destructive"}>{chosen?"ZATWIERDZONY":"ODRZUCONY"}</Badge></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={isGlobalAnalysis?"outline":chosen?"success":"destructive"}>{isGlobalAnalysis?"ANALIZA · BEZ KURSU":chosen?"ZATWIERDZONY":"ODRZUCONY"}</Badge></div>
         {cov["odds_locked"]===true&&<div className="mt-1 text-xs text-muted-foreground">Pierwszy kurs zachowany do audytu: {val(cov["odds_bookmaker"])} · {fmtOdds(odds)} · {when(cov["odds_captured_at"])}</div>}
         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
          <div><span className="text-muted-foreground">Model Poissona · surowe P</span><div className="num font-semibold">{fmtPct(prob)}</div></div>
@@ -1262,7 +1303,8 @@ function Mecze(){
          <div><span className="text-muted-foreground">{returnLabel}</span><div className="num font-semibold">{gross==null?"—":gross.toFixed(2)+" €"}</div></div>
         </div>
         {decisionQuoteStatus==="FRESH_CONFIRMED"&&<div className="mt-1 text-xs text-muted-foreground">Kurs do bieżącej decyzji: {val(cov["decision_quote_bookmaker"])} · {when(cov["decision_quote_captured_at"])}</div>}
-        {decisionQuoteStatus==="NO_FRESH_QUOTE"&&<div className="mt-1 text-xs text-warning">Brak aktualnego potwierdzonego kursu. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu.</div>}
+        {!isGlobalAnalysis&&decisionQuoteStatus==="NO_FRESH_QUOTE"&&<div className="mt-1 text-xs text-warning">Brak aktualnego potwierdzonego kursu. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu.</div>}
+        {isGlobalAnalysis&&<div className="mt-1 text-xs text-muted-foreground">Prognoza wyłącznie badawcza. Nie jest typem bukmacherskim i nie może trafić do MAIN, MEGA ani JACKPOT.</div>}
         {modelCalibration&&<div className="mt-2 rounded-md border border-border/70 bg-muted/30 p-2 text-xs">
          <div className="font-semibold">P do doboru kuponu po korekcie wiarygodności rynku: {modelCalibration.effective_probability.toFixed(1)}%</div>
          {decisionMetrics&&<div className="mt-1 font-semibold">EV po korekcie P do doboru kuponu: {calibratedDecisionEv==null?"—":(calibratedDecisionEv>0?"+":"")+calibratedDecisionEv.toFixed(2)+"%"}</div>}
@@ -1272,7 +1314,7 @@ function Mecze(){
         </div>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isLoading&&<p className="mt-1 text-[11px] text-muted-foreground">Pobieram kalibrację rynku…</p>}
         {String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.isError&&<p className="mt-1 text-[11px] text-warning">Nie udało się odczytać profilu kalibracji. P surowe nie jest tu przedstawiane jako prawdopodobieństwo po korekcie.</p>}
-        <p className="mt-1 text-[11px] text-muted-foreground">EV przy świeżym kursie pokazuje wynik surowego P modelu. EV po korekcie pokazuje P używane przy doborze kuponu. Pierwszy kurs i jego historyczne EV pozostają niezmienne. Zapis kuponu ponownie weryfikuje aktualną cenę.</p>
+        {!isGlobalAnalysis&&<p className="mt-1 text-[11px] text-muted-foreground">EV przy świeżym kursie pokazuje wynik surowego P modelu. EV po korekcie pokazuje P używane przy doborze kuponu. Pierwszy kurs i jego historyczne EV pozostają niezmienne. Zapis kuponu ponownie weryfikuje aktualną cenę.</p>}
 
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{val(p["rejection_reason"]??p["rationale"])}</p>
        </div>;

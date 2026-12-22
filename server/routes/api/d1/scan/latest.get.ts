@@ -13,12 +13,29 @@ export default defineHandler(async (event) => {
     const user = await getSessionUser(db, request);
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
-    const scan = await db.prepare(
-      "SELECT * FROM scan_runs WHERE owner_id = ? ORDER BY started_at DESC, id DESC LIMIT 1",
-    ).bind(user.id).first<Record<string, unknown>>();
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Brussels",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const [scan, europeScanToday] = await Promise.all([
+      db.prepare(
+        "SELECT * FROM scan_runs WHERE owner_id = ? ORDER BY started_at DESC, id DESC LIMIT 1",
+      ).bind(user.id).first<Record<string, unknown>>(),
+      db.prepare(
+        "SELECT id,started_at,completed_at,status,notes FROM scan_runs WHERE owner_id = ? AND scan_date = ? AND source = ? AND status = 'completed' ORDER BY started_at DESC LIMIT 1",
+      ).bind(user.id, today, "API-Football Europe + D1 Poisson").first<{
+        id: string; started_at: string; completed_at: string | null;
+        status: string; notes: string | null;
+      }>(),
+    ]);
 
     const completion = scan
       ? readD1ScanCompletion(scan["notes"], scan["status"])
+      : null;
+    const europeCompletion = europeScanToday
+      ? readD1ScanCompletion(europeScanToday["notes"], europeScanToday["status"])
       : null;
     return jsonResponse({
       ok: true,
@@ -30,6 +47,16 @@ export default defineHandler(async (event) => {
         api_football_odds_pages_fetched: completion?.oddsPagesFetched ?? null,
         api_football_odds_pages_total: completion?.oddsPagesTotal ?? null,
         automatic_coupon_generation_ready: completion?.automaticCouponGenerationReady ?? false,
+        europe_scan_completed_today: Boolean(europeScanToday),
+        europe_scan_today: europeScanToday ? {
+          id: europeScanToday.id,
+          started_at: europeScanToday.started_at,
+          completed_at: europeScanToday.completed_at,
+          status: europeScanToday.status,
+          automatic_coupon_generation_ready: europeCompletion?.automaticCouponGenerationReady ?? false,
+          api_football_odds_complete: europeCompletion?.oddsComplete ?? null,
+          history_complete: europeCompletion?.historyComplete ?? null,
+        } : null,
       } : null,
     });
   } catch {

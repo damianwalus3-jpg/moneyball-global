@@ -1,5 +1,47 @@
 import { describe, expect, it } from "vitest";
-import { EUROPE_DAILY_SCAN_SOURCE, canGenerateAutomaticCouponsAfterScan, shouldRunEuropeDailyScan } from "./daily-scan";
+import { EUROPE_DAILY_SCAN_SOURCE, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan } from "./daily-scan";
+
+describe("Europe and Global Beta fixture scope", () => {
+  it("keeps M49 European fixtures in Europe after their shared row was last touched by Global Beta", () => {
+    expect(isMoneyballMatchInScope({
+      country: "Belgium",
+      competition: "First Division A",
+      scanSource: "API-Football Global Beta · analysis only",
+      hasGlobalAnalysisPrediction: true,
+    }, "europe")).toBe(true);
+  });
+
+  it("keeps explicit UEFA competitions in Europe when the provider country is not a country alias", () => {
+    expect(isMoneyballMatchInScope({
+      country: "World",
+      competition: "UEFA Champions League",
+      scanSource: "API-Football Global Beta · analysis only",
+    }, "europe")).toBe(true);
+  });
+
+  it("does not mistake UEFA membership for geographic Europe", () => {
+    for (const country of ["Türkiye", "Cyprus", "Israel", "Armenia", "Azerbaijan", "Georgia", "Kazakhstan"]) {
+      expect(isMoneyballMatchInScope({
+        country,
+        competition: "Premier League",
+        scanSource: "API-Football Global Beta · analysis only",
+      }, "europe")).toBe(false);
+    }
+  });
+
+  it("shows worldwide matches only in Global Beta unless they are geographic-Europe or explicit UEFA fixtures", () => {
+    expect(isMoneyballMatchInScope({
+      country: "Jamaica",
+      competition: "Premier League",
+      scanSource: "API-Football Global Beta · analysis only",
+    }, "global")).toBe(true);
+    expect(isMoneyballMatchInScope({
+      country: "Jamaica",
+      competition: "Premier League",
+      scanSource: "API-Football Global Beta · analysis only",
+    }, "europe")).toBe(false);
+  });
+});
 
 describe("daily European scan version gate", () => {
   it("runs if there is no scan for today", () => {
@@ -15,6 +57,22 @@ describe("daily European scan version gate", () => {
     expect(shouldRunEuropeDailyScan({
       scan_date: "2026-12-16",
       source: "API-Football Global Beta · analysis only",
+    }, "2026-12-16")).toBe(true);
+  });
+
+  it("does not rerun Europe after Global Beta when a Europe scan already completed today", () => {
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: "API-Football Global Beta · analysis only",
+      europe_scan_completed_today: true,
+    }, "2026-12-16")).toBe(false);
+  });
+
+  it("still runs Europe after Global Beta if no Europe scan has completed today", () => {
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: "API-Football Global Beta · analysis only",
+      europe_scan_completed_today: false,
     }, "2026-12-16")).toBe(true);
   });
 
