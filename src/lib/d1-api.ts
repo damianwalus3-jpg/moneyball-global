@@ -980,6 +980,13 @@ export interface D1ScanResult {
  footynomad_fixtures_added?:number;
  footynomad_fixtures_duplicates?:number;
  footynomad_fixture_error?:{message:string}|null;
+ daily_feed_fixture_candidates?:number;
+ daily_feed_fixtures_added?:number;
+ daily_feed_fixtures_duplicates?:number;
+ daily_feed_fixture_error?:{message:string}|null;
+ persisted_fixture_candidates?:number;
+ persisted_fixtures_added?:number;
+ persisted_fixtures_duplicates?:number;
  api_football_fixtures_total?:number;
  api_football_fixtures_eligible?:number;
  api_football_filter_diagnostics?:{reasons:Record<string,number>;samples:Array<{country:string;competition:string;type:string;home:string;away:string;league_id:string;season:number|null;reason:string}>;catalog_seasons:number[];catalog_cache_hits:number;stale_catalog_seasons:number[];catalog_pages_fetched:number;catalog_pages_total:number}|null;
@@ -997,7 +1004,7 @@ export interface D1ScanResult {
  refreshed_locked_rejections?:number;
  model_markets_evaluated?:number;
  model_markets_with_quotes?:number;
- fixture_coverage?:{analyzed:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;without_history_samples?:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;without_quote_samples?:Array<{home:string;away:string;competition:string}>};
+ fixture_coverage?:{discovered?:number;analyzed:number;not_pre_match?:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;without_history_samples?:Array<{home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;without_quote_samples?:Array<{home:string;away:string;competition:string}>};
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_prediction_stats?:{
   upcoming_fixtures_considered:number;forecasts_available:number;no_data:number;

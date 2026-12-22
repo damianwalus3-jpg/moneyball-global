@@ -15,7 +15,7 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
-import { mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
+import { mapPersistedDailyEuropeanFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
@@ -1024,33 +1024,51 @@ export default defineHandler(async(event)=>{
   await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
     .bind(scanId,user.id,day,browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
   try{
-    const [primaryFixtures,footySupplemental,existing]=await Promise.all([
+    const [primaryFixtures,footySupplemental,existing,feedQuery]=await Promise.all([
       hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
       hasCanonicalBrowserFixtures
         ?readFixtures(day).then(fixtures=>({fixtures,error:null as string|null}))
           .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
         :Promise.resolve({fixtures:[],error:null as string|null}),
       db.prepare(
-        "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND kickoff_date=? " +
         "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND substr(kickoff_at,1,10)=? " +
         "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND source='API-Football'"
       )
         .bind(user.id,day,user.id,day,user.id).all<Record<string,unknown>&{
           home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
         }>(),
+      db.prepare(
+        "SELECT scan_date,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status " +
+        "FROM moneyball_global_fixture_feed WHERE scan_date=?"
+      ).bind(day).all<Record<string,unknown>>()
+        .then(result=>({rows:result.results??[],error:null as string|null}))
+        .catch(error=>({rows:[],error:(error instanceof Error?error.message:"DAILY_FIXTURE_FEED_UNAVAILABLE").slice(0,200)})),
     ]);
     const fixtureMerge=hasCanonicalBrowserFixtures
       ?mergeSupplementalDailyFixtures(primaryFixtures,footySupplemental.fixtures)
       :{fixtures:primaryFixtures,supplemental_received:0,supplemental_added:0,supplemental_duplicates:0};
-    const fixtures=fixtureMerge.fixtures;
+    const feedCandidates=feedQuery.rows.flatMap((row)=>{
+      const fixture=mapPersistedDailyEuropeanFixture(row,day);
+      return fixture?[fixture]:[];
+    });
+    const feedMerge=mergeSupplementalDailyFixtures(fixtureMerge.fixtures,feedCandidates);
+    const persistedCandidates=(existing.results??[]).flatMap((row)=>{
+      const fixture=mapPersistedDailyEuropeanFixture(row,day);
+      return fixture?[fixture]:[];
+    });
+    const persistedMerge=mergeSupplementalDailyFixtures(feedMerge.fixtures,persistedCandidates);
+    const fixtures=persistedMerge.fixtures;
     const footyNomadFixtureCandidates=hasCanonicalBrowserFixtures
       ?footySupplemental.fixtures.length:primaryFixtures.length;
     const footyNomadFixtureError=hasCanonicalBrowserFixtures?footySupplemental.error:null;
+    // Previously discovered same-day fixtures from every persisted app source
+    // are part of this scan too, not just records used for duplicate matching.
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
     // Persist the provider's independent forecast against the fixture itself.
     // It must not depend on a Moneyball prediction row or bookmaker odds.
@@ -1554,6 +1572,13 @@ export default defineHandler(async(event)=>{
       footynomad_fixtures_added:fixtureMerge.supplemental_added,
       footynomad_fixtures_duplicates:fixtureMerge.supplemental_duplicates,
       footynomad_fixture_error:footyNomadFixtureError?{message:footyNomadFixtureError}:null,
+      daily_feed_fixture_candidates:feedCandidates.length,
+      daily_feed_fixtures_added:feedMerge.supplemental_added,
+      daily_feed_fixtures_duplicates:feedMerge.supplemental_duplicates,
+      daily_feed_fixture_error:feedQuery.error?{message:feedQuery.error}:null,
+      persisted_fixture_candidates:persistedCandidates.length,
+      persisted_fixtures_added:persistedMerge.supplemental_added,
+      persisted_fixtures_duplicates:persistedMerge.supplemental_duplicates,
       api_football_fixtures_total:Number(scanInput.api_football_fixtures_total??matches.length),
       api_football_fixtures_eligible:hasBrowserFixturePayload?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,
       api_football_filter_diagnostics:hasBrowserFixturePayload&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
@@ -1584,7 +1609,7 @@ export default defineHandler(async(event)=>{
       odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
       market_rejection_breakdown:marketRejectionBreakdown,
-      fixture_coverage:{analyzed:fixturesAnalyzed,with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
+      fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
        archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
        stake_per_coupon:STAKE,history_source:archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],

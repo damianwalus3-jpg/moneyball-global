@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeSupplementalDailyFixtures, type DailyEuropeanFixture } from "./d1-daily-fixture-merge";
+import { mapPersistedDailyEuropeanFixture, mergeSupplementalDailyFixtures, type DailyEuropeanFixture } from "./d1-daily-fixture-merge";
 
 function fixture(
   external_id: string,
@@ -20,6 +20,121 @@ function fixture(
     ...overrides,
   };
 }
+
+describe("persisted app-discovered daily European fixtures", () => {
+  const stored = (overrides: Record<string, unknown> = {}) => ({
+    id: "stored-row-1",
+    external_id: "source-101",
+    source: "FootyNomad",
+    competition: "Premier League",
+    country: "England",
+    gender: "men",
+    home_team: "Arsenal",
+    away_team: "Chelsea",
+    kickoff_at: "2026-12-22T19:00:00.000Z",
+    kickoff_date: "2026-12-22",
+    status: "scheduled",
+    ...overrides,
+  });
+
+  it("maps a previously found same-day senior men's European fixture", () => {
+    expect(mapPersistedDailyEuropeanFixture(stored(), "2026-12-22")).toMatchObject({
+      external_id: "source-101",
+      source: "FootyNomad",
+      competition: "Premier League",
+      country: "England",
+      gender: "men",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      kickoff_date: "2026-12-22",
+      status: "scheduled",
+    });
+  });
+
+  it("normalizes provider status codes before deciding pre-match eligibility", () => {
+    expect(mapPersistedDailyEuropeanFixture(stored({ status: "NS" }), "2026-12-22")?.status).toBe("scheduled");
+    expect(mapPersistedDailyEuropeanFixture(stored({ status: "TBD" }), "2026-12-22")?.status).toBe("time_to_be_defined");
+    expect(mapPersistedDailyEuropeanFixture(stored({ status: "FT" }), "2026-12-22")?.status).toBe("finished");
+    expect(mapPersistedDailyEuropeanFixture(stored({ status: "1H" }), "2026-12-22")?.status).toBe("live");
+  });
+
+  it("uses the legacy league label when competition is empty", () => {
+    expect(mapPersistedDailyEuropeanFixture(stored({
+      competition: null,
+      league: "Premier League",
+    }), "2026-12-22")).toMatchObject({
+      competition: "Premier League",
+      country: "England",
+    });
+  });
+
+  it("rejects other days, non-European domestic fixtures, unknown gender, women and youth", () => {
+    expect(mapPersistedDailyEuropeanFixture(stored({ kickoff_at: "2026-12-23T00:00:00.000Z" }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyEuropeanFixture(stored({ country: "Brazil" }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyEuropeanFixture(stored({ gender: "" }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyEuropeanFixture(stored({ gender: "women" }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyEuropeanFixture(stored({ competition: "Premier League U21" }), "2026-12-22")).toBeNull();
+    expect(mapPersistedDailyEuropeanFixture(stored({ source: "API-Football-History" }), "2026-12-22")).toBeNull();
+  });
+
+  it("allows explicit UEFA club competitions under the existing UEFA exception", () => {
+    expect(mapPersistedDailyEuropeanFixture(stored({
+      country: "World",
+      competition: "UEFA Champions League",
+    }), "2026-12-22")).toMatchObject({
+      competition: "UEFA Champions League",
+      country: "World",
+    });
+    expect(mapPersistedDailyEuropeanFixture(stored({
+      country: "Israel",
+      competition: "Ligat ha'Al",
+    }), "2026-12-22")).toBeNull();
+  });
+
+  it("adds a stored fixture missing from current providers and counts it", () => {
+    const primary = [{
+      external_id: "api-1",
+      source: "API-Football",
+      competition: "Premier League",
+      country: "England",
+      gender: "men",
+      home_team: "Arsenal FC",
+      away_team: "Chelsea FC",
+      kickoff_at: "2026-12-22T17:00:00.000Z",
+      kickoff_date: "2026-12-22",
+      status: "scheduled",
+    }];
+    const candidate = mapPersistedDailyEuropeanFixture(stored({
+      external_id: "other-source-202",
+      home_team: "Liverpool",
+      away_team: "Everton",
+    }), "2026-12-22")!;
+    const merged = mergeSupplementalDailyFixtures(primary, [candidate]);
+    expect(merged.fixtures).toHaveLength(2);
+    expect(merged.supplemental_added).toBe(1);
+    expect(merged.supplemental_duplicates).toBe(0);
+  });
+
+  it("does not add the stored duplicate of an API-Football fixture", () => {
+    const primary = [{
+      external_id: "api-1",
+      source: "API-Football",
+      competition: "Premier League",
+      country: "England",
+      gender: "men",
+      home_team: "Arsenal FC",
+      away_team: "Chelsea FC",
+      kickoff_at: "2026-12-22T19:02:00.000Z",
+      kickoff_date: "2026-12-22",
+      status: "scheduled",
+    }];
+    const candidate = mapPersistedDailyEuropeanFixture(stored(), "2026-12-22")!;
+    const merged = mergeSupplementalDailyFixtures(primary, [candidate]);
+    expect(merged.fixtures).toEqual(primary);
+    expect(merged.supplemental_added).toBe(0);
+    expect(merged.supplemental_duplicates).toBe(1);
+  });
+});
 
 describe("European daily fixture source union", () => {
   it("adds a FootyNomad fixture that is missing from the primary API-Football feed", () => {

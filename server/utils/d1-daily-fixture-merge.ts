@@ -1,4 +1,6 @@
 import { findMatchingTeamFixtureInScope } from "./api-football-team-matching";
+import { isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isExcludedSeniorTeam, isMenGender, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 export interface DailyEuropeanFixture {
   external_id: string;
@@ -18,6 +20,69 @@ export interface SupplementalFixtureMergeResult<T extends DailyEuropeanFixture> 
   supplemental_received: number;
   supplemental_added: number;
   supplemental_duplicates: number;
+}
+
+/** Map a previously persisted app-discovered match into today's safe analysis set. */
+export function mapPersistedDailyEuropeanFixture(
+  value: Record<string, unknown>,
+  day: string,
+): DailyEuropeanFixture | null {
+  const external_id = String(value["external_id"] ?? "").trim();
+  const source = String(value["source"] ?? "").trim();
+  const competition = String(value["competition"] ?? "").trim() ||
+    String(value["league"] ?? "").trim();
+  const country = String(value["country"] ?? "").trim();
+  const home_team = String(value["home_team"] ?? "").trim();
+  const away_team = String(value["away_team"] ?? "").trim();
+  const gender = String(value["gender"] ?? "").trim();
+  const kickoff = new Date(String(value["kickoff_at"] ?? ""));
+  if (!external_id || !source || source === "API-Football-History" ||
+      !competition || !country || !home_team || !away_team || home_team === away_team ||
+      !Number.isFinite(kickoff.getTime()) || !isMenGender(gender) ||
+      isExcludedSeniorTeam(home_team) || isExcludedSeniorTeam(away_team) ||
+      isWomensTeam(home_team + " " + away_team + " " + competition)) return null;
+
+  const kickoff_date = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Brussels",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(kickoff);
+  if (kickoff_date !== day) return null;
+
+  const cupMarker = /\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup|shield|taca)\b/i;
+  const competitionType = cupMarker.test(competition) ? "cup" : "league";
+  if (!isEligibleApiFootballSeniorCompetition(country, competition, competitionType)) return null;
+
+  const rawStatus = String(value["status"] ?? "scheduled").trim().toLowerCase();
+  const status = ["scheduled", "not started", "not_started", "ns", "fixture", "upcoming"].includes(rawStatus)
+    ? "scheduled"
+    : ["tbd", "time_to_be_defined", "time to be defined", "to be defined"].includes(rawStatus)
+      ? "time_to_be_defined"
+      : ["live", "inplay", "in_play", "1h", "2h", "ht", "et", "bt", "susp", "suspended"].includes(rawStatus)
+        ? "live"
+        : ["finished", "ft", "aet", "pen", "final", "ended"].includes(rawStatus)
+          ? "finished"
+          : ["pst", "postponed"].includes(rawStatus)
+            ? "postponed"
+            : ["canc", "cancelled", "canceled"].includes(rawStatus)
+              ? "cancelled"
+              : ["abd", "abandoned"].includes(rawStatus)
+                ? "abandoned"
+                : rawStatus || "unknown";
+
+  return {
+    external_id,
+    source,
+    competition,
+    country,
+    gender: "men",
+    home_team,
+    away_team,
+    kickoff_at: kickoff.toISOString(),
+    kickoff_date,
+    status,
+  };
 }
 
 /**
