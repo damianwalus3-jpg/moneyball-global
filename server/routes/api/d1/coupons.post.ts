@@ -15,6 +15,7 @@ import {
 } from "../../../utils/d1-coupons";
 import {
   dailyCouponPackageRequestId,
+  GLOBAL_COUPON_GENERATION_ENABLED,
   europeanFixtureKey,
   europeanFixtureMarketSelectionKey,
   hasFreshConfirmedOdds,
@@ -178,6 +179,10 @@ export default defineHandler(async (event) => {
         error: "INVALID_COUPON_REQUEST",
         message: error instanceof Error ? error.message : "Nieprawidłowe dane kuponu.",
       }, 400);
+    }
+
+    if (input.options.scanScope === "global" && !GLOBAL_COUPON_GENERATION_ENABLED) {
+      return jsonResponse({ ok: false, error: "GLOBAL_MODEL_VALIDATION_GATE_CLOSED", message: "GLOBAL kupony pozostają zablokowane do czasu przejścia chronologicznej walidacji modelu G3 i produkcyjnej weryfikacji kursów G4." }, 409);
     }
 
     const existingRequest = await db.prepare(
