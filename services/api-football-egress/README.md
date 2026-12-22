@@ -20,6 +20,11 @@ OCI documents Always Free compute for the life of the account, including up to t
 
 **Important limitation:** Oracle may reclaim Always Free compute instances it classifies as idle over a seven-day period. This is not a guaranteed production SLA. Always Free capacity may also be temporarily unavailable in the selected home region. Do not upgrade to Pay As You Go or create resources outside the Always Free allowance for this project.
 
+
+## Supported Node.js runtime
+
+The installer explicitly adds the signed NodeSource **24.x** APT repository and verifies that the installed major version is at least 24. Do not rely on Ubuntu 24.04's default `nodejs` package: its package catalogue currently lists Node.js 18.19.1, and Node 18 is end-of-life. Node.js 24 is an LTS release line with scheduled end-of-life on 2028-04-30. The installer supports OCI's common `amd64` and `arm64` compute architectures and fails closed on other architectures.
+
 ## 1. Create only an Always Free VM
 
 1. Open https://cloud.oracle.com/ and create/sign in to an OCI Free Tier account.
