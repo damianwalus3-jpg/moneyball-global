@@ -300,6 +300,10 @@ async function main(): Promise<void> {
     holdoutModel.log_loss! <= holdoutBaseline.log_loss! + 0.02 &&
     validationModel.top_label_ece! <= validationBaseline.top_label_ece! + 0.03 &&
     holdoutModel.top_label_ece! <= holdoutBaseline.top_label_ece! + 0.03;
+  const devMarketPaired = dev.filter(row => row.market != null);
+  const validationMarketPaired = validation.filter(row => row.market != null);
+  const holdoutMarketPaired = holdout.filter(row => row.market != null);
+  const marketSample = devMarketPaired.length + validationMarketPaired.length + holdoutMarketPaired.length;
   const report = {
     gate: modelNotMateriallyWorse ? "PASS" : "BLOCKED_MODEL_OR_SAMPLE",
     source: "verified API-Football-Global-History only",
@@ -313,11 +317,11 @@ async function main(): Promise<void> {
     },
     by_country_competition: grouped([...dev, ...validation, ...holdout]),
     market_implied_comparison: {
-      status: oddsByFixture.size ? "COMPARABLE_PREMATCH_SNAPSHOTS_FOUND" : "NO_MATCHED_HISTORICAL_PREMATCH_SNAPSHOTS",
-      sample: oddsByFixture.size,
-      development: { model: metrics(dev, "model"), market: metrics(dev, "market"), baseline: metrics(dev, "baseline"), paired_sample: dev.filter(row => row.market).length },
-      validation: { model: metrics(validation, "model"), market: metrics(validation, "market"), baseline: metrics(validation, "baseline"), paired_sample: validation.filter(row => row.market).length },
-      untouched_holdout: { model: metrics(holdout, "model"), market: metrics(holdout, "market"), baseline: metrics(holdout, "baseline"), paired_sample: holdout.filter(row => row.market).length },
+      status: marketSample ? "COMPARABLE_PREMATCH_SNAPSHOTS_FOUND" : "NO_MATCHED_HISTORICAL_PREMATCH_SNAPSHOTS",
+      sample: marketSample,
+      development: { model: metrics(devMarketPaired, "model"), market: metrics(devMarketPaired, "market"), baseline: metrics(devMarketPaired, "baseline"), paired_sample: devMarketPaired.length },
+      validation: { model: metrics(validationMarketPaired, "model"), market: metrics(validationMarketPaired, "market"), baseline: metrics(validationMarketPaired, "baseline"), paired_sample: validationMarketPaired.length },
+      untouched_holdout: { model: metrics(holdoutMarketPaired, "model"), market: metrics(holdoutMarketPaired, "market"), baseline: metrics(holdoutMarketPaired, "baseline"), paired_sample: holdoutMarketPaired.length },
       note: "Only complete 1X2 triplets from the same provider/bookmaker, unsuspended prematch phase, captured and priced no more than six hours before kickoff, with all three selections captured within one hour, are compared.",
     },
     leakage_policy: "Each target uses only same-country, exact-competition results with kickoff strictly earlier than the target. Targets are chronologically split 60/20/20; no random split.",
