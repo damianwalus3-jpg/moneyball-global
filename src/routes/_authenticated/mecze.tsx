@@ -505,7 +505,11 @@ function Mecze(){
    }else if(canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
     historyComplete:result.history_sync?.complete,
+    freshBookmakerQuotes:result.fresh_bookmaker_quotes??0,
    })){
+    if(result.api_football_odds_complete===false){
+     toast.info("Nowe pobieranie kursów jest niepełne, ale baza zawiera "+(result.fresh_bookmaker_quotes??0)+" świeżych, zapisanych kursów. Generator sprawdzi wyłącznie te oferty; serwer ponownie zweryfikuje rynek, selekcję, świeżość i wszystkie progi.");
+    }
     void runAutomaticCouponGeneration(result.scan_id??null);
    }else{
     const pendingReasons=[

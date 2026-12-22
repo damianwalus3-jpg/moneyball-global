@@ -42,10 +42,22 @@ export function shouldRunEuropeDailyScan(
 }
 
 
-/** Do not build coupon packages from a scan whose odds or requested history is incomplete. */
+/**
+ * Run coupon validation when pagination is complete, or when the D1 store
+ * already contains fresh provider quotes from an earlier completed scan.
+ * The coupon API revalidates exact quote identity, freshness and every policy
+ * gate; this only avoids blocking that safe attempt on a failed new page fetch.
+ * An explicitly incomplete requested team-history batch remains a hard block.
+ */
 export function canGenerateAutomaticCouponsAfterScan(input: {
   oddsComplete?: boolean | null | undefined;
   historyComplete?: boolean | null | undefined;
+  freshBookmakerQuotes?: number | null | undefined;
 }): boolean {
-  return input.oddsComplete !== false && input.historyComplete !== false;
+  const hasFreshStoredQuotes =
+    typeof input.freshBookmakerQuotes === "number" &&
+    Number.isSafeInteger(input.freshBookmakerQuotes) &&
+    input.freshBookmakerQuotes > 0;
+  return input.historyComplete !== false &&
+    (input.oddsComplete !== false || hasFreshStoredQuotes);
 }
