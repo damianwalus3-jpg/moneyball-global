@@ -495,7 +495,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
   it("Global Beta can explicitly fetch a small, same-country senior history supplement without odds or Pro calls", async () => {
     saveBrowserApiFootballKey(KEY);
     // A previous European scan's cache must never satisfy the Global history lookup.
-    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v1.2010", JSON.stringify({
+    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v1.2810", JSON.stringify({
       cachedAt: Date.now(),
       rows: [{ external_id: "europe-only", country: "England", home_team: "Arsenal", away_team: "Chelsea" }],
     }));
@@ -510,13 +510,13 @@ describe("browser-direct API-Football full daily scan transport", () => {
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
       .mockResolvedValueOnce(response({ errors: [], response: [
-        teamHistoryMatch(7001, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2010, 9010),
-        teamHistoryMatch(7002, "Brazil", "Copa do Brasil", "Cup", "Palmeiras", "Bahia", 2010, 9011),
-        teamHistoryMatch(7003, "Brazil", "U20 League", "League", "Palmeiras U20", "Santos U20", 2010, 9012),
-        teamHistoryMatch(7004, "Brazil", "International Friendly", "League", "Palmeiras", "Santos", 2010, 9010),
+        teamHistoryMatch(7001, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010),
+        teamHistoryMatch(7002, "Brazil", "Copa do Brasil", "Cup", "Palmeiras", "Bahia", 2810, 9011),
+        teamHistoryMatch(7003, "Brazil", "U20 League", "League", "Palmeiras U20", "Santos U20", 2810, 9012),
+        teamHistoryMatch(7004, "Brazil", "International Friendly", "League", "Palmeiras", "Santos", 2810, 9010),
       ] }))
       .mockResolvedValueOnce(response({ errors: [], response: [
-        teamHistoryMatch(7005, "Brazil", "Serie A", "League", "Flamengo", "Corinthians", 3010, 9013),
+        teamHistoryMatch(7005, "Brazil", "Serie A", "League", "Flamengo", "Corinthians", 3810, 9013),
       ] }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -524,8 +524,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/status");
-    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=10");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3010&last=10");
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&last=10");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&last=10");
     expect(fetchMock.mock.calls.some(([url]) => /\/(?:odds|predictions|bookmakers)(?:\?|$)/.test(String(url)))).toBe(false);
     expect(result.api_football_scan_scope).toBe("global");
     expect(result.api_football_odds).toEqual([]);
@@ -541,7 +541,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       teams_total: 2, teams_requested: 2, teams_pending: 0,
       fixtures_received: 5, cached_teams: 0, complete: true,
     });
-    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v1.2010")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v1.2810")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
     expect(JSON.stringify(result)).not.toContain("private@example.test");
   });
