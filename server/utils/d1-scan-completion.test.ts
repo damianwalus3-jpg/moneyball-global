@@ -24,6 +24,16 @@ describe("readD1ScanCompletion", () => {
     expect(result.automaticCouponGenerationReady).toBe(true);
   });
 
+  it("never enables coupon generation for Global Beta analysis-only scans", () => {
+    const result = readD1ScanCompletion(
+      "SCAN_MODE=GLOBAL_BETA_ANALYSIS_ONLY; Mecze: 18; prognozy: 30; kursy strony: 0/0 (częściowo); history_complete=true",
+      "completed",
+    );
+    expect(result.analysisOnly).toBe(true);
+    expect(result.oddsComplete).toBe(false);
+    expect(result.automaticCouponGenerationReady).toBe(false);
+  });
+
   it("blocks when the requested team-history batch remains incomplete", () => {
     const result = readD1ScanCompletion(
       "kursy strony: 9/9 (pełne); teams_pending=4; history_complete=false",
