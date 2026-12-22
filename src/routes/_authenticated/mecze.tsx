@@ -604,8 +604,8 @@ function Mecze(){
      <div className="rounded-xl border border-primary/20 bg-primary/10 p-2 text-primary"><Database className="size-5"/></div>
      <div className="min-w-0">
       <div className="eyebrow text-primary">Pamięć długoterminowa · wspólna baza D1</div>
-      <h2 className="mt-1 font-bold">Archiwum sezonów lig europejskich</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Sezony od 2024 roku · europejskie ligi krajowe seniorów mężczyzn. API-Football dostarcza katalog, wyniki i dostępne tabele; OpenFootball uzupełnia wybrane sezony bez klucza API. Każde źródło ma osobny status i identyfikację danych.</p>
+      <h2 className="mt-1 font-bold">{scanScope==="global"?"Archiwum europejskie · niezależne od Global Beta":"Archiwum sezonów lig europejskich"}</h2>
+      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">{scanScope==="global"?"To archiwum zawiera wyłącznie europejskie ligi krajowe od 2024 roku. Global Beta go nie używa — opiera się wyłącznie na zweryfikowanej historii D1 tej samej drużyny i kraju.":"Sezony od 2024 roku · europejskie ligi krajowe seniorów mężczyzn. API-Football dostarcza katalog, wyniki i dostępne tabele; OpenFootball uzupełnia wybrane sezony bez klucza API. Każde źródło ma osobny status i identyfikację danych."}</p>
      </div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -1157,7 +1157,7 @@ function Mecze(){
     )}
    </div>
   )}
-  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description="Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów." action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
+  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description={scanScope==="global"?"Global Beta pobiera dzisiejsze światowe ligi i puchary seniorów mężczyzn oraz wybrane turnieje klubowe.":"Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów."} action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
    {matches.map(match=>{
     const rows=byMatch.get(String(match["id"]))??[];
     const matchIsGlobalBeta=String(match["scan_source"]??"").includes("Global Beta");
