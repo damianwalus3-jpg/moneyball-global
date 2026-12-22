@@ -840,7 +840,7 @@ export default defineHandler(async(event)=>{
   const browserMode=scanInput.api_football_source==="browser";
   const scanScope:"europe"|"global"=browserMode&&scanInput.api_football_scan_scope==="global"?"global":"europe";
   const globalAnalysisOnly=scanScope==="global";
-  const scanModelVersion=globalAnalysisOnly?MODEL+" GLOBAL_BETA":"";
+  const scanModelVersion=globalAnalysisOnly?MODEL+" GLOBAL_BETA":MODEL;
   if(browserMode&&scanInput.api_football_date!==day)return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
   const browserFixtureError=scanInput.api_football_fixture_error&&typeof scanInput.api_football_fixture_error==="object"
     ?scanInput.api_football_fixture_error as Record<string,unknown>:null;
