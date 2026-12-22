@@ -2,6 +2,7 @@ export const OWNER_KEY_AUTH_MARKER = "MONEYBALL_OWNER_KEY_AUTH_V1";
 
 export interface D1Result {
   success: boolean;
+  error?: string;
   meta?: {
     changes?: number;
     last_row_id?: number;
