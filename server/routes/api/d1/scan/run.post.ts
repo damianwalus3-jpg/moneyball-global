@@ -198,18 +198,12 @@ async function saveMatches(
     );
     if(old){
       const id=String(old["id"]),oldStatus=String(old["status"]??"scheduled").toLowerCase();
-      // A supplemental FootyNomad row must never replace a previously stored
-      // API-Football identity: frozen odds and provider forecasts stay linked
-      // to the stable API fixture ID. It may still refresh a non-terminal
-      // status so a postponed/live/finished state is not hidden.
+      // A supplemental FootyNomad row must never replace or mutate a
+      // previously stored API-Football identity. API-Football remains the
+      // authority for kickoff/status and its stable ID keeps frozen odds and
+      // provider forecasts attached to the original fixture row.
       if(f.source==="FootyNomad"&&String(old["source"]??"")==="API-Football"){
-        const protectedStatus=["finished","ft","aet","pen"].includes(oldStatus)&&["scheduled","time_to_be_defined"].includes(f.status)
-          ?oldStatus:f.status;
-        if(!same(old["status"],protectedStatus)){
-          writes.push(db.prepare("UPDATE matches SET status=?,updated_at=? WHERE id=? AND owner_id=?")
-            .bind(protectedStatus,now,id,owner));
-        }
-        saved.push({...old,id,owner_id:owner,status:protectedStatus} as MatchRow);
+        saved.push({...old,id,owner_id:owner} as MatchRow);
         continue;
       }
       const status=f.source==="API-Football"?f.status:(["finished","ft","aet","pen","live","inplay","1h","2h","ht"].includes(oldStatus)?oldStatus:f.status);
