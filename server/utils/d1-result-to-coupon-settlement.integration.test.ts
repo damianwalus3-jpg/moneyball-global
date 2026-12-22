@@ -411,4 +411,47 @@ describe("verified result → prediction → coupon leg → bankroll settlement 
     expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(0);
     expect(state.matchStatus).toBe("scheduled");
   });
+
+  it("replays the same verified result after a coupon-leg batch failure without duplicate ledger rows", async () => {
+    const { mainDb, predictionDb, state } = createScenario();
+    state.failCouponLegBatch = true;
+
+    await expect(processMatchResult(
+      mainDb,
+      [{ name: "DB", db: predictionDb }],
+      match,
+      confirmedFixture,
+      now,
+      "FootyNomad+Highlightly",
+    )).rejects.toThrow("coupon-leg settlement");
+
+    state.failCouponLegBatch = false;
+    const replayed = await processMatchResult(
+      mainDb,
+      [{ name: "DB", db: predictionDb }],
+      match,
+      confirmedFixture,
+      now,
+      "FootyNomad+Highlightly",
+    );
+
+    expect(replayed).toMatchObject({
+      status: "finished",
+      predictions: 0,
+      coupons: 1,
+      predictionsFound: 1,
+      pendingPredictionsBefore: 0,
+      couponLegsFound: 1,
+      pendingCouponLegsBefore: 1,
+      couponsExamined: 1,
+    });
+    expect(state.prediction.settlement_status).toBe("won");
+    expect(state.leg).toMatchObject({ status: "won", result_status: "won" });
+    expect(state.coupon.status).toBe("won");
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(1);
+    expect(state.transactions.find((tx) => tx.transaction_type === "return")?.amount).toBe(10);
+    expect(lastBalance(state)).toBe(105);
+    expect(state.matchStatus).toBe("finished");
+  });
 });
