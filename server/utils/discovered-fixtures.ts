@@ -1,4 +1,3 @@
-import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 import { findMatchingTeamFixtureInScope } from "./api-football-team-matching";
@@ -36,8 +35,7 @@ export function mapStoredDiscoveredFixture(
 
   const competitionType = /\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup|shield|taca)\b/i.test(competition)
     ? "cup" : "league";
-  if (!isGeographicEuropeCountry(country) ||
-      !isEligibleApiFootballSeniorCompetition(country, competition, competitionType) ||
+  if (!isEligibleApiFootballSeniorCompetition(country, competition, competitionType) ||
       isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
       isWomensTeam(home + " " + away + " " + competition)) return null;
 
