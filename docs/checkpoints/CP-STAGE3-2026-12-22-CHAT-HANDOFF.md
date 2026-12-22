@@ -280,3 +280,11 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Stage 3 remains **94.0%** pending post-merge CI/deploy, production SQL verification and authenticated Android Europe scan proving current quote snapshots feed coupon generation. Do not inflate percentage based on merge alone.
 
 - Follow-up observation: production deployment workflow #1655 completed the **additive D1 migrations on all four production databases successfully**. Its test step is now running. Post-merge CI #3342 has passed its full test step and is currently on TypeScript. Build/deploy/SQL smoke checks remain pending.
+
+
+### Latest verification after merge — 22 Dec 2026
+
+- Post-merge Moneyball CI #3342 (run `51009309941`) completed **SUCCESS**. All five decisive gates passed: full tests, TypeScript, app build, generated Cron/scheduled handler validation, and Wrangler Worker bindings dry-run.
+- Cloudflare production deploy workflow #1655 (run `51009310071`) was **CANCELLED** after the four additive D1 migrations succeeded. Its test step was cancelled and type-check/build/deploy/SQL smoke tests/database migration verification steps were skipped. This is not a successful deployment. Logs show the test process was explicitly cancelled while tests were still running.
+- The earlier PR preview deployed successfully, but unauthenticated fetch returned `login_required`; authenticated app scan and coupon flow remain unverified.
+- Current Stage 3 remains **94.0%**. The next safe step is a fresh controlled production deployment run, then verify all four D1 DBs and 17 migrations, production SQL smoke tests, and an authenticated Android Europe scan proving the fresh decision quote snapshot is used by coupon generation. Do not count D1 migrations alone as completed production rollout.
