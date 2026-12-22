@@ -208,3 +208,16 @@ Important provider constraints confirmed in the documentation:
 - G6 independent GLOBAL settlement, Android E2E and final production enablement: **not complete**.
 - GLOBAL remains strictly analysis-only. EUROPA coupon generation and settlement remain the existing production path.
 - Do not increase the canonical Stage 3 project percentage based only on this G4 merge; preserve the last confirmed Stage 3 percentage of **94.0%** until its own acceptance criteria are independently verified.
+
+## G3 benchmark infrastructure and first production read-only result — 2026-12-22 11:25 UTC
+
+- PR #476 adds a read-only production D1 extraction and a chronological 60/20/20 GLOBAL Poisson 730-day benchmark against a transparent same-country/exact-competition 1X2 base-rate baseline.
+- The report includes accuracy, multiclass Brier, log loss, top-label ECE, calibration bins and country/competition sample breakdowns. Each target uses only same-country, exact-competition results with kickoff strictly earlier than the target.
+- GitHub Actions benchmark run #51045116534 completed successfully and uploaded the report artifact.
+- Observed gate result: **BLOCKED_INSUFFICIENT_GLOBAL_HISTORY** — 0 unique verified API-Football GLOBAL history fixtures found; 60 are required before evaluation can begin. This is not a model pass and does not justify coupon activation.
+- The zero count means the production D1 currently has no eligible rows under the explicit `API-Football-Global-History` result-source filter. Do not broaden to European or unrelated sources to manufacture a sample.
+- The user must run at least one authenticated GLOBAL scan with the existing API key kept locally in the Android browser so the bounded G2 history supplement can populate exact-scope verified results. Then rerun the read-only benchmark; continue history collection until validation and holdout each contain at least 30 evaluated forecasts.
+- Market-implied comparison is reported as unavailable in this first result export because no historical pre-kickoff bookmaker snapshots were joined. A separate exact-fixture/market odds-D1 read-only comparison remains required wherever genuine snapshots exist.
+- PR #475 stages G5 independent GLOBAL coupon generation, but it is draft and now fails closed behind `GLOBAL_COUPON_GENERATION_ENABLED=false`. The server rejects GLOBAL coupon writes until G3 passes and G4 production odds verification is confirmed.
+- G4 implementation is merged and CI/Cloudflare-preview validated; production Worker version, authenticated Android odds scan, real quote coverage and immutable quote audit remain unverified.
+- G6 independent GLOBAL result settlement, Android E2E and final production enablement remain incomplete. EUROPA is unchanged.
