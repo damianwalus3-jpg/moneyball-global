@@ -90,15 +90,35 @@ describe("SportScore free daily fixtures adapter", () => {
     }
   });
 
-  it("rejects ambiguous daily rows and duplicate distinct Moneyball fixtures", () => {
-    expect(parseSportScoreResults(envelope([event(), event({ id: "sportscore-124" })]), [match], "2026-12-21")).toEqual([]);
+  it("preserves duplicate provider rows so the settlement selector rejects ambiguity", () => {
+    const duplicates = parseSportScoreResults(
+      envelope([event(), event({ id: "sportscore-124" })]),
+      [match],
+      "2026-12-21",
+    );
+    expect(duplicates).toHaveLength(2);
+    const footy = [{
+      source: "FootyNomad" as const,
+      fixture_id: "footy-1",
+      external_match_id: "footy-1",
+      status_short: "FT",
+      kickoff_at: match.kickoff_at,
+      home_team: match.home_team,
+      away_team: match.away_team,
+      home_score: 2,
+      away_score: 1,
+    }];
+    expect(confirmPublicResult(match, footy, duplicates)).toBeNull();
+  });
+
+  it("accepts equivalent competition aliases but rejects two distinct kickoff identities", () => {
     const secondCompetition = { ...match, competition: "Belgian Pro League" };
     expect(parseSportScoreResults(envelope([event()]), [match, secondCompetition], "2026-12-21")).toHaveLength(1);
     const ambiguous = [
       match,
       { ...match, kickoff_at: "2026-12-21T20:00:00.000Z" },
     ];
-    expect(parseSportScoreResults(envelope([event()]), ambiguous, "2026-12-21")).toHaveLength(1);
+    expect(parseSportScoreResults(envelope([event()]), ambiguous, "2026-12-21")).toEqual([]);
   });
 
   it("deduplicates identical fixture identities across owners", () => {
