@@ -17,6 +17,10 @@ export interface D1ResultMatchIdentity {
   away_team: string;
   /** Optional owner scope prevents another user's identical fixture being treated as a duplicate. */
   owner_id?: string;
+  /** Competition metadata is required for broad global feeds such as SportScore. */
+  country?: string;
+  competition?: string;
+  gender?: string;
 }
 
 /** Keep pending results eligible for the full current football season. */
