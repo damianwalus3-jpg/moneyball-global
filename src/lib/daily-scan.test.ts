@@ -11,6 +11,13 @@ describe("daily European scan version gate", () => {
     expect(shouldRunEuropeDailyScan({ scan_date: "2026-12-16", source: "FootyNomad + D1 Poisson" }, "2026-12-16")).toBe(true);
   });
 
+  it("still schedules Europe after a same-day Global Beta analysis-only run", () => {
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: "API-Football Global Beta · analysis only",
+    }, "2026-12-16")).toBe(true);
+  });
+
   it("does not automatically repeat today's full European scan", () => {
     expect(shouldRunEuropeDailyScan({ scan_date: "2026-12-16", source: EUROPE_DAILY_SCAN_SOURCE }, "2026-12-16")).toBe(false);
   });
