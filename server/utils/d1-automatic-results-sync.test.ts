@@ -18,6 +18,7 @@ import {
   selectIndependentResultForMatch,
   selectD1FreshHighlightlyObservation,
   confirmD1StoredHighlightlyWithAlternates,
+  confirmD1IndependentAlternatePair,
 } from "./d1-automatic-results-sync";
 import { confirmPublicResult, type PublicScoreFixture } from "./d1-results-public-feeds";
 
@@ -319,6 +320,84 @@ describe("stored Highlightly confirmation for pending coupon matches", () => {
     }];
     expect(confirmPublicResult(match, conflictingScore, highlightly ? [highlightly] : [])).toBeNull();
     expect(confirmPublicResult(match, liveStatus, highlightly ? [highlightly] : [])).toBeNull();
+  });
+});
+
+describe("independent alternate pair confirmation when both primary feeds are missing", () => {
+  const match = {
+    id: "match-1",
+    owner_id: "owner-1",
+    external_id: "12345",
+    source: "API-Football",
+    home_team: "Club Brugge",
+    away_team: "KAA Gent",
+    kickoff_at: "2026-12-18T18:00:00.000Z",
+  };
+
+  function fixture(source: PublicScoreFixture["source"], home = 2, away = 1, status = "FT"): PublicScoreFixture {
+    return {
+      source,
+      fixture_id: source + "-1",
+      external_match_id: source + "-1",
+      status_short: status,
+      kickoff_at: match.kickoff_at,
+      home_team: match.home_team,
+      away_team: match.away_team,
+      home_score: home,
+      away_score: away,
+    };
+  }
+
+  it("confirms two distinct exact alternate providers without Highlightly", () => {
+    expect(confirmD1IndependentAlternatePair(match, [
+      { fixtures: [fixture("OpenLigaDB")] },
+      { fixtures: [fixture("SportScore")] },
+    ])).toEqual({
+      result: { home: 2, away: 1, status: "finished" },
+      confirmedBy: "OpenLigaDB+SportScore",
+      failure: null,
+    });
+  });
+
+  it("uses OpenMatchday consensus as one independent observation", () => {
+    expect(confirmD1IndependentAlternatePair(match, [
+      {
+        fixtures: [
+          fixture("OpenMatchday-fixturedl"),
+          fixture("OpenMatchday-soccerway"),
+        ],
+        allowOpenMatchdayConsensus: true,
+      },
+      { fixtures: [fixture("SportScore")] },
+    ])).toMatchObject({
+      result: { home: 2, away: 1, status: "finished" },
+      confirmedBy: "OpenMatchday-fixturedl+SportScore",
+      failure: null,
+    });
+  });
+
+  it("rejects conflicting scores, duplicate rows and same-provider duplicates", () => {
+    expect(confirmD1IndependentAlternatePair(match, [
+      { fixtures: [fixture("OpenLigaDB")] },
+      { fixtures: [fixture("SportScore", 3, 1)] },
+    ]).failure).toBe("INDEPENDENT_ALTERNATE_SCORE_OR_STATUS_MISMATCH");
+
+    expect(confirmD1IndependentAlternatePair(match, [
+      { fixtures: [fixture("OpenLigaDB"), fixture("OpenLigaDB")] },
+      { fixtures: [fixture("SportScore")] },
+    ]).failure).toBe("INDEPENDENT_RESULT_MATCH_NOT_UNIQUE");
+
+    expect(confirmD1IndependentAlternatePair(match, [
+      { fixtures: [fixture("OpenLigaDB")] },
+      { fixtures: [fixture("OpenLigaDB")] },
+    ]).failure).toBe("INDEPENDENT_RESULT_PROVIDER_NOT_DISTINCT");
+  });
+
+  it("never confirms from one alternate provider alone", () => {
+    expect(confirmD1IndependentAlternatePair(match, [
+      { fixtures: [fixture("SportScore")] },
+      { fixtures: [] },
+    ])).toEqual({ result: null, confirmedBy: null, failure: null });
   });
 });
 
