@@ -978,6 +978,11 @@ export interface D1ScanResult {
  api_football_fixture_source?:"API-Football"|"FootyNomad";
  api_football_fixtures_total?:number;
  api_football_fixtures_eligible?:number;
+ api_football_fixture_pages_fetched?:number;
+ api_football_fixture_pages_total?:number;
+ app_discovered_fixtures_considered?:number;
+ app_discovered_fixtures_added?:number;
+ app_discovered_fixtures_duplicates?:number;
  api_football_filter_diagnostics?:{reasons:Record<string,number>;samples:Array<{country:string;competition:string;type:string;home:string;away:string;league_id:string;season:number|null;reason:string}>;catalog_seasons:number[];catalog_cache_hits:number;stale_catalog_seasons:number[];catalog_pages_fetched:number;catalog_pages_total:number}|null;
  api_football_odds_pages_fetched?:number;
  api_football_odds_pages_total?:number;
