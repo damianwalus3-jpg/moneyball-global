@@ -11,6 +11,7 @@ import {
   assertD1BatchSucceeded,
   isD1PendingSettlementStatus,
   isD1RejectedPredictionForSettlement,
+  isD1GlobalAnalysisOnlyPrediction,
   D1_PENDING_RESULT_LOOKBACK_MS,
   getD1PendingResultCutoffIso,
 } from "./d1-results-settlement";
@@ -250,5 +251,23 @@ describe("D1 settlement batch success guard", () => {
 
   it("accepts an empty batch without inventing a failure", () => {
     expect(() => assertD1BatchSucceeded([], "empty update")).not.toThrow();
+  });
+});
+
+
+describe("Global Beta analysis-only result settlement gate", () => {
+  it.each([
+    [{ global_analysis_only: true }, true],
+    ['{"global_analysis_only":true}', true],
+    ['{"global_analysis_only":"true"}', true],
+    [{ global_analysis_only: 1 }, true],
+    [{ global_analysis_only: false }, false],
+    ['{"global_analysis_only":false}', false],
+    [{ model_coverage: 90 }, false],
+    [null, false],
+    ["invalid-json", false],
+    [["global_analysis_only"], false],
+  ])("detects analysis-only metadata %j", (coverage, expected) => {
+    expect(isD1GlobalAnalysisOnlyPrediction(coverage)).toBe(expected);
   });
 });
