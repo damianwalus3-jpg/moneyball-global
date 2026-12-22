@@ -11,7 +11,7 @@ The active production application uses **Cloudflare D1** for its current authent
 
 The active UI uses the D1 API and D1 query layer. Keep new active routes on this path; do not bring legacy Supabase query helpers into active screens.
 
-**Migration boundary:** Supabase is deliberately retained as the legacy source and rollback path. Production diagnostics still report `production_cutover=false` and `user_data_migrated=false`. This is not a completed Supabase decommission. Never disable, reset, drop or overwrite the existing Supabase project until owner data migration, every active route, authenticated Android end-to-end tests, owner isolation and rollback are all verified and the production flags are explicitly changed.
+**Migration boundary (verified 2026-12-22):** Supabase is deliberately retained as the legacy source and rollback path. The latest public production health check reports the durable core, prediction-shard and provider-odds import markers complete (`user_data_migrated=true`, `odds_dependencies_migrated=true`, `provider_odds_migrated=true`), but explicitly keeps `production_cutover=false`. Completed import markers do not prove the final application cutover: authenticated Android end-to-end tests, owner isolation, active-route verification and rollback rehearsal remain required. Never disable, reset, drop or overwrite the existing Supabase project until those checks pass and the production cutover is explicitly approved.
 
 ## Stack
 
