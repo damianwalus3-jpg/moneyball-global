@@ -423,8 +423,10 @@ export function parseSportScoreResults(
       away_team: away,
       home_score: homeScore,
       away_score: awayScore,
-      country,
-      competition,
+      // Persist canonical D1 competition/country labels after the alias-aware
+      // match; this keeps the later exact confirmation predicate deterministic.
+      country: String(exactMatches[0]!.country),
+      competition: String(exactMatches[0]!.competition),
     };
     const list = candidates.get(matchId) ?? [];
     list.push(fixture);
