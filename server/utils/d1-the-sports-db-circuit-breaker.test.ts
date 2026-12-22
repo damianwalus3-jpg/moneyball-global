@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
 import {
+  D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED,
   D1_THESPORTSDB_COOLDOWN_READ_FAIL_CLOSED_MS,
   D1_THESPORTSDB_RATE_LIMIT_BASE_COOLDOWN_MS,
   D1_THESPORTSDB_RATE_LIMIT_MAX_COOLDOWN_MS,
@@ -26,6 +27,10 @@ function mockDatabase(
 }
 
 describe("durable TheSportsDB rate-limit circuit breaker", () => {
+  it("keeps the repeatedly rate-limited shared free key disabled on shared Worker egress", () => {
+    expect(D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED).toBe(false);
+  });
+
   const now = new Date("2026-12-22T16:00:00.000Z");
 
   it("uses a short exponential cooldown with a strict 15-minute ceiling", () => {
