@@ -115,7 +115,7 @@ const PREDICTION_STORES = ["DB", "PREDICTIONS_A", "PREDICTIONS_B"] as const;
 const MAX_DUE_MATCHES = 400;
 const MAX_DATE_REQUESTS_PER_RUN = 4;
 const MAX_ESPN_LEAGUES_PER_DATE = 8;
-const MAX_THESPORTSDB_QUERIES_PER_RUN = 8;
+const MAX_THESPORTSDB_QUERIES_PER_RUN = 4;
 const MAX_COUPON_RECONCILIATION_SWEEP = 200;
 // Pending fixtures remain eligible for the full current season; batches stay bounded and rotate.
 
