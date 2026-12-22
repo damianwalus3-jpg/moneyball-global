@@ -1,4 +1,4 @@
-> **ARCHIVED / SUPERSEDED (2026-12-22).** This file preserves the historical PR #401–#420 investigation log and contains older status snapshots that are no longer current. The canonical continuation checkpoint is now [CP-STAGE3-2026-12-22-CHAT-HANDOFF.md](./CP-STAGE3-2026-12-22-CHAT-HANDOFF.md), at Stage 3 91.0%, main SHA `b4002ddd9ab13ef3dd1a657a27831f153fe99140`. Highlightly's 439-event pagination is closed; do not treat the older 87.5% pagination gate below as outstanding.
+> **ARCHIVED / SUPERSEDED (2026-12-22).** This file preserves the historical PR #401–#420 investigation log and contains older status snapshots that are no longer current. The canonical continuation checkpoint is now [CP-STAGE3-2026-12-22-CHAT-HANDOFF.md](./CP-STAGE3-2026-12-22-CHAT-HANDOFF.md), at Stage 3 91.0%, main SHA `3206c12bf28a034dad1f6d80e4230619bf75a82b`. Highlightly's 439-event pagination is closed; do not treat the older 87.5% pagination gate below as outstanding.
 
 ---
 
