@@ -102,3 +102,24 @@ Important provider constraints confirmed in the documentation:
 - Cloudflare deployment and authenticated Android verification are explicitly confirmed.
 
 **No claim of GLOBAL betting readiness is made by this checkpoint.**
+
+
+## Implementation checkpoint — first GLOBAL scope gate (2026-12-22)
+
+- PR #470 is open as a draft: https://github.com/damianwalus3-jpg/moneyball-global/pull/470
+- Branch: `feat/global-tier1-tier2-cup-scope-20261222`
+- Latest head at this checkpoint: `297d4119d1e2ae744b301ceca7343b0c52d5ec54`
+- The new `isEligibleApiFootballGlobalTargetCompetition` gate is separate from the legacy broad Global Beta classifier. The browser fixture scanner, server fixture normalization, D1 fixture merge and GLOBAL owner-history eligibility use the new gate.
+- Europe keeps the existing Europe-specific top-two classifier. Non-European domestic leagues require explicit reviewed top-two competition labels; ambiguous generic `Liga 1`/`Liga 2` labels fail closed. Selected major domestic cups and the existing explicit senior continental club list are separately handled.
+- Added Deno positive/negative scope tests and a Vitest fixture-discovery test for MLS, USL Championship, USL League One, US Open Cup and an unknown cup.
+- During review, corrected two issues before presenting the PR for validation: regex word-boundary escaping and overly broad generic league-one/league-two matching. Tests now include European tier-two examples and ambiguous generic league-name exclusions.
+- Current comparison to main: 12 commits ahead, 0 behind, 7 files changed. EUROPA fixture/coupon/settlement code is not intentionally changed; the shared scope helper is used by both scan scopes but routes Europe through the unchanged Europe classifier.
+- Validation is **not yet complete**. No GitHub Actions workflow run is present for the latest head. The only commit status is a Vercel failure stating deployment is rate-limited for 24 hours; this is not a TypeScript/test result. A local clone/test attempt could not reach GitHub from the available runtime. Do not mark the PR green, merge it or claim production deployment from this evidence.
+- No API-Football key, provider request, production database mutation, coupon, result, stake, return or bankroll entry was used or changed.
+
+### Next required work
+1. Run the complete Vitest, TypeScript, Deno shared-scope tests and production Worker build in a working cloud runner that does not depend on the exhausted GitHub Actions quota or rate-limited Vercel deployment.
+2. Fix all failures and verify Europe regression tests before merging PR #470.
+3. Replace/extend name heuristics with a versioned, auditable provider league-ID catalogue after collecting real `/leagues` metadata. Unknown competitions must remain excluded and counted for review.
+4. Proceed to G2 verified GLOBAL history, G3 chronological model validation, G4 actual GLOBAL odds snapshots, G5 independent coupon generator and G6 independent settlement/deployment.
+5. Keep GLOBAL coupon eligibility disabled until G1–G6 acceptance criteria pass. EUROPA remains unchanged and independent.
