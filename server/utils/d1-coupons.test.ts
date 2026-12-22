@@ -59,15 +59,15 @@ describe("D1 coupon structure guards", () => {
 
   it("does not allow a one-leg JACKPOT or TADZIA fallback", () => {
     expect(() => parseMoneyballCouponCreateRequest(request(
-      "JACKPOT" as never,
+      "JACKPOT",
       1,
       "MEGA_PARTIAL_SINGLE_V1",
-    ))).toThrow("Typ kuponu nie pasuje do liczby zdarzeń.");
+    ))).toThrow("Kupon jednokrotny wymaga MAIN albo jawnie oznaczonego MEGA częściowego.");
     expect(() => parseMoneyballCouponCreateRequest(request(
-      "TADZIA" as never,
+      "TADZIA",
       1,
       "MEGA_PARTIAL_SINGLE_V1",
-    ))).toThrow("Typ kuponu nie pasuje do liczby zdarzeń.");
+    ))).toThrow("Kupon jednokrotny wymaga MAIN albo jawnie oznaczonego MEGA częściowego.");
   });
 
   it("rejects repeated prediction IDs across separate partial tickets", () => {
