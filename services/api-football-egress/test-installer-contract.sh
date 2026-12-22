@@ -16,7 +16,7 @@ grep -Fq 'Pin-Priority: 600' "${INSTALLER}" || {
   echo "Installer must prioritize the NodeSource nodejs package."
   exit 1
 }
-grep -Fq 'signed-by=/etc/apt/keyrings/nodesource.gpg' "${INSTALLER}" || {
+grep -Fq 'Signed-By: /etc/apt/keyrings/nodesource.gpg' "${INSTALLER}" || {
   echo "Installer must bind the NodeSource repository to its signing key."
   exit 1
 }
@@ -25,7 +25,7 @@ grep -Fq 'amd64|arm64' "${INSTALLER}" || {
   exit 1
 }
 grep -Fq 'NODE_MAJOR}" -lt 26' "${INSTALLER}" || {
-  echo "Installer must fail if the installed Node.js major version is below 24."
+  echo "Installer must fail if the installed Node.js major version is below 26."
   exit 1
 }
 grep -Fq 'apt-get install -y nodejs' "${INSTALLER}" || {
