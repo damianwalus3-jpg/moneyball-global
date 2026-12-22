@@ -221,3 +221,12 @@ Important provider constraints confirmed in the documentation:
 - PR #475 stages G5 independent GLOBAL coupon generation, but it is draft and now fails closed behind `GLOBAL_COUPON_GENERATION_ENABLED=false`. The server rejects GLOBAL coupon writes until G3 passes and G4 production odds verification is confirmed.
 - G4 implementation is merged and CI/Cloudflare-preview validated; production Worker version, authenticated Android odds scan, real quote coverage and immutable quote audit remain unverified.
 - G6 independent GLOBAL result settlement, Android E2E and final production enablement remain incomplete. EUROPA is unchanged.
+
+## G4 production deployment confirmation — 2026-12-22 11:07 UTC
+
+- Main commit `354f3e083e62a7e07a6ef0ce7d69006e3a7dc851` was deployed by Cloudflare workflow #51041387414: **SUCCESS**.
+- Production Worker: `https://moneyball-global.damianwalus3.workers.dev`.
+- Deployed Worker version: `b4eabe42-970f-45b4-98de-af7765d7ec18`.
+- Deployment applied additive migrations to all four production D1 databases, completed Deno geographic-scope tests, Edge type-check, full tests, TypeScript, Worker build, Cron validation, read-only archive SQL smoke tests and four-database 17/17 migration verification: all PASS.
+- This closes the code deployment part of G4. The authenticated Android GLOBAL scan, real upcoming GLOBAL fixture/bookmaker quote coverage, exact quote freshness/identity audit and EUROPA regression smoke remain unverified.
+- G3 remains blocked by zero verified GLOBAL history rows in the first read-only production benchmark. Keep G5 coupon creation disabled and G6 settlement unenabled.
