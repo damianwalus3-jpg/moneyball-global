@@ -348,7 +348,7 @@ export default defineHandler(async (event) => {
       const match = matchById.get(prediction.match_id);
       const globalPrediction = isGlobalCouponPrediction(prediction);
       const eligiblePrediction = globalPrediction ? { ...prediction, verdict: "WYBRANY", rejection_reason: null } : prediction;
-      if (!isEligibleCouponPredictionForFreshQuote(eligiblePrediction as never)) {
+      if (!isEligibleCouponPredictionForFreshQuote(eligiblePrediction as never, input.options.scanScope === "global")) {
         return jsonResponse({ ok: false, error: "PREDICTION_NOT_ELIGIBLE", prediction_id: predictionId }, 409);
       }
       const kickoffMs = match?.kickoff_at ? Date.parse(match.kickoff_at) : NaN;
