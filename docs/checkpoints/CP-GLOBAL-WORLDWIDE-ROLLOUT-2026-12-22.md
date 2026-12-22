@@ -108,10 +108,11 @@ Important provider constraints confirmed in the documentation:
 
 - PR #470 is open as a draft: https://github.com/damianwalus3-jpg/moneyball-global/pull/470
 - Branch: `feat/global-tier1-tier2-cup-scope-20261222`
-- Latest head at this checkpoint: `297d4119d1e2ae744b301ceca7343b0c52d5ec54`
+- Latest head at this checkpoint: `8c468677a212907a8e5188a804a346735f518851`
 - The new `isEligibleApiFootballGlobalTargetCompetition` gate is separate from the legacy broad Global Beta classifier. The browser fixture scanner, server fixture normalization, D1 fixture merge and GLOBAL owner-history eligibility use the new gate.
 - Europe keeps the existing Europe-specific top-two classifier. Non-European domestic leagues require explicit reviewed top-two competition labels; ambiguous generic `Liga 1`/`Liga 2` labels fail closed. Selected major domestic cups and the existing explicit senior continental club list are separately handled.
-- Added Deno positive/negative scope tests and a Vitest fixture-discovery test for MLS, USL Championship, USL League One, US Open Cup and an unknown cup.
+- Added Deno positive/negative scope tests (43 accepted and 25 rejected cases) and a Vitest fixture-discovery test for MLS, USL Championship, USL League One, US Open Cup and an unknown cup.
+- Expanded the non-European tier catalogue with additional explicitly named South American, African, Asian and Oceania tier-1/tier-2 labels. Expanded the major domestic cup catalogue with selected cups such as Chatham Cup, Thai FA Cup, Indian Super Cup and Nigeria FA Cup; removed Copa Peru and discontinued Copa MX from the major-cup allowlist.
 - During review, corrected two issues before presenting the PR for validation: regex word-boundary escaping and overly broad generic league-one/league-two matching. Tests now include European tier-two examples and ambiguous generic league-name exclusions.
 - Current comparison to main: 12 commits ahead, 0 behind, 7 files changed. EUROPA fixture/coupon/settlement code is not intentionally changed; the shared scope helper is used by both scan scopes but routes Europe through the unchanged Europe classifier.
 - Validation is **not yet complete**. No GitHub Actions workflow run is present for the latest head. The only commit status is a Vercel failure stating deployment is rate-limited for 24 hours; this is not a TypeScript/test result. A local clone/test attempt could not reach GitHub from the available runtime. Do not mark the PR green, merge it or claim production deployment from this evidence.
