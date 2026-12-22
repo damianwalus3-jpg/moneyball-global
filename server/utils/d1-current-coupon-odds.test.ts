@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   selectFreshCurrentCouponQuote,
   selectFreshCouponQuoteForExpectedValue,
+  selectFreshDecisionQuoteForCoupon,
 } from "./d1-current-coupon-odds";
 
 const now = Date.parse("2026-12-18T10:00:00.000Z");
@@ -19,6 +20,177 @@ const fresh = {
   provider_polled_at: "2026-12-18T09:55:00.000Z",
   price_timestamp: "2026-12-18T09:54:00.000Z",
 };
+
+const scanDecisionPrediction = {
+  market: "1X2",
+  selection: "1",
+  data_coverage: {
+    decision_quote_status: "FRESH_CONFIRMED",
+    decision_quote_market: "1X2",
+    decision_quote_selection: "1",
+    decision_quote_id: "scan-quote-123",
+    decision_quote_odds: 2.1,
+    decision_quote_source: "API-Football",
+    decision_quote_bookmaker: "Bwin Belgium",
+    decision_quote_captured_at: "2026-12-18T09:55:00.000Z",
+    decision_quote_decided_at: "2026-12-18T09:55:01.000Z",
+    decision_quote_provider_polled_at: "2026-12-18T09:55:00.000Z",
+    decision_quote_price_timestamp: "2026-12-18T09:54:00.000Z",
+    decision_quote_phase: "prematch",
+    decision_quote_suspended: false,
+  },
+};
+
+function selectScanDecision(
+  prediction = scanDecisionPrediction,
+  minimumOdds = 1,
+  minimumExpectedValue = 0.03,
+) {
+  return selectFreshDecisionQuoteForCoupon(prediction, 70, now, minimumExpectedValue, minimumOdds);
+}
+
+describe("selectFreshDecisionQuoteForCoupon", () => {
+  it("returns the exact quote snapshot already used by the scan", () => {
+    expect(selectScanDecision()).toEqual({
+      id: "scan-quote-123",
+      odds: 2.1,
+      provider: "API-Football",
+      bookmaker: "Bwin Belgium",
+      capturedAt: "2026-12-18T09:55:00.000Z",
+      decidedAt: "2026-12-18T09:55:01.000Z",
+    });
+  });
+
+  it("does not substitute a different price when the scan has no confirmed decision quote", () => {
+    expect(selectScanDecision({
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_status: "NO_FRESH_QUOTE",
+      },
+    })).toBeNull();
+  });
+
+  it("rejects a decision snapshot older than six hours", () => {
+    expect(selectScanDecision({
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_decided_at: "2026-12-18T03:59:59.000Z",
+      },
+    })).toBeNull();
+  });
+
+  it("rejects a future decision timestamp", () => {
+    expect(selectScanDecision({
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_decided_at: "2026-12-18T10:01:00.000Z",
+      },
+    })).toBeNull();
+  });
+
+  it("rejects a snapshot for a different market or selection", () => {
+    expect(selectScanDecision({
+      ...scanDecisionPrediction,
+      market: "GOALS",
+    })).toBeNull();
+    expect(selectScanDecision({
+      ...scanDecisionPrediction,
+      selection: "X",
+    })).toBeNull();
+  });
+
+  it("rejects stale, future, suspended and incomplete decision quotes", () => {
+    const base = scanDecisionPrediction.data_coverage;
+    const cases = [
+      { ...base, decision_quote_captured_at: "2026-12-18T03:59:00.000Z", decision_quote_provider_polled_at: "2026-12-18T03:59:00.000Z", decision_quote_price_timestamp: "2026-12-18T03:58:00.000Z" },
+      { ...base, decision_quote_provider_polled_at: "2026-12-18T10:01:00.000Z" },
+      { ...base, decision_quote_price_timestamp: "2026-12-18T10:01:00.000Z" },
+      { ...base, decision_quote_suspended: true },
+      { ...base, decision_quote_id: "" },
+      { ...base, decision_quote_bookmaker: "" },
+    ];
+    for (const data_coverage of cases) {
+      expect(selectScanDecision({
+        ...scanDecisionPrediction,
+        data_coverage,
+      })).toBeNull();
+    }
+  });
+
+  it("accepts an OddsPapi snapshot with an old last-price-change timestamp when capture and poll are fresh", () => {
+    const prediction = {
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_source: "OddsPapi",
+        decision_quote_price_timestamp: "2026-12-17T10:00:00.000Z",
+      },
+    };
+    expect(selectScanDecision(prediction)?.provider).toBe("OddsPapi");
+  });
+
+  it("selects an eligible alternative from the same scan snapshot for the MAIN 1.40 floor", () => {
+    const prediction = {
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_id: "bwin-low",
+        decision_quote_odds: 1.32,
+        decision_quote_bookmaker: "Bwin Belgium",
+        decision_quote_options_complete: true,
+        decision_quote_options: [
+          {
+            id: "bwin-low", odds: 1.32, provider: "API-Football", bookmaker: "Bwin Belgium",
+            phase: "prematch", suspended: false, mapped_market: "1X2", mapped_selection: "1",
+            captured_at: "2026-12-18T09:55:00.000Z", provider_polled_at: "2026-12-18T09:55:00.000Z",
+            price_timestamp: "2026-12-18T09:54:00.000Z",
+          },
+          {
+            id: "unibet-qualified", odds: 1.5, provider: "API-Football", bookmaker: "Unibet Belgium",
+            phase: "prematch", suspended: false, mapped_market: "1X2", mapped_selection: "1",
+            captured_at: "2026-12-18T09:56:00.000Z", provider_polled_at: "2026-12-18T09:56:00.000Z",
+            price_timestamp: "2026-12-18T09:55:00.000Z",
+          },
+        ],
+      },
+    };
+    expect(selectScanDecision(prediction, 1.4)?.id).toBe("unibet-qualified");
+    expect(selectScanDecision(prediction, 1.4)?.odds).toBe(1.5);
+  });
+
+  it("uses only the primary scan quote when its captured alternatives were truncated", () => {
+    const prediction = {
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_id: "bwin-primary",
+        decision_quote_options_complete: false,
+        decision_quote_options: [
+          {
+            id: "unibet-not-complete", odds: 1.5, provider: "API-Football", bookmaker: "Unibet Belgium",
+            phase: "prematch", suspended: false, mapped_market: "1X2", mapped_selection: "1",
+            captured_at: "2026-12-18T09:56:00.000Z", provider_polled_at: "2026-12-18T09:56:00.000Z",
+            price_timestamp: "2026-12-18T09:55:00.000Z",
+          },
+        ],
+      },
+    };
+    expect(selectScanDecision(prediction)?.id).toBe("bwin-primary");
+  });
+
+  it("does not use a manual quote through the provider snapshot path", () => {
+    expect(selectScanDecision({
+      ...scanDecisionPrediction,
+      data_coverage: {
+        ...scanDecisionPrediction.data_coverage,
+        decision_quote_source: "manual",
+      },
+    })).toBeNull();
+  });
+});
 
 describe("selectFreshCurrentCouponQuote", () => {
   it("prefers a fresh Bwin quote over a newer quote from another bookmaker", () => {
