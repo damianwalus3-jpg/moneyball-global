@@ -276,3 +276,33 @@ No production coupon, result, stake, bankroll or ledger row was manually changed
 **Stage 3 remains 90.0%.** The production result → prediction helper path now has direct recent production evidence (59 predictions settled), but the same run and all ten exposed runs report 0 coupons settled. The two current pending MAIN legs are future fixtures (`NOT_YET_KICKED_OFF`), so next verify them after their kickoffs/results via actual scheduled Cron. Do not mark the real coupon settlement gate complete until a coupon becomes terminal and production finance integrity confirms the required ledger entries. The actual winning payout and authenticated Android E2E remain open.
 
 No production coupon, result, prediction, stake, bankroll or ledger row was manually changed.
+
+## Addendum — kickoff window and latest production deploy (2026-12-22 04:50 UTC)
+
+### Production releases
+
+- PR #420 checkpoint update merged as `2bd04192e2ee7b0599c518a2be436a635d65ea71`; post-merge CI and Cloudflare deploy succeeded.
+- PR #422 adds aggregate-only `earliest_kickoff_at` / `latest_kickoff_at` values to pending-coupon blocker diagnostics. Exact-head test, TypeScript, Wrangler dry-run and Cloudflare Workers build succeeded. Its first post-merge deploy was cancelled by a newer main commit; this did not roll back PR #422.
+- New descendant main commit `fdc250aab4077f17d7b73a8c847a69b01d59b2fc` includes PR #422 and separately improves browser API-Football league-catalog pagination: fetch all catalogue pages, cache only complete catalogues, keep a bounded stale complete cache fallback, continue unaffected seasons, and fall back to FootyNomad when API-Football fixture payload is invalid/unavailable. Exact-head Moneyball CI, Workers Build and production deploy run `50975245417` succeeded. The scan change does not increase quotas or remove the provider cooldown.
+
+### Current production state — read-only health, 04:50 UTC
+
+- Four production D1 databases are ready with 17/17 migrations; `production_cutover=false`.
+- The sanitized result-sync history still shows one recent production run (`2026-12-22T00:30:46Z`) with 59 predictions settled, but 0 coupons settled; all 10 exposed result-sync history rows have `coupons_settled=0`.
+- Latest result sync (`2026-12-22T04:30:46Z` → `04:31:27.794Z`) processed 215 due matches and saved/reused 184 verified results, settling 0 predictions and 0 coupons. It skipped four API-Football requests due to a shared `RATE_LIMIT` cooldown, TheSportsDB returned HTTP 429, and ESPN still had unmapped Romania / Liga I and Malta / FA Trophy labels.
+- Latest Highlightly run (`2026-12-22T04:45:26Z` → `04:45:36.353Z`) succeeded: selected provider date `2026-12-16`, total 140, parsed all 140, matched 1 fixture, saved 1 verified result, zero provider errors. Durable pagination cursor remains `status=none`.
+- Current production reconciliation readiness: 2 active MAIN coupons, both structurally complete, 2 with pending legs, 0 with lost legs, 0 with terminal legs and 0 ready for reconciliation.
+- The two pending legs are aggregate-only `DOUBLE_CHANCE / 1X` and `GOALS / BTTS_YES`. Both blockers are `NOT_YET_KICKED_OFF`. New production kickoff diagnostics expose their window: earliest `2026-12-22T19:00:00Z`, latest `2026-12-22T20:00:00Z` — **20:00–21:00 Europe/Brussels**. No fixture/team/coupon identifier is exposed. Do not mark the legs terminal or book any stake/return before verified FT results.
+- Financial integrity in the rolling 24-hour window remains clean: two official settled coupons, both losses; 0 missing required returns, 0 duplicate returns, 0 mismatches, and 0 missing/mismatched bankroll balances. No winning production payout exists yet.
+
+### Next scheduled checks
+
+- Next scheduled automatic result sync is expected around `2026-12-22T05:00:46Z`; do not manually trigger it.
+- The two pending MAIN matches are scheduled to kick off between 19:00Z and 20:00Z. Recheck using actual scheduled Cron after kickoffs; wait for finished statuses and independently verified results before expecting their coupons to reconcile.
+- Because the fixture window begins after 19:00Z, a later result sync after each final whistle — not the 05:00Z morning sync — is the meaningful production settlement gate.
+
+### Progress — do not overstate
+
+**Stage 3 remains 90.0% (gate-based estimate).** Production has one run with 59 prediction settlements but no coupon settlement in the 10-run history; two coupon legs are future fixtures and are correctly pending. The 95% target is not yet demonstrated. It still requires a genuine production coupon settlement with correct ledger result, a real winning return sample, and authenticated Android E2E for Kupony/Historia/Bankroll/Statystyki/Tracker (plus owner isolation/rollback proof before cutover).
+
+No production coupon, match, prediction, stake, bankroll or ledger record was manually changed.
