@@ -202,6 +202,20 @@ export async function fetchSportScoreResults(
       });
       if (!response.ok) throw new Error("HTTP " + response.status);
       const payload: unknown = await response.json();
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new Error("invalid_daily_response");
+      }
+      const envelope = payload as SportScoreEnvelope;
+      if (
+        envelope.sport !== "football" ||
+        envelope.date !== date ||
+        !Array.isArray(envelope.matches) ||
+        !Number.isSafeInteger(envelope.count) ||
+        envelope.count !== envelope.matches.length ||
+        envelope.count > 200
+      ) {
+        throw new Error("incomplete_or_mismatched_daily_response");
+      }
       fixtures.push(...parseSportScoreResults(
         payload,
         matches.filter((match) => match.kickoff_at && new Date(match.kickoff_at).toISOString().slice(0, 10) === date),
