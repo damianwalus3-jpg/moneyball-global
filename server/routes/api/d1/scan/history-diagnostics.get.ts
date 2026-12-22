@@ -1,5 +1,116 @@
 import { defineHandler } from "nitro";
-import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../utils/d1-auth";
+import { getD1Environment, getSessionUser, jsonResponse, validOrigin, type D1DatabaseBinding, type D1Result, type D1Statement } from "../../../../utils/d1-auth";
+
+interface ProbeStep {
+  ok: boolean;
+  error: string | null;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message.slice(0, 300) : "UNKNOWN_D1_ERROR";
+}
+
+async function runHistoryForeignKeyProbe(db: D1DatabaseBinding, ownerId: string) {
+  const matchId = "mb-fk-probe-match-" + crypto.randomUUID();
+  const resultMatchId = "mb-fk-probe-result-match-" + crypto.randomUUID();
+  const resultId = "mb-fk-probe-result-" + crypto.randomUUID();
+  const now = new Date().toISOString();
+  const kickoffDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Brussels",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(now));
+  const diagnosticSource = "API-Football-Global-History-DIAGNOSTIC";
+
+  const prepareMatch = (id: string, externalId: string): D1Statement =>
+    db.prepare(
+      "INSERT INTO matches (id,owner_id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status,created_at,updated_at,league,kickoff_date) VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    ).bind(
+      id,
+      ownerId,
+      externalId,
+      diagnosticSource,
+      "D1 FK diagnostic",
+      "D1 diagnostic",
+      "men",
+      "D1 diagnostic home",
+      "D1 diagnostic away",
+      now,
+      "finished",
+      now,
+      now,
+      "D1 FK diagnostic",
+      kickoffDate,
+    );
+
+  const matchProbe: ProbeStep = { ok: false, error: null };
+  try {
+    const statements = await db.batch([
+      prepareMatch(matchId, matchId),
+      db.prepare("DELETE FROM matches WHERE owner_id=? AND id=?").bind(ownerId, matchId),
+    ]);
+    if (statements.length !== 2 || statements.some((row: D1Result) => row.success !== true)) {
+      throw new Error("D1_MATCH_PROBE_BATCH_INCOMPLETE");
+    }
+    matchProbe.ok = true;
+  } catch (error) {
+    matchProbe.error = errorMessage(error);
+  }
+
+  const resultProbe: ProbeStep = { ok: false, error: null };
+  if (matchProbe.ok) {
+    try {
+      const statements = await db.batch([
+        prepareMatch(resultMatchId, resultMatchId),
+        db.prepare(
+          "INSERT INTO match_results (id,owner_id,match_id,home_score,away_score,outcome_1x2,verified,source,finished_at,verified_at,created_at,home_goals,away_goals) VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?)",
+        ).bind(
+          resultId,
+          ownerId,
+          resultMatchId,
+          1,
+          0,
+          "1",
+          diagnosticSource,
+          now,
+          now,
+          now,
+          1,
+          0,
+        ),
+        db.prepare("DELETE FROM match_results WHERE owner_id=? AND id=?").bind(ownerId, resultId),
+        db.prepare("DELETE FROM matches WHERE owner_id=? AND id=?").bind(ownerId, resultMatchId),
+      ]);
+      if (statements.length !== 4 || statements.some((row: D1Result) => row.success !== true)) {
+        throw new Error("D1_MATCH_RESULT_PROBE_BATCH_INCOMPLETE");
+      }
+      resultProbe.ok = true;
+    } catch (error) {
+      resultProbe.error = errorMessage(error);
+    }
+  } else {
+    resultProbe.error = "SKIPPED_MATCH_PROBE_FAILED";
+  }
+
+  const [remainingMatches, remainingResults] = await Promise.all([
+    db.prepare("SELECT COUNT(*) AS count FROM matches WHERE id IN (?,?)")
+      .bind(matchId, resultMatchId).first<{ count: number }>(),
+    db.prepare("SELECT COUNT(*) AS count FROM match_results WHERE id=?")
+      .bind(resultId).first<{ count: number }>(),
+  ]);
+
+  return {
+    requested: true,
+    transactional: true,
+    description: "Synthetic rows are inserted and deleted inside the same atomic D1 batch; no diagnostic rows should remain.",
+    matches_insert_delete: matchProbe,
+    match_results_insert_delete: resultProbe,
+    remaining_probe_matches: Number(remainingMatches?.count ?? 0),
+    remaining_probe_results: Number(remainingResults?.count ?? 0),
+    cleanup_ok: Number(remainingMatches?.count ?? 0) === 0 && Number(remainingResults?.count ?? 0) === 0,
+  };
+}
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -27,7 +138,7 @@ export default defineHandler(async (event) => {
           : await statement.all<T>();
         return result.results ?? [];
       } catch (error) {
-        diagnosticErrors[label] = error instanceof Error ? error.message.slice(0, 250) : "UNKNOWN_D1_READ_ERROR";
+        diagnosticErrors[label] = errorMessage(error);
         return [];
       }
     };
@@ -42,7 +153,7 @@ export default defineHandler(async (event) => {
           ? await statement.bind(...values).first<T>()
           : await statement.first<T>();
       } catch (error) {
-        diagnosticErrors[label] = error instanceof Error ? error.message.slice(0, 250) : "UNKNOWN_D1_READ_ERROR";
+        diagnosticErrors[label] = errorMessage(error);
         return null;
       }
     };
@@ -78,6 +189,11 @@ export default defineHandler(async (event) => {
 
     const foreignKeysRow = foreignKeysState[0] ?? {};
     const foreignKeysValue = foreignKeysRow["foreign_keys"];
+    const url = new URL(request.url);
+    const fkProbe = url.searchParams.get("probe") === "1"
+      ? await runHistoryForeignKeyProbe(db, user.id)
+      : null;
+
     return jsonResponse({
       ok: Object.keys(diagnosticErrors).length === 0,
       diagnostic_only: true,
@@ -96,12 +212,13 @@ export default defineHandler(async (event) => {
       related_triggers: relatedTriggers,
       diagnostic_errors: diagnosticErrors,
       diagnostics_complete: Object.keys(diagnosticErrors).length === 0,
+      fk_write_probe: fkProbe,
     });
   } catch (error) {
     return jsonResponse({
       ok: false,
       error: "HISTORY_DIAGNOSTICS_FAILED",
-      message: error instanceof Error ? error.message.slice(0, 250) : "UNKNOWN_ERROR",
+      message: errorMessage(error),
     }, 503);
   }
 });
