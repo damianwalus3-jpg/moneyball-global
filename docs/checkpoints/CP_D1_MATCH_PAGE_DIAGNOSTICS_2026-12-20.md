@@ -72,3 +72,14 @@ Date: 2026-12-20 (Europe/Brussels)
 - Branch `fix/explain-odds-continuation-quota-state-20261220-r2` exposes the continuation page and detects cached daily/minute quota exhaustion. The action now shows page X/Y and a quota-specific label and is disabled while quota is blocked. A minute block becomes retryable after a safe 65-second interval; daily limit remains blocked until the next Brussels day.
 - Regression tests cover saved cursor visibility, daily quota block, minute quota cooldown, and cooldown expiry.
 - No odds, predictions, coupon legs, model probabilities or bookmaker snapshots are changed by this UI fix.
+
+
+## Follow-up — remove unsupported page parameter from historical fixture import (2026-12-22)
+
+- The Android screenshot at 08:40 shows the 2024 England / Premier League archive item failing with an API-Football HTTP 200 response containing the validation error `page: The Page field do not exist`.
+- The earlier catalogue fix already calls `/leagues?season=YYYY` without `page`. Inspection found a second unsupported parameter in the fixture importer: `/fixtures?league=...&season=...&page=1&timezone=Europe/Brussels`.
+- Current official API-Football v3 documentation lists `league`, `season`, and `timezone` for `/fixtures`, but does not document `page`; pagination is explicitly documented for other endpoints such as pre-match `/odds`. Source: https://www.api-football.com/documentation_v3
+- The fix adds a validated fixture-path builder that omits `page` and treats the season-scoped fixture response as one complete result, then records the league-season as completed only after the response is accepted and saved.
+- Regression tests require the exact path `/fixtures?league=39&season=2024&timezone=Europe%2FBrussels` and assert that it contains no `page=`.
+- The importer still performs at most one API-Football request per 15-minute archive run (96/day). No quota bypass, retry storm, manual D1 write, fabricated result, xG or standings row is introduced.
+- Existing error rows retain their stored retry/backoff timestamps. Do not claim the 2024 archive import is fixed at runtime until a subsequent scheduled retry succeeds and production counts show saved API-Football fixtures.

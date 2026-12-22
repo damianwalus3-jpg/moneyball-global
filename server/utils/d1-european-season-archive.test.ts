@@ -4,6 +4,7 @@ import { runD1EuropeanArchiveBatch } from "./d1-european-season-archive";
 import {
   parseEuropeanArchiveLeagueSeasons,
   europeanArchiveLeagueCatalogPath,
+  europeanArchiveFixturesPath,
   europeanArchiveRetryAt,
   parseEuropeanArchiveFixtures,
   parseEuropeanArchiveStandings,
@@ -96,6 +97,14 @@ describe("European league season archive parsing", () => {
     expect(europeanArchiveLeagueCatalogPath(2024)).toBe("/leagues?season=2024");
     expect(europeanArchiveLeagueCatalogPath(2025)).toBe("/leagues?season=2025");
     expect(() => europeanArchiveLeagueCatalogPath(2023)).toThrow("INVALID_EUROPEAN_ARCHIVE_SEASON");
+  });
+
+  it("queries the full season fixture catalogue without the unsupported page parameter", () => {
+    expect(europeanArchiveFixturesPath(39, 2024))
+      .toBe("/fixtures?league=39&season=2024&timezone=Europe%2FBrussels");
+    expect(europeanArchiveFixturesPath(39, 2024)).not.toContain("page=");
+    expect(() => europeanArchiveFixturesPath(0, 2024)).toThrow("INVALID_EUROPEAN_ARCHIVE_LEAGUE_ID");
+    expect(() => europeanArchiveFixturesPath(39, 2023)).toThrow("INVALID_EUROPEAN_ARCHIVE_SEASON");
   });
 
   it("keeps European domestic senior leagues and preserves every advertised season", () => {
