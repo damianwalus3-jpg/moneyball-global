@@ -82,6 +82,7 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,raw:unkn
   const stats:ApiFootballHistoryStats={teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:null};
   if(!Array.isArray(raw)){stats.skipped_reason="HISTORY_PAYLOAD_MISSING";return stats;}
   const historySource=scanScope==="global"?"API-Football-Global-History":"API-Football-History";
+  let historyPersistenceStage="INITIALIZE_HISTORY_PERSISTENCE";
   const rows=new Map<string,{competition:string;country:string;home_team:string;away_team:string;kickoff_at:string;home_score:number;away_score:number}>();
   for(const item of raw){
     if(!item||typeof item!=="object")continue;
@@ -100,7 +101,12 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,raw:unkn
   }
   stats.fixtures_received=raw.length;
   if(!rows.size){stats.skipped_reason="NO_ELIGIBLE_FINISHED_RESULTS";return stats;}
-  stats.results_saved=await persistD1ApiFootballHistoryRows(db,owner,rows,historySource);
+  try {
+    stats.results_saved=await persistD1ApiFootballHistoryRows(db,owner,rows,historySource,undefined,(stage)=>{ historyPersistenceStage=stage; });
+  } catch (error) {
+    const detail=error instanceof Error?error.message:"UNKNOWN_D1_HISTORY_ERROR";
+    throw new Error(historyPersistenceStage+" | "+detail);
+  }
   stats.teams_requested=Number(new Set((raw as Record<string,unknown>[]).map(x=>String(x["team_id"]??"")).filter(Boolean)).size);
   return stats;
 }
