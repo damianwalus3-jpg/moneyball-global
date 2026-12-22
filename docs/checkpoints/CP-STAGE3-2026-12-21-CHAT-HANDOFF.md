@@ -3,7 +3,7 @@
 Date/time: 2026-12-22 05:23 Europe/Brussels (04:23 UTC) — after production Highlightly pagination completion
 Repository: `damianwalus3-jpg/moneyball-global`
 Current branch: `main`
-Current main SHA at checkpoint: `58158f01457cc3dad9892aba54afe110fde3ff43`
+Main SHA at checkpoint: `f35efb09f9a0a10c669bcc8f12214d9aba3a3613` (PR #415 test-only merge; deployed code behavior unchanged)
 
 ## Progress
 
@@ -27,6 +27,8 @@ The implementation, regression coverage and multiple production releases are in 
 - **PR #407** — Bankroll UI balance ordering fix. The UI helper now sorts by `occurred_at ASC, id ASC`, matching the D1 ledger/window order. Regression test covers deposit, stake and return rows with identical timestamps.
 
 All six PRs above are merged. PR #407 merge SHA: `a4d8450a1b6f06b1b3240dfb856de3bd10fef19c`.
+- **PR #414** — documents the real production Highlightly cursor continuation and completion. CI + Cloudflare preview succeeded before merge; post-merge `validate`, `deploy` and Cloudflare Worker build all succeeded. Merge SHA: `a3130c90286dd3b23a2a6b8f4b1fa640dd3f1b1f`.
+- **PR #415** — adds a D1-compatible end-to-end integration harness for the exported `processMatchResult` path: verified FT → prediction → coupon leg → coupon reconciliation → one stake and one return → ordered bankroll balance. Also verifies that a coupon-leg batch failure prevents the coupon ledger write and terminal match update. Exact-head tests, TypeScript, build, Cron validation, Wrangler dry-run and Cloudflare Worker build passed. Post-merge validate and deployment passed. Merge SHA: `f35efb09f9a0a10c669bcc8f12214d9aba3a3613`. This is still an in-memory test, not a live production or authenticated Android test.
 
 ## Latest CI and deployment evidence
 
@@ -51,38 +53,46 @@ All six PRs above are merged. PR #407 merge SHA: `a4d8450a1b6f06b1b3240dfb856de3
 
 ## Settlement integration test
 
-A test-only D1-compatible mock invokes the production `reconcileD1Coupon` helper:
+Two isolated D1-compatible test harnesses cover distinct parts of the production settlement code:
+
+1. A direct `reconcileD1Coupon` test helper mock checks a winning 3-leg JACKPOT (€5 stake, 3 × 1.40, €13.70 return), retry idempotency, loss without return, and all-void refund.
+2. PR #415 invokes the production `processMatchResult` helper end-to-end: confirmed FT result → prediction status/profit → immutable coupon-leg selection settlement → MAIN single coupon reconciliation → one €5 stake and one €10 return → final balance €105 from €100 starting balance. A failure-path test confirms the coupon and ledger are not written and the match remains non-terminal when the coupon-leg batch fails.
+
+Both are in-memory D1-compatible tests; neither is a live Cloudflare D1 transaction or an authenticated Android test.
+
+The direct helper test details:
 - Winning 3-leg JACKPOT, €5 stake, 3 × 1.40: combined odds 2.74, exactly one stake row, exactly one €13.70 return row, balance after €100 deposit = €108.70.
 - Retry after settlement: skipped, no second batch or duplicate transaction.
 - Lost coupon: one €5 stake, no return, balance €95.
 - All-void: one €5 stake and one €5 refund, balance €100.
 
-Boundary: this is an integration-style mock of the production helper, not a transaction executed against production D1. A real production win has not yet been observed.
+Boundary: these integration-style tests exercise production helpers against isolated D1-compatible mocks, not a transaction executed against production D1. A real production win has not yet been observed.
 
-## Highlightly large-date pagination status
+## Highlightly large-date pagination — production gate completed
 
-- Provider pagination unit tests: 355 results → first run downloads offsets 0 and 100 and returns nextOffset 200; second run from offset 200 downloads the remaining 155 (offsets 200 and 300) and completes.
-- D1 persistence tests now cover reading/writing/clearing the cursor.
-- Production Highlightly runs so far after PR #402 completed dates of 190 and 110 results in two pages. Neither required a cursor.
-- The previous 355-result date from the pre-PR #402 failure occurred before cursor persistence existed, so there is no production cursor from that run to resume.
-- **Still required:** next production selected date with totalCount >200 should show `provider_has_more_pages=true` and `provider_next_offset=200`; the following run should show `provider_cursor_resumed=true`, start offset 200, and finish the date without exceeding two pages per run.
+- First live run on 2026-12-21T22:45:26Z for Brussels date 2026-12-19 persisted offset 200 of 439.
+- Scheduled run 2026-12-22T02:15:26Z resumed the same cursor (`provider_cursor_resumed=true`, offset 200 → 400), parsed 200 events and saved 10 verified results; provider errors 0.
+- Scheduled run 2026-12-22T02:45:26Z resumed at offset 400, parsed the final 39 records, returned `provider_next_offset=null`, and reported provider errors 0.
+- The separate read-only cursor endpoint now returns `status=none`. Thus production pagination for this 439-result date is complete, without raising the page-size 100 / max-two-pages-per-run limits or manually manipulating cursor state.
+- Historical 355-result pagination tests remain regression coverage; the above three actual production runs are the evidence that closes this gate.
 
 ## Remaining gates — do not mark Stage 3 100%
 
-1. Observe one production Highlightly date with more than 200 results and verify actual offset 0 → 200 persistence followed by a later resume at offset 200. No manual creation of cursor rows.
-2. Obtain a real due fixture with two independent exact-match final-score sources and trace the whole production chain: verified result → prediction settled → coupon leg settled → coupon reconciled → exactly one correct stake/return transaction → correct `balance_after` / bankroll.
-3. Observe one actual winning official coupon in production with exactly one return transaction matching the financial rules. Existing mock test is not a substitute.
-4. Authenticated Android E2E: open Kupony, Historia, Bankroll, Statystyki and Tracker; verify displayed amounts/statuses against the same production records. No authenticated Android session/device test has been performed by this verification run.
-5. API-Football dedicated static egress remains optional but unresolved: provider RATE_LIMIT persists in direct Cloudflare mode. OCI relay code/security/tests are in place; no OCI VM/IP or paid resource was created. Do not provision or incur cost without explicit budget approval. Do not repeatedly rescan in direct mode while provider rate limit is active.
-6. Keep financial integrity counters clean and do not set `production_cutover=true` until the actual production and Android gates pass.
+1. **Real production settlement trace.** Obtain a live due fixture independently verified by two exact-match final-score sources and observe the full chain: verified result → prediction settled → coupon-leg snapshot settled → coupon reconciled → exactly one correct stake/return ledger entry → correct ordered `balance_after` and bankroll. Latest health reads so far show no settled predictions/coupons in those runs; aggregate result counts are not a substitute for this trace.
+2. **Real production winning coupon.** Observe at least one actual official winning coupon with exactly one return transaction matching the stored stake/odds and finance rules. The isolated in-memory tests are not a production payout.
+3. **Authenticated Android E2E.** Verify Kupony, Historia, Bankroll, Statystyki and Tracker in the signed-in app against the same production records. This verification session has not authenticated into the user's Android app.
+4. Keep financial integrity counters clean and do not set `production_cutover=true` until the actual production settlement, winning-payout and Android gates pass.
+5. API-Football dedicated static egress remains an optional operational improvement, not an item to provision without explicit budget approval. Production still reports `direct` and shared `RATE_LIMIT`; do not provision paid infrastructure or expose API keys without permission.
 
-## Next run to inspect
+## Next scheduled production runs to inspect
 
-At the checkpoint health read, Brussels time was 23:30:22 (22:30:22 UTC). The automatic results Cron was expected around `22:30:46Z`; check the latest `automatic_results_sync` after that time and confirm cooldown handling remains healthy. Do not assume a result until it is visible in production health.
+Latest read-only production health: automatic sync scheduled `2026-12-22T04:30:46Z`, completed `04:31:27.794Z`, status `partial`; 215 due matches, 184 verified/reused results, 0 predictions settled, 0 coupons settled, 0 pending predictions and 0 pending coupon legs in the processed batch. Three linked coupons were examined; no coupon was ready for reconciliation. API-Football remained paused by shared `RATE_LIMIT` through `04:35:11Z`, TheSportsDB returned HTTP 429, and ESPN reported two unmapped competitions (Romania / Liga I and Malta / FA Trophy). Latest finance integrity: two official losses in the rolling 24-hour window, zero winning returns, and zero missing/duplicate/mismatched returns or bankroll balances. All four D1 databases remain ready at 17/17 migrations; `production_cutover=false`.
+
+The latest Highlightly run was scheduled `04:15:26Z`, completed successfully with 110 events and 1 verified result saved; 0 predictions/coupons settled. Next expected automatic sync is around `05:00:46Z`; next Highlightly run around `04:45:26Z`. Inspect actual health after the schedule; never manually invoke a production settlement or claim completion before its stored evidence exists.
 
 ## New chat instructions
 
-Continue in this repository from `main` SHA `58158f01457cc3dad9892aba54afe110fde3ff43` (application-code release after PR #408). Read this checkpoint first and the related documents:
+Continue in this repository from the current `main`; the latest application/release SHA at the time of this checkpoint is `a3130c90286dd3b23a2a6b8f4b1fa640dd3f1b1f` (PR #414 documentation-only merge). Check live branch and CI before doing work. Read this checkpoint first and the related documents:
 - `docs/checkpoints/CP-STAGE3-D1-COOLDOWN-QUERY-LIMIT-2026-12-21.md`
 - `docs/checkpoints/CP-STAGE3-HIGHLIGHTLY-PAGINATION-RESUME-2026-12-21.md`
 - `docs/checkpoints/CP-STAGE3-COUPON-LEDGER-REPLAY-2026-12-21.md`
@@ -221,3 +231,19 @@ The durable Highlightly cursor created for Brussels date 2026-12-19 (provider to
 **Stage 3: 90.0% (gate-based estimate).** The complete real 439-result Highlightly pagination sequence (offset 0 → 200 → 400 → complete) is now closed by production runtime evidence. The remaining gates are the real production prediction → coupon-leg → reconciliation → single correct bankroll ledger transaction trace, an actual production winning coupon with one correct return, and authenticated Android E2E for Kupony/Historia/Bankroll/Statystyki/Tracker. Do not mark those gates complete from mocks, aggregate counters or the read-only public health endpoint.
 
 No production coupon, result, stake, bankroll or ledger row was manually changed in this verification.
+
+## Addendum — checkpoint cleanup after PR #414 (2026-12-22)
+
+- Removed obsolete text that still described the Highlightly resume as an outstanding requirement; actual production resumption at offsets 200 and 400 and cursor clearance are already recorded above.
+- Current Stage 3 gate-based estimate remains **90.0%**. The next gates are not production pagination: they are a real due-result → prediction → coupon-leg → coupon ledger trace, a real winning return, and authenticated Android E2E.
+- The read-only production health endpoint has not yet exposed a current settled-prediction/coupon event that closes the full chain. PR #415 is now merged and adds the end-to-end integration-style test; it remains a D1 mock test and must not be described as a live production transaction.
+- Documentation-only change. No app, production D1, coupon or finance data changed.
+
+
+## Addendum — PR #415 merge and 04:30 UTC production sync (2026-12-22)
+
+- PR #415 merged as `f35efb09f9a0a10c669bcc8f12214d9aba3a3613`; post-merge Moneyball CI validate and Cloudflare deploy both succeeded.
+- The new test invokes the exported production `processMatchResult` helper through the complete result → prediction → coupon leg → coupon → ledger chain, and checks the fail-closed coupon-leg write failure path. The mock winning example is not an actual production payout.
+- The actual 04:30:46Z production sync completed at 04:31:27.794Z with status `partial`: 215 due matches, 184 verified/reused results, 0 predictions and 0 coupons settled. No pending prediction or coupon leg was reported in this run; no coupon was ready for reconciliation.
+- Production D1 remains 4/4 ready at 17/17 migrations. Financial integrity counters are clean; the rolling 24h has two official losses and zero wins. `production_cutover=false`.
+- Stage 3 remains **90.0%**. The production settlement trace, actual winning payout and authenticated Android E2E are still open. No production finance or user record was changed.
