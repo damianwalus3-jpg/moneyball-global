@@ -471,3 +471,34 @@ This exactly matched the screenshot sequence: MAIN exhausted safe substitutes, t
 - Inspect the scan report's API-Football HTTP/status/detail, the per-type generator message, and the Kupony history/ledger for an actual new MAIN/MEGA/JACKPOT/TADZIA write.
 - If no coupon is eligible after calibrated fresh-quote preflight, report the exact number of qualifying selections and unique fixtures; do not force a coupon or lower EV/probability/odds/freshness rules.
 - Keep Stage 3 verified completion at **98%** until authenticated Android coupon creation and persistence is visible.
+
+
+### Partial MEGA fallback — PR #466 merged and deployed 22 Dec 2026
+
+#### Android evidence from 10:51 CET scan
+- Scan completed successfully. API-Football status `checked`, Pro subscription active, 74,000 daily queries remaining.
+- 88 API fixtures returned; 9 passed European league scope (79 outside-Europe fixtures excluded from the European workflow).
+- Odds pagination completed `8/8` pages; 632 quotes imported across six accepted bookmakers.
+- 84/84 reused model market rows had saved confirmed-quote snapshots. Six rejected forecasts without a locked quote were refreshed; 73 rejected markets with an unchanged locked quote were reevaluated; zero new forecast rows were created.
+- 16 pre-coupon candidates across 6 fixtures were shown. After calibrated fresh-quote EV gates: MAIN 0 candidates / 0 unique fixtures (also requires odds >=1.40); JACKPOT 0 / 0 (P>=75%, EV>=+5%); MEGA 1 candidate / 1 unique fixture (P>65%, EV>=+3%); TADZIA 0 / 0 (EV>=+5%). A complete 3-leg MEGA could not be formed.
+- This was no longer an API import failure or a coupon-save code error. The remaining blocker was the lack of three eligible, distinct fixtures. The existing app still restricted target_legs=1 to MAIN, so the one qualifying MEGA leg had no safe way to be recorded.
+
+#### PR #466 — preserve partial candidates when three-leg MEGA is unavailable
+- PR #466: https://github.com/damianwalus3-jpg/moneyball-global/pull/466
+- Merge commit: `4a90026cce338e9cc63ba5ff3d900153b0879061`.
+- If a full 3-leg MEGA batch cannot be built, the generator may save up to two independently validated one-leg MEGA coupons, one fixture per coupon. This honours the previously requested partial-fill behaviour.
+- These tickets are explicitly marked `MEGA_PARTIAL_SINGLE_V1` in the audit notes and display as `MEGA · częściowy 1/3` in coupon history.
+- Uses the existing D1 `coupons.target_legs CHECK (target_legs IN (1,3))`; no schema migration was needed. The server parser and client writer allow target_legs=1 for MEGA only with the explicit marker. JACKPOT and TADZIA remain blocked from one-leg fallback. The full three-leg MEGA path remains unchanged.
+- Partial MEGA still requires calibrated probability strictly above 65%, exact same-scan fresh confirmed pre-match quote, and EV>=+3%; every quote is revalidated by the server. MAIN still requires EV>=+3% and odds>=1.40. JACKPOT remains P>=75%, EV>=+5%, existing AKO 2.80–3.00; TADZIA remains EV>=+5%. Stakes remain €5 per coupon; each partial single has its own normal virtual stake ledger row. No real-money bets are placed.
+- PR regression tests cover explicit partial marker acceptance, reject unmarked MEGA singles, preserve MAIN and full 3-leg MEGA, reject one-leg JACKPOT/TADZIA and prevent duplicate picks.
+- PR / main CI: **91 test files, 1079/1079 tests PASS**; Edge type-check, app TypeScript, build, Cron handler validation and Wrangler dry-run all PASS.
+- Post-merge CI run `51030010617`: SUCCESS.
+- Cloudflare deploy run `51030010624`: SUCCESS. Production SQL smoke tests PASS. All four D1 databases (main, predictions_a, predictions_b, odds) ready, 17/17 migrations each, no missing tables.
+- PR Cloudflare preview succeeded before merge. Stable production app URL remains `https://moneyball-global.damianwalus3.workers.dev/`.
+
+#### Next user acceptance — still required
+- The 10:51 Android scan occurred before PR #466 was merged/deployed; it cannot demonstrate the partial fallback.
+- Ask user to refresh/reopen the production app and run one fresh Europe scan. The latest post-deploy scan should now save one or two one-leg partial MEGA tickets if one or two unique fixtures still meet calibrated P>65%, EV>=+3% and exact fresh confirmed quote rules, when no full 3-leg set exists.
+- Check coupon history for `MEGA · częściowy 1/3`, the exact selected market/fixture, saved quote/bookmaker, €5 stake and matching bankroll transaction.
+- If no partial ticket is saved, use the new per-type reason and actual eligible count; do not lower any probability/EV/odds/freshness thresholds or write a coupon manually.
+- Keep Stage 3 verified completion at **98%** until authenticated Android production coupon creation and persistence is visible. Do not claim acceptance from PR/CI/deploy alone.
