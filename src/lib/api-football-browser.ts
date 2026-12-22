@@ -277,7 +277,7 @@ export interface BrowserOddsInput {
   api_football_fixtures: Array<Record<string, unknown>>;
   api_football_fixtures_total: number;
   api_football_fixtures_eligible: number;
-  api_football_filter_diagnostics: { reasons: Record<string, number>; samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }>; catalog_seasons: number[]; catalog_cache_hits: number; stale_catalog_seasons: number[] };
+  api_football_filter_diagnostics: { reasons: Record<string, number>; samples: Array<{ country: string; competition: string; type: string; home: string; away: string; league_id: string; season: number | null; reason: string }>; catalog_seasons: number[]; catalog_cache_hits: number; stale_catalog_seasons: number[]; catalog_pages_fetched: number; catalog_pages_total: number };
   api_football_odds: Array<Record<string, unknown>>;
   api_football_odds_fixture_probes?: ApiFootballFixtureOddsProbeStats;
   api_football_predictions?: ApiFootballPredictionSnapshot[];
