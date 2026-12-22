@@ -1,10 +1,10 @@
 # MONEYBALL — Stage 3 canonical handoff
 
-**Updated:** 2026-12-22 06:43 UTC (07:43 Europe/Brussels)  
+**Updated:** 2026-12-22 07:04 UTC (08:04 Europe/Brussels)  
 **Repository:** `damianwalus3-jpg/moneyball-global`  
 **Canonical branch:** `main`  
-**Main SHA at handoff:** `86794e698ad2a425b391f393c666072292e9305a`  
-**Stage 3 progress:** **94.0%** — gate-based estimate, not a code-line metric. The scheduled Highlightly cursor has now been proven to resume in production from offset 200 to 400 of 439; strict Tracker audit restore validation is merged and deployed. A separate manual Global Beta analysis-only mode is also deployed without widening European auto-scan or coupon eligibility. Android E2E and real settlement/payout evidence remain open.
+**Main SHA at handoff:** `13645c16167be0a2252c7a0287565843c4be8357`  
+**Stage 3 progress:** **94.0%** — gate-based estimate, not a code-line metric. The 439-event Highlightly pagination cursor was resumed through offset 400 and cleared by the 06:45 UTC scheduled run. The separate manual Global Beta analysis-only reporting fix (PR #447) is merged and deployed. Authenticated Android E2E, live coupon settlement and a real winning payout remain open.
 
 ## What changed in this handoff
 
@@ -121,3 +121,28 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - The in-memory `processMatchResult` integration harness uses a verified result on an otherwise European fixture and a Global Beta-only prediction with `global_analysis_only=true`, with no coupon leg. It asserts the prediction remains `pending`, no settled_at/profit_loss is written, coupon remains pending, and no stake/return ledger entries are created.
 - This confirms the separate Global Beta analysis-only pipeline does not settle through the European result processor. The server-side production guard was already merged/deployed in PR #443.
 - Stage 3 remains **94.0%**; actual Android scan/backup-restore/finance E2E, the final 39 Highlightly pagination records, real production coupon settlement and a genuine winning payout remain open.
+
+
+## Addendum — Global Beta analysis-only reporting fix and production release (2026-12-22 07:04 UTC)
+
+- User screenshots showed the first Global Beta run displaying 66 worldwide fixtures as "Mecze europejskie", with 252 rejected markets and 0 predictions. Root cause: Global Beta still used the betting-market rejection classifier when odds were intentionally skipped, and it persisted empty placeholder markets for fixtures without enough same-country history.
+- **PR #447** — [Correct Global Beta analysis-only forecasts and reporting](https://github.com/damianwalus3-jpg/moneyball-global/pull/447) — merged as `13645c16167be0a2252c7a0287565843c4be8357`.
+- Global Beta now requires at least 4 verified prior matches per team and 55% history coverage from the same country before saving a real Poisson market forecast. Insufficient history produces no placeholder market rows. Missing odds are not classified as rejected decisions.
+- Real Global Beta model outputs carry `global_analysis_only=true`, `decision_status=ANALYSIS_ONLY`, null rejection reason and null potential return. The required D1 `stake NOT NULL` technical column remains schema-valid, but the analysis-only marker and existing coupon evidence/settlement guards keep these records out of MAIN/MEGA/JACKPOT and European result settlement.
+- Legacy Global Beta placeholders and rows incorrectly rejected by the old no-odds path are hidden from the forecast list without deleting historical audit rows. They will be corrected/visible only after a new scan rewrites them with the analysis-only disposition.
+- The Matches screen now reports world fixtures and calculated research forecasts separately from European betting metrics. It labels research outputs as analysis-only, explains missing same-country history, and does not display bookmaker EV/payout language for Global Beta. The mobile app header is no longer hardcoded as Europe-only.
+- Europe and Global fixture/forecast lists are separated by scope using the canonical geographic-Europe boundary and explicit UEFA competitions. A later Global Beta scan cannot make a shared European fixture disappear from the Europe list simply by updating its latest scan-run reference.
+- Daily Europe scan state and automatic coupon recovery are retained independently of the latest Global Beta scan. A newer Beta run does not trigger a duplicate Europe scan, consume another odds continuation, or prevent missing coupons from being recovered using the same-day completed Europe scan ID.
+- **Exact PR-head validation:** 89 test files / 1,022 tests passed; TypeScript, build, Cron validation, Wrangler dry-run and Cloudflare Workers preview build all succeeded. One initial test fixture and one duplicate object key were caught and corrected before merge.
+- **Post-merge Moneyball CI:** run `50995737406` SUCCESS.
+- **Post-merge Cloudflare production deploy:** run `50995737593` SUCCESS. It applied no new schema migration, deployed the Worker, ran read-only production SQL smoke tests, and verified main, predictions_a, predictions_b and odds each ready at 17/17 migrations with no missing tables. The migration/import markers agree and `production_cutover=false` remains unchanged.
+- The optional Vercel check remains rate-limited (retry after 24 hours); Vercel is not the production target. Cloudflare preview and production deployments succeeded.
+- No manual Global Beta scan, API-Football odds request, coupon creation, settlement, bankroll or historical financial mutation was triggered as part of this PR. The previous screenshot's 252 rejected rows were not deleted; they are legacy audit rows hidden from the current forecast list. The next user-triggered Global Beta scan on Android is required to observe the new live counters.
+
+## Addendum — final 39 Highlightly records completed (2026-12-22 06:45 UTC)
+
+- Scheduled Highlightly run: `2026-12-22T06:45:26Z`, completed `06:45:34.649Z`, status `success`.
+- It resumed the persisted date `2026-12-19` at offset 400, read the final 39 of 439 provider records, and returned `provider_next_offset=null`, `provider_has_more_pages=false`, with zero provider errors.
+- The durable cursor now reports `status=none`. This closes the currently observed 439-event pagination cycle; no manual cursor changes or provider request-budget increase occurred.
+- This does not close the remaining Stage 3 authenticated app and financial gates. **Stage 3 remains 94.0%** pending authenticated Android European scan/backup-restore E2E, real production coupon settlement, a genuine winning payout, owner-isolation and rollback proof.
+- Production remains `production_cutover=false`. Do not claim the Android Global Beta correction was runtime-verified until the user runs a new Global Beta scan on the signed-in Android browser and shares its updated counters.
