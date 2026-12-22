@@ -108,6 +108,20 @@ describe("isEligibleOwnerVerifiedGlobalHistoryRecord", () => {
     })).toBe(true);
   });
 
+  it("accepts API-Football history written from the explicit Global Beta lookup only in Global scope", () => {
+    const globalApiHistory = {
+      ...base,
+      source: "API-Football-History",
+      country: "Brazil",
+      competition: "Serie A",
+    };
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord(globalApiHistory)).toBe(true);
+    expect(isEligibleOwnerVerifiedHistoryRecord(globalApiHistory)).toBe(false);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
+      ...globalApiHistory, competition: "U20 League",
+    })).toBe(false);
+  });
+
   it("allows explicit continental senior club tournaments but not national-team events", () => {
     expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
       ...base, country: "World", competition: "Copa Libertadores",
