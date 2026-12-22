@@ -134,7 +134,7 @@ describe("D1 transactional coupon request validation", () => {
       request_id: requestId,
       coupons: [[predictionA]],
       options: { namePrefix: "MEGA", couponType: "MEGA", targetLegs: 1, stake: 5 },
-    })).toThrow("Typ kuponu");
+    })).toThrow("Kupon MEGA z jednym zdarzeniem wymaga jawnego znacznika częściowego.");
   });
 
   it("rejects any stake other than exactly EUR 5", () => {
