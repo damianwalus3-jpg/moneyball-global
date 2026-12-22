@@ -73,7 +73,12 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
       isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
       isWomensTeam(home + " " + away + " " + competition)) return false;
 
-  if (source === "footynomad" || source === "openmatchday") {
+  if (source === "footynomad") {
+    return isEligibleApiFootballGlobalSeniorCompetition(country, competition, /\\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\\b/i.test(competition) ? "Cup" : "League");
+  }
+  if (source === "openmatchday") {
+    // OpenMatchday currently publishes only the already-validated European
+    // tier-1/tier-2 catalogue; keep that source on its stricter existing gate.
     return isEligibleDomesticSeniorLeague(country, competition);
   }
   if (source === "api-football" || source === "api-football-history") {
