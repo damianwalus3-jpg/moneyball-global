@@ -28,6 +28,19 @@ function makeFixture(
 }
 
 describe("API-Football daily European fixture mapping", () => {
+  it("keeps the existing Europe default and admits worldwide domestic leagues only in explicit Global Beta", () => {
+    const rows = [
+      makeFixture(101, "United States", "Major League Soccer"),
+      makeFixture(102, "Brazil", "Serie A"),
+      makeFixture(103, "Japan", "J1 League"),
+      makeFixture(104, "World", "FIFA World Cup"),
+      makeFixture(105, "United States", "Women's Super League"),
+      makeFixture(106, "Egypt", "Premier League"),
+    ];
+    expect(mapApiFootballFixtures(rows, "2026-12-16").map(row => row.external_id)).toEqual([]);
+    expect(mapApiFootballFixtures(rows, "2026-12-16", "global").map(row => row.external_id)).toEqual(["101","102","103","106"]);
+  });
+
   it("includes first, second and lower domestic senior men's tiers", () => {
     const rows = mapApiFootballFixtures([
       makeFixture(1, "England", "Premier League"),
