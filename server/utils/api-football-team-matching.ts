@@ -159,9 +159,17 @@ export function findMatchingTeamFixtureInScope<T extends {
   return findMatchingTeamFixture(providerHome, providerAway, providerKickoffMs, scoped, toleranceMs);
 }
 
-/** Only scheduled fixtures with a future kickoff may receive a new pre-match prediction. */
+/** Scheduled fixtures need a future kickoff; TBD fixtures remain analyzable for their Brussels date. */
 export function isUpcomingPreMatchFixture(status: unknown, kickoffAt: unknown, nowMs = Date.now()): boolean {
-  if (String(status ?? "").toLowerCase() !== "scheduled") return false;
+  const normalizedStatus = String(status ?? "").toLowerCase();
   const kickoff = Date.parse(String(kickoffAt ?? ""));
-  return Number.isFinite(kickoff) && kickoff > nowMs;
+  if (!Number.isFinite(kickoff)) return false;
+  if (normalizedStatus === "scheduled") return kickoff > nowMs;
+  if (normalizedStatus !== "time_to_be_defined") return false;
+  const dateInBrussels = (value: number) => new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Brussels", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date(value));
+  // A TBD fixture often carries a midnight placeholder. Keep it in the day's
+  // analysis while its local date is today or later, even after midnight passed.
+  return dateInBrussels(kickoff) >= dateInBrussels(nowMs);
 }
