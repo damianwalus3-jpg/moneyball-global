@@ -478,6 +478,7 @@ describe("safe reuse of persisted dual-source results", () => {
   it("reuses only a valid score whose source names two distinct providers", () => {
     expect(isReusableD1VerifiedResult("FootyNomad+ESPN", 2, 1)).toBe(true);
     expect(isReusableD1VerifiedResult("FootyNomad+Highlightly", 0, 0)).toBe(true);
+    expect(isReusableD1VerifiedResult("FootyNomad+SportScore", 2, 1)).toBe(true);
   });
 
   it("rejects single-source, duplicate-source and invalid-score history", () => {
