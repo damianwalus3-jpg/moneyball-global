@@ -11,9 +11,15 @@ function fakeDatabase(existingRows: Record<string, unknown>[] = []) {
       const statement = {
         query,
         bind(...input: unknown[]) { values = input; return this; },
-        async first() { return null; },
+        async first() { return query.includes("SELECT id FROM app_users") ? { id: "owner-1" } : null; },
         async all() {
-          return { success: true, results: query.includes("SELECT id,external_id FROM matches") ? existingRows : [] };
+          if (query.includes("SELECT id,external_id FROM matches")) {
+            return { success: true, results: existingRows };
+          }
+          if (query.includes("SELECT id,owner_id FROM matches")) {
+            return { success: true, results: values.slice(1).map(id => ({ id, owner_id: "owner-1" })) };
+          }
+          return { success: true, results: [] };
         },
         async run() { return { success: true, meta: { changes: 1 } }; },
         get values() { return values; },
