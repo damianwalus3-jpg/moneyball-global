@@ -958,12 +958,13 @@ export async function importD1Scan(
 
 export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
+ scan_scope?:"europe"|"global";global_analysis_only?:boolean;
  fresh_bookmaker_quotes?:number;fresh_belgian_quotes:number|null;api_football_odds_imported:number;api_football_status:string;
  odds_provider?:"OddsPapi";
  odds_provider_key_configured?:boolean;
  odds_provider_status?:"imported"|"no_quotes"|"no_key"|"provider_error"|"not_configured";
  odds_provider_quotes_imported?:number;
- odds_selection_policy?:"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK";
+ odds_selection_policy?:"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK"|"GLOBAL_BETA_NO_ODDS";
  selected_odds_by_bookmaker_tier?:{bwin:number;belgian_alternatives:number;other_fallback:number};
  market_rejection_breakdown?:{MODEL_NOT_CALCULATED:number;INSUFFICIENT_HISTORY:number;PROBABILITY_BELOW_THRESHOLD:number;NO_FRESH_QUOTE:number;EV_BELOW_THRESHOLD:number};
  odds_provider_diagnostic?:{code:string;message:string}|null;
@@ -975,7 +976,7 @@ export interface D1ScanResult {
   bookmakers_with_quotes:number;bookmaker_names:string[];quota_skipped_fixtures:number;error?:string;
  }|null;
  api_football_transport?:"browser"|"worker";
- api_football_fixture_source?:"API-Football"|"FootyNomad"|"API-Football + FootyNomad";
+ api_football_fixture_source?:"API-Football"|"FootyNomad"|"API-Football + FootyNomad"|"API-Football Global Beta";
  footynomad_fixture_candidates?:number;
  footynomad_fixtures_added?:number;
  footynomad_fixtures_duplicates?:number;
@@ -1187,7 +1188,7 @@ export async function fetchD1ApiFootballCooldown():Promise<D1ApiFootballCooldown
  };
 }
 
-export async function runD1DailyScan():Promise<D1ScanResult>{
+export async function runD1DailyScan(scanScope:"europe"|"global"="europe"):Promise<D1ScanResult>{
  const cooldown=await fetchD1ApiFootballCooldown();
  if(cooldown.blocked){
   const next=cooldown.blocked_until
@@ -1211,17 +1212,19 @@ export async function runD1DailyScan():Promise<D1ScanResult>{
    throw new Error("Poprzedni skan MONEYBALL nadal trwa. Spróbuj ponownie po "+next+"; nie pobieram kolejnych stron, żeby nie zużyć limitu API ani nie zgubić kursów.");
   }
  }
- reconcileBrowserApiFootballOddsCursor({
-  date:today,
-  status:latestScan?.status??"",
-  notes:latestScan?.notes??null,
- });
+ if(scanScope==="europe"){
+  reconcileBrowserApiFootballOddsCursor({
+   date:today,
+   status:latestScan?.status??"",
+   notes:latestScan?.notes??null,
+  });
+ }
 
  // The provider fetch writes its page cursor incrementally. Treat that cursor
  // as a transaction: restore it if D1 rejects or fails to commit this payload.
  const cursorBefore=snapshotBrowserApiFootballOddsCursor();
  try{
-  const providerInput=await prepareBrowserApiFootballScanInput();
+  const providerInput=await prepareBrowserApiFootballScanInput(undefined,undefined,false,scanScope);
   return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
  }catch(error){
   restoreBrowserApiFootballOddsCursor(cursorBefore);
