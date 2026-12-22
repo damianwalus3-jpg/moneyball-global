@@ -1026,13 +1026,13 @@ export default defineHandler(async(event)=>{
       // and the primary fallback when its browser feed is unavailable.
       readFixtures(day).catch(()=>[]),
       db.prepare(
-        "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND kickoff_date=? " +
         "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND substr(kickoff_at,1,10)=? " +
         "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND source='API-Football'"
       )
         .bind(user.id,day,user.id,day,user.id).all<Record<string,unknown>&{
