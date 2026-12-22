@@ -3,6 +3,7 @@ export const EUROPE_DAILY_SCAN_SOURCE = "API-Football Europe + D1 Poisson";
 export interface DailyScanIdentity {
   scan_date?: unknown;
   source?: unknown;
+  europe_scan_completed_today?: unknown;
 }
 
 /**
@@ -14,6 +15,8 @@ export function shouldRunEuropeDailyScan(
   latest: DailyScanIdentity | null | undefined,
   today: string,
 ): boolean {
+  if (latest?.europe_scan_completed_today === true ||
+      String(latest?.europe_scan_completed_today ?? "").toLowerCase() === "true") return false;
   return String(latest?.scan_date ?? "") !== today ||
     String(latest?.source ?? "") !== EUROPE_DAILY_SCAN_SOURCE;
 }
