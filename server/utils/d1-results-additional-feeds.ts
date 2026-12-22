@@ -392,16 +392,16 @@ export function parseSportScoreResults(
       );
     if (rowHasNonSeniorSignal) continue;
 
-    const rowHome = normalizeResultTeam(home);
-    const rowAway = normalizeResultTeam(away);
+    const rowHome = canonicalTeamName(home);
+    const rowAway = canonicalTeamName(away);
     const rowCountry = normalizeSportScoreCountry(country);
     const rowCompetition = normalizeSportScoreCompetition(competition);
     const rowDay = brusselsDay(kickoff);
     const rowTime = Date.parse(kickoff);
 
     const exactMatches = eligibleMatches.filter((match) => {
-      if (normalizeResultTeam(match.home_team) !== rowHome) return false;
-      if (normalizeResultTeam(match.away_team) !== rowAway) return false;
+      if (canonicalTeamName(match.home_team) !== rowHome) return false;
+      if (canonicalTeamName(match.away_team) !== rowAway) return false;
       if (normalizeSportScoreCountry(match.country) !== rowCountry) return false;
       if (normalizeSportScoreCompetition(match.competition) !== rowCompetition) return false;
       if (brusselsDay(match.kickoff_at ?? null) !== rowDay) return false;
