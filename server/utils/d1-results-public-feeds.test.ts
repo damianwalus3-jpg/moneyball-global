@@ -81,6 +81,26 @@ describe("independent public score feeds", () => {
     expect(confirmPublicResult(match, postponedFeed, cancelledEspn)).toBeNull();
   });
 
+  it("excludes women's, youth, reserve and academy fixtures from the senior men's results feed", () => {
+    const base = {
+      id: "9988",
+      date: "2026-12-17T19:00:00Z",
+      status: { type: { name: "STATUS_FULL_TIME", completed: true } },
+      competitions: [{ competitors: [
+        { homeAway: "home", team: { displayName: "Club Brugge" }, score: "2" },
+        { homeAway: "away", team: { displayName: "KAA Gent" }, score: "1" },
+      ] }],
+    };
+    for (const override of [
+      { name: "Club Brugge Women at KAA Gent Women" },
+      { name: "Club Brugge U21 at KAA Gent" },
+      { season: { slug: "2026-27-under-21-league" } },
+      { name: "Club Brugge at KAA Gent", competitions: [{ ...base.competitions[0], notes: [{ headline: "U19 Youth League" }] }] },
+    ]) {
+      expect(parseEspnResults({ events: [{ ...base, ...override }] }, "all")).toEqual([]);
+    }
+  });
+
   it("parses ESPN final results", () => {
     const results = parseEspnResults(espnPayload, "bel.1");
     expect(results).toHaveLength(1);
