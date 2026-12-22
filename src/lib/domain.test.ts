@@ -23,6 +23,7 @@ import {
   groupHitRates,
   isCouponCandidate,
   isCouponCandidateForFreshQuote,
+  GLOBAL_COUPON_GENERATION_ENABLED,
   isGlobalCouponCandidateForFreshQuote,
   isEligibleCouponPrediction,
   isEligibleCouponPredictionForFreshQuote,
@@ -114,6 +115,12 @@ describe("deterministic daily coupon request IDs", () => {
 
   it("rejects malformed date keys", () => {
     expect(() => dailyCouponRequestId("not-a-date", "MAIN")).toThrow();
+  });
+});
+
+describe("GLOBAL coupon activation safety", () => {
+  it("remains disabled until G3 model validation and G4 production quote verification pass", () => {
+    expect(GLOBAL_COUPON_GENERATION_ENABLED).toBe(false);
   });
 });
 
