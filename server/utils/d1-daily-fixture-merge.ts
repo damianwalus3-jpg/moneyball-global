@@ -1,5 +1,4 @@
 import { findMatchingTeamFixtureInScope } from "./api-football-team-matching";
-import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isMenGender, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
@@ -51,7 +50,7 @@ export function mapPersistedDailyEuropeanFixture(
   }).format(kickoff);
   if (kickoff_date !== day) return null;
 
-  const cupMarker = /\\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup|shield|taca)\\b/i;
+  const cupMarker = /\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup|shield|taca)\b/i;
   const competitionType = cupMarker.test(competition) ? "cup" : "league";
   if (!isEligibleApiFootballSeniorCompetition(country, competition, competitionType)) return null;
 
