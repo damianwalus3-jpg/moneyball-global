@@ -1,6 +1,7 @@
 import { defineHandler } from "nitro";
 import { apiFootballTransportMode, isApiFootballConfigured } from "../../../utils/api-football-transport";
 import { isOddsPapiKeyConfigured } from "../../../utils/d1-oddspapi";
+import { D1_RESULT_PROVIDERS } from "../../../utils/d1-result-provider-list";
 import { buildD1CouponFinanceIntegrityQuery } from "../../../utils/d1-coupon-finance";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
 import {
@@ -293,7 +294,7 @@ export default defineHandler(async (event) => {
     auth_crypto_ready: authCryptoReady,
     api_football_key_configured: isApiFootballConfigured(apiFootballEnv),
     api_football_transport: apiFootballTransportMode(apiFootballEnv),
-    result_providers: ["API-Football", "FootyNomad", "ESPN", "Highlightly", "TheSportsDB", "OpenLigaDB", "OpenMatchday"],
+    result_providers: [...D1_RESULT_PROVIDERS],
     highlightly_api_key_configured: Boolean(env.HIGHLIGHTLY_API_KEY),
     result_provider_policy: "dual-source-agreement-required",
     oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
