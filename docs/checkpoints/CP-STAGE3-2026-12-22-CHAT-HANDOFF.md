@@ -316,3 +316,13 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - PR #461 opened: https://github.com/damianwalus3-jpg/moneyball-global/pull/461. GitHub Actions validation run #51011138734 was queued at the last check; Vercel preview comment reports daily free deployment cap, which is not the Cloudflare production deploy gate.
 - External API-Football documentation reviewed: pre-match odds are paginated (10 results/page), updated every ~3 hours, available only for some fixtures/competitions/bookmakers, and reference bookmaker IDs come from `/odds/bookmakers`. These facts explain why raw imported quote counts cannot be treated as eligible coupon prices; exact market/selection, freshness and EV remain required.
 - Do not claim production fix or raise completion until PR CI passes, PR merges, Cloudflare production deploy and post-deploy DB checks pass, and the user repeats a complete scan plus coupon generation. A fresh user scan may still correctly yield zero coupons if no quote passes the preserved thresholds.
+
+
+### PR #461 merged; production rollout queued — 22 Dec 2026
+
+- PR #461 merged by squash into `main`; merge commit `8307fc45cf9c02e465908db1e1304792434d2cd1`.
+- Pre-merge validation run #51011138734 completed SUCCESS: tests, type-check, build, Cron validation, Wrangler dry-run all passed.
+- Post-merge CI run #51011559136 and production deploy run #51011559056 were triggered automatically and entered in-progress/queued state. At checkpoint update, CI gates were still pending and deploy was at dependency installation; no production deployment claim yet.
+- Fix now accepts individually fresh, confirmed, exact-market/selection quote alternatives captured in a bounded/truncated scan snapshot even when `decision_quote_options_complete=false`. If no stored alternative passes the coupon EV and MAIN 1.40 floor, it still rejects transparently. Safety gates and historical quote lock unchanged.
+- Official API-Football docs reconfirm: pre-match odds endpoint is paginated at 10 results/page, updates approximately every 3 hours, available 1–14 days before fixtures, with availability varying by leagues/seasons/fixtures/bookmakers; bookmaker and bet reference endpoints are available. See https://www.api-football.com/documentation_v3 and https://www.api-football.com/news/post/how-to-get-started-with-api-football-the-complete-beginners-guide.
+- Do not ask user to rerun scan until post-merge production deploy and DB smoke tests pass. Then run one fresh Europe scan and inspect the resulting coupon generation logs and coupon history.
