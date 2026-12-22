@@ -3,6 +3,7 @@ import {
   brusselsDateKey,
   calculateApiFootballPredictionRequestBudget,
   calculateTeamHistoryRequestBudget,
+  calculateGlobalTeamHistoryRequestBudget,
   clearBrowserApiFootballKey,
   hasPendingBrowserApiFootballOdds,
   getBrowserApiFootballOddsContinuationState,
@@ -285,6 +286,16 @@ describe("browser-direct API-Football full daily scan transport", () => {
       fixtures_pending: 0,
       complete: true,
     });
+  });
+
+  it("caps opt-in Global Beta history requests at ten and fails closed on unknown quotas", () => {
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 7, 100)).toBe(7);
+    expect(calculateGlobalTeamHistoryRequestBudget(5, 3, 100)).toBe(3);
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 100, 100)).toBe(10);
+    expect(calculateGlobalTeamHistoryRequestBudget(0, 7, 100)).toBe(0);
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 0, 100)).toBe(0);
+    expect(calculateGlobalTeamHistoryRequestBudget(null, 7, 100)).toBe(0);
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100)).toBe(0);
   });
 
   it("allocates Pro quota to team history while reserving capacity for odds pages", () => {
