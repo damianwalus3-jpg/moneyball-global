@@ -19,8 +19,10 @@ export interface PublicScoreFixture {
   away_team: string;
   home_score: number | null;
   away_score: number | null;
-  source: "FootyNomad" | "ESPN" | "Highlightly" | "TheSportsDB" | "OpenLigaDB" | "OpenMatchday-fixturedl" | "OpenMatchday-soccerway" | "OpenMatchday-fd.co.uk" | "API-Football";
+  source: "FootyNomad" | "ESPN" | "Highlightly" | "TheSportsDB" | "OpenLigaDB" | "OpenMatchday-fixturedl" | "OpenMatchday-soccerway" | "OpenMatchday-fd.co.uk" | "SportScore" | "API-Football";
   external_match_id: string;
+  country?: string;
+  competition?: string;
 }
 
 function cleanHtml(value: string): string {
@@ -190,6 +192,13 @@ export function normalizePublicResultTeam(value: unknown): string {
 function exactFeedMatch(match: D1ResultMatchIdentity, feed: PublicScoreFixture): boolean {
   if (normalizePublicResultTeam(match.home_team) !== normalizePublicResultTeam(feed.home_team)) return false;
   if (normalizePublicResultTeam(match.away_team) !== normalizePublicResultTeam(feed.away_team)) return false;
+  if (feed.source === "SportScore") {
+    // SportScore is a broad world feed: require the competition and country
+    // to disambiguate clubs that may play more than one same-day fixture.
+    if (!match.country || !match.competition || !feed.country || !feed.competition) return false;
+    if (normalizePublicResultTeam(match.country) !== normalizePublicResultTeam(feed.country)) return false;
+    if (normalizePublicResultTeam(match.competition) !== normalizePublicResultTeam(feed.competition)) return false;
+  }
   if (brusselsDay(match.kickoff_at) !== brusselsDay(feed.kickoff_at)) return false;
   const matchTime = Date.parse(String(match.kickoff_at ?? ""));
   const feedTime = Date.parse(String(feed.kickoff_at ?? ""));
