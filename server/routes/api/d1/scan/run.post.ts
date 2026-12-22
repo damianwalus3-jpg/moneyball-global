@@ -15,7 +15,7 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
-import { mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
+import { mapPersistedDailyEuropeanFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
 import { findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, isFrozenPredictionQuoteFresh, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
@@ -1047,10 +1047,17 @@ export default defineHandler(async(event)=>{
     const fixtureMerge=hasCanonicalBrowserFixtures
       ?mergeSupplementalDailyFixtures(primaryFixtures,footySupplemental.fixtures)
       :{fixtures:primaryFixtures,supplemental_received:0,supplemental_added:0,supplemental_duplicates:0};
-    const fixtures=fixtureMerge.fixtures;
+    const persistedCandidates=(existing.results??[]).flatMap((row)=>{
+      const fixture=mapPersistedDailyEuropeanFixture(row,day);
+      return fixture?[fixture]:[];
+    });
+    const persistedMerge=mergeSupplementalDailyFixtures(fixtureMerge.fixtures,persistedCandidates);
+    const fixtures=persistedMerge.fixtures;
     const footyNomadFixtureCandidates=hasCanonicalBrowserFixtures
       ?footySupplemental.fixtures.length:primaryFixtures.length;
     const footyNomadFixtureError=hasCanonicalBrowserFixtures?footySupplemental.error:null;
+    // Previously discovered same-day fixtures from every persisted app source
+    // are part of this scan too, not just records used for duplicate matching.
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
     // Persist the provider's independent forecast against the fixture itself.
     // It must not depend on a Moneyball prediction row or bookmaker odds.
@@ -1554,6 +1561,9 @@ export default defineHandler(async(event)=>{
       footynomad_fixtures_added:fixtureMerge.supplemental_added,
       footynomad_fixtures_duplicates:fixtureMerge.supplemental_duplicates,
       footynomad_fixture_error:footyNomadFixtureError?{message:footyNomadFixtureError}:null,
+      persisted_fixture_candidates:persistedCandidates.length,
+      persisted_fixtures_added:persistedMerge.supplemental_added,
+      persisted_fixtures_duplicates:persistedMerge.supplemental_duplicates,
       api_football_fixtures_total:Number(scanInput.api_football_fixtures_total??matches.length),
       api_football_fixtures_eligible:hasBrowserFixturePayload?Number(scanInput.api_football_fixtures_eligible??matches.length):matches.length,
       api_football_filter_diagnostics:hasBrowserFixturePayload&&scanInput.api_football_filter_diagnostics&&typeof scanInput.api_football_filter_diagnostics==="object"?scanInput.api_football_filter_diagnostics:null,
@@ -1584,7 +1594,7 @@ export default defineHandler(async(event)=>{
       odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
       market_rejection_breakdown:marketRejectionBreakdown,
-      fixture_coverage:{analyzed:fixturesAnalyzed,with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
+      fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
        archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
        stake_per_coupon:STAKE,history_source:archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
       model:MODEL,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
