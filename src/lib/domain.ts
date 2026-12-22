@@ -80,6 +80,7 @@ export function dailyCouponPackageRequestId(
   dateKey: string,
   couponType: AutomaticCouponType,
   batchIndex = 0,
+  scope: "europe" | "global" = "europe",
 ): string {
   const compactDate = dateKey.replace(/-/g, "");
   if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
@@ -90,7 +91,8 @@ export function dailyCouponPackageRequestId(
   // the middle two digits as a sequence, while the final digit remains
   // the coupon type, so all four daily namespaces stay collision-free.
   const typeCode = couponType === "MAIN" ? "1" : couponType === "MEGA" ? "2" : couponType === "JACKPOT" ? "3" : "4";
-  const suffix = "1" + String(batchIndex).padStart(2, "0") + typeCode;
+  const scopeCode = scope === "global" ? "2" : "1";
+  const suffix = scopeCode + String(batchIndex).padStart(2, "0") + typeCode;
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
 
@@ -499,6 +501,37 @@ export function isCouponCandidate(prediction: Prediction, match: Match | undefin
 
 /** Candidate gate for the automatic generator: permit only provisional price/EV rejections,
  * because the authoritative coupon endpoint obtains a fresh quote and recalculates EV. */
+/** GLOBAL coupon candidates are explicitly tagged research forecasts from the
+ * isolated worldwide scan. The server independently repeats this gate and
+ * validates the same-scan bookmaker quote before persistence. */
+export function isGlobalCouponCandidateForFreshQuote(
+  prediction: Prediction,
+  match: Match | undefined,
+  nowMs: number,
+): boolean {
+  const coverage = prediction.data_coverage ?? {};
+  const globalMarker = coverage["global_analysis_only"] === true ||
+    String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true";
+  if (!match || !globalMarker ||
+      String(coverage["fixture_scope"] ?? "").toLowerCase() !== "global" ||
+      !prediction.model_version.toUpperCase().includes("GLOBAL_BETA") ||
+      prediction.decision_status !== "ANALYSIS_ONLY") return false;
+  if (!match.country || !match.competition ||
+      !["men", "male", "m", "mens", "men senior"].includes(String(match.gender ?? "").trim().toLowerCase()) ||
+      isWomensTeamName(match.home_team) || isWomensTeamName(match.away_team) ||
+      isExcludedSeniorTeamName(match.home_team) || isExcludedSeniorTeamName(match.away_team)) return false;
+  if (prediction.settlement_status !== "pending" ||
+      prediction.probability == null || !Number.isFinite(Number(prediction.probability)) ||
+      Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY ||
+      Number(prediction.probability) > 100) return false;
+  if (String(match.status ?? "").toLowerCase() !== "scheduled" ||
+      !match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs ||
+      !isKickoffToday(match.kickoff_at, nowMs)) return false;
+  const bettingEquivalent = { ...prediction, verdict: "WYBRANY" as const, rejection_reason: null };
+  return hasSufficientPredictionEvidence(bettingEquivalent) &&
+    prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
+}
+
 export function isCouponCandidateForFreshQuote(
   prediction: Prediction,
   match: Match | undefined,
