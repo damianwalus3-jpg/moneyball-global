@@ -183,3 +183,28 @@ Important provider constraints confirmed in the documentation:
 - G1 competition scope, G2 exact country+competition history isolation, and bounded history-depth supplement are merged/deployed. Missing history remains a coverage gap; no cross-competition or cross-country borrowing.
 - G3 chronological GLOBAL model benchmark/calibration, G4 GLOBAL bookmaker odds ingestion, G5 independent GLOBAL coupons and G6 GLOBAL settlement/device rollout remain incomplete. GLOBAL stays analysis-only.
 - Provider operations remain constrained: the latest health snapshot showed API-Football RATE_LIMIT cooldown and TheSportsDB HTTP 429; no quota was increased and no retries were forced.
+
+
+## G4 implementation and merge checkpoint — 2026-12-22 11:04 UTC
+
+- PR #474 merged to `main` by squash. Merge commit: `78b0b02c388749637f548381d71b6c0bf54b0a8d`. PR: https://github.com/damianwalus3-jpg/moneyball-global/pull/474
+- Implementation branch: `feat/global-odds-ingestion-g4-20261222`.
+- GLOBAL now uses the same API-Football `/odds?date=...&timezone=Europe/Brussels&page=N` all-bookmaker pagination path as EUROPA, including the existing provider quota validation, page-count consistency checks, quote compaction, bookmaker catalogue, coverage diagnostics and fixture-scoped odds probes.
+- GLOBAL has its own local continuation key `moneyball.apiFootball.globalOddsCursor.v1`. EUROPA retains `moneyball.apiFootball.oddsCursor.v1`. Snapshot, restore, pending-state and D1 reconciliation are scope-aware. Changing the locally saved API key clears both cursors.
+- GLOBAL provider quotes now pass through the same strict authenticated D1 odds importer and are loaded into the analysis quote map. The server still tags GLOBAL predictions as `D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA`; no GLOBAL coupon eligibility, coupon generator, settlement, bankroll or result-finalization path was enabled.
+- Scan cooldown lookup/insertion is now keyed by the scan source, so a partial EUROPA odds run is not used as the GLOBAL continuation record and vice versa. The browser scan lock and cursor rollback/reconciliation also use the selected scope.
+- Added browser tests for GLOBAL all-bookmaker odds pagination, independent cursor storage/reconciliation, and updated history/quota behavior.
+- Exact PR-head CI for `55097aedf578872b77c03f824c9a6d62dd198b15`, run `51040927328`: **SUCCESS**. Vitest: **91/91 files, 1082/1082 tests PASS**; Deno geographic/scope tests PASS; Supabase Edge Function type-check PASS; TypeScript PASS; app build PASS; Cron handler validation PASS; Wrangler bindings dry-run PASS; Node 26 egress relay/OCI installer checks PASS.
+- Cloudflare PR preview deployment for the final PR head: **Deployed**. Preview URL: https://d1607b3e-moneyball-global.damianwalus3.workers.dev. Preview deployment ID: `d1607b3e-0e91-488c-b901-7509313f48a8`.
+- Vercel remains rate-limited by the Free deployment cap (100 deployments per 24 hours). This does not invalidate the passing CI or Cloudflare preview, but a Vercel deployment is not confirmed.
+- The production and preview URLs returned `login_required` to an unauthenticated external fetch. No authenticated Android smoke test or live API-Football odds scan was performed. Therefore do not claim that production odds are already visible to the user or that the production Worker is deployed at the merged version until the authenticated production health/version check and one controlled device scan confirm it.
+- No production scan, D1 migration, coupon, result, stake, payout or bankroll write was performed by this PR.
+
+### G4 status after PR #474
+
+- G4 browser-side odds transport, isolated continuation and D1 import integration: **implemented, merged and CI/Cloudflare-preview validated**.
+- G4 production Worker version, authenticated Android scan, real fixture/bookmaker quote coverage, immutable quote audit verification and EUROPA regression smoke test: **pending production verification**.
+- G5 independent GLOBAL coupon generator: **not started / not enabled**.
+- G6 independent GLOBAL settlement, Android E2E and final production enablement: **not complete**.
+- GLOBAL remains strictly analysis-only. EUROPA coupon generation and settlement remain the existing production path.
+- Do not increase the canonical Stage 3 project percentage based only on this G4 merge; preserve the last confirmed Stage 3 percentage of **94.0%** until its own acceptance criteria are independently verified.
