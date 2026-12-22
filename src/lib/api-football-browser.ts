@@ -22,6 +22,7 @@ const BOOKMAKER_CATALOG_STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 const API_FOOTBALL_ACCOUNT_CACHE_KEY = "moneyball.apiFootball.accountStatus.v1";
 const API_FOOTBALL_ACCOUNT_TTL_MS = 45 * 1000;
 const API_FOOTBALL_ODDS_CURSOR_KEY = "moneyball.apiFootball.oddsCursor.v1";
+const API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY = "moneyball.apiFootball.globalOddsCursor.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY = "moneyball.apiFootball.fixtureOddsProbe.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 3 * 60 * 60 * 1000;
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -112,8 +113,12 @@ interface ApiFootballOddsCursor {
   pagesFetched: number;
 }
 
-function readApiFootballOddsCursor(): ApiFootballOddsCursor | null {
-  const raw = storage()?.getItem(API_FOOTBALL_ODDS_CURSOR_KEY);
+function oddsCursorStorageKey(scope: ApiFootballScanScope = "europe"): string {
+  return scope === "global" ? API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY : API_FOOTBALL_ODDS_CURSOR_KEY;
+}
+
+function readApiFootballOddsCursor(scope: ApiFootballScanScope = "europe"): ApiFootballOddsCursor | null {
+  const raw = storage()?.getItem(oddsCursorStorageKey(scope));
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as ApiFootballOddsCursor;
@@ -139,8 +144,9 @@ export interface BrowserApiFootballOddsContinuationState {
 export function getBrowserApiFootballOddsContinuationState(
   date = brusselsDateKey(),
   nowMs = Date.now(),
+  scope: ApiFootballScanScope = "europe",
 ): BrowserApiFootballOddsContinuationState {
-  const cursor = readApiFootballOddsCursor();
+  const cursor = readApiFootballOddsCursor(scope);
   if (!cursor || cursor.date !== date || cursor.nextPage > cursor.pagesTotal) {
     return { pending: false, nextPage: null, pagesTotal: null, blockedReason: null };
   }
@@ -170,16 +176,17 @@ export function getBrowserApiFootballOddsContinuationState(
 }
 
 /** Backwards-compatible boolean helper for existing consumers. */
-export function hasPendingBrowserApiFootballOdds(date = brusselsDateKey()): boolean {
-  return getBrowserApiFootballOddsContinuationState(date).pending;
+export function hasPendingBrowserApiFootballOdds(date = brusselsDateKey(), scope: ApiFootballScanScope = "europe"): boolean {
+  return getBrowserApiFootballOddsContinuationState(date, Date.now(), scope).pending;
 }
 
-function writeApiFootballOddsCursor(value: ApiFootballOddsCursor | null): void {
+function writeApiFootballOddsCursor(value: ApiFootballOddsCursor | null, scope: ApiFootballScanScope = "europe"): void {
   try {
     const target = storage();
     if (!target) return;
-    if (value) target.setItem(API_FOOTBALL_ODDS_CURSOR_KEY, JSON.stringify(value));
-    else target.removeItem(API_FOOTBALL_ODDS_CURSOR_KEY);
+    const storageKey = oddsCursorStorageKey(scope);
+    if (value) target.setItem(storageKey, JSON.stringify(value));
+    else target.removeItem(storageKey);
   } catch {
     // A blocked/full localStorage cannot stop odds scanning; that scan may need to restart at page 1.
   }
@@ -233,12 +240,12 @@ function markFixtureOddsProbeAttempt(date: string, fixtureId: number, nowMs = Da
 }
 
 /** Keep the browser cursor aligned with the last odds pages actually committed to D1. */
-export function snapshotBrowserApiFootballOddsCursor(): ApiFootballOddsCursor | null {
-  return readApiFootballOddsCursor();
+export function snapshotBrowserApiFootballOddsCursor(scope: ApiFootballScanScope = "europe"): ApiFootballOddsCursor | null {
+  return readApiFootballOddsCursor(scope);
 }
 
-export function restoreBrowserApiFootballOddsCursor(cursor: ApiFootballOddsCursor | null): void {
-  writeApiFootballOddsCursor(cursor);
+export function restoreBrowserApiFootballOddsCursor(cursor: ApiFootballOddsCursor | null, scope: ApiFootballScanScope = "europe"): void {
+  writeApiFootballOddsCursor(cursor, scope);
 }
 
 /**
@@ -250,6 +257,7 @@ export function reconcileBrowserApiFootballOddsCursor(input: {
   date: string;
   status: string;
   notes: string | null;
+  scope?: ApiFootballScanScope;
 }): boolean {
   if (input.status !== "completed" || !input.notes?.includes("API-Football: checked_partial")) return false;
   const persisted = input.notes.match(/kursy strony:\s*(\d+)\s*\/\s*(\d+)\s*\(częściowo\)/i);
@@ -258,14 +266,15 @@ export function reconcileBrowserApiFootballOddsCursor(input: {
   const pagesTotal = Number(persisted[2]);
   if (!Number.isInteger(pagesFetched) || pagesFetched < 1 ||
       !Number.isInteger(pagesTotal) || pagesTotal <= pagesFetched) return false;
-  const current = readApiFootballOddsCursor();
+  const scope = input.scope ?? "europe";
+  const current = readApiFootballOddsCursor(scope);
   if (!current || current.date !== input.date || current.pagesFetched <= pagesFetched) return false;
   writeApiFootballOddsCursor({
     date: input.date,
     nextPage: pagesFetched + 1,
     pagesTotal,
     pagesFetched,
-  });
+  }, scope);
   return true;
 }
 
@@ -324,6 +333,7 @@ export function saveBrowserApiFootballKey(value: string): void {
   const previousKey = target.getItem(STORAGE_KEY)?.trim() ?? "";
   if (previousKey && previousKey !== key) {
     target.removeItem(API_FOOTBALL_ODDS_CURSOR_KEY);
+    target.removeItem(API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY);
   }
   target.setItem(STORAGE_KEY, key);
 }
@@ -810,6 +820,7 @@ async function fetchAllBookmakerOdds(
   date: string,
   account: ApiFootballAccountStatus | null,
   fixtures: Array<Record<string, unknown>>,
+  scanScope: ApiFootballScanScope = "europe",
 ): Promise<{
   odds: Array<Record<string, unknown>>;
   queries: ApiFootballBookmakerQuery[];
@@ -826,7 +837,7 @@ async function fetchAllBookmakerOdds(
     pages_fetched: 0, pages_total: 0, skipped_cooldown: 0, skipped_quota: 0,
     deferred_for_pagination: 0,
   };
-  const savedCursor = readApiFootballOddsCursor();
+  const savedCursor = readApiFootballOddsCursor(scanScope);
   const startPage = savedCursor?.date === date ? savedCursor.nextPage : 1;
   let pagesFetched = savedCursor?.date === date ? savedCursor.pagesFetched : 0;
   let pagesTotal = savedCursor?.date === date ? savedCursor.pagesTotal : 0;
@@ -905,7 +916,7 @@ async function fetchAllBookmakerOdds(
       if (!pagination.ok) {
         // A changed/missing page count invalidates the saved continuation cursor.
         // Start from page one on the next attempt; never label a partial page set complete.
-        writeApiFootballOddsCursor(null);
+        writeApiFootballOddsCursor(null, scanScope);
         pagesTotal = 0;
         throw new Error("INVALID_API_RESPONSE");
       }
@@ -919,7 +930,7 @@ async function fetchAllBookmakerOdds(
       pagesFetched += 1;
       if (page >= pagesTotal) {
         complete = true;
-        writeApiFootballOddsCursor(null);
+        writeApiFootballOddsCursor(null, scanScope);
         break;
       }
       writeApiFootballOddsCursor({
@@ -927,7 +938,7 @@ async function fetchAllBookmakerOdds(
         nextPage: page + 1,
         pagesTotal,
         pagesFetched,
-      });
+      }, scanScope);
     }
   } catch (error) {
     queryError = providerError(error);
@@ -1739,23 +1750,20 @@ export async function prepareBrowserApiFootballScanInput(
   }
 
   if (scanScope === "global") {
-    // Default Global Beta remains fixture-only. Team history is an explicit
-    // user opt-in and uses a separate 12-hour cache, confirmed quota counters,
-    // a ten-request hard cap, and exact global senior-men competition checks.
-    // Odds, bookmaker fan-out, Pro predictions and Europe cursors stay untouched.
+    // GLOBAL uses the same all-bookmaker /odds pagination and quote validation
+    // as EUROPA, but keeps its own durable browser continuation cursor. History
+    // fallback remains opt-in and reserves quota before the odds pages.
     let account: ApiFootballAccountStatus | null = null;
     let accountError: BrowserOddsError | undefined;
     let history: Awaited<ReturnType<typeof fetchRecentTeamHistory>> | null = null;
+    const resumeOddsPages = readApiFootballOddsCursor("global")?.date === date;
+    try {
+      account = (await fetchApiFootballAccountStatus(key, resumeOddsPages || includeBrowserHistory)).value;
+    } catch (error) {
+      accountError = providerError(error);
+    }
     if (includeBrowserHistory) {
-      try {
-        // Force a fresh status for the locally saved key; the browser may
-        // have switched API keys since the previous 45-second account cache.
-        account = (await fetchApiFootballAccountStatus(key, true)).value;
-      } catch (error) {
-        accountError = providerError(error);
-      }
       if (account && fixtureData.fixtures.length > 0) {
-        // Keep the first history request paced after the /status quota check.
         await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
       }
       history = await fetchRecentTeamHistory(key, fixtureData.fixtures, account, "global");
@@ -1764,6 +1772,15 @@ export async function prepareBrowserApiFootballScanInput(
         history.stats.error = accountError;
       }
     }
+    const historyRequestsUsed = history?.requestsUsed ?? 0;
+    const oddsAccount = account ? {
+      ...account,
+      requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - historyRequestsUsed),
+      requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - historyRequestsUsed),
+    } : null;
+    const bookmakerCatalog = await fetchBookmakerCatalog(key, false);
+    const odds = await fetchAllBookmakerOdds(key, date, oddsAccount, fixtureData.fixtures, "global");
+    const oddsCoverage = collectOddsCoverage(fixtureData.fixtures);
     return {
       api_football_source: "browser",
       api_football_date: date,
@@ -1773,16 +1790,21 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: fixtureData.fixtures.length,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
-      api_football_odds: [],
-      api_football_bookmakers_catalog: [],
-      api_football_bookmakers_catalog_total: 0,
-      api_football_bookmakers_catalog_status: "not_checked",
-      api_football_odds_pages_fetched: 0,
-      api_football_odds_pages_total: 0,
-      api_football_odds_complete: false,
+      api_football_odds: odds.odds,
+      api_football_odds_fixture_probes: odds.fixtureProbes,
+      api_football_bookmakers_catalog: bookmakerCatalog.entries,
+      api_football_bookmakers_catalog_total: bookmakerCatalog.total,
+      api_football_bookmakers_catalog_status: bookmakerCatalog.status,
+      ...(bookmakerCatalog.error ? { api_football_bookmakers_catalog_error: bookmakerCatalog.error } : {}),
+      api_football_bookmaker_queries: odds.queries,
+      api_football_odds_coverage: oddsCoverage,
+      api_football_account: account,
       ...(history ? { api_football_history: history.rows, api_football_history_stats: history.stats } : {}),
-      ...(includeBrowserHistory ? { api_football_account: account } : {}),
       ...(accountError ? { api_football_account_error: accountError } : {}),
+      api_football_odds_pages_fetched: odds.pagesFetched,
+      api_football_odds_pages_total: odds.pagesTotal,
+      api_football_odds_complete: odds.complete,
+      ...(odds.error ? { api_football_error: odds.error } : {}),
     };
   }
 
@@ -1790,7 +1812,7 @@ export async function prepareBrowserApiFootballScanInput(
     let account: ApiFootballAccountStatus | null = null;
     let accountError: BrowserOddsError | undefined;
     try {
-      const resumeOddsPages = readApiFootballOddsCursor()?.date === date;
+      const resumeOddsPages = readApiFootballOddsCursor("europe")?.date === date;
       account = (await fetchApiFootballAccountStatus(key, resumeOddsPages)).value;
     } catch (error) {
       accountError = providerError(error);
@@ -1807,7 +1829,7 @@ export async function prepareBrowserApiFootballScanInput(
       : null;
     const historyRequestsUsed = history?.requestsUsed ?? 0;
     const oddsAccount = account ? { ...account, requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - historyRequestsUsed), requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - historyRequestsUsed) } : null;
-    const odds = await fetchAllBookmakerOdds(key, date, oddsAccount, fixtureData.fixtures);
+    const odds = await fetchAllBookmakerOdds(key, date, oddsAccount, fixtureData.fixtures, "europe");
     const predictionRequestsUsed = historyRequestsUsed + odds.requestsMade;
     const providerPredictions = await fetchApiFootballFixturePredictions(
       key, fixtureData.fixtures, account,
