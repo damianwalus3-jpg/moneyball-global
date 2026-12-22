@@ -21,10 +21,10 @@ import {
 } from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
 import { partitionD1ResultMatches } from "./d1-result-match-scope";
-import { fetchD1EspnScoreboard, selectD1SupportedEspnLeagues } from "./d1-results-espn";
+import { fetchD1EspnScoreboard, mergeD1EspnFixtureObservations, selectD1SupportedEspnLeagues } from "./d1-results-espn";
 import { checkPublicResultConfirmation, classifyPublicFixtureStatus, getExactPublicFixtures, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
 import { confirmPublicResult } from "./d1-results-public-feeds";
-import { fetchOpenLigaDbResultsForMatches, fetchTheSportsDbDayResults } from "./d1-results-additional-feeds";
+import { fetchOpenLigaDbResults, fetchTheSportsDbResult } from "./d1-results-additional-feeds";
 import { fetchSportScoreResults } from "./d1-results-sportscore";
 import { D1_RESULT_PROVIDERS } from "./d1-result-provider-list";
 import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-results-open-matchday";
@@ -38,6 +38,7 @@ import {
   shouldSkipD1ApiFootballRequest,
 } from "./d1-api-football-circuit-breaker";
 import {
+  D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED,
   nextD1TheSportsDbCooldownMs,
   readD1TheSportsDbCircuitBreaker,
 } from "./d1-the-sports-db-circuit-breaker";
@@ -149,7 +150,6 @@ async function fetchPublicFeedsForDate(
   matches: DueMatch[],
   rotationSlot: number,
   sportScoreSnapshot: Awaited<ReturnType<typeof fetchSportScoreResults>>,
-  openLigaDbSnapshot: Awaited<ReturnType<typeof fetchOpenLigaDbResultsForMatches>>,
 ) {
   const errors: string[] = [];
   let footyNomad: PublicScoreFixture[] = [];
@@ -189,9 +189,13 @@ async function fetchPublicFeedsForDate(
   const espn: PublicScoreFixture[] = [];
   const espnFixturesByLeague: Record<string, number> = {};
   const espnFailedLeagues: string[] = [];
-  const requests = await Promise.allSettled(leagues.map((league) =>
-    fetchD1EspnScoreboard(league, date)
-  ));
+  const [requests, globalRequest] = await Promise.all([
+    Promise.allSettled(leagues.map((league) => fetchD1EspnScoreboard(league, date))),
+    fetchD1EspnScoreboard("all", date).then(
+      (fixtures) => ({ status: "fulfilled" as const, fixtures }),
+      (reason: unknown) => ({ status: "rejected" as const, reason }),
+    ),
+  ]);
   for (let index = 0; index < requests.length; index += 1) {
     const result = requests[index];
     const league = leagues[index];
@@ -204,13 +208,13 @@ async function fetchPublicFeedsForDate(
       errors.push("ESPN " + league + ": " + (result.reason instanceof Error ? result.reason.message : "request_failed"));
     }
   }
-  const openLigaDb = {
-    fixtures: openLigaDbSnapshot.fixtures.filter((fixture) =>
-      matches.some((match) => getExactPublicFixtures(match, [fixture]).length === 1)
-    ),
-    leaguesQueried: [] as string[],
-    errors: [] as string[],
-  };
+  const espnGlobalFixtures = globalRequest.status === "fulfilled" ? globalRequest.fixtures : [];
+  if (globalRequest.status === "rejected") {
+    errors.push("ESPN all " + date + ": " +
+      (globalRequest.reason instanceof Error ? globalRequest.reason.message : "request_failed"));
+  }
+  const combinedEspn = mergeD1EspnFixtureObservations(espn, espnGlobalFixtures);
+  const openLigaDb = await fetchOpenLigaDbResults(date, matches);
   const sportScoreUtcDates = new Set(matches.flatMap((match) => {
     const timestamp = Date.parse(match.kickoff_at);
     return Number.isFinite(timestamp) ? [new Date(timestamp).toISOString().slice(0, 10)] : [];
@@ -227,7 +231,9 @@ async function fetchPublicFeedsForDate(
   errors.push(...openLigaDb.errors, ...sportScore.errors);
   return {
     footyNomad,
-    espn,
+    espn: combinedEspn,
+    espnGlobalFixturesReceived: espnGlobalFixtures.length,
+    espnGlobalScoreboardQueried: true,
     openLigaDb,
     sportScore,
     errors,
@@ -1300,10 +1306,14 @@ export interface D1ResultSyncSummary {
   the_sports_db_requests_skipped_after_rate_limit?: number;
   the_sports_db_cooldown_until?: string | null;
   the_sports_db_cooldown_count?: number;
+  the_sports_db_enabled?: boolean;
+  the_sports_db_disabled_reason?: string | null;
   openligadb_leagues_queried?: string[];
   openligadb_fixtures_received?: number;
   openligadb_confirmations?: number;
   sportscore_dates_queried?: string[];
+  sportscore_widget_queried?: boolean;
+  sportscore_widget_fixtures_received?: number;
   sportscore_fixtures_received?: number;
   sportscore_confirmations?: number;
   openmatchday_competitions_queried?: string[];
@@ -1312,6 +1322,8 @@ export interface D1ResultSyncSummary {
   footynomad_fixture_candidates?: number;
   espn_leagues_queried?: number;
   espn_fixtures_received?: number;
+  espn_global_scoreboard_queried?: boolean;
+  espn_global_fixtures_received?: number;
   espn_leagues_requested?: string[];
   espn_fixtures_by_league?: Record<string, number>;
   espn_failed_leagues?: string[];
@@ -1464,6 +1476,10 @@ export async function runD1AutomaticResultSync(
     api_football_remaining_daily: null,
     dual_source_confirmations: 0,
     the_sports_db_queries: 0,
+    the_sports_db_enabled: D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED,
+    the_sports_db_disabled_reason: D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED
+      ? null
+      : "SHARED_FREE_KEY_REPEATED_HTTP_429_ON_CLOUDFLARE_EGRESS",
     the_sports_db_fixtures_received: 0,
     the_sports_db_confirmations: 0,
     the_sports_db_rate_limited: false,
@@ -1474,6 +1490,8 @@ export async function runD1AutomaticResultSync(
     openligadb_fixtures_received: 0,
     openligadb_confirmations: 0,
     sportscore_dates_queried: [],
+    sportscore_widget_queried: false,
+    sportscore_widget_fixtures_received: 0,
     sportscore_fixtures_received: 0,
     sportscore_confirmations: 0,
     openmatchday_competitions_queried: [],
@@ -1482,6 +1500,8 @@ export async function runD1AutomaticResultSync(
     footynomad_fixture_candidates: 0,
     espn_leagues_queried: 0,
     espn_fixtures_received: 0,
+    espn_global_scoreboard_queried: false,
+    espn_global_fixtures_received: 0,
     espn_leagues_requested: [],
     espn_fixtures_by_league: {},
     espn_failed_leagues: [],
@@ -1583,11 +1603,11 @@ export async function runD1AutomaticResultSync(
     dates.includes(brusselsDay(match.kickoff_at))
   );
   const sportScoreSnapshot = await fetchSportScoreResults(sportScoreMatches);
-  const openLigaDbSnapshot = await fetchOpenLigaDbResultsForMatches(sportScoreMatches);
-  summary.openligadb_leagues_queried = [
-    ...new Set([...(summary.openligadb_leagues_queried ?? []), ...openLigaDbSnapshot.leaguesQueried]),
-  ];
-  summary.provider_errors!.push(...openLigaDbSnapshot.errors);
+  summary.sportscore_widget_queried = sportScoreSnapshot.widgetQueried;
+  summary.sportscore_widget_fixtures_received = sportScoreSnapshot.widgetFixturesReceived;
+  summary.provider_errors!.push(
+    ...sportScoreSnapshot.errors.filter((error) => error.startsWith("SportScore live widget:")),
+  );
 
   if (matchesNeedingProviderCheck.length === 0) {
     summary.reason = "ALL_DUE_MATCHES_REPLAYED_FROM_STORED_DUAL_SOURCE_RESULTS";
@@ -1632,13 +1652,16 @@ export async function runD1AutomaticResultSync(
   const apiFootballCooldownMs = getD1ApiFootballResultCooldownMs(
     summary.api_football_transport ?? "not_configured",
   );
-  let theSportsDbQueriesRemaining = MAX_THESPORTSDB_QUERIES_PER_RUN;
+  let theSportsDbQueriesRemaining = D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED
+    ? MAX_THESPORTSDB_QUERIES_PER_RUN
+    : 0;
   const theSportsDbCooldown = await readD1TheSportsDbCircuitBreaker(db, now);
   let theSportsDbFailureCount = theSportsDbCooldown.failure_count;
-  let theSportsDbRateLimitedThisRun = theSportsDbCooldown.blocked;
+  let theSportsDbRateLimitedThisRun =
+    !D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED || theSportsDbCooldown.blocked;
   summary.the_sports_db_cooldown_count = theSportsDbFailureCount;
   summary.the_sports_db_cooldown_until = theSportsDbCooldown.blocked_until;
-  if (theSportsDbCooldown.blocked) {
+  if (theSportsDbCooldown.blocked && D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED) {
     summary.the_sports_db_rate_limited = true;
     summary.provider_errors!.push(
       "TheSportsDB paused by durable rate-limit cooldown until " +
@@ -1684,52 +1707,15 @@ export async function runD1AutomaticResultSync(
     } else {
       summary.api_football_requests_skipped = Number(summary.api_football_requests_skipped ?? 0) + 1;
     }
-    const publicFeedsBase = await fetchPublicFeedsForDate(
-      date,
-      matches,
-      rotationSlot,
-      sportScoreSnapshot,
-      openLigaDbSnapshot,
-    );
-    let theSportsDbFixtures: PublicScoreFixture[] = [];
-    if (matches.length > 0 && shouldRequestD1TheSportsDb(theSportsDbQueriesRemaining, theSportsDbRateLimitedThisRun)) {
-      theSportsDbQueriesRemaining -= 1;
-      summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
-      try {
-        theSportsDbFixtures = await fetchTheSportsDbDayResults(date, matches);
-        summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + theSportsDbFixtures.length;
-        theSportsDbFailureCount = 0;
-        summary.the_sports_db_cooldown_count = 0;
-        summary.the_sports_db_cooldown_until = null;
-      } catch (error) {
-        if (isD1TheSportsDbRateLimitError(error)) {
-          theSportsDbRateLimitedThisRun = true;
-          summary.the_sports_db_rate_limited = true;
-          theSportsDbFailureCount += 1;
-          summary.the_sports_db_cooldown_count = theSportsDbFailureCount;
-          summary.the_sports_db_cooldown_until = new Date(
-            now.getTime() + nextD1TheSportsDbCooldownMs(theSportsDbFailureCount),
-          ).toISOString();
-        }
-        summary.provider_errors!.push(
-          "TheSportsDB daily " + date + ": " +
-          (error instanceof Error ? error.message : "request_failed"),
-        );
-      }
-    } else if (matches.length > 0 && theSportsDbRateLimitedThisRun) {
-      summary.the_sports_db_requests_skipped_after_rate_limit =
-        Number(summary.the_sports_db_requests_skipped_after_rate_limit ?? 0) + 1;
-    }
-    const publicFeeds = {
-      ...publicFeedsBase,
-      theSportsDb: { fixtures: theSportsDbFixtures },
-    };
+    const publicFeeds = await fetchPublicFeedsForDate(date, matches, rotationSlot, sportScoreSnapshot);
     summary.public_feed_dates_requested = Number(summary.public_feed_dates_requested) + 1;
     summary.provider_dates_requested = Number(summary.provider_dates_requested) + 1;
     summary.provider_errors!.push(...publicFeeds.errors);
     summary.footynomad_fixture_candidates = Number(summary.footynomad_fixture_candidates) + publicFeeds.footyNomad.length;
     summary.espn_leagues_queried = Number(summary.espn_leagues_queried) + publicFeeds.espnLeaguesQueried;
     summary.espn_fixtures_received = Number(summary.espn_fixtures_received) + publicFeeds.espn.length;
+    summary.espn_global_scoreboard_queried = true;
+    summary.espn_global_fixtures_received = Number(summary.espn_global_fixtures_received ?? 0) + publicFeeds.espnGlobalFixturesReceived;
     summary.espn_leagues_requested = [...new Set([...(summary.espn_leagues_requested ?? []), ...publicFeeds.espnLeaguesRequested])];
     const fixtureCounts = summary.espn_fixtures_by_league ?? {};
     for (const [league, count] of Object.entries(publicFeeds.espnFixturesByLeague)) {
@@ -1744,6 +1730,8 @@ export async function runD1AutomaticResultSync(
       ...publicFeeds.sportScore.datesQueried,
     ])];
     summary.sportscore_fixtures_received = Number(summary.sportscore_fixtures_received ?? 0) + publicFeeds.sportScore.fixtures.length;
+    summary.sportscore_widget_queried = sportScoreSnapshot.widgetQueried;
+    summary.sportscore_widget_fixtures_received = sportScoreSnapshot.widgetFixturesReceived;
     summary.provider_errors!.push(...publicFeeds.openLigaDb.errors);
     summary.unmapped_competitions = Number(summary.unmapped_competitions) + publicFeeds.unmappedCompetitions;
     summary.unmapped_competition_labels = [...new Set([...(summary.unmapped_competition_labels ?? []), ...publicFeeds.unmappedCompetitionLabels])];
@@ -1785,7 +1773,6 @@ export async function runD1AutomaticResultSync(
           publicFeeds.openLigaDb.fixtures,
           openMatchday.fixtures,
           publicFeeds.sportScore.fixtures,
-          publicFeeds.theSportsDb.fixtures,
           storedHighlightly ? [storedHighlightly] : [],
         ];
         for (const feed of independentFeeds) {
@@ -1814,9 +1801,6 @@ export async function runD1AutomaticResultSync(
             }
             if (independentFixture.source === "SportScore") {
               summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
-            }
-            if (independentFixture.source === "TheSportsDB") {
-              summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
             }
             break;
           }
@@ -1920,24 +1904,56 @@ export async function runD1AutomaticResultSync(
                 } else {
                   additionalFailure = "HIGHLIGHTLY_NOT_CONFIRMED";
                 }
-              } else {
-                const exactSportsDbFixtures = getExactPublicFixtures(match, publicFeeds.theSportsDb.fixtures);
-                if (exactSportsDbFixtures.length > 1) {
-                  additionalFailure = "THESPORTSDB_MATCH_NOT_UNIQUE";
-                } else if (exactSportsDbFixtures.length === 1) {
+              } else if (shouldRequestD1TheSportsDb(theSportsDbQueriesRemaining, theSportsDbRateLimitedThisRun)) {
+                theSportsDbQueriesRemaining -= 1;
+                summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
+                try {
+                  const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
+                  theSportsDbFailureCount = 0;
+                  summary.the_sports_db_cooldown_count = 0;
+                  summary.the_sports_db_cooldown_until = null;
+                  summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
+                  const exactSportsDbFixtures = getExactPublicFixtures(match, sportsDbFixtures);
                   const sportsDbConfirmation = confirmPublicResult(match, primaryMatches, exactSportsDbFixtures);
                   if (sportsDbConfirmation) {
                     confirmed = sportsDbConfirmation;
-                    confirmedBy = primaryMatches[0]!.source + "+TheSportsDB";
+                    confirmedBy = check.failure === "FOOTYNOMAD_MATCH_MISSING"
+                      ? "ESPN+TheSportsDB"
+                      : "FootyNomad+TheSportsDB";
                     summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
                   } else {
-                    additionalFailure = "THESPORTSDB_NOT_CONFIRMED";
+                    additionalFailure = exactSportsDbFixtures.length > 1
+                      ? "THESPORTSDB_MATCH_NOT_UNIQUE"
+                      : exactSportsDbFixtures.length === 0
+                        ? "THESPORTSDB_MATCH_MISSING"
+                        : "THESPORTSDB_NOT_CONFIRMED";
                   }
-                } else {
-                  additionalFailure = theSportsDbRateLimitedThisRun
-                    ? "THESPORTSDB_RATE_LIMITED_REST_OF_RUN"
-                    : "THESPORTSDB_MATCH_MISSING";
+                } catch (error) {
+                  additionalFailure = "THESPORTSDB_REQUEST_FAILED";
+                  if (isD1TheSportsDbRateLimitError(error)) {
+                    theSportsDbRateLimitedThisRun = true;
+                    summary.the_sports_db_rate_limited = true;
+                    theSportsDbFailureCount += 1;
+                    const cooldownUntil = new Date(
+                      now.getTime() + nextD1TheSportsDbCooldownMs(theSportsDbFailureCount),
+                    ).toISOString();
+                    summary.the_sports_db_cooldown_count = theSportsDbFailureCount;
+                    summary.the_sports_db_cooldown_until = cooldownUntil;
+                  }
+                  summary.provider_errors!.push(
+                    "TheSportsDB " + match.external_id + ": " +
+                    (error instanceof Error ? error.message : "request_failed"),
+                  );
                 }
+              } else if (theSportsDbRateLimitedThisRun) {
+                if (D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED) {
+                  summary.the_sports_db_requests_skipped_after_rate_limit = Number(summary.the_sports_db_requests_skipped_after_rate_limit ?? 0) + 1;
+                  additionalFailure = "THESPORTSDB_RATE_LIMITED_REST_OF_RUN";
+                } else {
+                  additionalFailure = "THESPORTSDB_FREE_SHARED_KEY_PAUSED";
+                }
+              } else {
+                additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
               }
             }
             }
@@ -1953,7 +1969,6 @@ export async function runD1AutomaticResultSync(
             { fixtures: publicFeeds.openLigaDb.fixtures },
             { fixtures: openMatchday.fixtures, allowOpenMatchdayConsensus: true },
             { fixtures: publicFeeds.sportScore.fixtures },
-            { fixtures: publicFeeds.theSportsDb.fixtures },
           ]);
           if (alternatePair.result) {
             confirmed = alternatePair.result;
@@ -1966,9 +1981,6 @@ export async function runD1AutomaticResultSync(
             }
             if (confirmedBy.includes("SportScore")) {
               summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
-            }
-            if (confirmedBy.includes("TheSportsDB")) {
-              summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
             }
           } else if (alternatePair.failure) {
             additionalFailure = alternatePair.failure;
@@ -1987,7 +1999,6 @@ export async function runD1AutomaticResultSync(
                 { fixtures: publicFeeds.openLigaDb.fixtures },
                 { fixtures: openMatchday.fixtures, allowOpenMatchdayConsensus: true },
                 { fixtures: publicFeeds.sportScore.fixtures },
-                { fixtures: publicFeeds.theSportsDb.fixtures },
               ],
             );
             if (alternateConfirmation.result) {
@@ -1997,8 +2008,6 @@ export async function runD1AutomaticResultSync(
                 Number(summary.stored_highlightly_confirmations ?? 0) + 1;
               if (confirmedBy.startsWith("OpenLigaDB+")) {
                 summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
-              } else if (confirmedBy.includes("TheSportsDB")) {
-                summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
               } else if (confirmedBy.startsWith("SportScore+")) {
                 summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
               } else {
@@ -2006,10 +2015,54 @@ export async function runD1AutomaticResultSync(
               }
             } else if (alternateConfirmation.failure) {
               additionalFailure = alternateConfirmation.failure;
+            } else if (shouldRequestD1TheSportsDb(theSportsDbQueriesRemaining, theSportsDbRateLimitedThisRun)) {
+              theSportsDbQueriesRemaining -= 1;
+              summary.the_sports_db_queries = Number(summary.the_sports_db_queries ?? 0) + 1;
+              try {
+                const sportsDbFixtures = await fetchTheSportsDbResult(match, date);
+                  theSportsDbFailureCount = 0;
+                  summary.the_sports_db_cooldown_count = 0;
+                  summary.the_sports_db_cooldown_until = null;
+                summary.the_sports_db_fixtures_received = Number(summary.the_sports_db_fixtures_received ?? 0) + sportsDbFixtures.length;
+                const sportsDbConfirmation = confirmD1StoredHighlightlyWithAlternates(
+                  match,
+                  storedHighlightly,
+                  [{ fixtures: sportsDbFixtures }],
+                );
+                if (sportsDbConfirmation.result) {
+                  confirmed = sportsDbConfirmation.result;
+                  confirmedBy = sportsDbConfirmation.confirmedBy ?? "TheSportsDB+Highlightly";
+                  summary.the_sports_db_confirmations = Number(summary.the_sports_db_confirmations ?? 0) + 1;
+                  summary.stored_highlightly_confirmations = Number(summary.stored_highlightly_confirmations ?? 0) + 1;
+                } else {
+                  additionalFailure = sportsDbConfirmation.failure ?? "HIGHLIGHTLY_ALTERNATE_MATCH_MISSING";
+                }
+              } catch (error) {
+                additionalFailure = "THESPORTSDB_REQUEST_FAILED";
+                if (isD1TheSportsDbRateLimitError(error)) {
+                    theSportsDbRateLimitedThisRun = true;
+                    summary.the_sports_db_rate_limited = true;
+                    theSportsDbFailureCount += 1;
+                    const cooldownUntil = new Date(
+                      now.getTime() + nextD1TheSportsDbCooldownMs(theSportsDbFailureCount),
+                    ).toISOString();
+                    summary.the_sports_db_cooldown_count = theSportsDbFailureCount;
+                    summary.the_sports_db_cooldown_until = cooldownUntil;
+                  }
+                summary.provider_errors!.push(
+                  "TheSportsDB " + match.external_id + ": " +
+                  (error instanceof Error ? error.message : "request_failed"),
+                );
+              }
+            } else if (theSportsDbRateLimitedThisRun) {
+              if (D1_THESPORTSDB_FREE_SHARED_KEY_ENABLED) {
+                summary.the_sports_db_requests_skipped_after_rate_limit = Number(summary.the_sports_db_requests_skipped_after_rate_limit ?? 0) + 1;
+                additionalFailure = "THESPORTSDB_RATE_LIMITED_REST_OF_RUN";
+              } else {
+                additionalFailure = "THESPORTSDB_FREE_SHARED_KEY_PAUSED";
+              }
             } else {
-              additionalFailure = theSportsDbRateLimitedThisRun
-                ? "THESPORTSDB_RATE_LIMITED_REST_OF_RUN"
-                : "HIGHLIGHTLY_ALTERNATE_MATCH_MISSING";
+              additionalFailure = "THESPORTSDB_QUERY_LIMIT_REACHED";
             }
         }
 
