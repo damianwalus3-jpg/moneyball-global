@@ -1016,7 +1016,7 @@ export default defineHandler(async(event)=>{
     .bind(scanId,user.id,day,browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson",started,started).run();
   try{
     const [fixtures,existing]=await Promise.all([
-      hasBrowserFixturePayload?Promise.resolve(browserFixtures??[]):readFixtures(day),
+      hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
       db.prepare(
         "SELECT id,scan_run_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND kickoff_date=? " +

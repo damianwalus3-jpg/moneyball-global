@@ -980,7 +980,7 @@ function Mecze(){
     {result.api_football_filter_diagnostics&&(
      <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold">Katalog lig i przyczyny odrzucenia</div>
-      <div className="mt-1 text-xs text-muted-foreground">Sezony katalogu: {result.api_football_filter_diagnostics.catalog_seasons.join(", ")||"brak"} · trafienia pamięci lokalnej: {result.api_football_filter_diagnostics.catalog_cache_hits} · katalog użyty awaryjnie: {result.api_football_filter_diagnostics.stale_catalog_seasons.join(", ")||"nie"}</div>
+      <div className="mt-1 text-xs text-muted-foreground">Sezony katalogu: {result.api_football_filter_diagnostics.catalog_seasons.join(", ")||"brak"} · strony katalogu pobrane: {result.api_football_filter_diagnostics.catalog_pages_fetched}/{result.api_football_filter_diagnostics.catalog_pages_total} · trafienia pamięci lokalnej: {result.api_football_filter_diagnostics.catalog_cache_hits} · katalog użyty awaryjnie: {result.api_football_filter_diagnostics.stale_catalog_seasons.join(", ")||"nie"}</div>
       <div className="mt-1 grid grid-cols-2 gap-1 text-xs text-muted-foreground sm:grid-cols-3">
        {Object.entries(result.api_football_filter_diagnostics.reasons).map(([reason,count])=><div key={reason}>{reason}: {count}</div>)}
       </div>

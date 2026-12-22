@@ -379,6 +379,46 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(window.localStorage)).not.toContain("private@example.test");
   });
 
+  it("paginates the /leagues catalogue so fixtures beyond page one remain eligible", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [fixture(10, "Poland", "III Liga", "Team C", "Team D")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [leagueEntry(999, "Foreign League", "USA", "League")],
+        paging: { current: 1, total: 2 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [],
+        response: [leagueEntry(1010, "III Liga", "Poland", "League")],
+        paging: { current: 2, total: 2 },
+      }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY);
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("/leagues?season=2026&page=1");
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/leagues?season=2026&page=2");
+    expect(result.api_football_fixtures_eligible).toBe(1);
+    expect(result.api_football_fixtures.map(item =>
+      (item["fixture"] as Record<string, unknown>)["id"],
+    )).toEqual([10]);
+    expect(result.api_football_filter_diagnostics).toMatchObject({
+      reasons: { eligible: 1, missing_league_catalog: 0 },
+      catalog_pages_fetched: 2,
+      catalog_pages_total: 2,
+    });
+    expect(window.localStorage.getItem("moneyball.apiFootball.leagueCatalog.v2.2026")).not.toBeNull();
+    expect(JSON.stringify(result)).not.toContain(KEY);
+  });
+
   it("uses persistent D1 history by default without requesting per-team match history", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
