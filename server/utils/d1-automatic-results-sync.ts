@@ -143,7 +143,12 @@ function rotateWindow<T>(items: T[], rotationSlot: number, limit: number): T[] {
   return Array.from({ length: count }, (_, index) => items[(start + index) % items.length]!);
 }
 
-async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotationSlot: number) {
+async function fetchPublicFeedsForDate(
+  date: string,
+  matches: DueMatch[],
+  rotationSlot: number,
+  sportScoreSnapshot: Awaited<ReturnType<typeof fetchSportScoreResults>>,
+) {
   const errors: string[] = [];
   let footyNomad: PublicScoreFixture[] = [];
   try {
@@ -197,10 +202,20 @@ async function fetchPublicFeedsForDate(date: string, matches: DueMatch[], rotati
       errors.push("ESPN " + league + ": " + (result.reason instanceof Error ? result.reason.message : "request_failed"));
     }
   }
-  const [openLigaDb, sportScore] = await Promise.all([
-    fetchOpenLigaDbResults(date, matches),
-    fetchSportScoreResults(matches),
-  ]);
+  const openLigaDb = await fetchOpenLigaDbResults(date, matches);
+  const sportScoreUtcDates = new Set(matches.flatMap((match) => {
+    const timestamp = Date.parse(match.kickoff_at);
+    return Number.isFinite(timestamp) ? [new Date(timestamp).toISOString().slice(0, 10)] : [];
+  }));
+  const sportScore = {
+    fixtures: sportScoreSnapshot.fixtures.filter((fixture) =>
+      matches.some((match) => getExactPublicFixtures(match, [fixture]).length === 1)
+    ),
+    datesQueried: sportScoreSnapshot.datesQueried.filter((utcDate) => sportScoreUtcDates.has(utcDate)),
+    errors: sportScoreSnapshot.errors.filter((error) =>
+      [...sportScoreUtcDates].some((utcDate) => error.startsWith("SportScore " + utcDate + ":"))
+    ),
+  };
   errors.push(...openLigaDb.errors, ...sportScore.errors);
   return {
     footyNomad,
@@ -1504,6 +1519,11 @@ export async function runD1AutomaticResultSync(
     rotationSlot,
     MAX_DATE_REQUESTS_PER_RUN,
   );
+  const sportScoreMatches = matchesNeedingProviderCheck.filter((match) =>
+    dates.includes(brusselsDay(match.kickoff_at))
+  );
+  const sportScoreSnapshot = await fetchSportScoreResults(sportScoreMatches);
+
   if (matchesNeedingProviderCheck.length === 0) {
     summary.reason = "ALL_DUE_MATCHES_REPLAYED_FROM_STORED_DUAL_SOURCE_RESULTS";
     console.log("[moneyball-d1-results-sync]", JSON.stringify(summary));
@@ -1599,7 +1619,7 @@ export async function runD1AutomaticResultSync(
     } else {
       summary.api_football_requests_skipped = Number(summary.api_football_requests_skipped ?? 0) + 1;
     }
-    const publicFeeds = await fetchPublicFeedsForDate(date, matches, rotationSlot);
+    const publicFeeds = await fetchPublicFeedsForDate(date, matches, rotationSlot, sportScoreSnapshot);
     summary.public_feed_dates_requested = Number(summary.public_feed_dates_requested) + 1;
     summary.provider_dates_requested = Number(summary.provider_dates_requested) + 1;
     summary.provider_errors!.push(...publicFeeds.errors);
