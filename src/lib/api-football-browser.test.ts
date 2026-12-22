@@ -123,7 +123,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(calculateApiFootballPredictionRequestBudget(7_490, 7, 1, 0)).toBe(0);
   });
 
-  it("Global Beta fetches worldwide fixtures and the league catalogue only, without odds or PRO requests", async () => {
+  it("GLOBAL fetches the complete all-bookmaker odds pages without sharing the Europe cursor or calling PRO predictions", async () => {
     saveBrowserApiFootballKey(KEY);
     const globalFixture = fixture(810, "United States", "Major League Soccer", "Inter Miami", "LA Galaxy", "League");
     const fetchMock = vi.fn()
@@ -134,27 +134,34 @@ describe("browser-direct API-Football full daily scan transport", () => {
         errors: [],
         response: [leagueEntry(1810, "Major League Soccer", "United States", "League", true)],
         paging: { current: 1, total: 1 },
-      }));
+      }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(810, 1, 1));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY, false, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     const urls = fetchMock.mock.calls.map(call => String(call[0]));
     expect(urls[0]).toContain("/fixtures?date=");
     expect(urls[1]).toContain("/leagues?season=2026");
-    expect(urls.some(url => ["/odds?", "/bookmakers?", "/predictions?", "/status?"].some(path => url.includes(path)))).toBe(false);
+    expect(urls[2]).toContain("/status");
+    expect(urls[3]).toContain("/odds?date=");
+    expect(urls[3]).toContain("page=1");
+    expect(urls.some(url => url.includes("/predictions?"))).toBe(false);
     expect(result).toMatchObject({
       api_football_scan_scope: "global",
       api_football_fixture_source: "api-football",
       api_football_fixtures_total: 1,
       api_football_fixtures_eligible: 1,
-      api_football_odds: [],
-      api_football_odds_pages_fetched: 0,
-      api_football_odds_pages_total: 0,
-      api_football_odds_complete: false,
+      api_football_odds_pages_fetched: 1,
+      api_football_odds_pages_total: 1,
+      api_football_odds_complete: true,
     });
-    expect(result.api_football_fixtures).toHaveLength(1);
+    expect(result.api_football_odds).toHaveLength(1);
+    expect((result.api_football_odds[0]?.["bookmakers"] as unknown[])).toHaveLength(3);
+    expect(snapshotBrowserApiFootballOddsCursor("global")).toBeNull();
+    expect(snapshotBrowserApiFootballOddsCursor("europe")).toBeNull();
     expect(result.api_football_fixtures[0]?.["league"]).toMatchObject({
       id: 1810,
       name: "Major League Soccer",
@@ -779,6 +786,30 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(requestedPages).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
     expect(hasPendingBrowserApiFootballOdds(date)).toBe(false);
     expect(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1")).toBeNull();
+  });
+
+  it("keeps GLOBAL odds continuation isolated from the existing EUROPA cursor", () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-20";
+    const globalCursor = { date, nextPage: 5, pagesTotal: 8, pagesFetched: 4 };
+    restoreBrowserApiFootballOddsCursor(globalCursor, "global");
+
+    expect(snapshotBrowserApiFootballOddsCursor("global")).toEqual(globalCursor);
+    expect(snapshotBrowserApiFootballOddsCursor("europe")).toBeNull();
+    expect(hasPendingBrowserApiFootballOdds(date, "global")).toBe(true);
+    expect(hasPendingBrowserApiFootballOdds(date, "europe")).toBe(false);
+    expect(window.localStorage.getItem("moneyball.apiFootball.globalOddsCursor.v1")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1")).toBeNull();
+
+    expect(reconcileBrowserApiFootballOddsCursor({
+      date,
+      status: "completed",
+      notes: "Mecze: 18; API-Football: checked_partial; kursy strony: 3/8 (częściowo).",
+      scope: "global",
+    })).toBe(true);
+    expect(snapshotBrowserApiFootballOddsCursor("global"))
+      .toMatchObject({ date, nextPage: 4, pagesTotal: 8, pagesFetched: 3 });
+    expect(snapshotBrowserApiFootballOddsCursor("europe")).toBeNull();
   });
 
   it("rewinds a local odds cursor to the last partial page committed to D1", () => {
