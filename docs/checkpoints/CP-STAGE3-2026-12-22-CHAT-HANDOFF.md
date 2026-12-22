@@ -246,3 +246,12 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Cloudflare PR comment confirms a preview was deployed for earlier SHA `96e3cac`, not the latest corrected SHA `d1dd113`; do not treat it as validation of the latest fix or production deployment.
 - PR #458 remains open and unmerged. Do not merge until CI #3334 passes and Cloudflare preview for corrected head is verified. Do not deploy production or claim end-to-end coupon success until a fresh authenticated Europe scan verifies the snapshot and coupon flow.
 - Stage 3 remains **94.0%**. This checkpoint supersedes earlier note saying no fresh run had appeared; #3334 is now running.
+
+
+### CI #3334 live progress update
+
+- Run `51007916045` / Moneyball CI #3334 for head `d1dd113aaf38e75b87722bba96fdfbcdc4bd2c7c` is active.
+- Main test step completed successfully. The earlier helper/regression and D1 validation steps also passed. TypeScript check is currently in progress; build, Cron handler check and Wrangler dry-run have not started yet at this observation.
+- This confirms the previous TypeScript declaration-order failure has not reappeared in the completed steps, but TypeScript itself is not yet reported as passed.
+- PR #458 remains open and unmerged. Vercel free-plan deployment quota is exhausted for the day; Cloudflare preview observed in PR comments belongs to the earlier commit `96e3cac`, not this corrected head.
+- Checkpoint saved on the working branch. Stage 3 stays **94.0%** until all CI steps and the authenticated production scan pass.
