@@ -392,6 +392,7 @@ function Mecze(){
  const autoCouponAttemptedScan=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
+ const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null)=>{
   const attemptKey=scanRunId??brusselsDateKey();
@@ -430,7 +431,7 @@ function Mecze(){
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
  const scan=useMutation({
-  mutationFn:runD1DailyScan,
+  mutationFn:(scope:"europe"|"global")=>runD1DailyScan(scope),
   onSuccess:(result:D1ScanResult)=>{
    const oddsTier=result.selected_odds_by_bookmaker_tier;
    const oddsSummary=oddsTier
@@ -456,6 +457,7 @@ function Mecze(){
     missing_league_catalog:"brak katalogu ligi",
     invalid_league_catalog:"niepełny katalog ligi",
     non_europe_country:"poza zakresem Europy",
+    non_global_competition:"nieobsługiwane rozgrywki międzynarodowe",
     excluded_team:"rezerwy/młodzież",
     women:"rozgrywki kobiet",
    };
@@ -469,7 +471,7 @@ function Mecze(){
     ["cache D1",result.daily_feed_fixtures_added],
     ["zapisane",result.persisted_fixtures_added],
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" +"+count).join(", ");
-   toast.success("Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
+   toast.success((result.global_analysis_only?"GLOBAL BETA · analiza bez kursów i kuponów · ":"")+"Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
     (fixtureFilterSummary?" · odfiltrowane przez API: "+fixtureFilterSummary:"")+
     (extraFixtureSummary?" · dodatkowe źródła: "+extraFixtureSummary:"")+oddsSummary+
     (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
@@ -486,7 +488,9 @@ function Mecze(){
     client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
     client.invalidateQueries({queryKey:["live-d1-statistics"]}),
    ]);
-   if(canGenerateAutomaticCouponsAfterScan({
+   if(result.global_analysis_only||result.scan_scope==="global"){
+    toast.info("Global Beta zapisuje wyłącznie eksperymentalną analizę modelową. Nie pobiera kursów, nie zatwierdza typów i nie uruchamia generatora kuponów.");
+   }else if(canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
     historyComplete:result.history_sync?.complete,
    })){
@@ -496,12 +500,16 @@ function Mecze(){
      result.api_football_odds_complete===false?"kursy bukmacherskie — "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??0)+" stron":""
      ,result.history_sync?.complete===false?"historia drużyn — pozostało "+result.history_sync.teams_pending+" zespołów":""
     ].filter(Boolean);
-    toast.info("Kupony odroczone do zakończenia pobierania danych: "+pendingReasons.join("; ")+". Dokończ pobieranie, a generator uruchomi się po pełnym skanie.");
+    if(pendingReasons.length)toast.info("Kupony odroczone do zakończenia pobierania danych: "+pendingReasons.join("; ")+". Dokończ pobieranie, a generator uruchomi się po pełnym skanie.");
    }
   },
   onError:(e:Error)=>toast.error(e.message),
  });
  const startScan=()=>{
+  if(scanScope==="global"&&oddsContinuation.pending){
+   toast.error("Najpierw dokończ europejski pobór stron kursów. Global Beta nie może przejąć ani zmienić jego zapisanego kursora.");
+   return;
+  }
   if(oddsContinuation.blockedReason==="DAILY_LIMIT"){
    toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; kursy można wznowić po odnowieniu limitu.");
    return;
@@ -521,7 +529,7 @@ function Mecze(){
     return;
    }
    autoScanAttemptedDate.current=today;
-   scan.mutate();
+   scan.mutate(scanScope);
   }catch(e){
    toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");
   }
@@ -539,7 +547,7 @@ function Mecze(){
   autoScanAttemptedDate.current=today;
   if(shouldRunEuropeDailyScan(latestScanQuery.data,today)){
    toast.info("Automatycznie uruchamiam dzienny skan europejskich lig.");
-   scan.mutate();
+   scan.mutate("europe");
   }
  },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  if(query.isPending)return <PageLoader/>;
@@ -558,9 +566,16 @@ function Mecze(){
  const liveMatches=matches.filter(match=>["live","inplay","1h","2h","ht","et","p"].includes(String(match["status"]??"").toLowerCase())).length;
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
-  <PageHeader eyebrow="Terminarz · kursy · model Poisson · Europe/Brussels" title="Mecze i prognozy"
-   description="Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."
-   actions={<div className="flex flex-col items-end gap-1"><Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>{oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}</div>}/>
+  <PageHeader eyebrow={scanScope==="global"?"Global Beta · terminarz światowy · analiza eksperymentalna":"Terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
+   description={scanScope==="global"?"GLOBAL BETA: światowe krajowe ligi i puchary seniorów mężczyzn oraz wybrane rozgrywki klubowe. Ten tryb pobiera terminarz i analizuje tylko zweryfikowaną historię tej samej drużyny i kraju; nie pobiera kursów, nie zatwierdza typów i nie generuje kuponów.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
+   actions={<div className="flex flex-col items-end gap-1">
+    <div className="flex gap-1">
+     <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>setScanScope("europe")} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Europa</Button>
+     <Button size="sm" variant={scanScope==="global"?"default":"outline"} onClick={()=>setScanScope("global")} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Global · Beta</Button>
+    </div>
+    <Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null||(scanScope==="global"&&oddsContinuation.pending)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":scanScope==="global"?"Uruchom Global Beta":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
+    {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}
+   </div>}/>
   <details className="settings-disclosure mb-4" open={!apiKeySaved}>
    <summary>
     <span className="min-w-0">
