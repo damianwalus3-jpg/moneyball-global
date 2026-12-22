@@ -1,10 +1,10 @@
 # MONEYBALL — Stage 3 canonical handoff
 
-**Updated:** 2026-12-22 06:43 UTC (07:43 Europe/Brussels)  
+**Updated:** 2026-12-22 06:59 UTC (07:59 Europe/Brussels)  
 **Repository:** `damianwalus3-jpg/moneyball-global`  
 **Canonical branch:** `main`  
-**Main SHA at handoff:** `86794e698ad2a425b391f393c666072292e9305a`  
-**Stage 3 progress:** **94.0%** — gate-based estimate, not a code-line metric. The scheduled Highlightly cursor has now been proven to resume in production from offset 200 to 400 of 439; strict Tracker audit restore validation is merged and deployed. A separate manual Global Beta analysis-only mode is also deployed without widening European auto-scan or coupon eligibility. Android E2E and real settlement/payout evidence remain open.
+**Main SHA at handoff:** `300890bea4a1484e89b269031a7deb658c30674d`  
+**Stage 3 progress:** **95.0%** — gate-based estimate, not a code-line metric. The complete scheduled Highlightly 439-event pagination has now finished in production: initial offset 0 → 200, resumed 200 → 400, resumed 400 → final 39 and durable cursor cleared. Strict Tracker restore validation, owner-scoped import checks, Global Beta analysis-only safeguards and their integration proof are merged/deployed. Authenticated Android E2E and real production coupon settlement/payout evidence remain open.
 
 ## What changed in this handoff
 
@@ -40,18 +40,20 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 
 **Boundary:** Settlement/backup/import integration tests use isolated in-memory D1-compatible mocks. They do not prove an actual production D1 winning payout, production cross-owner isolation, actual device backup/restore or an authenticated Android session.
 
-## Current live production state (read-only verification at 2026-12-22 06:36 UTC, after PR #443 deploy)
+## Current live production state (read-only verification at 2026-12-22 06:59 UTC, after PR #446 post-merge deploy)
 
 - Production mode: `verified-import-parallel-cutover-pending`; `user_data_migrated=true`, `odds_dependencies_migrated=true`, `provider_odds_migrated=true`; **`production_cutover=false`**.
 - Four D1 databases — main, predictions_a, predictions_b and odds — are all ready, each 17/17 migrations, no missing tables.
 - PR #441 Global Beta and PR #443 settlement exclusion are deployed. Global Beta remains manual and analysis-only; Europe auto-scan stays default; its forecasts cannot be used for coupons or European result settlement.
 - Current coupon reconciliation readiness: 2 active MAIN coupons; both structurally complete; 2 have pending legs; 0 lost legs; 0 all-terminal legs; 0 ready for reconciliation.
-- Pending market selections: one `DOUBLE_CHANCE / 1X` and one `GOALS / BTTS_YES`. Both have blocker `NOT_YET_KICKED_OFF`; aggregate kickoff window is `2026-12-22T19:00:00Z` to `2026-12-22T20:00:00Z`.
+- Pending market selections: one `DOUBLE_CHANCE / 1X` and one `GOALS / BTTS_YES`. Both have blocker `NOT_YET_KICKED_OFF`; aggregate kickoff window is `2026-12-22T19:00:00Z` to `2026-12-22T20:00:00Z` (20:00–21:00 Europe/Brussels).
 - Rolling-24-hour finance integrity: 2 official settled coupons, both losses; 0 missing required returns, 0 duplicate returns, 0 payout amount mismatches, 0 stake-count mismatches, 0 bankroll-balance mismatches and 0 missing balances. No genuine winning production coupon/return sample is present.
-- Latest Highlightly run: scheduled `2026-12-22T06:15:26Z`, completed `06:15:31.615Z`, status `partial` because pagination continues; date `2026-12-19`, provider total 439, 200 parsed, 17 cursor-date D1 candidates loaded, 11 fixture matches, 10 verified results saved, 0 provider errors. Crucially, `provider_cursor_resumed=true`, `provider_offset_start=200`, `provider_next_offset=400`, `provider_has_more_pages=true`. Durable cursor is valid at `next_offset=400`, `total_count=439`, `remaining_count=39`; next scheduled run should process the final 39 records and clear the cursor. Do not manually trigger/reset it.
-- Latest automatic result-sync: scheduled `2026-12-22T06:30:46Z`, completed `06:32:26.860Z`, status `partial`; 195 due, 164 verified/reused, 0 predictions settled, 0 coupons settled. Provider cooldown and errors continue to affect coverage; do not bypass rate limits.
-- First authenticated Android scan of the all-discovered-fixture path is still outstanding. It must verify the coverage report, source additions/duplicates, strict Europe/senior-men scope, complete bookmaker odds pagination, fresh Belgian bookmaker quotes and MAIN/MEGA output. Global Beta does not replace or count as this European scan.
+- **Highlightly pagination is complete.** The scheduled run at `2026-12-22T06:45:26Z` completed `06:45:34.649Z`, status `success`; date `2026-12-19`, provider total 439, resumed cursor offset 400, parsed the final 39 events, fetched one page, zero provider errors, and returned `provider_next_offset=null`, `provider_has_more_pages=false`. The current durable cursor is `status=none`. The earlier scheduled runs proved 0 → 200 and 200 → 400. This closes the durable 439-event pagination gate with live production evidence; no manual cron or cursor update was used.
+- Latest automatic result-sync at this health check remains `2026-12-22T06:30:46Z` → `06:32:26.860Z`, status `partial`; 195 due, 164 verified/reused, 0 predictions settled, 0 coupons settled. Provider cooldowns and rate limiting remain a source-coverage issue; do not bypass rate limits. The next sync is scheduled separately.
+- The first authenticated Android scan of the all-discovered-fixture path is still outstanding. It must verify the coverage report, source additions/duplicates, strict Europe/senior-men scope, complete bookmaker odds pagination, fresh Belgian bookmaker quotes and MAIN/MEGA output. Global Beta does not replace or count as this European scan.
 - Production data was only read during these checks; no coupon, match result, prediction, stake, bankroll or ledger row was manually changed. No provider quota was raised and no paid infrastructure was provisioned.
+
+
 ## Remaining gates — keep progress honest
 
 1. **Authenticated Android daily scan E2E.** After reloading the app, run the daily scan and verify the new coverage report on the actual device/account: API-Football total/eligible, all discovered vs analyzed pre-match, Polish filter reasons, FootyNomad/D1/persisted additions, no duplicate fixture IDs, strict Europe/senior-men scope, complete odds pagination, fresh Belgian bookmaker quotes and the generated MAIN/MEGA report. No API key should be pasted into chat. Do not claim this gate from CI alone.
@@ -64,12 +66,12 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 
 ## Next actions for continuation
 
-- Next Highlightly Cron is expected around `2026-12-22T06:45:26Z`; it should resume the persisted `2026-12-19` cursor at offset 400, read the final 39 provider records, and clear the durable cursor (`provider_next_offset=null`, `provider_has_more_pages=false`). Verify actual scheduled evidence; do not manually trigger/reset pagination.
+- The next automatic result-sync is expected around `2026-12-22T07:00:46Z`; inspect its stored production summary and provider cooldown. Do not invoke sync manually.
+- The next Highlightly run is expected around `2026-12-22T07:15:26Z`; there is currently no durable cursor. Confirm it starts a new eligible date at offset 0 only if a new cursor is actually required.
 - Reload the Android app and perform one authenticated European daily scan. Preserve the completion toast and report; check API totals/eligible, discovered/analyzed, source additions/duplicates, Polish filter reasons, odds page completion, fresh bookmaker quotes and coupon package. Do not use Global Beta as a substitute.
 - After the two fixtures finish and independently verified results appear, inspect the real stored coupon/ledger chain via owner-authorized means and confirm finance integrity remains clean.
-- Global Beta is deployed as a separate user-triggered, analysis-only mode; the result-sync now explicitly excludes its predictions from European settlement. Keep it excluded from MAIN/MEGA/JACKPOT as well.
-- PR #444 adds an end-to-end regression test for a Global Beta-only prediction remaining pending during a verified result on an otherwise European match. It is open and must pass before this edge-case proof is treated as complete.
-- Keep this checkpoint current after every verified gate. Do not increase progress merely because a PR was merged or tests passed; the 95% target still depends on finishing pagination and completing authenticated Android/production E2E.
+- Keep PR #447 open but unmerged until its exact TypeScript TS1117 error is fixed, all CI/Workers checks pass, and its intended scope is verified.
+- Keep this checkpoint current after every verified gate. The Stage 3 target is 95.0%; production cutover remains blocked on authenticated Android E2E, real settlement/winning-payout evidence, owner-isolation/rollback proof and explicit approval.
 
 
 ## Addendum — all-discovered-fixtures scan integration (2026-12-22)
@@ -89,13 +91,18 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Exact post-merge CI #436 `50984303097`: 86 files / 959 tests PASS. Cloudflare deploy #436 `50984303106`: SUCCESS, Worker `d9fda903-dcb7-4b76-8227-df86c70b8efa`. Production health after deployment: all four D1s at 17/17, no missing tables, user data and provider odds migration markers complete, but `production_cutover=false`.
 - These code/test/deploy gates support **Stage 3 = 93.0%**. Do not interpret them as an actual Android backup/restore, authenticated full scan, production cross-owner proof, live settlement or winning payout.
 
-## Addendum — production cursor resumed and strict Tracker restore validation (2026-12-22)
+## Addendum — production cursor completed, Global Beta isolation and restore validation (2026-12-22)
 
 - Scheduled Highlightly run `2026-12-22T06:15:26Z` proved durable cursor resume: offset 200 → 400, provider total 439, 200 events parsed, 11 D1 fixture matches, 10 verified results saved, zero provider errors; 39 provider records remain. This is live scheduled production evidence, not a synthetic test.
 - PR #440 merged as `a413dc96ad6f6c0408c7497bdaf167707f58ebe6`. Exact PR CI: 88 test files / 982 tests PASS; Workers build PASS. Post-merge CI `50988272145` and Cloudflare deployment `50988272105` both SUCCESS.
 - PR #440 uses strict Tracker audit backup row validation before writes, including canonical UUID formats, owner identity, entity/source type, timestamp and note field validation. Invalid rows are rejected before D1 batch creation.
 - Production health after merge: all four D1 shards ready at 17/17 migrations; rolling finance integrity counters clean; two MAIN legs still not kicked off (19:00–20:00 UTC); `production_cutover=false`.
-- This confirms **Stage 3 = 94.0%**. The final scheduled Highlightly page (39 records) is still pending; actual Android scan/backup-restore/finance E2E and a genuine production winning payout are still outstanding.
+- The scheduled final-page run at `06:45:26Z` read the final 39/439 records from offset 400, returned `next_offset=null`, `has_more_pages=false`, and production cursor `status=none`. This confirms **Stage 3 = 95.0%**. Actual Android scan/backup-restore/finance E2E and a genuine production winning payout are still outstanding.
+
+## Open follow-up — PR #447 Global Beta forecast/reporting correction
+
+- PR #447 remains open and **not merged**. The latest head has 89 test files / 1022 tests passing, but the full CI fails in TypeScript at `server/routes/api/d1/scan/run.post.ts(1454,11)` with `TS1117: An object literal cannot have multiple properties with the same name`.
+- Do not merge or deploy this PR until the exact compiler error is resolved and CI + Workers preview pass. It changes Global Beta analysis/reporting UI, model-history gates and European/Global scope separation; it is separate from the complete European pagination gate and does not change the 95.0% score until merged and verified.
 
 ## Addendum — Global Beta isolation (2026-12-22)
 
@@ -110,7 +117,7 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 
 - PR #443 merged as `07b2c4ca873310217ba0da73f0cd270188744ca7`. Exact CI: 88 files / 1007 tests PASS; Workers build PASS; post-merge CI `50991171232` and Cloudflare deploy `50991171230` both SUCCESS. Worker `bc82822a-fefd-4d1d-a7d7-6bf62cf9a8b5`.
 - European result-sync now reads `data_coverage` in its owner-scoped prediction query and explicitly skips `global_analysis_only` rows before building settlement outcomes and coupon-linked prediction ID sets.
-- PR #444 adds a full in-memory `processMatchResult` integration scenario: a Global Beta prediction on a European fixture remains pending, no coupon is reconciled, and no stake/return ledger row is created. Exact PR CI: **88 files / 1008 tests PASS**, Workers build and Vercel Preview checks SUCCESS. PR #444 merged as `86794e698ad2a425b391f393c666072292e9305a`; post-merge CI/deploy are running at checkpoint time.
+- PR #444 adds a full in-memory `processMatchResult` integration scenario: a Global Beta prediction on a European fixture remains pending, no coupon is reconciled, and no stake/return ledger row is created. Exact PR CI: **88 files / 1008 tests PASS**, Workers build and Vercel Preview checks SUCCESS. PR #444 merged as `86794e698ad2a425b391f393c666072292e9305a`; post-merge checks `Workers Builds`, `deploy` and `validate` all SUCCESS.
 - Production health still confirms all four D1 shards ready at 17/17, no missing tables, finance counters clean and `production_cutover=false`.
 - Stage 3 remains **94.0%**: this closes a safety implementation gate, but final Highlightly pagination, Android daily scan/backup restore E2E, live production settlement and a real winning payout remain open.
 
@@ -121,3 +128,12 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - The in-memory `processMatchResult` integration harness uses a verified result on an otherwise European fixture and a Global Beta-only prediction with `global_analysis_only=true`, with no coupon leg. It asserts the prediction remains `pending`, no settled_at/profit_loss is written, coupon remains pending, and no stake/return ledger entries are created.
 - This confirms the separate Global Beta analysis-only pipeline does not settle through the European result processor. The server-side production guard was already merged/deployed in PR #443.
 - Stage 3 remains **94.0%**; actual Android scan/backup-restore/finance E2E, the final 39 Highlightly pagination records, real production coupon settlement and a genuine winning payout remain open.
+
+## Addendum — final Highlightly page completed (2026-12-22)
+
+- Scheduled production Cron `2026-12-22T06:45:26Z` completed at `06:45:34.649Z`, status `success`, `provider_cursor_resumed=true`, `provider_offset_start=400`, `provider_matches_available=439`, `provider_events_parsed_for_date=39`, `provider_pages_fetched=1`, `provider_next_offset=null`, `provider_has_more_pages=false`, `provider_errors_count=0`.
+- `/api/d1/health` now returns durable cursor `status=none`. Prior scheduled runs proved 0 → 200 and resumed 200 → 400. All 439 provider events have been processed across three genuine scheduled runs.
+- PR #446 canonical checkpoint doc merge `300890bea4a1484e89b269031a7deb658c30674d` has post-merge Moneyball CI `50993509100` SUCCESS and Cloudflare deploy `50993508987` SUCCESS.
+- Global Beta `processMatchResult` integration PR #444 has all post-merge checks SUCCESS; its pre-merge suite passed 88 test files / 1008 tests.
+- Main remains healthy: four D1 shards 17/17, no missing tables; finance integrity counters 0 mismatch/duplicate/missing; two future MAIN legs still correctly pending; `production_cutover=false`.
+- This closes the final 439-event pagination gate and supports **Stage 3 = 95.0%**. The remaining work is real Android E2E/backup-restore, real production coupon settlement plus a genuine winning payout sample, and final owner-isolation/rollback/cutover proof.
