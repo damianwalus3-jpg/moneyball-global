@@ -96,6 +96,9 @@ export function dailyCouponPackageRequestId(
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
 
+/** GLOBAL coupons remain disabled until G3 model validation and G4 production verification pass. */
+export const GLOBAL_COUPON_GENERATION_ENABLED = false;
+
 export const MIN_COUPON_EXPECTED_VALUE = 0.03;
 export const MIN_MAIN_SINGLE_ODDS = 1.4;
 export const JACKPOT_MIN_LEG_PROBABILITY = 75;
