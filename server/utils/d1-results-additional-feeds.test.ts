@@ -7,6 +7,7 @@ import {
   selectOpenLigaDbShortcut,
   parseSportScoreResults,
   fetchSportScoreResults,
+  getSportScoreUtcDatesForBrusselsDay,
 } from "./d1-results-additional-feeds";
 
 const belgianMatch = {
@@ -218,26 +219,39 @@ describe("SportScore free live/recent result feed", () => {
     expect(parseSportScoreResults({ sport: "football", matches: [{ ...row, home_score: null }] }, [match])).toEqual([]);
   });
 
-  it("fetches the public endpoint once without an API key and reports HTTP failures safely", async () => {
+  it("queries both UTC dates needed to cover one Brussels calendar day without an API key", async () => {
     const calls: string[] = [];
     const fetcher: typeof fetch = async (input) => {
       calls.push(String(input));
-      return new Response(JSON.stringify({ sport: "football", count: 1, matches: [row] }), {
+      const date = new URL(String(input)).searchParams.get("date")!;
+      return new Response(JSON.stringify({ sport: "football", date, count: 1, matches: date === "2026-12-22" ? [row] : [] }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
     };
-    const result = await fetchSportScoreResults([match], fetcher);
-    expect(calls).toEqual([
-      "https://sportscore.com/api/widget/matches/?sport=football&limit=50&src=moneyball-global",
-    ]);
+    expect(getSportScoreUtcDatesForBrusselsDay("2026-12-22")).toEqual(["2026-12-21", "2026-12-22"]);
+    const result = await fetchSportScoreResults(["2026-12-21", "2026-12-22"], [match], fetcher);
+    expect(calls).toHaveLength(2);
+    expect(calls.every((url) => url.includes("/api/v1/fixtures/") && url.includes("limit=500") && url.includes("src=moneyball-global"))).toBe(true);
     expect(result.itemsReceived).toBe(1);
     expect(result.fixtures).toHaveLength(1);
+    expect(result.datesQueried).toEqual(["2026-12-21", "2026-12-22"]);
     expect(result.errors).toEqual([]);
+  });
 
-    const failed = await fetchSportScoreResults([match], async () => new Response("limited", { status: 429 }));
+  it("normalizes the provider's country-prefixed competition labels", () => {
+    const countryPrefixed = { ...row, competition: "Aruba Division Di Honor" };
+    const fixture = parseSportScoreResults({ sport: "football", matches: [countryPrefixed] }, [{
+      ...match,
+      competition: "Division Di Honor",
+    }]);
+    expect(fixture).toHaveLength(1);
+  });
+
+  it("reports provider HTTP 429 as a source error without returning unverified results", async () => {
+    const failed = await fetchSportScoreResults(["2026-12-21"], [match], async () => new Response("limited", { status: 429 }));
     expect(failed.fixtures).toEqual([]);
-    expect(failed.errors[0]).toContain("SportScore HTTP 429");
+    expect(failed.errors[0]).toContain("SportScore 2026-12-21 HTTP 429");
   });
 });
 
