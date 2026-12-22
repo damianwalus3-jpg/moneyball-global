@@ -66,8 +66,11 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   const isMarkedPartialMega = couponType === "MEGA" &&
     targetLegs === 1 &&
     notes?.startsWith("MEGA_PARTIAL_SINGLE_V1") === true;
+  if (targetLegs === 1 && couponType === "MEGA" && !isMarkedPartialMega) {
+    throw new Error("Kupon MEGA z jednym zdarzeniem wymaga jawnego znacznika częściowego.");
+  }
   if (targetLegs === 1 && couponType !== "MAIN" && !isMarkedPartialMega) {
-    throw new Error("Kupon jednokrotny wymaga MAIN albo jawnie oznaczonego MEGA częściowego.");
+    throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
   const scanRunIdValue = opts["scanRunId"];
   const scanRunId =
