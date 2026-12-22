@@ -228,3 +228,11 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - For existing frozen predictions, the scan now matches current quotes for the exact market/selection, stores a separate fresh decision snapshot and up to 30 matching options, and clears stale snapshot fields if no eligible current quote exists. Historical locked `odds` and `odds_*` audit fields remain unchanged.
 - Metadata update is owner-, match-, market-, selection-, locked-odds-, pending-settlement- and unverified-scoped. The update does not alter verdict, probability, EV thresholds, or coupon approval.
 - Helper regression tests cover snapshot creation, clearing stale evidence, and >30 options truncation. Full CI on this latest-main branch is pending. Stage 3 stays at **94.0%** until CI, deployment, and a second authenticated Android Europe scan confirm actual coupon behavior.
+
+
+### CI follow-up — TypeScript declaration-order correction
+
+- CI run #3331 on the initial PR #458 head: 89/89 test files and 1059/1059 tests passed; the type-check then failed because `matchingQuotes` and `toDecisionQuoteSnapshotOption` were declared after the frozen-prediction branch that now uses them.
+- Corrected the declaration order in `server/routes/api/d1/scan/run.post.ts` by moving both declarations above that branch. Commit: `0044d511a80f6f77b36b11b9b17732b87009f444`.
+- The original CI failure is therefore understood and a code correction is committed. A fresh workflow run for the corrected SHA has not yet appeared in GitHub Actions; do not merge or deploy until CI re-runs and TypeScript/build/Cron/Wrangler checks pass.
+- Production end-to-end verification is still outstanding. Stage 3 remains **94.0%**.
