@@ -5,6 +5,7 @@ import {
   jsonResponse,
   parseJson,
   validOrigin,
+  type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
 import {
   calculateCouponOdds,
