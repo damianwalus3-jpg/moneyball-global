@@ -156,6 +156,19 @@ export function parseEspnResults(payload: unknown, league: string): PublicScoreF
     const homeName = String(homeTeam?.["displayName"] ?? homeTeam?.["name"] ?? "");
     const awayName = String(awayTeam?.["displayName"] ?? awayTeam?.["name"] ?? "");
     const kickoff = typeof event["date"] === "string" ? event["date"] : null;
+    const season = event["season"] as Record<string, unknown> | undefined;
+    const notes = Array.isArray(competition?.["notes"])
+      ? (competition?.["notes"] as Array<Record<string, unknown>>).map((note) => String(note?.["headline"] ?? "")).join(" ")
+      : "";
+    const scopeText = [
+      event["name"],
+      homeName,
+      awayName,
+      season?.["name"],
+      season?.["slug"],
+      notes,
+    ].map((value) => String(value ?? "")).join(" ");
+    if (/\b(?:women|womens|woman|female|girls?|youth|academy|reserves?|under[\s-]*\d{2}|u(?:15|16|17|18|19|20|21|23))\b/i.test(scopeText)) continue;
     if (!id || !homeName || !awayName || !kickoff) continue;
     output.push({
       source: "ESPN",

@@ -14,6 +14,30 @@ export function selectD1SupportedEspnLeagues(needs: EspnLeagueNeed[]): string[] 
   return selectEspnLeagues(needs).filter((league) => !UNAVAILABLE_D1_ESPN_SLUGS.has(league));
 }
 
+export function mergeD1EspnFixtureObservations(...groups: PublicScoreFixture[][]): PublicScoreFixture[] {
+  const output: PublicScoreFixture[] = [];
+  const exactById = new Map<string, Set<string>>();
+  const fingerprint = (fixture: PublicScoreFixture) => JSON.stringify([
+    fixture.status_short,
+    fixture.kickoff_at,
+    fixture.home_team,
+    fixture.away_team,
+    fixture.home_score,
+    fixture.away_score,
+  ]);
+  for (const fixture of groups.flat()) {
+    const id = String(fixture.fixture_id ?? fixture.external_match_id ?? "");
+    const key = id || fingerprint(fixture);
+    const known = exactById.get(key) ?? new Set<string>();
+    const value = fingerprint(fixture);
+    if (known.has(value)) continue;
+    known.add(value);
+    exactById.set(key, known);
+    output.push(fixture);
+  }
+  return output;
+}
+
 function shouldUseEspnHostFallback(status: number): boolean {
   return status === 403 || status === 429 || status >= 500;
 }

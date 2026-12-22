@@ -25,6 +25,13 @@ interface SportScoreEnvelope {
   matches?: SportScoreMatch[];
 }
 
+interface SportScoreWidgetEnvelope {
+  sport?: string;
+  count?: number;
+  matches?: SportScoreMatch[];
+  updated?: string;
+}
+
 type SportScoreDueMatch = D1ResultMatchIdentity & {
   country?: string;
   competition?: string;
@@ -171,6 +178,47 @@ export function parseSportScoreResults(
 }
 
 /**
+ * Parses the documented live/recent widget feed. Widget events are grouped by
+ * their own UTC date and then passed through the same strict country,
+ * competition, ordered-team, kickoff and senior-men matcher as daily pages.
+ */
+export function parseSportScoreWidgetResults(
+  payload: unknown,
+  matches: SportScoreDueMatch[],
+): PublicScoreFixture[] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
+  const envelope = payload as SportScoreWidgetEnvelope;
+  if (String(envelope.sport ?? "").toLowerCase() !== "football") return [];
+  if (!Array.isArray(envelope.matches) || envelope.matches.length > 50) return [];
+  if (!Number.isSafeInteger(envelope.count) || envelope.count !== envelope.matches.length || envelope.count > 50) return [];
+
+  const byDate = new Map<string, SportScoreMatch[]>();
+  for (const row of envelope.matches) {
+    const kickoff = parseKickoff(row?.time);
+    if (!kickoff) continue;
+    const date = kickoff.slice(0, 10);
+    const group = byDate.get(date) ?? [];
+    group.push(row);
+    byDate.set(date, group);
+  }
+
+  const output: PublicScoreFixture[] = [];
+  for (const [date, events] of byDate) {
+    const dailyMatches = matches.filter((match) => {
+      const timestamp = Date.parse(String(match.kickoff_at ?? ""));
+      return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === date;
+    });
+    output.push(...parseSportScoreResults({
+      sport: "football",
+      date,
+      count: events.length,
+      matches: events,
+    }, dailyMatches, date));
+  }
+  return output;
+}
+
+/**
  * Fetches one daily page for every UTC day represented by the due matches.
  * The free SportScore API allows up to 200 matches per day, ~10,000 calls/day
  * per IP, and requires visible "Powered by SportScore" attribution.
@@ -178,7 +226,13 @@ export function parseSportScoreResults(
 export async function fetchSportScoreResults(
   matches: SportScoreDueMatch[],
   fetcher: typeof fetch = fetch,
-): Promise<{ fixtures: PublicScoreFixture[]; datesQueried: string[]; errors: string[] }> {
+): Promise<{
+  fixtures: PublicScoreFixture[];
+  datesQueried: string[];
+  errors: string[];
+  widgetQueried: boolean;
+  widgetFixturesReceived: number;
+}> {
   const dates = [...new Set(matches.flatMap((match) => {
     const timestamp = Date.parse(String(match.kickoff_at ?? ""));
     return Number.isFinite(timestamp) ? [new Date(timestamp).toISOString().slice(0, 10)] : [];
@@ -229,5 +283,51 @@ export async function fetchSportScoreResults(
     }
   }
 
-  return { fixtures, datesQueried: dates, errors };
+  let widgetQueried = false;
+  let widgetFixtures: PublicScoreFixture[] = [];
+  if (matches.length > 0) {
+    widgetQueried = true;
+    try {
+      const url = new URL("https://sportscore.com/api/widget/matches/");
+      url.searchParams.set("sport", "football");
+      url.searchParams.set("limit", "50");
+      url.searchParams.set("src", "moneyball-global");
+      const response = await fetcher(url.toString(), {
+        headers: {
+          "Accept": "application/json",
+          "User-Agent": "MoneyballGlobal/2.0 (+https://github.com/damianwalus3-jpg/moneyball-global)",
+        },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      widgetFixtures = parseSportScoreWidgetResults(await response.json(), matches);
+    } catch (error) {
+      errors.push(
+        "SportScore live widget: " +
+        (error instanceof Error ? error.message.slice(0, 200) : "request_failed"),
+      );
+    }
+  }
+
+  // The same match can occur in both daily and widget feeds. Collapse only
+  // byte-equivalent observations; preserve conflicting duplicates so the
+  // settlement selector fails closed instead of hiding a disagreement.
+  const combined = [...fixtures];
+  for (const candidate of widgetFixtures) {
+    const sameId = combined.filter((item) => item.fixture_id === candidate.fixture_id);
+    const fingerprint = (item: PublicScoreFixture) => JSON.stringify([
+      item.status_short, item.kickoff_at, item.home_team, item.away_team,
+      item.home_score, item.away_score,
+    ]);
+    if (sameId.some((item) => fingerprint(item) === fingerprint(candidate))) continue;
+    combined.push(candidate);
+  }
+
+  return {
+    fixtures: combined,
+    datesQueried: dates,
+    errors,
+    widgetQueried,
+    widgetFixturesReceived: widgetFixtures.length,
+  };
 }

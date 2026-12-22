@@ -9,7 +9,6 @@ interface TheSportsDbEvent {
   idAPIfootball?: string | number;
   strSport?: string;
   strTimestamp?: string;
-  dateEvent?: string;
   strHomeTeam?: string;
   strAwayTeam?: string;
   intHomeScore?: string | number | null;
@@ -81,8 +80,7 @@ function mapTheSportsDbStatus(value: unknown): string {
   if (/POSTPON/.test(status)) return "PST";
   if (/CANCEL/.test(status)) return "CANC";
   if (/ABANDON/.test(status)) return "ABD";
-  if (/^(?:1H|2H|HT|ET|BT|P|LIVE)$/.test(status)) return "LIVE";
-  if (/LIVE|IN.?PROGRESS|HALF.?TIME|SUSPENDED|INTERRUPTED/.test(status)) return "LIVE";
+  if (/LIVE|IN.?PROGRESS|HALF.?TIME/.test(status)) return "LIVE";
   return "NS";
 }
 
@@ -135,61 +133,6 @@ export function parseTheSportsDbResult(
   return output;
 }
 
-export function parseTheSportsDbDayResults(
-  payload: unknown,
-  matches: Array<D1ResultMatchIdentity & { country?: string; competition?: string }>,
-  requestedDate: string,
-): PublicScoreFixture[] {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
-  const raw = (payload as { events?: TheSportsDbEvent[] | null }).events;
-  const events = Array.isArray(raw) ? raw : [];
-  const identities = new Map<string, D1ResultMatchIdentity>();
-  for (const match of matches) {
-    const key = [
-      String(match.external_id ?? ""),
-      canonicalTeamName(match.home_team),
-      canonicalTeamName(match.away_team),
-      String(match.kickoff_at ?? ""),
-    ].join("|");
-    if (!identities.has(key)) identities.set(key, match);
-  }
-  const byApiFootballId = new Map<string, D1ResultMatchIdentity[]>();
-  for (const match of identities.values()) {
-    const id = String(match.external_id ?? "");
-    if (!/^\d+$/.test(id)) continue;
-    const values = byApiFootballId.get(id) ?? [];
-    values.push(match);
-    byApiFootballId.set(id, values);
-  }
-  const output: PublicScoreFixture[] = [];
-  for (const event of events) {
-    if (!event || String(event.dateEvent ?? "") !== requestedDate) continue;
-    if (String(event.strSport ?? "").toLowerCase() !== "soccer") continue;
-    const apiId = String(event.idAPIfootball ?? "");
-    const candidates = byApiFootballId.get(apiId) ?? [];
-    if (candidates.length !== 1) continue;
-    output.push(...parseTheSportsDbResult({ event: [event] }, candidates[0]!));
-  }
-  return output;
-}
-
-export async function fetchTheSportsDbDayResults(
-  date: string,
-  matches: Array<D1ResultMatchIdentity & { country?: string; competition?: string }>,
-  fetcher: typeof fetch = fetch,
-): Promise<PublicScoreFixture[]> {
-  if (matches.length === 0) return [];
-  const url = new URL("https://www.thesportsdb.com/api/v1/json/123/eventsday.php");
-  url.searchParams.set("d", date);
-  url.searchParams.set("s", "Soccer");
-  const response = await fetcher(url.toString(), {
-    headers: { "Accept": "application/json", "User-Agent": "MoneyballGlobal/2.0" },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error("TheSportsDB HTTP " + response.status);
-  return parseTheSportsDbDayResults(await response.json(), matches, date);
-}
-
 function toTheSportsDbSearchName(value: string): string {
   const normalized = normalizeResultTeam(value);
   return THE_SPORTS_DB_ALIASES[normalized] ?? value;
@@ -218,31 +161,50 @@ export async function fetchTheSportsDbResult(
   return parseTheSportsDbResult(await response.json(), match);
 }
 
-export function selectOpenLigaDbShortcut(match: Pick<D1ResultMatchIdentity, "home_team" | "away_team"> & { country?: string; competition?: string }): string | null {
+export function selectOpenLigaDbShortcut(
+  match: Pick<D1ResultMatchIdentity, "home_team" | "away_team" | "kickoff_at"> & {
+    country?: string;
+    competition?: string;
+  },
+): string | null {
   const country = normalizeResultTeam(match.country);
   const competition = normalizeResultTeam(match.competition);
-  if (!country || !competition || /\b(?:women|woman|female|u\d{2}|youth|academy|reserves?)\b/i.test(competition)) return null;
+  const kickoff = typeof match.kickoff_at === "string" ? match.kickoff_at : "";
+  const seasonDate = kickoff.slice(0, 10);
+  const hasValidSeasonDate = /^\d{4}-\d{2}-\d{2}$/.test(seasonDate) &&
+    Number.isFinite(Date.parse(seasonDate + "T12:00:00Z"));
+
+  // Exact live-verified OpenLigaDB competition shortcuts for the 2026/27 season.
+  // UEFA competitions are matched by competition title, not a club's country.
+  if (/\bchampions league\b/.test(competition) && !/\bwomen|female\b/.test(competition)) {
+    return hasValidSeasonDate ? "ucl" : null;
+  }
+  if (/\bconference league\b/.test(competition) && !/\bwomen|female\b/.test(competition)) {
+    return hasValidSeasonDate ? "uecl" + openLigaDbSeason(seasonDate) : null;
+  }
+  if (/\beuropa league\b/.test(competition) && !/\bwomen|female\b/.test(competition)) {
+    return hasValidSeasonDate ? "uel" + openLigaDbSeason(seasonDate) : null;
+  }
 
   if (country === "germany" || country === "deutschland") {
-    if (/\b(?:dfb pokal|dfb cup)\b/.test(competition)) return "dfb";
+    if (/\bdfb\s*pokal\b|\bgerman cup\b/.test(competition)) return "dfb";
     if (/\b2\s*bundesliga\b/.test(competition) || competition === "2 bundesliga") return "bl2";
     if (/\b3\s*liga\b/.test(competition) || competition === "3 liga") return "bl3";
     if (competition.includes("bundesliga")) return "bl1";
+    return null;
   }
 
-  if ((country === "england" || country === "united kingdom") &&
-      /^(?:english )?premier league(?: 2026 2027)?$/.test(competition)) return "pl";
+  if (country === "england" || country === "eng") {
+    if (/\bpremier league\b/.test(competition) && !/\bwomen|female\b/.test(competition)) return "pl";
+  }
 
-  if ((country === "netherlands" || country === "holland") &&
-      /^(?:dutch )?eredivisie(?: 2026 2027)?$/.test(competition)) return "ere";
+  if (country === "netherlands" || country === "holland") {
+    if (/\beredivisie\b/.test(competition) && !/\bwomen|female\b/.test(competition)) return "ere";
+  }
 
-  // Current-season slugs verified against the OpenLigaDB 2026/27 catalogue
-  // and live getmatchdata responses on 2026-12-22.
-  if (/\b(?:uefa )?champions league\b/.test(competition)) return "ucl";
-  if (/\b(?:uefa )?europa league\b/.test(competition) && !competition.includes("conference")) return "uel2026";
-  if (/\b(?:uefa )?(?:europa )?conference league\b/.test(competition)) return "uecl2026";
   return null;
 }
+
 export function openLigaDbSeason(date: string): number {
   const parsed = new Date(date + "T12:00:00Z");
   if (!Number.isFinite(parsed.getTime())) return new Date().getUTCFullYear();
@@ -269,7 +231,7 @@ function parseOpenLigaDbMatch(
   const matchTime = Date.parse(String(match.kickoff_at ?? ""));
   const eventTime = Date.parse(kickoff);
   if (!Number.isFinite(matchTime) || !Number.isFinite(eventTime) ||
-    Math.abs(matchTime - eventTime) > 3 * 60 * 60 * 1000) return [];
+    Math.abs(matchTime - eventTime) > 6 * 60 * 60 * 1000) return [];
 
   const finalResult = (event.matchResults ?? []).find((result) =>
     String(result.resultTypeKind ?? "").toLowerCase() === "after90minutes"
@@ -303,66 +265,6 @@ export function parseOpenLigaDbResults(
     for (const match of matches) output.push(...parseOpenLigaDbMatch(event, match));
   }
   return output;
-}
-
-export async function fetchOpenLigaDbResultsForMatches(
-  matches: Array<D1ResultMatchIdentity & { country?: string; competition?: string }>,
-  fetcher: typeof fetch = fetch,
-): Promise<{ fixtures: PublicScoreFixture[]; leaguesQueried: string[]; errors: string[] }> {
-  const uniqueMatches = new Map<string, D1ResultMatchIdentity>();
-  for (const match of matches) {
-    const key = [
-      String(match.external_id ?? ""),
-      canonicalTeamName(match.home_team),
-      canonicalTeamName(match.away_team),
-      String(match.kickoff_at ?? ""),
-    ].join("|");
-    if (!uniqueMatches.has(key)) uniqueMatches.set(key, match);
-  }
-
-  const groups = new Map<string, { shortcut: string; season: number; matches: D1ResultMatchIdentity[] }>();
-  for (const match of uniqueMatches.values()) {
-    const shortcut = selectOpenLigaDbShortcut(match as D1ResultMatchIdentity & { country?: string; competition?: string });
-    if (!shortcut) continue;
-    const parsedKickoff = Date.parse(String(match.kickoff_at ?? ""));
-    if (!Number.isFinite(parsedKickoff)) continue;
-    const brusselsDate = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Europe/Brussels",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date(parsedKickoff));
-    const season = openLigaDbSeason(brusselsDate);
-    const key = shortcut + "|" + season;
-    const group = groups.get(key) ?? { shortcut, season, matches: [] };
-    group.matches.push(match);
-    groups.set(key, group);
-  }
-
-  const groupEntries = [...groups.entries()];
-  const leaguesQueried = [...new Set(groupEntries.map(([, group]) => group.shortcut))];
-  const responses = await Promise.allSettled(groupEntries.map(async ([key, group]) => {
-    const url = "https://api.openligadb.de/getmatchdata/" +
-      encodeURIComponent(group.shortcut) + "/" + group.season;
-    const response = await fetcher(url, {
-      headers: { "Accept": "application/json", "User-Agent": "MoneyballGlobal/2.0" },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new Error("OpenLigaDB " + key + " HTTP " + response.status);
-    return parseOpenLigaDbResults(await response.json(), group.matches);
-  }));
-
-  const fixtures: PublicScoreFixture[] = [];
-  const errors: string[] = [];
-  for (let index = 0; index < responses.length; index += 1) {
-    const response = responses[index];
-    const entry = groupEntries[index];
-    if (!response || !entry) continue;
-    if (response.status === "fulfilled") fixtures.push(...response.value);
-    else errors.push("OpenLigaDB " + entry[0] + ": " +
-      (response.reason instanceof Error ? response.reason.message : "request_failed"));
-  }
-  return { fixtures, leaguesQueried, errors };
 }
 
 export async function fetchOpenLigaDbResults(
