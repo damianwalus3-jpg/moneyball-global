@@ -8,6 +8,7 @@ import {
   getD1PendingResultCutoffIso,
   isD1PendingSettlementStatus,
   isD1RejectedPredictionForSettlement,
+  isD1GlobalAnalysisOnlyPrediction,
   isD1PendingCouponLegStatus,
   type D1ResultMatchIdentity,
 } from "./d1-results-settlement";
@@ -84,6 +85,7 @@ interface PendingPrediction {
   settlement_status: string | null;
   verdict: string | null;
   decision_status: string | null;
+  data_coverage: string | null;
 }
 
 interface CouponRow {
@@ -843,13 +845,17 @@ async function updatePredictionsForMatch(
   const unsupportedMarketSelections: Record<string, number> = {};
   for (const store of stores) {
     const rows = await store.db.prepare(
-      "SELECT id, owner_id, match_id, market, selection, prediction_type, pick, odds, stake, settlement_status, verdict, decision_status FROM predictions " +
+      "SELECT id, owner_id, match_id, market, selection, prediction_type, pick, odds, stake, settlement_status, verdict, decision_status, data_coverage FROM predictions " +
       "WHERE owner_id = ? AND match_id = ?",
     ).bind(match.owner_id, match.id).all<PendingPrediction>();
     const predictionRows = rows.results ?? [];
     found += predictionRows.length;
     const statements = [];
     for (const prediction of predictionRows) {
+      // Global Beta is analysis-only, not a result-settlement candidate.
+      // Keep it out of outcomes and predictionIds so no coupon leg can be
+      // resolved through this European match-result pipeline.
+      if (isD1GlobalAnalysisOnlyPrediction(prediction.data_coverage)) continue;
       predictionIds.add(prediction.id);
       const isPending = isD1PendingSettlementStatus(prediction.settlement_status);
       if (isPending && isD1RejectedPredictionForSettlement(prediction.verdict, prediction.decision_status)) {
