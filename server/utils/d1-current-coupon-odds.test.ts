@@ -157,7 +157,7 @@ describe("selectFreshDecisionQuoteForCoupon", () => {
         ],
       },
     };
-    expect(selectScanDecision(prediction, 1.4)?.id).toBe("pinnacle-higher-ev");
+    expect(selectScanDecision(prediction, 1.4)?.id).toBe("unibet-qualified");
     expect(selectScanDecision(prediction, 1.4)?.odds).toBe(1.5);
   });
 
