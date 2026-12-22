@@ -103,6 +103,63 @@ describe("current decision quote snapshots", () => {
   });
 });
 
+describe("current decision quote snapshots", () => {
+  const quote = {
+    id: "quote-current",
+    odds: 1.72,
+    provider: "API-Football",
+    bookmaker: "Unibet Belgium",
+    phase: "prematch",
+    suspended: false,
+    mapped_market: "1X2",
+    mapped_selection: "1",
+    captured_at: "2026-12-22T08:59:00.000Z",
+    provider_polled_at: "2026-12-22T08:59:00.000Z",
+    price_timestamp: "2026-12-22T08:58:00.000Z",
+  };
+
+  it("stores a new same-scan quote separately from the immutable first-price lock", () => {
+    const snapshot = buildDecisionQuoteSnapshotCoverage(
+      quote, [quote], "2026-12-22T09:00:00.000Z", "1X2", "1",
+    );
+    expect(snapshot).toMatchObject({
+      decision_quote_status: "FRESH_CONFIRMED",
+      decision_quote_id: "quote-current",
+      decision_quote_odds: 1.72,
+      decision_quote_bookmaker: "Unibet Belgium",
+      decision_quote_market: "1X2",
+      decision_quote_selection: "1",
+      decision_quote_decided_at: "2026-12-22T09:00:00.000Z",
+      decision_quote_options_complete: true,
+    });
+  });
+
+  it("clears an older decision snapshot when the current scan has no matching quote", () => {
+    const snapshot = buildDecisionQuoteSnapshotCoverage(
+      null, [], "2026-12-22T09:00:00.000Z", "1X2", "1",
+    );
+    expect(snapshot).toMatchObject({
+      decision_quote_status: "NO_FRESH_QUOTE",
+      decision_quote_id: null,
+      decision_quote_odds: null,
+      decision_quote_options: [],
+    });
+  });
+
+  it("marks the alternatives incomplete when more than thirty were captured", () => {
+    const options = Array.from({ length: 31 }, (_, index) => ({
+      ...quote,
+      id: "quote-" + index,
+      odds: 1.5 + index / 100,
+    }));
+    const snapshot = buildDecisionQuoteSnapshotCoverage(
+      quote, options, "2026-12-22T09:00:00.000Z", "1X2", "1",
+    );
+    expect(snapshot["decision_quote_options_complete"]).toBe(false);
+    expect((snapshot["decision_quote_options"] as unknown[]).length).toBe(30);
+  });
+});
+
 describe("D1 first-confirmed-price locking", () => {
   it("recognizes an already locked pre-match quote from any bookmaker", () => {
     expect(asFrozenPredictionQuote(make())?.odds).toBe(1.85);
