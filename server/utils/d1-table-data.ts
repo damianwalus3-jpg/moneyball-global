@@ -1,4 +1,5 @@
 import { predictionShardForUuid, type PredictionShard } from "./d1-shards";
+import type { TableName } from "../../src/lib/types";
 
 export interface D1TablePageResult {
   rows: Record<string, unknown>[];
@@ -91,4 +92,41 @@ export function partitionD1PredictionRows(
     placement[shard].push(row);
   }
   return placement;
+}
+
+
+/**
+ * Validate and scope one restored D1 row before any batch write.
+ * The authenticated session owner is authoritative; backup owner IDs can
+ * never redirect a restore into another account.
+ */
+export function normalizeD1ImportRow(
+  table: TableName,
+  row: Record<string, unknown>,
+  ownerId: string,
+  columns: readonly string[],
+): Record<string, unknown> | null {
+  const id = row["id"];
+  if (typeof id !== "string" || !id.trim() || id.length > 128) {
+    throw new Error("IMPORT_ROW_ID_REQUIRED");
+  }
+  if (table === "moneyball_tracker_categories" &&
+      (row["is_system"] === true || Number(row["is_system"] ?? 0) === 1 || row["owner_id"] === null)) {
+    return null;
+  }
+  if (row["owner_id"] !== undefined && String(row["owner_id"]) !== ownerId) {
+    throw new Error("IMPORT_ROW_WRONG_OWNER");
+  }
+  const available = new Set(columns);
+  if (!available.has("id") || !available.has("owner_id")) throw new Error("D1_TARGET_SCHEMA_UNAVAILABLE");
+
+  const normalized: Record<string, unknown> = {};
+  for (const column of columns) {
+    if (column === "owner_id") {
+      normalized[column] = ownerId;
+    } else if (Object.prototype.hasOwnProperty.call(row, column)) {
+      normalized[column] = row[column];
+    }
+  }
+  return normalized;
 }
