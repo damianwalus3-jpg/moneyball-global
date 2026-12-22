@@ -1382,16 +1382,16 @@ export default defineHandler(async(event)=>{
           // Preserve the first market snapshot once one has been stored.
           const needsMarketConsensusSnapshot=Boolean(marketConsensusSnapshot&&!existingCoverage["market_consensus_snapshot"]);
         const matchingQuotes=available.filter(q=>
-          String(q.mapped_market).toUpperCase()===pick.market&&
-          String(q.mapped_selection).toUpperCase()===pick.selection
+          String(q.mapped_market??"").toUpperCase()===pick.market&&
+          String(q.mapped_selection??"")===pick.selection
         );
         const toDecisionQuoteSnapshotOption=(option:typeof matchingQuotes[number])=>({
-          id:String(option.id??""),
+          id:[option.provider,option.bookmaker,option.mapped_market,option.mapped_selection,option.odds,option.captured_at].map(value=>String(value??"")).join("|"),
           odds:Number(option.odds),
           provider:String(option.provider??""),
           bookmaker:String(option.bookmaker??""),
           phase:String(option.phase??""),
-          suspended:option.suspended===true||Number(option.suspended)===1,
+          suspended:option.suspended===true||String(option.suspended??"").toLowerCase()==="true"||Number(option.suspended)===1,
           mapped_market:String(option.mapped_market??""),
           mapped_selection:String(option.mapped_selection??""),
           captured_at:String(option.captured_at??""),
@@ -1505,7 +1505,7 @@ export default defineHandler(async(event)=>{
           odds_suspended:lockedQuote?false:null,odds_source_url:frozen?(existingCoverage["odds_source_url"]??null):null,
           odds_locked:lockedQuote!=null,odds_lock_policy:lockedQuote?"FIRST_CONFIRMED_PREMATCH_SNAPSHOT":null,
           odds_locked_at:lockedQuote?(frozen?String(existingCoverage["odds_locked_at"]??now):now):null,
-          odds_quote_id:lockedQuote?(frozen?String(existingCoverage["odds_quote_id"]??lockedQuote.id):String(lockedQuote.id)):null,
+          odds_quote_id:lockedQuote?(frozen?String(existingCoverage["odds_quote_id"]??""):toDecisionQuoteSnapshotOption(quote as typeof matchingQuotes[number]).id):null,
           ...buildDecisionQuoteSnapshotCoverage(
             quote?toDecisionQuoteSnapshotOption(quote):null,
             quote?matchingQuotes.map(toDecisionQuoteSnapshotOption):[],
@@ -1554,7 +1554,7 @@ export default defineHandler(async(event)=>{
               ).bind(
                 scanModelVersion,pick.probability,
                 null,
-                verdict,rationale,now,(frozen?frozen.odds:quote?.odds??null),globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
+                verdict,rationale,now,(frozen?Number(frozen.odds):quote?Number(quote.odds):null),globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
                 verdict,rejection,scanId,STAKE,historicalPotentialReturn,decisionStatus,
                 reusableUnpriced.id,user.id,match.id,scanModelVersion,pick.market,pick.selection,String(reusableUnpriced.rejection_reason??""),reusableUnpriced.odds
               ),
@@ -1570,7 +1570,7 @@ export default defineHandler(async(event)=>{
           ).bind(
             crypto.randomUUID(),user.id,match.id,scanModelVersion,pick.market,pick.selection,pick.probability,
             null,
-            verdict,rationale,now,quote?.odds??null,globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
+            verdict,rationale,now,quote?Number(quote.odds):null,globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",JSON.stringify(coverageData),marketType,pick.selection,
             verdict,rejection,scanId,STAKE,historicalPotentialReturn,decisionStatus
           ));
           if(globalAnalysisOnly)globalAnalysisForecastsCreated++;
