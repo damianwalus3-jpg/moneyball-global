@@ -236,3 +236,13 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Corrected the declaration order in `server/routes/api/d1/scan/run.post.ts` by moving both declarations above that branch. Commit: `0044d511a80f6f77b36b11b9b17732b87009f444`.
 - The original CI failure is therefore understood and a code correction is committed. A fresh workflow run for the corrected SHA has not yet appeared in GitHub Actions; do not merge or deploy until CI re-runs and TypeScript/build/Cron/Wrangler checks pass.
 - Production end-to-end verification is still outstanding. Stage 3 remains **94.0%**.
+
+
+### Latest continuation — CI #3334 and preview/deploy distinction
+
+- Rechecked PR #458: open, mergeable, 6 commits, 4 changed files; head SHA `d1dd113aaf38e75b87722bba96fdfbcdc4bd2c7c`; base `main` unchanged from branch point, no behind commits at this check.
+- GitHub Actions Moneyball CI run #3334 (run ID `51007916045`) is now active for corrected head. All setup, dependency, geographic scope, token, team normalization, CET conversion, result sync, fresh odds, missing-key guard, Supabase type dependency and D1 utility validation steps have passed so far. Main test step is in progress; TypeScript, build, Cron and Wrangler dry-run are still pending. No PASS claim for the overall run yet.
+- Vercel deployment is blocked by its free-plan daily API deployment limit (more than 100; retry after 24 hours). This does not indicate a code build failure.
+- Cloudflare PR comment confirms a preview was deployed for earlier SHA `96e3cac`, not the latest corrected SHA `d1dd113`; do not treat it as validation of the latest fix or production deployment.
+- PR #458 remains open and unmerged. Do not merge until CI #3334 passes and Cloudflare preview for corrected head is verified. Do not deploy production or claim end-to-end coupon success until a fresh authenticated Europe scan verifies the snapshot and coupon flow.
+- Stage 3 remains **94.0%**. This checkpoint supersedes earlier note saying no fresh run had appeared; #3334 is now running.
