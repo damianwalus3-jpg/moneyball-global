@@ -662,16 +662,16 @@ function Mecze(){
  const liveMatches=matches.filter(match=>["live","inplay","1h","2h","ht","et","p"].includes(String(match["status"]??"").toLowerCase())).length;
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
-  <PageHeader eyebrow={scanScope==="global"?"Global Beta · terminarz światowy · analiza eksperymentalna":"Terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
-   description={scanScope==="global"?"GLOBAL BETA: światowe krajowe ligi i puchary seniorów mężczyzn oraz wybrane rozgrywki klubowe. Ten tryb pobiera terminarz i analizuje tylko zweryfikowaną historię tej samej drużyny i kraju; nie pobiera kursów, nie zatwierdza typów i nie generuje kuponów.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
+  <PageHeader eyebrow={scanScope==="global"?"GLOBAL · terminarz światowy · kursy i kupony":"Terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
+   description={scanScope==="global"?"GLOBAL: światowe ligi krajowe poziomu 1–2, wybrane puchary i rozgrywki klubowe seniorów mężczyzn. Historia modelu jest izolowana według kraju i rozgrywek; kursy oraz kupony GLOBAL mają osobny zakres od EUROPA.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
    actions={<div className="flex flex-col items-end gap-1">
     <div className="flex gap-1">
      <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>{setScanScope("europe");setGlobalHistoryEnabled(false);}} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Europa</Button>
-     <Button size="sm" variant={scanScope==="global"?"default":"outline"} onClick={()=>setScanScope("global")} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Global · Beta</Button>
+     <Button size="sm" variant={scanScope==="global"?"default":"outline"} onClick={()=>setScanScope("global")} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Global</Button>
     </div>
     {scanScope==="global"&&<label className="flex w-full items-start gap-2 rounded-lg border border-border p-2 text-left text-xs leading-5">
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
-     <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Opcjonalne zapytania do historii ostatnich 10 meczów drużyn. Maksymalnie 10 zapytań historii na skan, tylko przy potwierdzonym limicie dziennym i minutowym; cache 12 godzin. Nie pobiera kursów ani nie tworzy kuponów.</span>
+     <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Opcjonalne zapytania do historii ostatnich 10 meczów drużyn. Maksymalnie 10 zapytań historii na skan, tylko przy potwierdzonym limicie dziennym i minutowym; cache 12 godzin. Kursy i kupony GLOBAL są zapisywane w osobnym zakresie; obowiązują te same progi jakości co w EUROPA.</span>
     </label>}
     <Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null||(scanScope==="global"&&oddsContinuation.pending)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":scanScope==="global"?(globalHistoryEnabled?"Uruchom Global Beta + historię":"Uruchom Global Beta"):oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
     {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}
@@ -685,7 +685,7 @@ function Mecze(){
     <Badge variant={apiKeySaved?"success":"warning"}>{apiKeySaved?"ZAPISANY":"WYMAGANY"}</Badge>
    </summary>
    <div className="space-y-3 border-t border-border p-3 sm:p-4">
-    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"Global Beta pobiera terminarz i katalog rozgrywek. Opcjonalne uzupełnianie historii pobiera do 20 ostatnich zakończonych meczów na drużynę (od 2024 r.), maksymalnie 10 zapytań /fixtures?team=... na skan i tylko przy potwierdzonych limitach API. Nie pobiera kursów ani prognoz Pro. Przy nieznanym limicie zapytania historii są pomijane.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
+    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"GLOBAL pobiera terminarz i świeże kursy bukmacherskie. Opcjonalne uzupełnianie historii pobiera do 20 ostatnich zakończonych meczów na drużynę (od 2024 r.), maksymalnie 10 zapytań /fixtures?team=... na skan i tylko przy potwierdzonych limitach API. Przy nieznanym limicie zapytania historii są pomijane.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
     <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
     <div className="flex flex-wrap items-center gap-2">
      <Button size="sm" onClick={saveKey} disabled={!apiKeyInput.trim()}>Zapisz na tym urządzeniu</Button>
@@ -700,8 +700,8 @@ function Mecze(){
      <div className="rounded-xl border border-primary/20 bg-primary/10 p-2 text-primary"><Database className="size-5"/></div>
      <div className="min-w-0">
       <div className="eyebrow text-primary">Pamięć długoterminowa · wspólna baza D1</div>
-      <h2 className="mt-1 font-bold">{scanScope==="global"?"Archiwum europejskie · niezależne od Global Beta":"Archiwum sezonów lig europejskich"}</h2>
-      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">{scanScope==="global"?"To archiwum zawiera wyłącznie europejskie ligi krajowe od 2024 roku. Global Beta go nie używa — opiera się wyłącznie na zweryfikowanej historii D1 tej samej drużyny i kraju.":"Sezony od 2024 roku · europejskie ligi krajowe seniorów mężczyzn. API-Football dostarcza katalog, wyniki i dostępne tabele; OpenFootball uzupełnia wybrane sezony bez klucza API. Każde źródło ma osobny status i identyfikację danych."}</p>
+      <h2 className="mt-1 font-bold">{scanScope==="global"?"Archiwum europejskie · niezależne od GLOBAL":"Archiwum sezonów lig europejskich"}</h2>
+      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">{scanScope==="global"?"To archiwum zawiera wyłącznie europejskie ligi krajowe od 2024 roku. GLOBAL go nie używa — opiera się na zweryfikowanej historii D1 tej samej drużyny, kraju i rozgrywek.":"Sezony od 2024 roku · europejskie ligi krajowe seniorów mężczyzn. API-Football dostarcza katalog, wyniki i dostępne tabele; OpenFootball uzupełnia wybrane sezony bez klucza API. Każde źródło ma osobny status i identyfikację danych."}</p>
      </div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -1253,7 +1253,7 @@ function Mecze(){
     )}
    </div>
   )}
-  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description={scanScope==="global"?"Global Beta pobiera dzisiejsze światowe ligi i puchary seniorów mężczyzn oraz wybrane turnieje klubowe.":"Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów."} action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
+  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description={scanScope==="global"?"GLOBAL pobiera dzisiejsze światowe ligi i puchary seniorów mężczyzn oraz wybrane turnieje klubowe.":"Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów."} action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
    {matches.map(match=>{
     const allRowsForMatch=byMatch.get(String(match["id"]))??[];
     const rows=allRowsForMatch.filter(row=>scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row));
