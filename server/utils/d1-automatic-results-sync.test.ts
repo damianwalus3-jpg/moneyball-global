@@ -185,6 +185,8 @@ describe("pending coupon leg result-pipeline blocker diagnostics", () => {
     expect(sql).toContain("PAST_KICKOFF_AWAITING_VERIFIED_RESULT");
     expect(sql).toContain("NOT_YET_KICKED_OFF");
     expect(sql).toContain("COUNT(*) AS legs");
+    expect(sql).toContain("MIN(kickoff_at) AS earliest_kickoff_at");
+    expect(sql).toContain("MAX(kickoff_at) AS latest_kickoff_at");
     expect(sql).not.toContain("SELECT cl.id");
     expect(sql).not.toContain("owner_id AS");
     expect(sql).not.toContain("home_team");

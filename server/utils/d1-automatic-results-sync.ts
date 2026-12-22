@@ -653,7 +653,8 @@ export function buildD1PendingCouponLegMatchDiagnosticsQuery(): string {
     " WHEN julianday(kickoff_at) < julianday('now', '-180 days') THEN 'OUTSIDE_LOOKBACK' " +
     " WHEN lower(COALESCE(match_status, '')) IN ('finished','postponed','cancelled','abandoned') THEN 'TERMINAL_MATCH_WITHOUT_VERIFIED_RESULT' " +
     " WHEN julianday(kickoff_at) <= julianday('now') THEN 'PAST_KICKOFF_AWAITING_VERIFIED_RESULT' " +
-    " ELSE 'NOT_YET_KICKED_OFF' END AS blocker, COUNT(*) AS legs " +
+    " ELSE 'NOT_YET_KICKED_OFF' END AS blocker, COUNT(*) AS legs, " +
+    " MIN(kickoff_at) AS earliest_kickoff_at, MAX(kickoff_at) AS latest_kickoff_at " +
     "FROM pending_coupon_legs GROUP BY blocker ORDER BY legs DESC"
   );
 }
