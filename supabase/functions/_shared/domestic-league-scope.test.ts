@@ -151,6 +151,11 @@ Deno.test("Global Beta admits worldwide domestic senior leagues and cups but onl
 
   const rejected: Array<[string,string,string]> = [
     ["","Major League Soccer","League"],
+    ["Unknown","Premier League","League"],
+    ["World","Africa Cup of Nations","Cup"],
+    ["World","AFC Asian Cup","Cup"],
+    ["World","CONCACAF Gold Cup","Cup"],
+    ["World","Copa America","Cup"],
     ["World","Unknown Cup","Cup"],
     ["World","FIFA World Cup","Cup"],
     ["World","Asian Champions League","Cup"],
