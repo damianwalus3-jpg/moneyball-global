@@ -346,9 +346,14 @@ describe("canonical European fixture identity for coupon selection", () => {
     expect(europeanFixtureKey(first)).toBe(europeanFixtureKey(alias));
     expect(dedupeEuropeanMatches([first, alias])).toHaveLength(1);
   });
-  it("blocks an alias of a fixture already reserved by another coupon", () => {
-    const candidate = { id: "prediction-2", match_id: "provider-match-2", fixture_key: "2026-12-20|celtavigo|atleticomadrid|men" };
-    expect(isCouponCandidateAvailable(candidate, new Set([candidate.fixture_key]), new Set(), new Set())).toBe(false);
+  it("allows a different market on a fixture used by another coupon group", () => {
+    const fixtureKey = "2026-12-20|celtavigo|atleticomadrid|men";
+    const existingPick = { id: "prediction-1", match_id: "provider-match-1", fixture_key: fixtureKey, market: "1X2", selection: "1" };
+    const differentMarket = { id: "prediction-2", match_id: "provider-match-2", fixture_key: fixtureKey, market: "GOALS", selection: "OVER_2.5" };
+    const exactDuplicate = { id: "prediction-3", match_id: "provider-match-3", fixture_key: fixtureKey, market: "1X2", selection: "1" };
+    const used = new Set([couponCandidateMarketSelectionKey(existingPick)]);
+    expect(isCouponCandidateAvailable(differentMarket, used, new Set(), new Set())).toBe(true);
+    expect(isCouponCandidateAvailable(exactDuplicate, used, new Set(), new Set())).toBe(false);
   });
   it("blocks every provider alias after a fixture-level rejection", () => {
     const rejectedFixtureKey = "2026-12-20|celtavigo|atleticomadrid|men";
