@@ -1649,7 +1649,7 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures: [],
       api_football_fixtures_total: 0,
       api_football_fixtures_eligible: 0,
-      api_football_filter_diagnostics: { reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0, stale_catalog_seasons: [] },
+      api_football_filter_diagnostics: { reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0, stale_catalog_seasons: [], catalog_pages_fetched: 0, catalog_pages_total: 0 },
       api_football_odds: [],
       api_football_bookmakers_catalog: [],
       api_football_bookmakers_catalog_total: 0,
