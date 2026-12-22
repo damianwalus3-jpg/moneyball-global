@@ -612,7 +612,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
         errors: [],
         response: {
           subscription: { plan: "Pro", active: true },
-          requests: { current: 10, limit_day: 7_500 },
+          requests: {},
         },
       }));
     vi.stubGlobal("fetch", fetchMock);
