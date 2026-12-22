@@ -1,9 +1,9 @@
 # MONEYBALL — Stage 3 canonical handoff
 
-**Updated:** 2026-12-22 07:37 UTC (08:37 Europe/Brussels)
+**Updated:** 2026-12-22 08:09 UTC (09:09 Europe/Brussels)
 **Repository:** `damianwalus3-jpg/moneyball-global`  
 **Canonical branch:** `main`  
-**Main SHA at handoff:** `37978366fa64f4aef798a8fe55370cb74b6373dd`  
+**Main SHA at handoff:** `dc0de4941bf8d7653ea63dc6a71ead729f1eb182`  
 **Stage 3 progress:** **94.0%** — gate-based estimate, not a code-line metric. The 439-event Highlightly pagination cursor was resumed through offset 400 and cleared by the 06:45 UTC scheduled run. The separate manual Global Beta analysis-only reporting fix (PR #447) is merged and deployed. Authenticated Android E2E, live coupon settlement and a real winning payout remain open.
 
 ## What changed in this handoff
@@ -218,3 +218,22 @@ This file supersedes the older `CP-STAGE3-2026-12-21-CHAT-HANDOFF.md` archive. T
 - Production `api_football_transport=direct` remains unchanged; `oddspapi_key_configured=false`. This release did not change provider keys, secrets or egress configuration and did not trigger an odds scan/provider request.
 - The authenticated Android user-side Europe scan is still required to prove the new quote snapshots appear on real current matches and that MAIN/MEGA/JACKPOT/TADZIA coupon creation uses those exact snapshots end-to-end. Global Beta remains a distinct research-only mode and must not be used to validate coupon creation.
 - Stage 3 remains **94.0%** until that Android end-to-end scan, actual coupon settlement / winning payout, finance and backup-restore checks, and owner-isolation/rollback proof are completed. Do not claim that coupon generation or profitability has improved from CI alone.
+
+
+### Addendum — optional quota-capped Global Beta team-history supplement (2026-12-22 08:08 UTC)
+
+- Android Global Beta scan evidence (2026-12-22 08:21 CET): 66 worldwide senior fixtures, 61 eligible pre-match, 5 with enough verified same-country history, 56 without enough history, 70 model markets, 70 existing research rows updated, zero new rows, zero betting approvals/rejections, odds skipped. The 5 non-pre-match fixtures were not given new pre-match analysis.
+- PR #456 — [Optional quota-capped same-country history for Global Beta](https://github.com/damianwalus3-jpg/moneyball-global/pull/456) — merged as `dc0de4941bf8d7653ea63dc6a71ead729f1eb182`.
+- Adds a manually selected checkbox to the Global Beta screen. It is off by default. The automatic Europe daily scan explicitly uses `includeGlobalTeamHistory=false`; Europe does not gain any extra team-history requests.
+- When explicitly enabled, the Android browser refreshes API-Football `/status` for the locally saved key before any team-history request. It fails closed unless the subscription is explicitly active and both daily and per-minute remaining counters are known.
+- Hard cap: at most 10 per-team `/fixtures?team=...&last=10` history requests per scan, further bounded by both provider quota counters and the number of uncached teams. Existing 220 ms pacing and 12-hour cache remain. No more than 10 team-history lookups are sent; the initial `/status` quota check is separate.
+- Global team history uses an isolated browser cache, separate from the European team-history cache. Only past FT/AET/PEN results with valid integer scores, named country/competition and provider League/Cup classification are accepted; women's, youth, reserve, development, friendly and other out-of-scope competitions are excluded.
+- The 2024 minimum history date is checked both in the browser and again in the authenticated D1 import route.
+- The server repeats the scope/type/team validation. Imported global results use the distinct `API-Football-Global-History` source namespace. The Global Beta owner-history predicate accepts it; the European owner-history predicate rejects it, even where the country is geographically European. Therefore new global requests cannot contaminate the Europe model or coupon evidence.
+- The API key remains local to the Android browser; no key is sent to D1. Only eligible result rows and request/coverage counters are submitted to the owner-scoped endpoint.
+- Global Beta still does not fetch odds or Pro predictions, approve betting selections, generate coupons or enter European settlement. No probability/history/EV/coupon thresholds were lowered. No D1 migrations, production scans, financial writes, provider-budget increases, secrets or keys were changed by the release.
+- Exact PR-head CI: 89 test files / 1,056 tests passed; TypeScript, app build, Cron validation, Wrangler dry-run and Cloudflare Workers preview succeeded.
+- Post-merge Moneyball CI `51006888177`: SUCCESS.
+- Post-merge Cloudflare production deploy `51006888233`: SUCCESS. Read-only production health reported `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds each ready at 17/17 migrations with no missing tables. The migration markers remained complete and `production_cutover=false`.
+- No real Global Beta history supplement scan has been launched as part of this deployment. The user must reload the Android app, select Global Beta, tick the history option and run a manual scan to see actual added history. Do not claim that 56 missing-history fixtures have been resolved until that runtime report is observed.
+- **Stage 3 remains 94.0%.** The new code and production deployment close an implementation gate but not the authenticated Android runtime/coverage gate. Real production coupon settlement, a genuine winning payout, Android Europe scan with exact same-scan bookmaker quote use, authenticated finance/backup-restore E2E and owner-isolation/rollback proof are still open. Keep `production_cutover=false`.
