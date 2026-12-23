@@ -136,7 +136,7 @@ describe("D1 API-Football history persistence", () => {
   it("skips only bad FK fixtures and persists every independent valid history row", async () => {
     const { db, persistedResults } = fakeDatabase({
       foreignKeyMatchTeams: ["Bad Match Team"],
-      foreignKeyResultMatchIds: ["generated-5"],
+      foreignKeyResultMatchIds: ["generated-3"],
     });
     const fixtures = new Map([
       ["fixture-good-1", { competition: "J1 League", country: "Japan", home_team: "Good One", away_team: "Away One", kickoff_at: "2026-10-10T10:00:00.000Z", home_score: 2, away_score: 1 }],
@@ -152,7 +152,7 @@ describe("D1 API-Football history persistence", () => {
     expect(saved.fixtures_requested).toBe(4);
     expect(saved.results_saved).toBe(2);
     expect(saved.fixtures_skipped).toBe(2);
-    expect(persistedResults).toEqual(new Set(["generated-1", "generated-7"]));
+    expect(persistedResults).toEqual(new Set(["generated-1", "generated-4"]));
     expect(saved.persistence_warnings).toEqual(expect.arrayContaining([
       expect.objectContaining({ external_fixture_id: "fixture-bad-match", stage: "MATCHES", code: "FOREIGN_KEY_CONSTRAINT" }),
       expect.objectContaining({ external_fixture_id: "fixture-bad-result", stage: "RESULTS", code: "FOREIGN_KEY_CONSTRAINT" }),
