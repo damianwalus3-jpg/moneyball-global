@@ -20,7 +20,7 @@ import {
   buildD1CouponReturnDeleteSql,
 } from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
-import { partitionD1ResultMatches } from "./d1-result-match-scope";
+import { partitionD1ResultMatches, type D1ResultScope } from "./d1-result-match-scope";
 import { fetchD1EspnScoreboard, mergeD1EspnFixtureObservations, selectD1SupportedEspnLeagues } from "./d1-results-espn";
 import { checkPublicResultConfirmation, classifyPublicFixtureStatus, getExactPublicFixtures, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
 import { confirmPublicResult } from "./d1-results-public-feeds";
@@ -422,19 +422,28 @@ export function chunkD1PendingResultMatchIds(
  * prediction foreign key. The prediction_id path recovers imported/legacy legs
  * whose stored match_id differs from the canonical D1 match row.
  */
+function couponScopeSql(scope: D1ResultScope, alias = "c"): string {
+  const globalCoupon =
+    "(instr(COALESCE(" + alias + ".notes, ''), 'GLOBAL_COUPON_SCOPE_V1') > 0 " +
+    "OR COALESCE(" + alias + ".name, '') LIKE 'MONEYBALL AUTO GLOBAL %')";
+  return scope === "global" ? " AND " + globalCoupon : " AND NOT " + globalCoupon;
+}
+
 export function buildD1CouponLegLookupQueries(
   ownerId: string,
   matchId: string,
   predictionIds: string[],
+  scope: D1ResultScope = "europe",
 ): Array<{ sql: string; bindings: string[] }> {
   const chunks = chunkD1PendingResultMatchIds(predictionIds);
   const pages = chunks.length ? chunks : [[]];
   return pages.map((ids) => ({
     sql:
-      "SELECT id, coupon_id, prediction_id, status, prediction_type, pick FROM coupon_legs " +
-      "WHERE owner_id = ? AND (match_id = ?" +
-      (ids.length ? " OR prediction_id IN (" + ids.map(() => "?").join(",") + ")" : "") +
-      ")",
+      "SELECT cl.id, cl.coupon_id, cl.prediction_id, cl.status, cl.prediction_type, cl.pick " +
+      "FROM coupon_legs cl WHERE cl.owner_id = ? AND (cl.match_id = ?" +
+      (ids.length ? " OR cl.prediction_id IN (" + ids.map(() => "?").join(",") + ")" : "") +
+      ") AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = cl.coupon_id AND c.owner_id = cl.owner_id" +
+      couponScopeSql(scope) + ")",
     bindings: [ownerId, matchId, ...ids],
   }));
 }
@@ -468,7 +477,7 @@ export function buildD1MatchesByPendingIdsQuery(
  * while the parent coupon is still active; replay then needs that match ID to
  * reconcile the coupon finance safely.
  */
-export function buildD1PendingCouponMatchJoin(): string {
+export function buildD1PendingCouponMatchJoin(scope: D1ResultScope = "europe"): string {
   const legStatus = "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
   return (
     " FROM coupon_legs cl INNER JOIN coupons c " +
@@ -476,7 +485,7 @@ export function buildD1PendingCouponMatchJoin(): string {
     "LEFT JOIN predictions p ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
     "WHERE (lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
     "OR (lower(COALESCE(c.status, '')) = 'lost' AND " + legStatus + " NOT IN ('won','lost','void'))) " +
-    "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL"
+    "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL" + couponScopeSql(scope)
   );
 }
 
