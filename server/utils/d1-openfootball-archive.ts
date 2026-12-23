@@ -7,9 +7,23 @@ export interface OpenFootballLeagueFile {
   league: string;
   season: number;
   current: boolean;
+  /** Calendar-year datasets use January–December, not a July–June season window. */
+  calendarYear?: boolean;
 }
 
 const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
+  // Additional public-domain worldwide senior results. These files are shared
+  // with every account through D1 and require no API key or paid data provider.
+  { path: "2025/ar.1.json", country: "Argentina", league: "Primera División Argentina", season: 2025, current: false, calendarYear: true },
+  { path: "2025/br.1.json", country: "Brazil", league: "Brasileirao Serie A", season: 2025, current: false, calendarYear: true },
+  { path: "2025/br.2.json", country: "Brazil", league: "Brasileirao Serie B", season: 2025, current: false, calendarYear: true },
+  { path: "2025/cn.1.json", country: "China", league: "Chinese Super League", season: 2025, current: false, calendarYear: true },
+  { path: "2025/co.1.json", country: "Colombia", league: "Primera A Colombia", season: 2025, current: false, calendarYear: true },
+  { path: "2025/jp.1.json", country: "Japan", league: "J1 League", season: 2025, current: false, calendarYear: true },
+  { path: "2025/mls.json", country: "United States", league: "Major League Soccer", season: 2025, current: false, calendarYear: true },
+  { path: "2025/copa.l.json", country: "World", league: "Copa Libertadores", season: 2025, current: false, calendarYear: true },
+  { path: "2026/br.1.json", country: "Brazil", league: "Brasileirao Serie A", season: 2026, current: true, calendarYear: true },
+  { path: "2025-26/tr.1.json", country: "Turkey", league: "Super Lig", season: 2025, current: false },
   ...["at.1","at.2","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1"].map((code) => ({
     path: "2024-25/" + code + ".json", country: countryForCode(code), league: leagueForCode(code), season: 2024, current: false,
   })),
@@ -21,7 +35,7 @@ const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
   })),
 ];
 
-const OPENFOOTBALL_IMPORT_DATASET = "openfootball_archive_v1";
+const OPENFOOTBALL_IMPORT_DATASET = "openfootball_global_archive_v2";
 const OPENFOOTBALL_RAW_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master/";
 const MAX_FILES_PER_RUN = 3;
 
@@ -43,7 +57,8 @@ function countryForCode(code: string): string {
   const countries: Record<string,string> = {
     at: "Austria", be: "Belgium", de: "Germany", en: "England", es: "Spain",
     fr: "France", gr: "Greece", it: "Italy", nl: "Netherlands", pt: "Portugal",
-    sco: "Scotland",
+    sco: "Scotland", ar: "Argentina", br: "Brazil", cn: "China", co: "Colombia",
+    jp: "Japan", tr: "Turkey", mls: "United States", copa: "World",
   };
   return countries[key] ?? "Unknown";
 }
@@ -58,6 +73,10 @@ function leagueForCode(code: string): string {
     "es.1": "La Liga", "es.2": "Segunda División", "fr.1": "Ligue 1", "fr.2": "Ligue 2",
     "gr.1": "Super League Greece", "it.1": "Serie A", "it.2": "Serie B",
     "nl.1": "Eredivisie", "pt.1": "Primeira Liga", "sco.1": "Scottish Premiership",
+    "ar.1": "Primera División Argentina", "br.1": "Brasileirao Serie A",
+    "br.2": "Brasileirao Serie B", "cn.1": "Chinese Super League",
+    "co.1": "Primera A Colombia", "jp.1": "J1 League", "tr.1": "Super Lig",
+    "mls.undefined": "Major League Soccer", "copa.l": "Copa Libertadores",
   };
   return names[country + "." + tier] ?? (country + "." + tier);
 }
@@ -142,7 +161,7 @@ export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueF
     const home = safeText(candidate["team1"]);
     const away = safeText(candidate["team2"]);
     const score = isRecord(candidate["score"]) ? candidate["score"] : {};
-    const fulltime = safeScorePair(score["ft"]);
+    const fulltime = safeScorePair(Array.isArray(candidate["score"]) ? candidate["score"] : score["ft"]);
     const halftime = safeScorePair(score["ht"]);
 
     if (!validDate || !date || !home || !away || home === away || !fulltime
@@ -252,7 +271,9 @@ async function markSeasonRunning(
     "next_attempt_at=NULL,last_error_code=NULL,updated_at=excluded.updated_at",
   ).bind(
     leagueId,file.season,file.league,file.country,
-    file.season + "-07-01",(file.season + 1) + "-06-30",file.current ? 1 : 0,nowIso,nowIso,
+    file.calendarYear ? file.season + "-01-01" : file.season + "-07-01",
+    file.calendarYear ? file.season + "-12-31" : (file.season + 1) + "-06-30",
+    file.current ? 1 : 0,nowIso,nowIso,
   ).run();
 }
 
