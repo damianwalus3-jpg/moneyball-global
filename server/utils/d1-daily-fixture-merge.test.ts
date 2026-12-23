@@ -191,6 +191,25 @@ describe("Global Beta persisted fixture mapping", () => {
     }), "2026-12-22")).toBeNull();
   });
 
+  it("maps approved continental club competitions from the independent fallback feed", () => {
+    for (const competition of [
+      "UEFA Champions League",
+      "UEFA Europa League",
+      "AFC Champions League Elite",
+      "CAF Champions League",
+      "OFC Champions League",
+      "Copa Libertadores",
+      "Copa Sudamericana",
+    ]) {
+      expect(mapPersistedDailyGlobalFixture(stored({
+        country: "World",
+        competition,
+        home_team: "Al Hilal",
+        away_team: "Al Ain",
+      }), "2026-12-22")).not.toBeNull();
+    }
+  });
+
   it("keeps explicit continental club competitions but rejects unknown world events and national friendlies", () => {
     expect(mapPersistedDailyGlobalFixture(stored({
       country: "World",

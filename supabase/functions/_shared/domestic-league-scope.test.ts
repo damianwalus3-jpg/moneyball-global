@@ -275,6 +275,29 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
 
 
 
+Deno.test("FootyNomad recognizes explicitly approved continental club tournaments as cups", () => {
+  const competitions = [
+    "UEFA Champions League",
+    "UEFA Europa League",
+    "UEFA Europa Conference League",
+    "AFC Champions League Elite",
+    "CAF Champions League",
+    "OFC Champions League",
+    "Copa Libertadores",
+    "Copa Sudamericana",
+  ];
+  for (const competition of competitions) {
+    const type = getGlobalCompetitionTypeFromName(competition);
+    if (type !== "Cup") throw new Error("Expected cup classification for " + competition);
+    if (!isEligibleApiFootballGlobalTargetCompetition("World", competition, type)) {
+      throw new Error("Expected approved continental club cup: " + competition);
+    }
+  }
+  if (isEligibleApiFootballGlobalTargetCompetition("World", "UEFA Youth League", getGlobalCompetitionTypeFromName("UEFA Youth League"))) {
+    throw new Error("Youth club competitions must remain excluded");
+  }
+});
+
 Deno.test("FootyNomad competition labels classify known cup markers before the explicit GLOBAL allowlist", () => {
   const cases: Array<[string, "Cup" | "League"]> = [
     ["Premier League", "League"],
