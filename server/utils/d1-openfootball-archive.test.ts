@@ -65,6 +65,27 @@ describe("OpenFootball public archive importer", () => {
     expect(rows[0]?.league_id).toBeLessThan(0);
   });
 
+  it("accepts OpenFootball's top-level score pair used by several worldwide leagues", () => {
+    const rows = parseOpenFootballMatches({
+      name: "Brasileirao Serie A 2025",
+      matches: [
+        { date: "2025-03-29", team1: "São Paulo FC", team2: "SC Recife", score: [0, 0] },
+        { date: "2025-03-30", team1: "Cruzeiro EC", team2: "Mirassol FC", score: { ft: [2, 1], ht: [1, 0] } },
+        { date: "2025-03-31", team1: "Incomplete FC", team2: "Unknown FC", score: [1, null] },
+      ],
+    }, {
+      path: "2025/br.1.json",
+      country: "Brazil",
+      league: "Brasileirao Serie A",
+      season: 2025,
+      current: false,
+      calendarYear: true,
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ home_team: "São Paulo FC", away_team: "SC Recife", home_score: 0, away_score: 0 });
+    expect(rows[1]).toMatchObject({ home_team: "Cruzeiro EC", away_team: "Mirassol FC", home_score: 2, away_score: 1 });
+  });
+
   it("does not turn scheduled matches or incomplete scores into finished results", () => {
     const rows = parseOpenFootballMatches({
       matches: [
@@ -184,7 +205,7 @@ describe("OpenFootball public archive importer", () => {
       fixtures_saved: 1,
       errors: [],
     });
-    expect(requestedUrl).toContain("/2024-25/at.1.json");
+    expect(requestedUrl).toContain("/2025/ar.1.json");
     expect(batchCalls).toBe(1);
     expect(statements.some((sql) =>
       sql.includes("INSERT INTO mb_european_archive_catalog") && sql.includes("archive_source")
