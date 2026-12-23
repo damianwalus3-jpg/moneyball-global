@@ -117,6 +117,8 @@ export function selectFreshDecisionQuoteForCoupon(
   const validGlobalLockedPrimary = isGlobalLockedSnapshot && primary &&
     Number.isFinite(Number(primary.odds)) && Number(primary.odds) > 1 &&
     String(primary.bookmaker??"").trim().length>0 &&
+    String(primary.provider??"").trim().length>0 &&
+    !/(tipsaudit|fair.?market|strikerapi)/i.test(String(primary.provider??"")) &&
     String(primary.phase??"").toLowerCase()==="prematch" &&
     primary.suspended===false &&
     [primary.captured_at,primary.provider_polled_at,primary.price_timestamp]
