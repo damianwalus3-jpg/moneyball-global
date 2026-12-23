@@ -89,6 +89,8 @@ export function buildPredictionQuotePresentation(
   const lockedGlobalSnapshot=globalAnalysis&&reportedQuoteStatus==="FRESH_CONFIRMED"&&hasDecisionQuoteId&&exactMarketSelection&&
     Number.isFinite(Number(coverage["decision_quote_odds"]))&&Number(coverage["decision_quote_odds"])>1&&
     String(coverage["decision_quote_bookmaker"]??"").trim().length>0&&
+    String(coverage["decision_quote_source"]??"").trim().length>0&&
+    !/(tipsaudit|fair.?market|strikerapi)/i.test(String(coverage["decision_quote_source"]??""))&&
     String(coverage["decision_quote_phase"]??"").toLowerCase()==="prematch"&&
     coverage["decision_quote_suspended"]===false&&
     lockedTimes.every(value=>Number.isFinite(value)&&value<=nowMs);
