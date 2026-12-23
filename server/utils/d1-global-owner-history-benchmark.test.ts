@@ -86,6 +86,29 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
   });
 
+  it("uses shared GLOBAL archive rows only as history, never as owner forecast targets", () => {
+    const ownerRows = Array.from({ length: 24 }, (_, index) =>
+      row("owner-fixture-" + index, new Date(Date.UTC(2025, 0, index + 1)).toISOString())
+    );
+    const archiveRows: HistoricalMatchRow[] = [
+      {
+        id: "GLOBAL_ARCHIVE:-123",
+        country: "United States",
+        competition: "Major League Soccer",
+        home_team: "Club A",
+        away_team: "Club C",
+        kickoff_at: "2024-12-01T18:00:00.000Z",
+        home_score: 1,
+        away_score: 0,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+    ];
+    const report = buildGlobalOwnerG3Report(ownerRows, { archiveHistoryRows: archiveRows });
+    expect(report.owner_verified_history_fixtures).toBe(24);
+    expect(report.shared_archive_history_rows_read).toBe(1);
+    expect(report.development.targets + report.validation.targets + report.untouched_holdout.targets).toBe(24);
+  });
+
   it("uses the production history cap and blocks undersized owner samples", () => {
     const rows = Array.from({ length: 24 }, (_, index) =>
       row("fixture-" + index, new Date(Date.UTC(2025, 0, index + 1)).toISOString())
