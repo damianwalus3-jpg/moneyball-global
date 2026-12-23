@@ -988,7 +988,7 @@ async function fetchAllBookmakerOdds(
 }
 
 const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
-const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v2.";
+const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v3.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 100;
 const GLOBAL_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
@@ -999,6 +999,32 @@ export function isEligibleGlobalTeamHistoryTimestamp(kickoffAtMs: number, nowMs 
     kickoffAtMs >= Date.parse(GLOBAL_TEAM_HISTORY_START_AT) && kickoffAtMs < nowMs;
 }
 const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 20;
+
+const GLOBAL_GENERIC_HISTORY_COUNTRIES = new Set([
+  "world", "international", "international clubs", "europe", "uefa", "unknown",
+  "asia", "africa", "north america", "south america", "central america",
+  "oceania", "caribbean", "caf", "afc", "concacaf", "ofc",
+]);
+
+/** Use the same country aliases for target fixtures and API-Football history rows. */
+function normalizeGlobalHistoryCountry(value: unknown): string {
+  const key = String(value ?? "").normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const aliases: Record<string, string> = {
+    "usa": "united states",
+    "u s a": "united states",
+    "united states of america": "united states",
+    "turkiye": "turkey",
+    "czechia": "czech republic",
+    "bosnia and herzegovina": "bosnia herzegovina",
+    "republic of ireland": "ireland",
+    "fyrom": "north macedonia",
+    "macedonia": "north macedonia",
+    "republic of moldova": "moldova",
+  };
+  return aliases[key] ?? key;
+}
 
 /** Only future NS fixtures and same-day TBD fixtures need team-history requests. */
 export function isGlobalHistoryTargetFixture(value: unknown, nowMs = Date.now()): boolean {
@@ -1099,6 +1125,10 @@ async function fetchRecentTeamHistory(
   type TeamHistoryLookup = {
     teamId: number;
     teamName: string;
+    country: string;
+    countryKey: string;
+    competition: string;
+    genericCountry: boolean;
     leagueId: number | null;
     season: number | null;
     leagueType: string;
@@ -1117,25 +1147,35 @@ async function fetchRecentTeamHistory(
     // The upcoming fixture is enriched from /leagues, whose metadata contains
     // the official type. The /fixtures history response itself may omit type,
     // so preserve this trusted classification for validating returned rows.
+    const country = String(league["country"] ?? "").trim();
+    const countryKey = normalizeGlobalHistoryCountry(country);
+    const competition = String(league["name"] ?? "").trim();
+    const genericCountry = GLOBAL_GENERIC_HISTORY_COUNTRIES.has(countryKey);
     const rawLeagueType = String(league["type"] ?? "").trim();
     const leagueType = scanScope === "global"
       ? rawLeagueType
         ? rawLeagueType.toLowerCase() === "cup" ? "Cup" : "League"
-        : getGlobalCompetitionTypeFromName(league["name"])
+        : getGlobalCompetitionTypeFromName(competition)
       : "";
-    // GLOBAL history is requested per team + exact competition + season.
-    // A team-only last=20 query can be dominated by its cup/continental matches
-    // and then fail the model's same-country/exact-competition evidence gate.
-    if (scanScope === "global" && (leagueId == null || season == null)) continue;
+    // Domestic team history is intentionally country-wide: a club's league,
+    // domestic cup and previous top-two division results all contribute form.
+    // Non-domestic targets (World/UEFA/CAF etc.) stay on the exact tournament.
+    if (scanScope === "global" &&
+        (!countryKey || !competition || (genericCountry && (leagueId == null || season == null)))) continue;
     for (const side of ["home", "away"]) {
       const team = asFixtureRecord(teams[side]) ? teams[side] as Record<string, unknown> : {};
       const id = Number(team["id"]);
       const name = String(team["name"] ?? "").trim();
       if (!Number.isSafeInteger(id) || id <= 0 || !name) continue;
       const cacheKey = scanScope === "global"
-        ? String(id) + "." + String(leagueId) + "." + String(season)
+        ? genericCountry
+          ? String(id) + ".exact." + countryKey.replace(/\\s+/g, "-") + "." + String(leagueId) + "." + String(season)
+          : String(id) + ".country." + countryKey.replace(/\\s+/g, "-")
         : String(id);
-      lookups.set(cacheKey, { teamId: id, teamName: name, leagueId, season, leagueType, cacheKey });
+      lookups.set(cacheKey, {
+        teamId: id, teamName: name, country, countryKey, competition, genericCountry,
+        leagueId, season, leagueType, cacheKey,
+      });
     }
   }
 
@@ -1213,8 +1253,10 @@ async function fetchRecentTeamHistory(
       requestsUsed++;
       const historyUrl = scanScope === "global"
         ? "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
-          "&league=" + encodeURIComponent(String(lookup.leagueId)) +
-          "&season=" + encodeURIComponent(String(lookup.season)) +
+          (lookup.genericCountry
+            ? "&league=" + encodeURIComponent(String(lookup.leagueId)) +
+              "&season=" + encodeURIComponent(String(lookup.season))
+            : "") +
           "&last=" + GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM +
           "&timezone=" + encodeURIComponent("Europe/Brussels")
         : "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
@@ -1236,22 +1278,32 @@ async function fetchRecentTeamHistory(
         const externalId = String(fixture["id"] ?? "").trim();
         const hs = Number(goals["home"]);
         const as = Number(goals["away"]);
-        // API-Football /fixtures embeds league ID/name/country/season but may
-        // omit league.type on historical fixture rows. Use the exact type
-        // captured from the trusted /leagues catalogue for this requested ID.
+        // Every returned fixture must actually contain the requested team ID.
+        // Domestic targets then accept all eligible same-country leagues/cups;
+        // generic international targets remain exact competition + season.
+        const homeId = Number(asFixtureRecord(sides["home"]) ? (sides["home"] as Record<string, unknown>)["id"] : NaN);
+        const awayId = Number(asFixtureRecord(sides["away"]) ? (sides["away"] as Record<string, unknown>)["id"] : NaN);
+        const requestedTeamParticipates = scanScope !== "global" ||
+          homeId === lookup.teamId || awayId === lookup.teamId;
+        const rowCountryKey = normalizeGlobalHistoryCountry(country);
+        const sameCountry = scanScope !== "global" || rowCountryKey === lookup.countryKey;
         const rawHistoryLeagueType = String(league["type"] ?? "").trim();
         const leagueType = scanScope === "global"
           ? rawHistoryLeagueType
             ? rawHistoryLeagueType.toLowerCase() === "cup" ? "Cup" : "League"
-            : lookup.leagueType
+            : getGlobalCompetitionTypeFromName(competition)
           : rawHistoryLeagueType || lookup.leagueType;
-        const sameRequestedCompetition = scanScope !== "global" ||
-          (Number(league["id"]) === lookup.leagueId && Number(league["season"]) === lookup.season);
+        const sameRequestedCompetition = scanScope !== "global" || !lookup.genericCountry ||
+          (Number(league["id"]) === lookup.leagueId &&
+            Number(league["season"]) === lookup.season &&
+            competition.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase() ===
+              lookup.competition.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase());
         const eligibleCompetition = scanScope === "global"
           ? isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)
           : isEuropeanFootballCountry(country) &&
             isEligibleApiFootballSeniorCompetition(country, competition, "league");
-        if (!externalId || !home || !away || !country || !competition || !sameRequestedCompetition ||
+        if (!externalId || !home || !away || !country || !competition ||
+            !requestedTeamParticipates || !sameCountry || !sameRequestedCompetition ||
             !Number.isFinite(kickoff.getTime()) || kickoff.getTime() >= Date.now() ||
             (scanScope === "global" && !isEligibleGlobalTeamHistoryTimestamp(kickoff.getTime())) ||
             !["FT", "AET", "PEN"].includes(status) || !Number.isInteger(hs) || !Number.isInteger(as) ||
