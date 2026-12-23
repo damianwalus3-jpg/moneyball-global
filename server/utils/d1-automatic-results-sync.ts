@@ -644,7 +644,7 @@ export function buildD1ReusableStoredResultsQueries(
 }
 
 function storedD1VerifiedResultKey(ownerId: string, matchId: string): string {
-  return ownerId + "\\u0000" + matchId;
+  return JSON.stringify([ownerId, matchId]);
 }
 
 async function getD1ReusableStoredResults(
