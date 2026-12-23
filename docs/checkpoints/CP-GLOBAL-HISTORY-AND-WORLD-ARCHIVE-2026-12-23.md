@@ -6,7 +6,7 @@
 - Repository: `damianwalus3-jpg/moneyball-global`
 - Branch: `main`
 - Runtime merge commit: `bdf1534b9ffafa71ddd623a32e430b605c09a700`
-- Current `main` documentation checkpoint commit: `0737b675e7574a610e68c4b0636501f78abd1fc1` (docs-only; no runtime changes)
+- Subsequent `main` commits in this checkpoint sequence are documentation-only; the deployed runtime version remains the Worker version listed above.
 - Production: Cloudflare Worker `https://moneyball-global.damianwalus3.workers.dev`
 - Cloudflare Worker version: `386b54ae-aefe-474d-a9ff-ae4cb94fabaf`
 - Worker production deployment run: [51319358320](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51319358320) — SUCCESS.
