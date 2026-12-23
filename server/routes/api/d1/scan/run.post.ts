@@ -4,7 +4,7 @@ import { runD1StatementBatches } from "../../../../utils/d1-write-batches";
 import { persistD1ApiFootballHistoryRows } from "../../../../utils/d1-api-football-history-persistence";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
-import { isEligibleApiFootballSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleDomesticSeniorLeague, getGlobalCompetitionTypeFromName } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
@@ -66,8 +66,9 @@ async function readFixtures(day:string,scanScope:"europe"|"global"="europe"):Pro
     const section=footyNomadSectionAt(html,m.index);
     const country=section.countryHtml?clean(section.countryHtml).replace(/\s+\d+$/,"").trim():"";
     const competition=clean((section.summaryHtml.match(/href=["']\/league\/[^"']+["'][^>]*>([\s\S]*?)<\/a>/i)??[])[1]??"");
+    const globalCompetitionType=scanScope==="global"?getGlobalCompetitionTypeFromName(competition):"League";
     if(!country||!(scanScope==="global"
-      ?isEligibleApiFootballGlobalTargetCompetition(country,competition,"League")
+      ?isEligibleApiFootballGlobalTargetCompetition(country,competition,globalCompetitionType)
       :(isGeographicEuropeCountry(country)&&isEligibleDomesticSeniorLeague(country,competition))))continue;
     if(isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
     const kickoff=new Date(time);if(!Number.isFinite(kickoff.getTime()))continue;
