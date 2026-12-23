@@ -8,9 +8,10 @@
 - Merge commit: `5b226a25d196bd889237601dfdd16fa464d6e67c`
 - PR: [#509 — Fix Global history batch limits and pre-match targeting](https://github.com/damianwalus3-jpg/moneyball-global/pull/509)
 - PR-head CI: [51340930340](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51340930340) — SUCCESS, 96/96 test files and 1157/1157 tests.
-- Post-merge main CI: [51341546887](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51341546887) — SUCCESS.
-- Production deploy: [51341546779](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51341546779) — SUCCESS.
-- Cloudflare Worker version: `69339b30-8783-48bd-a764-f27bf344aa9c`.
+- Post-merge main CI: [51342476905](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51342476905) — SUCCESS.
+- Latest production deploy: [51342476910](https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51342476910) — SUCCESS.
+- Deployed main commit: `38a11d48ada71cbd4e59d2bffce00b674dfa4d9d`.
+- Latest Cloudflare Worker version: `82c27914-d9f5-4f2f-98e2-46a25934cd97`.
 - Production URL: `https://moneyball-global.damianwalus3.workers.dev`.
 - Live `/api/d1/health`: `ok=true`, `schema_ready=true`; all four D1 databases (main, predictions_a, predictions_b, odds) ready at 17/17 migrations with zero missing tables.
 - No D1 schema migration was needed for this change.
@@ -112,6 +113,7 @@ The GLOBAL history checkbox explains that history supplementation:
 ## Remaining verification
 
 - The fix is deployed; live health confirms the Worker and all D1 databases are ready.
+- Live `/api/d1/health` after the latest deploy confirms OpenFootball v4 active, 83 completed archive league seasons, 0 running, 0 failed, 18,283 imported fixtures and 18,283 completed results. The source queue expects 140 files; last processed path is `faroe-islands/2025_fo1.txt`, so the worldwide queue is not complete.
 - A fresh authenticated GLOBAL scan after PR #509 is still needed to verify the real user-account outcome: history request budget, actual minute/daily counters, cache hits, pending teams and matches with sufficient history.
 - Do not claim a higher history-coverage count until that post-release scan reports it.
 - Do not enable GLOBAL odds, EV, coupon generation, bankroll or settlement from this change. GLOBAL remains analysis-only.
