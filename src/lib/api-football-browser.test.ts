@@ -654,7 +654,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2, teams_requested: 2, teams_pending: 0,
       fixtures_received: 6, cached_teams: 0, complete: true,
-      request_budget: 7, request_interval_ms: 500, account_plan: "Pro",
+      request_budget: 2, request_interval_ms: 500, account_plan: "Pro",
       daily_quota_limit: 7_500, daily_quota_remaining: 7_490, minute_quota_remaining: 7,
     });
     expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v2.2810.1810.2026")).not.toBeNull();
