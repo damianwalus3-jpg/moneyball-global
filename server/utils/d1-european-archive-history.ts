@@ -1,6 +1,7 @@
 import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
+import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 
 export interface EuropeanArchiveHistoryTarget {
   country: string | null;
@@ -29,6 +30,15 @@ export const EUROPEAN_ARCHIVE_HISTORY_START_DATE = "2025-01-01";
 export const EUROPEAN_ARCHIVE_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
 export const EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM = 80;
 const MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
+type SharedArchiveSourceType = "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
+
+function canonicalArchiveCountry(value: string): string {
+  const key = value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  if (["usa", "u s a", "united states of america"].includes(key)) return "United States";
+  if (["turkiye", "turkey"].includes(key)) return "Turkey";
+  return value;
+}
+
 const GENERIC_TEAM_TOKENS = new Set([
   "the", "team", "football", "club", "city", "united", "town", "athletic", "sporting",
 ]);
@@ -101,10 +111,19 @@ export function buildEuropeanArchiveHistorySearchPlan(
   const entries = new Map<string, { country: string; term: string }>();
 
   for (const target of targets) {
-    const country = validString(target.country);
-    // Do not guess the domestic country of UEFA/international fixtures marked
-    // "World". Searching every country could confuse same-named clubs.
-    if (!country || ["world", "international", "europe", "uefa", "unknown"].includes(country.toLowerCase())) continue;
+    const rawCountry = validString(target.country);
+    if (!rawCountry) continue;
+    const countryKey = rawCountry.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+    const genericCountry = ["world", "international", "international clubs", "europe", "asia", "africa",
+      "north america", "south america", "central america", "oceania", "caribbean",
+      "uefa", "caf", "afc", "concacaf", "ofc", "unknown"].includes(countryKey);
+    // Generic continental labels are only searchable for an explicitly
+    // allowlisted senior men's club cup. Never infer a domestic country from a
+    // UEFA/world fixture or search all archive countries by club name.
+    const approvedGlobalCup = genericCountry &&
+      isEligibleApiFootballGlobalTargetCompetition(rawCountry, target.competition, "Cup");
+    if (genericCountry && !approvedGlobalCup) continue;
+    const country = canonicalArchiveCountry(rawCountry);
     countries.add(country);
 
     for (const teamName of [target.home_team, target.away_team]) {
@@ -162,7 +181,10 @@ function archiveHistorySql(countryCount: number): string {
   );
 }
 
-function parseArchiveHistoryRow(value: Record<string, unknown>): HistoricalMatchRow | null {
+function parseArchiveHistoryRow(
+  value: Record<string, unknown>,
+  sourceType: SharedArchiveSourceType = "EUROPEAN_ARCHIVE",
+): HistoricalMatchRow | null {
   const fixtureId = Number(value["fixture_id"]);
   const homeTeam = validString(value["home_team"]);
   const awayTeam = validString(value["away_team"]);
@@ -187,7 +209,7 @@ function parseArchiveHistoryRow(value: Record<string, unknown>): HistoricalMatch
   }
 
   return {
-    id: "EUROPEAN_ARCHIVE:" + fixtureId,
+    id: sourceType + ":" + fixtureId,
     home_team: homeTeam,
     away_team: awayTeam,
     competition,
@@ -197,7 +219,7 @@ function parseArchiveHistoryRow(value: Record<string, unknown>): HistoricalMatch
     away_score: awayScore,
     home_expected_goals: validExpectedGoals(value["home_expected_goals"]),
     away_expected_goals: validExpectedGoals(value["away_expected_goals"]),
-    source_type: "EUROPEAN_ARCHIVE",
+    source_type: sourceType,
   };
 }
 
@@ -281,6 +303,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
 export async function readD1EuropeanArchiveHistory(
   db: D1DatabaseBinding,
   targets: EuropeanArchiveHistoryTarget[],
+  sourceType: SharedArchiveSourceType = "EUROPEAN_ARCHIVE",
 ): Promise<EuropeanArchiveHistoryRead> {
   const plan = buildEuropeanArchiveHistorySearchPlan(targets);
   const empty: EuropeanArchiveHistoryRead = {
@@ -307,7 +330,7 @@ export async function readD1EuropeanArchiveHistory(
   const result = await statement.all<Record<string, unknown>>();
   const rawRows = result.results ?? [];
   const rows = rawRows
-    .map(parseArchiveHistoryRow)
+    .map((row) => parseArchiveHistoryRow(row, sourceType))
     .filter((row): row is HistoricalMatchRow => row !== null);
 
   return {
