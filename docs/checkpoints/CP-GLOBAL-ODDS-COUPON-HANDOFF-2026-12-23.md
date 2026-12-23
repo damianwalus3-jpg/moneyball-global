@@ -79,6 +79,23 @@ Meaning and limitation:
 - Full 1X2 triplets exist for all 17 currently eligible GLOBAL fixtures across provider/bookmaker pairs. The model may also select double-chance or goals; the post-#514 scan must expose exact per-market/selection coverage.
 - G4 can be repeated after a new scan if quote data changes or to refresh the point-in-time proof.
 
+## Latest G4 production audit — PASS (23 Dec 2026 18:29 Brussels)
+
+A second, newer read-only production G4 audit was executed after the PR #514 deployment:
+- Workflow run: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51394718969
+- Artifact: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51394718969/artifacts/17688223181
+- Exact audited source: production `provider_odds JOIN matches` in the dedicated ODDS D1 database.
+- Audit gate: `PASS`.
+- raw joined quote rows: 3,106; GLOBAL-scope query rows: 1,932.
+- eligible scheduled GLOBAL fixtures today: 17.
+- fresh valid quote rows today: 1,435; fresh fixtures: 17/17; provider fixture IDs: 17.
+- fresh bookmakers: 10 — 1xBet, Bet365, BetVictor, Betano, Betfair, Dafabet, Marathonbet, Pinnacle, SBO, William Hill.
+- complete same-fixture/provider/bookmaker 1X2 triplets: 133; fixtures with at least one complete triplet: 17/17.
+- Every rejection counter for missing provider/fixture/bookmaker, excluded provider, invalid odds/market, non-prematch, suspended, missing/stale/future capture, provider poll and price timestamps, and other invalid/old quotes: 0.
+- 1,671 rows were correctly outside the GLOBAL/today query scope.
+- Freshness: six hours; all three capture/poll/price timestamp dimensions are required (OddsPapi price timestamp follows its documented non-future provider-price rule).
+- This newer audit confirms the prior G4 PASS; it is a point-in-time operational availability check, not a profitability claim and not proof that every model market/selection has a quote.
+
 ## Coupon quote integrity — do not weaken
 The scan records an immutable first confirmed quote for audit and separately captures the decision-quote snapshot. Preflight and server writer use the exact same-scan decision quote only when it passes:
 - exact canonical fixture, market and selection;
