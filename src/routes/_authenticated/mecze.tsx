@@ -521,7 +521,7 @@ function Mecze(){
     toast.success("GLOBAL BETA · "+result.matches_found+" meczów światowych · przedmeczowe: "+(result.global_analysis_fixtures_analyzed??coverage?.analyzed??0)+" · live/zakończone: "+(result.global_analysis_fixtures_not_pre_match??coverage?.not_pre_match??0)+" · wyliczone rynki modelu: "+(result.global_analysis_markets??0)+" · prognozy utworzone: "+(result.global_analysis_forecasts_created??0)+" · zaktualizowane: "+(result.global_analysis_forecasts_updated??0)+" · z wystarczającą historią: "+(result.global_analysis_fixtures_with_history??0)+" · bez historii: "+(result.global_analysis_fixtures_without_history??0)+" · kursy i kupony pominięte.");
     if(result.global_openmatchday_history){
      const archive=result.global_openmatchday_history,imported=archive.import;
-     toast.info("Archiwum OpenMatchday · wykorzystano "+archive.fixtures_read+" rekordów historycznych · dodano do modelu "+archive.fixtures_added+" · zaimportowano teraz "+(imported?.fixtures_saved??0)+" wyników z "+(imported?.files_imported??0)+" plików · sprawdzono "+(imported?.eligible_competitions??0)+" dozwolonych rozgrywek.");
+     toast.info("Archiwum OpenMatchday · odczytano "+archive.fixtures_read+" rekordów · dopasowano do drużyn "+archive.fixtures_matched+" · dodano do modelu "+archive.fixtures_added+" · zaimportowano teraz "+(imported?.fixtures_saved??0)+" wyników z "+(imported?.files_imported??0)+" plików · sprawdzono "+(imported?.eligible_competitions??0)+" dozwolonych rozgrywek.");
      if(archive.import_error||imported?.errors.length){
       toast.info("Archiwum publiczne jest częściowo niedostępne: "+(archive.import_error??imported?.errors.join(" | ")??"błąd źródła")+". Dotychczas zapisane wyniki pozostają dostępne.");
      }
