@@ -85,7 +85,13 @@ export function readCookie(request: Request, name: string): string | null {
     const index = part.indexOf("=");
     if (index < 0) continue;
     if (part.slice(0, index).trim() === name) {
-      return decodeURIComponent(part.slice(index + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(index + 1).trim());
+      } catch {
+        // Treat malformed percent-encoding as an invalid/missing cookie.
+        // Never let an untrusted Cookie header throw through authentication.
+        return null;
+      }
     }
   }
   return null;
