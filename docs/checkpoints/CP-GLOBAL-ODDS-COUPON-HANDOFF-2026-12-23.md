@@ -110,6 +110,21 @@ The scan records an immutable first confirmed quote for audit and separately cap
 - scope, fixture de-duplication, same-day and owner rules.
 The server repeats validation before writing. It does not silently query another price or replace the scan's decision quote after analysis. Missing/stale exact quote means rejection, not substitution.
 
+## Latest public archive chronological benchmark — research only, promotion BLOCKED
+
+Run 51394718978 completed successfully and uploaded:
+https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51394718978/artifacts/17687059511
+
+The read-only extraction evaluated 14,563 unique public OpenFootball fixtures from 2025 onward, split chronologically 60/20/20:
+- Development: 8,737 targets, 6,094 evaluated; model accuracy 47.55%, Brier 0.62350, log loss 1.03854, top-label ECE 0.01188.
+- Validation: 2,913 targets, 2,667 evaluated; model accuracy 49.79%, Brier 0.61126, log loss 1.01962, top-label ECE 0.02595. Baseline Brier 0.63595, log loss 1.05351, ECE 0.02479.
+- Untouched holdout: 2,913 targets, 2,872 evaluated; model accuracy 52.37%, Brier 0.59649, log loss 0.99806, top-label ECE 0.03873. Baseline Brier 0.62756, log loss 1.04141, ECE 0.00702.
+- The holdout model ECE exceeds baseline by approximately 0.03171, just beyond the promotion allowance of +0.03. Therefore the report correctly returns `BLOCKED_MODEL_OR_SAMPLE` / `BLOCKED_MODEL_OR_EVALUATION_SAMPLE`. Do not promote the calibration/model on this report.
+- Historical prematch market comparison sample remains zero (`NO_MATCHED_HISTORICAL_PREMATCH_SNAPSHOTS`).
+- Source is public OpenFootball only, not owner-verified API-Football history and not settlement-eligible.
+
+Interpretation: predictive Brier/log-loss/accuracy are better than the transparent baseline in validation and holdout, but the holdout calibration gate narrowly fails. This research result does not satisfy owner-verified G3 and cannot be used for coupon activation or settlement. Next model work should improve chronological holdout calibration on genuinely separated data, not relax the gate.
+
 ## Outstanding acceptance gates
 1. **Post-#514 Android scan:** pending. The 17:58 screenshot predates deployment. Required to verify the new per-market diagnostics and API-Football team-history quota header fallback.
 2. **Owner-verified GLOBAL G3:** not passed. The previous scan had zero API-Football history calls; public OpenFootball/shared archive rows do not count as owner-verified settlement history. Use the source-aware chronological benchmark only after sufficient authentic API-Football owner history is saved (current plan requires at least 60 owner-history fixtures and adequate validation/holdout samples).
