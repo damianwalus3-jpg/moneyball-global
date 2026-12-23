@@ -785,8 +785,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/odds?");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2850&league=1810&season=2026&last=20");
-    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3850&league=1810&season=2026&last=20");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2850&league=1810&season=2026&last=17");
+    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3850&league=1810&season=2026&last=17");
     expect(result.api_football_history).toHaveLength(2);
     expect(result.api_football_history?.map(row => String(row["external_id"])).sort()).toEqual(["7101", "7104"]);
     expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v3.2850.exact.world.1810.2026")).not.toBeNull();
@@ -822,9 +822,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/odds?");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2851&last=20");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2851&last=17");
     expect(String(fetchMock.mock.calls[4]?.[0])).not.toContain("&league=");
-    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3851&last=20");
+    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3851&last=17");
     expect(result.api_football_history).toHaveLength(2);
     expect(result.api_football_history).toEqual(expect.arrayContaining([
       expect.objectContaining({ external_id: "7111", country: "Turkey", competition: "Super Lig" }),
