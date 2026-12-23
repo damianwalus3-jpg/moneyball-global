@@ -71,6 +71,71 @@ describe("shared European archive history integration", () => {
     expect(plan.search_terms).toEqual([]);
   });
 
+  it("allows only explicitly approved continental cups to query the World archive partition", () => {
+    const allowed = buildEuropeanArchiveHistorySearchPlan([{
+      country: "World",
+      home_team: "Flamengo",
+      away_team: "Palmeiras",
+      competition: "Copa Libertadores",
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+    }]);
+    expect(allowed.countries).toEqual(["World"]);
+    expect(allowed.search_entries.length).toBeGreaterThan(0);
+    expect(allowed.search_entries.every((entry) => entry.country === "World")).toBe(true);
+
+    const blocked = buildEuropeanArchiveHistorySearchPlan([{
+      country: "World",
+      home_team: "Real Madrid",
+      away_team: "Manchester City",
+      competition: "International Friendly",
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+    }]);
+    expect(blocked.countries).toEqual([]);
+    expect(blocked.search_entries).toEqual([]);
+  });
+
+  it("marks rows read for a GLOBAL scan with a separate archive provenance", async () => {
+    const db = {
+      prepare(_sql: string) {
+        return {
+          bind(..._values: unknown[]) {
+            return {
+              async all<T>() {
+                return { results: [{
+                  fixture_id: -905,
+                  league_id: -44,
+                  season: 2025,
+                  competition: "Copa Libertadores",
+                  country: "World",
+                  kickoff_at: "2025-11-20T20:00:00.000Z",
+                  status_short: "FT",
+                  home_team: "Flamengo",
+                  away_team: "Palmeiras",
+                  fulltime_home: 2,
+                  fulltime_away: 1,
+                }] as T[], success: true };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+    const result = await readD1EuropeanArchiveHistory(db, [{
+      country: "World",
+      home_team: "Flamengo",
+      away_team: "Palmeiras",
+      competition: "Copa Libertadores",
+      kickoff_at: "2025-11-25T20:00:00.000Z",
+    }], "GLOBAL_ARCHIVE");
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      id: "GLOBAL_ARCHIVE:-905",
+      country: "World",
+      competition: "Copa Libertadores",
+      source_type: "GLOBAL_ARCHIVE",
+    });
+  });
+
   it("queries only completed archive fixtures and maps 90-minute scores", async () => {
     let capturedSql = "";
     let capturedBindings: unknown[] = [];
