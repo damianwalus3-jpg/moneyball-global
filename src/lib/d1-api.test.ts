@@ -504,7 +504,7 @@ describe("D1 manual CSV scan import", () => {
 
 
 describe("independent GLOBAL scan quota isolation", () => {
-  const ok = (payload: unknown) => new Response(JSON.stringify({ ok: true, ...payload }), {
+  const ok = (payload: Record<string, unknown>) => new Response(JSON.stringify({ ok: true, ...payload }), {
     status: 200,
     headers: { "Content-Type": "application/json" },
   });
