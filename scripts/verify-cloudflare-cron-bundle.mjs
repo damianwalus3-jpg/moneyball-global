@@ -10,10 +10,14 @@ if (!existsSync(configPath)) {
 const config = JSON.parse(readFileSync(configPath, "utf8"));
 const crons = config.triggers?.crons ?? [];
 const expectedCron = "*/30 * * * *";
+const highlightlyCron = "15,45 * * * *";
 const archiveCron = "5,20,35,50 * * * *";
 const openFootballArchiveCron = "10,25,40,55 * * * *";
 if (!crons.includes(expectedCron)) {
   throw new Error("Generated Worker is missing the expected Cron Trigger " + expectedCron + "; found: " + JSON.stringify(crons));
+}
+if (!crons.includes(highlightlyCron)) {
+  throw new Error("Generated Worker is missing the Highlightly results Cron Trigger " + highlightlyCron + "; found: " + JSON.stringify(crons));
 }
 if (!crons.includes(archiveCron)) {
   throw new Error("Generated Worker is missing the European archive Cron Trigger " + archiveCron + "; found: " + JSON.stringify(crons));
@@ -68,6 +72,7 @@ for (const marker of [
 }
 
 console.log("PASS generated Cron Trigger: " + expectedCron);
+console.log("PASS Highlightly results Cron Trigger: " + highlightlyCron);
 console.log("PASS API-Football European archive Cron Trigger: " + archiveCron);
 console.log("PASS OpenFootball archive Cron Trigger: " + openFootballArchiveCron);
 console.log("PASS Worker main entry contains scheduled handler: " + main);

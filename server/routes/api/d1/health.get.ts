@@ -290,7 +290,7 @@ export default defineHandler(async (event) => {
     ...(env.API_FOOTBALL_PROXY_TOKEN ? { API_FOOTBALL_EGRESS_TOKEN: env.API_FOOTBALL_PROXY_TOKEN } : {}),
   };
   return jsonResponse({
-    release_marker: "GLOBAL_HISTORY_FK_GUARD_2026-12-23_R3",
+    release_marker: "GLOBAL_HISTORY_SCOPE_FIX_2026-12-23_R4",
     history_fk_batch_isolation: true,
     history_partial_row_recovery: true,
     ok: ready,

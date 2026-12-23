@@ -24,7 +24,7 @@ import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
 import { calculateOddsPapiMonthlyAppRequestLimit, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
-import { isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
+import { getOwnerVerifiedHistorySources, getOwnerVerifiedHistoryStartAt, isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 
@@ -129,16 +129,19 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,raw:unkn
   return stats;
 }
 async function readHistory(db:D1DatabaseBinding,owner:string,scanScope:"europe"|"global"="europe"):Promise<HistoricalMatchRow[]>{
+  const sources=getOwnerVerifiedHistorySources(scanScope);
+  const sourcePlaceholders=sources.map(()=>"?").join(",");
+  const historyStartAt=getOwnerVerifiedHistoryStartAt(scanScope);
   const r=await db.prepare(
-    "SELECT m.id,m.source,m.gender,m.home_team,m.away_team,m.competition,m.country,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
+    "SELECT m.id,m.source,m.external_id,m.gender,m.home_team,m.away_team,m.competition,m.country,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
     "FROM match_results r JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
     "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
     "AND lower(trim(COALESCE(m.gender,''))) IN ('men','male','m','mens','men senior') " +
-    "AND lower(trim(COALESCE(m.source,''))) IN ('footynomad','api-football','api-football-history','api-football-global-history') " +
+    "AND lower(trim(COALESCE(m.source,''))) IN ("+sourcePlaceholders+") " +
     "AND m.country IS NOT NULL AND trim(m.country)!='' AND m.competition IS NOT NULL AND trim(m.competition)!='' " +
     "AND (r.finished_at>=? OR (r.finished_at IS NULL AND m.kickoff_at>=?)) " +
     "ORDER BY COALESCE(r.finished_at,m.kickoff_at) DESC LIMIT 5000"
-  ).bind(owner,EUROPEAN_ARCHIVE_HISTORY_START_AT,EUROPEAN_ARCHIVE_HISTORY_START_AT).all<Record<string,unknown>>();
+  ).bind(owner,...sources,historyStartAt,historyStartAt).all<Record<string,unknown>>();
   const eligible = scanScope === "global" ? isEligibleOwnerVerifiedGlobalHistoryRecord : isEligibleOwnerVerifiedHistoryRecord;
   return (r.results??[])
     .filter(eligible)
@@ -1732,7 +1735,7 @@ export default defineHandler(async(event)=>{
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
-    const message=("GLOBAL_HISTORY_FK_GUARD_2026-12-23_R3 | "+scanStage+" | "+
+    const message=("GLOBAL_HISTORY_SCOPE_FIX_2026-12-23_R4 | "+scanStage+" | "+
       (error instanceof Error?error.message:"UNKNOWN_SCAN_ERROR")).slice(0,350);
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='failed',notes=? WHERE id=? AND owner_id=?")
       .bind(new Date().toISOString(),"Skan nieudany: "+message.slice(0,350),scanId,user.id).run().catch(()=>null);
