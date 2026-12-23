@@ -549,6 +549,10 @@ export function isGlobalCouponCandidateForFreshQuote(
       !["men", "male", "m", "mens", "men senior"].includes(String(match.gender ?? "").trim().toLowerCase()) ||
       isWomensTeam(match.home_team) || isWomensTeam(match.away_team) ||
       isExcludedSeniorTeam(match.home_team) || isExcludedSeniorTeam(match.away_team)) return false;
+  const homeHistoryMatches = Number(coverage["home_history_matches"]);
+  const awayHistoryMatches = Number(coverage["away_history_matches"]);
+  if (!Number.isSafeInteger(homeHistoryMatches) || homeHistoryMatches < 4 ||
+      !Number.isSafeInteger(awayHistoryMatches) || awayHistoryMatches < 4) return false;
   if (prediction.settlement_status !== "pending" ||
       prediction.probability == null || !Number.isFinite(Number(prediction.probability)) ||
       Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY ||
