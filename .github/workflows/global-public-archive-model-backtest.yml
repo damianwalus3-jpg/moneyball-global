@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/global-g3-owner-benchmark-xg-and-d1-sync-20261223
+      - fix/g3-public-archive-cutoff-2024-20261223
     paths:
       - ".github/workflows/global-public-archive-model-backtest.yml"
       - "scripts/d1/global-public-archive-benchmark.sql"

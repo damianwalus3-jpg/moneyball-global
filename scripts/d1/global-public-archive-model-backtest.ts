@@ -330,7 +330,7 @@ async function main(): Promise<void> {
     source: "OpenFootball public global/europe archive only",
     source_type: "GLOBAL_ARCHIVE",
     archive_provider: "OpenFootball",
-    history_start: "2025-01-01",
+    history_start: "2024-01-01",
     unique_public_archive_fixtures: targets.length,
     public_archive_results_are_settlement_eligible: false,
     chronological_targets: targets.length,

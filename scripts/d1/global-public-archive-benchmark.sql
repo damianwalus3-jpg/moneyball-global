@@ -18,7 +18,7 @@ JOIN mb_european_archive_fixtures f
   ON f.league_id = s.league_id
  AND f.season = s.season
 WHERE f.source = 'OpenFootball'
-  AND f.kickoff_at >= '2025-01-01T00:00:00.000Z'
+  AND f.kickoff_at >= '2024-01-01T00:00:00.000Z'
   AND f.kickoff_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
   AND UPPER(TRIM(f.status_short)) IN ('FT', 'AET', 'PEN')
   AND f.fulltime_home IS NOT NULL
