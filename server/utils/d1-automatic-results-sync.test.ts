@@ -9,6 +9,8 @@ import {
   buildD1PendingCouponMatchJoin,
   chunkD1PendingResultMatchIds,
   buildD1ReusableStoredResultsQueries,
+  chunkD1ReusableStoredResultsQueries,
+  D1_STORED_RESULT_READ_BATCH_STATEMENTS,
   buildD1OldestPendingCouponMatchesQuery,
   buildD1ReadyCouponReconciliationQuery,
   isReusableD1VerifiedResult,
@@ -148,6 +150,22 @@ describe("D1 pending result ID batching", () => {
   });
 });
 
+
+describe("D1 stored dual-source result read batching", () => {
+  it("uses bounded batches to reduce separate D1 requests without reordering queries", () => {
+    const queries = Array.from({ length: 53 }, (_, index) => ({
+      sql: "SELECT " + index,
+      bindings: ["owner-" + index],
+    }));
+    const batches = chunkD1ReusableStoredResultsQueries(queries);
+    expect(D1_STORED_RESULT_READ_BATCH_STATEMENTS).toBe(20);
+    expect(batches.map(batch => batch.length)).toEqual([20, 20, 13]);
+    expect(batches.flat()).toEqual(queries);
+    expect(chunkD1ReusableStoredResultsQueries(queries, 7).map(batch => batch.length))
+      .toEqual([7, 7, 7, 7, 7, 7, 7, 4]);
+    expect(chunkD1ReusableStoredResultsQueries([])).toEqual([]);
+  });
+});
 
 describe("D1 stored dual-source result lookup", () => {
   it("uses the owner/verified/match composite index and never mixes owners", () => {
