@@ -11,6 +11,7 @@ import {
   assertD1BatchSucceeded,
   isD1PendingSettlementStatus,
   isD1RejectedPredictionForSettlement,
+  shouldIgnoreD1RejectedPredictionForSettlement,
   isD1GlobalAnalysisOnlyPrediction,
   D1_PENDING_RESULT_LOOKBACK_MS,
   getD1PendingResultCutoffIso,
@@ -186,6 +187,24 @@ describe("retry-safe D1 prediction settlement", () => {
     expect(isD1RejectedPredictionForSettlement(null, "rejected")).toBe(true);
     expect(isD1RejectedPredictionForSettlement("WYBRANY", "FINAL")).toBe(false);
     expect(isD1RejectedPredictionForSettlement(null, null)).toBe(false);
+  });
+
+  it("keeps rejection filtering isolated when one verified result serves both scopes", () => {
+    expect(shouldIgnoreD1RejectedPredictionForSettlement(
+      "europe", false, true, "ODRZUCONY", null,
+    )).toBe(true);
+    expect(shouldIgnoreD1RejectedPredictionForSettlement(
+      "global", true, true, "ODRZUCONY", "REJECTED",
+    )).toBe(false);
+    expect(shouldIgnoreD1RejectedPredictionForSettlement(
+      "both", true, true, "ODRZUCONY", "REJECTED",
+    )).toBe(false);
+    expect(shouldIgnoreD1RejectedPredictionForSettlement(
+      "both", false, true, "ODRZUCONY", "REJECTED",
+    )).toBe(true);
+    expect(shouldIgnoreD1RejectedPredictionForSettlement(
+      "both", false, false, "ODRZUCONY", "REJECTED",
+    )).toBe(false);
   });
 
   it("reuses previously settled outcomes so a retry can finish pending coupon legs", () => {

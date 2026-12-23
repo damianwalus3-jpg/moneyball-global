@@ -7,7 +7,7 @@ import {
   assertD1BatchSucceeded,
   getD1PendingResultCutoffIso,
   isD1PendingSettlementStatus,
-  isD1RejectedPredictionForSettlement,
+  shouldIgnoreD1RejectedPredictionForSettlement,
   isD1GlobalAnalysisOnlyPrediction,
   isD1PendingCouponLegStatus,
   type D1ResultMatchIdentity,
@@ -1010,8 +1010,13 @@ async function updatePredictionsForMatch(
       if (scope !== "both" && (scope === "global" ? !globalAnalysisPrediction : globalAnalysisPrediction)) continue;
       predictionIds.add(prediction.id);
       const isPending = isD1PendingSettlementStatus(prediction.settlement_status);
-      if (isPending && scope !== "global" &&
-          isD1RejectedPredictionForSettlement(prediction.verdict, prediction.decision_status)) {
+      if (shouldIgnoreD1RejectedPredictionForSettlement(
+        scope,
+        globalAnalysisPrediction,
+        isPending,
+        prediction.verdict,
+        prediction.decision_status,
+      )) {
         rejectedPendingIgnored += 1;
         continue;
       }

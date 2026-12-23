@@ -1,0 +1,106 @@
+# MONEYBALL GLOBAL — production audit checkpoint (2026-12-23)
+
+## Repository and deployed baseline
+
+- Repository: damianwalus3-jpg/moneyball-global
+- Production branch: main
+- Main merge commit: 219400f2f706a337588fbad47fa13cc7ee65384b (PR #511)
+- Cloudflare Worker: https://moneyball-global.damianwalus3.workers.dev
+- Worker version after PR #511 rollout: aa863228-3440-4918-85c8-069b2614356a
+- Main CI run 51384452505: SUCCESS.
+- Production deploy run 51384452471: SUCCESS. It applied additive migrations to all four D1 databases, ran scope/type/tests/build checks, deployed Worker, ran read-only SQL smoke tests and verified production D1 schema.
+- Live /api/d1/health: ok=true, schema_ready=true, auth_crypto_ready=true; main, predictions_a, predictions_b and odds D1 databases each ready at 17/17 migrations, no missing tables.
+- API-Football key is configured server-side. The user's separate browser key remains local to the authenticated phone browser and must never be copied into chat or logs.
+
+## PR #511 — independent result handling
+
+PR #511 is merged and deployed. It adds separate EUROPA and GLOBAL due-match queues and separate oldest-coupon priority queues. If a canonical fixture belongs to both scopes, the verified match score is fetched/confirmed once, while prediction and coupon reconciliation is filtered independently by scope. Ready-coupon repair runs once for EUROPA and once for GLOBAL. GLOBAL result counts/out-of-scope counts are reported independently.
+
+Additional scope hardening:
+- Unknown or synthetic country names fail closed in the GLOBAL domestic competition allowlist.
+- Bosnia-Herzegovina aliases used by OpenFootball archive labels are normalized without widening league competition scope.
+- Coupon lookup continues to use the canonical fixture ID and prediction ID, with the parent coupon's GLOBAL marker controlling scope.
+- No result source was weakened; public archive rows are never owner-verified settlement results.
+
+## PR #512 — follow-up regression fix (open, not deployed at checkpoint creation)
+
+Branch: fix/global-shared-result-scope-rejected-filter-20261223
+
+PR #512: https://github.com/damianwalus3-jpg/moneyball-global/pull/512
+
+The first combined both result path applied EUROPA's rejected-prediction rule to GLOBAL analysis predictions on a shared fixture. The follow-up introduces a scope-aware helper:
+- EUROPA rejected diagnostics remain excluded from automatic settlement.
+- GLOBAL analysis predictions are still evaluated as model observations.
+- A shared fixture result does not mix coupon namespaces.
+- Unit regression tests cover EUROPA, GLOBAL, and both-scope paths.
+
+The PR also corrects the /mecze GLOBAL help copy: the current browser scan uses an independent GLOBAL odds pagination cursor and fetches API-Football all-bookmaker odds when the local browser key is present. The optional history checkbox adds team-history lookups; it does not disable the separate odds fetch. It does not call API-Football /predictions and does not itself create coupons.
+
+## Public archive progress and G3 interpretation
+
+Latest public archive G3 research workflow:
+- Run 51383832718: SUCCESS.
+- Archive targets: 13,590 chronological fixtures.
+- Split: development 8,154 targets; validation 2,718; untouched holdout 2,718.
+- Evaluated forecast samples were smaller where the model did not have sufficient prior history:
+  - development: model/baseline sample 5,693 each; model accuracy 47.46%, Brier 0.623875, log loss 1.038889; baseline accuracy 42.81%, Brier 0.654685, log loss 1.081115.
+  - validation: model/baseline sample 2,484 each; model accuracy 49.44%, Brier 0.613172, log loss 1.022612; baseline accuracy 46.14%, Brier 0.638197, log loss 1.056923.
+  - untouched holdout: model/baseline sample 2,677 each; model accuracy 51.66%, Brier 0.599716, log loss 1.002954; baseline accuracy 46.73%, Brier 0.632139, log loss 1.047646.
+- The report's gate is explicitly PUBLIC_ARCHIVE_MODEL_VALIDATION_PASS_ONLY. OpenFootball results are public research observations, not API-Football owner-verified results, and are not eligible to settle predictions/coupons.
+- Historical prematch market comparison has sample 0 (NO_MATCHED_HISTORICAL_PREMATCH_SNAPSHOTS). No market-relative performance or profitability claim is made.
+- Therefore this report is not, by itself, the full production G3 promotion gate. The source-aware owner-verified GLOBAL history benchmark still requires a genuine authenticated GLOBAL scan and a sufficient API-Football Global History sample.
+
+## GLOBAL history archive health
+
+Live production health at the audit:
+- Dataset: openfootball_global_archive_v4
+- Expected files: 140.
+- Completed league seasons: 113; running 0; failed 0.
+- Imported fixtures/results: 22,922 / 22,922.
+- Last processed path: ukraine/2024-25_ua1.txt.
+- Archive import remains active. OpenFootball data remains research-only and cannot settle user predictions or coupons.
+
+## G4 — dedicated production odds audit
+
+Read-only G4 audit workflow:
+- Run 51383832277: SUCCESS as an audit execution; the data gate inside the report is BLOCKED.
+- It queried the dedicated production moneyball-provider-odds-db (ODDS binding), joined to canonical matches rows, over the previous seven days.
+- Raw joined quote rows: 2,206.
+- GLOBAL-scope quote rows in the sample: 1,032.
+- Today's eligible scheduled GLOBAL senior men's fixtures: 6.
+- Fresh valid quote rows for today's GLOBAL fixtures: 0.
+- Fresh GLOBAL fixtures/bookmakers/provider fixture IDs: 0 / 0 / 0.
+- Complete fresh 1X2 triplets: 0.
+- Gate: BLOCKED_NO_FRESH_GLOBAL_PREMATCH_QUOTES.
+- Rejection breakdown for the 535 relevant stale rows: capture timestamp stale 535; provider poll timestamp stale 535; price timestamp stale 535. These are overlapping checks on the same rows, not 1,605 distinct rejections. Missing provider/bookmaker, unsupported mapping, non-prematch phase, suspension, invalid odds, missing timestamps and future timestamps were all 0 in that sample.
+- The remaining 1,671 query rows were not today's eligible GLOBAL fixtures.
+- The G4 audit is a point-in-time operational check. A successful CI job means the SQL read and audit ran correctly; it does not mean the quote data gate passed.
+
+## Production results-sync health
+
+At the live health snapshot:
+- Automatic result sync status: partial.
+- Due matches: 200; provider dates requested: 4; verified results saved/replayed: 161.
+- Predictions settled: 0; coupons settled: 0.
+- API-Football results requests were skipped by the shared cooldown until 2026-12-23T19:00:46.000Z (20:00:46 Brussels time), following a RATE_LIMIT response.
+- ESPN mapping diagnostics still report Albania Superliga/1st Division and Malta FA Trophy as unmapped.
+- TheSportsDB remains paused because the shared free key repeatedly returned HTTP 429. Do not retry around the cooldown, change credentials, or bypass quota limits.
+
+## Remaining acceptance gates
+
+1. PR #512 must pass CI before merge; then verify the post-merge CI and Cloudflare deploy.
+2. Run one fresh GLOBAL scan from the authenticated Android /mecze page with the already-saved local API-Football key. The browser scan has its own GLOBAL odds page cursor and quota-aware continuation. Do not paste the key or credentials into chat.
+3. Inspect the returned GLOBAL scan report: provider page totals/completion, exact API fixture-ID matches, mapped quote count, named bookmakers, capture/poll/price timestamps, and fresh quote count. A scan that returns zero matched fresh quotes leaves G4 blocked.
+4. Only after a real GLOBAL owner-verified history sample is saved, rerun the source-aware chronological G3 owner-history benchmark. Public OpenFootball archive rows do not count toward this threshold.
+5. Keep GLOBAL_COUPON_GENERATION_ENABLED closed until G3 and G4 pass independently. Do not lower probability/EV, freshness, bookmaker, market or model gates; do not generate or settle coupons using public archive data.
+6. Verify GLOBAL prediction settlement and GLOBAL coupon settlement end-to-end from the authenticated app once there are genuine eligible records. Verify EUROPA remains isolated and unchanged.
+
+## State summary
+
+- PR #511: merged, CI PASS, deployed, live health PASS.
+- Public archive import: 113 completed seasons, 22,922 fixtures/results; still below the 140-file expected catalogue.
+- Public archive G3 research report: SUCCESS; model better than transparent baseline in the reported aggregate blocks; not a production coupon gate.
+- Owner-verified GLOBAL G3: not yet passed.
+- G4 production live odds data gate: BLOCKED, zero fresh GLOBAL quotes across six eligible fixtures at audit time.
+- PR #512: open; fixes shared-scope rejected prediction handling and corrects stale GLOBAL scan help copy.
+- GLOBAL coupons/settlement rollout: remains disabled pending owner-verified G3, live odds G4 and authenticated end-to-end acceptance.

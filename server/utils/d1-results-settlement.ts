@@ -145,6 +145,24 @@ export function isD1RejectedPredictionForSettlement(verdict: unknown, decisionSt
   return normalizedVerdict === "ODRZUCONY" || normalizedDecision === "REJECTED";
 }
 
+/**
+ * A shared EUROPA/GLOBAL fixture is settled once, but rejection policy remains
+ * namespace-specific: rejected EUROPA diagnostics stay non-settleable while
+ * GLOBAL model observations continue through their own evaluation path.
+ */
+export function shouldIgnoreD1RejectedPredictionForSettlement(
+  scope: "europe" | "global" | "both",
+  globalAnalysisPrediction: boolean,
+  isPending: boolean,
+  verdict: unknown,
+  decisionStatus: unknown,
+): boolean {
+  const applyEuropeanRejectionPolicy =
+    scope === "europe" || (scope === "both" && !globalAnalysisPrediction);
+  return isPending && applyEuropeanRejectionPolicy &&
+    isD1RejectedPredictionForSettlement(verdict, decisionStatus);
+}
+
 
 /**
  * Global Beta predictions are for model comparison only. They must never be
