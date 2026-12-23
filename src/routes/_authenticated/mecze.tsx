@@ -1355,6 +1355,8 @@ function Mecze(){
          globalAnalysis:isGlobalAnalysis,
          probability:prob,
          odds,
+         market:p["market"],
+         selection:p["selection"],
          dataCoverage:cov,
          verdict:p["verdict"],
         });
