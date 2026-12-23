@@ -17,6 +17,7 @@ const request = (
     stake: 5,
     notes,
     targetLegs,
+    scanScope: "europe" as string,
   },
 });
 
