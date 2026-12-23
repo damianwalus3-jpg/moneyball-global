@@ -612,20 +612,51 @@ interface StoredD1VerifiedResult {
   source: string;
 }
 
+export function buildD1ReusableStoredResultsQueries(
+  matches: Array<{ id: string; owner_id: string }>,
+): Array<{ sql: string; bindings: string[] }> {
+  const matchIdsByOwner = new Map<string, string[]>();
+  for (const match of matches) {
+    const ownerId = String(match.owner_id ?? "").trim();
+    const matchId = String(match.id ?? "").trim();
+    if (!ownerId || !matchId) continue;
+    const ids = matchIdsByOwner.get(ownerId) ?? [];
+    ids.push(matchId);
+    matchIdsByOwner.set(ownerId, ids);
+  }
+
+  const queries: Array<{ sql: string; bindings: string[] }> = [];
+  for (const [ownerId, ids] of matchIdsByOwner) {
+    for (const chunk of chunkD1PendingResultMatchIds(ids)) {
+      queries.push({
+        // The composite index is (owner_id, verified, match_id). Supplying
+        // all three leading predicates avoids a broad scan of other owners'
+        // historical result rows during every scheduled reconciliation.
+        sql:
+          "SELECT owner_id, match_id, home_score, away_score, source FROM match_results " +
+          "WHERE owner_id = ? AND verified = 1 AND match_id IN (" +
+          chunk.map(() => "?").join(",") + ")",
+        bindings: [ownerId, ...chunk],
+      });
+    }
+  }
+  return queries;
+}
+
+function storedD1VerifiedResultKey(ownerId: string, matchId: string): string {
+  return ownerId + "\\u0000" + matchId;
+}
+
 async function getD1ReusableStoredResults(
   db: D1DatabaseBinding,
   matches: DueMatch[],
 ): Promise<Map<string, StoredD1VerifiedResult>> {
   const output = new Map<string, StoredD1VerifiedResult>();
-  const matchIds = matches.map((match) => match.id);
-  for (const chunk of chunkD1PendingResultMatchIds(matchIds)) {
-    const rows = await db.prepare(
-      "SELECT owner_id, match_id, home_score, away_score, source FROM match_results " +
-      "WHERE verified = 1 AND match_id IN (" + chunk.map(() => "?").join(",") + ")",
-    ).bind(...chunk).all<StoredD1VerifiedResult>();
+  for (const query of buildD1ReusableStoredResultsQueries(matches)) {
+    const rows = await db.prepare(query.sql).bind(...query.bindings).all<StoredD1VerifiedResult>();
     for (const row of rows.results ?? []) {
       if (!isReusableD1VerifiedResult(row.source, row.home_score, row.away_score)) continue;
-      output.set(row.match_id, row);
+      output.set(storedD1VerifiedResultKey(row.owner_id, row.match_id), row);
     }
   }
   return output;
@@ -1653,7 +1684,7 @@ export async function runD1AutomaticResultSync(
   const storedResults = await getD1ReusableStoredResults(db, due);
   const storedReusedMatchIds = new Set<string>();
   for (const match of due) {
-    const stored = storedResults.get(match.id);
+    const stored = storedResults.get(storedD1VerifiedResultKey(match.owner_id, match.id));
     if (!stored || stored.owner_id !== match.owner_id) continue;
     const synthetic: PublicScoreFixture = {
       source: "TheSportsDB",
