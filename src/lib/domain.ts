@@ -608,7 +608,7 @@ export function isEligibleCouponPrediction(
     && Number.isFinite(Number(prediction.probability))
     && Number(prediction.probability) > CANDIDATE_MIN_PROBABILITY
     && Number(prediction.probability) <= 100
-    && hasSufficientPredictionEvidence(prediction, allowGlobalAnalysis);
+    && hasSufficientPredictionEvidence(prediction);
 }
 
 /**
@@ -632,7 +632,7 @@ export function isEligibleCouponPredictionForFreshQuote(
     && Number.isFinite(Number(prediction.probability))
     && Number(prediction.probability) > CANDIDATE_MIN_PROBABILITY
     && Number(prediction.probability) <= 100
-    && hasSufficientPredictionEvidence(prediction);
+    && hasSufficientPredictionEvidence(prediction, allowGlobalAnalysis);
 }
 
 export function isKickoffToday(kickoffAt: string | null | undefined, nowMs: number): boolean {
