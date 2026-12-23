@@ -71,6 +71,17 @@ describe("shared European archive history integration", () => {
     expect(plan.search_terms).toEqual([]);
   });
 
+  it("canonicalizes country aliases before the indexed shared-history query", () => {
+    const plan = buildEuropeanArchiveHistorySearchPlan([
+      { country: "Bosnia and Herzegovina", home_team: "FK Sarajevo", away_team: "HŠK Zrinjski", competition: "Premier League", kickoff_at: "2026-12-24T18:00:00.000Z" },
+      { country: "Czechia", home_team: "AC Sparta Praha", away_team: "SK Slavia Praha", competition: "Czech First League", kickoff_at: "2026-12-24T18:00:00.000Z" },
+      { country: "Republic of Ireland", home_team: "Shamrock Rovers", away_team: "Dundalk FC", competition: "Premier Division", kickoff_at: "2026-12-24T18:00:00.000Z" },
+    ]);
+    expect(plan.countries).toEqual(["Bosnia-Herzegovina", "Czech Republic", "Ireland"]);
+    expect(plan.search_entries.every((entry) => plan.countries.includes(entry.country))).toBe(true);
+    expect(plan.search_terms.length).toBeGreaterThan(0);
+  });
+
   it("allows only explicitly approved continental cups to query the World archive partition", () => {
     const allowed = buildEuropeanArchiveHistorySearchPlan([{
       country: "World",
