@@ -1,4 +1,5 @@
 import {
+  getGlobalCompetitionTypeFromName,
   isEligibleApiFootballGlobalTargetCompetition,
   isEligibleApiFootballSeniorCompetition,
   isEligibleDomesticSeniorLeague,
@@ -140,7 +141,7 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
       isWomensTeam(home + " " + away + " " + competition)) return false;
 
   if (source === "footynomad") {
-    return isEligibleApiFootballGlobalTargetCompetition(country, competition, /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition) ? "Cup" : "League");
+    return isEligibleApiFootballGlobalTargetCompetition(country, competition, getGlobalCompetitionTypeFromName(competition));
   }
   if (source === "openmatchday") {
     // The provider folder carries the actual tier. Require both the source's
@@ -150,9 +151,7 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
       isEligibleDomesticTopTwoLeague(country, competition);
   }
   if (source === "api-football" || source === "api-football-history" || source === "api-football-global-history") {
-    const internationalClub = /\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/i.test(competition);
-    const cup = internationalClub || /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition);
-    return isEligibleApiFootballGlobalTargetCompetition(country, competition, cup ? "Cup" : "League");
+    return isEligibleApiFootballGlobalTargetCompetition(country, competition, getGlobalCompetitionTypeFromName(competition));
   }
   return false;
 }
