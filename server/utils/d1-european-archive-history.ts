@@ -331,8 +331,8 @@ function sameArchivedFixture(left: HistoricalMatchRow, right: HistoricalMatchRow
       "oceania", "caribbean", "caf", "afc", "concacaf", "ofc",
     ]);
     const normalizeCompetition = (value: string | null | undefined) => String(value ?? "")
-      .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-      .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     // A federation label (UEFA) and a generic label (World) may refer to the
     // same continental fixture, but only when the exact competition matches.
     if (!genericCountries.has(leftCountry) || !genericCountries.has(rightCountry) ||
