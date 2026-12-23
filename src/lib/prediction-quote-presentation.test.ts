@@ -1,23 +1,38 @@
 import { describe, expect, it } from "vitest";
 import { buildPredictionQuotePresentation } from "./prediction-quote-presentation";
 
+const now = Date.parse("2026-12-23T17:40:00.000Z");
+
+function freshCoverage(overrides: Record<string, unknown> = {}) {
+  return {
+    decision_quote_status: "FRESH_CONFIRMED",
+    decision_quote_market: "1X2",
+    decision_quote_selection: "1",
+    decision_quote_odds: 1.75,
+    decision_quote_id: "api-football|Betano|1X2|1|1.75|2026-12-23T17:30:00.000Z",
+    decision_quote_bookmaker: "Betano",
+    decision_quote_source: "API-Football",
+    decision_quote_phase: "prematch",
+    decision_quote_suspended: false,
+    decision_quote_captured_at: "2026-12-23T17:30:00.000Z",
+    decision_quote_provider_polled_at: "2026-12-23T17:30:00.000Z",
+    decision_quote_price_timestamp: "2026-12-23T17:29:00.000Z",
+    decision_quote_decided_at: "2026-12-23T17:30:01.000Z",
+    ...overrides,
+  };
+}
+
 describe("prediction quote presentation", () => {
   it("shows a fresh exact-market quote and raw EV for GLOBAL while keeping the forecast research-only", () => {
     const view = buildPredictionQuotePresentation({
       globalAnalysis: true,
       probability: 70,
       odds: 1.75,
+      market: "1X2",
+      selection: "1",
       verdict: "ODRZUCONY",
-      dataCoverage: {
-        decision_quote_status: "FRESH_CONFIRMED",
-        decision_quote_market: "1X2",
-        decision_quote_selection: "1",
-        decision_quote_odds: 1.75,
-        decision_quote_bookmaker: "Betano",
-        decision_quote_source: "API-Football",
-        decision_quote_captured_at: "2026-12-23T17:30:00.000Z",
-      },
-    });
+      dataCoverage: freshCoverage(),
+    }, 5, now);
 
     expect(view.freshConfirmed).toBe(true);
     expect(view.decisionOdds).toBe(1.75);
@@ -37,12 +52,14 @@ describe("prediction quote presentation", () => {
       globalAnalysis: true,
       probability: 80,
       odds: 2.2,
+      market: "1X2",
+      selection: "1",
       dataCoverage: {
         decision_quote_status: "NO_FRESH_QUOTE",
         odds_status: "CONFIRMED",
         odds_bookmaker: "Bwin",
       },
-    });
+    }, 5, now);
 
     expect(view.freshConfirmed).toBe(false);
     expect(view.decisionOdds).toBeNull();
@@ -58,8 +75,10 @@ describe("prediction quote presentation", () => {
       globalAnalysis: true,
       probability: 75,
       odds: 1.8,
+      market: "1X2",
+      selection: "1",
       dataCoverage: { odds_status: "CONFIRMED", odds_bookmaker: "Bwin" },
-    });
+    }, 5, now);
 
     expect(view.decisionOdds).toBeNull();
     expect(view.evPercent).toBeNull();
@@ -68,20 +87,57 @@ describe("prediction quote presentation", () => {
     expect(view.badgeLabel).toBe("ANALIZA · STATUS KURSU N/D");
   });
 
+  it("rejects a fresh marker when the saved quote market or selection differs from the displayed prediction", () => {
+    const view = buildPredictionQuotePresentation({
+      globalAnalysis: true,
+      probability: 70,
+      odds: 1.75,
+      market: "1X2",
+      selection: "X",
+      dataCoverage: freshCoverage(),
+    }, 5, now);
+
+    expect(view.freshConfirmed).toBe(false);
+    expect(view.decisionOdds).toBeNull();
+    expect(view.evPercent).toBeNull();
+    expect(view.badgeLabel).toBe("ANALIZA · BRAK KURSU");
+  });
+
+  it("rejects an old quote snapshot even when the previous scan marked it fresh", () => {
+    const stale = freshCoverage({
+      decision_quote_captured_at: "2026-12-23T08:00:00.000Z",
+      decision_quote_provider_polled_at: "2026-12-23T08:00:00.000Z",
+      decision_quote_price_timestamp: "2026-12-23T08:00:00.000Z",
+      decision_quote_decided_at: "2026-12-23T08:00:01.000Z",
+    });
+    const view = buildPredictionQuotePresentation({
+      globalAnalysis: true,
+      probability: 70,
+      odds: 1.75,
+      market: "1X2",
+      selection: "1",
+      dataCoverage: stale,
+    }, 5, now);
+
+    expect(view.freshConfirmed).toBe(false);
+    expect(view.decisionOdds).toBeNull();
+    expect(view.evPercent).toBeNull();
+    expect(view.warning).toContain("Brak aktualnego");
+  });
+
   it("keeps the existing European fresh-quote EV and payout display", () => {
     const view = buildPredictionQuotePresentation({
       globalAnalysis: false,
       probability: 80,
       odds: 1.5,
+      market: "1X2",
+      selection: "1",
       verdict: "WYBRANY",
-      dataCoverage: {
-        decision_quote_status: "FRESH_CONFIRMED",
+      dataCoverage: freshCoverage({
         decision_quote_odds: 1.5,
         decision_quote_bookmaker: "Bwin Belgium",
-        decision_quote_source: "API-Football",
-        decision_quote_captured_at: "2026-12-23T17:30:00.000Z",
-      },
-    });
+      }),
+    }, 5, now);
 
     expect(view.decisionOdds).toBe(1.5);
     expect(view.evPercent).toBeCloseTo(20, 8);
@@ -96,9 +152,11 @@ describe("prediction quote presentation", () => {
       globalAnalysis: false,
       probability: 80,
       odds: 1.5,
+      market: "1X2",
+      selection: "1",
       verdict: "ODRZUCONY",
       dataCoverage: { odds_status: "CONFIRMED" },
-    });
+    }, 5, now);
 
     expect(view.decisionOdds).toBe(1.5);
     expect(view.evPercent).toBeCloseTo(20, 8);
