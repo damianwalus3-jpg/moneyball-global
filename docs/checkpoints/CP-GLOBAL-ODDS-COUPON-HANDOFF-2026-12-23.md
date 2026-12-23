@@ -4,6 +4,75 @@ Date: 2026-12-23 (Europe/Brussels)
 ## Purpose
 Continue GLOBAL match-analysis, exact bookmaker-price verification, and coupon generation from this checkpoint. The user works from an Android phone only. The API-Football key is stored locally in the user's phone browser. Never ask for it in chat, copy it into GitHub, or expose it in logs.
 
+
+## Latest verified checkpoint — PR #521 deployed to production (23 Dec 2026)
+
+Current `main` commit: `45f554fb6cd1805b9357f98944ba36a66ebbd468`
+https://github.com/damianwalus3-jpg/moneyball-global/commit/45f554fb6cd1805b9357f98944ba36a66ebbd468
+
+PR #521: **fix(global): show exact fresh bookmaker odds and EV in forecast cards**
+https://github.com/damianwalus3-jpg/moneyball-global/pull/521
+Merged 2026-12-23 17:52:44 UTC (18:52:44 Brussels).
+
+### What #521 corrected
+- Before #521, the server already imported bookmaker odds in GLOBAL, mapped them to exact canonical fixtures and market selections, and saved `decision_quote_*` snapshots. But the Mecze page forcibly hid all GLOBAL price/EV fields because `global_analysis_only=true`, showed `ANALIZA · BEZ KURSU`, and the GLOBAL empty-state/help text falsely said that odds were not fetched.
+- The GLOBAL forecast card now displays a fresh exact-market/selection quote and raw-model EV when the scan actually saved one. It separately shows the estimated gross return for the fixed €5 virtual stake.
+- The card keeps a research-only GLOBAL label. Raw P/EV shown here is informational, not calibrated coupon EV and not an approved bet.
+- The page refuses to show a GLOBAL current price unless it has an immutable `decision_quote_id`, exact market + selection match, named provider and bookmaker, valid prematch unsuspended odds, capture/poll/price timestamps, and a currently fresh snapshot. The shared `isFreshConfirmedProviderQuote` validation is reapplied at display time.
+- A missing, stale or mismatched quote is shown as missing; historical `predictions.odds` is never substituted as a current GLOBAL decision quote.
+- EUROPA's existing fresh-quote and historic-quote presentation is preserved and covered by tests.
+- Corrected GLOBAL copy and scan report pagination display so UI says GLOBAL odds are fetched, rather than “odds skipped”.
+
+Important diagnostic clarification:
+- The shared `selectProviderQuoteForMinimumExpectedValue` already returns the highest-EV valid fresh quote even when no quote clears +3%, so the scan distinguishes “fresh exact quote exists but EV below +3%” from “no valid fresh exact quote”. No server odds-import or EV threshold was weakened in #521.
+- #521 fixes the display/visibility mismatch; it does not change model eligibility, coupon write gates, or settlement.
+
+### Verification and production deploy
+- Exact latest PR #521 head `d49172f30172f3577985ea6c86a6f83390515446`: CI run 51399167397 SUCCESS.
+  https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51399167397
+  Vitest: **97/97 test files, 1,186/1,186 tests PASS**, including 8 new quote-presentation tests. TypeScript, build and Wrangler binding dry run passed.
+- Post-merge main CI run 51399597969 SUCCESS on exact main SHA `45f554fb...`.
+  https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51399597969
+- Post-merge Cloudflare deploy run 51399598072 SUCCESS on exact main SHA `45f554fb...`.
+  https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51399598072
+- Deployed Worker version: `014dcfa8-62e4-484f-aed9-e7cf470f8d8c`.
+- Post-deploy live `/api/d1/health`: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds databases all ready, **17/17 migrations**, no missing tables.
+  https://moneyball-global.damianwalus3.workers.dev/api/d1/health
+
+### Current acceptance state
+- **G4 operational fresh prematch odds audit: PASS.** Latest source-aware audit run 51394718969: 1,435 fresh quote rows, 17/17 eligible GLOBAL fixtures, 10 bookmakers including Betano, 133 complete same-provider/bookmaker 1X2 triplets, zero freshness/bookmaker/market/timestamp/suspension rejection counters.
+  https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51394718969
+- **Public-archive research benchmark / G3 promotion: BLOCKED.** Run 51394718978 evaluated 14,563 public OpenFootball fixtures from 2025 onward using chronological 60/20/20 split. Validation/holdout Brier and log loss are better than baseline, but untouched holdout top-label ECE is 0.03873 vs baseline 0.00702; difference 0.03171 exceeds allowed +0.03. Report gate is `BLOCKED_MODEL_OR_SAMPLE`. Historical prematch market comparison sample remains zero. This public dataset is research-only and cannot count as owner-verified G3 or settlement history.
+  https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51394718978
+- **Owner-verified GLOBAL G3: NOT PASSED.** Need at least 60 qualifying owner-verified API-Football history fixtures and source-aware chronological validation with adequate validation/holdout sample sizes. The user's 17:58 scan predates PR #514 and had 0 history queries, 98 teams pending. Public OpenFootball/shared archive rows do not count.
+- **G6 dual-source result/coupon settlement: NOT PASSED.** Needs a real authenticated end-to-end result confirmation and coupon-leg settlement, preserving EUROPA/GLOBAL separation.
+- `GLOBAL_COUPON_GENERATION_ENABLED=false` remains deliberate. The server independently returns `GLOBAL_MODEL_VALIDATION_GATE_CLOSED` for GLOBAL coupon-write requests until G3, G4 and G6 pass. Do not remove the flag or weaken the probability/EV/freshness/history/dual-source gates.
+
+### Provider cooldown — exact next scan time
+The live production health snapshot after #521 deploy reports the shared API-Football results-sync cooldown until `2026-12-23T19:00:46.000Z`, which is **20:00:46 on 23 December 2026 in Europe/Brussels (CET)**.
+- While this cooldown is active, `runD1DailyScan("global")` deliberately uses the independent FootyNomad fixture fallback and submits no API-Football fixture, odds or history requests.
+- Therefore, do not run the required owner-history/odds acceptance scan before **20:00:46 Brussels time**. The cooldown is not to be bypassed. Recheck the app's cooldown state before scanning.
+- This is a shared Worker-side cooldown; if it is cleared early, use the actual fresh cooldown state, not the timestamp in this checkpoint.
+
+### Exact next Android action
+The assistant cannot access the user's Android browser localStorage or authenticated Moneyball session. Keep the paid API-Football key on the phone and never send it in chat.
+1. After the cooldown has expired, open the production Moneyball app on the phone and go to `/mecze`.
+2. Select **Global · Beta**, not Europa.
+3. Confirm the local key indicator is **ZAPISANY**.
+4. Keep **Uzupełnij brakującą historię z API-Football** checked.
+5. Press **Uruchom Global Beta + historię** once. If a persisted GLOBAL odds cursor is shown, use **Kontynuuj kursy GLOBAL** instead. Respect any new minute/day quota block; do not repeatedly restart.
+6. Send a screenshot of the completed scan report only (never the key). The new UI now reports model markets, fresh quote count for exact market/selection, markets with no fresh quote, raw EV >= +3% and < +3%, total fresh bookmaker quote rows, odds page pagination and API-Football history query/cache/pending/quota diagnostics.
+
+### Assistant work after that scan
+- Confirm the post-#514/#521 scan ran through API-Football (not fallback), with completed odds pagination and history queries >0 or cache hits.
+- Review exact-market/selection quote coverage for each model market; distinguish no fresh price from fresh price with EV below +3%.
+- Re-run the read-only G4 production audit against the new rows if quote data changed.
+- Check actual owner-verified history row counts and execute G3 only when sufficient authentic data is present; public archive rows do not substitute.
+- Improve/validate chronological holdout calibration as required by the blocked public benchmark, without tuning on the untouched holdout or relaxing promotion thresholds.
+- Complete G6 with real dual-source confirmation and coupon reconciliation before enabling GLOBAL writes.
+- Keep GLOBAL and EUROPA model/prediction/coupon/settlement namespaces isolated.
+
+
 Repository: `damianwalus3-jpg/moneyball-global`
 Production branch: `main`
 Main commit at checkpoint: `12e7076792b4d2d18d0302c1e217881e828a54e6` (PR #515)
