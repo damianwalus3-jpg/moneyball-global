@@ -47,6 +47,23 @@ describe("prediction quote presentation", () => {
     expect(view.researchNote).toContain("G3, G4 i G6");
   });
 
+  it("keeps a GLOBAL locked snapshot visible after six hours without calling it a live bookmaker offer", () => {
+    const view=buildPredictionQuotePresentation({
+      globalAnalysis:true,probability:70,odds:1.75,market:"1X2",selection:"1",
+      dataCoverage:freshCoverage({
+        decision_quote_captured_at:"2026-12-23T09:00:00.000Z",
+        decision_quote_provider_polled_at:"2026-12-23T09:00:00.000Z",
+        decision_quote_price_timestamp:"2026-12-23T08:59:00.000Z",
+        decision_quote_decided_at:"2026-12-23T09:00:01.000Z",
+      }),
+    },5,now);
+    expect(view.freshConfirmed).toBe(true);
+    expect(view.decisionOdds).toBe(1.75);
+    expect(view.quoteLabel).toBe("Zablokowany kurs ze skanu");
+    expect(view.badgeLabel).toBe("ANALIZA · KURS ZAPISANY");
+    expect(view.quoteDetail).toContain("snapshot bez odświeżania");
+  });
+
   it("does not display historical odds or EV as current GLOBAL evidence when the exact quote is missing", () => {
     const view = buildPredictionQuotePresentation({
       globalAnalysis: true,
