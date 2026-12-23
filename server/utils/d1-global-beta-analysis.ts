@@ -30,6 +30,9 @@ function readCoverage(value: unknown): Record<string, unknown> {
 }
 
 /** The production model's existing minimum history gate, without using odds. */
+export const GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES = 4;
+export const GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT = 55;
+
 export function hasGlobalBetaModelHistory(input: {
   homeMatches: number;
   awayMatches: number;
@@ -37,10 +40,10 @@ export function hasGlobalBetaModelHistory(input: {
 }): boolean {
   return Number.isSafeInteger(input.homeMatches) &&
     Number.isSafeInteger(input.awayMatches) &&
-    input.homeMatches >= 4 &&
-    input.awayMatches >= 4 &&
+    input.homeMatches >= GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES &&
+    input.awayMatches >= GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES &&
     Number.isFinite(input.coveragePercent) &&
-    input.coveragePercent >= 55;
+    input.coveragePercent >= GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT;
 }
 
 /** Select real model markets only after the same-country history gate has passed. */
