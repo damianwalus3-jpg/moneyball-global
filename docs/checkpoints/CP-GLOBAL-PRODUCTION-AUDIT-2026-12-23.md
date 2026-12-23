@@ -164,6 +164,78 @@ CI note at checkpoint edit time: an earlier PR head passed (1175-test run was in
 3. Build sufficient owner-verified GLOBAL history and rerun source-aware G3.
 4. Implement and verify G6 end-to-end; only then reconsider the Global write flag.
 
+## Final continuation audit — 23 Dec 2026 (latest main `e279df152e1811c9b86ca4aec46f3e9d4a40f0cc`)
+
+### Latest production rollout after Betano preference fix
+
+- PR #518 merged as `8b695e8e4771ec14876a991a4fa79f51d03ec558`; adds Betano to the configured Belgian alternative-bookmaker tier, with regression test. EV-first quote ranking and all coupon thresholds remain unchanged.
+- PR #520 merged as `e279df152e1811c9b86ca4aec46f3e9d4a40f0cc`; docs-only final handoff.
+- Latest exact-main Moneyball CI: run `51397185662` SUCCESS.
+- Latest exact-main Cloudflare deployment: run `51397185623` SUCCESS.
+- Latest production Worker version: `a4c989db-ad77-48ae-a4a4-fa6ef5e1c624`.
+- Deploy log and live health smoke checks: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds each ready at 17/17 migrations, no missing tables.
+- Current source flag confirmed on main: `GLOBAL_COUPON_GENERATION_ENABLED=false`.
+- The health endpoint still reports the historical `release_marker=GLOBAL_HISTORY_SCOPE_FIX_2026-12-23_R4`; use Worker version above as the deployment identity.
+
+### Production odds G4 — PASS (read-only audit)
+
+Workflow run `51394718969`, artifact `17688223181`, generated `2026-12-23T17:29:38.572Z`; query was SELECT-only against the dedicated production ODDS binding joined to canonical matches.
+- Raw joined rows 3,106; GLOBAL-scope query rows 1,932.
+- Eligible same-day scheduled GLOBAL fixtures: 17.
+- Fresh valid quote rows: 1,435; fresh fixtures 17/17.
+- Ten named bookmakers: 1xBet, Bet365, BetVictor, Betano, Betfair, Dafabet, Marathonbet, Pinnacle, SBO, William Hill.
+- Provider fixture IDs matched: 17; complete same-provider/bookmaker 1X2 triplets: 133; all 17 fixtures had at least one complete triplet.
+- All rejection counts for missing provider/fixture/bookmaker, excluded provider, invalid odds/market/selection, non-prematch/suspension, missing/stale/future capture, poll and price timestamps were zero.
+- 1,671 rows were correctly excluded because they were not GLOBAL or not today's eligible fixtures; this is a scope filter, not an odds-quality rejection.
+- Quote policy: max 360-minute capture/poll age, non-future timestamps, supported market, named bookmaker, prematch and unsuspended.
+- Audit gate: `PASS`. This remains point-in-time operational odds health, not profitability and not proof that every model prediction has an exact fresh price + EV >= +3%.
+
+### Owner-history G3 diagnostic — NOT PASSED
+
+A read-only G3 workflow was triggered after the earlier screenshots:
+- Workflow run `51397828545`, artifact `17690576844`, branch `bench/global-chronological-model-validation-g3-20261222`.
+- Report label: verified `API-Football-Global-History` source only; 549 unique source-labelled fixtures, chronological targets 549 from 2024-01-01.
+- Split: development 329 targets / 28 evaluated; validation 110 / 22 evaluated; untouched holdout 110 / 42 evaluated.
+- Validation and holdout promotion requires at least 30 evaluated forecasts in each block. Holdout has 42, validation has only 22: validation is short by 8 observations.
+- Validation metrics (n=22): model Brier 0.594740 vs baseline 0.611093; log loss 1.019608 vs 1.022457; top-label ECE 0.143501 vs 0.205161.
+- Untouched holdout metrics (n=42): model Brier 0.540827 vs baseline 0.618035; log loss 0.921507 vs 1.014854; top-label ECE 0.123716 vs 0.157776.
+- These model metrics beat the reported baseline in the two evaluated blocks, but the report gate is still `BLOCKED_MODEL_OR_SAMPLE` because validation sample size is below 30. Historical market-implied comparison has sample 0.
+- IMPORTANT DATA-SCOPE LIMITATION: the G3 SQL in the dedicated benchmark branch filters rows by the `API-Football-Global-History` source label but does not bind/filter `owner_id` to the authenticated user. Therefore the 549 count cannot yet be certified as belonging exclusively to the current account and must not be called a passed owner-specific G3. A proper G3 acceptance must be owner-scoped, or prove the benchmark database contains exactly one owner before using this aggregate. Do not merge the old benchmark branch or claim G3 from this report alone.
+- The separate aggregate source diagnostics returned 559 rows labelled `API-Football-Global-History` with `API-Football-Global-History` match source and gender `men`; it intentionally omitted owner identifiers, so it does not solve the ownership attribution issue.
+- This report is not an API-Football prediction-profitability or market comparison. It is an owner-source-labelled historical Poisson evaluation with a minimum-sample blocker.
+
+### Public archive G3 research benchmark — BLOCKED
+
+- Workflow run `51394718978`, artifact `17687059511`; source is OpenFootball public archive only, not owner history or settlement data.
+- 14,563 unique targets: development 6,094 evaluated; validation 2,667; untouched holdout 2,872.
+- Model Brier/log-loss were better than baseline in validation and holdout, but untouched holdout top-label ECE was 0.038730 vs baseline 0.007023. The policy maximum is baseline +0.03 = 0.037023, so holdout ECE misses by approximately 0.001707.
+- Model gate is `BLOCKED_MODEL_OR_SAMPLE`; historical prematch market comparison sample is 0.
+- Public archive results remain research-only and are not eligible for coupon/result settlement.
+
+### G6 — NOT PASSED
+
+- Latest automatic result-sync health was partial: 178 due matches, four provider dates requested, 136 verified results saved, 0 predictions settled and 0 coupons settled.
+- API-Football server-side results provider was paused by its shared cooldown until `2026-12-23T19:00:46Z` (20:00:46 Brussels); ESPN mapping gaps remained for Albania/Superliga and Malta/FA Trophy. Highlightly had a successful recent run but did not yet produce a dual-source-confirmed coupon settlement.
+- Current reconciliation diagnostics showed pending coupon legs awaiting verified/second-source results; no coupons were ready for reconciliation.
+- This cannot demonstrate authenticated end-to-end GLOBAL prediction settlement or coupon settlement. Do not create fake production coupons to force G6.
+
+### Required next steps — do not repeat completed work
+
+1. The user must run one authenticated post-PR #514 GLOBAL Beta scan on Android, with the existing local API-Football key (never paste it into chat) and optional history enabled, only when quota/account status is truly confirmed. This is required to verify the new per-market exact-quote/selection, raw-EV, and quota-header diagnostics and can add more history. Do not bypass cooldowns.
+2. Replace the old G3 benchmark's unscoped SQL with a user-scoped extraction. Best route: use authenticated D1 session context and bind `owner_id=user.id`, or a protected per-owner export; never export identifiers or all customers' raw history into a shared benchmark. Then collect at least 30 evaluated forecasts in both validation and untouched holdout and run the current main-model implementation chronologically. Preserve same-country, same-competition and past-only leakage rules.
+3. Investigate public-archive holdout calibration separately on development/validation data only; never retune against the untouched holdout.
+4. Implement and pass G6 in an authenticated, isolated test/staging path first, then verify real dual-source result confirmation, separate GLOBAL coupon-leg settlement, idempotent wallet accounting and EUROPA isolation. Production GLOBAL coupons remain disabled until all acceptance gates pass.
+
+### Final truth at this checkpoint
+
+- Code repairs #514 and #518 are merged and deployed; main CI/deploy and production D1 health pass.
+- Operational G4 passes.
+- Owner-specific G3 does not pass (validation sample shortage and ownership attribution are not yet proven).
+- Public archive model gate is blocked on holdout ECE; market comparison sample is zero.
+- G6 end-to-end settlement is not passed.
+- `GLOBAL_COUPON_GENERATION_ENABLED=false` is correct and must remain false. No production coupon write should be opened based only on imported odds rows or source-labelled aggregate history.
+- No new project completion percentage is claimed. Increase it only with new exact-head tests and acceptance evidence.
+
 ## Remaining acceptance gates
 
 1. PR #512 is merged and deployed; exact-head CI, post-merge CI and Cloudflare production deploy all passed. Live health was re-read after deployment.
