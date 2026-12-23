@@ -458,9 +458,9 @@ function Mecze(){
  },[oddsContinuation.pending,oddsContinuation.blockedReason]);
  const autoScanAttemptedDate=useRef<string|null>(null);
  const autoCouponAttemptedScan=useRef<string|null>(null);
+ const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
- const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe")=>{
