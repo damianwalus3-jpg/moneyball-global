@@ -94,7 +94,6 @@ Deno.test("API-Football League type accepts every geographic-European domestic t
 Deno.test("API-Football senior competition scope is geographic-Europe plus explicit UEFA", () => {
   const accepted: Array<[string,string,string]> = [
     ["Lithuania","UEFA Europa Conference League","Cup"],
-    ["World","UEFA Champions League","Cup"],
     ["World","UEFA Europa League","Cup"],
     ["World","UEFA Nations League","League"],
     ["England","FA Cup","Cup"],
@@ -150,6 +149,10 @@ Deno.test("Global Beta admits worldwide domestic senior leagues and cups but onl
   }
 
   const rejected: Array<[string,string,string]> = [
+    ["World","UEFA Champions League","Cup"],
+    ["World","UEFA Europa League","Cup"],
+    ["Europe","UEFA Champions League","Cup"],
+    ["UEFA","UEFA Europa League","Cup"],
     ["","Major League Soccer","League"],
     ["Unknown","Premier League","League"],
     ["World","Africa Cup of Nations","Cup"],
