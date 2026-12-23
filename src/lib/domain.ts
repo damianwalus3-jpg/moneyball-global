@@ -96,8 +96,8 @@ export function dailyCouponPackageRequestId(
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
 
-/** The isolated GLOBAL generator is active; every write is still fail-closed on fresh decision odds, model evidence, EV and verified settlement. */
-export const GLOBAL_COUPON_GENERATION_ENABLED = true;
+/** GLOBAL coupon writes stay closed until owner-verified G3, live-odds G4 and settlement G6 pass independently. */
+export const GLOBAL_COUPON_GENERATION_ENABLED = false;
 
 export const MIN_COUPON_EXPECTED_VALUE = 0.03;
 export const MIN_MAIN_SINGLE_ODDS = 1.4;
