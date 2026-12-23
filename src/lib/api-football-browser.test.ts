@@ -4,6 +4,7 @@ import {
   calculateApiFootballPredictionRequestBudget,
   calculateTeamHistoryRequestBudget,
   calculateGlobalTeamHistoryRequestBudget,
+  shouldRequestGlobalTeamHistory,
   getGlobalTeamHistoryRequestIntervalMs,
   isEligibleGlobalTeamHistoryTimestamp,
   clearBrowserApiFootballKey,
@@ -117,6 +118,15 @@ function teamHistoryMatch(
     goals: { home: 2, away: 1 },
   };
 }
+
+describe("GLOBAL history versus bookmaker pagination", () => {
+  it("does not let the EUROPA odds cursor decide whether GLOBAL may request team history", () => {
+    expect(shouldRequestGlobalTeamHistory("global", true, true)).toBe(true);
+    expect(shouldRequestGlobalTeamHistory("global", true, false)).toBe(false);
+    expect(shouldRequestGlobalTeamHistory("global", false, true)).toBe(false);
+    expect(shouldRequestGlobalTeamHistory("europe", true, true)).toBe(false);
+  });
+});
 
 describe("browser-direct API-Football full daily scan transport", () => {
   it("reserves daily and per-minute API quota before requesting independent predictions", () => {
