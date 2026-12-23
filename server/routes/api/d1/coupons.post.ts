@@ -294,7 +294,10 @@ export default defineHandler(async (event) => {
       const active = ["pending", "open", "in_play"].includes(status);
       const automaticToday = String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO ") &&
         brusselsDayKey(String(row["linked_coupon_created_at"] ?? "")) === todayKey;
-      if (!(active || automaticToday) || !isKickoffToday(String(row["kickoff_at"] ?? ""), nowMs)) continue;
+      const priorKickoffIsInScopeWindow = input.options.scanScope === "global"
+        ? isFutureBrusselsKickoffWithinDays(String(row["kickoff_at"] ?? ""), nowMs)
+        : isKickoffToday(String(row["kickoff_at"] ?? ""), nowMs);
+      if (!(active || automaticToday) || !priorKickoffIsInScopeWindow) continue;
       const priorGlobal = String(row["linked_coupon_notes"] ?? "").includes("GLOBAL_COUPON_SCOPE_V1") ||
         String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO GLOBAL ");
       if (priorGlobal !== (input.options.scanScope === "global")) continue;
