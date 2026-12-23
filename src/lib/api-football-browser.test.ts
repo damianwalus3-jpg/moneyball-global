@@ -255,7 +255,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
     const urls = fetchMock.mock.calls.map(call => String(call[0]));
-    expect(urls[0]).toContain("/fixtures?date=");
+    expect(urls[0]).toContain("/fixtures?from=");
+    expect(urls[0]).toContain("&to=");
     expect(urls[1]).toContain("/leagues?season=2026");
     expect(urls[2]).toContain("/status");
     expect(urls[3]).toContain("/odds?");
@@ -1421,7 +1422,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     });
     expect(result.api_football_odds_complete).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(6);
-    expect(window.localStorage.getItem("moneyball.apiFootball.fixtureOddsProbe.v1")).toContain(date + ":810");
+    expect(window.localStorage.getItem("moneyball.apiFootball.fixtureOddsProbe.v1")).toContain(futureKickoff.slice(0, 10) + ":810");
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
@@ -1517,7 +1518,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     };
     window.localStorage.setItem("moneyball.apiFootball.fixtureOddsProbe.v1", JSON.stringify({
       version: 1,
-      attemptedAt: { [date + ":811"]: Date.now() - 30 * 60 * 1000 },
+      attemptedAt: { [futureKickoff.slice(0, 10) + ":811"]: Date.now() - 30 * 60 * 1000 },
     }));
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
