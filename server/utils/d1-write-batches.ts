@@ -9,7 +9,24 @@ export interface D1BatchOptions {
    * never for coupon/ledger operations.
    */
   isolateForeignKeyFailures?: boolean;
+  /**
+   * When enabled with FK isolation, retain successful statements and return
+   * exact failed offsets instead of aborting the caller's whole operation.
+   * This is intended only for independent archive/history rows.
+   */
+  continueOnIsolatedForeignKeyFailures?: boolean;
   operationName?: string;
+}
+
+export interface D1BatchFailure {
+  statementOffset: number;
+  error: string;
+}
+
+export interface D1BatchSummary {
+  statementCount: number;
+  persistedStatements: number;
+  failedStatements: D1BatchFailure[];
 }
 
 const pause = (milliseconds: number) =>
@@ -70,15 +87,15 @@ async function executeCheckedBatch(
 
 interface IsolatedBatchResult {
   recoveredStatements: number;
-  failures: Array<{ statementOffset: number; error: string }>;
+  failures: D1BatchFailure[];
   fatalError: string | null;
   attempts: number;
 }
 
 /**
  * The caller only invokes this after the original transaction failed. Split
- * that already-failed chunk immediately, rather than retrying it again.
- * Successful sub-batches commit once; a failing leaf is never retried.
+ * that failed chunk into smaller transactions. Successful sub-batches commit
+ * once; a failing leaf is never retried.
  */
 async function isolateForeignKeyBatch(
   db: D1DatabaseBinding,
@@ -92,7 +109,8 @@ async function isolateForeignKeyBatch(
     fatalError: null,
     attempts: 0,
   };
-  const maxAttempts = 32;
+  // Full binary isolation of a 100-statement batch needs at most 199 attempts.
+  const maxAttempts = Math.min(256, Math.max(32, statements.length * 2));
 
   const visit = async (chunk: D1Statement[], offset: number): Promise<void> => {
     if (output.fatalError) return;
@@ -138,15 +156,18 @@ async function isolateForeignKeyBatch(
 }
 
 /**
- * Persist idempotent writes in bounded batches. FK isolation is deliberately
- * opt-in and limited to history persistence: finance/coupon writes retain
- * their original all-or-nothing transaction semantics.
+ * Persist writes in bounded batches. FK isolation is opt-in and limited to
+ * idempotent history persistence; finance/coupon writes retain all-or-nothing
+ * transaction semantics.
  */
 export async function runD1StatementBatches(
   db: D1DatabaseBinding,
   statements: D1Statement[],
   options: D1BatchOptions = {},
-): Promise<void> {
+): Promise<D1BatchSummary> {
+  if (options.continueOnIsolatedForeignKeyFailures && !options.isolateForeignKeyFailures) {
+    throw new Error("D1_BATCH_INVALID_OPTIONS: continuation requires FK isolation.");
+  }
   const batchSize = Number.isSafeInteger(options.batchSize)
     ? Math.max(1, Math.min(100, Number(options.batchSize)))
     : 40;
@@ -156,11 +177,17 @@ export async function runD1StatementBatches(
   const operationName = String(options.operationName ?? "d1_write")
     .replace(/[^a-z0-9_-]/gi, "_")
     .slice(0, 40);
+  const summary: D1BatchSummary = {
+    statementCount: statements.length,
+    persistedStatements: 0,
+    failedStatements: [],
+  };
 
   for (let offset = 0; offset < statements.length; offset += batchSize) {
     const chunk = statements.slice(offset, offset + batchSize);
     try {
       await executeCheckedBatch(db, chunk);
+      summary.persistedStatements += chunk.length;
     } catch (error) {
       const typedError = error as BatchExecutionError;
       if (options.isolateForeignKeyFailures && isForeignKeyFailure(error)) {
@@ -175,7 +202,9 @@ export async function runD1StatementBatches(
             "; error=" + isolated.fatalError.slice(0, 250),
           );
         }
-        if (isolated.failures.length > 0) {
+        summary.persistedStatements += isolated.recoveredStatements;
+        summary.failedStatements.push(...isolated.failures);
+        if (isolated.failures.length > 0 && !options.continueOnIsolatedForeignKeyFailures) {
           const first = isolated.failures[0]!;
           throw new Error(
             "D1_BATCH_FK_ISOLATED: operation=" + operationName +
@@ -189,8 +218,6 @@ export async function runD1StatementBatches(
             "; error=" + first.error.slice(0, 250),
           );
         }
-        // The large transaction failed, but all smaller transactions passed.
-        // All statements are durably written; continue with the next batch.
       } else if (typedError.kind === "thrown") {
         throw new Error(
           "D1_BATCH_THROWN: batch_offset=" + offset +
@@ -216,4 +243,6 @@ export async function runD1StatementBatches(
       await pause(pauseMs);
     }
   }
+
+  return summary;
 }
