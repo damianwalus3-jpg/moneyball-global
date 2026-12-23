@@ -187,6 +187,71 @@ describe("OpenFootball public archive importer", () => {
     ]);
     expect(rotateOpenFootballQueue([], null)).toEqual([]);
   });
+  it("imports OpenFootball Europe Football.TXT through the Europe raw-source endpoint", async () => {
+    const statements: string[] = [];
+    const db = {
+      prepare(sql: string) {
+        statements.push(sql);
+        return {
+          bind(..._values: unknown[]) {
+            return {
+              async first<T>() {
+                if (sql.includes("SELECT last_id FROM moneyball_import_state")) {
+                  return { last_id: "2026-27/pt.1.json" } as T;
+                }
+                if (sql.includes("SELECT status,last_synced_at,next_attempt_at,updated_at")) return null as T;
+                if (sql.includes("SELECT COUNT(*) AS count")) return { count: 0 } as T;
+                return null as T;
+              },
+              async run() {
+                return { success: true, meta: { changes: 1 } };
+              },
+            };
+          },
+        };
+      },
+      async batch(prepared: unknown[]) {
+        return prepared.map(() => ({ success: true, meta: { changes: 1 } }));
+      },
+    };
+
+    let requestedUrl = "";
+    let requestedAccept = "";
+    const fetcher: typeof fetch = async (input, init) => {
+      requestedUrl = String(input);
+      requestedAccept = new Headers(init?.headers).get("Accept") ?? "";
+      return new Response([
+        "= Albania Super League 2024/25",
+        "",
+        "  Sun Aug 18 2024",
+        "    20:00  KF Teuta Durres         v KF Bylis Ballsh          2-1 (1-1)",
+      ].join("\n"), {
+        status: 200,
+        headers: { "content-type": "text/plain" },
+      });
+    };
+
+    const summary = await runD1OpenFootballArchiveBatch(
+      { DB: db } as never,
+      new Date("2026-12-18T12:00:00.000Z"),
+      fetcher,
+      1,
+    );
+
+    expect(summary).toMatchObject({
+      ok: true,
+      files_checked: 1,
+      files_imported: 1,
+      fixtures_saved: 1,
+      errors: [],
+    });
+    expect(requestedUrl).toContain("/europe/master/albania/2024-25_al1.txt");
+    expect(requestedAccept).toBe("text/plain");
+    expect(statements.some((sql) =>
+      sql.includes("INSERT INTO mb_european_archive_fixtures") && sql.includes("'OpenFootball'")
+    )).toBe(true);
+  });
+
   it("runs a complete batch without writing archive_source to the shared catalog table", async () => {
     const statements: string[] = [];
     let batchCalls = 0;
