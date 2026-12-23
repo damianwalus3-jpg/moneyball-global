@@ -399,7 +399,7 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
   const ordered = [...rotated].sort((left, right) => {
     const leftPriority = priorityKeys.has(normalized(left.country) + "|" + normalized(left.competition)) ? 0 : 1;
     const rightPriority = priorityKeys.has(normalized(right.country) + "|" + normalized(right.competition)) ? 0 : 1;
-    return leftPriority - rightPriority || left.season - right.season;
+    return leftPriority - rightPriority;
   });
   const requestLimit = Number.isFinite(maxFiles)
     ? Math.max(0, Math.min(8, Math.trunc(maxFiles)))
