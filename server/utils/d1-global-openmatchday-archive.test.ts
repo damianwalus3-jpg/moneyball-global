@@ -31,6 +31,7 @@ describe("Global OpenMatchday archive eligibility and CSV parsing", () => {
     ]);
     expect(competitions.find((row) => row.folder === "GRC_CUP_greek-cup")?.competition_type).toBe("Cup");
     expect(competitions.find((row) => row.folder === "UEFA_1_champions-league")?.competition_type).toBe("Cup");
+    expect(parseGlobalOpenMatchdayIndex(index, 2025).every((row) => row.season === 2025)).toBe(true);
   });
 
   it("parses RFC 4180 quoting, escaped quotes, nullable xG and full-time scores", () => {
@@ -133,8 +134,9 @@ describe("Global OpenMatchday scheduled importer", () => {
       const url = String(input);
       fetchCalls.push(url);
       if (url.endsWith("/LEAGUE_INDEX.md")) return new Response(index, { status: 200 });
+      const matchDate = url.includes("results_2526.csv") ? "2025-11-01" : "2026-11-01";
       return new Response(
-        "date,home,away,ft_home,ft_away,source\n2026-11-01,Arsenal,Chelsea,2,1,espn\n",
+        "date,home,away,ft_home,ft_away,source\n" + matchDate + ",Arsenal,Chelsea,2,1,espn\n",
         { status: 200 },
       );
     };
@@ -149,13 +151,13 @@ describe("Global OpenMatchday scheduled importer", () => {
 
     expect(summary).toMatchObject({
       ok: true,
-      eligible_competitions: 4,
+      eligible_competitions: 8,
       files_checked: 1,
       files_imported: 1,
       fixtures_saved: 1,
     });
     expect(fetchCalls).toHaveLength(2);
-    expect(fetchCalls[1]).toContain("GRC_CUP_greek-cup/results_2627.csv");
+    expect(fetchCalls[1]).toContain("GRC_CUP_greek-cup/results_2526.csv");
     expect(batchRows).toBe(1);
     expect(statements.some((item) => item.sql.includes("INSERT INTO mb_global_openmatchday_fixtures"))).toBe(true);
     expect(statements.some((item) => item.sql.includes("match_results"))).toBe(false);
