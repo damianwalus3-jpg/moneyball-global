@@ -1,5 +1,6 @@
 import { isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
+import { addCalendarDaysToDayKey } from "../../src/lib/time";
 
 export interface ApiFootballDailyFixture {
   external_id: string;
@@ -14,7 +15,13 @@ export interface ApiFootballDailyFixture {
   status: string;
 }
 
-export function mapApiFootballFixtures(values: unknown[], day: string, scanScope: "europe" | "global" = "europe"): ApiFootballDailyFixture[] {
+export function mapApiFootballFixtures(
+  values: unknown[],
+  day: string,
+  scanScope: "europe" | "global" = "europe",
+  windowDays = 1,
+): ApiFootballDailyFixture[] {
+  const endDay = addCalendarDaysToDayKey(day, scanScope === "global" ? windowDays - 1 : 0);
   const fixtures: ApiFootballDailyFixture[] = [];
   const seen = new Set<string>();
 
@@ -49,7 +56,7 @@ export function mapApiFootballFixtures(values: unknown[], day: string, scanScope
       month: "2-digit",
       day: "2-digit",
     }).format(kickoff);
-    if (kickoffDate !== day) continue;
+    if (kickoffDate < day || kickoffDate > endDay) continue;
 
     const statusShort = String((fixture?.["status"] as Record<string, unknown> | undefined)?.["short"] ?? "NS").toUpperCase();
     const status = statusShort === "NS" ? "scheduled"

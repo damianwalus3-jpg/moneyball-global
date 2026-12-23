@@ -10,7 +10,7 @@ import type {
   CouponStatus,
   TransactionType,
 } from "./types";
-import { brusselsDayKey } from "./time";
+import { brusselsDayKey, GLOBAL_FIXTURE_WINDOW_DAYS, isFutureBrusselsKickoffWithinDays } from "./time";
 import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stake.ts";
 export { FIXED_STAKE_EUR };
 import { isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
@@ -572,7 +572,7 @@ export function isGlobalCouponCandidateForFreshQuote(
       Number(prediction.probability) > 100) return false;
   if (String(match.status ?? "").toLowerCase() !== "scheduled" ||
       !match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs ||
-      !isKickoffToday(match.kickoff_at, nowMs)) return false;
+      !isFutureBrusselsKickoffWithinDays(match.kickoff_at, nowMs, GLOBAL_FIXTURE_WINDOW_DAYS)) return false;
   const bettingEquivalent = { ...prediction, verdict: "WYBRANY" as const, rejection_reason: null };
   return hasSufficientPredictionEvidence(bettingEquivalent, true) &&
     prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);

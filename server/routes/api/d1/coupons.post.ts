@@ -29,7 +29,7 @@ import {
   isKickoffToday,
 } from "../../../../src/lib/domain";
 import type { Match } from "../../../../src/lib/types";
-import { brusselsDayKey } from "../../../../src/lib/time";
+import { brusselsDayKey, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
@@ -294,7 +294,10 @@ export default defineHandler(async (event) => {
       const active = ["pending", "open", "in_play"].includes(status);
       const automaticToday = String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO ") &&
         brusselsDayKey(String(row["linked_coupon_created_at"] ?? "")) === todayKey;
-      if (!(active || automaticToday) || !isKickoffToday(String(row["kickoff_at"] ?? ""), nowMs)) continue;
+      const priorKickoffIsInScopeWindow = input.options.scanScope === "global"
+        ? isFutureBrusselsKickoffWithinDays(String(row["kickoff_at"] ?? ""), nowMs)
+        : isKickoffToday(String(row["kickoff_at"] ?? ""), nowMs);
+      if (!(active || automaticToday) || !priorKickoffIsInScopeWindow) continue;
       const priorGlobal = String(row["linked_coupon_notes"] ?? "").includes("GLOBAL_COUPON_SCOPE_V1") ||
         String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO GLOBAL ");
       if (priorGlobal !== (input.options.scanScope === "global")) continue;
@@ -372,8 +375,10 @@ export default defineHandler(async (event) => {
           ? (input.options.scanScope === "global" ? "GLOBAL_COMPETITION_OR_TEAM_SCOPE" : "EUROPEAN_COMPETITION_OR_TEAM_SCOPE")
           : !match.kickoff_at || !Number.isFinite(kickoffMs)
             ? "KICKOFF_MISSING_OR_INVALID"
-            : !isKickoffToday(match.kickoff_at, nowMs)
-              ? "NOT_TODAY_IN_BRUSSELS"
+            : !(input.options.scanScope === "global"
+              ? isFutureBrusselsKickoffWithinDays(match.kickoff_at, nowMs)
+              : isKickoffToday(match.kickoff_at, nowMs))
+              ? (input.options.scanScope === "global" ? "GLOBAL_KICKOFF_OUTSIDE_WINDOW" : "NOT_TODAY_IN_BRUSSELS")
               : kickoffMs <= nowMs
                 ? "KICKOFF_NOT_IN_FUTURE"
                 : isFinishedStatus(match.status)

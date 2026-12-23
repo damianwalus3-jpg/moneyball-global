@@ -14,6 +14,7 @@ import {
   hasPendingBrowserApiFootballOdds,
   getBrowserApiFootballOddsContinuationState,
   prepareBrowserApiFootballScanInput,
+  buildApiFootballFixtureWindowRequestPath,
   readBrowserApiFootballKey,
   saveBrowserApiFootballKey,
   reconcileBrowserApiFootballOddsCursor,
@@ -121,6 +122,22 @@ function teamHistoryMatch(
     goals: { home: 2, away: 1 },
   };
 }
+
+describe("API-Football fixture request windows", () => {
+  it("requests seven Brussels fixture dates for GLOBAL and preserves Europe's daily request", () => {
+    expect(buildApiFootballFixtureWindowRequestPath("2026-12-23", "global")).toBe(
+      "/fixtures?from=2026-12-23&to=2026-12-29&timezone=Europe%2FBrussels",
+    );
+    expect(buildApiFootballFixtureWindowRequestPath("2026-12-23", "europe")).toBe(
+      "/fixtures?date=2026-12-23&timezone=Europe%2FBrussels",
+    );
+  });
+
+  it("keeps the fixture request window DST-safe and calendar-inclusive", () => {
+    expect(buildApiFootballFixtureWindowRequestPath("2026-03-27", "global")).toContain("to=2026-04-02");
+    expect(buildApiFootballFixtureWindowRequestPath("2026-10-24", "global")).toContain("to=2026-10-30");
+  });
+});
 
 describe("GLOBAL history versus bookmaker pagination", () => {
   it("does not let the EUROPA odds cursor decide whether GLOBAL may request team history", () => {
@@ -238,7 +255,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
     const urls = fetchMock.mock.calls.map(call => String(call[0]));
-    expect(urls[0]).toContain("/fixtures?date=");
+    expect(urls[0]).toContain("/fixtures?from=");
+    expect(urls[0]).toContain("&to=");
     expect(urls[1]).toContain("/leagues?season=2026");
     expect(urls[2]).toContain("/status");
     expect(urls[3]).toContain("/odds?");
@@ -1404,7 +1422,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     });
     expect(result.api_football_odds_complete).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(6);
-    expect(window.localStorage.getItem("moneyball.apiFootball.fixtureOddsProbe.v1")).toContain(date + ":810");
+    expect(window.localStorage.getItem("moneyball.apiFootball.fixtureOddsProbe.v1")).toContain(futureKickoff.slice(0, 10) + ":810");
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
@@ -1500,7 +1518,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     };
     window.localStorage.setItem("moneyball.apiFootball.fixtureOddsProbe.v1", JSON.stringify({
       version: 1,
-      attemptedAt: { [date + ":811"]: Date.now() - 30 * 60 * 1000 },
+      attemptedAt: { [futureKickoff.slice(0, 10) + ":811"]: Date.now() - 30 * 60 * 1000 },
     }));
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))

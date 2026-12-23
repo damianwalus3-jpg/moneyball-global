@@ -1,6 +1,7 @@
 import { getGlobalCompetitionTypeFromName, isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { validateApiFootballPaginationPage } from "./api-football-pagination";
+import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "./time";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
@@ -27,6 +28,8 @@ const API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY = "moneyball.apiFootball.fixtureOddsPr
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 3 * 60 * 60 * 1000;
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 15;
+const MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN = 25;
+const MAX_GLOBAL_ODDS_PAGES_PER_SCAN = 10;
 const MAX_FRESH_BOOKMAKER_ODDS_AGE_MS = 6 * 60 * 60 * 1000;
 const API_FOOTBALL_PREDICTION_CACHE_PREFIX = "moneyball.apiFootball.prediction.v1.";
 const API_FOOTBALL_PREDICTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -930,7 +933,10 @@ async function fetchAllBookmakerOdds(
   let fixtureCount = 0;
   let queryError: BrowserOddsError | undefined;
   let remaining = requestBudget;
-  const pageBudgetThisScan = Math.min(requestBudget, MAX_ODDS_PAGES_PER_SCAN);
+  const pageBudgetThisScan = Math.min(
+    requestBudget,
+    scanScope === "global" ? MAX_GLOBAL_ODDS_PAGES_PER_SCAN : MAX_ODDS_PAGES_PER_SCAN,
+  );
   const lastPageThisScan = startPage + pageBudgetThisScan - 1;
   try {
     for (let page = startPage; page <= lastPageThisScan; page += 1) {
@@ -983,7 +989,22 @@ async function fetchAllBookmakerOdds(
   }
 
   if (complete) {
-    const probed = await fetchFixtureOddsProbes(key, date, fixtures, odds, account, remaining, requestsMade);
+    const probed = await fetchFixtureOddsProbes(
+      key, date, fixtures, odds, account, remaining, requestsMade,
+      scanScope === "global" ? MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN : MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
+      scanScope === "global" ? getGlobalTeamHistoryRequestIntervalMs(account.plan) : API_REQUEST_MIN_INTERVAL_MS,
+    );
+    Object.assign(fixtureProbes, probed.stats);
+    requestsMade += probed.requestsMade;
+    odds.push(...probed.odds);
+  } else if (scanScope === "global" && !queryError) {
+    // GLOBAL fixture-specific quotes do not depend on completing every page
+    // of today's /odds feed. Continue bounded ID probes using spare quota.
+    const probed = await fetchFixtureOddsProbes(
+      key, date, fixtures, odds, account, remaining, requestsMade,
+      MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN,
+      getGlobalTeamHistoryRequestIntervalMs(account.plan),
+    );
     Object.assign(fixtureProbes, probed.stats);
     requestsMade += probed.requestsMade;
     odds.push(...probed.odds);
@@ -1740,6 +1761,8 @@ async function fetchFixtureOddsProbes(
   account: ApiFootballAccountStatus,
   remainingRequests: number,
   requestsAlreadyMade: number,
+  maxProbes = MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
+  requestIntervalMs = API_REQUEST_MIN_INTERVAL_MS,
 ): Promise<{
   odds: Array<Record<string, unknown>>;
   requestsMade: number;
@@ -1755,18 +1778,21 @@ async function fetchFixtureOddsProbes(
   const odds: Array<Record<string, unknown>> = [];
   const eligible: typeof candidates = [];
   for (const candidate of candidates) {
-    if (hasRecentFixtureOddsProbe(date, candidate.id, nowMs)) stats.skipped_cooldown++;
+    if (hasRecentFixtureOddsProbe(candidate.date.slice(0, 10), candidate.id, nowMs)) stats.skipped_cooldown++;
     else eligible.push(candidate);
   }
 
   const dailyRemaining = account.requests_remaining;
-  const perMinuteRemaining = account.requests_per_minute_remaining ?? MAX_ODDS_PAGES;
+  const perMinuteRemaining = account.requests_per_minute_remaining ??
+    (["pro", "ultra", "mega"].some(plan => String(account.plan ?? "").trim().toLowerCase().startsWith(plan))
+      ? MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN
+      : 8);
   const dailyBudget = dailyRemaining == null
     ? 0
     : Math.max(0, dailyRemaining - requestsAlreadyMade - 5);
   const minuteBudget = Math.max(0, perMinuteRemaining - requestsAlreadyMade - 1);
   const probeBudget = Math.min(
-    MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
+    maxProbes,
     Math.max(0, remainingRequests - 1),
     dailyBudget,
     minuteBudget,
@@ -1775,7 +1801,7 @@ async function fetchFixtureOddsProbes(
   let requestsMade = 0;
 
   for (const candidate of eligible.slice(0, probeBudget)) {
-    markFixtureOddsProbeAttempt(date, candidate.id);
+    markFixtureOddsProbeAttempt(candidate.date.slice(0, 10), candidate.id);
     stats.attempted++;
     let fixtureFound = false;
     let page = 1;
@@ -1783,7 +1809,7 @@ async function fetchFixtureOddsProbes(
     let pageCountRecorded = false;
     while (page <= pagesForFixture && requestsMade < probeBudget && remainingRequests > 1) {
       if (requestsAlreadyMade + requestsMade > 0) {
-        await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+        await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
       }
       requestsMade++;
       stats.pages_fetched++;
@@ -1827,6 +1853,20 @@ async function fetchFixtureOddsProbes(
   return { odds, requestsMade, stats };
 }
 
+export function buildApiFootballFixtureWindowRequestPath(
+  date: string,
+  scanScope: ApiFootballScanScope,
+): string {
+  if (scanScope === "global") {
+    const endDate = addCalendarDaysToDayKey(date, GLOBAL_FIXTURE_WINDOW_DAYS - 1);
+    return "/fixtures?from=" + encodeURIComponent(date) +
+      "&to=" + encodeURIComponent(endDate) +
+      "&timezone=" + encodeURIComponent("Europe/Brussels");
+  }
+  return "/fixtures?date=" + encodeURIComponent(date) +
+    "&timezone=" + encodeURIComponent("Europe/Brussels");
+}
+
 async function fetchDayFixtures(key: string, date: string, scanScope: ApiFootballScanScope = "europe"): Promise<{
   fixtures: Array<Record<string, unknown>>;
   total: number;
@@ -1835,7 +1875,7 @@ async function fetchDayFixtures(key: string, date: string, scanScope: ApiFootbal
 }> {
   const body = await requestProviderPayload(
     key,
-    "/fixtures?date=" + encodeURIComponent(date) + "&timezone=" + encodeURIComponent("Europe/Brussels"),
+    buildApiFootballFixtureWindowRequestPath(date, scanScope),
   );
   const all = (body.response as unknown[]).filter(asFixtureRecord);
   if (all.length > MAX_FIXTURES) throw new Error("FIXTURE_RESPONSE_LIMIT");

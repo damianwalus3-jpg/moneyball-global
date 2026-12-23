@@ -53,6 +53,38 @@ export function brusselsDayKey(iso: string | Date): string {
   return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
 }
 
+/** GLOBAL scans upcoming world fixtures over the current Brussels day plus six following days. */
+export const GLOBAL_FIXTURE_WINDOW_DAYS = 7;
+
+/** Add whole calendar days to a Brussels YYYY-MM-DD date key without DST drift. */
+export function addCalendarDaysToDayKey(dayKey: string, days: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) ||
+      !Number.isSafeInteger(days) || days < 0 || days > 31) {
+    throw new Error("Nieprawidłowa data lub zakres dni.");
+  }
+  const base = new Date(dayKey + "T00:00:00.000Z");
+  if (!Number.isFinite(base.getTime()) || base.toISOString().slice(0, 10) !== dayKey) {
+    throw new Error("Nieprawidłowy dzień kalendarza.");
+  }
+  base.setUTCDate(base.getUTCDate() + days);
+  return base.toISOString().slice(0, 10);
+}
+
+/** True only for a strictly future kickoff inside the requested Brussels calendar window. */
+export function isFutureBrusselsKickoffWithinDays(
+  iso: string | null | undefined,
+  nowMs = Date.now(),
+  days = GLOBAL_FIXTURE_WINDOW_DAYS,
+): boolean {
+  const kickoffMs = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(kickoffMs) || !Number.isFinite(nowMs) ||
+      !Number.isSafeInteger(days) || days < 1 || days > 31 || kickoffMs <= nowMs) return false;
+  const todayKey = brusselsDayKey(new Date(nowMs));
+  const kickoffKey = brusselsDayKey(new Date(kickoffMs));
+  const lastIncludedDay = addCalendarDaysToDayKey(todayKey, days - 1);
+  return kickoffKey >= todayKey && kickoffKey <= lastIncludedDay;
+}
+
 export function nowBrusselsInput(): string {
   return isoToBrusselsInput(new Date().toISOString());
 }
