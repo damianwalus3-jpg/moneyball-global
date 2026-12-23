@@ -10,7 +10,7 @@ import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-o
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
-import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_HISTORY_START_DATE, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
+import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
