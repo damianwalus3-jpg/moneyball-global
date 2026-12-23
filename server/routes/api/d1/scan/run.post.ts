@@ -1429,8 +1429,29 @@ export default defineHandler(async(event)=>{
           provider_polled_at:String(option.provider_polled_at??""),
           price_timestamp:String(option.price_timestamp??""),
         });
-        const quote=pick.probability==null?null:
+        let quote=pick.probability==null?null:
           selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
+        // GLOBAL keeps the first confirmed exact-market snapshot for this fixture/model/pick.
+        // Subsequent scans reuse it; newly fetched prices must not silently replace the coupon price.
+        const lockedDecisionId=String(existingCoverage["decision_quote_id"]??"").trim();
+        if(globalAnalysisOnly&&frozen&&lockedDecisionId&&
+          String(existingCoverage["decision_quote_status"]??"").toUpperCase()==="FRESH_CONFIRMED"&&
+          String(existingCoverage["decision_quote_market"]??"").toUpperCase()===pick.market&&
+          String(existingCoverage["decision_quote_selection"]??"").toUpperCase()===pick.selection){
+          quote={
+            id:lockedDecisionId,
+            odds:Number(existingCoverage["decision_quote_odds"]),
+            provider:String(existingCoverage["decision_quote_source"]??""),
+            bookmaker:String(existingCoverage["decision_quote_bookmaker"]??""),
+            phase:String(existingCoverage["decision_quote_phase"]??""),
+            suspended:existingCoverage["decision_quote_suspended"]===true,
+            mapped_market:pick.market,
+            mapped_selection:pick.selection,
+            captured_at:String(existingCoverage["decision_quote_captured_at"]??""),
+            provider_polled_at:String(existingCoverage["decision_quote_provider_polled_at"]??""),
+            price_timestamp:String(existingCoverage["decision_quote_price_timestamp"]??""),
+          } as typeof matchingQuotes[number];
+        }
         if(pick.probability!=null&&pick.selection!=="—"){
           if(!quote)modelMarketsWithoutFreshQuotes++;
           else{
