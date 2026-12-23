@@ -33,7 +33,7 @@ const MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TE
 type SharedArchiveSourceType = "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
 
 function canonicalArchiveCountry(value: string): string {
-  const key = value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const key = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   if (["usa", "u s a", "united states of america"].includes(key)) return "United States";
   if (["turkiye", "turkey"].includes(key)) return "Turkey";
   return value;
@@ -113,7 +113,7 @@ export function buildEuropeanArchiveHistorySearchPlan(
   for (const target of targets) {
     const rawCountry = validString(target.country);
     if (!rawCountry) continue;
-    const countryKey = rawCountry.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+    const countryKey = rawCountry.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const genericCountry = ["world", "international", "international clubs", "europe", "asia", "africa",
       "north america", "south america", "central america", "oceania", "caribbean",
       "uefa", "caf", "afc", "concacaf", "ofc", "unknown"].includes(countryKey);
