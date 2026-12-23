@@ -404,10 +404,12 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
   const requestLimit = Number.isFinite(maxFiles)
     ? Math.max(0, Math.min(8, Math.trunc(maxFiles)))
     : MAX_FILES_PER_RUN;
+  const maxInspections = Math.min(48, Math.max(requestLimit, requestLimit * 4));
+  let inspections = 0;
 
   for (const competition of ordered) {
-    if (summary.files_checked >= requestLimit) break;
-    summary.files_checked += 1;
+    if (summary.files_checked >= requestLimit || inspections >= maxInspections) break;
+    inspections += 1;
     const existing = await db.prepare(
       "SELECT status,last_synced_at,next_attempt_at,updated_at,fixtures_count FROM mb_global_openmatchday_competitions WHERE folder=? AND season=? LIMIT 1",
     ).bind(competition.folder, competition.season).first<{
@@ -430,6 +432,7 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
       continue;
     }
 
+    summary.files_checked += 1;
     try {
       const previousFixtureCount = Math.max(0, Number(existing?.fixtures_count ?? 0) || 0);
       await saveCompetitionStatus(db, competition, "running", nowIso, {
