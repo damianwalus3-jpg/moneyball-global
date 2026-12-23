@@ -426,7 +426,7 @@ function couponScopeSql(scope: D1ResultScope, alias = "c"): string {
   const globalCoupon =
     "(instr(COALESCE(" + alias + ".notes, ''), 'GLOBAL_COUPON_SCOPE_V1') > 0 " +
     "OR COALESCE(" + alias + ".name, '') LIKE 'MONEYBALL AUTO GLOBAL %')";
-  return scope === "global" ? " AND " + globalCoupon : " AND NOT " + globalCoupon;
+  return scope === "both" ? "" : scope === "global" ? " AND " + globalCoupon : " AND NOT " + globalCoupon;
 }
 
 export function buildD1CouponLegLookupQueries(
@@ -887,7 +887,7 @@ export async function getD1PendingResultMatchIds(
   stores: Array<{ name: string; db: D1DatabaseBinding }>,
   rotationSlot: number,
   pageSize = 200,
-  scope: D1ResultScope = "europe",
+  scope: "europe" | "global" = "europe",
 ): Promise<string[]> {
   const ids = new Set<string>();
   const globalPrediction = "json_valid(data_coverage) = 1 AND " +
@@ -966,10 +966,10 @@ async function updatePredictionsForMatch(
       // GLOBAL analysis forecasts remain non-betting observations in EUROPA, but
       // their outcomes are evaluated by the independent GLOBAL result pipeline.
       const globalAnalysisPrediction = isD1GlobalAnalysisOnlyPrediction(prediction.data_coverage);
-      if (scope === "global" ? !globalAnalysisPrediction : globalAnalysisPrediction) continue;
+      if (scope !== "both" && (scope === "global" ? !globalAnalysisPrediction : globalAnalysisPrediction)) continue;
       predictionIds.add(prediction.id);
       const isPending = isD1PendingSettlementStatus(prediction.settlement_status);
-      if (isPending && scope === "europe" &&
+      if (isPending && scope !== "global" &&
           isD1RejectedPredictionForSettlement(prediction.verdict, prediction.decision_status)) {
         rejectedPendingIgnored += 1;
         continue;
@@ -1310,6 +1310,8 @@ export interface D1ResultSyncSummary {
   due_matches?: number;
   provider_dates_requested?: number;
   out_of_scope_matches?: number;
+  global_due_matches?: number;
+  global_out_of_scope_matches?: number;
   result_sources?: string[];
   public_feed_dates_requested?: number;
   api_football_configured?: boolean;
@@ -1419,14 +1421,25 @@ export async function runD1AutomaticResultSync(
   // Repair coupons whose persisted leg outcomes are already final, even when
   // their source matches no longer need to be fetched by the result providers.
   const couponSweep = await reconcileD1ReadyCoupons(db, nowIso);
-  const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
-  // Keep the oldest coupon-linked fixture IDs separately so their competition
-  // CSVs are fetched before general background leagues.
-  const oldestCouponQuery = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES);
-  const oldestCouponRows = await db.prepare(oldestCouponQuery.sql)
-    .bind(...oldestCouponQuery.bindings).all<{ match_id: string }>();
-  const oldestCouponMatchIds = (oldestCouponRows.results ?? [])
-    .map((row) => row.match_id).filter(Boolean);
+  const [pendingMatchIds, globalPendingMatchIds] = await Promise.all([
+    getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "europe"),
+    getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "global"),
+  ]);
+  // Each scope keeps its own coupon priority list. If the same canonical fixture
+  // is present in both modes, fetch/confirm its result once and settle both scopes
+  // through separate coupon and prediction filters.
+  const [oldestCouponRows, oldestGlobalCouponRows] = await Promise.all([
+    (async () => {
+      const query = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES, "europe");
+      return db.prepare(query.sql).bind(...query.bindings).all<{ match_id: string }>();
+    })(),
+    (async () => {
+      const query = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES, "global");
+      return db.prepare(query.sql).bind(...query.bindings).all<{ match_id: string }>();
+    })(),
+  ]);
+  const oldestCouponMatchIds = (oldestCouponRows.results ?? []).map((row) => row.match_id).filter(Boolean);
+  const oldestGlobalCouponMatchIds = (oldestGlobalCouponRows.results ?? []).map((row) => row.match_id).filter(Boolean);
   // Regular retry path: no verified result yet, regardless of a "finished" status.
   // Pending predictions/coupon legs are loaded separately in <=40-ID queries so
   // a large backlog can never exceed D1's SQL bind-variable limit.
@@ -1448,11 +1461,14 @@ export async function runD1AutomaticResultSync(
       " ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
     ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>()
     : { results: [] as DueMatch[] };
-  const pendingRows = pendingMatchIds.length
-    ? await getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso)
-    : [];
+  const [pendingRows, globalPendingRows] = await Promise.all([
+    pendingMatchIds.length ? getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso) : [],
+    globalPendingMatchIds.length ? getD1MatchesByPendingIds(db, globalPendingMatchIds, nowIso, fromIso) : [],
+  ]);
+  const globalPendingIds = new Set(globalPendingRows.map((row) => row.id));
+  const europePendingIds = new Set(pendingRows.map((row) => row.id));
   const candidateMap = new Map<string, DueMatch>();
-  for (const row of [...(dueResult.results ?? []), ...pendingRows]) candidateMap.set(row.id, row);
+  for (const row of [...(dueResult.results ?? []), ...pendingRows, ...globalPendingRows]) candidateMap.set(row.id, row);
   const candidates = [...candidateMap.values()].sort((a, b) =>
     a.kickoff_at.localeCompare(b.kickoff_at) || a.id.localeCompare(b.id)
   );
@@ -1467,14 +1483,36 @@ export async function runD1AutomaticResultSync(
       coupon_leg_snapshot_settlements: 0,
     };
   }
-  const scoped = partitionD1ResultMatches(candidates);
-  const due = scoped.eligible;
+  const globalCandidates = candidates.filter((match) => globalPendingIds.has(match.id));
+  const globalScoped = partitionD1ResultMatches(globalCandidates, "global");
+  const globalDueIds = new Set(globalScoped.eligible.map((match) => match.id));
+  // GLOBAL-only candidates must never enter Europe's settlement path.
+  // Shared fixtures can settle both coupon namespaces from one dual-source result.
+  const europeCandidates = candidates.filter((match) =>
+    !globalPendingIds.has(match.id) || europePendingIds.has(match.id)
+  );
+  const europeScoped = partitionD1ResultMatches(europeCandidates, "europe");
+  const europeDueIds = new Set(europeScoped.eligible.map((match) => match.id));
+  const resultScopeByMatchId = new Map<string, D1ResultScope>();
+  const dueMap = new Map<string, DueMatch>();
+  for (const match of candidates) {
+    const isGlobal = globalDueIds.has(match.id);
+    const isEurope = europeDueIds.has(match.id);
+    if (!isGlobal && !isEurope) continue;
+    dueMap.set(match.id, match);
+    resultScopeByMatchId.set(match.id, isGlobal && isEurope ? "both" : isGlobal ? "global" : "europe");
+  }
+  const due = [...dueMap.values()];
+  const outOfScopeMatches = globalScoped.excluded.length + europeScoped.excluded.length;
+  const globalDueMatches = [...resultScopeByMatchId.values()].filter(scope => scope === "global" || scope === "both").length;
   if (!due.length) {
     return {
       ok: true,
-      reason: candidates.length ? "NO_DUE_EUROPEAN_DOMESTIC_MATCHES_IN_ROTATED_BATCH" : "NO_DUE_API_FOOTBALL_MATCHES_IN_ROTATED_BATCH",
+      reason: candidates.length ? "NO_DUE_SCOPED_MATCHES_IN_ROTATED_BATCH" : "NO_DUE_API_FOOTBALL_MATCHES",
       due_matches: 0,
-      out_of_scope_matches: scoped.excluded.length,
+      global_due_matches: 0,
+      out_of_scope_matches: outOfScopeMatches,
+      global_out_of_scope_matches: globalScoped.excluded.length,
       coupon_reconciliation_sweep_examined: couponSweep.examined,
       coupon_reconciliation_sweep_settled: couponSweep.settled,
       coupon_reconciliation_sweep_errors: couponSweep.errors,
@@ -1485,7 +1523,9 @@ export async function runD1AutomaticResultSync(
   const summary: D1ResultSyncSummary = {
     ok: true,
     due_matches: due.length,
-    out_of_scope_matches: scoped.excluded.length,
+    out_of_scope_matches: outOfScopeMatches,
+    global_due_matches: globalDueMatches,
+    global_out_of_scope_matches: globalScoped.excluded.length,
     provider_dates_requested: 0,
     result_sources: [...D1_RESULT_PROVIDERS],
     public_feed_dates_requested: 0,
@@ -1577,7 +1617,7 @@ export async function runD1AutomaticResultSync(
       home_score: Number(stored.home_score),
       away_score: Number(stored.away_score),
     };
-    const processed = await processMatchResult(db, stores, match, synthetic, nowIso, stored.source);
+    const processed = await processMatchResult(db, stores, match, synthetic, nowIso, stored.source, resultScopeByMatchId.get(match.id) ?? "europe");
     storedReusedMatchIds.add(match.id);
     summary.stored_dual_source_results_reused = Number(summary.stored_dual_source_results_reused) + 1;
     addProcessedD1MatchSummary(summary, processed);
@@ -1604,7 +1644,8 @@ export async function runD1AutomaticResultSync(
     );
   }
   const dueById = new Map(matchesNeedingProviderCheck.map((match) => [match.id, match]));
-  const priorityCouponMatches = oldestCouponMatchIds.flatMap((id) => {
+  const priorityCouponIds = new Set([...oldestCouponMatchIds, ...oldestGlobalCouponMatchIds]);
+  const priorityCouponMatches = [...priorityCouponIds].flatMap((id) => {
     const match = dueById.get(id);
     return match ? [match] : [];
   });
@@ -2112,7 +2153,7 @@ export async function runD1AutomaticResultSync(
         home_score: confirmed.status === "finished" ? confirmed.home : null,
         away_score: confirmed.status === "finished" ? confirmed.away : null,
       };
-      const processed = await processMatchResult(db, stores, match, synthetic, nowIso, confirmedBy);
+      const processed = await processMatchResult(db, stores, match, synthetic, nowIso, confirmedBy, resultScopeByMatchId.get(match.id) ?? "europe");
       addProcessedD1MatchSummary(summary, processed);
     }
   }
