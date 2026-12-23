@@ -72,7 +72,23 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   const freshRows: Row[] = [];
   const rejected = {
     missing_provider_fixture_id: 0,
-    invalid_or_old_quote: 0,
+    missing_provider: 0,
+    missing_bookmaker: 0,
+    excluded_provider: 0,
+    invalid_odds: 0,
+    invalid_market_or_selection: 0,
+    not_prematch: 0,
+    suspended: 0,
+    missing_capture_timestamp: 0,
+    stale_capture_timestamp: 0,
+    future_capture_timestamp: 0,
+    missing_provider_poll_timestamp: 0,
+    stale_provider_poll_timestamp: 0,
+    future_provider_poll_timestamp: 0,
+    missing_price_timestamp: 0,
+    stale_price_timestamp: 0,
+    future_price_timestamp: 0,
+    invalid_or_old_quote_other: 0,
     not_global_or_not_today: 0,
   };
   for (const row of rows) {
@@ -98,8 +114,30 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
       provider_polled_at: value(row, "provider_polled_at"),
       price_timestamp: value(row, "price_timestamp"),
     };
-    if (!isFreshConfirmedProviderQuote(quote, nowMs)) {
-      rejected.invalid_or_old_quote += 1;
+    let rejectedRow = false;
+    const mark = (key: keyof typeof rejected) => { rejected[key] += 1; rejectedRow = true; };
+    const ts = (v: string) => Date.parse(v);
+    const ageCheck = (v: string, missing: keyof typeof rejected, stale: keyof typeof rejected, future: keyof typeof rejected) => {
+      const t = ts(v);
+      if (!Number.isFinite(t)) mark(missing);
+      else if (t > nowMs) mark(future);
+      else if (nowMs - t > 6 * 60 * 60 * 1000) mark(stale);
+    };
+    if (!quote.provider) mark("missing_provider");
+    else if (/(tipsaudit|fair.?market|strikerapi)/i.test(quote.provider)) mark("excluded_provider");
+    if (!quote.bookmaker || /^(unknown|n\/a|none|null)$/i.test(quote.bookmaker)) mark("missing_bookmaker");
+    if (!Number.isFinite(Number(quote.odds)) || Number(quote.odds) <= 1) mark("invalid_odds");
+    if (!["1X2", "DOUBLE_CHANCE", "GOALS"].includes(quote.mapped_market) || !quote.mapped_selection) mark("invalid_market_or_selection");
+    if (quote.phase.toLowerCase() !== "prematch") mark("not_prematch");
+    if (quote.suspended) mark("suspended");
+    ageCheck(quote.captured_at, "missing_capture_timestamp", "stale_capture_timestamp", "future_capture_timestamp");
+    ageCheck(quote.provider_polled_at, "missing_provider_poll_timestamp", "stale_provider_poll_timestamp", "future_provider_poll_timestamp");
+    const priceTime = ts(quote.price_timestamp);
+    if (!Number.isFinite(priceTime)) mark("missing_price_timestamp");
+    else if (priceTime > nowMs) mark("future_price_timestamp");
+    else if (quote.provider.toLowerCase() !== "oddspapi" && nowMs - priceTime > 6 * 60 * 60 * 1000) mark("stale_price_timestamp");
+    if (rejectedRow || !isFreshConfirmedProviderQuote(quote, nowMs)) {
+      if (!rejectedRow) rejected.invalid_or_old_quote_other += 1;
       continue;
     }
     freshRows.push(row);
