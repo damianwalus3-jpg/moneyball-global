@@ -563,7 +563,7 @@ function Mecze(){
    ]);
    if(result.global_analysis_only||result.scan_scope==="global"){
     if(!GLOBAL_COUPON_GENERATION_ENABLED){
-     toast.info("GLOBAL: kursy i prognozy zostały zapisane w osobnym zakresie. Generator kuponów pozostaje zabezpieczony do ukończenia G3 (walidacja modelu), G4 (audyt kursów) i G6 (niezależne rozliczanie).");
+     toast.info("GLOBAL: funkcja zapisu kuponów jest wyłączona konfiguracją. Prognozy i kursy pozostają zapisane oddzielnie; nie tworzę kuponu bez zgody bramki.");
     }else if(canGenerateAutomaticCouponsAfterScan({
      oddsComplete:result.api_football_odds_complete,
      historyComplete:result.history_sync?.complete,
@@ -681,7 +681,7 @@ function Mecze(){
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
   <PageHeader eyebrow={scanScope==="global"?"GLOBAL · terminarz światowy · kursy i kupony":"Terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
-   description={scanScope==="global"?"GLOBAL: światowe ligi krajowe poziomu 1–2, wybrane puchary i zatwierdzone rozgrywki klubowe seniorów mężczyzn. Historia modelu, kursy, kupony i rozliczenia mają odrębny zakres od EUROPA; kursy wymagają świeżego potwierdzenia, a generator pozostaje wyłączony do przejścia bramek G3/G4/G6.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
+   description={scanScope==="global"?"GLOBAL: światowe ligi krajowe poziomu 1–2, wybrane puchary i zatwierdzone rozgrywki klubowe seniorów mężczyzn. Prognozy, kupony i rozliczenia mają odrębny zakres od EUROPA. Generator uruchamia się po kompletnym skanie, ale zapisuje wyłącznie nogi z bieżącym, potwierdzonym kursem dokładnego rynku/selekcji, prawdopodobieństwem po kalibracji powyżej 65% i EV co najmniej +3%; brak świeżego kursu blokuje kupon.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
    actions={<div className="flex flex-col items-end gap-1">
     <div className="flex gap-1">
      <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>{setScanScope("europe");setGlobalHistoryEnabled(false);}} disabled={scan.isPending}>Europa</Button>
