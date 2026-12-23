@@ -775,6 +775,38 @@ function readCachedApiFootballAccountStatus(): { cachedAt: number; value: ApiFoo
 }
 
 /** Returns only plan/quota fields. Account name, email and other PII are never stored or sent to MONEYBALL. */
+/** Resolve API-Football quotas from /status JSON first, then its documented response headers. */
+export function parseApiFootballQuotaStatus(
+  requests: Record<string, unknown> | null,
+  getHeader: (name: string) => string | null,
+): Pick<ApiFootballAccountStatus,
+  "requests_current" | "requests_limit_day" | "requests_remaining" | "requests_per_minute_remaining"
+> {
+  const numeric = (value: unknown): number | null => {
+    if (value == null || value === "") return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  };
+  const header = (name: string): number | null => numeric(getHeader(name));
+  const bodyCurrent = numeric(requests?.["current"]);
+  const bodyLimit = numeric(requests?.["limit_day"]);
+  const dailyLimit = bodyLimit ?? header("x-ratelimit-requests-limit");
+  const dailyRemaining = dailyLimit != null && bodyCurrent != null
+    ? Math.max(0, dailyLimit - bodyCurrent)
+    : header("x-ratelimit-requests-remaining");
+  const current = bodyCurrent ?? (
+    dailyLimit != null && dailyRemaining != null
+      ? Math.max(0, dailyLimit - dailyRemaining)
+      : null
+  );
+  return {
+    requests_current: current,
+    requests_limit_day: dailyLimit,
+    requests_remaining: dailyRemaining,
+    requests_per_minute_remaining: header("X-RateLimit-Remaining"),
+  };
+}
+
 async function fetchApiFootballAccountStatus(
   key: string,
   forceRefresh = false,
@@ -805,17 +837,11 @@ async function fetchApiFootballAccountStatus(
   const requests = asFixtureRecord(body.response["requests"]) ? body.response["requests"] : null;
   if (!subscription) throw new Error("INVALID_API_RESPONSE");
 
-  const current = requests?.["current"] == null ? Number.NaN : Number(requests["current"]);
-  const limit = requests?.["limit_day"] == null ? Number.NaN : Number(requests["limit_day"]);
-  const minuteRemainingRaw = response.headers.get("X-RateLimit-Remaining");
-  const minuteRemaining = minuteRemainingRaw == null ? Number.NaN : Number(minuteRemainingRaw);
+  const quota = parseApiFootballQuotaStatus(requests, (name) => response.headers.get(name));
   const value: ApiFootballAccountStatus = {
     plan: subscription["plan"] == null ? null : String(subscription["plan"]),
     subscription_active: typeof subscription["active"] === "boolean" ? subscription["active"] : null,
-    requests_current: Number.isFinite(current) ? current : null,
-    requests_limit_day: Number.isFinite(limit) ? limit : null,
-    requests_remaining: Number.isFinite(current) && Number.isFinite(limit) ? Math.max(0, limit - current) : null,
-    requests_per_minute_remaining: Number.isFinite(minuteRemaining) ? minuteRemaining : null,
+    ...quota,
   };
   try {
     storage()?.setItem(API_FOOTBALL_ACCOUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), value }));
