@@ -1416,8 +1416,11 @@ export default defineHandler(async(event)=>{
           String(q.mapped_market??"").toUpperCase()===pick.market&&
           String(q.mapped_selection??"")===pick.selection
         );
-        const toDecisionQuoteSnapshotOption=(option:typeof matchingQuotes[number])=>({
-          id:[option.provider,option.bookmaker,option.mapped_market,option.mapped_selection,option.odds,option.captured_at].map(value=>String(value??"")).join("|"),
+        const toDecisionQuoteSnapshotOption=(option:{
+          id?:string;odds:number;provider:string;bookmaker:string;phase:string;suspended:number|boolean;
+          mapped_market:string;mapped_selection:string;captured_at:string;provider_polled_at:string;price_timestamp:string;
+        })=>({
+          id:String(option.id??[option.provider,option.bookmaker,option.mapped_market,option.mapped_selection,option.odds,option.captured_at].map(value=>String(value??"")).join("|")),
           odds:Number(option.odds),
           provider:String(option.provider??""),
           bookmaker:String(option.bookmaker??""),
@@ -1501,7 +1504,7 @@ export default defineHandler(async(event)=>{
             odds_locked_at:existingCoverage["odds_locked_at"]??now,
             odds_status:existingCoverage["odds_status"]??"CONFIRMED",
             ...buildDecisionQuoteSnapshotCoverage(
-              currentDecisionQuote?{...toDecisionQuoteSnapshotOption(currentDecisionQuote),id:("id" in currentDecisionQuote)?String(currentDecisionQuote.id):toDecisionQuoteSnapshotOption(currentDecisionQuote).id}:null,
+              currentDecisionQuote?toDecisionQuoteSnapshotOption(currentDecisionQuote):null,
               currentDecisionQuote?matchingQuotes.map(toDecisionQuoteSnapshotOption):[],
               now,pick.market,pick.selection,
             ),
