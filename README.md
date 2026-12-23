@@ -50,6 +50,14 @@ The prediction engine can use verified match history, FootyNomad form, OpenMatch
 - TipsAudit fair probabilities are market-derived inputs, not an independent xG model.
 - MoviOdds currently supplies bet365 quotes; odds are distinct from model inputs.
 
+### Global Beta shared historical archive
+
+GLOBAL Beta has a dedicated shared-history archive populated from the OpenMatchday public CSV dataset. It is separate from owner-verified `match_results`, the coupon ledger and the settlement pipeline. The importer attempts the 2026/27 and 2025/26 season files for reviewed competitions, stores only finished senior men's scores, and keeps missing score/xG fields null. The history reader uses an exact country scope for domestic clubs and an exact approved competition plus federation-country scope for continental club competitions. It rejects rows after the target kickoff and does not create results or placeholder predictions.
+
+The archive importer is quota-free with respect to API-Football. An on-demand GLOBAL scan prioritizes up to three competitions from its current fixture list; the existing 15-minute archive cron continues the rotating backfill. The source refreshes daily, not live, and source availability/coverage varies by competition. Check `/api/d1/health` for aggregate archive counts and the latest import timestamp.
+
+**Source-use restriction:** OpenMatchday is for personal/research and non-commercial use with attribution. Keep this archive private to the personal MONEYBALL GLOBAL analysis workflow; do not sell access, resell or redistribute the raw feed, or present it as a commercial data service. See the [OpenMatchday README](https://github.com/oladeeayo/open-matchday#license--terms) and [data dictionary](https://github.com/oladeeayo/open-matchday/blob/master/DATA_DICTIONARY.md).
+
 Historical xG is used only when both teams have at least three eligible xG matches from the preceding 240 days. Missing xG, lineups, injuries and odds must remain explicitly unavailable. Probability temperature scaling is disabled until a reproducible, versioned out-of-sample calibration report is available. The displayed 0–100 coverage value is a data-coverage heuristic, not statistical confidence.
 
 Double Chance is currently calculated from the 1X2 probabilities, not trained as an independent model. Goals markets use a separate Poisson model.
