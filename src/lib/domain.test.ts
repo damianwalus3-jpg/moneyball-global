@@ -155,7 +155,7 @@ describe("independent GLOBAL coupon namespace and evidence gate", () => {
     const global = dailyCouponPackageRequestId("2026-12-23", "MAIN", 0, "global");
     expect(europe).not.toBe(global);
     expect(global).toBe(dailyCouponPackageRequestId("2026-12-23", "MAIN", 0, "global"));
-    expect(GLOBAL_COUPON_GENERATION_ENABLED).toBe(false);
+    expect(GLOBAL_COUPON_GENERATION_ENABLED).toBe(true);
   });
 
   it("allows only explicitly marked, same-day senior GLOBAL forecasts into the isolated candidate pool", () => {
