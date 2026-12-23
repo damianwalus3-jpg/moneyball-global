@@ -4,7 +4,7 @@ import { runD1StatementBatches } from "../../../../utils/d1-write-batches";
 import { persistD1ApiFootballHistoryRows } from "../../../../utils/d1-api-football-history-persistence";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
-import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
@@ -52,7 +52,7 @@ function mapMarket(bet:Record<string,unknown>,v:Record<string,unknown>){
   if(m==="goals over under"||m==="over under"){const raw=String(v["value"]??""),dir=/^over\b/i.test(raw)?"OVER":/^under\b/i.test(raw)?"UNDER":null;const line=(raw.match(/([0-9]+(?:[.,][0-9]+)?)/)??[])[1]?.replace(",",".");return dir&&["1.5","2.5","3.5"].includes(line??"")?{market:"GOALS",selection:dir+"_"+line}:null;}
   return null;
 }
-async function readFixtures(day:string):Promise<Fixture[]>{
+async function readFixtures(day:string,scanScope:"europe"|"global"="europe"):Promise<Fixture[]>{
   const res=await fetch("https://footynomad.com/fixtures/"+day,{headers:{"User-Agent":"MONEYBALL-GLOBAL/2.0","Accept":"text/html"},signal:AbortSignal.timeout(20000)});
   if(!res.ok)throw new Error("FootyNomad HTTP "+res.status);
   const html=await res.text(),re=/<a\b([^>]*\bhref=["'](?:https?:\/\/footynomad\.com)?\/fixture\/[^"']+["'][^>]*)>([\s\S]*?)<\/a>/gi,fixtures:Fixture[]=[];
@@ -66,7 +66,9 @@ async function readFixtures(day:string):Promise<Fixture[]>{
     const section=footyNomadSectionAt(html,m.index);
     const country=section.countryHtml?clean(section.countryHtml).replace(/\s+\d+$/,"").trim():"";
     const competition=clean((section.summaryHtml.match(/href=["']\/league\/[^"']+["'][^>]*>([\s\S]*?)<\/a>/i)??[])[1]??"");
-    if(!country||!isGeographicEuropeCountry(country)||!isEligibleDomesticSeniorLeague(country,competition))continue;
+    if(!country||!(scanScope==="global"
+      ?isEligibleApiFootballGlobalTargetCompetition(country,competition,"League")
+      :(isGeographicEuropeCountry(country)&&isEligibleDomesticSeniorLeague(country,competition))))continue;
     if(isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
     const kickoff=new Date(time);if(!Number.isFinite(kickoff.getTime()))continue;
     const kickoffDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(kickoff);
@@ -1053,7 +1055,7 @@ export default defineHandler(async(event)=>{
   try{
     const [primaryFixtures,footySupplemental,existing,feedQuery]=await Promise.all([
       globalAnalysisOnly
-        ?Promise.resolve(browserFixtures??[])
+        ?(hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day,"global"))
         :hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
       globalAnalysisOnly
         ?Promise.resolve({fixtures:[],error:null as string|null})
