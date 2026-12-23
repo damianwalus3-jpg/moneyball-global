@@ -91,16 +91,17 @@ describe("API-Football daily European fixture mapping", () => {
     expect(rows.every(row => row.source === "API-Football")).toBe(true);
   });
 
-  it("allows Global Beta fixtures within seven Brussels calendar days while Europe stays daily", () => {
+  it("allows exactly seven Brussels calendar days for GLOBAL while Europe stays on the scan day", () => {
     const rows = [
       makeFixture(51, "United States", "Major League Soccer", { date: "2026-12-16T19:00:00.000Z" }),
-      makeFixture(52, "United States", "Major League Soccer", { date: "2026-12-22T19:00:00.000Z" }),
-      makeFixture(53, "United States", "Major League Soccer", { date: "2026-12-23T23:30:00.000Z" }),
-      makeFixture(54, "United States", "Major League Soccer", { date: "2026-12-24T00:00:00.000Z" }),
+      makeFixture(52, "United States", "Major League Soccer", { date: "2026-12-21T19:00:00.000Z" }),
+      makeFixture(53, "United States", "Major League Soccer", { date: "2026-12-22T19:00:00.000Z" }),
+      makeFixture(54, "United States", "Major League Soccer", { date: "2026-12-23T00:00:00.000Z" }),
+      makeFixture(55, "England", "Premier League", { type: "League", date: "2026-12-16T19:00:00.000Z" }),
     ];
-    expect(mapApiFootballFixtures(rows, "2026-12-16", "global", 7).map(row => row.external_id)).toEqual(["51", "52", "53", "54"]);
-    expect(mapApiFootballFixtures(rows, "2026-12-16", "global", 6).map(row => row.external_id)).toEqual(["51", "52", "53"]);
-    expect(mapApiFootballFixtures(rows, "2026-12-16", "europe", 7).map(row => row.external_id)).toEqual([]);
+    expect(mapApiFootballFixtures(rows, "2026-12-16", "global", 7).map(row => row.external_id)).toEqual(["51", "52", "53"]);
+    expect(mapApiFootballFixtures(rows, "2026-12-16", "global", 6).map(row => row.external_id)).toEqual(["51", "52"]);
+    expect(mapApiFootballFixtures(rows, "2026-12-16", "europe", 7).map(row => row.external_id)).toEqual(["55"]);
   });
 
   it("uses the Brussels calendar day and removes duplicate fixture IDs", () => {
