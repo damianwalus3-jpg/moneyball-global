@@ -1806,12 +1806,6 @@ export async function prepareBrowserApiFootballScanInput(
         history.stats.error = accountError;
       }
     }
-    const historyRequestsUsed = history?.requestsUsed ?? 0;
-    const oddsAccount = account ? {
-      ...account,
-      requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - historyRequestsUsed),
-      requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - historyRequestsUsed),
-    } : null;
     // Global Beta is analysis-only. Do not query odds, bookmaker catalogues,
     // fixture probes or odds pagination at all; this also preserves the user's
     // API-Football quota exclusively for the explicitly requested team history.
