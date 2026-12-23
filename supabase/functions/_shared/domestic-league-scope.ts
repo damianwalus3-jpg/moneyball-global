@@ -122,8 +122,11 @@ export function isEligibleApiFootballGlobalTargetCompetition(
   if (type === "league") {
     if (GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION.test(label)) return false;
     if (isGeographicEuropeCountry(country)) {
-      if (TOP_TWO_EXCLUSIONS.test(label)) return false;
-      return TOP_TWO_COMPETITION.test(label);
+      // Reuse the audited geographic-Europe tier-1/2 catalogue and its
+      // country-specific exclusions (e.g. Scotland's Lowland/Highland Leagues).
+      // A generic substring such as "Football League" must never promote a
+      // lower regional tier into the worldwide GLOBAL product scope.
+      return isEligibleDomesticTopTwoLeague(country, competition);
     }
     return GLOBAL_TOP_TWO_DOMESTIC_LEAGUE.test(label);
   }
