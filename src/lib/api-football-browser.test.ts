@@ -723,10 +723,10 @@ describe("browser-direct API-Football full daily scan transport", () => {
       .mockResolvedValueOnce(accountResponse(7_490, 7))
       .mockResolvedValueOnce(response({ errors: [], response: [
         teamHistoryMatch(7111, "Turkey", "Super Lig", "League", "Alanyaspor", "Trabzonspor", 2851, 9010, "2026-12-10T18:00:00+00:00", 1813, 2026),
-        teamHistoryMatch(7112, "Turkey", "1. Lig", "League", "1461 Trabzon FK", "Other FC", 3851, 9011, "2026-12-10T18:00:00+00:00", 1814, 2026),
         teamHistoryMatch(7113, "Greece", "Super League", "League", "Alanyaspor", "Other FC", 2851, 9012, "2026-12-09T18:00:00+00:00", 1910, 2026),
       ] }))
       .mockResolvedValueOnce(response({ errors: [], response: [
+        teamHistoryMatch(7112, "Turkey", "1. Lig", "League", "1461 Trabzon FK", "Other FC", 3851, 9011, "2026-12-10T18:00:00+00:00", 1814, 2026),
         teamHistoryMatch(7114, "Turkey", "Super Lig", "League", "Other FC", "Other Club", 9910, 9911, "2026-12-10T18:00:00+00:00", 1813, 2026),
       ] }));
     vi.stubGlobal("fetch", fetchMock);
