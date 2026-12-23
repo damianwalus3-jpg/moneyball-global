@@ -1,4 +1,5 @@
 import { calculateQuoteMetrics } from "./quote-metrics";
+import { isFreshConfirmedProviderQuote } from "../../supabase/functions/_shared/provider-odds-validation";
 
 type Coverage = Record<string, unknown>;
 
@@ -7,6 +8,8 @@ export interface PredictionQuotePresentationInput {
   probability: unknown;
   odds: unknown;
   dataCoverage: unknown;
+  market: unknown;
+  selection: unknown;
   verdict?: unknown;
 }
 
@@ -58,11 +61,34 @@ function finiteNumber(value: unknown): number | null {
 export function buildPredictionQuotePresentation(
   input: PredictionQuotePresentationInput,
   stake = 5,
+  nowMs = Date.now(),
 ): PredictionQuotePresentation {
   const coverage = record(input.dataCoverage);
-  const decisionQuoteStatus = String(coverage["decision_quote_status"] ?? "").trim().toUpperCase();
-  const freshConfirmed = decisionQuoteStatus === "FRESH_CONFIRMED";
-  const noFreshQuote = decisionQuoteStatus === "NO_FRESH_QUOTE";
+  const reportedQuoteStatus = String(coverage["decision_quote_status"] ?? "").trim().toUpperCase();
+  const expectedMarket = String(input.market ?? "").trim().toUpperCase();
+  const expectedSelection = String(input.selection ?? "").trim().toUpperCase();
+  const quoteMarket = String(coverage["decision_quote_market"] ?? "").trim().toUpperCase();
+  const quoteSelection = String(coverage["decision_quote_selection"] ?? "").trim().toUpperCase();
+  const exactMarketSelection = Boolean(expectedMarket && expectedSelection &&
+    expectedMarket === quoteMarket && expectedSelection === quoteSelection);
+  const quoteForValidation = {
+    odds: coverage["decision_quote_odds"],
+    provider: coverage["decision_quote_source"],
+    bookmaker: coverage["decision_quote_bookmaker"],
+    phase: coverage["decision_quote_phase"],
+    suspended: coverage["decision_quote_suspended"],
+    mapped_market: quoteMarket,
+    mapped_selection: quoteSelection,
+    captured_at: coverage["decision_quote_captured_at"],
+    provider_polled_at: coverage["decision_quote_provider_polled_at"],
+    price_timestamp: coverage["decision_quote_price_timestamp"],
+  };
+  const freshConfirmed = reportedQuoteStatus === "FRESH_CONFIRMED" &&
+    exactMarketSelection && isFreshConfirmedProviderQuote(quoteForValidation, nowMs);
+  const noFreshQuote = reportedQuoteStatus === "NO_FRESH_QUOTE" ||
+    (reportedQuoteStatus === "FRESH_CONFIRMED" && !freshConfirmed);
+  const decisionQuoteStatus = freshConfirmed ? "FRESH_CONFIRMED"
+    : noFreshQuote ? "NO_FRESH_QUOTE" : reportedQuoteStatus;
   const globalAnalysis = input.globalAnalysis;
 
   const storedDecisionOdds = finiteNumber(coverage["decision_quote_odds"]);
