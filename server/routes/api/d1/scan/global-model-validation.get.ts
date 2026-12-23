@@ -1,6 +1,7 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../utils/d1-auth";
 import { readD1EuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
+import type { HistoricalMatchRow } from "../../../../utils/d1-prediction-engine";
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerHistoryQuery,
@@ -36,8 +37,7 @@ export default defineHandler(async (event) => {
     // The deployed GLOBAL model merges owner-verified results with the shared
     // GLOBAL archive, then filters each target to its exact competition and
     // strict past-only cutoff. Keep this archive read bounded and sequential.
-    const archiveHistoryRows = [];
-    let archiveDuplicateCount = 0;
+    const archiveHistoryRows: HistoricalMatchRow[] = [];
     for (let offset = 0; offset < rows.length; offset += 50) {
       const batch = rows.slice(offset, offset + 50);
       const archive = await readD1EuropeanArchiveHistory(
