@@ -82,3 +82,17 @@ Doprowadzić niezależny tryb GLOBAL do bezpiecznego generowania kuponów na pod
 - Nie podnosić procentu postępu bez dokładnego, udokumentowanego przeliczenia.
 - Nie twierdzić, że kupony GLOBAL są gotowe. Bezpieczeństwo i niezależność EUROPA/GLOBAL mają pierwszeństwo.
 - Zmiany tylko przez gałąź, PR, pełne testy, preview, merge, CI i deploy.
+
+
+## Aktualizacja weryfikacji — 23.12.2026 22:50 CET
+- Najnowszy sprawdzony main: `aa65bdb5028216da795e00b0d1f824645dee40cf`.
+- Moneyball CI dla tego SHA: SUCCESS.
+- Cloudflare deploy dla tego SHA: SUCCESS.
+- Publiczny chronologiczny benchmark G3 workflow run `51445808923`: SUCCESS; raport `gate=PASS`, `model_validation_gate=PUBLIC_ARCHIVE_MODEL_VALIDATION_PASS_ONLY`, `coupon_activation_gate=BLOCKED_G4_G6`.
+- G3 public archive: cutoff 2024-01-01, 8,777 unikalnych fixture, 8,777 chronologicznych targetów; 60/20/20 split. To zalicza tylko benchmark modelu na archiwum OpenFootball. Dane nie są owner-verified, nie są dual-source settlement eligible i nie zastępują G3 owner-verified/API-Football.
+- G4 audit workflow run `51436446024`: workflow SUCCESS, ale raport `BLOCKED_NO_FRESH_GLOBAL_PREMATCH_QUOTES`: 0 kwalifikujących się światowych meczów dzisiejszych, 0 świeżych spotkań i 0 kompletnych tripletów 1X2. Workflow sukces nie oznacza zaliczenia bramki.
+- API-Football xG benchmark run `51436445865`: workflow SUCCESS, lecz `BLOCKED_INSUFFICIENT_API_FOOTBALL_ARCHIVE_HISTORY`, 0 unikalnych global fixtures i 0 kompletnych xG fixture.
+- Po PR #530 produkcyjny sync wyników jest `ok=true`; 137 zapisanych/potwierdzonych wyników i 137 odtworzonych z zapisanych dual-source results; brak D1 overload. Ostatni sync ma status partial z powodu API-Football RATE_LIMIT i braku mapowania ESPN dla Malta FA Trophy. Nie było wtedy global_due_matches (0), więc nie stanowi to testu bieżącego global settlement.
+- OpenFootball archive nadal 134/140 kompletnych sezonów, 6 failed, 27,912 wyników; cursor przesunął się do 21:40:40Z, ale last_import_at pozostał 18:55:40Z — sprawdzić szczegółowe failed states i czy kolejne pliki są faktycznie importowane.
+- PR #475 (G5 generator) i PR #476 (owner/API-Football G3) nadal open, unmerged.
+- Wniosek: publiczny benchmark G3 PASS; G4 i G6 NIEZALICZONE; API-Football owner G3 i xG nadal niewystarczające. Kupony GLOBAL nadal NIE mogą być włączone. Nie ustawiać flagi generatora na true.
