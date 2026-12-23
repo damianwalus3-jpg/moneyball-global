@@ -721,10 +721,10 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/status");
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/odds?");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2810&last=20");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2810&last=17");
     expect(String(fetchMock.mock.calls[4]?.[0])).not.toContain("&league=");
     expect(String(fetchMock.mock.calls[4]?.[0])).not.toContain("&season=");
-    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3810&last=20");
+    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3810&last=17");
     expect(String(fetchMock.mock.calls[5]?.[0])).not.toContain("&league=");
     expect(String(fetchMock.mock.calls[5]?.[0])).not.toContain("&season=");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/predictions?"))).toBe(false);
