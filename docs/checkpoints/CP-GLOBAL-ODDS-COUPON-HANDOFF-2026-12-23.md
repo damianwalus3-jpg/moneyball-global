@@ -9,6 +9,33 @@ Production branch: `main`
 Main commit at checkpoint: `12e7076792b4d2d18d0302c1e217881e828a54e6` (PR #515)
 Production Worker: https://moneyball-global.damianwalus3.workers.dev
 
+
+## Final code rollout — PR #518 (23 Dec 2026)
+
+Latest code commit on production `main`: `8b695e8e4771ec14876a991a4fa79f51d03ec558`.
+https://github.com/damianwalus3-jpg/moneyball-global/commit/8b695e8e4771ec14876a991a4fa79f51d03ec558
+
+PR #518: `fix(odds): treat Betano as a Belgian bookmaker alternative`
+https://github.com/damianwalus3-jpg/moneyball-global/pull/518
+Merged 2026-12-23 17:35:20 UTC (18:35:20 Brussels).
+
+- `bookmakerPreferenceTier` now classifies Betano as a named Belgian alternative (tier 1), alongside Unibet, Ladbrokes, Circus and betFIRST; Bwin stays tier 0.
+- Added regression test: Belgian-licensed Betano outranks generic fallback Pinnacle in the bookmaker tier comparator.
+- The coupon selector still chooses the highest qualifying EV across all fresh named bookmakers first. This change only affects bookmaker tier comparison / tie-breaks and diagnostic tier classification. No EV, probability, freshness or coupon limits changed.
+- Official Belgian Gaming Commission F1+ register identifies `betanosports.be`: https://data.gamingcommission.be/licenses/FAPLUS/latest/table.html?lang=e
+
+Verification on PR #518 exact head:
+- PR CI run 51395381179: SUCCESS; provider odds validation file 12/12 tests PASS, including the Betano regression; full PR CI passed.
+  https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51395381179
+- Post-merge main CI run 51396049499: SUCCESS; all 96 test files passed, 1,178 tests passed, including 12/12 provider odds validation tests.
+  https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51396049499
+- Post-merge Cloudflare deploy run 51396049304: SUCCESS; migrations applied to all four production D1 databases, Worker built/deployed, read-only SQL smoke tests passed, and all four D1 databases verified 17/17 with no missing tables.
+  https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51396049304
+- Cloudflare Worker version ID: `e6a3d6b4-2dac-4fa1-988d-cf805e693cd9`.
+- Live production health after this deploy: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds each ready 17/17, no missing tables.
+  https://moneyball-global.damianwalus3.workers.dev/api/d1/health
+
+
 ## Deployed code repair — PR #514
 PR #514: https://github.com/damianwalus3-jpg/moneyball-global/pull/514
 Commit: https://github.com/damianwalus3-jpg/moneyball-global/commit/1023f521552198827d9b16ec11ab325124e954f6
