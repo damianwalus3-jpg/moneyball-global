@@ -213,8 +213,8 @@ jobs:
             if (( applied > 17 )); then
               echo "FAIL: $database has $applied migrations; expected exactly 17."
               exit 1
-            elif (( applied == 17 )); then
-              echo "PASS: $database already has 17/17 migrations; skipping DDL."
+            elif (( applied == 18 )); then
+              echo "PASS: $database already has 18/18 migrations; skipping DDL."
             else
               echo "Applying missing migrations to $database (currently $applied/17)."
               bunx wrangler d1 migrations apply "$database" --remote --config wrangler.preview-migrations.jsonc
@@ -257,7 +257,7 @@ jobs:
           count = find_value(payload, "migrations_applied")
           if int(count or 0) != 17:
               raise SystemExit(f"FAIL {sys.argv[2]}: expected 17 migrations, got {count}")
-          print(f"PASS {sys.argv[2]}: 17/17 migrations")
+          print(f"PASS {sys.argv[2]}: 18/18 migrations")
           PY
             tables_json="$(bunx wrangler d1 execute "$database" --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS required_tables_present FROM sqlite_master WHERE type='table' AND name IN ('mb_european_archive_catalog','mb_european_archive_seasons','mb_european_archive_fixtures','mb_european_archive_standings','mb_european_archive_fixture_stats','moneyball_import_state')" --json)"
             python3 - "$tables_json" "$database" <<'PY'
