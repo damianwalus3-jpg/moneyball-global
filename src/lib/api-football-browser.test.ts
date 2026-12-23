@@ -4,6 +4,7 @@ import {
   calculateApiFootballPredictionRequestBudget,
   calculateTeamHistoryRequestBudget,
   calculateGlobalTeamHistoryRequestBudget,
+  getGlobalTeamHistoryBudgetBlockError,
   shouldRequestGlobalTeamHistory,
   getGlobalTeamHistoryRequestIntervalMs,
   isGlobalHistoryTargetFixture,
@@ -126,6 +127,48 @@ describe("GLOBAL history versus bookmaker pagination", () => {
     expect(shouldRequestGlobalTeamHistory("global", true, false)).toBe(false);
     expect(shouldRequestGlobalTeamHistory("global", false, true)).toBe(false);
     expect(shouldRequestGlobalTeamHistory("europe", true, true)).toBe(false);
+  });
+});
+
+describe("GLOBAL history quota diagnostics", () => {
+  it("does not label missing account or daily-quota metadata as an exhausted rate limit", () => {
+    expect(getGlobalTeamHistoryBudgetBlockError(null).code).toBe("PROVIDER_ERROR");
+    expect(getGlobalTeamHistoryBudgetBlockError({
+      plan: null,
+      subscription_active: true,
+      requests_current: null,
+      requests_limit_day: null,
+      requests_remaining: null,
+      requests_per_minute_remaining: null,
+    }).code).toBe("PROVIDER_ERROR");
+  });
+
+  it("reports a rate limit only when an active subscription has a verified exhausted quota", () => {
+    const base = {
+      plan: "Pro",
+      subscription_active: true,
+      requests_current: 7500,
+      requests_limit_day: 7500,
+      requests_remaining: 0,
+      requests_per_minute_remaining: 300,
+    };
+    expect(getGlobalTeamHistoryBudgetBlockError(base).code).toBe("RATE_LIMIT");
+    expect(getGlobalTeamHistoryBudgetBlockError({
+      ...base,
+      requests_remaining: 100,
+      requests_per_minute_remaining: 0,
+    }).code).toBe("RATE_LIMIT");
+  });
+
+  it("reports an inactive subscription separately", () => {
+    expect(getGlobalTeamHistoryBudgetBlockError({
+      plan: "Pro",
+      subscription_active: false,
+      requests_current: 0,
+      requests_limit_day: 7500,
+      requests_remaining: 7500,
+      requests_per_minute_remaining: 300,
+    }).code).toBe("PLAN_ACCESS");
   });
 });
 
