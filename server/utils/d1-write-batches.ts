@@ -33,24 +33,38 @@ function isForeignKeyFailure(error: unknown): boolean {
   return /FOREIGN KEY constraint failed|SQLITE_CONSTRAINT_FOREIGNKEY/i.test(d1ErrorDetail(error));
 }
 
+interface BatchExecutionError extends Error {
+  kind: "thrown" | "statement_failed" | "result_mismatch";
+  statementIndex?: number;
+}
+
 async function executeCheckedBatch(
   db: D1DatabaseBinding,
   statements: D1Statement[],
 ): Promise<void> {
-  const results: D1Result[] = await db.batch(statements);
+  let results: D1Result[];
+  try {
+    results = await db.batch(statements);
+  } catch (error) {
+    const wrapped = new Error(d1ErrorDetail(error)) as BatchExecutionError;
+    wrapped.kind = "thrown";
+    throw wrapped;
+  }
+
   if (results.length !== statements.length) {
-    throw new Error(
-      "D1_BATCH_FAILED: expected_results=" + statements.length +
-      "; actual_results=" + results.length,
-    );
+    const wrapped = new Error(
+      "expected_results=" + statements.length + "; actual_results=" + results.length,
+    ) as BatchExecutionError;
+    wrapped.kind = "result_mismatch";
+    throw wrapped;
   }
   const failedIndex = results.findIndex((result) => result.success !== true);
   if (failedIndex >= 0) {
     const providerError = String(results[failedIndex]?.error ?? "D1 statement failed without an error message.");
-    throw new Error(
-      "D1_BATCH_FAILED: statement_index=" + failedIndex +
-      "; error=" + providerError.slice(0, 250),
-    );
+    const wrapped = new Error(providerError.slice(0, 250)) as BatchExecutionError;
+    wrapped.kind = "statement_failed";
+    wrapped.statementIndex = failedIndex;
+    throw wrapped;
   }
 }
 
@@ -62,15 +76,15 @@ interface IsolatedBatchResult {
 }
 
 /**
- * A D1 batch is atomic. If it fails on an FK, isolate the offending write by
- * bisecting the batch. Successful sub-batches commit once; a failing leaf is
- * never retried. History callers can safely retry because match rows are
- * looked up by owner/source/external fixture ID and result rows are upserts.
+ * The caller only invokes this after the original transaction failed. Split
+ * that already-failed chunk immediately, rather than retrying it again.
+ * Successful sub-batches commit once; a failing leaf is never retried.
  */
 async function isolateForeignKeyBatch(
   db: D1DatabaseBinding,
   statements: D1Statement[],
   baseOffset: number,
+  originalError: unknown,
 ): Promise<IsolatedBatchResult> {
   const output: IsolatedBatchResult = {
     recoveredStatements: 0,
@@ -110,7 +124,16 @@ async function isolateForeignKeyBatch(
     }
   };
 
-  await visit(statements, baseOffset);
+  if (statements.length === 1) {
+    output.failures.push({
+      statementOffset: baseOffset,
+      error: d1ErrorDetail(originalError),
+    });
+    return output;
+  }
+  const midpoint = Math.floor(statements.length / 2);
+  await visit(statements.slice(0, midpoint), baseOffset);
+  await visit(statements.slice(midpoint), baseOffset + midpoint);
   return output;
 }
 
@@ -139,8 +162,9 @@ export async function runD1StatementBatches(
     try {
       await executeCheckedBatch(db, chunk);
     } catch (error) {
+      const typedError = error as BatchExecutionError;
       if (options.isolateForeignKeyFailures && isForeignKeyFailure(error)) {
-        const isolated = await isolateForeignKeyBatch(db, chunk, offset);
+        const isolated = await isolateForeignKeyBatch(db, chunk, offset, error);
         if (isolated.fatalError) {
           throw new Error(
             "D1_BATCH_FK_ISOLATION_FAILED: operation=" + operationName +
@@ -167,11 +191,24 @@ export async function runD1StatementBatches(
         }
         // The large transaction failed, but all smaller transactions passed.
         // All statements are durably written; continue with the next batch.
-      } else {
+      } else if (typedError.kind === "thrown") {
         throw new Error(
           "D1_BATCH_THROWN: batch_offset=" + offset +
           "; batch_size=" + chunk.length +
           "; error=" + d1ErrorDetail(error),
+        );
+      } else if (typedError.kind === "statement_failed") {
+        const statementIndex = Number(typedError.statementIndex ?? 0);
+        throw new Error(
+          "D1_BATCH_FAILED: batch_offset=" + offset +
+          "; statement_index=" + statementIndex +
+          "; statement_offset=" + (offset + statementIndex) +
+          "; error=" + d1ErrorDetail(error),
+        );
+      } else {
+        throw new Error(
+          "D1_BATCH_FAILED: batch_offset=" + offset +
+          "; expected_results_or_statement_failure; error=" + d1ErrorDetail(error),
         );
       }
     }
