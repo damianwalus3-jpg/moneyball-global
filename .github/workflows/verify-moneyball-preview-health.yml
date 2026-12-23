@@ -133,7 +133,7 @@ jobs:
                   raise SystemExit(f"FAIL {key}: expected migration 18/18: {db}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing tables: {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 17/17 migrations, no missing tables")
+              print(f"PASS {key}: ready, 18/18 migrations, no missing tables")
           print("PASS: Cloudflare Preview is using the four isolated staging D1 databases.")
           PY
 
