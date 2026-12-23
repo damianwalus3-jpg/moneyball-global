@@ -11,7 +11,7 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_sh
 export const GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES = 60;
 export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
 export const GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS = 730;
-export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 600;
+export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 240;
 
 export function buildGlobalOwnerHistoryQuery(
   ownerId: string,
@@ -63,7 +63,7 @@ function normalized(value: unknown): string {
 export function isEligibleGlobalOwnerHistoryRow(row: GlobalOwnerHistoryInput): boolean {
   const country = String(row.country ?? "").trim();
   const competition = String(row.competition ?? "").trim();
-  const gender = String(row.gender ?? "men").trim().toLowerCase();
+  const gender = String(row.gender ?? "").trim().toLowerCase();
   const home = String(row.home_team ?? "").trim();
   const away = String(row.away_team ?? "").trim();
   const kickoff = Date.parse(String(row.kickoff_at ?? ""));
