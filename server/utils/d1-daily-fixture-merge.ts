@@ -1,4 +1,5 @@
 import { findMatchingTeamFixtureInScope } from "./api-football-team-matching";
+import { addCalendarDaysToDayKey } from "../../src/lib/time";
 import { getGlobalCompetitionTypeFromName, isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isMenGender, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
@@ -27,6 +28,7 @@ function mapPersistedDailyFixtureInScope(
   value: Record<string, unknown>,
   day: string,
   scanScope: "europe" | "global",
+  windowDays = 1,
 ): DailyEuropeanFixture | null {
   const external_id = String(value["external_id"] ?? "").trim();
   const source = String(value["source"] ?? "").trim();
@@ -49,7 +51,8 @@ function mapPersistedDailyFixtureInScope(
     month: "2-digit",
     day: "2-digit",
   }).format(kickoff);
-  if (kickoff_date !== day) return null;
+  const endDay = addCalendarDaysToDayKey(day, scanScope === "global" ? windowDays - 1 : 0);
+  if (kickoff_date < day || kickoff_date > endDay) return null;
 
   const cupMarker = /\b(?:cup|copa|coppa|kupa|coupe|puchar|pokal|trophy|supercup|super cup|shield|taca)\b/i;
   const competitionType = scanScope === "global"
@@ -103,8 +106,9 @@ export function mapPersistedDailyEuropeanFixture(
 export function mapPersistedDailyGlobalFixture(
   value: Record<string, unknown>,
   day: string,
+  windowDays = 1,
 ): DailyEuropeanFixture | null {
-  return mapPersistedDailyFixtureInScope(value, day, "global");
+  return mapPersistedDailyFixtureInScope(value, day, "global", windowDays);
 }
 
 /**
