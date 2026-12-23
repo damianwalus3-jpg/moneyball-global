@@ -67,7 +67,7 @@ async function readFixtures(day:string,scanScope:"europe"|"global"="europe"):Pro
     const country=section.countryHtml?clean(section.countryHtml).replace(/\s+\d+$/,"").trim():"";
     const competition=clean((section.summaryHtml.match(/href=["']\/league\/[^"']+["'][^>]*>([\s\S]*?)<\/a>/i)??[])[1]??"");
     if(!country||!(scanScope==="global"
-      ?isEligibleApiFootballGlobalTargetCompetition(country,competition,section.leagueType??"League")
+      ?isEligibleApiFootballGlobalTargetCompetition(country,competition,"League")
       :(isGeographicEuropeCountry(country)&&isEligibleDomesticSeniorLeague(country,competition))))continue;
     if(isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
     const kickoff=new Date(time);if(!Number.isFinite(kickoff.getTime()))continue;
