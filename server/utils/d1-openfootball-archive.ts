@@ -221,6 +221,70 @@ export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueF
   return [...output.values()];
 }
 
+/**
+ * Parses the public Football.TXT format used by openfootball/world. Scores are
+ * imported only when a final score is present; postponed/abandoned fixtures
+ * and rows without a date remain unavailable. Local kickoff times are omitted
+ * because the text files do not declare a consistent timezone.
+ */
+export function parseOpenFootballTextMatches(text: string, file: OpenFootballLeagueFile): OpenFootballArchiveFixture[] {
+  const monthNumbers: Record<string, string> = {
+    Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06",
+    Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12",
+  };
+  const matches: Array<Record<string, unknown>> = [];
+  let currentDate = "";
+  let currentYear = file.season;
+  let previousMonth = -1;
+  let round = "";
+
+  for (const line of text.split(/\\r?\\n/)) {
+    const roundMatch = line.match(/^\\s*▪\\s*(.+)$/u);
+    if (roundMatch?.[1]) {
+      round = roundMatch[1].trim().slice(0, 120);
+      continue;
+    }
+    const dateMatch = line.match(/^\\s{2}([A-Z][a-z]{2})\\s+(\\d{1,2})(?:\\s+(\\d{4}))?\\s*$/);
+    if (dateMatch) {
+      const month = monthNumbers[dateMatch[1] ?? ""];
+      const day = Number(dateMatch[2]);
+      if (!month || !Number.isInteger(day) || day < 1 || day > 31) {
+        currentDate = "";
+        continue;
+      }
+      const monthIndex = Number(month);
+      if (dateMatch[3]) {
+        currentYear = Number(dateMatch[3]);
+      } else if (previousMonth >= 0 && monthIndex < previousMonth - 6) {
+        currentYear += 1;
+      }
+      previousMonth = monthIndex;
+      const date = currentYear + "-" + month + "-" + String(day).padStart(2, "0");
+      const parsed = new Date(date + "T12:00:00.000Z");
+      currentDate = Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date
+        ? date : "";
+      continue;
+    }
+    if (!currentDate) continue;
+    const fixtureMatch = line.match(/^\\s{4,}(?:(?:\\d{1,2}:\\d{2})\\s+)?(.+?)\\s+v\\s+(.+?)\\s+(\\d{1,2})\\s*-\\s*(\\d{1,2})(?:\\s+\\((\\d{1,2})\\s*-\\s*(\\d{1,2})\\))?\\s*$/);
+    if (!fixtureMatch) continue;
+    matches.push({
+      date: currentDate,
+      team1: fixtureMatch[1]?.trim(),
+      team2: fixtureMatch[2]?.trim(),
+      score: {
+        ft: [Number(fixtureMatch[3]), Number(fixtureMatch[4])],
+        ...(fixtureMatch[5] != null && fixtureMatch[6] != null
+          ? { ht: [Number(fixtureMatch[5]), Number(fixtureMatch[6])] }
+          : {}),
+      },
+      round,
+    });
+  }
+
+  return parseOpenFootballMatches({ matches }, file);
+}
+
 /** Resume immediately after the last stored path and wrap around without restarting at file 1. */
 export function rotateOpenFootballQueue(
   files: OpenFootballLeagueFile[],
@@ -401,20 +465,20 @@ export async function runD1OpenFootballArchiveBatch(
 
     try {
       await markSeasonRunning(db, file, leagueId, nowIso);
-      const response = await fetcher(OPENFOOTBALL_RAW_BASE + file.path, {
+      const sourceUrl = (file.repository === "world" ? OPENFOOTBALL_WORLD_RAW_BASE : OPENFOOTBALL_RAW_BASE) + file.path;
+      const response = await fetcher(sourceUrl, {
         headers: {
-          "Accept": "application/json",
+          "Accept": file.repository === "world" ? "text/plain" : "application/json",
           "User-Agent": "Moneyball-Global/2.0 (OpenFootball public historical archive)",
         },
         signal: AbortSignal.timeout(20_000),
       });
       if (!response.ok) throw new Error("HTTP_" + response.status);
 
-      const raw: unknown = await response.json().catch(() => null);
-      const matches = isRecord(raw) && Array.isArray(raw["matches"]) ? raw["matches"] : null;
-      if (!matches || matches.length === 0) throw new Error("INVALID_OR_EMPTY_SEASON_FILE");
-
-      const rows = parseOpenFootballMatches(raw, file);
+      const rows = file.repository === "world"
+        ? parseOpenFootballTextMatches(await response.text(), file)
+        : parseOpenFootballMatches(await response.json().catch(() => null), file);
+      if (!rows.length) throw new Error("INVALID_OR_EMPTY_SEASON_FILE");
       await saveOpenFootballFixtures(db, rows, nowIso);
       const existingCount = rows.length > 0
         ? rows.length
