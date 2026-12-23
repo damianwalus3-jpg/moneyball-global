@@ -397,11 +397,11 @@ Deno.test("FootyNomad competition labels classify known cup markers before the e
     const actual = getGlobalCompetitionTypeFromName(label);
     if (actual !== expected) throw new Error(`Unexpected type for ${label}: ${actual}`);
   }
-  if (isEligibleApiFootballGlobalTargetCompetition("Greece", "Cup", getGlobalCompetitionTypeFromName("Cup"))) {
+  if (isEligibleApiFootballGlobalTargetCompetition("Japan", "Cup", getGlobalCompetitionTypeFromName("Cup"))) {
     throw new Error("An ambiguous generic Cup label must remain excluded by the allowlist");
   }
-  if (!isEligibleApiFootballGlobalTargetCompetition("Greece", "Greek Cup", getGlobalCompetitionTypeFromName("Greek Cup"))) {
-    throw new Error("A named approved Greek domestic cup should be accepted");
+  if (!isEligibleApiFootballGlobalTargetCompetition("Brazil", "Copa do Brasil", getGlobalCompetitionTypeFromName("Copa do Brasil"))) {
+    throw new Error("A named approved non-European domestic cup should be accepted");
   }
   if (!isEligibleApiFootballGlobalTargetCompetition("Japan", "Emperor's Cup", getGlobalCompetitionTypeFromName("Emperor's Cup"))) {
     throw new Error("A named approved Japanese cup should be accepted");
