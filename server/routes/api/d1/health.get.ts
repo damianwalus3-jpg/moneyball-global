@@ -166,6 +166,32 @@ export default defineHandler(async (event) => {
     odds_dependencies: oddsDependenciesImport.status,
     provider_odds: providerOddsImport.status,
   };
+  let globalOpenMatchdayArchive:Record<string,unknown>={status:"unavailable",competitions:0,fixtures:0,countries:0,latest_fetched_at:null,seasons:[]};
+  try{
+    const [totals,seasons]=await Promise.all([
+      env.DB?.prepare(
+        "SELECT COUNT(DISTINCT folder) AS competitions,COUNT(*) AS fixtures,COUNT(DISTINCT country) AS countries,MAX(fetched_at) AS latest_fetched_at FROM mb_global_openmatchday_fixtures",
+      ).first<Record<string,unknown>>(),
+      env.DB?.prepare(
+        "SELECT season,COUNT(*) AS competitions,SUM(fixtures_count) AS fixtures,"+
+        "SUM(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS completed,"+
+        "SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS errors "+
+        "FROM mb_global_openmatchday_competitions GROUP BY season ORDER BY season DESC",
+      ).all<Record<string,unknown>>(),
+    ]);
+    globalOpenMatchdayArchive={
+      status:"ready",
+      competitions:Number(totals?.competitions??0),
+      fixtures:Number(totals?.fixtures??0),
+      countries:Number(totals?.countries??0),
+      latest_fetched_at:totals?.latest_fetched_at??null,
+      seasons:seasons?.results??[],
+      history_start_date:"2025-01-01",
+      source:"OpenMatchday · personal non-commercial use · daily public archive",
+    };
+  }catch{
+    globalOpenMatchdayArchive={status:"unavailable",competitions:0,fixtures:0,countries:0,latest_fetched_at:null,seasons:[]};
+  }
   let automaticResultsSync: Record<string, unknown> | null = null;
   let highlightlyResultsSync: Record<string, unknown> | null = null;
   let highlightlyPaginationCursor: Record<string, unknown> = { status: "unavailable" };
@@ -309,6 +335,7 @@ export default defineHandler(async (event) => {
     region: "WEUR",
     schema_ready: schemaReady,
     databases,
+    global_openmatchday_archive:globalOpenMatchdayArchive,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,
     highlightly_results_sync: highlightlyResultsSync,
