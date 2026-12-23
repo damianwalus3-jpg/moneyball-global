@@ -79,7 +79,6 @@ Deno.test("API-Football League type accepts every geographic-European domestic t
     ["Albania","Abissnet Superiore","League"],
     ["Belgium","Jupiler Pro League","League"],
     ["England","Championship","League"],
-    ["England","FA Cup","Cup"],
     ["France","Ligue 2","League"],
     ["France","Coupe de France","Cup"],
     ["Germany","DFB Pokal","Cup"],
@@ -90,7 +89,6 @@ Deno.test("API-Football League type accepts every geographic-European domestic t
     ["Scotland","Championship","League"],
     ["Scotland","Scottish Cup","Cup"],
     ["Spain","Copa del Rey","Cup"],
-    ["World","UEFA Champions League","Cup"],
     ["Europe","UEFA Champions League","Cup"],
     ["UEFA","UEFA Europa League","Cup"],
     ["England","National Cup","League"],
@@ -152,7 +150,6 @@ Deno.test("Global Beta admits worldwide domestic senior leagues and cups but onl
     ["South Africa","Premier Soccer League","League"],
     ["United States","US Open Cup","Cup"],
     ["Brazil","Copa do Brasil","Cup"],
-    ["World","UEFA Champions League","Cup"],
     ["World","AFC Champions League Elite","Cup"],
     ["World","CAF Champions League","Cup"],
     ["World","CONCACAF Champions Cup","Cup"],
@@ -168,6 +165,9 @@ Deno.test("Global Beta admits worldwide domestic senior leagues and cups but onl
   }
 
   const rejected: Array<[string,string,string]> = [
+    ["World","UEFA Champions League","Cup"],
+    ["Europe","UEFA Champions League","Cup"],
+    ["UEFA","UEFA Europa League","Cup"],
     ["","Major League Soccer","League"],
     ["Unknown","Premier League","League"],
     ["World","Africa Cup of Nations","Cup"],
@@ -273,6 +273,21 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
   }
 
   const rejected: Array<[string,string,string]> = [
+    // All geographic European leagues and domestic cups belong only to EUROPA.
+    ["Albania","Abissnet Superiore","League"],
+    ["Belgium","Jupiler Pro League","League"],
+    ["England","Premier League","League"],
+    ["England","FA Cup","Cup"],
+    ["France","Ligue 1","League"],
+    ["Germany","Bundesliga","League"],
+    ["Italy","Serie A","League"],
+    ["Netherlands","Eredivisie","League"],
+    ["Portugal","Primeira Liga","League"],
+    ["Scotland","Premiership","League"],
+    ["Spain","La Liga","League"],
+    ["World","UEFA Champions League","Cup"],
+    ["Europe","UEFA Champions League","Cup"],
+    ["UEFA","UEFA Europa League","Cup"],
     ["England","League One","League"],
     ["England","League Two","League"],
     ["Scotland","Lowland League","League"],
