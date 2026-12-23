@@ -50,6 +50,7 @@ const REQUIRED_MIGRATIONS = [
   "0015_api_football_forecasts.sql",
   "0016_european_archive_fixture_xg.sql",
   "0017_d1_scan_resource_indexes.sql",
+  "0018_global_openmatchday_history_archive.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -127,6 +128,7 @@ export default defineHandler(async (event) => {
       "moneyball_device_pairing_codes", "mb_european_archive_catalog",
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
       "mb_european_archive_standings", "api_football_forecasts", "mb_european_archive_fixture_stats",
+      "mb_global_openmatchday_competitions", "mb_global_openmatchday_fixtures",
     ]),
     inspectDatabase(env.PREDICTIONS_A, databaseNames.predictionsA, [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
