@@ -2,8 +2,6 @@ import {
   isEligibleApiFootballGlobalTargetCompetition,
   isEligibleApiFootballSeniorCompetition,
   isEligibleDomesticSeniorLeague,
-  isEligibleDomesticTopTwoLeague,
-  isEligibleOpenMatchdayTier,
 } from "../../supabase/functions/_shared/domestic-league-scope";
 import { EUROPEAN_ARCHIVE_HISTORY_START_AT, GLOBAL_ARCHIVE_HISTORY_START_AT } from "./d1-european-archive-history";
 
@@ -18,7 +16,6 @@ const EUROPEAN_OWNER_HISTORY_SOURCES = [
 const GLOBAL_OWNER_HISTORY_SOURCES = [
   ...EUROPEAN_OWNER_HISTORY_SOURCES,
   "api-football-global-history",
-  "openmatchday",
 ] as const;
 
 /** Keep source retrieval aligned with the strict per-scope history predicates. */
@@ -142,13 +139,8 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
   if (source === "footynomad") {
     return isEligibleApiFootballGlobalTargetCompetition(country, competition, /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition) ? "Cup" : "League");
   }
-  if (source === "openmatchday") {
-    // The provider folder carries the actual tier. Require both the source's
-    // tier-1/tier-2 identifier and the reviewed country/competition catalogue;
-    // a name such as "Premier Division" alone can also describe regional tiers.
-    return isEligibleOpenMatchdayTier(row.external_id) &&
-      isEligibleDomesticTopTwoLeague(country, competition);
-  }
+  // OpenMatchday in this project supplies a Europe-only tier catalogue.
+  // GLOBAL is explicitly non-European, so this source must never enter its history.
   if (source === "api-football" || source === "api-football-history" || source === "api-football-global-history") {
     const internationalClub = /\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/i.test(competition);
     const cup = internationalClub || /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition);

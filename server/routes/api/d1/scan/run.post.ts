@@ -10,7 +10,7 @@ import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-o
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
-import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
+import { EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
@@ -107,7 +107,7 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,raw:unkn
       scan_scope:scanScope,country,competition,league_type:leagueType,home_team:home,away_team:away,gender:"men",
     });
     if(!id||!country||!competition||!home||!away||home===away||!Number.isFinite(kickoff.getTime())||kickoff.getTime()>=Date.now()||
-      (scanScope==="global"&&kickoff.getTime()<Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT))||
+      (scanScope==="global"&&kickoff.getTime()<Date.parse(getOwnerVerifiedHistoryStartAt(scanScope)))||
       !Number.isSafeInteger(hs)||hs<0||!Number.isSafeInteger(as)||as<0||!eligibleHistory)continue;
     rows.set(id,{competition,country,home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),home_score:hs,away_score:as});
   }
@@ -1243,7 +1243,7 @@ export default defineHandler(async(event)=>{
         apiDiagnostic={code:"FIXTURE_SOURCE_MISSING",message:"Nie otrzymano pełnego dziennego terminarza API-Football. Skan użył awaryjnego terminarza FootyNomad.",http_status:null};
       }else if((browserFixtures??[]).length===0){
         apiStatus="checked_no_quotes";
-        apiDiagnostic={code:globalAnalysisOnly?"NO_GLOBAL_SENIOR_FIXTURES":"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze "+(globalAnalysisOnly?"światowych rozgrywek seniorów mężczyzn":"europejskich krajowych lig seniorów mężczyzn")+" nie znaleziono spotkań na ten dzień.",http_status:200};
+        apiDiagnostic={code:globalAnalysisOnly?"NO_GLOBAL_SENIOR_FIXTURES":"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze "+(globalAnalysisOnly?"seniorskich rozgrywek poza Europą":"europejskich krajowych lig seniorów mężczyzn")+" nie znaleziono spotkań na ten dzień.",http_status:200};
       }else{
         importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[],browserBookmakerCatalog,browserBookmakerCatalogTotal,browserBookmakerCatalogStatus,browserBookmakerCatalogError);
         // Both scopes use the same strict provider quote importer. The scan
@@ -1563,7 +1563,7 @@ export default defineHandler(async(event)=>{
         const verdict=globalDisposition?.verdict??(rejection?"ODRZUCONY":"WYBRANY");
         const decisionStatus=globalDisposition?.decisionStatus??(verdict==="WYBRANY"?"FINAL":"REJECTED");
         const coverageData={
-          fixture_scope:scanScope,global_analysis_only:globalAnalysisOnly,history_scope_policy:globalAnalysisOnly?"SAME_COUNTRY_ELIGIBLE_DOMESTIC_COMPETITIONS_AND_EXACT_INTERNATIONAL_COMPETITION":"EUROPEAN_COUNTRY_SCOPE",model_source_type:globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
+          fixture_scope:scanScope,global_analysis_only:globalAnalysisOnly,history_scope_policy:globalAnalysisOnly?"NON_EUROPEAN_SAME_COUNTRY_ELIGIBLE_DOMESTIC_COMPETITIONS_AND_EXACT_NON_EUROPEAN_INTERNATIONAL_COMPETITION":"EUROPEAN_COUNTRY_SCOPE",model_source_type:globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
           model_coverage:coverage,home_history_matches:home.matches,away_history_matches:away.matches,
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,

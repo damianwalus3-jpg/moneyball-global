@@ -110,29 +110,29 @@ describe("D1 Poisson prediction engine", () => {
     expect(summarizeTeamForm(history, "Inter Miami", "2026-12-10T20:00:00.000Z", undefined, "United States").matches).toBe(1);
   });
 
-  it("uses only the exact approved continental club competition for generic GLOBAL country labels", () => {
+  it("uses only exact approved non-European continental competitions for generic GLOBAL country labels", () => {
     const history: HistoricalMatchRow[] = [
       {
-        id: "ucl-world", home_team: "Paris Saint-Germain", away_team: "Real Madrid",
-        competition: "UEFA Champions League", country: "World",
+        id: "afc-world", home_team: "Al Hilal", away_team: "Al Ain",
+        competition: "AFC Champions League Elite", country: "World",
         kickoff_at: "2026-11-20T20:00:00.000Z", home_score: 2, away_score: 1,
         source_type: "OWNER_VERIFIED",
       },
       {
-        id: "ucl-domestic-country", home_team: "Paris Saint-Germain", away_team: "Liverpool",
-        competition: "UEFA Champions League", country: "France",
+        id: "afc-domestic-country", home_team: "Al Hilal", away_team: "Al Ain",
+        competition: "AFC Champions League Elite", country: "Saudi Arabia",
         kickoff_at: "2026-11-10T20:00:00.000Z", home_score: 1, away_score: 0,
         source_type: "OWNER_VERIFIED",
       },
       {
-        id: "uel-world", home_team: "Paris Saint-Germain", away_team: "Roma",
-        competition: "UEFA Europa League", country: "World",
+        id: "uefa-world", home_team: "Al Hilal", away_team: "Real Madrid",
+        competition: "UEFA Champions League", country: "World",
         kickoff_at: "2026-10-30T20:00:00.000Z", home_score: 0, away_score: 1,
         source_type: "OWNER_VERIFIED",
       },
       {
-        id: "domestic-world", home_team: "Paris Saint-Germain", away_team: "Marseille",
-        competition: "Ligue 1", country: "World",
+        id: "domestic-world", home_team: "Al Hilal", away_team: "Al Nassr",
+        competition: "Saudi Pro League", country: "World",
         kickoff_at: "2026-10-20T20:00:00.000Z", home_score: 3, away_score: 0,
         source_type: "OWNER_VERIFIED",
       },
@@ -140,19 +140,19 @@ describe("D1 Poisson prediction engine", () => {
 
     const form = summarizeTeamForm(
       history,
-      "Paris Saint-Germain",
+      "Al Hilal",
       "2026-12-10T20:00:00.000Z",
       undefined,
       "World",
       80,
-      "UEFA Champions League",
+      "AFC Champions League Elite",
     );
 
     expect(form.matches).toBe(1);
-    expect(form.recent_matches.map(game => game.source_match_id)).toEqual(["ucl-world"]);
+    expect(form.recent_matches.map(game => game.source_match_id)).toEqual(["afc-world"]);
     expect(summarizeTeamForm(
       history,
-      "Paris Saint-Germain",
+      "Al Hilal",
       "2026-12-10T20:00:00.000Z",
       undefined,
       "World",

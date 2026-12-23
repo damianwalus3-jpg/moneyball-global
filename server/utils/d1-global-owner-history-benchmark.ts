@@ -13,6 +13,131 @@ export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
 export const GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS = 730;
 export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 240;
 
+export const GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+export interface GlobalOwnerMarketQuoteRow {
+  match_id: string;
+  kickoff_at: string;
+  provider: string;
+  bookmaker: string;
+  mapped_selection: string;
+  odds: number | string;
+  phase: string;
+  suspended: number | boolean | string;
+  price_timestamp?: string | null;
+  provider_polled_at?: string | null;
+  captured_at?: string | null;
+}
+
+export function buildGlobalOwnerMarketQuoteQueries(
+  ownerId: string,
+  matchIds: string[],
+): Array<{ sql: string; bindings: string[] }> {
+  const safeOwner = String(ownerId ?? "").trim();
+  const ids = [...new Set(matchIds.map(value => String(value ?? "").trim()).filter(Boolean))];
+  if (!safeOwner || !ids.length) return [];
+  const queries: Array<{ sql: string; bindings: string[] }> = [];
+  for (let offset = 0; offset < ids.length; offset += 40) {
+    const chunk = ids.slice(offset, offset + 40);
+    queries.push({
+      sql:
+        "SELECT o.match_id,m.kickoff_at,o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at " +
+        "FROM provider_odds o INNER JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
+        "WHERE o.owner_id=? AND o.match_id IN (" + chunk.map(() => "?").join(",") + ") " +
+        "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
+        "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
+        "AND TRIM(COALESCE(o.provider,''))<>'' " +
+        "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+        "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
+        "ORDER BY o.match_id,o.provider,o.bookmaker,COALESCE(o.price_timestamp,o.provider_polled_at,o.captured_at) DESC " +
+        "LIMIT 4000",
+      bindings: [safeOwner, ...chunk],
+    });
+  }
+  return queries;
+}
+
+export interface GlobalOwnerMarketProbabilityResult {
+  probabilitiesByFixture: Map<string, [number, number, number]>;
+  complete_bookmaker_triplets: number;
+  rejected_quote_rows: number;
+}
+
+export function buildGlobalOwnerMarketProbabilities(
+  rows: GlobalOwnerMarketQuoteRow[],
+): GlobalOwnerMarketProbabilityResult {
+  type Quote = { selection: "1" | "X" | "2"; odds: number; timestamp: number; kickoff: number };
+  const groups = new Map<string, Map<string, Quote>>();
+  let rejected = 0;
+  for (const row of rows) {
+    const matchId = String(row.match_id ?? "").trim();
+    const provider = String(row.provider ?? "").trim().toLowerCase();
+    const bookmaker = String(row.bookmaker ?? "").trim().toLowerCase();
+    const selection = String(row.mapped_selection ?? "").trim().toUpperCase();
+    const phase = String(row.phase ?? "").trim().toLowerCase();
+    const suspended = row.suspended === true || row.suspended === 1 ||
+      String(row.suspended ?? "").trim().toLowerCase() === "true";
+    const odds = Number(row.odds);
+    const kickoff = Date.parse(String(row.kickoff_at ?? ""));
+    const timestamp = Date.parse(String(
+      row.price_timestamp || row.provider_polled_at || row.captured_at || "",
+    ));
+    const age = kickoff - timestamp;
+    if (!matchId || !provider || !bookmaker || !["1", "X", "2"].includes(selection) ||
+        phase !== "prematch" || suspended || !Number.isFinite(odds) || odds <= 1 || odds > 1000 ||
+        !Number.isFinite(kickoff) || !Number.isFinite(timestamp) || age < 0 ||
+        age > GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS) {
+      rejected += 1;
+      continue;
+    }
+    const normalizedSelection = selection as "1" | "X" | "2";
+    const groupKey = JSON.stringify([matchId, provider, bookmaker]);
+    const group = groups.get(groupKey) ?? new Map<string, Quote>();
+    const existing = group.get(normalizedSelection);
+    if (!existing || timestamp > existing.timestamp) {
+      group.set(normalizedSelection, { selection: normalizedSelection, odds, timestamp, kickoff });
+    }
+    groups.set(groupKey, group);
+  }
+
+  const distributions = new Map<string, Array<[number, number, number]>>();
+  let completeTriplets = 0;
+  for (const [groupKey, selections] of groups) {
+    const one = selections.get("1");
+    const draw = selections.get("X");
+    const two = selections.get("2");
+    if (!one || !draw || !two) continue;
+    const timestamps = [one.timestamp, draw.timestamp, two.timestamp];
+    const spread = Math.max(...timestamps) - Math.min(...timestamps);
+    if (spread > 60 * 60 * 1000) continue;
+    const implied = [1 / one.odds, 1 / draw.odds, 1 / two.odds];
+    const overround = implied.reduce((sum, value) => sum + value, 0);
+    if (!Number.isFinite(overround) || overround <= 0) continue;
+    const probabilities = implied.map(value => value / overround) as [number, number, number];
+    const matchId = JSON.parse(groupKey)[0] as string;
+    const values = distributions.get(matchId) ?? [];
+    values.push(probabilities);
+    distributions.set(matchId, values);
+    completeTriplets += 1;
+  }
+
+  const probabilitiesByFixture = new Map<string, [number, number, number]>();
+  for (const [matchId, values] of distributions) {
+    if (!values.length) continue;
+    const mean = [0, 1, 2].map(index =>
+      values.reduce((sum, value) => sum + value[index]!, 0) / values.length
+    );
+    const total = mean.reduce((sum, value) => sum + value, 0);
+    if (total > 0) probabilitiesByFixture.set(matchId, mean.map(value => value / total) as [number, number, number]);
+  }
+  return {
+    probabilitiesByFixture,
+    complete_bookmaker_triplets: completeTriplets,
+    rejected_quote_rows: rejected,
+  };
+}
+
 export function buildGlobalOwnerHistoryQuery(
   ownerId: string,
   fromIso = "2024-01-01T00:00:00.000Z",
@@ -53,6 +178,7 @@ interface ForecastRow {
   actual: "1" | "X" | "2";
   model: [number, number, number];
   baseline: [number, number, number];
+  market: [number, number, number] | null;
 }
 
 function normalized(value: unknown): string {
@@ -138,6 +264,7 @@ function splitChronologically<T>(rows: T[]): { development: T[]; validation: T[]
 function evaluate(
   targets: HistoricalMatchRow[],
   history: HistoricalMatchRow[],
+  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
 ): ForecastRow[] {
   const output: ForecastRow[] = [];
   for (const target of targets) {
@@ -173,13 +300,15 @@ function evaluate(
       actual,
       model: [p1 / total, px / total, p2 / total],
       baseline,
+      market: marketProbabilitiesByFixture.get(String(target.id ?? "")) ?? null,
     });
   }
   return output;
 }
 
-function calculateMetrics(rows: ForecastRow[], key: "model" | "baseline"): GlobalOwnerG3Metrics {
-  if (!rows.length) {
+function calculateMetrics(rows: ForecastRow[], key: "model" | "baseline" | "market"): GlobalOwnerG3Metrics {
+  const evaluatedRows = key === "market" ? rows.filter(row => row.market !== null) : rows;
+  if (!evaluatedRows.length) {
     return { sample: 0, accuracy_percent: null, brier_score: null, log_loss: null, top_label_ece: null };
   }
   let correct = 0;
@@ -189,8 +318,9 @@ function calculateMetrics(rows: ForecastRow[], key: "model" | "baseline"): Globa
     probabilities: [] as number[],
     hits: [] as number[],
   }));
-  for (const row of rows) {
-    const probabilities = row[key];
+  for (const row of evaluatedRows) {
+    const probabilities = row[key]!;
+
     const actualIndex = row.actual === "1" ? 0 : row.actual === "X" ? 1 : 2;
     const predictedIndex = probabilities.indexOf(Math.max(...probabilities));
     const hit = predictedIndex === actualIndex ? 1 : 0;
@@ -207,13 +337,13 @@ function calculateMetrics(rows: ForecastRow[], key: "model" | "baseline"): Globa
     if (!bin.probabilities.length) return sum;
     const meanProbability = bin.probabilities.reduce((a, b) => a + b, 0) / bin.probabilities.length;
     const observed = bin.hits.reduce((a, b) => a + b, 0) / bin.hits.length;
-    return sum + bin.probabilities.length / rows.length * Math.abs(meanProbability - observed);
+    return sum + bin.probabilities.length / evaluatedRows.length * Math.abs(meanProbability - observed);
   }, 0);
   return {
-    sample: rows.length,
-    accuracy_percent: correct / rows.length * 100,
-    brier_score: brier / rows.length,
-    log_loss: logLoss / rows.length,
+    sample: evaluatedRows.length,
+    accuracy_percent: correct / evaluatedRows.length * 100,
+    brier_score: brier / evaluatedRows.length,
+    log_loss: logLoss / evaluatedRows.length,
     top_label_ece: ece,
   };
 }
@@ -225,7 +355,15 @@ export interface GlobalOwnerG3Report {
   development: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
   validation: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
   untouched_holdout: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
-  market_implied_comparison: { status: "NOT_AVAILABLE_IN_OWNER_HISTORY_SOURCE"; sample: 0 };
+  market_implied_comparison: {
+    status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
+    sample: number;
+    validation_sample: number;
+    holdout_sample: number;
+    complete_bookmaker_triplets: number;
+    validation: GlobalOwnerG3Metrics;
+    untouched_holdout: GlobalOwnerG3Metrics;
+  };
   policy: {
     team_history_max: number;
     team_history_min: number;
@@ -246,6 +384,8 @@ export function buildGlobalOwnerG3Report(
   options: {
     sourceRowsTruncated?: boolean;
     archiveHistoryRows?: HistoricalMatchRow[];
+    marketProbabilitiesByFixture?: ReadonlyMap<string, [number, number, number]>;
+    marketCompleteTriplets?: number;
   } = {},
 ): GlobalOwnerG3Report {
   const byId = new Map<string, HistoricalMatchRow>();
@@ -288,19 +428,24 @@ export function buildGlobalOwnerG3Report(
   // Only authenticated owner fixtures are forecast targets. Shared archive
   // rows are allowed solely as strictly pre-kickoff model history, matching
   // the production GLOBAL scan's verified + GLOBAL_ARCHIVE input merge.
-  const development = evaluate(chronological.development, modelHistory);
-  const validation = evaluate(chronological.validation, modelHistory);
-  const holdout = evaluate(chronological.holdout, modelHistory);
+  const marketProbabilitiesByFixture = options.marketProbabilitiesByFixture ?? new Map();
+  const development = evaluate(chronological.development, modelHistory, marketProbabilitiesByFixture);
+  const validation = evaluate(chronological.validation, modelHistory, marketProbabilitiesByFixture);
+  const holdout = evaluate(chronological.holdout, modelHistory, marketProbabilitiesByFixture);
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
   const validationModel = calculateMetrics(validation, "model");
   const validationBaseline = calculateMetrics(validation, "baseline");
   const holdoutModel = calculateMetrics(holdout, "model");
   const holdoutBaseline = calculateMetrics(holdout, "baseline");
+  const validationMarket = calculateMetrics(validation, "market");
+  const holdoutMarket = calculateMetrics(holdout, "market");
+  const marketComparisonSample = validationMarket.sample + holdoutMarket.sample;
+  const marketComparisonAvailable =
+    validationMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    holdoutMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
   const enoughSamples = validation.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
     holdout.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
-  const marketComparisonSample = 0;
-  const marketComparisonAvailable = marketComparisonSample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
   const modelNotMateriallyWorse = enoughSamples && marketComparisonAvailable &&
     validationModel.brier_score != null && validationBaseline.brier_score != null &&
     holdoutModel.brier_score != null && holdoutBaseline.brier_score != null &&
@@ -313,7 +458,16 @@ export function buildGlobalOwnerG3Report(
     validationModel.log_loss <= validationBaseline.log_loss + 0.02 &&
     holdoutModel.log_loss <= holdoutBaseline.log_loss + 0.02 &&
     validationModel.top_label_ece <= validationBaseline.top_label_ece + 0.03 &&
-    holdoutModel.top_label_ece <= holdoutBaseline.top_label_ece + 0.03;
+    holdoutModel.top_label_ece <= holdoutBaseline.top_label_ece + 0.03 &&
+    validationMarket.brier_score != null && holdoutMarket.brier_score != null &&
+    validationMarket.log_loss != null && holdoutMarket.log_loss != null &&
+    validationMarket.top_label_ece != null && holdoutMarket.top_label_ece != null &&
+    validationModel.brier_score <= validationMarket.brier_score + 0.01 &&
+    holdoutModel.brier_score <= holdoutMarket.brier_score + 0.01 &&
+    validationModel.log_loss <= validationMarket.log_loss + 0.02 &&
+    holdoutModel.log_loss <= holdoutMarket.log_loss + 0.02 &&
+    validationModel.top_label_ece <= validationMarket.top_label_ece + 0.03 &&
+    holdoutModel.top_label_ece <= holdoutMarket.top_label_ece + 0.03;
   const sourceRowsTruncated = options.sourceRowsTruncated === true;
   const sampleInsufficient = sourceRowsTruncated ||
     ownerHistory.length < GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES ||
@@ -345,8 +499,13 @@ export function buildGlobalOwnerG3Report(
       baseline: holdoutBaseline,
     },
     market_implied_comparison: {
-      status: "NOT_AVAILABLE_IN_OWNER_HISTORY_SOURCE",
-      sample: 0,
+      status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
+      sample: marketComparisonSample,
+      validation_sample: validationMarket.sample,
+      holdout_sample: holdoutMarket.sample,
+      complete_bookmaker_triplets: Number(options.marketCompleteTriplets ?? 0),
+      validation: validationMarket,
+      untouched_holdout: holdoutMarket,
     },
     source_rows_truncated: sourceRowsTruncated,
     shared_archive_history_rows_read: archiveRows.length,

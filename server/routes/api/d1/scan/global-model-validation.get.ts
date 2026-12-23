@@ -6,8 +6,11 @@ import type { HistoricalMatchRow } from "../../../../utils/d1-prediction-engine"
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerHistoryQuery,
+  buildGlobalOwnerMarketQuoteQueries,
+  buildGlobalOwnerMarketProbabilities,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
+  type GlobalOwnerMarketQuoteRow,
 } from "../../../../utils/d1-global-owner-history-benchmark";
 
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
@@ -16,7 +19,9 @@ export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
   if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
 
-  const db = getD1Environment(request)?.DB;
+  const environment = getD1Environment(request);
+  const db = environment?.DB;
+  const oddsDb = environment?.ODDS;
   if (!db) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
 
   try {
@@ -56,9 +61,29 @@ export default defineHandler(async (event) => {
       );
       archiveHistoryRows.push(...archive.rows);
     }
+    // Historical prematch market benchmark is read only from quote snapshots
+    // actually persisted for this owner in the separate ODDS D1 database.
+    // API-Football's remote odds endpoint retains only a short rolling history,
+    // so the diagnostic never pretends that missing historical prices exist.
+    const marketQuoteRows: GlobalOwnerMarketQuoteRow[] = [];
+    if (oddsDb && rows.length) {
+      const marketQueries = buildGlobalOwnerMarketQuoteQueries(
+        user.id,
+        rows.map(row => String(row.id ?? "")),
+      );
+      for (const marketQuery of marketQueries) {
+        const marketResult = await oddsDb.prepare(marketQuery.sql)
+          .bind(...marketQuery.bindings)
+          .all<GlobalOwnerMarketQuoteRow>();
+        marketQuoteRows.push(...(marketResult.results ?? []));
+      }
+    }
+    const marketEvidence = buildGlobalOwnerMarketProbabilities(marketQuoteRows);
     const report = buildGlobalOwnerG3Report(rows, {
       sourceRowsTruncated,
       archiveHistoryRows,
+      marketProbabilitiesByFixture: marketEvidence.probabilitiesByFixture,
+      marketCompleteTriplets: marketEvidence.complete_bookmaker_triplets,
     });
 
     // Never return owner IDs, fixture IDs, team names, or raw match history.
@@ -74,6 +99,10 @@ export default defineHandler(async (event) => {
       source_rows_truncated: sourceRowsTruncated,
       shared_archive_history_rows_loaded: report.shared_archive_history_rows_read,
       shared_archive_history_duplicates_ignored: report.shared_archive_history_duplicates_ignored,
+      owner_market_quote_rows_read: marketQuoteRows.length,
+      owner_market_complete_bookmaker_triplets: marketEvidence.complete_bookmaker_triplets,
+      owner_market_rejected_quote_rows: marketEvidence.rejected_quote_rows,
+      market_quote_database_available: Boolean(oddsDb),
       report,
     });
   } catch (error) {

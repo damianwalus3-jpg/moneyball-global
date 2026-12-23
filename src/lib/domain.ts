@@ -133,6 +133,19 @@ export function isActivePredictionVersion(version: string | null | undefined): b
   return version === ACTIVE_MODEL_VERSION || (version ?? "").startsWith("MANUAL") || (version ?? "").startsWith("MONEYBALL D1 POISSON");
 }
 
+/** Keep the coupon candidate pool isolated by model mode.
+ * GLOBAL forecasts have their own D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA
+ * model version and are intentionally not part of the active EUROPA version.
+ */
+export function isActiveCouponGenerationModelVersion(
+  version: string | null | undefined,
+  scope: "europe" | "global",
+): boolean {
+  const normalized = String(version ?? "").trim().toUpperCase();
+  if (scope === "global") return normalized.includes("GLOBAL_BETA");
+  return isActivePredictionVersion(version) && !normalized.includes("GLOBAL_BETA");
+}
+
 export const PICKS: Record<Market, Selection[]> = {
   "1X2": ["1", "X", "2"],
   DOUBLE_CHANCE: ["1X", "X2", "12"],

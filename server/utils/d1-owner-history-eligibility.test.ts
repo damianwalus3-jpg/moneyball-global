@@ -132,7 +132,7 @@ describe("isEligibleOwnerVerifiedGlobalHistoryRecord", () => {
     })).toBe(false);
   });
 
-  it("includes OpenMatchday only for GLOBAL history and limits it to reviewed top-two tiers", () => {
+  it("excludes Europe-only OpenMatchday records from non-European GLOBAL history", () => {
     const openMatchdayChampionship = {
       ...base,
       source: "OpenMatchday",
@@ -140,25 +140,8 @@ describe("isEligibleOwnerVerifiedGlobalHistoryRecord", () => {
       country: "England",
       competition: "Championship",
     };
-
-    expect(isEligibleOwnerVerifiedGlobalHistoryRecord(openMatchdayChampionship)).toBe(true);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord(openMatchdayChampionship)).toBe(false);
     expect(isEligibleOwnerVerifiedHistoryRecord(openMatchdayChampionship)).toBe(false);
-    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
-      ...openMatchdayChampionship,
-      external_id: null,
-    })).toBe(false);
-
-    for (const [external_id, competition] of [
-      ["om:ENG_3_National-League-North:2026-12-23:12346", "National League North"],
-      ["om:ENG_7_Isthmian-Premier-Division:2026-12-23:12347", "Isthmian Premier Division"],
-      ["om:ENG_3_Southern-League-Premier-Central:2026-12-23:12348", "Southern League Premier Central"],
-    ]) {
-      expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
-        ...openMatchdayChampionship,
-        external_id,
-        competition,
-      })).toBe(false);
-    }
   });
 
   it("allows explicit continental senior club tournaments but not national-team events", () => {
@@ -173,7 +156,9 @@ describe("isEligibleOwnerVerifiedGlobalHistoryRecord", () => {
     })).toBe(false);
   });
 
-  it("rejects unknown gender, country, source, women's, youth and reserve data", () => {
+  it("rejects European records, unknown gender, country, source, women's, youth and reserve data", () => {
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, country: "England", competition: "Premier League" })).toBe(false);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, country: "Scotland", competition: "Premiership" })).toBe(false);
     expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, gender: "unknown", country: "USA" })).toBe(false);
     expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, country: "", source: "API-Football" })).toBe(false);
     expect(isEligibleOwnerVerifiedGlobalHistoryRecord({ ...base, source: "manual", country: "USA" })).toBe(false);
@@ -200,8 +185,11 @@ describe("isEligibleApiFootballHistoryLookupRecord", () => {
     gender: "men",
   };
 
-  it("accepts named-country Global Beta senior leagues and cups with provider type", () => {
+  it("accepts non-European Global Beta senior leagues and cups with provider type", () => {
     expect(isEligibleApiFootballHistoryLookupRecord({ ...base, scan_scope: "global" })).toBe(true);
+    expect(isEligibleApiFootballHistoryLookupRecord({
+      ...base, scan_scope: "global", country: "England", competition: "Premier League",
+    })).toBe(false);
     expect(isEligibleApiFootballHistoryLookupRecord({
       ...base, scan_scope: "global", competition: "Copa do Brasil", league_type: "Cup",
     })).toBe(true);
@@ -248,7 +236,6 @@ describe("owner-verified history source and date policy", () => {
       "api-football",
       "api-football-history",
       "api-football-global-history",
-      "openmatchday",
     ]);
   });
 

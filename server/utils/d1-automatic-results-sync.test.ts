@@ -60,7 +60,7 @@ describe("EUROPA/GLOBAL result scope planning", () => {
     status: "scheduled", country: "Atlantis", competition: "Premier League", gender: "men",
   };
 
-  it("keeps Europe-only and Global-only fixtures separate and marks a shared fixture as both", () => {
+  it("keeps a UEFA fixture in EUROPA and out of non-European GLOBAL", () => {
     const plan = buildD1ResultScopePlan(
       [europe, global, shared, unknownGlobal],
       new Set(["global-match", "shared-match", "unknown-global"]),
@@ -69,10 +69,10 @@ describe("EUROPA/GLOBAL result scope planning", () => {
     expect(plan.due.map(match => match.id).sort()).toEqual(["europe-match", "global-match", "shared-match"]);
     expect(plan.scopeByMatchId.get("europe-match")).toBe("europe");
     expect(plan.scopeByMatchId.get("global-match")).toBe("global");
-    expect(plan.scopeByMatchId.get("shared-match")).toBe("both");
+    expect(plan.scopeByMatchId.get("shared-match")).toBe("europe");
     expect(plan.scopeByMatchId.has("unknown-global")).toBe(false);
-    expect(plan.globalDueMatches).toBe(2);
-    expect(plan.globalOutOfScopeMatches).toBe(1);
+    expect(plan.globalDueMatches).toBe(1);
+    expect(plan.globalOutOfScopeMatches).toBe(2);
   });
 
   it("never routes a Global-only fixture through the Europe scope even if it is in the general due-match batch", () => {

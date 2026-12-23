@@ -134,7 +134,7 @@ describe("European league season archive parsing", () => {
       },
     ], 2024);
 
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(2);
     expect(rows.find((row) => row.league_id === 78)).toMatchObject({
       league_id: 78,
       season: 2024,
@@ -143,13 +143,7 @@ describe("European league season archive parsing", () => {
       fixtures_coverage: true,
       standings_coverage: true,
     });
-    expect(rows.find((row) => row.league_id === 1)).toMatchObject({
-      league_id: 1,
-      league_name: "DFB Pokal",
-      country: "Germany",
-      fixtures_coverage: true,
-      standings_coverage: false,
-    });
+    expect(rows.find((row) => row.league_id === 1)).toBeUndefined();
     expect(rows.find((row) => row.league_id === 3)).toMatchObject({
       league_id: 3,
       league_name: "MLS",
