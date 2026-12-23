@@ -19,7 +19,7 @@ import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreM
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { mapPersistedDailyEuropeanFixture, mapPersistedDailyGlobalFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
 import { buildDecisionQuoteSnapshotCoverage, findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
-import { globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks, summarizeGlobalBetaCountryHistoryCoverage } from "../../../../utils/d1-global-beta-analysis";
+import { GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT, GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES, globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks, summarizeGlobalBetaCountryHistoryCoverage } from "../../../../utils/d1-global-beta-analysis";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
 import { calculateOddsPapiMonthlyAppRequestLimit, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
@@ -1698,6 +1698,8 @@ export default defineHandler(async(event)=>{
             +"; dodane="+mergedHistory.archive_rows_added
             +"; wykorzystane wyniki="+archiveHistoryMatchesUsed
             +"; mecze z historią="+fixturesWithModelPicks+"/"+fixturesAnalyzed
+            +"; próg modelu="+GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES+" wyników/drużynę i "+GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT+"% pokrycia"
+            +"; history_complete oznacza zakończone zapytania, nie pokrycie wszystkich meczów"
             +"; próbki braków="+withoutHistorySamples.slice(0,3).map(row=>row.country+"/"+row.competition+": "+row.home+" ("+row.home_history_matches+") / "+row.away+" ("+row.away_history_matches+")").join(" | ")
           :"")
         +(globalAnalysisOnly?"; kursy strony: POMINIĘTE":(browserMode||Boolean(env.API_FOOTBALL_KEY))?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
