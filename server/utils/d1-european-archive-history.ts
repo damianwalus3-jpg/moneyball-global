@@ -324,7 +324,20 @@ function sameArchivedFixture(left: HistoricalMatchRow, right: HistoricalMatchRow
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const leftCountry = normalizeCountry(left.country);
   const rightCountry = normalizeCountry(right.country);
-  if (leftCountry && rightCountry && leftCountry !== rightCountry) return false;
+  if (leftCountry && rightCountry && leftCountry !== rightCountry) {
+    const genericCountries = new Set([
+      "world", "international", "international clubs", "europe", "uefa", "unknown",
+      "asia", "africa", "north america", "south america", "central america",
+      "oceania", "caribbean", "caf", "afc", "concacaf", "ofc",
+    ]);
+    const normalizeCompetition = (value: string | null | undefined) => String(value ?? "")
+      .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+      .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+    // A federation label (UEFA) and a generic label (World) may refer to the
+    // same continental fixture, but only when the exact competition matches.
+    if (!genericCountries.has(leftCountry) || !genericCountries.has(rightCountry) ||
+        normalizeCompetition(left.competition) !== normalizeCompetition(right.competition)) return false;
+  }
   // A local history feed may store the regulation-time score while another
   // source stores a different post-extra-time representation. Ordered teams
   // and a close kickoff are enough to identify the same scheduled fixture.
