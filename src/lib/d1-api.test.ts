@@ -211,7 +211,9 @@ describe("browser-direct API-Football scan transport", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
     expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest");
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[2] as [string, RequestInit];
-    expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures");
+    expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
+    expect(String(fixturesUrl)).not.toContain("from=");
+    expect(String(fixturesUrl)).not.toContain("to=");
     expect(new Headers(fixturesInit.headers).get("x-apisports-key")).toBe(key);
     const [catalogUrl, catalogInit] = fetchMock.mock.calls[3] as [string, RequestInit];
     expect(String(catalogUrl)).toContain("v3.football.api-sports.io/leagues?season=" + scanSeason);
@@ -575,7 +577,9 @@ describe("independent GLOBAL scan quota isolation", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
     expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest");
     const [fixtureUrl, fixtureInit] = fetchMock.mock.calls[2] as [string, RequestInit];
-    expect(String(fixtureUrl)).toContain("v3.football.api-sports.io/fixtures?from=");
+        expect(String(fixtureUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
+    expect(String(fixtureUrl)).not.toContain("from=");
+    expect(String(fixtureUrl)).not.toContain("to=");
     expect(new Headers(fixtureInit.headers).get("x-apisports-key")).toBe(key);
     const [scanUrl, scanInit] = fetchMock.mock.calls[3] as [string, RequestInit];
     expect(scanUrl).toBe("/api/d1/scan/run");

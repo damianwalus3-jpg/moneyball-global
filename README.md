@@ -24,7 +24,7 @@ The active UI uses the D1 API and D1 query layer. Keep new active routes on this
 
 ## Main workflows
 
-- Daily fixtures from eligible geographic-European senior men's API-Football competitions, including supported domestic leagues and cups and eligible UEFA competitions. The browser uses API-Football League/Cup metadata and explicit women's, youth, reserve and development exclusions; it does not depend on a local league-name allowlist
+- EUROPA scans today's eligible geographic-European senior men's API-Football competitions, including supported domestic leagues and cups and eligible UEFA competitions. Independent GLOBAL scans only today's eligible senior men's fixtures outside geographic Europe, using `/fixtures?date=YYYY-MM-DD&timezone=Europe/Brussels`; it retains the worldwide domestic top-two-tier/approved cup and senior continental-club scope. Both modes use API-Football League/Cup metadata and explicit women's, youth, reserve and development exclusions; their competition and coupon namespaces remain separate.
 - Prediction engine MONEYBALL GLOBAL 3.8 with explicit data coverage and missing-data reporting
 - 1X2 probabilities, Double Chance derived from 1X2, and a separate Poisson goals model
 - Automatic MAIN/MEGA/JACKPOT virtual coupon generation using eligible candidates with probability strictly above 65%, EV at least +3%, and fresh confirmed pre-match odds. JACKPOT specifically requires P >=75% and EV >=+5% on every leg, selects 3–20 distinct legs, and keeps combined AKO 2.80–3.00 (target 2.90).

@@ -124,18 +124,17 @@ function teamHistoryMatch(
 }
 
 describe("API-Football fixture request windows", () => {
-  it("requests seven Brussels fixture dates for GLOBAL and preserves Europe's daily request", () => {
-    expect(buildApiFootballFixtureWindowRequestPath("2026-12-23", "global")).toBe(
-      "/fixtures?from=2026-12-23&to=2026-12-29&timezone=Europe%2FBrussels",
-    );
-    expect(buildApiFootballFixtureWindowRequestPath("2026-12-23", "europe")).toBe(
-      "/fixtures?date=2026-12-23&timezone=Europe%2FBrussels",
-    );
+  it("requests only today's Brussels fixtures for GLOBAL and EUROPA", () => {
+    const expected = "/fixtures?date=2026-12-23&timezone=Europe%2FBrussels";
+    expect(buildApiFootballFixtureWindowRequestPath("2026-12-23", "global")).toBe(expected);
+    expect(buildApiFootballFixtureWindowRequestPath("2026-12-23", "europe")).toBe(expected);
   });
 
-  it("keeps the fixture request window DST-safe and calendar-inclusive", () => {
-    expect(buildApiFootballFixtureWindowRequestPath("2026-03-27", "global")).toContain("to=2026-04-02");
-    expect(buildApiFootballFixtureWindowRequestPath("2026-10-24", "global")).toContain("to=2026-10-30");
+  it("never adds a following date to the GLOBAL provider request", () => {
+    const path = buildApiFootballFixtureWindowRequestPath("2026-03-27", "global");
+    expect(path).toContain("date=2026-03-27");
+    expect(path).not.toContain("from=");
+    expect(path).not.toContain("to=");
   });
 });
 
@@ -255,8 +254,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
     const urls = fetchMock.mock.calls.map(call => String(call[0]));
-    expect(urls[0]).toContain("/fixtures?from=");
-    expect(urls[0]).toContain("&to=");
+    expect(urls[0]).toContain("/fixtures?date=");
+    expect(urls[0]).not.toContain("&to=");
     expect(urls[1]).toContain("/leagues?season=2026");
     expect(urls[2]).toContain("/status");
     expect(urls[3]).toContain("/odds?");

@@ -87,7 +87,7 @@ async function readFixturesForDay(
   return fixtures;
 }
 
-/** GLOBAL fallback loads seven fixture dates; EUROPA remains a single-day feed. */
+/** GLOBAL and EUROPA both use one Brussels calendar day; competition geography is independent. */
 async function readFixtures(day:string,scanScope:"europe"|"global"="europe"):Promise<Fixture[]>{
   const windowDays=scanScope==="global"?GLOBAL_FIXTURE_WINDOW_DAYS:1;
   const endDay=addCalendarDaysToDayKey(day,windowDays-1);

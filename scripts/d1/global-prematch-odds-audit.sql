@@ -37,5 +37,5 @@ WHERE o.captured_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')
   AND o.bookmaker IS NOT NULL AND TRIM(o.bookmaker) <> ''
   AND o.provider_fixture_id IS NOT NULL AND TRIM(o.provider_fixture_id) <> ''
   AND m.kickoff_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
-  AND m.kickoff_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days')
+  AND m.kickoff_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 day')
 ORDER BY m.kickoff_at ASC, o.captured_at DESC, o.id DESC;
