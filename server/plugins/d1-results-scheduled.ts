@@ -25,8 +25,12 @@ export default definePlugin((nitroApp) => {
     }
     if (event.controller.cron === "10,25,40,55 * * * *") {
       if (isOpenFootballArchiveCronEnabled(event.env)) {
-        const summary = await runD1OpenFootballArchiveBatch(event.env);
-        console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
+        try {
+          const summary = await runD1OpenFootballArchiveBatch(event.env);
+          console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
+        } catch (error) {
+          console.error("[moneyball-openfootball-archive] scheduled import failed", error);
+        }
       } else {
         console.log("[moneyball-openfootball-archive] scheduled import disabled; set OPENFOOTBALL_ARCHIVE_ENABLED=true to opt in");
       }
