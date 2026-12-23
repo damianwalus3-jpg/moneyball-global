@@ -594,15 +594,14 @@ function Mecze(){
   onError:(e:Error)=>toast.error(e.message),
  });
  const startScan=()=>{
-  // The Europe odds cursor and its quota guard must never block GLOBAL.
-  // If the browser already knows the provider quota is exhausted, GLOBAL
-  // deliberately uses the independent FootyNomad-only fixture path.
-  if(scanScope==="europe"&&oddsContinuation.blockedReason==="DAILY_LIMIT"){
-   toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; kursy można wznowić po odnowieniu limitu.");
+  // The active scope reads its own odds cursor. A pending page can resume;
+  // a known quota block must never trigger another provider request.
+  if(oddsContinuation.blockedReason==="DAILY_LIMIT"){
+   toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" dla "+(scanScope==="global"?"GLOBAL":"EUROPA")+"; kursy wznowią się po odnowieniu limitu.");
    return;
   }
-  if(scanScope==="europe"&&oddsContinuation.blockedReason==="MINUTE_LIMIT"){
-   toast.info("Limit minutowy API-Football. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+"; odczekaj chwilę przed wznowieniem.");
+  if(oddsContinuation.blockedReason==="MINUTE_LIMIT"){
+   toast.info("Limit minutowy API-Football. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" dla "+(scanScope==="global"?"GLOBAL":"EUROPA")+"; odczekaj chwilę przed wznowieniem.");
    return;
   }
   try{
@@ -691,8 +690,8 @@ function Mecze(){
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
      <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Wspólne archiwum GLOBAL łączy wyniki tej samej drużyny w obrębie tego samego kraju, również z jej ligi i pucharów krajowych. To pole uzupełnia do 20 wyników na drużynę dla nadchodzących meczów przedmeczowych. Do 100 zapytań na skan przy potwierdzonej subskrypcji; rzeczywisty budżet jest ograniczany nagłówkiem limitu minutowego i dziennego API-Football. Tempo dla Pro/Ultra/Mega: maksymalnie 2 zapytania na sekundę. Cache 12 godzin. Nie pobiera kursów ani nie tworzy kuponów.</span>
     </label>}
-    <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&(oddsContinuation.blockedReason!==null||oddsContinuation.pending))}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
-    {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}
+    <Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":scanScope==="global"?(oddsContinuation.pending?"Kontynuuj kursy GLOBAL":globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
+    {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{(scanScope==="global"?"GLOBAL · ":"EUROPA · ")+(oddsContinuation.blockedReason==="DAILY_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API":"następna strona kursów "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal)}</span>}
    </div>}/>
   <details className="settings-disclosure mb-4" open={!apiKeySaved}>
    <summary>
