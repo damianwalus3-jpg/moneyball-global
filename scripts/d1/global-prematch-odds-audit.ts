@@ -60,13 +60,14 @@ function isGlobalMatch(row: Row): boolean {
 }
 export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   const today = brusselsDay(new Date(nowMs));
+  const windowEndMs = nowMs + 7 * 24 * 60 * 60 * 1000;
   const globalRows = rows.filter(isGlobalMatch);
-  const todayFutureMatches = new Map<string, Row>();
+  const upcomingMatches = new Map<string, Row>();
   for (const row of globalRows) {
     const kickoff = Date.parse(value(row, "kickoff_at"));
-    if (!Number.isFinite(kickoff) || kickoff <= nowMs || brusselsDay(new Date(kickoff)) !== today ||
+    if (!Number.isFinite(kickoff) || kickoff <= nowMs || kickoff > windowEndMs ||
         value(row, "match_status").toLowerCase() !== "scheduled") continue;
-    todayFutureMatches.set(value(row, "match_id"), row);
+    upcomingMatches.set(value(row, "match_id"), row);
   }
 
   const freshRows: Row[] = [];
@@ -89,13 +90,13 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
     stale_price_timestamp: 0,
     future_price_timestamp: 0,
     invalid_or_old_quote_other: 0,
-    not_global_or_not_today: 0,
+    not_global_or_outside_window: 0,
   };
   for (const row of rows) {
     const matchId = value(row, "match_id");
-    const match = todayFutureMatches.get(matchId);
+    const match = upcomingMatches.get(matchId);
     if (!match) {
-      rejected.not_global_or_not_today += 1;
+      rejected.not_global_or_outside_window += 1;
       continue;
     }
     if (!value(row, "provider_fixture_id")) {
@@ -169,6 +170,7 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   return {
     generated_at: new Date(nowMs).toISOString(),
     brussels_day: today,
+    audit_window: { starts_at: new Date(nowMs).toISOString(), ends_at: new Date(windowEndMs).toISOString(), horizon_days: 7 },
     source_database: "moneyball-provider-odds-db (ODDS binding)",
     source_table: "provider_odds JOIN matches",
     quote_freshness_policy: {
@@ -183,8 +185,8 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
     counts: {
       raw_joined_quote_rows: rows.length,
       global_scope_quote_rows_in_query: globalRows.length,
-      global_scheduled_fixtures_today: todayFutureMatches.size,
-      fresh_valid_quote_rows_today: freshRows.length,
+      global_scheduled_fixtures_next_7_days: upcomingMatches.size,
+      fresh_valid_quote_rows_in_window: freshRows.length,
       fresh_global_fixtures: fixtures.size,
       fresh_bookmakers: books.size,
       provider_fixture_ids: providerFixtures.size,
@@ -196,7 +198,7 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
     gate,
     limitations: [
       "G4 is a point-in-time operational quote audit, not a profitability claim.",
-      "A candidate still needs a fresh quote for its exact market and selection, plus probability and EV >= +3%.",
+      "The audit covers scheduled GLOBAL fixtures in the next seven days; a candidate still needs a fresh quote for its exact market and selection, plus probability and EV >= +3%.",
       "A complete 1X2 triplet is counted only when all three outcomes are fresh for the same fixture, provider and bookmaker.",
       "Historical public OpenFootball rows are not paired with present-day quotes and are never settlement eligible.",
     ],
