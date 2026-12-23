@@ -161,6 +161,15 @@ const MAX_THESPORTSDB_QUERIES_PER_RUN = 4;
 const MAX_COUPON_RECONCILIATION_SWEEP = 200;
 // Pending fixtures remain eligible for the full current season; batches stay bounded and rotate.
 
+/** Run D1-heavy read stages one at a time to avoid exhausting the D1 10-second CPU/resource window. */
+export async function runD1SequentialStages<T extends readonly (() => Promise<unknown>)[]>(
+  tasks: T,
+): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
+  const results: unknown[] = [];
+  for (const task of tasks) results.push(await task());
+  return results as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
+}
+
 function brusselsDay(value: string | Date): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Brussels",
@@ -1459,39 +1468,40 @@ export async function runD1AutomaticResultSync(
 ): Promise<D1ResultSyncSummary> {
   const db = env.DB;
   if (!db) return { ok: false, reason: "D1_BINDING_UNAVAILABLE" };
+  let stage = "INITIALIZE";
+  try {
   const nowIso = now.toISOString();
   // Cron runs every 30 minutes; this stable slot rotates both date and league batches.
   const rotationSlot = Math.floor(now.getTime() / (30 * 60 * 1000));
   const fromIso = getD1PendingResultCutoffIso(now);
   const stores = getStores(env);
-  // Repair coupons whose persisted leg outcomes are already final, even when
-  // their source matches no longer need to be fetched by the result providers.
-  const [europeCouponSweep, globalCouponSweep] = await Promise.all([
-    reconcileD1ReadyCoupons(db, nowIso, "europe"),
-    reconcileD1ReadyCoupons(db, nowIso, "global"),
-  ]);
+  // Each heavy D1 read is deliberately serialized. D1 Free enforces a rolling
+  // CPU/resource window, and parallel scope scans were producing overload errors
+  // before the result provider stage could even discover due fixtures.
+  stage = "EUROPE_COUPON_RECONCILIATION";
+  const europeCouponSweep = await reconcileD1ReadyCoupons(db, nowIso, "europe");
+  stage = "GLOBAL_COUPON_RECONCILIATION";
+  const globalCouponSweep = await reconcileD1ReadyCoupons(db, nowIso, "global");
   const couponSweep = {
     examined: europeCouponSweep.examined + globalCouponSweep.examined,
     settled: europeCouponSweep.settled + globalCouponSweep.settled,
     errors: europeCouponSweep.errors + globalCouponSweep.errors,
   };
-  const [pendingMatchIds, globalPendingMatchIds] = await Promise.all([
-    getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "europe"),
-    getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "global"),
-  ]);
+  stage = "EUROPE_PENDING_MATCH_IDS";
+  const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "europe");
+  stage = "GLOBAL_PENDING_MATCH_IDS";
+  const globalPendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "global");
   // Each scope keeps its own coupon priority list. If the same canonical fixture
   // is present in both modes, fetch/confirm its result once and settle both scopes
   // through separate coupon and prediction filters.
-  const [oldestCouponRows, oldestGlobalCouponRows] = await Promise.all([
-    (async () => {
-      const query = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES, "europe");
-      return db.prepare(query.sql).bind(...query.bindings).all<{ match_id: string }>();
-    })(),
-    (async () => {
-      const query = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES, "global");
-      return db.prepare(query.sql).bind(...query.bindings).all<{ match_id: string }>();
-    })(),
-  ]);
+  stage = "EUROPE_OLDEST_COUPON_MATCHES";
+  const oldestCouponQuery = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES, "europe");
+  const oldestCouponRows = await db.prepare(oldestCouponQuery.sql).bind(...oldestCouponQuery.bindings)
+    .all<{ match_id: string }>();
+  stage = "GLOBAL_OLDEST_COUPON_MATCHES";
+  const oldestGlobalCouponQuery = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES, "global");
+  const oldestGlobalCouponRows = await db.prepare(oldestGlobalCouponQuery.sql).bind(...oldestGlobalCouponQuery.bindings)
+    .all<{ match_id: string }>();
   const oldestCouponMatchIds = (oldestCouponRows.results ?? []).map((row) => row.match_id).filter(Boolean);
   const oldestGlobalCouponMatchIds = (oldestGlobalCouponRows.results ?? []).map((row) => row.match_id).filter(Boolean);
   // Regular retry path: no verified result yet, regardless of a "finished" status.
@@ -1503,6 +1513,7 @@ export async function runD1AutomaticResultSync(
     "AND lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (" +
     "SELECT 1 FROM match_results mr WHERE mr.owner_id = matches.owner_id " +
     "AND mr.match_id = matches.id AND mr.verified = 1)";
+  stage = "DUE_MATCH_COUNT";
   const dueCountResult = await db.prepare(
     "SELECT COUNT(*) AS count FROM matches WHERE " + duePredicate,
   ).bind(nowIso, fromIso).first<{ count: number }>();
@@ -1515,10 +1526,14 @@ export async function runD1AutomaticResultSync(
       " ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
     ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>()
     : { results: [] as DueMatch[] };
-  const [pendingRows, globalPendingRows] = await Promise.all([
-    pendingMatchIds.length ? getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso) : [],
-    globalPendingMatchIds.length ? getD1MatchesByPendingIds(db, globalPendingMatchIds, nowIso, fromIso) : [],
-  ]);
+  stage = "EUROPE_PENDING_MATCH_ROWS";
+  const pendingRows = pendingMatchIds.length
+    ? await getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso)
+    : [];
+  stage = "GLOBAL_PENDING_MATCH_ROWS";
+  const globalPendingRows = globalPendingMatchIds.length
+    ? await getD1MatchesByPendingIds(db, globalPendingMatchIds, nowIso, fromIso)
+    : [];
   const globalPendingIds = new Set(globalPendingRows.map((row) => row.id));
   const europePendingIds = new Set(pendingRows.map((row) => row.id));
   const candidateMap = new Map<string, DueMatch>();
@@ -1638,6 +1653,7 @@ export async function runD1AutomaticResultSync(
   // Reuse a previously persisted result only when its source label proves two
   // distinct feeds already agreed. This completes interrupted settlements
   // without asking flaky free feeds to reconfirm the same saved score.
+  stage = "STORED_DUAL_SOURCE_RESULT_READ";
   const storedResults = await getD1ReusableStoredResults(db, due);
   const storedReusedMatchIds = new Set<string>();
   for (const match of due) {
@@ -1706,6 +1722,7 @@ export async function runD1AutomaticResultSync(
   const sportScoreMatches = matchesNeedingProviderCheck.filter((match) =>
     dates.includes(brusselsDay(match.kickoff_at))
   );
+  stage = "SPORTSCORE_PROVIDER_FETCH";
   const sportScoreSnapshot = await fetchSportScoreResults(sportScoreMatches);
   summary.sportscore_widget_queried = sportScoreSnapshot.widgetQueried;
   summary.sportscore_widget_fixtures_received = sportScoreSnapshot.widgetFixturesReceived;
@@ -1722,6 +1739,7 @@ export async function runD1AutomaticResultSync(
   // OpenMatchday publishes one daily CSV per competition. Keep the bounded
   // eight-file budget, but spend it on the oldest coupon-linked competitions
   // first; use rotation only for overflow and general background coverage.
+  stage = "OPENMATCHDAY_PROVIDER_FETCH";
   const openMatchday = await fetchOpenMatchdayResults(
     due,
     rotationSlot,
@@ -1736,6 +1754,7 @@ export async function runD1AutomaticResultSync(
   // One shared D1 circuit breaker coordinates the results scheduler with the
   // 15-minute archive importer. A previous 429 pauses both API-Football paths,
   // but independent public result feeds continue to be fetched and verified.
+  stage = "API_FOOTBALL_COOLDOWN_READ";
   const apiFootballCooldown = await readD1ApiFootballCircuitBreaker(db, now);
   if (apiFootballCooldown.diagnostic_code) {
     summary.api_football_cooldown_diagnostic = apiFootballCooldown.diagnostic_code;
@@ -2196,4 +2215,9 @@ export async function runD1AutomaticResultSync(
   }
   console.log("[moneyball-d1-results-sync]", JSON.stringify(summary));
   return summary;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message.slice(0, 300) : "UNKNOWN_D1_RESULT_SYNC_ERROR";
+    console.error("[moneyball-d1-results-sync] stage failed", JSON.stringify({ stage, detail }));
+    throw new Error("D1_RESULT_SYNC_STAGE:" + stage + "; " + detail);
+  }
 }
