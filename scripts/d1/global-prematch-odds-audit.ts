@@ -71,14 +71,12 @@ export function isGlobalPrematchStatus(status: unknown): boolean {
 export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   const today = brusselsDay(new Date(nowMs));
   const globalRows = rows.filter(isGlobalMatch);
-  const globalRows = rows.filter(isGlobalMatch);
   const upcomingMatches = new Map<string, Row>();
   const matchStatusCounts = new Map<string, Set<string>>();
   const rejectedFixtureCounts = {
     invalid_kickoff: new Set<string>(),
     kickoff_not_future: new Set<string>(),
     kickoff_not_today: new Set<string>(),
-
     status_not_prematch: new Set<string>(),
   };
   for (const row of globalRows) {
@@ -98,10 +96,6 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
     }
     if (kickoff <= nowMs) {
       rejectedFixtureCounts.kickoff_not_future.add(matchId);
-      continue;
-    }
-    if (kickoff > windowEndMs) {
-      rejectedFixtureCounts.kickoff_outside_7_day_window.add(matchId);
       continue;
     }
     if (!isGlobalPrematchStatus(row["match_status"])) {
