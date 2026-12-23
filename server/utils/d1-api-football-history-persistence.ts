@@ -72,7 +72,12 @@ export async function persistD1ApiFootballHistoryRows(
     ));
   }
 
-  await runD1StatementBatches(db, matchStatements, { batchSize: 40, pauseMs: 75 });
+  await runD1StatementBatches(db, matchStatements, {
+    batchSize: 40,
+    pauseMs: 75,
+    isolateForeignKeyFailures: true,
+    operationName: "history_matches",
+  });
 
   const allMatchIds = [...new Set(matchIdByExternal.values())];
   for (let offset = 0; offset < allMatchIds.length; offset += 80) {
@@ -87,7 +92,12 @@ export async function persistD1ApiFootballHistoryRows(
   }
 
   onStage("RESULTS");
-  await runD1StatementBatches(db, resultStatements, { batchSize: 40, pauseMs: 75 });
+  await runD1StatementBatches(db, resultStatements, {
+    batchSize: 40,
+    pauseMs: 75,
+    isolateForeignKeyFailures: true,
+    operationName: "history_results",
+  });
 
   // The INSERT..SELECT guard above makes a missing/deleted parent a no-op
   // instead of a transaction-wide FK exception. Verify every expected result
