@@ -10,7 +10,7 @@ export interface HistoricalMatchRow {
   kickoff_at: string | null;
   home_score: number | null;
   away_score: number | null;
-  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE";
+  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE" | "GLOBAL_OPENMATCHDAY_ARCHIVE";
   /** Paired, provider-sourced xG values; absent means the fixture lacks full xG coverage. */
   home_expected_goals?: number | null;
   away_expected_goals?: number | null;
@@ -148,10 +148,19 @@ export function summarizeTeamForm(
     if (expectedCompetition && normalizeCompetition(row.competition) !== expectedCompetition) continue;
     if (row.source_type === "EUROPEAN_ARCHIVE") {
       if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
+    } else if (row.source_type === "GLOBAL_OPENMATCHDAY_ARCHIVE") {
+      if (expectedCountry && isGenericTargetCountry) {
+        // OpenMatchday labels continental club competitions with a federation
+        // country (for example UEFA), while FootyNomad may label the same match
+        // as World/Europe. Permit only generic-country aliases and the exact
+        // allowlisted competition; never borrow a domestic club's history.
+        if (!approvedGenericCountryCompetition || !rowCountry ||
+            !isGenericTargetCountry && rowCountry !== expectedCountry) continue;
+      } else if (expectedCountry && (!rowCountry || rowCountry !== expectedCountry)) {
+        continue;
+      }
     } else if (expectedCountry && isGenericTargetCountry) {
       // Never borrow a domestic country row for an international target.
-      // For allowlisted continental club cups, both the generic country label
-      // and the exact competition must match the target.
       if (!approvedGenericCountryCompetition || !rowCountry || rowCountry !== expectedCountry) continue;
     } else if (expectedCountry && (!rowCountry || rowCountry !== expectedCountry)) {
       // A domestic owner-verified result must carry the same explicit country
@@ -227,8 +236,8 @@ export function summarizeTeamForm(
     avg_goals_against: average(goalsAgainst),
     home_matches: homeGames.length,
     away_matches: awayGames.length,
-    archive_matches: recent.filter((game) => game.source_type === "EUROPEAN_ARCHIVE").length,
-    owner_verified_matches: recent.filter((game) => game.source_type !== "EUROPEAN_ARCHIVE").length,
+    archive_matches: recent.filter((game) => game.source_type === "EUROPEAN_ARCHIVE" || game.source_type === "GLOBAL_OPENMATCHDAY_ARCHIVE").length,
+    owner_verified_matches: recent.filter((game) => !game.source_type || game.source_type === "OWNER_VERIFIED").length,
     avg_home_goals_for: average(homeFor),
     avg_home_goals_against: average(homeAgainst),
     avg_away_goals_for: average(awayFor),
