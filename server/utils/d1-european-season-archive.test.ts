@@ -107,7 +107,7 @@ describe("European league season archive parsing", () => {
     expect(() => europeanArchiveFixturesPath(39, 2023)).toThrow("INVALID_EUROPEAN_ARCHIVE_SEASON");
   });
 
-  it("keeps European domestic senior leagues and preserves every advertised season", () => {
+  it("archives European leagues plus approved Global leagues and cups with xG-capable fixture scope", () => {
     const rows = parseEuropeanArchiveLeagueSeasons([
       {
         league: { id: 78, name: "Bundesliga", type: "League" },
@@ -134,8 +134,8 @@ describe("European league season archive parsing", () => {
       },
     ], 2024);
 
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
+    expect(rows).toHaveLength(3);
+    expect(rows.find((row) => row.league_id === 78)).toMatchObject({
       league_id: 78,
       season: 2024,
       league_name: "Bundesliga",
@@ -143,6 +143,21 @@ describe("European league season archive parsing", () => {
       fixtures_coverage: true,
       standings_coverage: true,
     });
+    expect(rows.find((row) => row.league_id === 1)).toMatchObject({
+      league_id: 1,
+      league_name: "DFB Pokal",
+      country: "Germany",
+      fixtures_coverage: true,
+      standings_coverage: false,
+    });
+    expect(rows.find((row) => row.league_id === 3)).toMatchObject({
+      league_id: 3,
+      league_name: "MLS",
+      country: "United States",
+      fixtures_coverage: true,
+      standings_coverage: false,
+    });
+    expect(rows.some((row) => row.league_id === 2)).toBe(false);
   });
 
   it("stores fixture identities, scores and match metadata without importing excluded teams", () => {
