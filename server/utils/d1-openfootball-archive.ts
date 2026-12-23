@@ -576,7 +576,7 @@ export async function runD1OpenFootballArchiveBatch(
       });
       if (!response.ok) throw new Error("HTTP_" + response.status);
 
-      const rows = file.repository === "world"
+      const rows = file.repository === "world" || file.repository === "europe"
         ? parseOpenFootballTextMatches(await response.text(), file)
         : parseOpenFootballMatches(await response.json().catch(() => null), file);
       if (!rows.length) throw new Error("INVALID_OR_EMPTY_SEASON_FILE");
