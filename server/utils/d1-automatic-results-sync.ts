@@ -505,12 +505,15 @@ export async function getD1MatchesByPendingIds(
   return [...matches.values()];
 }
 
-export function buildD1OldestPendingCouponMatchesQuery(limit = 400): { sql: string; bindings: number[] } {
+export function buildD1OldestPendingCouponMatchesQuery(
+  limit = 400,
+  scope: D1ResultScope = "europe",
+): { sql: string; bindings: number[] } {
   const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(400, Math.trunc(limit))) : 400;
   return {
     sql:
       "SELECT COALESCE(p.match_id, cl.match_id) AS match_id" +
-      buildD1PendingCouponMatchJoin() +
+      buildD1PendingCouponMatchJoin(scope) +
       " GROUP BY COALESCE(p.match_id, cl.match_id) " +
       "ORDER BY MIN(c.created_at) ASC, match_id ASC LIMIT ?",
     bindings: [safeLimit],
@@ -804,6 +807,7 @@ export function buildD1PendingCouponHighlightlyDiagnosticsQuery(): string {
 
 export function buildD1ReadyCouponReconciliationQuery(
   limit = MAX_COUPON_RECONCILIATION_SWEEP,
+  scope: D1ResultScope = "europe",
 ): { sql: string; bindings: number[] } {
   const safeLimit = Number.isFinite(limit)
     ? Math.max(1, Math.min(MAX_COUPON_RECONCILIATION_SWEEP, Math.trunc(limit)))
@@ -815,7 +819,7 @@ export function buildD1ReadyCouponReconciliationQuery(
     sql:
       "SELECT c.id, c.owner_id FROM coupons c " +
       "INNER JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id " +
-      "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+      "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " + couponScopeSql(scope) + " " +
       "GROUP BY c.id, c.owner_id, c.coupon_type, c.target_legs, c.created_at " +
       "HAVING ((" + normalizedCouponType + " = 'JACKPOT' AND COUNT(*) BETWEEN 3 AND 20) " +
       "OR (" + normalizedCouponType + " <> 'JACKPOT' AND COUNT(*) = c.target_legs)) " +
@@ -883,35 +887,41 @@ export async function getD1PendingResultMatchIds(
   stores: Array<{ name: string; db: D1DatabaseBinding }>,
   rotationSlot: number,
   pageSize = 200,
+  scope: D1ResultScope = "europe",
 ): Promise<string[]> {
   const ids = new Set<string>();
+  const globalPrediction = "json_valid(data_coverage) = 1 AND " +
+    "lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'), 'false')) = 'true' AND " +
+    "lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'), '')) = 'global'";
+  const predictionScope = scope === "global"
+    ? " AND " + globalPrediction
+    : " AND NOT (" + globalPrediction + ")";
   for (const store of stores) {
     const count = await store.db.prepare(
       "SELECT COUNT(DISTINCT match_id) AS count FROM predictions " +
-      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL",
+      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL" +
+      predictionScope,
     ).first<{ count: number }>();
     const total = Number(count?.count ?? 0);
     if (total <= 0) continue;
     const offset = getRotatingBatchOffset(total, rotationSlot, pageSize);
     const rows = await store.db.prepare(
       "SELECT DISTINCT match_id FROM predictions " +
-      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL " +
-      "ORDER BY match_id LIMIT ? OFFSET ?",
+      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL" +
+      predictionScope +
+      " ORDER BY match_id LIMIT ? OFFSET ?",
     ).bind(pageSize, offset).all<{ match_id: string }>();
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
 
-  // Resolve the canonical fixture through the linked prediction first. Imported or
-  // historical coupon legs can carry a stale match_id while prediction_id remains valid.
-  const couponMatchJoin = buildD1PendingCouponMatchJoin();
+  // Resolve the canonical fixture through only this scope's active coupons.
+  const couponMatchJoin = buildD1PendingCouponMatchJoin(scope);
   const couponCount = await db.prepare(
     "SELECT COUNT(DISTINCT COALESCE(p.match_id, cl.match_id)) AS count" + couponMatchJoin,
   ).first<{ count: number }>();
   const totalCouponMatches = Number(couponCount?.count ?? 0);
   if (totalCouponMatches > 0) {
-    // Coupon-linked matches are queued oldest-first, not rotated. A large live
-    // backlog must never keep yesterday's saved coupons waiting indefinitely.
-    const query = buildD1OldestPendingCouponMatchesQuery(Math.max(pageSize, 400));
+    const query = buildD1OldestPendingCouponMatchesQuery(Math.max(pageSize, 400), scope);
     const rows = await db.prepare(query.sql).bind(...query.bindings).all<{ match_id: string }>();
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
