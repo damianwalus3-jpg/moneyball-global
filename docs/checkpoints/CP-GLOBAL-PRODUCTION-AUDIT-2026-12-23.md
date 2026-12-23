@@ -212,6 +212,18 @@ A read-only G3 workflow was triggered after the earlier screenshots:
 - Model gate is `BLOCKED_MODEL_OR_SAMPLE`; historical prematch market comparison sample is 0.
 - Public archive results remain research-only and are not eligible for coupon/result settlement.
 
+### PR #521 — GLOBAL exact quote display in match forecast cards
+
+- PR #521 merged as `45f554fb6cd1805b9357f98944ba36a66ebbd468`.
+- Exact PR-head CI run `51399167397`: SUCCESS (tests, TypeScript, build, Cron, Wrangler dry-run).
+- Cloudflare PR preview build on the same head: SUCCESS.
+- The match forecast card now displays a fresh current quote only when the immutable `decision_quote_id` is present, the saved market and selection exactly equal the displayed prediction, and provider/bookmaker, prematch phase, suspension and capture/poll/price timestamps pass the production quote validator.
+- If the quote is missing, stale, unidentifiable, or belongs to a different market/selection, the UI leaves odds, EV and payout blank and shows the reason. It never substitutes the historical first-locked odds for a current GLOBAL decision quote.
+- When a valid GLOBAL quote exists, the card displays bookmaker, provider, capture time, raw-model EV and a €5 gross-return estimate. These are explicitly research diagnostics, not calibrated coupon approval. EUROPA's existing fresh-quote display remains unchanged.
+- Additional regression test: a fresh marker without a non-empty immutable decision quote ID is rejected for presentation.
+- PR #521 changes presentation only; `GLOBAL_COUPON_GENERATION_ENABLED=false` remains unchanged.
+- Post-merge main CI/deploy triggered on commit `45f554fb...`; require success on the exact head before treating this card update as production-live.
+
 ### G6 — NOT PASSED
 
 - Latest automatic result-sync health was partial: 178 due matches, four provider dates requested, 136 verified results saved, 0 predictions settled and 0 coupons settled.
