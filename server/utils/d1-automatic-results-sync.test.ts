@@ -176,7 +176,7 @@ describe("D1 stored dual-source result lookup", () => {
       id: "match-" + index,
     }));
     const queries = buildD1ReusableStoredResultsQueries(matches);
-    expect(queries.map(query => query.bindings.length)).toEqual([41, 4, 40, 4]);
+    expect(queries.map(query => query.bindings.length)).toEqual([41, 4, 41, 3]);
     expect(queries.every(query => query.bindings.length <= 41)).toBe(true);
     expect(queries[0]?.sql).toContain("WHERE owner_id = ? AND verified = 1 AND match_id IN (");
   });
