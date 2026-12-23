@@ -183,6 +183,10 @@ describe("independent GLOBAL coupon namespace and evidence gate", () => {
     });
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(true);
     expect(isCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(false);
+    expect(isGlobalCouponCandidateForFreshQuote({
+      ...globalPrediction,
+      data_coverage: { ...globalPrediction.data_coverage!, home_history_matches: 3 },
+    }, globalMatch, now)).toBe(false);
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, gender: "women" }, now)).toBe(false);
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, competition: "Brazil Serie C" }, now)).toBe(false);
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, kickoff_at: "2026-11-21T20:00:00.000Z" }, now)).toBe(false);
