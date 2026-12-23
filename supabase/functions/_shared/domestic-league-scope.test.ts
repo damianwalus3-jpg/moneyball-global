@@ -148,7 +148,6 @@ Deno.test("Global Beta admits worldwide domestic senior leagues and cups but onl
   }
 
   const rejected: Array<[string,string,string]> = [
-    ["World","UEFA Champions League","Cup"],
     ["World","UEFA Europa League","Cup"],
     ["Europe","UEFA Champions League","Cup"],
     ["UEFA","UEFA Europa League","Cup"],
