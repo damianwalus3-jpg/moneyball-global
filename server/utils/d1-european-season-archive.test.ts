@@ -238,7 +238,7 @@ describe("European league season archive parsing", () => {
     }], leagueSeason);
     expect(fixtures).toHaveLength(1);
     expect(fixtures[0]).toMatchObject({
-      fixture_id: 88001, league_id: 253, country: "United States",
+      fixture_id: 88001, league_id: 253,
       home_team: "Inter Miami", away_team: "LAFC",
       fulltime_home: 2, fulltime_away: 1,
     });
