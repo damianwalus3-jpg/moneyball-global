@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditGlobalPrematchQuotes } from "./global-prematch-odds-audit";
+import { auditGlobalPrematchQuotes, isGlobalPrematchStatus } from "./global-prematch-odds-audit";
 
 const now = Date.parse("2026-12-23T12:00:00.000Z");
 const base = {
@@ -23,6 +23,18 @@ const base = {
   kickoff_at: "2026-12-23T20:00:00.000Z",
   match_status: "scheduled",
 };
+
+describe("GLOBAL prematch status aliases", () => {
+  it.each(["scheduled", "NS", "not_started", "not started", "TBD", "time_to_be_defined"])(
+    "accepts explicit prematch status %s",
+    (status) => expect(isGlobalPrematchStatus(status)).toBe(true),
+  );
+
+  it.each(["", "unknown", "live", "inplay", "1H", "HT", "FT", "finished", "postponed", "cancelled"])(
+    "rejects non-prematch or unknown status %s",
+    (status) => expect(isGlobalPrematchStatus(status)).toBe(false),
+  );
+});
 
 describe("GLOBAL prematch odds audit", () => {
   it("counts a fresh complete 1X2 triplet for the same canonical fixture/bookmaker", () => {
@@ -70,6 +82,30 @@ describe("GLOBAL prematch odds audit", () => {
     const result = auditGlobalPrematchQuotes(rows, now);
     expect(result.gate).toBe("BLOCKED_NO_FRESH_GLOBAL_PREMATCH_QUOTES");
     expect(result.counts.fresh_valid_quote_rows_in_window).toBe(0);
+  });
+
+  it("counts NS and TBD status aliases as upcoming but never includes live or finished rows", () => {
+    const rows = [
+      ...["1","X","2"].map((selection,i) => ({
+        ...base,id:"ns-"+i,match_id:"ns-match",provider_fixture_id:"9101",
+        match_status:"NS",kickoff_at:"2026-12-28T12:00:00.000Z",mapped_selection:selection,
+      })),
+      ...["1","X","2"].map((selection,i) => ({
+        ...base,id:"tbd-"+i,match_id:"tbd-match",provider_fixture_id:"9102",
+        match_status:"TBD",kickoff_at:"2026-12-29T12:00:00.000Z",mapped_selection:selection,
+      })),
+      ...["1","X","2"].map((selection,i) => ({
+        ...base,id:"live-"+i,match_id:"live-match",provider_fixture_id:"9103",
+        match_status:"live",kickoff_at:"2026-12-28T12:00:00.000Z",mapped_selection:selection,
+      })),
+    ];
+    const result = auditGlobalPrematchQuotes(rows, now);
+    expect(result.counts.global_distinct_fixtures_in_query).toBe(3);
+    expect(result.counts.global_scheduled_fixtures_next_7_days).toBe(2);
+    expect(result.counts.global_fixture_status_counts).toEqual({ ns: 1, tbd: 1, live: 1 });
+    expect(result.counts.rejected_global_fixture_counts.status_not_prematch).toBe(1);
+    expect(result.counts.fresh_global_fixtures).toBe(2);
+    expect(result.counts.complete_1x2_fixture_provider_bookmaker_triplets).toBe(2);
   });
 
   it("requires three eligible current fixtures and three separate 1X2 triplets for full G4 readiness", () => {

@@ -58,16 +58,52 @@ function isGlobalMatch(row: Row): boolean {
   const type = getGlobalCompetitionTypeFromName(competition);
   return isEligibleApiFootballGlobalTargetCompetition(country, competition, type);
 }
+
+/** Match rows can originate from API-Football (NS/TBD), browser mapping, or
+ * supported public feeds. Accept only explicit pre-match aliases; never infer
+ * that an unknown/live/finished status is scheduled from kickoff alone.
+ */
+export function isGlobalPrematchStatus(status: unknown): boolean {
+  const normalized = String(status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+  return ["scheduled", "ns", "not_started", "tbd", "time_to_be_defined"].includes(normalized);
+}
+
 export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   const today = brusselsDay(new Date(nowMs));
   const windowEndMs = nowMs + 7 * 24 * 60 * 60 * 1000;
   const globalRows = rows.filter(isGlobalMatch);
   const upcomingMatches = new Map<string, Row>();
+  const matchStatusCounts = new Map<string, Set<string>>();
+  const rejectedFixtureCounts = {
+    invalid_kickoff: new Set<string>(),
+    kickoff_not_future: new Set<string>(),
+    kickoff_outside_7_day_window: new Set<string>(),
+    status_not_prematch: new Set<string>(),
+  };
   for (const row of globalRows) {
+    const matchId = value(row, "match_id");
+    const status = value(row, "match_status").toLowerCase() || "(empty)";
+    const statuses = matchStatusCounts.get(matchId) ?? new Set<string>();
+    statuses.add(status);
+    matchStatusCounts.set(matchId, statuses);
     const kickoff = Date.parse(value(row, "kickoff_at"));
-    if (!Number.isFinite(kickoff) || kickoff <= nowMs || kickoff > windowEndMs ||
-        value(row, "match_status").toLowerCase() !== "scheduled") continue;
-    upcomingMatches.set(value(row, "match_id"), row);
+    if (!Number.isFinite(kickoff)) {
+      rejectedFixtureCounts.invalid_kickoff.add(matchId);
+      continue;
+    }
+    if (kickoff <= nowMs) {
+      rejectedFixtureCounts.kickoff_not_future.add(matchId);
+      continue;
+    }
+    if (kickoff > windowEndMs) {
+      rejectedFixtureCounts.kickoff_outside_7_day_window.add(matchId);
+      continue;
+    }
+    if (!isGlobalPrematchStatus(row["match_status"])) {
+      rejectedFixtureCounts.status_not_prematch.add(matchId);
+      continue;
+    }
+    upcomingMatches.set(matchId, row);
   }
 
   const freshRows: Row[] = [];
@@ -185,7 +221,17 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
     counts: {
       raw_joined_quote_rows: rows.length,
       global_scope_quote_rows_in_query: globalRows.length,
+      global_distinct_fixtures_in_query: matchStatusCounts.size,
       global_scheduled_fixtures_next_7_days: upcomingMatches.size,
+      global_fixture_status_counts: Object.fromEntries(
+        [...matchStatusCounts.entries()].reduce((counts, [, statuses]) => {
+          for (const status of statuses) counts.set(status, (counts.get(status) ?? 0) + 1);
+          return counts;
+        }, new Map<string, number>()),
+      ),
+      rejected_global_fixture_counts: Object.fromEntries(
+        Object.entries(rejectedFixtureCounts).map(([reason, ids]) => [reason, ids.size]),
+      ),
       fresh_valid_quote_rows_in_window: freshRows.length,
       fresh_global_fixtures: fixtures.size,
       fresh_bookmakers: books.size,
