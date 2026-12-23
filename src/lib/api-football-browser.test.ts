@@ -551,7 +551,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
-  it("Global Beta can explicitly fetch a small, same-country senior history supplement without odds or Pro calls", async () => {
+  it("Global Beta fetches history for the exact team, competition and season without odds", async () => {
     saveBrowserApiFootballKey(KEY);
     // A previous European scan's cache must never satisfy the Global history lookup.
     window.localStorage.setItem("moneyball.apiFootball.teamHistory.v1.2810", JSON.stringify({
@@ -592,13 +592,12 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_scan_scope).toBe("global");
     expect(result.api_football_odds).toEqual([]);
     expect(result.api_football_predictions).toBeUndefined();
-    expect(result.api_football_history).toHaveLength(3);
+    expect(result.api_football_history).toHaveLength(2);
     expect(result.api_football_history).toEqual(expect.arrayContaining([
       expect.objectContaining({ external_id: "7001", country: "Brazil", league_type: "League" }),
-      expect.objectContaining({ external_id: "7002", country: "Brazil", league_type: "Cup" }),
       expect.objectContaining({ external_id: "7005", country: "Brazil", league_type: "League" }),
     ]));
-    expect(result.api_football_history?.some(row => ["7003", "7004", "europe-only"].includes(String(row["external_id"])))).toBe(false);
+    expect(result.api_football_history?.some(row => ["7002", "7003", "7004", "europe-only"].includes(String(row["external_id"])))).toBe(false);
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2, teams_requested: 2, teams_pending: 0,
       fixtures_received: 6, cached_teams: 0, complete: true,
