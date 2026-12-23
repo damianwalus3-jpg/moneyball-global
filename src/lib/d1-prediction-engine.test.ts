@@ -664,3 +664,35 @@ describe("D1 Poisson prediction engine", () => {
     expect(calculatePoissonPicks(home, away)).toEqual(baseline);
   });
 });
+
+
+describe("Global OpenMatchday archive history isolation", () => {
+  it("uses only worldwide shared archive rows from the same domestic country", () => {
+    const history: HistoricalMatchRow[] = [
+      { id:"global-1",home_team:"Inter Miami",away_team:"Orlando City",competition:"Major League Soccer",country:"United States",kickoff_at:"2026-12-01T18:00:00.000Z",home_score:2,away_score:1,source_type:"GLOBAL_OPENMATCHDAY_ARCHIVE" },
+      { id:"global-2",home_team:"Atlanta United",away_team:"Inter Miami",competition:"Major League Soccer",country:"United States",kickoff_at:"2026-11-20T18:00:00.000Z",home_score:0,away_score:2,source_type:"GLOBAL_OPENMATCHDAY_ARCHIVE" },
+      { id:"global-3",home_team:"Inter Miami",away_team:"New York City",competition:"Major League Soccer",country:"United States",kickoff_at:"2026-11-10T18:00:00.000Z",home_score:1,away_score:0,source_type:"GLOBAL_OPENMATCHDAY_ARCHIVE" },
+      { id:"global-4",home_team:"Nashville SC",away_team:"Inter Miami",competition:"Major League Soccer",country:"United States",kickoff_at:"2026-10-30T18:00:00.000Z",home_score:1,away_score:1,source_type:"GLOBAL_OPENMATCHDAY_ARCHIVE" },
+      { id:"wrong-country",home_team:"Inter Miami",away_team:"Toronto FC",competition:"Major League Soccer",country:"Canada",kickoff_at:"2026-10-20T18:00:00.000Z",home_score:3,away_score:0,source_type:"GLOBAL_OPENMATCHDAY_ARCHIVE" },
+    ];
+    const form=summarizeTeamForm(history,"Inter Miami","2026-12-23T20:00:00.000Z",undefined,"United States",80);
+    expect(form.matches).toBe(4);
+    expect(form.archive_matches).toBe(4);
+    expect(form.owner_verified_matches).toBe(0);
+    expect(form.recent_matches.some(game=>game.source_match_id==="wrong-country")).toBe(false);
+  });
+
+  it("uses federation-labelled archive rows only for the exact approved continental cup", () => {
+    const history: HistoricalMatchRow[] = [
+      { id:"ucl-1",home_team:"Paris Saint-Germain",away_team:"Real Madrid",competition:"UEFA Champions League",country:"UEFA",kickoff_at:"2026-12-01T20:00:00.000Z",home_score:2,away_score:1,source_type:"GLOBAL_OPENMATCHDAY_ARCHIVE" },
+      { id:"ucl-2",home_team:"Liverpool",away_team:"Paris Saint-Germain",competition:"UEFA Champions League",country:"World",kickoff_at:"2026-11-20T20:00:00.000Z",home_score:1,away_score:1,source_type:"GLOBAL_OPENMATCHDAY_ARCHIVE" },
+      { id:"uel",home_team:"Paris Saint-Germain",away_team:"Roma",competition:"UEFA Europa League",country:"UEFA",kickoff_at:"2026-11-10T20:00:00.000Z",home_score:0,away_score:1,source_type:"GLOBAL_OPENMATCHDAY_ARCHIVE" },
+      { id:"domestic",home_team:"Paris Saint-Germain",away_team:"Marseille",competition:"Ligue 1",country:"France",kickoff_at:"2026-10-20T20:00:00.000Z",home_score:3,away_score:0,source_type:"GLOBAL_OPENMATCHDAY_ARCHIVE" },
+    ];
+    const form=summarizeTeamForm(history,"Paris Saint-Germain","2026-12-23T20:00:00.000Z",undefined,"World",80,"UEFA Champions League");
+    expect(form.matches).toBe(2);
+    expect(form.archive_matches).toBe(2);
+    expect(form.recent_matches.map(game=>game.source_match_id)).toEqual(["ucl-1","ucl-2"]);
+    expect(summarizeTeamForm(history,"Paris Saint-Germain","2026-12-23T20:00:00.000Z",undefined,"World").matches).toBe(0);
+  });
+});
