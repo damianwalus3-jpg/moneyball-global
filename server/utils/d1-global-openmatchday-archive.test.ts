@@ -88,6 +88,17 @@ describe("Global OpenMatchday archive eligibility and CSV parsing", () => {
     expect(parseGlobalOpenMatchdayResultsCsv(csv, competition)).toEqual([]);
   });
 
+  it("resumes the rotating queue by folder and season across both history seasons", () => {
+    const competitions = [
+      ...parseGlobalOpenMatchdayIndex(index, 2026),
+      ...parseGlobalOpenMatchdayIndex(index, 2025),
+    ];
+    const next = rotateGlobalOpenMatchdayQueue(competitions, "ENG_1_premier-league|2026");
+    expect(next[0]).toMatchObject({ folder:"ENG_2_championship", season:2026 });
+    const afterCurrentSeason = rotateGlobalOpenMatchdayQueue(competitions, "UEFA_1_champions-league|2026");
+    expect(afterCurrentSeason[0]).toMatchObject({ folder:"ENG_1_premier-league", season:2025 });
+  });
+
   it("rotates the queue after the last successfully checked folder", () => {
     const competitions = parseGlobalOpenMatchdayIndex(index);
     expect(rotateGlobalOpenMatchdayQueue(competitions, "ENG_1_premier-league").map((row) => row.folder))
