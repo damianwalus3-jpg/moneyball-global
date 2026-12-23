@@ -19,8 +19,57 @@ import {
   selectD1FreshHighlightlyObservation,
   confirmD1StoredHighlightlyWithAlternates,
   confirmD1IndependentAlternatePair,
+  buildD1ResultScopePlan,
 } from "./d1-automatic-results-sync";
 import { confirmPublicResult, type PublicScoreFixture } from "./d1-results-public-feeds";
+
+describe("EUROPA/GLOBAL result scope planning", () => {
+  const europe = {
+    id: "europe-match", owner_id: "owner-1", external_id: "1", source: "API-Football",
+    home_team: "Club Brugge", away_team: "KAA Gent", kickoff_at: "2026-12-23T19:00:00.000Z",
+    status: "scheduled", country: "Belgium", competition: "Jupiler Pro League", gender: "men",
+  };
+  const global = {
+    id: "global-match", owner_id: "owner-1", external_id: "2", source: "API-Football",
+    home_team: "Inter Miami", away_team: "LA Galaxy", kickoff_at: "2026-12-23T20:00:00.000Z",
+    status: "scheduled", country: "United States", competition: "Major League Soccer", gender: "men",
+  };
+  const shared = {
+    id: "shared-match", owner_id: "owner-1", external_id: "3", source: "API-Football",
+    home_team: "Real Madrid", away_team: "Manchester City", kickoff_at: "2026-12-23T21:00:00.000Z",
+    status: "scheduled", country: "World", competition: "UEFA Champions League", gender: "men",
+  };
+  const unknownGlobal = {
+    id: "unknown-global", owner_id: "owner-1", external_id: "4", source: "API-Football",
+    home_team: "Some FC", away_team: "Other FC", kickoff_at: "2026-12-23T22:00:00.000Z",
+    status: "scheduled", country: "Atlantis", competition: "Premier League", gender: "men",
+  };
+
+  it("keeps Europe-only and Global-only fixtures separate and marks a shared fixture as both", () => {
+    const plan = buildD1ResultScopePlan(
+      [europe, global, shared, unknownGlobal],
+      new Set(["global-match", "shared-match", "unknown-global"]),
+      new Set(["europe-match", "shared-match"]),
+    );
+    expect(plan.due.map(match => match.id).sort()).toEqual(["europe-match", "global-match", "shared-match"]);
+    expect(plan.scopeByMatchId.get("europe-match")).toBe("europe");
+    expect(plan.scopeByMatchId.get("global-match")).toBe("global");
+    expect(plan.scopeByMatchId.get("shared-match")).toBe("both");
+    expect(plan.scopeByMatchId.has("unknown-global")).toBe(false);
+    expect(plan.globalDueMatches).toBe(2);
+    expect(plan.globalOutOfScopeMatches).toBe(1);
+  });
+
+  it("never routes a Global-only fixture through the Europe scope even if it is in the general due-match batch", () => {
+    const plan = buildD1ResultScopePlan(
+      [global],
+      new Set(["global-match"]),
+      new Set(),
+    );
+    expect(plan.due).toEqual([global]);
+    expect(plan.scopeByMatchId.get("global-match")).toBe("global");
+  });
+});
 
 describe("coupon-linked result lookup priority", () => {
   it("checks active coupon fixtures before general background fixtures", () => {
