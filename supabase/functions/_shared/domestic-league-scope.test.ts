@@ -205,10 +205,7 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
     ["Algeria","Algerian Ligue 1","League"],
     ["Nigeria","Nigeria Premier League","League"],
     ["Saudi Arabia","Saudi Pro League","League"],
-    ["Israel","Israeli National League","League"],
     ["Costa Rica","Primera Division Costa Rica","League"],
-    ["Turkey","Super Lig","League"],
-    ["Turkey","1 Lig","League"],
     ["Japan","J1 League","League"],
     ["Japan","J2 League","League"],
     ["South Korea","K League 1","League"],
@@ -245,7 +242,7 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
   }
 
   const rejected: Array<[string,string,string]> = [
-    // Geographic Europe is the separate EUROPA product.
+    // Geographic Europe and UEFA-associated countries are the separate EUROPA product.
     ["Albania","Abissnet Superiore","League"],
     ["Belgium","Jupiler Pro League","League"],
     ["England","Premier League","League"],
