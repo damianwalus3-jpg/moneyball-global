@@ -87,6 +87,22 @@ describe("prediction quote presentation", () => {
     expect(view.badgeLabel).toBe("ANALIZA · STATUS KURSU N/D");
   });
 
+  it("rejects a fresh marker without an immutable decision quote ID", () => {
+    const view = buildPredictionQuotePresentation({
+      globalAnalysis: true,
+      probability: 70,
+      odds: 1.75,
+      market: "1X2",
+      selection: "1",
+      dataCoverage: freshCoverage({ decision_quote_id: "" }),
+    }, 5, now);
+
+    expect(view.freshConfirmed).toBe(false);
+    expect(view.decisionOdds).toBeNull();
+    expect(view.evPercent).toBeNull();
+    expect(view.badgeLabel).toBe("ANALIZA · BRAK KURSU");
+  });
+
   it("rejects a fresh marker when the saved quote market or selection differs from the displayed prediction", () => {
     const view = buildPredictionQuotePresentation({
       globalAnalysis: true,
