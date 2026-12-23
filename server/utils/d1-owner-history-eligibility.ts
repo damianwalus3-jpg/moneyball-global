@@ -3,6 +3,7 @@ import {
   isEligibleApiFootballSeniorCompetition,
   isEligibleDomesticSeniorLeague,
   isEligibleDomesticTopTwoLeague,
+  isEligibleOpenMatchdayTier,
 } from "../../supabase/functions/_shared/domestic-league-scope";
 import { EUROPEAN_ARCHIVE_HISTORY_START_AT } from "./d1-european-archive-history";
 
@@ -46,6 +47,7 @@ import {
 
 export interface OwnerVerifiedHistorySourceRecord {
   source?: unknown;
+  external_id?: unknown;
   gender?: unknown;
   country?: unknown;
   competition?: unknown;
@@ -143,9 +145,11 @@ export function isEligibleOwnerVerifiedGlobalHistoryRecord(
     return isEligibleApiFootballGlobalTargetCompetition(country, competition, /\b(?:cup|copa|coppa|pokal|coupe|taça|puchar|kupa|trophy|shield)\b/i.test(competition) ? "Cup" : "League");
   }
   if (source === "openmatchday") {
-    // OpenMatchday is an optional GLOBAL history source, limited to its
-    // independently reviewed European tier-1/tier-2 catalogue.
-    return isEligibleDomesticTopTwoLeague(country, competition);
+    // The provider folder carries the actual tier. Require both the source's
+    // tier-1/tier-2 identifier and the reviewed country/competition catalogue;
+    // a name such as "Premier Division" alone can also describe regional tiers.
+    return isEligibleOpenMatchdayTier(row.external_id) &&
+      isEligibleDomesticTopTwoLeague(country, competition);
   }
   if (source === "api-football" || source === "api-football-history" || source === "api-football-global-history") {
     const internationalClub = /\b(?:uefa champions league|uefa europa league|uefa europa conference league|uefa conference league|afc champions league|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/i.test(competition);
