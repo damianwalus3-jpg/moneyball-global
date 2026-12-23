@@ -3,6 +3,7 @@ import { handleD1ScheduledResults, type D1ScheduledController } from "../utils/d
 import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-results-sync";
 import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
+import { runD1GlobalOpenMatchdayArchiveBatch } from "../utils/d1-global-openmatchday-archive";
 import type { D1WorkerEnv } from "../utils/d1-auth";
 
 interface CloudflareScheduledHookPayload {
@@ -23,12 +24,20 @@ export default definePlugin((nitroApp) => {
       return;
     }
     if (event.controller.cron === "10,25,40,55 * * * *") {
-      if (!isOpenFootballArchiveCronEnabled(event.env)) {
+      if (isOpenFootballArchiveCronEnabled(event.env)) {
+        const summary = await runD1OpenFootballArchiveBatch(event.env);
+        console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
+      } else {
         console.log("[moneyball-openfootball-archive] scheduled import disabled; set OPENFOOTBALL_ARCHIVE_ENABLED=true to opt in");
-        return;
       }
-      const summary = await runD1OpenFootballArchiveBatch(event.env);
-      console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
+      // GLOBAL has its own worldwide CSV source and does not depend on the
+      // API-Football key, OpenFootball's Europe-only archive, or its feature flag.
+      try {
+        const globalSummary = await runD1GlobalOpenMatchdayArchiveBatch(event.env);
+        console.log("[moneyball-global-openmatchday-archive]", JSON.stringify(globalSummary));
+      } catch (error) {
+        console.error("[moneyball-global-openmatchday-archive] scheduled import failed", error);
+      }
       return;
     }
     if (event.controller.cron === "15,45 * * * *") {
