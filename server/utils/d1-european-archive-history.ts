@@ -286,7 +286,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
       const result = results[index];
       if (!item || !result) continue;
       const rows = (result.results ?? [])
-        .map(parseArchiveHistoryRow)
+        .map((row) => parseArchiveHistoryRow(row, "EUROPEAN_ARCHIVE"))
         .filter((row): row is HistoricalMatchRow => row !== null);
       output.set(item.fixture_id, rows);
     }
