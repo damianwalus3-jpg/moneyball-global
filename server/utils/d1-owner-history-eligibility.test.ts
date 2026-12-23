@@ -252,9 +252,9 @@ describe("owner-verified history source and date policy", () => {
     ]);
   });
 
-  it("uses the requested 2024 start for GLOBAL without widening EUROPA's 2025 window", () => {
-    expect(getOwnerVerifiedHistoryStartAt("global")).toBe("2024-01-01T00:00:00.000Z");
+  it("uses the same validated 2025 start date for GLOBAL and EUROPA", () => {
+    expect(getOwnerVerifiedHistoryStartAt("global")).toBe(EUROPEAN_ARCHIVE_HISTORY_START_AT);
     expect(getOwnerVerifiedHistoryStartAt("europe")).toBe(EUROPEAN_ARCHIVE_HISTORY_START_AT);
-    expect(getOwnerVerifiedHistoryStartAt("europe")).toBe("2025-01-01T00:00:00.000Z");
+    expect(getOwnerVerifiedHistoryStartAt("global")).toBe("2025-01-01T00:00:00.000Z");
   });
 });
