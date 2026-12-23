@@ -176,7 +176,7 @@ describe("independent GLOBAL coupon namespace and evidence gate", () => {
     expect(GLOBAL_COUPON_GENERATION_ENABLED).toBe(false);
   });
 
-  it("allows explicitly marked senior GLOBAL forecasts in the seven-day window only", () => {
+  it("allows explicitly marked senior GLOBAL forecasts only for today's Brussels fixtures", () => {
     const now = Date.parse("2026-11-20T10:00:00.000Z");
     const globalMatch = {
       ...match("global-match", "2026-11-20T20:00:00.000Z"),
@@ -207,7 +207,7 @@ describe("independent GLOBAL coupon namespace and evidence gate", () => {
     }, globalMatch, now)).toBe(false);
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, gender: "women" }, now)).toBe(false);
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, competition: "Brazil Serie C" }, now)).toBe(false);
-    expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, kickoff_at: "2026-11-21T20:00:00.000Z" }, now)).toBe(true);
+    expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, kickoff_at: "2026-11-21T20:00:00.000Z" }, now)).toBe(false);
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, kickoff_at: "2026-11-27T20:00:00.000Z" }, now)).toBe(false);
     expect(isGlobalCouponCandidateForFreshQuote({
       ...globalPrediction,
