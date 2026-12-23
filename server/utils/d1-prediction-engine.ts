@@ -155,7 +155,7 @@ export function summarizeTeamForm(
         // as World/Europe. Permit only generic-country aliases and the exact
         // allowlisted competition; never borrow a domestic club's history.
         if (!approvedGenericCountryCompetition || !rowCountry ||
-            !isGenericTargetCountry && rowCountry !== expectedCountry) continue;
+            !new Set(["world","international","international clubs","europe","uefa","unknown","asia","africa","north america","south america","central america","oceania","caribbean","caf","afc","concacaf","ofc"]).has(rowCountry)) continue;
       } else if (expectedCountry && (!rowCountry || rowCountry !== expectedCountry)) {
         continue;
       }
