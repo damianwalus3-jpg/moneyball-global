@@ -14,6 +14,7 @@ import {
   hasPendingBrowserApiFootballOdds,
   getBrowserApiFootballOddsContinuationState,
   prepareBrowserApiFootballScanInput,
+  buildApiFootballFixtureWindowRequestPath,
   readBrowserApiFootballKey,
   saveBrowserApiFootballKey,
   reconcileBrowserApiFootballOddsCursor,
@@ -121,6 +122,22 @@ function teamHistoryMatch(
     goals: { home: 2, away: 1 },
   };
 }
+
+describe("API-Football fixture request windows", () => {
+  it("requests seven Brussels fixture dates for GLOBAL and preserves Europe's daily request", () => {
+    expect(buildApiFootballFixtureWindowRequestPath("2026-12-23", "global")).toBe(
+      "/fixtures?from=2026-12-23&to=2026-12-29&timezone=Europe%2FBrussels",
+    );
+    expect(buildApiFootballFixtureWindowRequestPath("2026-12-23", "europe")).toBe(
+      "/fixtures?date=2026-12-23&timezone=Europe%2FBrussels",
+    );
+  });
+
+  it("keeps the fixture request window DST-safe and calendar-inclusive", () => {
+    expect(buildApiFootballFixtureWindowRequestPath("2026-03-27", "global")).toContain("to=2026-04-02");
+    expect(buildApiFootballFixtureWindowRequestPath("2026-10-24", "global")).toContain("to=2026-10-30");
+  });
+});
 
 describe("GLOBAL history versus bookmaker pagination", () => {
   it("does not let the EUROPA odds cursor decide whether GLOBAL may request team history", () => {
