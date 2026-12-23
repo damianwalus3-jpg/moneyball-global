@@ -29,7 +29,7 @@ import {
   isKickoffToday,
 } from "../../../../src/lib/domain";
 import type { Match } from "../../../../src/lib/types";
-import { brusselsDayKey } from "../../../../src/lib/time";
+import { brusselsDayKey, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
@@ -372,8 +372,10 @@ export default defineHandler(async (event) => {
           ? (input.options.scanScope === "global" ? "GLOBAL_COMPETITION_OR_TEAM_SCOPE" : "EUROPEAN_COMPETITION_OR_TEAM_SCOPE")
           : !match.kickoff_at || !Number.isFinite(kickoffMs)
             ? "KICKOFF_MISSING_OR_INVALID"
-            : !isKickoffToday(match.kickoff_at, nowMs)
-              ? "NOT_TODAY_IN_BRUSSELS"
+            : !(input.options.scanScope === "global"
+              ? isFutureBrusselsKickoffWithinDays(match.kickoff_at, nowMs)
+              : isKickoffToday(match.kickoff_at, nowMs))
+              ? (input.options.scanScope === "global" ? "GLOBAL_KICKOFF_OUTSIDE_WINDOW" : "NOT_TODAY_IN_BRUSSELS")
               : kickoffMs <= nowMs
                 ? "KICKOFF_NOT_IN_FUTURE"
                 : isFinishedStatus(match.status)
