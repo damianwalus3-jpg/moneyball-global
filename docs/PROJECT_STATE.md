@@ -2,6 +2,24 @@
 
 Last verified: 2026-12-23 (Europe/Brussels)
 
+## Current verified update — PR #509: GLOBAL history batch and pre-match targeting (2026-12-23)
+
+- User's authenticated Android scan (13:57 CET) showed 59 world fixtures, 31 pre-match fixtures, 28 started/finished/not pre-match, 4/31 with sufficient history, API-Football history 10/110 requests, 85 results received/saved, 100 pending and partial history.
+- Root causes confirmed in code: the history browser collector built lookups from all 59 fixtures (including started/finished) even though only 31 were eligible for pre-match analysis; it also imposed an application-level hard cap of ten team history requests per manual GLOBAL scan.
+- PR #509 merged to main as `5b226a25d196bd889237601dfdd16fa464d6e67c`: https://github.com/damianwalus3-jpg/moneyball-global/pull/509.
+- New helper selects only future API-Football NS fixtures and same-Brussels-day TBD fixtures for browser history requests. Live, finished, postponed/cancelled, old TBD and malformed fixtures no longer consume requests.
+- Paid-plan history batch cap increased from 10 to 100. Actual budget remains the minimum of confirmed daily remaining, live `X-RateLimit-Remaining` minute header (when present), missing uncached team/league/season lookups and 100. Free/unknown plan fallback remains eight with 7.5-second pacing.
+- Pro/Ultra/Mega requests are paced at 500 ms (2 requests/second / 120 per minute), below the official Pro ceiling of 300/minute / 5 per second. No cooldown bypass or key rotation.
+- 12-hour cache keyed by team + league + season remains; repeated scans reuse cached history.
+- Completed scan diagnostics now expose budget, plan, daily limit/remaining, minute remaining and pacing interval, alongside requested/cached/pending counts.
+- PR-head CI #51340930340 SUCCESS: 96/96 test files, 1157/1157 tests, TypeScript, build, Cron handler validation and Wrangler dry-run all passed.
+- Post-merge main CI #51341546887 SUCCESS. Cloudflare production deploy #51341546779 SUCCESS; Worker version `69339b30-8783-48bd-a764-f27bf344aa9c`.
+- Post-deploy live `/api/d1/health`: `ok=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds D1 databases each ready with 17/17 migrations and no missing tables.
+- A fresh post-PR #509 authenticated Android scan is still required to measure actual updated history coverage and check new daily/minute quota diagnostics. Do not claim a coverage increase before that scan.
+- GLOBAL remains analysis-only; no odds, EV, coupon, bankroll or settlement changes.
+- Checkpoint: `docs/checkpoints/CP-GLOBAL-API-FOOTBALL-HISTORY-BATCH-2026-12-23.md`.
+
+
 ## Current verified update — GLOBAL shared history + worldwide archive (2026-12-23)
 
 - User's Android screenshot showed 53 world fixtures / 49 pre-match fixtures but only 6 with sufficient history. Root cause: GLOBAL explicitly skipped the shared D1 archive and relied on owner-scoped results; the main Poisson path also omitted exact target-competition scoping.
