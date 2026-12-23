@@ -27,6 +27,7 @@ import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from 
 import { getOwnerVerifiedHistorySources, getOwnerVerifiedHistoryStartAt, isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
+import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../../../src/lib/time";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -52,8 +53,13 @@ function mapMarket(bet:Record<string,unknown>,v:Record<string,unknown>){
   if(m==="goals over under"||m==="over under"){const raw=String(v["value"]??""),dir=/^over\b/i.test(raw)?"OVER":/^under\b/i.test(raw)?"UNDER":null;const line=(raw.match(/([0-9]+(?:[.,][0-9]+)?)/)??[])[1]?.replace(",",".");return dir&&["1.5","2.5","3.5"].includes(line??"")?{market:"GOALS",selection:dir+"_"+line}:null;}
   return null;
 }
-async function readFixtures(day:string,scanScope:"europe"|"global"="europe"):Promise<Fixture[]>{
-  const res=await fetch("https://footynomad.com/fixtures/"+day,{headers:{"User-Agent":"MONEYBALL-GLOBAL/2.0","Accept":"text/html"},signal:AbortSignal.timeout(20000)});
+async function readFixturesForDay(
+  queryDay:string,
+  windowStart:string,
+  windowEnd:string,
+  scanScope:"europe"|"global",
+):Promise<Fixture[]>{
+  const res=await fetch("https://footynomad.com/fixtures/"+queryDay,{headers:{"User-Agent":"MONEYBALL-GLOBAL/2.0","Accept":"text/html"},signal:AbortSignal.timeout(20000)});
   if(!res.ok)throw new Error("FootyNomad HTTP "+res.status);
   const html=await res.text(),re=/<a\b([^>]*\bhref=["'](?:https?:\/\/footynomad\.com)?\/fixture\/[^"']+["'][^>]*)>([\s\S]*?)<\/a>/gi,fixtures:Fixture[]=[];
   let m:RegExpExecArray|null;
@@ -73,12 +79,23 @@ async function readFixtures(day:string,scanScope:"europe"|"global"="europe"):Pro
     if(isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
     const kickoff=new Date(time);if(!Number.isFinite(kickoff.getTime()))continue;
     const kickoffDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(kickoff);
-    if(kickoffDate!==day)continue;
+    if(kickoffDate<windowStart||kickoffDate>windowEnd)continue;
     const cls=(attrs.match(/class=["']([^"']+)/i)??[])[1]??"";
     const status=cls.includes("ticket-live")?"live":cls.includes("ticket-ft")?"finished":cls.includes("ticket-pst")?"postponed":cls.includes("ticket-canc")?"cancelled":"scheduled";
     fixtures.push({external_id:external,source:"FootyNomad",competition:competition||null,country,gender:"men",home_team:home,away_team:away,kickoff_at:kickoff.toISOString(),kickoff_date:kickoffDate,status});
   }
-  return [...new Map(fixtures.map(x=>[x.external_id,x])).values()];
+  return fixtures;
+}
+
+/** GLOBAL fallback loads seven fixture dates; EUROPA remains a single-day feed. */
+async function readFixtures(day:string,scanScope:"europe"|"global"="europe"):Promise<Fixture[]>{
+  const windowDays=scanScope==="global"?GLOBAL_FIXTURE_WINDOW_DAYS:1;
+  const endDay=addCalendarDaysToDayKey(day,windowDays-1);
+  const queryDays=Array.from({length:windowDays},(_,offset)=>addCalendarDaysToDayKey(day,offset));
+  const pages=await Promise.all(queryDays.map(queryDay=>readFixturesForDay(queryDay,day,endDay,scanScope)));
+  const unique=new Map<string,Fixture>();
+  for(const fixture of pages.flat())unique.set(fixture.source+":"+fixture.external_id,fixture);
+  return [...unique.values()].sort((a,b)=>a.kickoff_at.localeCompare(b.kickoff_at)||a.external_id.localeCompare(b.external_id));
 }
 type ApiFootballHistoryStats={
   teams_requested:number;
@@ -880,7 +897,7 @@ export default defineHandler(async(event)=>{
     &&Array.isArray(scanInput.api_football_fixtures);
   const hasCanonicalBrowserFixtures=hasBrowserFixturePayload&&!browserFixtureError;
   const browserFixtures=hasCanonicalBrowserFixtures
-    ?mapApiFootballFixtures((scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000),day,scanScope)
+    ?mapApiFootballFixtures((scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000),day,scanScope,scanScope==="global"?GLOBAL_FIXTURE_WINDOW_DAYS:1)
     :null;
   const browserOdds=browserMode
     ?(Array.isArray(scanInput.api_football_odds)
@@ -1054,6 +1071,43 @@ export default defineHandler(async(event)=>{
     .bind(scanId,user.id,day,scanSource,started,started).run();
   let scanStage="LOAD_FIXTURE_INPUTS";
   try{
+    const globalWindowEndDay=addCalendarDaysToDayKey(day,GLOBAL_FIXTURE_WINDOW_DAYS-1);
+    const existingQuery=globalAnalysisOnly
+      ? db.prepare(
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "FROM matches WHERE owner_id=? AND kickoff_date BETWEEN ? AND ? " +
+        "UNION " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "FROM matches WHERE owner_id=? AND substr(kickoff_at,1,10) BETWEEN ? AND ? " +
+        "UNION " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "FROM matches WHERE owner_id=? AND source='API-Football' AND kickoff_date BETWEEN ? AND ?"
+      ).bind(user.id,day,globalWindowEndDay,user.id,day,globalWindowEndDay,user.id,day,globalWindowEndDay)
+      : db.prepare(
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "FROM matches WHERE owner_id=? AND kickoff_date=? " +
+        "UNION " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "FROM matches WHERE owner_id=? AND substr(kickoff_at,1,10)=? " +
+        "UNION " +
+        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
+        "FROM matches WHERE owner_id=? AND source='API-Football'"
+      ).bind(user.id,day,user.id,day,user.id).all<Record<string,unknown>&{
+        home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
+      }>();
+    const feedQueryPromise=globalAnalysisOnly
+      ? db.prepare(
+        "SELECT scan_date,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status " +
+        "FROM moneyball_global_fixture_feed WHERE scan_date BETWEEN ? AND ?"
+      ).bind(day,globalWindowEndDay).all<Record<string,unknown>>()
+        .then(result=>({rows:result.results??[],error:null as string|null}))
+        .catch(error=>({rows:[],error:(error instanceof Error?error.message:"DAILY_FIXTURE_FEED_UNAVAILABLE").slice(0,200)}))
+      : db.prepare(
+        "SELECT scan_date,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status " +
+        "FROM moneyball_global_fixture_feed WHERE scan_date=?"
+      ).bind(day).all<Record<string,unknown>>()
+        .then(result=>({rows:result.results??[],error:null as string|null}))
+        .catch(error=>({rows:[],error:(error instanceof Error?error.message:"DAILY_FIXTURE_FEED_UNAVAILABLE").slice(0,200)}));
     const [primaryFixtures,footySupplemental,existing,feedQuery]=await Promise.all([
       globalAnalysisOnly
         ?(hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day,"global"))
@@ -1064,36 +1118,23 @@ export default defineHandler(async(event)=>{
           ?readFixtures(day).then(fixtures=>({fixtures,error:null as string|null}))
             .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
           :Promise.resolve({fixtures:[],error:null as string|null}),
-      db.prepare(
-        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
-        "FROM matches WHERE owner_id=? AND kickoff_date=? " +
-        "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
-        "FROM matches WHERE owner_id=? AND substr(kickoff_at,1,10)=? " +
-        "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
-        "FROM matches WHERE owner_id=? AND source='API-Football'"
-      )
-        .bind(user.id,day,user.id,day,user.id).all<Record<string,unknown>&{
-          home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
-        }>(),
-      db.prepare(
-        "SELECT scan_date,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status " +
-        "FROM moneyball_global_fixture_feed WHERE scan_date=?"
-      ).bind(day).all<Record<string,unknown>>()
-        .then(result=>({rows:result.results??[],error:null as string|null}))
-        .catch(error=>({rows:[],error:(error instanceof Error?error.message:"DAILY_FIXTURE_FEED_UNAVAILABLE").slice(0,200)})),
+      existingQuery,
+      feedQueryPromise,
     ]);
     const fixtureMerge=hasCanonicalBrowserFixtures
       ?mergeSupplementalDailyFixtures(primaryFixtures,footySupplemental.fixtures)
       :{fixtures:primaryFixtures,supplemental_received:0,supplemental_added:0,supplemental_duplicates:0};
     const feedCandidates=feedQuery.rows.flatMap((row)=>{
-      const fixture=(globalAnalysisOnly?mapPersistedDailyGlobalFixture:mapPersistedDailyEuropeanFixture)(row,day);
+      const fixture=globalAnalysisOnly
+        ?mapPersistedDailyGlobalFixture(row,day,GLOBAL_FIXTURE_WINDOW_DAYS)
+        :mapPersistedDailyEuropeanFixture(row,day);
       return fixture?[fixture]:[];
     });
     const feedMerge=mergeSupplementalDailyFixtures(fixtureMerge.fixtures,feedCandidates);
     const persistedCandidates=(existing.results??[]).flatMap((row)=>{
-      const fixture=(globalAnalysisOnly?mapPersistedDailyGlobalFixture:mapPersistedDailyEuropeanFixture)(row,day);
+      const fixture=globalAnalysisOnly
+        ?mapPersistedDailyGlobalFixture(row,day,GLOBAL_FIXTURE_WINDOW_DAYS)
+        :mapPersistedDailyEuropeanFixture(row,day);
       return fixture?[fixture]:[];
     });
     const persistedMerge=mergeSupplementalDailyFixtures(feedMerge.fixtures,persistedCandidates);
