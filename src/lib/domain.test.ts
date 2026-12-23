@@ -23,6 +23,8 @@ import {
   groupHitRates,
   isCouponCandidate,
   isCouponCandidateForFreshQuote,
+  isGlobalCouponCandidateForFreshQuote,
+  GLOBAL_COUPON_GENERATION_ENABLED,
   isEligibleCouponPrediction,
   isEligibleCouponPredictionForFreshQuote,
   hasFreshConfirmedOdds,
@@ -144,6 +146,50 @@ describe("expanded automatic package request IDs", () => {
     expect(new Set([firstMain, secondMain, thirdMain]).size).toBe(3);
     expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", -1)).toThrow();
     expect(() => dailyCouponPackageRequestId("2026-12-18", "MAIN", 99)).toThrow();
+  });
+});
+
+describe("independent GLOBAL coupon namespace and evidence gate", () => {
+  it("uses a separate GLOBAL idempotency namespace while preserving EUROPA defaults", () => {
+    const europe = dailyCouponPackageRequestId("2026-12-23", "MAIN");
+    const global = dailyCouponPackageRequestId("2026-12-23", "MAIN", 0, "global");
+    expect(europe).not.toBe(global);
+    expect(global).toBe(dailyCouponPackageRequestId("2026-12-23", "MAIN", 0, "global"));
+    expect(GLOBAL_COUPON_GENERATION_ENABLED).toBe(false);
+  });
+
+  it("allows only explicitly marked, same-day senior GLOBAL forecasts into the isolated candidate pool", () => {
+    const now = Date.parse("2026-11-20T10:00:00.000Z");
+    const globalMatch = {
+      ...match("global-match", "2026-11-20T20:00:00.000Z"),
+      country: "Brazil",
+      competition: "Serie A",
+      gender: "men" as const,
+    };
+    const globalPrediction = prediction("global-pick", globalMatch.id, 78, {
+      model_version: "MONEYBALL D1 POISSON 1.0 GLOBAL_BETA",
+      verdict: "ODRZUCONY",
+      decision_status: "ANALYSIS_ONLY",
+      rejection_reason: null,
+      data_source: "D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA",
+      data_coverage: {
+        global_analysis_only: true,
+        fixture_scope: "global",
+        model_source_type: "D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA",
+        model_coverage: 75,
+        home_history_matches: 6,
+        away_history_matches: 5,
+      },
+    });
+    expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(true);
+    expect(isCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(false);
+    expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, gender: "women" }, now)).toBe(false);
+    expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, competition: "Brazil Serie C" }, now)).toBe(false);
+    expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, { ...globalMatch, kickoff_at: "2026-11-21T20:00:00.000Z" }, now)).toBe(false);
+    expect(isGlobalCouponCandidateForFreshQuote({
+      ...globalPrediction,
+      data_coverage: { ...globalPrediction.data_coverage!, fixture_scope: "europe" },
+    }, globalMatch, now)).toBe(false);
   });
 });
 
