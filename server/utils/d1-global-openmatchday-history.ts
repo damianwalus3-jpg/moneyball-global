@@ -52,6 +52,34 @@ function normalized(value: string): string {
     .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+const COUNTRY_ALIAS_GROUPS: Record<string,string[]> = {
+  "united states":["United States","USA","United States of America"],
+  "turkey":["Turkey","Türkiye"],
+  "czechia":["Czechia","Czech Republic"],
+  "south korea":["South Korea","Korea Republic","Republic of Korea"],
+  "north macedonia":["North Macedonia","Macedonia"],
+  "united arab emirates":["United Arab Emirates","UAE"],
+  "cote d ivoire":["Côte d'Ivoire","Cote d'Ivoire","Ivory Coast"],
+  "bosnia and herzegovina":["Bosnia and Herzegovina","Bosnia"],
+  "cabo verde":["Cabo Verde","Cape Verde"],
+  "eswatini":["Eswatini","Swaziland"],
+  "vietnam":["Vietnam","Viet Nam"],
+  "democratic republic of the congo":["Democratic Republic of the Congo","DR Congo","Congo DR"],
+};
+
+function canonicalCountry(value: string): string {
+  const key=normalized(value);
+  for(const [canonical,aliases] of Object.entries(COUNTRY_ALIAS_GROUPS)){
+    if(key===normalized(canonical)||aliases.some(alias=>normalized(alias)===key))return canonical;
+  }
+  return key;
+}
+
+function countryAliases(value: string): string[] {
+  const canonical=canonicalCountry(value);
+  return COUNTRY_ALIAS_GROUPS[canonical]??[value];
+}
+
 function validScore(value: unknown): number | null {
   const number = value == null || value === "" ? Number.NaN : Number(value);
   return Number.isSafeInteger(number) && number >= 0 && number <= 30 ? number : null;
@@ -76,16 +104,19 @@ function buildSearchEntries(targets: GlobalOpenMatchdayHistoryTarget[]): SearchE
     )) continue;
 
     const scope = generic ? "generic_competition" : "country";
-    for (const team of [target.home_team, target.away_team]) {
-      for (const term of new Set(buildEuropeanArchiveTeamSearchVariants(team).flat())) {
-        if (!term) continue;
-        const entry: SearchEntry = {
-          scope,
-          country,
-          competition: generic ? competition : null,
-          term,
-        };
-        output.set([scope, normalized(country), normalized(competition), normalized(term)].join("|"), entry);
+    const countryValues=generic?[country]:countryAliases(country);
+    for (const countryValue of countryValues) {
+      for (const team of [target.home_team, target.away_team]) {
+        for (const term of new Set(buildEuropeanArchiveTeamSearchVariants(team).flat())) {
+          if (!term) continue;
+          const entry: SearchEntry = {
+            scope,
+            country:countryValue,
+            competition: generic ? competition : null,
+            term,
+          };
+          output.set([scope, normalized(countryValue), normalized(competition), normalized(term)].join("|"), entry);
+        }
       }
     }
   }
@@ -107,7 +138,7 @@ export async function readD1GlobalOpenMatchdayHistory(
   targets: GlobalOpenMatchdayHistoryTarget[],
 ): Promise<GlobalOpenMatchdayHistoryRead> {
   const entries = buildSearchEntries(targets);
-  const countries = new Set(entries.filter((entry) => entry.scope === "country").map((entry) => entry.country));
+  const countries = new Set(targets.filter((target) => target.country && !GENERIC_GLOBAL_COUNTRIES.has(normalized(target.country))).map((target) => canonicalCountry(clean(target.country))));
   const terms = new Set(entries.map((entry) => entry.term));
   const empty: GlobalOpenMatchdayHistoryRead = {
     rows: [],
@@ -177,7 +208,7 @@ export async function readD1GlobalOpenMatchdayHistory(
        teamNamesMatch(home, target.away_team) || teamNamesMatch(away, target.away_team))
     );
     const domesticMatch = domesticTargets.some((target) =>
-      normalized(clean(target.country)) === rowCountry &&
+      canonicalCountry(clean(target.country)) === canonicalCountry(country) &&
       (teamNamesMatch(home, target.home_team) || teamNamesMatch(away, target.home_team) ||
        teamNamesMatch(home, target.away_team) || teamNamesMatch(away, target.away_team))
     );
