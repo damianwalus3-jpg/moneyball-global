@@ -191,7 +191,13 @@ export function summarizeTeamForm(
         !Number.isSafeInteger(row.away_score) || (row.away_score as number) < 0 ||
         !String(row.home_team ?? "").trim() || !String(row.away_team ?? "").trim()) continue;
     const rowCountry = canonicalCountry(row.country);
-    if (expectedCompetition && canonicalCompetition(row.competition, expectedCountry) !== expectedCompetition) continue;
+    // GLOBAL domestic fixtures use the same team's verified results from the
+    // same country, including its league and domestic cup matches. Requiring
+    // an identical competition here starved cup fixtures of useful league form
+    // and lower-tier fixtures of promotion/relegation history. International
+    // targets labelled World/UEFA/CAF still require the exact approved cup.
+    if (isGenericTargetCountry && expectedCompetition &&
+        canonicalCompetition(row.competition, expectedCountry) !== expectedCompetition) continue;
     const sharedArchiveRow = row.source_type === "EUROPEAN_ARCHIVE" || row.source_type === "GLOBAL_ARCHIVE";
     if (sharedArchiveRow) {
       if (!rowCountry || !expectedCountry || rowCountry !== expectedCountry) continue;
