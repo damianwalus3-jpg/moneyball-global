@@ -133,7 +133,7 @@ async function readHistory(db:D1DatabaseBinding,owner:string,scanScope:"europe"|
   const sourcePlaceholders=sources.map(()=>"?").join(",");
   const historyStartAt=getOwnerVerifiedHistoryStartAt(scanScope);
   const r=await db.prepare(
-    "SELECT m.id,m.source,m.gender,m.home_team,m.away_team,m.competition,m.country,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
+    "SELECT m.id,m.source,m.external_id,m.gender,m.home_team,m.away_team,m.competition,m.country,COALESCE(r.finished_at,m.kickoff_at) AS kickoff_at,r.home_score,r.away_score " +
     "FROM match_results r JOIN matches m ON m.id=r.match_id AND m.owner_id=r.owner_id " +
     "WHERE r.owner_id=? AND r.verified=1 AND r.home_score IS NOT NULL AND r.away_score IS NOT NULL " +
     "AND lower(trim(COALESCE(m.gender,''))) IN ('men','male','m','mens','men senior') " +
