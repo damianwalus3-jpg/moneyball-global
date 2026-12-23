@@ -97,7 +97,7 @@ export function dailyCouponPackageRequestId(
 }
 
 /** The isolated GLOBAL generator is active; every write is still fail-closed on fresh decision odds, model evidence, EV and verified settlement. */
-export const GLOBAL_COUPON_GENERATION_ENABLED = true;
+export const GLOBAL_COUPON_GENERATION_ENABLED = false;
 
 export const MIN_COUPON_EXPECTED_VALUE = 0.03;
 export const MIN_MAIN_SINGLE_ODDS = 1.4;
