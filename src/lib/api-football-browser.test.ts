@@ -671,6 +671,80 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain("private@example.test");
   });
 
+  it("keeps generic World cup history on its exact tournament and season", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const cupFixture = fixture(850, "World", "Copa Libertadores", "Flamengo", "Palmeiras", "Cup");
+    (cupFixture.fixture as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    (cupFixture.league as Record<string, unknown>)["id"] = 1810;
+    (cupFixture.league as Record<string, unknown>)["season"] = 2026;
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [cupFixture], paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(1810, "Copa Libertadores", "World", "Cup")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(response({ errors: [], response: [
+        teamHistoryMatch(7101, "World", "Copa Libertadores", "Cup", "Flamengo", "River Plate", 2810, 9010, "2026-12-10T18:00:00+00:00", 1810, 2026),
+        teamHistoryMatch(7102, "World", "Copa Sudamericana", "Cup", "Flamengo", "Independiente", 2810, 9011, "2026-12-09T18:00:00+00:00", 1811, 2026),
+        teamHistoryMatch(7103, "Brazil", "Brasileirao Serie A", "League", "Flamengo", "Botafogo", 2810, 9012, "2026-12-08T18:00:00+00:00", 1010, 2026),
+      ] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [
+        teamHistoryMatch(7104, "World", "Copa Libertadores", "Cup", "Palmeiras", "Boca Juniors", 3810, 9013, "2026-12-10T18:00:00+00:00", 1810, 2026),
+      ] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&league=1810&season=2026&last=20");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&league=1810&season=2026&last=20");
+    expect(result.api_football_history).toHaveLength(2);
+    expect(result.api_football_history?.map(row => String(row["external_id"])).sort()).toEqual(["7101", "7104"]);
+    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v3.2810.exact.world.1810.2026")).not.toBeNull();
+  });
+
+  it("normalizes Türkiye country aliases while accepting same-country league history for a Turkish cup target", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const cupFixture = fixture(851, "Türkiye", "Türkiye Kupasi", "Alanyaspor", "1461 Trabzon FK", "Cup");
+    (cupFixture.fixture as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    (cupFixture.league as Record<string, unknown>)["id"] = 1812;
+    (cupFixture.league as Record<string, unknown>)["season"] = 2026;
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [cupFixture], paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(1812, "Türkiye Kupasi", "Türkiye", "Cup")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(response({ errors: [], response: [
+        teamHistoryMatch(7111, "Turkey", "Super Lig", "League", "Alanyaspor", "Trabzonspor", 2810, 9010, "2026-12-10T18:00:00+00:00", 1813, 2026),
+        teamHistoryMatch(7112, "Turkey", "1. Lig", "League", "1461 Trabzon FK", "Other FC", 3810, 9011, "2026-12-10T18:00:00+00:00", 1814, 2026),
+        teamHistoryMatch(7113, "Greece", "Super League", "League", "Alanyaspor", "Other FC", 2810, 9012, "2026-12-09T18:00:00+00:00", 1910, 2026),
+      ] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [
+        teamHistoryMatch(7114, "Turkey", "Super Lig", "League", "Other FC", "Other Club", 9910, 3810, "2026-12-10T18:00:00+00:00", 1813, 2026),
+      ] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&last=20");
+    expect(String(fetchMock.mock.calls[3]?.[0])).not.toContain("&league=");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&last=20");
+    expect(result.api_football_history).toHaveLength(2);
+    expect(result.api_football_history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ external_id: "7111", country: "Turkey", competition: "Super Lig" }),
+      expect.objectContaining({ external_id: "7112", country: "Turkey", competition: "1. Lig" }),
+    ]));
+    expect(result.api_football_history?.some(row => ["7113", "7114"].includes(String(row["external_id"])))).toBe(false);
+  });
+
   it("does not call Global Beta team-history endpoints when the provider quota is unknown", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
