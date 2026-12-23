@@ -502,7 +502,7 @@ function Mecze(){
  const scan=useMutation({
   mutationFn:(args:{scope:"europe"|"global";includeGlobalTeamHistory:boolean;forceIndependentGlobal?:boolean})=>runD1DailyScan(args.scope,args.includeGlobalTeamHistory,args.forceIndependentGlobal??false),
   onSuccess:(result:D1ScanResult)=>{
-   const oddsTier=result.global_analysis_only?null:result.selected_odds_by_bookmaker_tier;
+   const oddsTier=result.selected_odds_by_bookmaker_tier;
    const oddsSummary=oddsTier
     ?" · kursy do typów: Bwin "+oddsTier.bwin+", belgijskie alternatywne "+oddsTier.belgian_alternatives+", pozostali "+oddsTier.other_fallback
     :"";
@@ -519,7 +519,7 @@ function Mecze(){
     ?" · przedmeczowo: "+coverage.analyzed+"/"+(coverage.discovered??result.matches_found)
     :"";
    const apiFixtureSummary=result.api_football_fixtures_total!=null
-    ?" · API-Football: "+(result.api_football_fixtures_eligible??result.api_football_fixtures_total)+"/"+result.api_football_fixtures_total+(result.global_analysis_only?" po filtrze Global Beta":" po filtrze europejskim")
+    ?" · API-Football: "+(result.api_football_fixtures_eligible??result.api_football_fixtures_total)+"/"+result.api_football_fixtures_total+(result.global_analysis_only?" po filtrze GLOBAL":" po filtrze europejskim")
     :"";
    const fixtureFilterSummary=result.api_football_filter_diagnostics
     ?Object.entries(result.api_football_filter_diagnostics.reasons)
@@ -532,7 +532,7 @@ function Mecze(){
     ["zapisane",result.persisted_fixtures_added],
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" +"+count).join(", ");
    if(result.global_analysis_only){
-    toast.success("GLOBAL BETA · "+result.matches_found+" meczów światowych · przedmeczowe: "+(result.global_analysis_fixtures_analyzed??coverage?.analyzed??0)+" · live/zakończone: "+(result.global_analysis_fixtures_not_pre_match??coverage?.not_pre_match??0)+" · wyliczone rynki modelu: "+(result.global_analysis_markets??0)+" · prognozy utworzone: "+(result.global_analysis_forecasts_created??0)+" · zaktualizowane: "+(result.global_analysis_forecasts_updated??0)+" · z wystarczającą historią: "+(result.global_analysis_fixtures_with_history??0)+" · bez historii: "+(result.global_analysis_fixtures_without_history??0)+" · kursy i kupony pominięte.");
+    toast.success("GLOBAL · "+result.matches_found+" meczów światowych · przedmeczowe: "+(result.global_analysis_fixtures_analyzed??coverage?.analyzed??0)+" · live/zakończone: "+(result.global_analysis_fixtures_not_pre_match??coverage?.not_pre_match??0)+" · rynki modelu: "+(result.global_analysis_markets??0)+" · prognozy: "+(result.global_analysis_forecasts_created??0)+" utworzone / "+(result.global_analysis_forecasts_updated??0)+" zaktualizowane · historia: "+(result.global_analysis_fixtures_with_history??0)+" gotowych / "+(result.global_analysis_fixtures_without_history??0)+" bez historii · świeże kursy: "+(result.fresh_bookmaker_quotes??0)+".");
     if(result.history_sync){
      toast.info("Historia API-Football · zapisano "+result.history_sync.results_saved+" wyników · zapytania "+result.history_sync.teams_requested+"/"+result.history_sync.teams_total+" · cache "+result.history_sync.cached_teams+" · oczekuje "+result.history_sync.teams_pending+(result.history_sync.skipped_reason?" · "+result.history_sync.skipped_reason:"")+".");
     }
@@ -691,7 +691,7 @@ function Mecze(){
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
      <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Wspólne archiwum GLOBAL łączy wyniki tej samej drużyny w obrębie tego samego kraju, również z jej ligi i pucharów krajowych. To pole uzupełnia do 20 wyników na drużynę dla nadchodzących meczów przedmeczowych. Do 100 zapytań na skan przy potwierdzonej subskrypcji; rzeczywisty budżet jest ograniczany nagłówkiem limitu minutowego i dziennego API-Football. Tempo dla Pro/Ultra/Mega: maksymalnie 2 zapytania na sekundę. Cache 12 godzin. Nie pobiera kursów ani nie tworzy kuponów.</span>
     </label>}
-    <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&(oddsContinuation.blockedReason!==null||oddsContinuation.pending))}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(globalHistoryEnabled&&apiKeySaved?"Uruchom Global Beta + historię":"Uruchom Global Beta"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
+    <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&(oddsContinuation.blockedReason!==null||oddsContinuation.pending))}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
     {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}
    </div>}/>
   <details className="settings-disclosure mb-4" open={!apiKeySaved}>
