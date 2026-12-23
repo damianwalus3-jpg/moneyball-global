@@ -1191,7 +1191,13 @@ export default defineHandler(async(event)=>{
     let importDiagnostic:OddsImportStats|null=null;
     let oddsProviderStats:OddsPapiImportStats|null=null;
     const oddsPapiKeyConfigured=!globalAnalysisOnly&&isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
-    if(browserMode){
+    if(browserMode&&globalAnalysisOnly){
+      // GLOBAL Beta is deliberately analysis-only: odds are not requested or imported.
+      // Report that policy explicitly instead of interpreting the intentional 0/0
+      // odds pages as an incomplete API-Football pagination failure.
+      apiStatus="skipped";
+      apiDiagnostic={code:"GLOBAL_ANALYSIS_ONLY_ODDS_SKIPPED",message:"GLOBAL Beta działa w trybie analysis-only. Kursy i paginacja kursów są pominięte; ten stan nie oznacza błędu terminarza.",http_status:null};
+    }else if(browserMode){
       const browserError=[
         browserFixtureError,
         browserOddsError&&String(browserOddsError["code"])!=="PAGINATION_LIMIT"?browserOddsError:null,
