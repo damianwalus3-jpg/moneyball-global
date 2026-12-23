@@ -466,7 +466,7 @@ export default defineHandler(async (event) => {
           ok: false,
           error: "ODDS_NOT_CURRENT",
           prediction_id: predictionId,
-          message: "Brak świeżego snapshotu kursu z decyzji skanu dla dokładnego rynku i selekcji. Uruchom kompletny skan Europe; kupon nie będzie szukał ani podmieniał kursu po skanie.",
+          message: "Brak świeżego snapshotu kursu z decyzji skanu dla dokładnego rynku i selekcji. Uruchom kompletny skan " + (input.options.scanScope === "global" ? "GLOBAL" : "EUROPA") + "; kupon nie będzie szukał ani podmieniał kursu po skanie.",
         }, 409);
       }
       if (input.options.couponType === "JACKPOT" && !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
