@@ -1143,7 +1143,7 @@ function Mecze(){
      <div>API-Football: {result.api_football_status}{result.api_football_transport==="browser"?" · telefon":""}</div>
     </div>
     <div className="mt-2 text-xs text-muted-foreground">
-     API-Football: {result.api_football_fixtures_total??result.matches_found} spotkań w odpowiedzi · {result.api_football_fixtures_eligible??result.matches_found} {result.global_analysis_only?"po filtrze Global Beta":"po filtrze lig europejskich"} · {Math.max(0,Number(result.api_football_fixtures_total??result.matches_found)-Number(result.api_football_fixtures_eligible??result.matches_found))} wykluczonych · źródło: {result.api_football_fixture_source??"—"} · FootyNomad: {result.footynomad_fixture_candidates??0} kandydatów / {result.footynomad_fixtures_added??0} dodanych / {result.footynomad_fixtures_duplicates??0} duplikatów · cache dzienny MONEYBALL: {result.daily_feed_fixture_candidates??0} kandydatów / {result.daily_feed_fixtures_added??0} dodanych / {result.daily_feed_fixtures_duplicates??0} duplikatów · zapisane źródła: {result.persisted_fixture_candidates??0} kandydatów / {result.persisted_fixtures_added??0} dołączonych / {result.persisted_fixtures_duplicates??0} duplikatów{result.global_analysis_only?" · kursy GLOBAL: ":" · kursy: "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??0)+" stron "+(result.api_football_odds_complete===false?"(częściowo)":"")}
+     API-Football: {result.api_football_fixtures_total??result.matches_found} spotkań w odpowiedzi · {result.api_football_fixtures_eligible??result.matches_found} {result.global_analysis_only?"po filtrze Global Beta":"po filtrze lig europejskich"} · {Math.max(0,Number(result.api_football_fixtures_total??result.matches_found)-Number(result.api_football_fixtures_eligible??result.matches_found))} wykluczonych · źródło: {result.api_football_fixture_source??"—"} · FootyNomad: {result.footynomad_fixture_candidates??0} kandydatów / {result.footynomad_fixtures_added??0} dodanych / {result.footynomad_fixtures_duplicates??0} duplikatów · cache dzienny MONEYBALL: {result.daily_feed_fixture_candidates??0} kandydatów / {result.daily_feed_fixtures_added??0} dodanych / {result.daily_feed_fixtures_duplicates??0} duplikatów · zapisane źródła: {result.persisted_fixture_candidates??0} kandydatów / {result.persisted_fixtures_added??0} dołączonych / {result.persisted_fixtures_duplicates??0} duplikatów{ " · kursy "+(result.global_analysis_only?"GLOBAL":"EUROPA")+": "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??0)+" stron "+(result.api_football_odds_complete===false?"(częściowo)":"") }
     </div>
      {result.footynomad_fixture_error&&<div className="mt-1 text-xs text-warning">Uzupełniający terminarz FootyNomad niedostępny: {result.footynomad_fixture_error.message}</div>}
      {result.daily_feed_fixture_error&&<div className="mt-1 text-xs text-warning">Cache dzienny źródeł MONEYBALL niedostępny: {result.daily_feed_fixture_error.message}</div>}
@@ -1349,7 +1349,7 @@ function Mecze(){
      {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":matchIsGlobalBeta?"Brak prognozy Global Beta: wymagane są co najmniej 4 zweryfikowane mecze każdej drużyny i pokrycie historii 55% w tym samym kraju. Kursy pobierane są niezależnie i dopasowywane do dokładnego rynku/selekcji; bez wystarczającej historii model nie tworzy prognozy.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
-       const odds=num(p["odds"]),prob=num(p["probability"]),chosen=p["verdict"]==="WYBRANY";
+       const odds=num(p["odds"]),prob=num(p["probability"]);
         const isGlobalAnalysis=cov["global_analysis_only"]===true||String(cov["global_analysis_only"]??"").toLowerCase()==="true";
         const quotePresentation=buildPredictionQuotePresentation({
          globalAnalysis:isGlobalAnalysis,
@@ -1358,7 +1358,6 @@ function Mecze(){
          dataCoverage:cov,
          verdict:p["verdict"],
         });
-        const decisionQuoteStatus=quotePresentation.decisionQuoteStatus;
         const decisionOdds=quotePresentation.decisionOdds;
         const ev=quotePresentation.evPercent;
         const quoteOddsLabel=quotePresentation.quoteLabel;
