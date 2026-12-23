@@ -9,9 +9,24 @@ export interface OpenFootballLeagueFile {
   current: boolean;
   /** Calendar-year datasets use January–December, not a July–June season window. */
   calendarYear?: boolean;
+  repository?: "world";
 }
 
 const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
+  // OpenFootball/world Football.TXT sources broaden the shared archive beyond
+  // the JSON collection. Files are pinned to explicit senior men's competitions.
+  { path: "north-america/mexico/2024-25_mx1.txt", repository: "world", country: "Mexico", league: "Liga MX", season: 2024, current: false },
+  { path: "north-america/mexico/2024-25_mx2expansion.txt", repository: "world", country: "Mexico", league: "Liga de Expansión MX", season: 2024, current: false },
+  { path: "pacific/australia/2024-25_au1.txt", repository: "world", country: "Australia", league: "A-League Men", season: 2024, current: false },
+  { path: "africa/morocco/2024-25_ma1.txt", repository: "world", country: "Morocco", league: "Botola Pro 1", season: 2024, current: false },
+  { path: "africa/algeria/2024-25_dz1.txt", repository: "world", country: "Algeria", league: "Algerian Ligue 1", season: 2024, current: false },
+  { path: "africa/egypt/2024-25_eg1.txt", repository: "world", country: "Egypt", league: "Egyptian Premier League", season: 2024, current: false },
+  { path: "africa/nigeria/2025-26_ng1.txt", repository: "world", country: "Nigeria", league: "Nigeria Premier League", season: 2025, current: false },
+  { path: "africa/south-africa/2024-25_za1.txt", repository: "world", country: "South Africa", league: "Premier Soccer League", season: 2024, current: false },
+  { path: "middle-east/saudi-arabia/2024-25_sa1.txt", repository: "world", country: "Saudi Arabia", league: "Saudi Pro League", season: 2024, current: false },
+  { path: "middle-east/israel/2024-25_il1.txt", repository: "world", country: "Israel", league: "Premier League", season: 2024, current: false },
+  { path: "middle-east/israel/2024-25_il2.txt", repository: "world", country: "Israel", league: "Israeli National League", season: 2024, current: false },
+  { path: "central-america/costa-rica/2024-25_cr1.txt", repository: "world", country: "Costa Rica", league: "Primera Division Costa Rica", season: 2024, current: false },
   // Additional public-domain worldwide senior results. These files are shared
   // with every account through D1 and require no API key or paid data provider.
   { path: "2025/ar.1.json", country: "Argentina", league: "Primera División Argentina", season: 2025, current: false, calendarYear: true },
@@ -35,8 +50,9 @@ const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
   })),
 ];
 
-const OPENFOOTBALL_IMPORT_DATASET = "openfootball_global_archive_v2";
+const OPENFOOTBALL_IMPORT_DATASET = "openfootball_global_archive_v3";
 const OPENFOOTBALL_RAW_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master/";
+const OPENFOOTBALL_WORLD_RAW_BASE = "https://raw.githubusercontent.com/openfootball/world/master/";
 const MAX_FILES_PER_RUN = 3;
 
 /**
@@ -141,7 +157,7 @@ export interface OpenFootballArchiveFixture {
 
 function openFootballLeagueId(path: string): number {
   const filename = path.split("/").pop() ?? path;
-  const leagueCode = filename.replace(/\.json$/i, "");
+  const leagueCode = filename.replace(/\.(?:json|txt)$/i, "");
   return stableNegativeId("openfootball-league|" + leagueCode);
 }
 
