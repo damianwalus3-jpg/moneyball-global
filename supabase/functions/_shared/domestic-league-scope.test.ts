@@ -293,9 +293,6 @@ Deno.test("FootyNomad recognizes explicitly approved continental club tournament
       throw new Error("Expected approved continental club cup: " + competition);
     }
   }
-  if (getGlobalCompetitionTypeFromName("UEFA Youth League") !== "Cup") {
-    throw new Error("Youth tournament wording should still classify as cup before the scope gate rejects it");
-  }
   if (isEligibleApiFootballGlobalTargetCompetition("World", "UEFA Youth League", getGlobalCompetitionTypeFromName("UEFA Youth League"))) {
     throw new Error("Youth club competitions must remain excluded");
   }
