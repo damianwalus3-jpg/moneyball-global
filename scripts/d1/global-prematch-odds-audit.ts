@@ -60,13 +60,15 @@ function isGlobalMatch(row: Row): boolean {
 }
 export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   const today = brusselsDay(new Date(nowMs));
+  const horizonEndMs = nowMs + 7 * 24 * 60 * 60 * 1000;
+  const horizonEnd = brusselsDay(new Date(horizonEndMs));
   const globalRows = rows.filter(isGlobalMatch);
-  const todayFutureMatches = new Map<string, Row>();
+  const upcomingGlobalMatches = new Map<string, Row>();
   for (const row of globalRows) {
     const kickoff = Date.parse(value(row, "kickoff_at"));
-    if (!Number.isFinite(kickoff) || kickoff <= nowMs || brusselsDay(new Date(kickoff)) !== today ||
+    if (!Number.isFinite(kickoff) || kickoff <= nowMs || kickoff > horizonEndMs ||
         value(row, "match_status").toLowerCase() !== "scheduled") continue;
-    todayFutureMatches.set(value(row, "match_id"), row);
+    upcomingGlobalMatches.set(value(row, "match_id"), row);
   }
 
   const freshRows: Row[] = [];
@@ -89,13 +91,13 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
     stale_price_timestamp: 0,
     future_price_timestamp: 0,
     invalid_or_old_quote_other: 0,
-    not_global_or_not_today: 0,
+    not_global_or_outside_7_day_window: 0,
   };
   for (const row of rows) {
     const matchId = value(row, "match_id");
-    const match = todayFutureMatches.get(matchId);
+    const match = upcomingGlobalMatches.get(matchId);
     if (!match) {
-      rejected.not_global_or_not_today += 1;
+      rejected.not_global_or_outside_7_day_window += 1;
       continue;
     }
     if (!value(row, "provider_fixture_id")) {
@@ -169,6 +171,8 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   return {
     generated_at: new Date(nowMs).toISOString(),
     brussels_day: today,
+    upcoming_horizon_days: 7,
+    upcoming_horizon_end_brussels_day: horizonEnd,
     source_database: "moneyball-provider-odds-db (ODDS binding)",
     source_table: "provider_odds JOIN matches",
     quote_freshness_policy: {
@@ -183,8 +187,8 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
     counts: {
       raw_joined_quote_rows: rows.length,
       global_scope_quote_rows_in_query: globalRows.length,
-      global_scheduled_fixtures_today: todayFutureMatches.size,
-      fresh_valid_quote_rows_today: freshRows.length,
+      global_scheduled_fixtures_next_7_days: upcomingGlobalMatches.size,
+      fresh_valid_quote_rows_next_7_days: freshRows.length,
       fresh_global_fixtures: fixtures.size,
       fresh_bookmakers: books.size,
       provider_fixture_ids: providerFixtures.size,
