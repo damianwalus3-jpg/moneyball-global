@@ -1402,7 +1402,7 @@ export default defineHandler(async(event)=>{
         if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
         const predictionKey=match.id+"|"+scanModelVersion+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
         const previous=predictionByKey.get(predictionKey)??[];
-        const frozen=globalAnalysisOnly?null:findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection,scanModelVersion);
+        const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection,scanModelVersion);
         const shouldRefreshFrozenRejection=Boolean(frozen&&isPendingRejectedPrediction(frozen));
         const existingCoverage=frozen?coverageRecord(frozen.data_coverage):{};
         const freshMarketConsensusSnapshot=pick.probability==null?null:
@@ -1445,7 +1445,25 @@ export default defineHandler(async(event)=>{
           const shadowForecast=apiFootballPredictionByFixture.get(String(match.external_id??""));
           const needsShadowForecast=Boolean(shadowForecast&&!existingCoverage["api_football_pro_forecast"]);
           const needsMarketConsensusSnapshot=Boolean(marketConsensusSnapshot&&!existingCoverage["market_consensus_snapshot"]);
-          const currentDecisionQuote=quote&&pick.probability!=null&&pick.selection!=="—"?quote:null;
+          const storedDecisionQuoteId=String(existingCoverage["decision_quote_id"]??"").trim();
+          const storedDecisionQuote=globalAnalysisOnly&&storedDecisionQuoteId&&
+            String(existingCoverage["decision_quote_status"]??"").toUpperCase()==="FRESH_CONFIRMED"&&
+            String(existingCoverage["decision_quote_market"]??"").toUpperCase()===pick.market&&
+            String(existingCoverage["decision_quote_selection"]??"").toUpperCase()===pick.selection
+            ?{
+              odds:Number(existingCoverage["decision_quote_odds"]),
+              provider:String(existingCoverage["decision_quote_source"]??""),
+              bookmaker:String(existingCoverage["decision_quote_bookmaker"]??""),
+              phase:String(existingCoverage["decision_quote_phase"]??""),
+              suspended:existingCoverage["decision_quote_suspended"]===true,
+              mapped_market:pick.market,
+              mapped_selection:pick.selection,
+              captured_at:String(existingCoverage["decision_quote_captured_at"]??""),
+              provider_polled_at:String(existingCoverage["decision_quote_provider_polled_at"]??""),
+              price_timestamp:String(existingCoverage["decision_quote_price_timestamp"]??""),
+              id:storedDecisionQuoteId,
+            }:null;
+          const currentDecisionQuote=storedDecisionQuote??(quote&&pick.probability!=null&&pick.selection!=="—"?quote:null);
           if(currentDecisionQuote){
             modelMarketsWithQuotes++;
             const tier=bookmakerPreferenceTier(currentDecisionQuote.bookmaker);
@@ -1462,7 +1480,7 @@ export default defineHandler(async(event)=>{
             odds_locked_at:existingCoverage["odds_locked_at"]??now,
             odds_status:existingCoverage["odds_status"]??"CONFIRMED",
             ...buildDecisionQuoteSnapshotCoverage(
-              currentDecisionQuote?toDecisionQuoteSnapshotOption(currentDecisionQuote):null,
+              currentDecisionQuote?(("id" in currentDecisionQuote)?currentDecisionQuote:toDecisionQuoteSnapshotOption(currentDecisionQuote)):null,
               currentDecisionQuote?matchingQuotes.map(toDecisionQuoteSnapshotOption):[],
               now,pick.market,pick.selection,
             ),
