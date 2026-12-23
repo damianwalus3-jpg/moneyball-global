@@ -18,15 +18,15 @@ SELECT
       AND xg.away_expected_goals IS NOT NULL
     THEN 1 ELSE 0
   END AS xg_pair_available,
-  s.archive_source,
+  xg.source AS xg_source,
   f.source AS fixture_source
 FROM mb_european_archive_seasons s
 INNER JOIN mb_european_archive_fixtures f
   ON f.league_id=s.league_id AND f.season=s.season
 LEFT JOIN mb_european_archive_fixture_stats xg
   ON xg.fixture_id=f.fixture_id
-WHERE s.archive_source='API-Football'
-  AND f.source='API-Football'
+WHERE f.source='API-Football'
+  AND (xg.source='API-Football' OR xg.source IS NULL)
   AND s.season>=2024
   AND f.kickoff_at>='2024-01-01T00:00:00.000Z'
   AND f.kickoff_at<strftime('%Y-%m-%dT%H:%M:%fZ','now')
