@@ -439,10 +439,10 @@ export function buildD1CouponLegLookupQueries(
   const pages = chunks.length ? chunks : [[]];
   return pages.map((ids) => ({
     sql:
-      "SELECT cl.id, cl.coupon_id, cl.prediction_id, cl.status, cl.prediction_type, cl.pick " +
-      "FROM coupon_legs cl WHERE cl.owner_id = ? AND (cl.match_id = ?" +
-      (ids.length ? " OR cl.prediction_id IN (" + ids.map(() => "?").join(",") + ")" : "") +
-      ") AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = cl.coupon_id AND c.owner_id = cl.owner_id" +
+      "SELECT id, coupon_id, prediction_id, status, prediction_type, pick " +
+      "FROM coupon_legs WHERE owner_id = ? AND (match_id = ?" +
+      (ids.length ? " OR prediction_id IN (" + ids.map(() => "?").join(",") + ")" : "") +
+      ") AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = coupon_id AND c.owner_id = coupon_legs.owner_id" +
       couponScopeSql(scope) + ")",
     bindings: [ownerId, matchId, ...ids],
   }));
