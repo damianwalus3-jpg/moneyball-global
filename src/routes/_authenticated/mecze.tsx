@@ -1274,7 +1274,16 @@ function Mecze(){
     )}
    </div>
   )}
-  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description={scanScope==="global"?"GLOBAL pobiera dzisiejsze seniorskie ligi i zatwierdzone puchary poza zakresem EUROPA (Europa geograficzna i kraje UEFA). Europę obsługuje osobny tryb EUROPA."":"Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów."} action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
+   {matches.length===0 ? (
+    <EmptyState
+     icon={CalendarDays}
+     title="Brak meczów do analizy"
+     description={scanScope === "global"
+      ? "GLOBAL pobiera dzisiejsze seniorskie ligi i zatwierdzone puchary poza zakresem EUROPA (Europa geograficzna i kraje UEFA). Europę obsługuje osobny tryb EUROPA."
+      : "Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów."}
+     action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}
+    />
+   ) : <div className="grid gap-3">
    {matches.map(match=>{
     const allRowsForMatch=byMatch.get(String(match["id"]))??[];
     const rows=allRowsForMatch.filter(row=>scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row));
