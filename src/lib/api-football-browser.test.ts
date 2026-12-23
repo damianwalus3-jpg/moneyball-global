@@ -5,6 +5,7 @@ import {
   calculateTeamHistoryRequestBudget,
   calculateGlobalTeamHistoryRequestBudget,
   getGlobalTeamHistoryBudgetBlockError,
+  parseApiFootballQuotaStatus,
   shouldRequestGlobalTeamHistory,
   getGlobalTeamHistoryRequestIntervalMs,
   isGlobalHistoryTargetFixture,
@@ -127,6 +128,42 @@ describe("GLOBAL history versus bookmaker pagination", () => {
     expect(shouldRequestGlobalTeamHistory("global", true, false)).toBe(false);
     expect(shouldRequestGlobalTeamHistory("global", false, true)).toBe(false);
     expect(shouldRequestGlobalTeamHistory("europe", true, true)).toBe(false);
+  });
+});
+
+describe("API-Football quota metadata parsing", () => {
+  it("falls back to documented daily quota headers when /status JSON omits request counters", () => {
+    const parsed = parseApiFootballQuotaStatus({}, (name) => ({
+      "x-ratelimit-requests-limit": "75000",
+      "x-ratelimit-requests-remaining": "73970",
+      "X-RateLimit-Remaining": "287",
+    }[name] ?? null));
+    expect(parsed).toEqual({
+      requests_current: 1030,
+      requests_limit_day: 75000,
+      requests_remaining: 73970,
+      requests_per_minute_remaining: 287,
+    });
+  });
+
+  it("prefers authoritative /status JSON and uses headers only for missing values", () => {
+    const parsed = parseApiFootballQuotaStatus({ current: 10, limit_day: 7500 }, (name) => ({
+      "x-ratelimit-requests-limit": "75000",
+      "x-ratelimit-requests-remaining": "74999",
+      "X-RateLimit-Remaining": "281",
+    }[name] ?? null));
+    expect(parsed).toEqual({
+      requests_current: 10,
+      requests_limit_day: 7500,
+      requests_remaining: 7490,
+      requests_per_minute_remaining: 281,
+    });
+  });
+
+  it("leaves quota unverified when both the status JSON and daily headers omit it", () => {
+    const parsed = parseApiFootballQuotaStatus({}, () => null);
+    expect(parsed.requests_remaining).toBeNull();
+    expect(parsed.requests_limit_day).toBeNull();
   });
 });
 
