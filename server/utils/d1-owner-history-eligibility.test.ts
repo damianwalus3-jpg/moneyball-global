@@ -136,17 +136,27 @@ describe("isEligibleOwnerVerifiedGlobalHistoryRecord", () => {
     const openMatchdayChampionship = {
       ...base,
       source: "OpenMatchday",
+      external_id: "om:ENG_2_Championship:2026-12-23:12345",
       country: "England",
       competition: "Championship",
     };
 
     expect(isEligibleOwnerVerifiedGlobalHistoryRecord(openMatchdayChampionship)).toBe(true);
     expect(isEligibleOwnerVerifiedHistoryRecord(openMatchdayChampionship)).toBe(false);
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
+      ...openMatchdayChampionship,
+      external_id: null,
+    })).toBe(false);
 
-    for (const lowerTier of ["National League North", "Isthmian Premier Division", "Southern League Premier Central"]) {
+    for (const [external_id, competition] of [
+      ["om:ENG_3_National-League-North:2026-12-23:12346", "National League North"],
+      ["om:ENG_7_Isthmian-Premier-Division:2026-12-23:12347", "Isthmian Premier Division"],
+      ["om:ENG_3_Southern-League-Premier-Central:2026-12-23:12348", "Southern League Premier Central"],
+    ]) {
       expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
         ...openMatchdayChampionship,
-        competition: lowerTier,
+        external_id,
+        competition,
       })).toBe(false);
     }
   });
