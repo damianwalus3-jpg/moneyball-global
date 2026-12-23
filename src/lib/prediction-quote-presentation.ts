@@ -84,14 +84,20 @@ export function buildPredictionQuotePresentation(
     price_timestamp: coverage["decision_quote_price_timestamp"],
   };
   const hasDecisionQuoteId = String(coverage["decision_quote_id"] ?? "").trim().length > 0;
-  const freshConfirmed = reportedQuoteStatus === "FRESH_CONFIRMED" &&
-    hasDecisionQuoteId && exactMarketSelection && isFreshConfirmedProviderQuote(quoteForValidation, nowMs);
+  const globalAnalysis = input.globalAnalysis;
+  const lockedTimes=[coverage["decision_quote_captured_at"],coverage["decision_quote_provider_polled_at"],coverage["decision_quote_price_timestamp"]].map(value=>Date.parse(String(value??"")));
+  const lockedGlobalSnapshot=globalAnalysis&&reportedQuoteStatus==="FRESH_CONFIRMED"&&hasDecisionQuoteId&&exactMarketSelection&&
+    Number.isFinite(Number(coverage["decision_quote_odds"]))&&Number(coverage["decision_quote_odds"])>1&&
+    String(coverage["decision_quote_bookmaker"]??"").trim().length>0&&
+    String(coverage["decision_quote_phase"]??"").toLowerCase()==="prematch"&&
+    coverage["decision_quote_suspended"]===false&&
+    lockedTimes.every(value=>Number.isFinite(value)&&value<=nowMs);
+  const freshConfirmed = lockedGlobalSnapshot || (reportedQuoteStatus === "FRESH_CONFIRMED" &&
+    hasDecisionQuoteId && exactMarketSelection && isFreshConfirmedProviderQuote(quoteForValidation, nowMs));
   const noFreshQuote = reportedQuoteStatus === "NO_FRESH_QUOTE" ||
     (reportedQuoteStatus === "FRESH_CONFIRMED" && !freshConfirmed);
   const decisionQuoteStatus = freshConfirmed ? "FRESH_CONFIRMED"
     : noFreshQuote ? "NO_FRESH_QUOTE" : reportedQuoteStatus;
-  const globalAnalysis = input.globalAnalysis;
-
   const storedDecisionOdds = finiteNumber(coverage["decision_quote_odds"]);
   const historicalOdds = finiteNumber(input.odds);
   const decisionOdds = freshConfirmed
@@ -107,7 +113,7 @@ export function buildPredictionQuotePresentation(
     : { ev_percent: null, potential_return: null };
 
   const quoteLabel = freshConfirmed
-    ? globalAnalysis ? "Świeży kurs do analizy" : "Świeży kurs do decyzji"
+    ? globalAnalysis ? (lockedGlobalSnapshot ? "Zablokowany kurs ze skanu" : "Świeży kurs do analizy") : "Świeży kurs do decyzji"
     : noFreshQuote
       ? "Brak świeżego kursu"
       : globalAnalysis
@@ -133,7 +139,7 @@ export function buildPredictionQuotePresentation(
   const verdict = String(input.verdict ?? "").toUpperCase();
   const badgeLabel = globalAnalysis
     ? freshConfirmed
-      ? "ANALIZA · KURS POTWIERDZONY"
+      ? (lockedGlobalSnapshot ? "ANALIZA · KURS ZAPISANY" : "ANALIZA · KURS POTWIERDZONY")
       : noFreshQuote
         ? "ANALIZA · BRAK KURSU"
         : "ANALIZA · STATUS KURSU N/D"
@@ -145,7 +151,7 @@ export function buildPredictionQuotePresentation(
   const provider = String(coverage["decision_quote_source"] ?? "").trim();
   const capturedAt = String(coverage["decision_quote_captured_at"] ?? "").trim();
   const quoteDetail = freshConfirmed
-    ? [bookmaker, provider, capturedAt].filter(Boolean).join(" · ")
+    ? [bookmaker, provider, capturedAt, lockedGlobalSnapshot ? "snapshot bez odświeżania do rozpoczęcia meczu" : ""].filter(Boolean).join(" · ")
     : null;
 
   const warning = noFreshQuote
