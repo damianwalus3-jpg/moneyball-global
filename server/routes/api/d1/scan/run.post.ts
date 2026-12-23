@@ -1375,7 +1375,8 @@ export default defineHandler(async(event)=>{
         continue;
       }
       fixturesAnalyzed++;
-      const targetCompetition=globalAnalysisOnly&&isGlobalOpenMatchdayGenericCountry(match.country)?match.competition:undefined;\n      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,targetCompetition),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,targetCompetition),coverage=modelCoverage(home,away);
+      const targetCompetition=globalAnalysisOnly&&isGlobalOpenMatchdayGenericCountry(match.country)?match.competition:undefined;
+      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,targetCompetition),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,targetCompetition),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
       // Global Beta uses the same strict minimum history floor, but never invents
