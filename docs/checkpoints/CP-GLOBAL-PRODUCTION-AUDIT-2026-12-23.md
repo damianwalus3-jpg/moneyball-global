@@ -183,3 +183,59 @@ CI note at checkpoint edit time: an earlier PR head passed (1175-test run was in
 - G4 production live odds data gate: BLOCKED, zero fresh GLOBAL quotes across six eligible fixtures at audit time.
 - PR #512: merged and deployed as fa4569cec59c565ccac680bab130d3cd2b67e0a0; fixes shared-scope rejected prediction handling, corrects GLOBAL scan help copy, and repairs GLOBAL odds cursor quota/resume UI.
 - GLOBAL coupons/settlement rollout: remains disabled pending owner-verified G3, live odds G4 and authenticated end-to-end acceptance.
+
+## Latest verified state — G4 PASS and final production deploy (23 Dec 2026)
+
+This section supersedes earlier checkpoint statements saying G4 was blocked. Historical sections above preserve the chronological audit trail; use this newest section for current gate status.
+
+### PR #515 documentation merge and production redeploy
+
+- PR #515 merged as `12e7076792b4d2d18d0302c1e217881e828a54e6`; docs-only update to preserve PR #514 production verification.
+- Post-merge Moneyball CI run `51393956331`: SUCCESS on exact main SHA `12e70767...`.
+- The first docs-only deploy attempt had a transient network fetch failure while calling Cloudflare after two databases returned "No migrations to apply". Retry of only the deploy job passed; run `51393956475`, attempt 2, job `158796463300`: SUCCESS.
+- All four D1 migration commands on the retry reported no migrations to apply; subsequent D1 health check passed on all four production databases.
+- Latest production Worker version from retry deploy logs: `14da6ceb-cae8-4199-ab64-38e23d059469`.
+- Health read after that deploy: `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds each `ready=true`, 17/17 migrations, no missing tables.
+- The release marker still returns the historical marker `GLOBAL_HISTORY_SCOPE_FIX_2026-12-23_R4`; use Worker version `14da6ceb...` as the deployment identity.
+
+### Production G4 audit — PASS
+
+Read-only workflow: `51394718969` (trigger commit `c104aaf25139fd36e63840c256438b816491f50f`).
+Artifact: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51394718969/artifacts/17688223181
+The workflow read from dedicated production `moneyball-provider-odds-db` (ODDS binding), via SELECT-only SQL and joined `provider_odds` to canonical `matches`. No production writes were performed.
+
+Report generated `2026-12-23T17:29:38.572Z`; Brussels day `2026-12-23`.
+- Raw joined rows: 3,106.
+- GLOBAL rows in query: 1,932.
+- Eligible same-day scheduled GLOBAL fixtures: 17.
+- Fresh, valid quote rows today: 1,435.
+- Fresh GLOBAL fixtures: 17/17.
+- Fresh bookmakers: 10 — 1xBet, Bet365, BetVictor, Betano, Betfair, Dafabet, Marathonbet, Pinnacle, SBO, William Hill.
+- Provider fixture IDs matched: 17.
+- Complete 1X2 fixture/provider/bookmaker triplets: 133.
+- Fixtures with a complete 1X2 triplet: 17/17.
+- All rejection counts for missing provider/fixture/bookmaker, excluded provider, invalid odds/market/selection, prematch/suspension, missing/stale/future capture, poll and price timestamps were zero.
+- 1,671 rows were correctly excluded as not GLOBAL or not today; this is a scope filter, not an odds-quality rejection.
+- Quote freshness contract: max age 360 minutes, requires capture and provider-poll timestamps, valid non-future price timestamp (six-hour policy; OddsPapi uses its production-specific price timestamp rule), named bookmaker, supported market, prematch and unsuspended.
+- Audit gate verdict: `PASS`.
+
+This is an operational point-in-time market-data gate, not a profitability claim. The audit explicitly notes each candidate still needs a fresh quote for its exact model market/selection, with its own probability and EV >= +3%. The 98 model observations from the earlier Android scan do not automatically become 98 eligible tips solely because the broad G4 feed is healthy.
+
+### Remaining gates and safe state
+
+- G4: PASS at the above audit time.
+- Owner-verified GLOBAL G3: NOT PASSED. The Android scan had 0/98 API-Football team-history calls and 0 browser history results; only 7 prematch fixtures had sufficient same-country model history and 12 lacked enough history. Shared/public OpenFootball archive rows are research-only and do not substitute for owner-verified API-Football history.
+- G6: NOT PASSED. No authenticated end-to-end GLOBAL prediction-to-coupon and verified result settlement acceptance has been demonstrated.
+- Production source constant remains `GLOBAL_COUPON_GENERATION_ENABLED=false`. Do not enable until owner-verified G3 and G6 independently pass in addition to this live G4 PASS. Do not write test coupons into production or relax evidence/quote/EV thresholds.
+- PR #514 code is live and reports exact fresh quote coverage per model market/selection, markets without fresh quotes, raw EV split around +3%, and corrected API-Football quota diagnostics. Missing /status JSON request counters can fall back to documented daily quota headers; unknown quota state is not mislabeled as confirmed RATE_LIMIT.
+- The exact market/selection diagnostic is only produced in the new scan summary after the updated page runs another authenticated scan. Do not run a scan blindly during a provider cooldown; use only the user's saved browser key, do not request it in chat, and obey confirmed quota.
+- Public archive benchmark run `51394718978` was still running when this checkpoint was written. It is not owner G3 even if it later passes.
+
+### Next handoff
+
+1. Confirm this latest checkpoint commit is merged to main.
+2. Run a fresh post-deploy GLOBAL scan only when API-Football local subscription and daily/minute quota are confirmed and available; inspect exact quote-to-market/selection and raw EV counters for each of the 98 candidates.
+3. Build sufficient owner-verified same-country team history (minimum four verified results per side, coverage >=55%); rerun owner-source G3 with independent validation/holdout evidence.
+4. Implement and pass G6 in an authenticated, verified environment without creating fake production coupons.
+5. Keep Global coupon writing disabled until all three gates G3/G4/G6 pass.
+
