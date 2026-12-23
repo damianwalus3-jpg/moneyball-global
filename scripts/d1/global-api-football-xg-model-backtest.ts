@@ -79,7 +79,6 @@ function finiteXg(value: unknown): number | null {
 function parseTargets(rows: RecordValue[]): { targets: Target[]; duplicates: number; xgCompleteRaw: number } {
   const byFixture = new Map<string, Target>();
   const conflicts = new Set<string>();
-  let xgCompleteRaw = 0;
   for (const row of rows) {
     const fixtureId = text(row["fixture_id"]);
     const country = text(row["country"]);
@@ -89,9 +88,9 @@ function parseTargets(rows: RecordValue[]): { targets: Target[]; duplicates: num
     const kickoff = text(row["kickoff_at"]);
     const homeScore = integer(row["fulltime_home"]);
     const awayScore = integer(row["fulltime_away"]);
-    const archiveSource = text(row["archive_source"]);
+    const xgSource = text(row["xg_source"]);
     const fixtureSource = text(row["fixture_source"]);
-    if (archiveSource !== "API-Football" || fixtureSource !== "API-Football" ||
+    if ((xgSource != null && xgSource !== "API-Football") || fixtureSource !== "API-Football" ||
         !fixtureId || !country || !competition || !home || !away || home === away ||
         !kickoff || !Number.isFinite(Date.parse(kickoff)) ||
         homeScore == null || homeScore < 0 || awayScore == null || awayScore < 0 ||
@@ -101,7 +100,6 @@ function parseTargets(rows: RecordValue[]): { targets: Target[]; duplicates: num
     if (!isEligibleApiFootballGlobalTargetCompetition(country, competition, competitionType)) continue;
     const homeXg = finiteXg(row["home_expected_goals"]);
     const awayXg = finiteXg(row["away_expected_goals"]);
-    if (homeXg != null && awayXg != null && Number(row["xg_pair_available"]) === 1) xgCompleteRaw += 1;
     const target: Target = {
       id: "API_FOOTBALL_ARCHIVE:" + fixtureId,
       fixture_id: fixtureId,
@@ -131,7 +129,7 @@ function parseTargets(rows: RecordValue[]): { targets: Target[]; duplicates: num
     Date.parse(String(a.kickoff_at)) - Date.parse(String(b.kickoff_at)) ||
     a.fixture_id.localeCompare(b.fixture_id)
   );
-  return { targets, duplicates: conflicts.size, xgCompleteRaw };
+  return { targets, duplicates: conflicts.size };
 }
 function split<T>(rows: T[]) {
   const devEnd = Math.floor(rows.length * 0.6);
