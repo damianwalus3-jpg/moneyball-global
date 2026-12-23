@@ -6,6 +6,7 @@ import {
 } from "../../server/utils/d1-prediction-engine";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
+import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "../../server/utils/d1-global-beta-analysis";
 
 type RecordValue = Record<string, unknown>;
 interface Target extends Omit<HistoricalMatchRow, "country" | "competition" | "kickoff_at" | "home_team" | "away_team" | "home_score" | "away_score"> {
