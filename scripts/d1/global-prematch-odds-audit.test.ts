@@ -31,8 +31,31 @@ describe("GLOBAL prematch odds audit", () => {
     }));
     const result = auditGlobalPrematchQuotes(rows, now);
     expect(result.gate).toBe("PARTIAL_INSUFFICIENT_GLOBAL_FIXTURE_COVERAGE");
-    expect(result.counts.fresh_valid_quote_rows_today).toBe(3);
+    expect(result.counts.fresh_valid_quote_rows_in_window).toBe(3);
     expect(result.counts.complete_1x2_fixture_provider_bookmaker_triplets).toBe(1);
+  });
+
+  it("includes scheduled GLOBAL fixtures later in the seven-day window but excludes fixtures beyond it", () => {
+    const rows = ["1", "X", "2"].map((selection, i) => ({
+      ...base,
+      id: "future-" + i,
+      match_id: "future-match",
+      provider_fixture_id: "9010",
+      kickoff_at: "2026-12-28T12:00:00.000Z",
+      mapped_selection: selection,
+    })).concat(["1", "X", "2"].map((selection, i) => ({
+      ...base,
+      id: "outside-" + i,
+      match_id: "outside-match",
+      provider_fixture_id: "9020",
+      kickoff_at: "2027-01-02T12:00:00.000Z",
+      mapped_selection: selection,
+    })));
+    const result = auditGlobalPrematchQuotes(rows, now);
+    expect(result.counts.global_scheduled_fixtures_next_7_days).toBe(1);
+    expect(result.counts.fresh_global_fixtures).toBe(1);
+    expect(result.counts.complete_1x2_fixture_provider_bookmaker_triplets).toBe(1);
+    expect(result.audit_window.horizon_days).toBe(7);
   });
 
   it("fails closed for stale, suspended, missing-bookmaker, women, youth and unknown-country rows", () => {
@@ -46,7 +69,7 @@ describe("GLOBAL prematch odds audit", () => {
     ];
     const result = auditGlobalPrematchQuotes(rows, now);
     expect(result.gate).toBe("BLOCKED_NO_FRESH_GLOBAL_PREMATCH_QUOTES");
-    expect(result.counts.fresh_valid_quote_rows_today).toBe(0);
+    expect(result.counts.fresh_valid_quote_rows_in_window).toBe(0);
   });
 
   it("requires three eligible current fixtures and three separate 1X2 triplets for full G4 readiness", () => {
