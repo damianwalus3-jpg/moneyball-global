@@ -519,6 +519,13 @@ function Mecze(){
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" +"+count).join(", ");
    if(result.global_analysis_only){
     toast.success("GLOBAL BETA · "+result.matches_found+" meczów światowych · przedmeczowe: "+(result.global_analysis_fixtures_analyzed??coverage?.analyzed??0)+" · live/zakończone: "+(result.global_analysis_fixtures_not_pre_match??coverage?.not_pre_match??0)+" · wyliczone rynki modelu: "+(result.global_analysis_markets??0)+" · prognozy utworzone: "+(result.global_analysis_forecasts_created??0)+" · zaktualizowane: "+(result.global_analysis_forecasts_updated??0)+" · z wystarczającą historią: "+(result.global_analysis_fixtures_with_history??0)+" · bez historii: "+(result.global_analysis_fixtures_without_history??0)+" · kursy i kupony pominięte.");
+    if(result.global_openmatchday_history){
+     const archive=result.global_openmatchday_history,imported=archive.import;
+     toast.info("Archiwum OpenMatchday · wykorzystano "+archive.fixtures_read+" rekordów historycznych · dodano do modelu "+archive.fixtures_added+" · zaimportowano teraz "+(imported?.fixtures_saved??0)+" wyników z "+(imported?.files_imported??0)+" plików · sprawdzono "+(imported?.eligible_competitions??0)+" dozwolonych rozgrywek.");
+     if(archive.import_error||imported?.errors.length){
+      toast.info("Archiwum publiczne jest częściowo niedostępne: "+(archive.import_error??imported?.errors.join(" | ")??"błąd źródła")+". Dotychczas zapisane wyniki pozostają dostępne.");
+     }
+    }
     if(result.history_sync){
      toast.info("Historia API-Football · zapisano "+result.history_sync.results_saved+" wyników · zapytania "+result.history_sync.teams_requested+"/"+result.history_sync.teams_total+" · cache "+result.history_sync.cached_teams+" · oczekuje "+result.history_sync.teams_pending+(result.history_sync.skipped_reason?" · "+result.history_sync.skipped_reason:"")+".");
     }
@@ -657,7 +664,7 @@ function Mecze(){
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
   <PageHeader eyebrow={scanScope==="global"?"Global Beta · terminarz światowy · analiza eksperymentalna":"Terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
-   description={scanScope==="global"?"GLOBAL BETA: światowe krajowe ligi i puchary seniorów mężczyzn oraz wybrane rozgrywki klubowe. Ten tryb pobiera terminarz i analizuje tylko zweryfikowaną historię tej samej drużyny i kraju; nie pobiera kursów, nie zatwierdza typów i nie generuje kuponów.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
+   description={scanScope==="global"?"GLOBAL BETA: światowe ligi krajowe, zatwierdzone puchary seniorów mężczyzn i wybrane rozgrywki klubowe. Korzysta ze wspólnej historii D1, archiwum OpenMatchday (aktualizacja raz dziennie) i europejskiego archiwum, z dopasowaniem kraju oraz dokładnej rozgrywki kontynentalnej. Tryb analityczny nie pobiera kursów, nie zatwierdza typów i nie generuje kuponów. Dane OpenMatchday: użycie osobiste i niekomercyjne, ze wskazaniem źródła: github.com/oladeeayo/open-matchday.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
    actions={<div className="flex flex-col items-end gap-1">
     <div className="flex gap-1">
      <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>{setScanScope("europe");setGlobalHistoryEnabled(false);}} disabled={scan.isPending}>Europa</Button>
@@ -679,7 +686,7 @@ function Mecze(){
     <Badge variant={apiKeySaved?"success":"warning"}>{apiKeySaved?"ZAPISANY":"WYMAGANY"}</Badge>
    </summary>
    <div className="space-y-3 border-t border-border p-3 sm:p-4">
-    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"Global Beta pobiera terminarz niezależnie z FootyNomad, gdy API-Football jest niedostępne, ma cooldown lub nie ma lokalnego klucza. Zapisany klucz umożliwia dodatkowe uzupełnianie do 20 ostatnich zakończonych meczów na drużynę (od 2025 r.), maksymalnie 10 zapytań /fixtures?team=... na skan i tylko przy potwierdzonych limitach API. Nie pobiera kursów ani prognoz Pro.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
+    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"Global Beta pobiera terminarz niezależnie z FootyNomad, gdy API-Football jest niedostępne, ma cooldown lub nie ma lokalnego klucza. Historię uzupełnia wspólne archiwum OpenMatchday (publiczne CSV, aktualizacja raz dziennie) i europejskie archiwum D1. Zapisany klucz umożliwia dodatkowo do 10 zapytań historii API-Football na skan, tylko przy aktywnej subskrypcji i potwierdzonych limitach. Nie pobiera kursów ani prognoz Pro.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
     <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
     <div className="flex flex-wrap items-center gap-2">
      <Button size="sm" onClick={saveKey} disabled={!apiKeyInput.trim()}>Zapisz na tym urządzeniu</Button>
