@@ -386,12 +386,13 @@ describe("shared European archive history integration", () => {
     expect(merged.rows).toHaveLength(1);
     expect(merged.rows[0]?.id).toBe("verified-2025-07-25");
   });
-  it("uses a 17-match per-team archive limit for GLOBAL while retaining Europe's default 80", async () => {
+  it("uses the 2024+ 17-match archive window for GLOBAL while retaining Europe's 2025+ 80-match window", async () => {
     let sql = "";
+    let bindings: unknown[] = [];
     const db = {
       prepare(query: string) {
         sql = query;
-        return { bind() { return { async all<T>() { return { results: [], success: true } as {results:T[];success:boolean}; } }; } };
+        return { bind(...values: unknown[]) { bindings = values; return { async all<T>() { return { results: [], success: true } as {results:T[];success:boolean}; } }; } };
       },
     } as unknown as D1DatabaseBinding;
     const target = [{
@@ -403,6 +404,8 @@ describe("shared European archive history integration", () => {
     }];
     const global = await readD1EuropeanArchiveHistory(db, target, "GLOBAL_ARCHIVE", 17);
     expect(sql).toContain("team_rank<=17");
+    expect(bindings[1]).toBe("2024-01-01T00:00:00.000Z");
+    expect(global.history_start_date).toBe("2024-01-01");
     expect(global.max_matches_per_team).toBe(17);
 
     const europe = await readD1EuropeanArchiveHistory(db, [{
@@ -413,6 +416,8 @@ describe("shared European archive history integration", () => {
       kickoff_at: "2026-12-10T20:00:00.000Z",
     }]);
     expect(sql).toContain("team_rank<=80");
+    expect(bindings[1]).toBe("2025-01-01T00:00:00.000Z");
+    expect(europe.history_start_date).toBe("2025-01-01");
     expect(europe.max_matches_per_team).toBe(80);
   });
 

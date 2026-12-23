@@ -11,6 +11,9 @@ on:
       - "scripts/d1/global-public-archive-model-backtest.ts"
       - "server/utils/d1-prediction-engine.ts"
       - "server/utils/d1-global-beta-analysis.ts"
+      - "server/utils/d1-european-archive-history.ts"
+      - "supabase/functions/_shared/domestic-league-scope.ts"
+
   workflow_dispatch:
 
 permissions:

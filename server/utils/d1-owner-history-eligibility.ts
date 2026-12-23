@@ -5,7 +5,7 @@ import {
   isEligibleDomesticTopTwoLeague,
   isEligibleOpenMatchdayTier,
 } from "../../supabase/functions/_shared/domestic-league-scope";
-import { EUROPEAN_ARCHIVE_HISTORY_START_AT } from "./d1-european-archive-history";
+import { EUROPEAN_ARCHIVE_HISTORY_START_AT, GLOBAL_ARCHIVE_HISTORY_START_AT } from "./d1-european-archive-history";
 
 export type OwnerVerifiedHistoryScope = "europe" | "global";
 
@@ -30,11 +30,11 @@ export function getOwnerVerifiedHistorySources(
     : EUROPEAN_OWNER_HISTORY_SOURCES;
 }
 
-/** Keep GLOBAL and EUROPA model-history reads on the same validated 2025 archive window. */
+/** GLOBAL may use the approved 2024+ world archive; EUROPA keeps its existing 2025+ window. */
 export function getOwnerVerifiedHistoryStartAt(
-  _scanScope: OwnerVerifiedHistoryScope,
+  scanScope: OwnerVerifiedHistoryScope,
 ): string {
-  return EUROPEAN_ARCHIVE_HISTORY_START_AT;
+  return scanScope === "global" ? GLOBAL_ARCHIVE_HISTORY_START_AT : EUROPEAN_ARCHIVE_HISTORY_START_AT;
 }
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 import {

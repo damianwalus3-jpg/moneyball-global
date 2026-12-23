@@ -471,10 +471,11 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(isGlobalHistoryTargetFixture({}, now)).toBe(false);
   });
 
-  it("uses the shared 2025 history cutoff for Global Beta fallback results", () => {
+  it("uses the approved 2024 history cutoff for Global Beta fallback results", () => {
     const now = Date.parse("2026-12-23T12:00:00.000Z");
-    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2024-12-31T23:59:59.000Z"), now)).toBe(false);
-    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2025-01-01T00:00:00.000Z"), now)).toBe(true);
+    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2023-12-31T23:59:59.000Z"), now)).toBe(false);
+    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2024-01-01T00:00:00.000Z"), now)).toBe(true);
+    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2024-12-31T23:59:59.000Z"), now)).toBe(true);
     expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2026-12-23T12:00:01.000Z"), now)).toBe(false);
     expect(isEligibleGlobalTeamHistoryTimestamp(Number.NaN, now)).toBe(false);
   });
@@ -750,7 +751,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       request_budget: 2, request_interval_ms: 500, account_plan: "Pro",
       daily_quota_limit: 7_500, daily_quota_remaining: 7_489, minute_quota_remaining: 6,
     });
-    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v3.2810.country.brazil")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v4.2810.country.brazil")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
     expect(JSON.stringify(result)).not.toContain("private@example.test");
   });
@@ -789,7 +790,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3850&league=1810&season=2026&last=17");
     expect(result.api_football_history).toHaveLength(2);
     expect(result.api_football_history?.map(row => String(row["external_id"])).sort()).toEqual(["7101", "7104"]);
-    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v3.2850.exact.world.1810.2026")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v4.2850.exact.world.1810.2026")).not.toBeNull();
   });
 
   it("normalizes Türkiye country aliases while accepting same-country league history for a Turkish cup target", async () => {
