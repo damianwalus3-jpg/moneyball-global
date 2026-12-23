@@ -1014,12 +1014,12 @@ async function fetchAllBookmakerOdds(
 }
 
 const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
-const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v3.";
+const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v4.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 100;
-const GLOBAL_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
+const GLOBAL_TEAM_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 
-/** Global fallback history follows the same validated date window as the shared D1 history. */
+/** Global fallback history uses the approved 2024+ window; cache v4 invalidates narrower 2025-only entries. */
 export function isEligibleGlobalTeamHistoryTimestamp(kickoffAtMs: number, nowMs = Date.now()): boolean {
   return Number.isFinite(kickoffAtMs) && Number.isFinite(nowMs) &&
     kickoffAtMs >= Date.parse(GLOBAL_TEAM_HISTORY_START_AT) && kickoffAtMs < nowMs;
