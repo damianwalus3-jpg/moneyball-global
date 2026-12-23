@@ -1,4 +1,4 @@
-import { isEligibleApiFootballDomesticSeniorLeague, isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition } from "./domestic-league-scope.ts";
+import { isEligibleApiFootballDomesticSeniorLeague, isEligibleApiFootballGlobalSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligibleOpenMatchdayTier, isUefaNationsLeagueCompetition, getGlobalCompetitionTypeFromName } from "./domestic-league-scope.ts";
 
 Deno.test("raw source inventory includes senior men's domestic leagues at every tier", () => {
   const accepted: Array<[string,string]> = [
@@ -273,3 +273,30 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
   }
 });
 
+
+
+Deno.test("FootyNomad competition labels classify known cup markers before the explicit GLOBAL allowlist", () => {
+  const cases: Array<[string, "Cup" | "League"]> = [
+    ["Premier League", "League"],
+    ["J1 League", "League"],
+    ["Greek Cup", "Cup"],
+    ["Emperor's Cup", "Cup"],
+    ["Türkiye Kupası", "Cup"],
+    ["Copa do Brasil", "Cup"],
+    ["DFB Pokal", "Cup"],
+    ["Cup", "Cup"],
+  ];
+  for (const [label, expected] of cases) {
+    const actual = getGlobalCompetitionTypeFromName(label);
+    if (actual !== expected) throw new Error(`Unexpected type for ${label}: ${actual}`);
+  }
+  if (isEligibleApiFootballGlobalTargetCompetition("Greece", "Cup", getGlobalCompetitionTypeFromName("Cup"))) {
+    throw new Error("An ambiguous generic Cup label must remain excluded by the allowlist");
+  }
+  if (!isEligibleApiFootballGlobalTargetCompetition("Greece", "Greek Cup", getGlobalCompetitionTypeFromName("Greek Cup"))) {
+    throw new Error("A named approved Greek domestic cup should be accepted");
+  }
+  if (!isEligibleApiFootballGlobalTargetCompetition("Japan", "Emperor's Cup", getGlobalCompetitionTypeFromName("Emperor's Cup"))) {
+    throw new Error("A named approved Japanese cup should be accepted");
+  }
+});

@@ -166,6 +166,31 @@ describe("Global Beta persisted fixture mapping", () => {
     }), "2026-12-22")).not.toBeNull();
   });
 
+  it("classifies and admits named approved domestic cups in GLOBAL persisted feeds", () => {
+    expect(mapPersistedDailyGlobalFixture(stored({
+      country: "Greece",
+      competition: "Greek Cup",
+      home_team: "Olympiacos",
+      away_team: "Panathinaikos",
+    }), "2026-12-22")).not.toBeNull();
+    expect(mapPersistedDailyGlobalFixture(stored({
+      country: "Turkey",
+      competition: "Türkiye Kupası",
+      home_team: "Besiktas",
+      away_team: "Trabzonspor",
+    }), "2026-12-22")).not.toBeNull();
+    expect(mapPersistedDailyGlobalFixture(stored({
+      country: "Japan",
+      competition: "Emperor's Cup",
+      home_team: "Kashima Antlers",
+      away_team: "Urawa Reds",
+    }), "2026-12-22")).not.toBeNull();
+    expect(mapPersistedDailyGlobalFixture(stored({
+      country: "Greece",
+      competition: "Cup",
+    }), "2026-12-22")).toBeNull();
+  });
+
   it("keeps explicit continental club competitions but rejects unknown world events and national friendlies", () => {
     expect(mapPersistedDailyGlobalFixture(stored({
       country: "World",

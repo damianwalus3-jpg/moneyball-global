@@ -447,7 +447,7 @@ function Mecze(){
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
- const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(false);
+ const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null)=>{
   const attemptKey=scanRunId??brusselsDateKey();
@@ -660,11 +660,11 @@ function Mecze(){
    actions={<div className="flex flex-col items-end gap-1">
     <div className="flex gap-1">
      <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>{setScanScope("europe");setGlobalHistoryEnabled(false);}} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Europa</Button>
-     <Button size="sm" variant={scanScope==="global"?"default":"outline"} onClick={()=>setScanScope("global")} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Global · Beta</Button>
+     <Button size="sm" variant={scanScope==="global"?"default":"outline"} onClick={()=>{setScanScope("global");setGlobalHistoryEnabled(true);}} disabled={scan.isPending||oddsContinuation.pending||oddsContinuation.blockedReason!==null}>Global · Beta</Button>
     </div>
     {scanScope==="global"&&<label className="flex w-full items-start gap-2 rounded-lg border border-border p-2 text-left text-xs leading-5">
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
-     <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Opcjonalne zapytania do historii ostatnich 10 meczów drużyn. Maksymalnie 10 zapytań historii na skan, tylko przy potwierdzonym limicie dziennym i minutowym; cache 12 godzin. Nie pobiera kursów ani nie tworzy kuponów.</span>
+     <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Uzupełnia historię ostatnich 20 meczów każdej drużyny w dokładnie tej samej lidze/pucharze i sezonie. Maksymalnie 10 zapytań na ręczny skan; tylko przy aktywnej subskrypcji i potwierdzonych limitach dziennym oraz minutowym. Cache 12 godzin. Zużywa limit API-Football, ale nie pobiera kursów ani nie tworzy kuponów.</span>
     </label>}
     <Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null||(scanScope==="global"&&oddsContinuation.pending)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":scanScope==="global"?(globalHistoryEnabled?"Uruchom Global Beta + historię":"Uruchom Global Beta"):oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
     {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}

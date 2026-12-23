@@ -4,7 +4,7 @@ import { runD1StatementBatches } from "../../../../utils/d1-write-batches";
 import { persistD1ApiFootballHistoryRows } from "../../../../utils/d1-api-football-history-persistence";
 import { footyNomadSectionAt } from "../../../../../supabase/functions/_shared/footynomad-section";
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../../../supabase/functions/_shared/geographic-europe";
-import { isEligibleApiFootballSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleDomesticSeniorLeague } from "../../../../../supabase/functions/_shared/domestic-league-scope";
+import { isEligibleApiFootballSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleDomesticSeniorLeague, getGlobalCompetitionTypeFromName } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
@@ -66,8 +66,9 @@ async function readFixtures(day:string,scanScope:"europe"|"global"="europe"):Pro
     const section=footyNomadSectionAt(html,m.index);
     const country=section.countryHtml?clean(section.countryHtml).replace(/\s+\d+$/,"").trim():"";
     const competition=clean((section.summaryHtml.match(/href=["']\/league\/[^"']+["'][^>]*>([\s\S]*?)<\/a>/i)??[])[1]??"");
+    const globalCompetitionType=scanScope==="global"?getGlobalCompetitionTypeFromName(competition):"League";
     if(!country||!(scanScope==="global"
-      ?isEligibleApiFootballGlobalTargetCompetition(country,competition,"League")
+      ?isEligibleApiFootballGlobalTargetCompetition(country,competition,globalCompetitionType)
       :(isGeographicEuropeCountry(country)&&isEligibleDomesticSeniorLeague(country,competition))))continue;
     if(isExcludedSeniorTeam(home)||isExcludedSeniorTeam(away)||isWomensTeam(home+" "+away+" "+competition))continue;
     const kickoff=new Date(time);if(!Number.isFinite(kickoff.getTime()))continue;
@@ -1191,7 +1192,21 @@ export default defineHandler(async(event)=>{
     let importDiagnostic:OddsImportStats|null=null;
     let oddsProviderStats:OddsPapiImportStats|null=null;
     const oddsPapiKeyConfigured=!globalAnalysisOnly&&isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
-    if(browserMode&&globalAnalysisOnly){
+    if(browserMode&&globalAnalysisOnly&&browserFixtureError){
+      // A deliberately skipped odds feed must never hide a real fixture-provider
+      // failure. Keep the fixture failure visible while the scan uses FootyNomad.
+      const code=String(browserFixtureError["code"]??"PROVIDER_ERROR");
+      const messages:Record<string,string>={
+        RATE_LIMIT:"API-Football jest w cooldownie lub zgłosiło limit. GLOBAL użył awaryjnego terminarza FootyNomad; zapytania API-Football nie zostały ponowione.",
+        AUTHENTICATION_ERROR:"API-Football odrzuciło lokalny klucz. GLOBAL użył awaryjnego terminarza FootyNomad.",
+        PLAN_ACCESS:"Subskrypcja API-Football nie obejmuje żądanego terminarza. GLOBAL użył awaryjnego terminarza FootyNomad.",
+        NETWORK_ERROR:"Nie udało się połączyć z API-Football. GLOBAL użył awaryjnego terminarza FootyNomad.",
+        INVALID_RESPONSE:"API-Football zwróciło nieprawidłowy terminarz. GLOBAL użył awaryjnego terminarza FootyNomad.",
+        PROVIDER_ERROR:"API-Football nie dostarczyło terminarza. GLOBAL użył awaryjnego terminarza FootyNomad.",
+      };
+      apiStatus="provider_error";
+      apiDiagnostic={code:messages[code]?code:"PROVIDER_ERROR",message:messages[code]??messages["PROVIDER_ERROR"]!,http_status:nullableApiNumber(browserFixtureError["http_status"])};
+    }else if(browserMode&&globalAnalysisOnly){
       // GLOBAL Beta is deliberately analysis-only: odds are not requested or imported.
       // Report that policy explicitly instead of interpreting the intentional 0/0
       // odds pages as an incomplete API-Football pagination failure.

@@ -978,7 +978,7 @@ async function fetchAllBookmakerOdds(
 }
 
 const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
-const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v1.";
+const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v2.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 10;
 const GLOBAL_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
@@ -1038,14 +1038,36 @@ async function fetchRecentTeamHistory(
   };
   requestsUsed: number;
 }> {
-  const teams = new Map<number, string>();
+  type TeamHistoryLookup = {
+    teamId: number;
+    teamName: string;
+    leagueId: number | null;
+    season: number | null;
+    cacheKey: string;
+  };
+  const lookups = new Map<string, TeamHistoryLookup>();
   for (const item of fixtures) {
-    const values: Record<string, unknown> = asFixtureRecord(item["teams"]) ? item["teams"] as Record<string, unknown> : {};
+    const teams = asFixtureRecord(item["teams"]) ? item["teams"] as Record<string, unknown> : {};
+    const league = asFixtureRecord(item["league"]) ? item["league"] as Record<string, unknown> : {};
+    const leagueIdValue = Number(league["id"]);
+    const seasonValue = Number(league["season"]);
+    const leagueId = scanScope === "global" && Number.isSafeInteger(leagueIdValue) && leagueIdValue > 0
+      ? leagueIdValue : null;
+    const season = scanScope === "global" && Number.isSafeInteger(seasonValue) && seasonValue >= 2025
+      ? seasonValue : null;
+    // GLOBAL history is requested per team + exact competition + season.
+    // A team-only last=20 query can be dominated by its cup/continental matches
+    // and then fail the model's same-country/exact-competition evidence gate.
+    if (scanScope === "global" && (leagueId == null || season == null)) continue;
     for (const side of ["home", "away"]) {
-      const team: Record<string, unknown> = asFixtureRecord(values[side]) ? values[side] as Record<string, unknown> : {};
+      const team = asFixtureRecord(teams[side]) ? teams[side] as Record<string, unknown> : {};
       const id = Number(team["id"]);
       const name = String(team["name"] ?? "").trim();
-      if (Number.isSafeInteger(id) && id > 0 && name) teams.set(id, name);
+      if (!Number.isSafeInteger(id) || id <= 0 || !name) continue;
+      const cacheKey = scanScope === "global"
+        ? String(id) + "." + String(leagueId) + "." + String(season)
+        : String(id);
+      lookups.set(cacheKey, { teamId: id, teamName: name, leagueId, season, cacheKey });
     }
   }
 
@@ -1056,11 +1078,11 @@ async function fetchRecentTeamHistory(
   let cached = 0;
   let requestsUsed = 0;
   let error: BrowserOddsError | undefined;
-  const missing: Array<[number, string]> = [];
+  const missing: TeamHistoryLookup[] = [];
 
-  for (const [id] of teams) {
+  for (const lookup of lookups.values()) {
     const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
-    const raw = storage()?.getItem(cachePrefix + id);
+    const raw = storage()?.getItem(cachePrefix + lookup.cacheKey);
     let value: Record<string, unknown> | null = null;
     try {
       const parsed = raw ? JSON.parse(raw) : null;
@@ -1079,7 +1101,7 @@ async function fetchRecentTeamHistory(
         if (fixtureId) rows.set(fixtureId, row);
       }
     } else {
-      missing.push([id, teams.get(id)!]);
+      missing.push(lookup);
     }
   }
 
@@ -1109,7 +1131,7 @@ async function fetchRecentTeamHistory(
     };
   }
 
-  for (const [id] of missing.slice(0, budget)) {
+  for (const lookup of missing.slice(0, budget)) {
     try {
       if (requested > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
@@ -1118,11 +1140,15 @@ async function fetchRecentTeamHistory(
       // remaining quota shown to the user is not overstated.
       requested++;
       requestsUsed++;
-      const body = await requestProviderPayload(
-        key,
-        "/fixtures?team=" + encodeURIComponent(String(id)) +
-          "&last=" + (scanScope === "global" ? GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM : 10) + "&timezone=" + encodeURIComponent("Europe/Brussels"),
-      );
+      const historyUrl = scanScope === "global"
+        ? "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
+          "&league=" + encodeURIComponent(String(lookup.leagueId)) +
+          "&season=" + encodeURIComponent(String(lookup.season)) +
+          "&last=" + GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM +
+          "&timezone=" + encodeURIComponent("Europe/Brussels")
+        : "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
+          "&last=10&timezone=" + encodeURIComponent("Europe/Brussels");
+      const body = await requestProviderPayload(key, historyUrl);
       const accepted: Array<Record<string, unknown>> = [];
       for (const raw of body.response as unknown[]) {
         if (!asFixtureRecord(raw)) continue;
@@ -1140,11 +1166,13 @@ async function fetchRecentTeamHistory(
         const hs = Number(goals["home"]);
         const as = Number(goals["away"]);
         const leagueType = String(league["type"] ?? "").trim();
+        const sameRequestedCompetition = scanScope !== "global" ||
+          (Number(league["id"]) === lookup.leagueId && Number(league["season"]) === lookup.season);
         const eligibleCompetition = scanScope === "global"
           ? isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)
           : isEuropeanFootballCountry(country) &&
             isEligibleApiFootballSeniorCompetition(country, competition, "league");
-        if (!externalId || !home || !away || !country || !competition ||
+        if (!externalId || !home || !away || !country || !competition || !sameRequestedCompetition ||
             !Number.isFinite(kickoff.getTime()) || kickoff.getTime() >= Date.now() ||
             (scanScope === "global" && !isEligibleGlobalTeamHistoryTimestamp(kickoff.getTime())) ||
             !["FT", "AET", "PEN"].includes(status) || !Number.isInteger(hs) || !Number.isInteger(as) ||
@@ -1153,7 +1181,7 @@ async function fetchRecentTeamHistory(
 
         accepted.push({
           external_id: externalId,
-          team_id: String(id),
+          team_id: String(lookup.teamId),
           competition,
           league_type: leagueType,
           country,
@@ -1167,14 +1195,14 @@ async function fetchRecentTeamHistory(
       received += (body.response as unknown[]).length;
       for (const row of accepted) {
         const fixtureId = String(row["external_id"]);
-        rows.set(fixtureId, row);
+        if (fixtureId) rows.set(fixtureId, row);
       }
       completed++;
       try {
         const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
-        storage()?.setItem(cachePrefix + id, JSON.stringify({ cachedAt: Date.now(), rows: accepted }));
+        storage()?.setItem(cachePrefix + lookup.cacheKey, JSON.stringify({ cachedAt: Date.now(), rows: accepted }));
       } catch {
-        // A blocked/full localStorage cannot stop the scan; this team will be retried.
+        // A blocked/full localStorage cannot stop the scan; this team/competition will be retried.
       }
     } catch (caught) {
       error = providerError(caught);
@@ -1186,7 +1214,7 @@ async function fetchRecentTeamHistory(
   return {
     rows: [...rows.values()],
     stats: {
-      teams_total: teams.size,
+      teams_total: lookups.size,
       teams_requested: requested,
       teams_pending: pending,
       fixtures_received: received,
@@ -1778,15 +1806,14 @@ export async function prepareBrowserApiFootballScanInput(
         history.stats.error = accountError;
       }
     }
-    const historyRequestsUsed = history?.requestsUsed ?? 0;
-    const oddsAccount = account ? {
-      ...account,
-      requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - historyRequestsUsed),
-      requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - historyRequestsUsed),
-    } : null;
-    const bookmakerCatalog = await fetchBookmakerCatalog(key, false);
-    const odds = await fetchAllBookmakerOdds(key, date, oddsAccount, fixtureData.fixtures, "global");
-    const oddsCoverage = collectOddsCoverage(fixtureData.fixtures);
+    // Global Beta is analysis-only. Do not query odds, bookmaker catalogues,
+    // fixture probes or odds pagination at all; this also preserves the user's
+    // API-Football quota exclusively for the explicitly requested team history.
+    const emptyFixtureProbes: ApiFootballFixtureOddsProbeStats = {
+      candidates: 0, attempted: 0, returned: 0, empty: 0, bookmaker_rows: 0,
+      pages_fetched: 0, pages_total: 0, skipped_cooldown: 0, skipped_quota: 0,
+      deferred_for_pagination: 0,
+    };
     return {
       api_football_source: "browser",
       api_football_date: date,
@@ -1796,21 +1823,19 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: fixtureData.fixtures.length,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
-      api_football_odds: odds.odds,
-      api_football_odds_fixture_probes: odds.fixtureProbes,
-      api_football_bookmakers_catalog: bookmakerCatalog.entries,
-      api_football_bookmakers_catalog_total: bookmakerCatalog.total,
-      api_football_bookmakers_catalog_status: bookmakerCatalog.status,
-      ...(bookmakerCatalog.error ? { api_football_bookmakers_catalog_error: bookmakerCatalog.error } : {}),
-      api_football_bookmaker_queries: odds.queries,
-      api_football_odds_coverage: oddsCoverage,
+      api_football_odds: [],
+      api_football_odds_fixture_probes: emptyFixtureProbes,
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
+      api_football_bookmaker_queries: [],
+      api_football_odds_coverage: collectOddsCoverage(fixtureData.fixtures),
       api_football_account: account,
       ...(history ? { api_football_history: history.rows, api_football_history_stats: history.stats } : {}),
       ...(accountError ? { api_football_account_error: accountError } : {}),
-      api_football_odds_pages_fetched: odds.pagesFetched,
-      api_football_odds_pages_total: odds.pagesTotal,
-      api_football_odds_complete: odds.complete,
-      ...(odds.error ? { api_football_error: odds.error } : {}),
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: false,
     };
   }
 

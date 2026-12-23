@@ -1252,7 +1252,22 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
     api_football_odds_pages_fetched:0,
     api_football_odds_pages_total:0,
     api_football_odds_complete:false,
+    // Preserve the fact that the optional history supplement was deliberately
+    // suppressed by the shared provider cooldown. No API-Football request is made.
     api_football_history:[],
+    api_football_history_stats:{
+     teams_total:0,
+     teams_requested:0,
+     teams_pending:0,
+     fixtures_received:0,
+     cached_teams:0,
+     complete:false,
+     error:{
+      code:cooldown.failure_code==="RATE_LIMIT"?"RATE_LIMIT":"PROVIDER_ERROR",
+      message:"Uzupełnianie historii GLOBAL pominięto z powodu aktywnego cooldownu API-Football. Nie wysłano zapytań historii.",
+      http_status:null,
+     },
+    },
     api_football_predictions:[],
    };
    return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(fallbackInput)});

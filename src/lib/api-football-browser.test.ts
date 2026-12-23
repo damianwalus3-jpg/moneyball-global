@@ -102,6 +102,8 @@ function teamHistoryMatch(
   homeId: number,
   awayId: number,
   kickoffAt = "2026-12-10T18:00:00+00:00",
+  leagueId = id + 1000,
+  season = 2026,
 ) {
   return {
     fixture: {
@@ -109,7 +111,7 @@ function teamHistoryMatch(
       date: kickoffAt,
       status: { short: "FT", long: "Match Finished" },
     },
-    league: { id: id + 1000, name: competition, country, type: leagueType },
+    league: { id: leagueId, season, name: competition, country, type: leagueType },
     teams: { home: { id: homeId, name: home }, away: { id: awayId, name: away } },
     goals: { home: 2, away: 1 },
   };
@@ -124,7 +126,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(calculateApiFootballPredictionRequestBudget(7_490, 7, 1, 0)).toBe(0);
   });
 
-  it("GLOBAL fetches the complete all-bookmaker odds pages without sharing the Europe cursor or calling PRO predictions", async () => {
+  it("GLOBAL skips odds and bookmaker requests without sharing the Europe cursor or calling PRO predictions", async () => {
     saveBrowserApiFootballKey(KEY);
     const globalFixture = fixture(810, "United States", "Major League Soccer", "Inter Miami", "LA Galaxy", "League");
     const fetchMock = vi.fn()
@@ -136,31 +138,30 @@ describe("browser-direct API-Football full daily scan transport", () => {
         response: [leagueEntry(1810, "Major League Soccer", "United States", "League", true)],
         paging: { current: 1, total: 1 },
       }))
-      .mockResolvedValueOnce(accountResponse(7_490, 7))
-      .mockResolvedValueOnce(oddsForAllBookmakers(810, 1, 1));
+      .mockResolvedValueOnce(accountResponse(7_490, 7));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY, false, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     const urls = fetchMock.mock.calls.map(call => String(call[0]));
     expect(urls[0]).toContain("/fixtures?date=");
     expect(urls[1]).toContain("/leagues?season=2026");
     expect(urls[2]).toContain("/status");
-    expect(urls[3]).toContain("/odds?date=");
-    expect(urls[3]).toContain("page=1");
+    expect(urls.some(url => url.includes("/odds?") || url.includes("/bookmakers"))).toBe(false);
     expect(urls.some(url => url.includes("/predictions?"))).toBe(false);
     expect(result).toMatchObject({
       api_football_scan_scope: "global",
       api_football_fixture_source: "api-football",
       api_football_fixtures_total: 1,
       api_football_fixtures_eligible: 1,
-      api_football_odds_pages_fetched: 1,
-      api_football_odds_pages_total: 1,
-      api_football_odds_complete: true,
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: false,
+      api_football_bookmakers_catalog_status: "not_checked",
     });
-    expect(result.api_football_odds).toHaveLength(1);
-    expect((result.api_football_odds[0]?.["bookmakers"] as unknown[])).toHaveLength(3);
+    expect(result.api_football_odds).toEqual([]);
+    expect(result.api_football_bookmaker_queries).toEqual([]);
     expect(snapshotBrowserApiFootballOddsCursor("global")).toBeNull();
     expect(snapshotBrowserApiFootballOddsCursor("europe")).toBeNull();
     expect(result.api_football_fixtures[0]?.["league"]).toMatchObject({
@@ -549,7 +550,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
-  it("Global Beta can explicitly fetch a small, same-country senior history supplement without odds or Pro calls", async () => {
+  it("Global Beta fetches history for the exact team, competition and season without odds", async () => {
     saveBrowserApiFootballKey(KEY);
     // A previous European scan's cache must never satisfy the Global history lookup.
     window.localStorage.setItem("moneyball.apiFootball.teamHistory.v1.2810", JSON.stringify({
@@ -567,41 +568,42 @@ describe("browser-direct API-Football full daily scan transport", () => {
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
       .mockResolvedValueOnce(response({ errors: [], response: [
-        teamHistoryMatch(7001, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010),
-        teamHistoryMatch(7002, "Brazil", "Copa do Brasil", "Cup", "Palmeiras", "Bahia", 2810, 9011),
-        teamHistoryMatch(7003, "Brazil", "U20 League", "League", "Palmeiras U20", "Santos U20", 2810, 9012),
-        teamHistoryMatch(7004, "Brazil", "International Friendly", "League", "Palmeiras", "Santos", 2810, 9010),
-        teamHistoryMatch(7006, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010, "2023-12-31T18:00:00+00:00"),
+        teamHistoryMatch(7001, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010, "2026-12-10T18:00:00+00:00", 1810, 2026),
+        teamHistoryMatch(7002, "Brazil", "Copa do Brasil", "Cup", "Palmeiras", "Bahia", 2810, 9011, "2026-12-10T18:00:00+00:00", 1811, 2026),
+        teamHistoryMatch(7003, "Brazil", "U20 League", "League", "Palmeiras U20", "Santos U20", 2810, 9012, "2026-12-10T18:00:00+00:00", 1810, 2026),
+        teamHistoryMatch(7004, "Brazil", "International Friendly", "League", "Palmeiras", "Santos", 2810, 9010, "2026-12-10T18:00:00+00:00", 1810, 2026),
+        teamHistoryMatch(7006, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010, "2023-12-31T18:00:00+00:00", 1810, 2026),
       ] }))
       .mockResolvedValueOnce(response({ errors: [], response: [
-        teamHistoryMatch(7005, "Brazil", "Serie A", "League", "Flamengo", "Corinthians", 3810, 9013),
-      ] }))
-      .mockResolvedValueOnce(response({ errors: [], response: [], results: 0, paging: { current: 1, total: 1 } }));
+        teamHistoryMatch(7005, "Brazil", "Serie A", "League", "Flamengo", "Corinthians", 3810, 9013, "2026-12-10T18:00:00+00:00", 1810, 2026),
+      ] }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/status");
-    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&last=20");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&last=20");
-    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/odds?date=");
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&league=1810&season=2026&last=20");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&league=1810&season=2026&last=20");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/odds?"))).toBe(false);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/predictions?"))).toBe(false);
     expect(result.api_football_scan_scope).toBe("global");
     expect(result.api_football_odds).toEqual([]);
+    expect(result.api_football_odds_pages_fetched).toBe(0);
+    expect(result.api_football_odds_pages_total).toBe(0);
+    expect(result.api_football_bookmakers_catalog_status).toBe("not_checked");
     expect(result.api_football_predictions).toBeUndefined();
-    expect(result.api_football_history).toHaveLength(3);
+    expect(result.api_football_history).toHaveLength(2);
     expect(result.api_football_history).toEqual(expect.arrayContaining([
       expect.objectContaining({ external_id: "7001", country: "Brazil", league_type: "League" }),
-      expect.objectContaining({ external_id: "7002", country: "Brazil", league_type: "Cup" }),
       expect.objectContaining({ external_id: "7005", country: "Brazil", league_type: "League" }),
     ]));
-    expect(result.api_football_history?.some(row => ["7003", "7004", "europe-only"].includes(String(row["external_id"])))).toBe(false);
+    expect(result.api_football_history?.some(row => ["7002", "7003", "7004", "europe-only"].includes(String(row["external_id"])))).toBe(false);
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2, teams_requested: 2, teams_pending: 0,
       fixtures_received: 6, cached_teams: 0, complete: true,
     });
-    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v1.2810")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v2.2810.1810.2026")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
     expect(JSON.stringify(result)).not.toContain("private@example.test");
   });
