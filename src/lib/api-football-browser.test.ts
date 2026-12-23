@@ -376,8 +376,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const now = Date.parse("2026-12-23T12:00:00.000Z");
     const make = (status: string, date: string) => {
       const row = fixture(900, "Brazil", "Serie A");
-      (row.fixture as Record<string, unknown>)["status"] = { short: status };
-      (row.fixture as Record<string, unknown>)["date"] = date;
+      (row["fixture"] as Record<string, unknown>)["status"] = { short: status };
+      (row["fixture"] as Record<string, unknown>)["date"] = date;
       return row;
     };
     expect(isGlobalHistoryTargetFixture(make("NS", "2026-12-23T14:00:00.000Z"), now)).toBe(true);
@@ -600,15 +600,15 @@ describe("browser-direct API-Football full daily scan transport", () => {
     );
     delete (historyWithoutLeagueType.league as Record<string, unknown>)["type"];
     const globalFixture = fixture(810, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League");
-    (globalFixture.fixture as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    (globalFixture["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const finishedFixture = fixture(811, "Brazil", "Serie A", "Santos", "Grêmio", "League");
-    (finishedFixture.fixture as Record<string, unknown>)["status"] = { short: "FT" };
-    (finishedFixture.fixture as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    (finishedFixture.league as Record<string, unknown>)["id"] = 1810;
+    (finishedFixture["fixture"] as Record<string, unknown>)["status"] = { short: "FT" };
+    (finishedFixture["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    (finishedFixture["league"] as Record<string, unknown>)["id"] = 1810;
     const liveFixture = fixture(812, "Brazil", "Serie A", "Corinthians", "Bahia", "League");
-    (liveFixture.fixture as Record<string, unknown>)["status"] = { short: "1H" };
-    (liveFixture.fixture as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    (liveFixture.league as Record<string, unknown>)["id"] = 1810;
+    (liveFixture["fixture"] as Record<string, unknown>)["status"] = { short: "1H" };
+    (liveFixture["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    (liveFixture["league"] as Record<string, unknown>)["id"] = 1810;
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
         errors: [], response: [globalFixture, finishedFixture, liveFixture],
@@ -666,7 +666,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [(() => { const row = fixture(811, "Japan", "J1 League", "Kashima Antlers", "Urawa Reds", "League"); (row.fixture as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString(); return row; })()],
+        errors: [], response: [(() => { const row = fixture(811, "Japan", "J1 League", "Kashima Antlers", "Urawa Reds", "League"); (row["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString(); return row; })()],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -698,7 +698,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [(() => { const row = fixture(812, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League"); (row.fixture as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString(); return row; })()],
+        errors: [], response: [(() => { const row = fixture(812, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League"); (row["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString(); return row; })()],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
