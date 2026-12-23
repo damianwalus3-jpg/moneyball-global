@@ -447,6 +447,7 @@ function Mecze(){
   },
   onError:(error:Error)=>toast.error("Nie udało się wykonać backtestu: "+error.message),
  });
+ const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
  const [quotaClock,setQuotaClock]=useState(()=>Date.now());
  const today=brusselsDateKey(new Date(quotaClock));
  const oddsContinuation=getBrowserApiFootballOddsContinuationState(today,quotaClock,scanScope);
@@ -458,7 +459,6 @@ function Mecze(){
  },[oddsContinuation.pending,oddsContinuation.blockedReason]);
  const autoScanAttemptedDate=useRef<string|null>(null);
  const autoCouponAttemptedScan=useRef<string|null>(null);
- const [scanScope,setScanScope]=useState<"europe"|"global">("europe");
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
