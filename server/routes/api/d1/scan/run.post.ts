@@ -1501,7 +1501,7 @@ export default defineHandler(async(event)=>{
             odds_locked_at:existingCoverage["odds_locked_at"]??now,
             odds_status:existingCoverage["odds_status"]??"CONFIRMED",
             ...buildDecisionQuoteSnapshotCoverage(
-              currentDecisionQuote?(("id" in currentDecisionQuote)?currentDecisionQuote:toDecisionQuoteSnapshotOption(currentDecisionQuote)):null,
+              currentDecisionQuote?{...toDecisionQuoteSnapshotOption(currentDecisionQuote),id:("id" in currentDecisionQuote)?String(currentDecisionQuote.id):toDecisionQuoteSnapshotOption(currentDecisionQuote).id}:null,
               currentDecisionQuote?matchingQuotes.map(toDecisionQuoteSnapshotOption):[],
               now,pick.market,pick.selection,
             ),
