@@ -50,6 +50,7 @@ const REQUIRED_MIGRATIONS = [
   "0015_api_football_forecasts.sql",
   "0016_european_archive_fixture_xg.sql",
   "0017_d1_scan_resource_indexes.sql",
+  "0018_global_worldwide_xg_catalog_requeue.sql",
 ] as const;
 
 async function inspectDatabase(
