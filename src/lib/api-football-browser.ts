@@ -1009,8 +1009,8 @@ const GLOBAL_GENERIC_HISTORY_COUNTRIES = new Set([
 /** Use the same country aliases for target fixtures and API-Football history rows. */
 function normalizeGlobalHistoryCountry(value: unknown): string {
   const key = String(value ?? "").normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const aliases: Record<string, string> = {
     "usa": "united states",
     "u s a": "united states",
@@ -1169,8 +1169,8 @@ async function fetchRecentTeamHistory(
       if (!Number.isSafeInteger(id) || id <= 0 || !name) continue;
       const cacheKey = scanScope === "global"
         ? genericCountry
-          ? String(id) + ".exact." + countryKey.replace(/\\s+/g, "-") + "." + String(leagueId) + "." + String(season)
-          : String(id) + ".country." + countryKey.replace(/\\s+/g, "-")
+          ? String(id) + ".exact." + countryKey.replace(/\s+/g, "-") + "." + String(leagueId) + "." + String(season)
+          : String(id) + ".country." + countryKey.replace(/\s+/g, "-")
         : String(id);
       lookups.set(cacheKey, {
         teamId: id, teamName: name, country, countryKey, competition, genericCountry,
@@ -1296,8 +1296,8 @@ async function fetchRecentTeamHistory(
         const sameRequestedCompetition = scanScope !== "global" || !lookup.genericCountry ||
           (Number(league["id"]) === lookup.leagueId &&
             Number(league["season"]) === lookup.season &&
-            competition.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase() ===
-              lookup.competition.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase());
+            competition.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() ===
+              lookup.competition.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
         const eligibleCompetition = scanScope === "global"
           ? isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)
           : isEuropeanFootballCountry(country) &&
