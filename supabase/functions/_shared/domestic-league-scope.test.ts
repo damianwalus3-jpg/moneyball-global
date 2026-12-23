@@ -2,7 +2,10 @@ import { isEligibleApiFootballDomesticSeniorLeague, isEligibleApiFootballGlobalS
 
 Deno.test("raw source inventory includes senior men's domestic leagues at every tier", () => {
   const accepted: Array<[string,string]> = [
+    ["Northern Ireland","Championship"],["France","National 2 - Group C"],
+    ["Czech Republic","3. liga - CFL B"],["England","National League - North"],
     ["England","Non League Premier - Isthmian"],["Scotland","Football League - Lowland League"],
+    ["Ukraine","Persha Liga"],["Germany","Oberliga - Hessen"],["Bulgaria","Third League - Northeast"],
     ["Bosnia","1st League - RS"],["Poland","III Liga - Group 3"],["Spain","Tercera División RFEF - Group 13"],["Lithuania","TOPLYGA"],["Albania","Abissnet Superiore"],["San Marino","Campionato Sammarinese"],["Finland","Kakkonen"],["Faroe Islands","Meistaradeildin menn"]
   ];
   for (const [country,competition] of accepted) {
@@ -14,6 +17,7 @@ Deno.test("raw inventory excludes cups, UEFA, women and youth competitions", () 
   const rejected: Array<[string,string]> = [
     ["England","EFL Trophy"],["England","Premier League Cup"],["Italy","Coppa Italia Serie D"],
     ["France","Coupe de France"],["Spain","Primera Federación U19"],["England","Professional Development League"],
+    ["Sweden","Damallsvenskan"],["Poland","Ekstraliga Women"],["Serbia","Kupa Srbije"],["Poland","Puchar Polski"],["Portugal","Taça de Portugal"],["World","UEFA Nations League"],
     ["World","UEFA Champions League"],["England","Premier League 2"],["England","Premier League - Summer Series"]
   ];
   for (const [country,competition] of rejected) {
@@ -27,6 +31,10 @@ Deno.test("OpenMatchday source scope includes only its published geographic-Euro
     ["England","Premier League"],["England","Championship"],["Germany","Bundesliga"],
     ["Germany","2. Bundesliga"],["France","Ligue 1"],["France","Ligue 2"],
     ["Italy","Serie A"],["Italy","Serie B"],["Ukraine","Persha Liga"],
+    ["Northern Ireland","Championship"],["Scotland","Championship"],["Wales","Cymru North"],
+    ["Iceland","Lengjudeild karla"],["Faroe Islands","Meistaradeildin"],
+    ["Albania","Abissnet Superiore"],["Bosnia and Herzegovina","WWIN Liga Bosne i Hercegovine"],["Bosnia","1st League - RS"],
+    ["Bulgaria","efbet League"],["Lithuania","TOPLYGA"],["Luxembourg","BGL Ligue"],["Latvia","Virsliga"],["Estonia","Meistriliiga"],["Estonia","Esiliiga"],["Belgium","Jupiler Pro League"],["Belgium","Challenger Pro League"],["Switzerland","Challenge League"],["Northern Ireland","NIFL Championship"],["Malta","Maltese Challenge League"]
   ];
   for (const [country,competition] of accepted) {
     if (!isEligibleDomesticTopTwoLeague(country,competition)) throw new Error(`Expected tier 1/2: ${country} / ${competition}`);
@@ -35,6 +43,7 @@ Deno.test("OpenMatchday source scope includes only its published geographic-Euro
     ["France","National 2 - Group C"],["Czech Republic","3. liga - CFL B"],
     ["England","National League - North"],["Scotland","Lowland League"],
     ["Germany","Oberliga - Hessen"],["Bulgaria","Third League - Northeast"],
+    ["Poland","III Liga - Group 3"],["Spain","Tercera División RFEF - Group 13"],["Spain","Segunda División RFEF - Group 1"],["England","Non League Premier - Southern South"],["Germany","Regionalliga - Nord"],["Germany","Oberliga - Rheinland-Pfalz / Saar"],["Bulgaria","Third League - Southwest"],["Belarus","Second League - Group A"],["England","EFL Trophy"],["England","Premier League 2"],["Sweden","Damallsvenskan"],
     ["World","UEFA Nations League"],["Turkey","Super Lig"]
   ];
   for (const [country,competition] of rejected) {
@@ -54,9 +63,11 @@ Deno.test("OpenMatchday tier metadata admits only folders one and two", () => {
 
 Deno.test("API-Football League type accepts every geographic-European domestic tier regardless of local naming", () => {
   const accepted: Array<[string,string,string]> = [
+    ["Poland","Senior Football Competition","League"],
     ["England","Regional Premier Series","League"],
     ["Germany","Landesklasse Staffel 4","League"],
     ["France","Division Territoriale A","League"],
+    ["Serbia","Prva Liga","League"],
   ];
   for (const [country,competition,type] of accepted) {
     if (!isEligibleApiFootballDomesticSeniorLeague(country,competition,type)) {
@@ -64,24 +75,10 @@ Deno.test("API-Football League type accepts every geographic-European domestic t
     }
   }
   const rejected: Array<[string,string,string]> = [
-    // Europe is handled only by EUROPA and must never enter GLOBAL.
-    ["Belgium","Jupiler Pro League","League"],
-    ["England","Championship","League"],
-    ["France","Ligue 2","League"],
-    ["France","Coupe de France","Cup"],
-    ["Germany","DFB Pokal","Cup"],
-    ["Italy","Coppa Italia","Cup"],
-    ["Netherlands","KNVB Beker","Cup"],
-    ["Portugal","Liga Portugal 2","League"],
-    ["Scotland","Premiership","League"],
-    ["Scotland","Championship","League"],
-    ["Scotland","Scottish Cup","Cup"],
-    ["Spain","Copa del Rey","Cup"],
-    ["Europe","UEFA Champions League","Cup"],
-    ["UEFA","UEFA Europa League","Cup"],
     ["England","National Cup","League"],
     ["Spain","Copa Regional","Cup"],
     ["World","UEFA Nations League","League"],
+    ["Sweden","Damallsvenskan","League"],
     ["England","Premier League 2","League"],
     ["USA","Major League Soccer","League"],
     ["England","Regional Premier Series","Regional"],
@@ -96,10 +93,11 @@ Deno.test("API-Football League type accepts every geographic-European domestic t
 
 Deno.test("API-Football senior competition scope is geographic-Europe plus explicit UEFA", () => {
   const accepted: Array<[string,string,string]> = [
-
+    ["Lithuania","UEFA Europa Conference League","Cup"],
+    ["World","UEFA Champions League","Cup"],
     ["World","UEFA Europa League","Cup"],
     ["World","UEFA Nations League","League"],
-
+    ["England","FA Cup","Cup"],
     ["Belgium","Jupiler Pro League","League"],
   ];
   for (const [country,competition,type] of accepted) {
@@ -136,6 +134,7 @@ Deno.test("Global Beta admits worldwide domestic senior leagues and cups but onl
     ["South Africa","Premier Soccer League","League"],
     ["United States","US Open Cup","Cup"],
     ["Brazil","Copa do Brasil","Cup"],
+    ["World","UEFA Champions League","Cup"],
     ["World","AFC Champions League Elite","Cup"],
     ["World","CAF Champions League","Cup"],
     ["World","CONCACAF Champions Cup","Cup"],
@@ -151,9 +150,6 @@ Deno.test("Global Beta admits worldwide domestic senior leagues and cups but onl
   }
 
   const rejected: Array<[string,string,string]> = [
-    ["World","UEFA Champions League","Cup"],
-    ["Europe","UEFA Champions League","Cup"],
-    ["UEFA","UEFA Europa League","Cup"],
     ["","Major League Soccer","League"],
     ["Unknown","Premier League","League"],
     ["World","Africa Cup of Nations","Cup"],
@@ -190,11 +186,6 @@ Deno.test("Global Beta never changes the existing Europe-specific API-Football s
 Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and selected major cups only", () => {
   const accepted: Array<[string,string,string]> = [
     ["United States","Major League Soccer","League"],
-
-
-
-
-
     ["United States","USL Championship","League"],
     ["Brazil","Serie A","League"],
     ["Brazil","Serie B","League"],
@@ -229,13 +220,6 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
     ["New Zealand","New Zealand National League","League"],
     ["Nigeria","Nigeria Premier League","League"],
     ["South Africa","National First Division","League"],
-    ["England","FA Cup","Cup"],
-
-
-
-
-
-
     ["United States","US Open Cup","Cup"],
     ["Brazil","Copa do Brasil","Cup"],
     ["Japan","Emperor's Cup","Cup"],
@@ -243,7 +227,6 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
     ["Thailand","Thai FA Cup","Cup"],
     ["India","Indian Super Cup","Cup"],
     ["Nigeria","Nigeria FA Cup","Cup"],
-    ["World","UEFA Champions League","Cup"],
     ["World","AFC Champions League Elite","Cup"],
     ["World","CAF Champions League","Cup"],
     ["World","CONCACAF Champions Cup","Cup"],
@@ -259,7 +242,8 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
   }
 
   const rejected: Array<[string,string,string]> = [
-    // All geographic European leagues and domestic cups belong only to EUROPA.
+    // Geographic Europe is the separate EUROPA product.
+    ["Albania","Abissnet Superiore","League"],
     ["Belgium","Jupiler Pro League","League"],
     ["England","Premier League","League"],
     ["England","FA Cup","Cup"],
@@ -317,6 +301,7 @@ Deno.test("GLOBAL senior competition gate rejects Europe but accepts non-Europea
     ["England", "Premier League", "League"],
     ["Scotland", "Premiership", "League"],
     ["Belgium", "Jupiler Pro League", "League"],
+    ["World", "UEFA Champions League", "Cup"],
     ["Europe", "UEFA Champions League", "Cup"],
     ["UEFA", "UEFA Europa League", "Cup"],
   ] as const;
@@ -360,7 +345,7 @@ Deno.test("GLOBAL archive feeds are limited to reviewed senior men's top-two dom
   ];
   for (const [country, competition] of sources) {
     if (!isEligibleApiFootballGlobalTargetCompetition(country, competition, "League")) {
-      throw new Error("OpenFootball archive source outside GLOBAL top-two allowlist: " + country + " / " + competition);
+      throw new Error("OpenFootball archive source outside non-European GLOBAL top-two allowlist: " + country + " / " + competition);
     }
   }
 });
@@ -377,7 +362,7 @@ Deno.test("FootyNomad recognizes explicitly approved continental club tournament
     const type = getGlobalCompetitionTypeFromName(competition);
     if (type !== "Cup") throw new Error("Expected cup classification for " + competition);
     if (!isEligibleApiFootballGlobalTargetCompetition("World", competition, type)) {
-      throw new Error("Expected approved non-European continental club cup: " + competition);
+      throw new Error("Expected approved continental club cup: " + competition);
     }
   }
   for (const competition of ["UEFA Champions League", "UEFA Europa League", "UEFA Europa Conference League"]) {
