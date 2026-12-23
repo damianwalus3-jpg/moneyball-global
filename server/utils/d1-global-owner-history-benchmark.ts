@@ -10,6 +10,31 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_sh
 export const GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES = 60;
 export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
 export const GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS = 730;
+export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 2_000;
+
+export function buildGlobalOwnerHistoryQuery(
+  ownerId: string,
+  fromIso = "2024-01-01T00:00:00.000Z",
+  toIso = new Date().toISOString(),
+  limit = GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
+): { sql: string; bindings: Array<string | number> } {
+  const safeLimit = Number.isSafeInteger(limit)
+    ? Math.max(1, Math.min(GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT, limit))
+    : GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
+  return {
+    sql:
+      "SELECT m.id,m.country,m.competition,m.home_team,m.away_team,m.kickoff_at,m.gender," +
+      "mr.home_score,mr.away_score " +
+      "FROM matches m INNER JOIN match_results mr " +
+      "ON mr.owner_id=m.owner_id AND mr.match_id=m.id " +
+      "WHERE m.owner_id=? AND mr.owner_id=? " +
+      "AND m.source='API-Football-Global-History' " +
+      "AND mr.source='API-Football-Global-History' AND mr.verified=1 " +
+      "AND m.kickoff_at>=? AND m.kickoff_at<? " +
+      "ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?",
+    bindings: [ownerId, ownerId, fromIso, toIso, safeLimit],
+  };
+}
 
 export interface GlobalOwnerHistoryInput extends HistoricalMatchRow {
   gender?: string | null;
@@ -278,9 +303,9 @@ export function buildGlobalOwnerG3Report(
     validation.length < GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS ||
     holdout.length < GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
   return {
-    gate: modelNotMateriallyWorse
-      ? "PASS"
-      : sampleInsufficient ? "BLOCKED_INSUFFICIENT_OWNER_HISTORY" : "BLOCKED_MODEL_OR_SAMPLE",
+    gate: sampleInsufficient
+      ? "BLOCKED_INSUFFICIENT_OWNER_HISTORY"
+      : modelNotMateriallyWorse ? "PASS" : "BLOCKED_MODEL_OR_SAMPLE",
     owner_verified_history_fixtures: history.length,
     duplicate_fixture_ids_removed: conflicts.size,
     development: {
