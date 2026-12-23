@@ -4,6 +4,7 @@ import {
   type HistoricalMatchRow,
 } from "./d1-prediction-engine";
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "./d1-global-beta-analysis";
+import { mergeEuropeanArchiveHistory } from "./d1-european-archive-history";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
@@ -235,12 +236,17 @@ export interface GlobalOwnerG3Report {
     holdout_min: number;
   };
   source_rows_truncated: boolean;
+  shared_archive_history_rows_read: number;
+  shared_archive_history_duplicates_ignored: number;
   production_coupon_gate: "NOT_APPROVED_REQUIRES_G4_AND_G6";
 }
 
 export function buildGlobalOwnerG3Report(
   rows: GlobalOwnerHistoryInput[],
-  options: { sourceRowsTruncated?: boolean } = {},
+  options: {
+    sourceRowsTruncated?: boolean;
+    archiveHistoryRows?: HistoricalMatchRow[];
+  } = {},
 ): GlobalOwnerG3Report {
   const byId = new Map<string, HistoricalMatchRow>();
   const conflicts = new Set<string>();
@@ -268,14 +274,23 @@ export function buildGlobalOwnerG3Report(
     else if (!previous) byId.set(id, mapped);
   }
   for (const id of conflicts) byId.delete(id);
-  const history = [...byId.values()].sort((a, b) =>
+  const ownerHistory = [...byId.values()].sort((a, b) =>
     Date.parse(String(a.kickoff_at)) - Date.parse(String(b.kickoff_at)) ||
     a.id.localeCompare(b.id)
   );
-  const chronological = splitChronologically(history);
-  const development = evaluate(chronological.development, history);
-  const validation = evaluate(chronological.validation, history);
-  const holdout = evaluate(chronological.holdout, history);
+  const archiveRows = options.archiveHistoryRows ?? [];
+  const mergedHistory = mergeEuropeanArchiveHistory(ownerHistory, archiveRows);
+  const modelHistory = mergedHistory.rows.sort((a, b) =>
+    Date.parse(String(a.kickoff_at)) - Date.parse(String(b.kickoff_at)) ||
+    a.id.localeCompare(b.id)
+  );
+  const chronological = splitChronologically(ownerHistory);
+  // Only authenticated owner fixtures are forecast targets. Shared archive
+  // rows are allowed solely as strictly pre-kickoff model history, matching
+  // the production GLOBAL scan's verified + GLOBAL_ARCHIVE input merge.
+  const development = evaluate(chronological.development, modelHistory);
+  const validation = evaluate(chronological.validation, modelHistory);
+  const holdout = evaluate(chronological.holdout, modelHistory);
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
   const validationModel = calculateMetrics(validation, "model");
@@ -306,7 +321,7 @@ export function buildGlobalOwnerG3Report(
     gate: sampleInsufficient
       ? "BLOCKED_INSUFFICIENT_OWNER_HISTORY"
       : modelNotMateriallyWorse ? "PASS" : "BLOCKED_MODEL_OR_SAMPLE",
-    owner_verified_history_fixtures: history.length,
+    owner_verified_history_fixtures: ownerHistory.length,
     duplicate_fixture_ids_removed: conflicts.size,
     development: {
       targets: chronological.development.length,
@@ -331,6 +346,8 @@ export function buildGlobalOwnerG3Report(
       sample: 0,
     },
     source_rows_truncated: sourceRowsTruncated,
+    shared_archive_history_rows_read: archiveRows.length,
+    shared_archive_history_duplicates_ignored: mergedHistory.duplicate_archive_rows_ignored,
     policy: {
       team_history_max: GLOBAL_BETA_MAX_MATCHES_PER_TEAM,
       team_history_min: 4,
