@@ -1071,7 +1071,13 @@ export interface D1ScanResult {
   bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null;
  }|null;
  archive_history?:{countries_queried:number;search_terms:number;fixtures_read:number;fixtures_added:number;duplicates_ignored:number;history_matches_used:number;history_start_date:string;max_matches_per_team:number};
-  history_source?:string;
+ global_openmatchday_history?:{
+  countries_queried:number;search_terms:number;search_entries:number;fixtures_read:number;fixtures_added:number;
+  duplicates_ignored:number;history_start_date:string;max_matches_per_team:number;
+  import:{index_rows:number;eligible_competitions:number;files_checked:number;files_imported:number;fixtures_saved:number;skipped:number;errors:string[]}|null;
+  import_error:string|null;
+ };
+ history_source?:string;
   stake_per_coupon:number;
  history_sync?:{
   teams_total:number;teams_requested:number;teams_pending:number;fixtures_received:number;cached_teams:number;
