@@ -27,8 +27,6 @@ const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
   { path: "middle-east/israel/2024-25_il1.txt", repository: "world", country: "Israel", league: "Premier League", season: 2024, current: false },
   { path: "middle-east/israel/2024-25_il2.txt", repository: "world", country: "Israel", league: "Israeli National League", season: 2024, current: false },
   { path: "central-america/costa-rica/2024-25_cr1.txt", repository: "world", country: "Costa Rica", league: "Primera Division Costa Rica", season: 2024, current: false },
-  ...EUROPE_OPENFOOTBALL_FILES,
-  ...EXTRA_WORLD_OPENFOOTBALL_FILES,
   // Additional public-domain worldwide senior results. These files are shared
   // with every account through D1 and require no API key or paid data provider.
   { path: "2025/ar.1.json", country: "Argentina", league: "Primera División Argentina", season: 2025, current: false, calendarYear: true },
@@ -143,6 +141,12 @@ const EXTRA_WORLD_OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
   { path: "north-america/major-league-soccer/2024_mls.txt", repository: "world", country: "United States", league: "Major League Soccer", season: 2024, current: false, calendarYear: true },
   { path: "asia/china/2024_cn1.txt", repository: "world", country: "China", league: "Chinese Super League", season: 2024, current: false, calendarYear: true },
   { path: "asia/japan/2024_jp1.txt", repository: "world", country: "Japan", league: "J1 League", season: 2024, current: false, calendarYear: true },
+];
+
+const OPENFOOTBALL_ALL_FILES: OpenFootballLeagueFile[] = [
+  ...OPENFOOTBALL_FILES,
+  ...EUROPE_OPENFOOTBALL_FILES,
+  ...EXTRA_WORLD_OPENFOOTBALL_FILES,
 ];
 
 const OPENFOOTBALL_IMPORT_DATASET = "openfootball_global_archive_v4";
@@ -522,7 +526,7 @@ export async function runD1OpenFootballArchiveBatch(
   };
   const nowIso = now.toISOString();
   const seasonStart = currentEuropeanSeasonStart(now);
-  const eligibleFiles = OPENFOOTBALL_FILES.filter((file) => !file.current || file.season === seasonStart);
+  const eligibleFiles = OPENFOOTBALL_ALL_FILES.filter((file) => !file.current || file.season === seasonStart);
   const cursor = await db.prepare(
     "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
   ).bind(OPENFOOTBALL_IMPORT_DATASET).first<{ last_id: string | null }>();
@@ -565,7 +569,7 @@ export async function runD1OpenFootballArchiveBatch(
       const sourceUrl = sourceBase + file.path;
       const response = await fetcher(sourceUrl, {
         headers: {
-          "Accept": file.repository === "world" ? "text/plain" : "application/json",
+          "Accept": file.repository === "world" || file.repository === "europe" ? "text/plain" : "application/json",
           "User-Agent": "Moneyball-Global/2.0 (OpenFootball public historical archive)",
         },
         signal: AbortSignal.timeout(20_000),
