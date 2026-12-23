@@ -1231,13 +1231,39 @@ export async function fetchD1ApiFootballCooldown():Promise<D1ApiFootballCooldown
 export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeGlobalTeamHistory=false):Promise<D1ScanResult>{
  const cooldown=await fetchD1ApiFootballCooldown();
  if(cooldown.blocked){
+  if(scanScope==="global"){
+   // GLOBAL has a no-API fallback path: send an empty, explicitly failed
+   // provider payload so the server can discover fixtures from independent
+   // FootyNomad data. This does not retry API-Football or consume its quota.
+   const today=brusselsDateKey();
+   const fallbackInput={
+    api_football_source:"browser",
+    api_football_date:today,
+    api_football_scan_scope:"global",
+    api_football_fixture_source:"api-football",
+    api_football_fixtures:[],
+    api_football_fixture_error:{
+     code:cooldown.failure_code==="RATE_LIMIT"?"RATE_LIMIT":"PROVIDER_ERROR",
+     message:"API-Football cooldown active; using independent GLOBAL fixture fallback.",
+     http_status:null,
+    },
+    api_football_error:null,
+    api_football_odds:[],
+    api_football_odds_pages_fetched:0,
+    api_football_odds_pages_total:0,
+    api_football_odds_complete:false,
+    api_football_history:[],
+    api_football_predictions:[],
+   };
+   return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(fallbackInput)});
+  }
   const next=cooldown.blocked_until
    ?new Date(cooldown.blocked_until).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"})
    :"za kilka minut";
   const reason=cooldown.failure_code==="RATE_LIMIT"
    ?"dostawca zwrócił limit 429"
    :"nie udało się potwierdzić stanu limitu";
-  throw new Error("Skan API-Football wstrzymany do "+next+": "+reason+". Inne źródła synchronizacji działają niezależnie; nie ponawiaj skanu wcześniej.");
+  throw new Error("Skan API-Football wstrzymany do "+next+": "+reason+". EUROPA pozostaje wstrzymana; GLOBAL może użyć niezależnego źródła terminarza.");
  }
 
  // Check the server-side scan lock BEFORE downloading more odds pages. This
