@@ -189,7 +189,9 @@ export function parseGlobalOpenMatchdayResultsCsv(
 ): GlobalOpenMatchdayFixture[] {
   const rows = parseOpenMatchdayCsv(text);
   if (!rows.length) throw new Error("OPENMATCHDAY_RESULTS_HEADER_MISSING");
-  const headers = rows[0]!.map((cell) => cell.trim().toLowerCase());
+  const headers = rows[0]!.map((cell, index) =>
+    (index === 0 ? cell.replace(/^\\uFEFF/, "") : cell).trim().toLowerCase()
+  );
   const column = (name: string) => headers.indexOf(name);
   for (const required of ["date", "home", "away", "ft_home", "ft_away"]) {
     if (column(required) < 0) throw new Error("OPENMATCHDAY_RESULTS_COLUMN_MISSING:" + required);
