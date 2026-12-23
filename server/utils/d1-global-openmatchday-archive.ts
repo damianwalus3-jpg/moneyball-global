@@ -48,6 +48,11 @@ export interface GlobalOpenMatchdayFixture {
   source_provider: string | null;
 }
 
+export interface GlobalOpenMatchdayPriorityTarget {
+  country: string | null;
+  competition: string | null;
+}
+
 export interface GlobalOpenMatchdayArchiveBatchSummary {
   ok: boolean;
   index_rows: number;
@@ -358,6 +363,7 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
   now = new Date(),
   fetcher: typeof fetch = fetch,
   maxFiles = MAX_FILES_PER_RUN,
+  priorityTargets: GlobalOpenMatchdayPriorityTarget[] = [],
 ): Promise<GlobalOpenMatchdayArchiveBatchSummary> {
   const env = rawEnv as D1WorkerEnv;
   const db = env.DB;
@@ -383,7 +389,15 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
   const cursor = await db.prepare(
     "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
   ).bind(OPENMATCHDAY_DATASET).first<{ last_id: string | null }>();
-  const ordered = rotateGlobalOpenMatchdayQueue(competitions, cursor?.last_id ?? null);
+  const rotated = rotateGlobalOpenMatchdayQueue(competitions, cursor?.last_id ?? null);
+  const priorityKeys = new Set(priorityTargets
+    .map((target) => normalized(clean(target.country)) + "|" + normalized(clean(target.competition)))
+    .filter((key) => key !== "|"));
+  const ordered = [...rotated].sort((left, right) => {
+    const leftPriority = priorityKeys.has(normalized(left.country) + "|" + normalized(left.competition)) ? 0 : 1;
+    const rightPriority = priorityKeys.has(normalized(right.country) + "|" + normalized(right.competition)) ? 0 : 1;
+    return leftPriority - rightPriority;
+  });
   const requestLimit = Number.isFinite(maxFiles)
     ? Math.max(0, Math.min(8, Math.trunc(maxFiles)))
     : MAX_FILES_PER_RUN;
@@ -392,9 +406,9 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
     if (summary.files_checked >= requestLimit) break;
     summary.files_checked += 1;
     const existing = await db.prepare(
-      "SELECT status,last_synced_at,next_attempt_at,updated_at FROM mb_global_openmatchday_competitions WHERE folder=? AND season=? LIMIT 1",
+      "SELECT status,last_synced_at,next_attempt_at,updated_at,fixtures_count FROM mb_global_openmatchday_competitions WHERE folder=? AND season=? LIMIT 1",
     ).bind(competition.folder, competition.season).first<{
-      status: string; last_synced_at: string | null; next_attempt_at: string | null; updated_at: string | null;
+      status: string; last_synced_at: string | null; next_attempt_at: string | null; updated_at: string | null; fixtures_count: number;
     }>();
 
     const syncedAt = Date.parse(String(existing?.last_synced_at ?? ""));
@@ -413,10 +427,9 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
     }
 
     try {
+      const previousFixtureCount = Math.max(0, Number(existing?.fixtures_count ?? 0) || 0);
       await saveCompetitionStatus(db, competition, "running", nowIso, {
-        fixturesCount: Number(existing ? await db.prepare(
-          "SELECT COUNT(*) AS count FROM mb_global_openmatchday_fixtures WHERE folder=? AND season=?",
-        ).bind(competition.folder, competition.season).first<{ count: number }>().then((value) => value?.count ?? 0) : 0),
+        fixturesCount: previousFixtureCount,
       });
       const csv = await fetchResultsCsv(fetcher, competition);
       const fixtures = parseGlobalOpenMatchdayResultsCsv(csv, competition);
@@ -429,7 +442,7 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
       const message = error instanceof Error ? error.message.slice(0, 240) : "IMPORT_FAILED";
       summary.errors.push(competition.folder + ": " + message);
       await saveCompetitionStatus(db, competition, "error", nowIso, {
-        fixturesCount: 0,
+        fixturesCount: Math.max(0, Number(existing?.fixtures_count ?? 0) || 0),
         nextAttemptAt: retryAt(error, now),
         errorCode: message.slice(0, 120),
       }).catch(() => undefined);
