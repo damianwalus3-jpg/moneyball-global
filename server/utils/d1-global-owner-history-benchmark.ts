@@ -314,7 +314,7 @@ export function buildGlobalOwnerG3Report(
     holdoutModel.top_label_ece <= holdoutBaseline.top_label_ece + 0.03;
   const sourceRowsTruncated = options.sourceRowsTruncated === true;
   const sampleInsufficient = sourceRowsTruncated ||
-    history.length < GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES ||
+    ownerHistory.length < GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES ||
     validation.length < GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS ||
     holdout.length < GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
   return {
