@@ -234,6 +234,67 @@ export default defineHandler(async (event) => {
     automaticResultsRecentRuns = null;
   }
 
+  // Public, read-only aggregate progress for the shared OpenFootball archive.
+  // Never expose account data, provider secrets, individual fixtures or user IDs.
+  let openFootballArchive: Record<string, unknown> = {
+    enabled: env.APP_ENV === "preview" || env.OPENFOOTBALL_ARCHIVE_ENABLED === "true",
+    status: "unavailable",
+  };
+  try {
+    const globalArchiveCountries = [
+      "Argentina", "Brazil", "China", "Colombia", "Japan", "United States", "World", "Turkey",
+      "Mexico", "Australia", "Morocco", "Algeria", "Egypt", "Nigeria", "South Africa",
+      "Saudi Arabia", "Israel", "Costa Rica",
+    ];
+    const [cursor, seasons, fixtures] = await Promise.all([
+      env.DB?.prepare(
+        "SELECT last_id,expected_rows,status,updated_at FROM moneyball_import_state " +
+        "WHERE dataset='openfootball_global_archive_v3' LIMIT 1",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS league_seasons," +
+        "SUM(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS complete," +
+        "SUM(CASE WHEN status='running' THEN 1 ELSE 0 END) AS running," +
+        "SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS errors," +
+        "SUM(fixtures_count) AS fixtures_count,MAX(last_synced_at) AS last_synced_at " +
+        "FROM mb_european_archive_seasons WHERE archive_source='OpenFootball' AND country IN (" +
+        globalArchiveCountries.map(() => "?").join(",") + ")",
+      ).bind(...globalArchiveCountries).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS fixtures_count," +
+        "SUM(CASE WHEN UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+        "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL THEN 1 ELSE 0 END) AS results_count," +
+        "MAX(f.fetched_at) AS last_saved_at " +
+        "FROM mb_european_archive_fixtures f INNER JOIN mb_european_archive_seasons s " +
+        "ON s.league_id=f.league_id AND s.season=f.season " +
+        "WHERE f.source='OpenFootball' AND s.archive_source='OpenFootball' AND s.country IN (" +
+        globalArchiveCountries.map(() => "?").join(",") + ")",
+      ).bind(...globalArchiveCountries).first<Record<string, unknown>>(),
+    ]);
+    const enabled = env.APP_ENV === "preview" || env.OPENFOOTBALL_ARCHIVE_ENABLED === "true";
+    const cursorStatus = String(cursor?.["status"] ?? "");
+    openFootballArchive = {
+      enabled,
+      status: !enabled ? "disabled" : cursor ? cursorStatus || "active" : "not_started",
+      dataset: "openfootball_global_archive_v3",
+      expected_files: Number(cursor?.["expected_rows"] ?? 0),
+      last_processed_path: cursor?.["last_id"] ?? null,
+      cursor_updated_at: cursor?.["updated_at"] ?? null,
+      world_league_seasons: Number(seasons?.["league_seasons"] ?? 0),
+      complete_league_seasons: Number(seasons?.["complete"] ?? 0),
+      running_league_seasons: Number(seasons?.["running"] ?? 0),
+      failed_league_seasons: Number(seasons?.["errors"] ?? 0),
+      imported_fixtures: Number(fixtures?.["fixtures_count"] ?? seasons?.["fixtures_count"] ?? 0),
+      imported_results: Number(fixtures?.["results_count"] ?? 0),
+      last_import_at: fixtures?.["last_saved_at"] ?? seasons?.["last_synced_at"] ?? null,
+    };
+  } catch {
+    openFootballArchive = {
+      enabled: env.APP_ENV === "preview" || env.OPENFOOTBALL_ARCHIVE_ENABLED === "true",
+      status: "unavailable",
+    };
+  }
+
   let couponReconciliationReadiness: Record<string, unknown>[] | null = null;
   let pendingCouponLegSelections: Record<string, unknown>[] | null = null;
   let pendingCouponLegMatchDiagnostics: Record<string, unknown>[] | null = null;
@@ -307,6 +368,7 @@ export default defineHandler(async (event) => {
     region: "WEUR",
     schema_ready: schemaReady,
     databases,
+    openfootball_archive: openFootballArchive,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,
     highlightly_results_sync: highlightlyResultsSync,
