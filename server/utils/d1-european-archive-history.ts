@@ -30,6 +30,8 @@ export interface EuropeanArchiveHistoryMerge {
 
 export const EUROPEAN_ARCHIVE_HISTORY_START_DATE = "2025-01-01";
 export const EUROPEAN_ARCHIVE_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
+export const GLOBAL_ARCHIVE_HISTORY_START_DATE = "2024-01-01";
+export const GLOBAL_ARCHIVE_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 export const EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM = 80;
 const DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
 type SharedArchiveSourceType = "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
@@ -323,13 +325,19 @@ export async function readD1EuropeanArchiveHistory(
   maxMatchesPerTeam = DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
 ): Promise<EuropeanArchiveHistoryRead> {
   const plan = buildEuropeanArchiveHistorySearchPlan(targets);
+  const historyStartDate = sourceType === "GLOBAL_ARCHIVE"
+    ? GLOBAL_ARCHIVE_HISTORY_START_DATE
+    : EUROPEAN_ARCHIVE_HISTORY_START_DATE;
+  const historyStartAt = sourceType === "GLOBAL_ARCHIVE"
+    ? GLOBAL_ARCHIVE_HISTORY_START_AT
+    : EUROPEAN_ARCHIVE_HISTORY_START_AT;
   const empty: EuropeanArchiveHistoryRead = {
     rows: [],
     countries_queried: plan.countries.length,
     search_terms: plan.search_terms.length,
     search_entries: plan.search_entries,
     fetched_rows: 0,
-    history_start_date: EUROPEAN_ARCHIVE_HISTORY_START_DATE,
+    history_start_date: historyStartDate,
     max_matches_per_team: Number.isSafeInteger(maxMatchesPerTeam) ? Math.max(1, Math.min(80, maxMatchesPerTeam)) : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
   };
   if (!plan.countries.length || !plan.search_entries.length) return empty;
@@ -340,7 +348,7 @@ export async function readD1EuropeanArchiveHistory(
   if (!kickoffs.length) return empty;
 
   const latestKickoff = Math.max(...kickoffs);
-  const from = EUROPEAN_ARCHIVE_HISTORY_START_AT;
+  const from = historyStartAt;
   const before = new Date(latestKickoff).toISOString();
   const statement = db.prepare(archiveHistorySql(plan.countries.length, maxMatchesPerTeam))
     .bind(...plan.countries, from, before, JSON.stringify(plan.search_entries));
