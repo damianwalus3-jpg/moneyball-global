@@ -99,6 +99,12 @@ const EUROPE_OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
   { path: "switzerland/2024-25_ch2.txt", repository: "europe", country: "Switzerland", league: "Swiss Challenge League", season: 2024, current: false },
   { path: "ukraine/2024-25_ua1.txt", repository: "europe", country: "Ukraine", league: "Ukrainian Premier League", season: 2024, current: false },
   { path: "wales/2024-25_wal1.txt", repository: "europe", country: "Wales", league: "Cymru Premier", season: 2024, current: false },
+  // Current 2026/27 Europe TXT seasons absent from the football.json catalog.
+  { path: "czech-republic/2026-27_cz1.txt", repository: "europe", country: "Czech Republic", league: "Czech First League", season: 2026, current: true },
+  { path: "greece/2026-27_gr1.txt", repository: "europe", country: "Greece", league: "Super League Greece", season: 2026, current: true },
+  { path: "scotland/2026-27_sco1.txt", repository: "europe", country: "Scotland", league: "Scottish Premiership", season: 2026, current: true },
+  { path: "switzerland/2026-27_ch1.txt", repository: "europe", country: "Switzerland", league: "Swiss Super League", season: 2026, current: true },
+  { path: "turkey/2026-27_tr1.txt", repository: "europe", country: "Turkey", league: "Super Lig", season: 2026, current: true },
 ];
 
 const EXTRA_WORLD_OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
