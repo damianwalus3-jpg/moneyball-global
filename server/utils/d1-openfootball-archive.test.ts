@@ -99,7 +99,7 @@ describe("OpenFootball public archive importer", () => {
         "  Sun Feb 23",
         "    19:00  Los Angeles Galaxy       v San Diego FC             0-2 (0-0)",
         "    20:00  Postponed FC             v Unknown FC               [postponed]",
-      ].join("\\n"),
+      ].join("\n"),
       {
         path: "north-america/major-league-soccer/2025_mls.txt",
         repository: "world",
