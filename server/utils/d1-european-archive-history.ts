@@ -8,6 +8,8 @@ export interface EuropeanArchiveHistoryTarget {
   home_team: string;
   away_team: string;
   kickoff_at: string | null;
+  /** Exact competition label for GLOBAL same-competition history filtering. */
+  competition?: string | null;
 }
 
 export interface EuropeanArchiveHistoryRead {
