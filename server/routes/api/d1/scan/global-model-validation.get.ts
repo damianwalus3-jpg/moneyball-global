@@ -1,6 +1,7 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../utils/d1-auth";
 import { readD1EuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
+import type { EuropeanArchiveHistoryTarget } from "../../../../utils/d1-european-archive-history";
 import type { HistoricalMatchRow } from "../../../../utils/d1-prediction-engine";
 import {
   buildGlobalOwnerG3Report,
