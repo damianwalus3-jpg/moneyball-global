@@ -11,6 +11,8 @@ import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProvide
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { EUROPEAN_ARCHIVE_HISTORY_START_AT, EUROPEAN_ARCHIVE_HISTORY_START_DATE, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
+import { readD1GlobalOpenMatchdayHistory, isGlobalOpenMatchdayGenericCountry } from "../../../../utils/d1-global-openmatchday-history";
+import { runD1GlobalOpenMatchdayArchiveBatch, type GlobalOpenMatchdayArchiveBatchSummary } from "../../../../utils/d1-global-openmatchday-archive";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
@@ -1175,13 +1177,37 @@ export default defineHandler(async(event)=>{
         message:String(historyClientError["message"]??"Nie udało się pobrać historii wszystkich drużyn."),
       }:null,
     }:null;
-    const [verifiedHistory, archivedHistory] = await Promise.all([
+    let globalOpenMatchdayImport:GlobalOpenMatchdayArchiveBatchSummary|null=null;
+    let globalOpenMatchdayImportError:string|null=null;
+    if(globalAnalysisOnly){
+      // Bootstrap the competitions in this scan immediately, then keep the
+      // complete catalogue rotating in the independent 15-minute Worker cron.
+      // This feed is public and quota-free; it never touches API-Football.
+      try{
+        globalOpenMatchdayImport=await runD1GlobalOpenMatchdayArchiveBatch(
+          env,new Date(),fetch,3,
+          matches.map(match=>({country:match.country,competition:match.competition})),
+        );
+      }catch(error){
+        globalOpenMatchdayImportError=error instanceof Error?error.message.slice(0,240):"OPENMATCHDAY_IMPORT_FAILED";
+      }
+    }
+    const [verifiedHistory, archivedHistory, globalOpenMatchdayHistory] = await Promise.all([
       readHistory(db,user.id,scanScope),
+      readD1EuropeanArchiveHistory(db,matches),
       globalAnalysisOnly
-        ?Promise.resolve({rows:[],countries_queried:0,search_terms:0,search_entries:[],fetched_rows:0,history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,max_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM})
-        :readD1EuropeanArchiveHistory(db,matches),
+        ?readD1GlobalOpenMatchdayHistory(db,matches)
+        :Promise.resolve({rows:[],countries_queried:0,search_terms:0,search_entries:0,fetched_rows:0,history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,max_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM}),
     ]);
-    const mergedHistory = globalAnalysisOnly?{rows:verifiedHistory,archive_rows_added:0,duplicate_archive_rows_ignored:0}:mergeEuropeanArchiveHistory(verifiedHistory,archivedHistory.rows);
+    const europeanHistoryMerge=mergeEuropeanArchiveHistory(verifiedHistory,archivedHistory.rows);
+    const globalOpenMatchdayMerge=globalAnalysisOnly
+      ?mergeEuropeanArchiveHistory(europeanHistoryMerge.rows,globalOpenMatchdayHistory.rows)
+      :{rows:europeanHistoryMerge.rows,archive_rows_added:0,duplicate_archive_rows_ignored:0};
+    const mergedHistory={
+      rows:globalOpenMatchdayMerge.rows,
+      archive_rows_added:europeanHistoryMerge.archive_rows_added+globalOpenMatchdayMerge.archive_rows_added,
+      duplicate_archive_rows_ignored:europeanHistoryMerge.duplicate_archive_rows_ignored+globalOpenMatchdayMerge.duplicate_archive_rows_ignored,
+    };
     const history = mergedHistory.rows;
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
@@ -1296,7 +1322,7 @@ export default defineHandler(async(event)=>{
       for(const match of matches){
         if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
         const available=quotes.get(match.id)??[];
-        const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
+        const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly&&isGlobalOpenMatchdayGenericCountry(match.country)?match.competition:undefined);
         const away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
         const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS});
         const likelyPicks=picks.filter(pick=>pick.probability!=null&&pick.probability>65&&pick.selection!=="—");
@@ -1349,7 +1375,7 @@ export default defineHandler(async(event)=>{
         continue;
       }
       fixturesAnalyzed++;
-      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),coverage=modelCoverage(home,away);
+      const targetCompetition=globalAnalysisOnly&&isGlobalOpenMatchdayGenericCountry(match.country)?match.competition:undefined;\n      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,targetCompetition),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,targetCompetition),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
       // Global Beta uses the same strict minimum history floor, but never invents
@@ -1519,7 +1545,7 @@ export default defineHandler(async(event)=>{
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
           home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly
-            ?historySyncBase.results_saved>0?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY+API_FOOTBALL_GLOBAL_HISTORY":"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY"
+            ?historySyncBase.results_saved>0?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY+API_FOOTBALL_GLOBAL_HISTORY+SHARED_OPENMATCHDAY_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY+SHARED_OPENMATCHDAY_ARCHIVE"
             :(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
@@ -1753,8 +1779,9 @@ export default defineHandler(async(event)=>{
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
       market_rejection_breakdown:marketRejectionBreakdown,
       fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
-       archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
-       stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified match_results only · same country · no European archive":archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
+       archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:europeanHistoryMerge.archive_rows_added,duplicates_ignored:europeanHistoryMerge.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
+       global_openmatchday_history:globalAnalysisOnly?{countries_queried:globalOpenMatchdayHistory.countries_queried,search_terms:globalOpenMatchdayHistory.search_terms,search_entries:globalOpenMatchdayHistory.search_entries,fixtures_read:globalOpenMatchdayHistory.fetched_rows,fixtures_added:globalOpenMatchdayMerge.archive_rows_added,duplicates_ignored:globalOpenMatchdayMerge.duplicate_archive_rows_ignored,history_start_date:globalOpenMatchdayHistory.history_start_date,max_matches_per_team:globalOpenMatchdayHistory.max_matches_per_team,import:globalOpenMatchdayImport?{index_rows:globalOpenMatchdayImport.index_rows,eligible_competitions:globalOpenMatchdayImport.eligible_competitions,files_checked:globalOpenMatchdayImport.files_checked,files_imported:globalOpenMatchdayImport.files_imported,fixtures_saved:globalOpenMatchdayImport.fixtures_saved,skipped:globalOpenMatchdayImport.skipped,errors:globalOpenMatchdayImport.errors}:null,import_error:globalOpenMatchdayImportError}:undefined,
+       stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified match_results + shared OpenMatchday worldwide archive + shared European season archive (country and exact continental competition scoped)":archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
