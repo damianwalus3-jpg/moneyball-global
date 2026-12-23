@@ -130,6 +130,40 @@ CI note at checkpoint edit time: an earlier PR head passed (1175-test run was in
 5. G6 still requires authenticated, verified GLOBAL prediction and coupon settlement end-to-end. Keep GLOBAL writes disabled until G3/G4/G6 pass. Do not manufacture test coupons in production.
 6. After deploy, the user can run one new GLOBAL scan to see the corrected per-market quote / raw-EV diagnostics; no API key should be pasted into chat. Do not repeat scans to work around provider cooldowns or quota metadata issues.
 
+## Post-merge verification — PR #514 production rollout (23 Dec 2026)
+
+- PR #514 merged by squash as commit `1023f521552198827d9b16ec11ab325124e954f6`.
+- Post-merge Moneyball CI run `51392595704`: SUCCESS on exact main SHA `1023f521...`.
+- Cloudflare deployment run `51392595548`: SUCCESS on exact main SHA `1023f521...`.
+- Current production Worker version: `8f5a50ee-5d8c-4bb1-b163-839ed2d9f052`.
+- Live `/api/d1/health` returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`; main, predictions_a, predictions_b and odds D1 databases each report `ready=true`, `17/17` migrations and no missing tables.
+- The health endpoint's `release_marker` still reports the older `GLOBAL_HISTORY_SCOPE_FIX_2026-12-23_R4`; use the deployment log Worker version above as the authoritative latest release identifier.
+- Production result sync at health-read time remained partial because the server-side API-Football key was paused by its shared cooldown until `2026-12-23T19:00:46Z` (20:00:46 Europe/Brussels). This is separate from the user's saved browser key; never circumvent the cooldown.
+- The existing public archive import reported 119 league-seasons discovered, 114 complete, 5 failed, and 23,117 fixtures/results imported. These archive rows remain research-only, not owner verified GLOBAL history.
+
+### PR #514 implementation now live
+
+- GLOBAL optional browser-history failure no longer blocks the Global quote/coupon preflight by itself; each candidate still must independently meet its verified same-country history threshold.
+- EUROPA history preflight behavior is unchanged.
+- The GLOBAL scan summary now reports exact fresh quote matches for model market/selection, markets lacking such a quote, and the raw EV split at +3%, separate from total quote rows.
+- API-Football quota metadata now falls back to the documented daily response headers if /status JSON request counters are missing. Unknown/missing quota metadata is reported as an unverified provider status, not as confirmed RATE_LIMIT. Only a verified exhausted daily/minute quota is RATE_LIMIT.
+- GLOBAL writes are explicitly closed in production (`GLOBAL_COUPON_GENERATION_ENABLED=false`). No coupon generation or settlement gate was opened by this release.
+
+### Acceptance gates after the Android scan
+
+- User scan evidence (17:58 Europe/Brussels): 59 world fixtures; 19 prematch; 40 live/finished/omitted; 98 model markets; 98 forecasts updated; 1,435 fresh quote rows imported; odds pages 10/10; 47 canonical fixture matches; 10 bookmakers accepted.
+- This is not yet a pass for G4: a dedicated read-only production audit of eligible same-day prematch quotes, canonical fixture linkage, bookmaker/market/selection mapping, capture/poll/price timestamps and freshness still has to run against these imported rows. A row count alone is not sufficient.
+- G3 remains open: the browser history supplement in that scan made 0/98 requests and saved 0 browser history results; only 7 prematch fixtures had sufficient same-country history while 12 lacked enough history. Shared/public archive data do not substitute for owner-verified API-Football G3 evidence.
+- G6 remains open: authenticated GLOBAL prediction-to-coupon and verified result settlement end-to-end has not passed.
+- Keep GLOBAL coupon writes disabled until G3, G4 and G6 independently pass. Do not generate production test coupons or weaken probability/EV/freshness/history gates.
+
+### Next work
+
+1. Obtain the latest exact-market quote coverage diagnostics from a fresh post-deploy GLOBAL scan, only when the user's API-Football browser status and quota are actually confirmed; do not retry blindly or share the API key.
+2. Run the existing workflow `.github/workflows/global-prematch-odds-g4-audit.yml` as a read-only audit, then inspect its artifact and fix any specific mapping/freshness issue shown.
+3. Build sufficient owner-verified GLOBAL history and rerun source-aware G3.
+4. Implement and verify G6 end-to-end; only then reconsider the Global write flag.
+
 ## Remaining acceptance gates
 
 1. PR #512 is merged and deployed; exact-head CI, post-merge CI and Cloudflare production deploy all passed. Live health was re-read after deployment.
