@@ -15,7 +15,7 @@ import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { assessFreshCouponDecisionCandidate } from "@/lib/coupon-decision-odds";
 import { isActivePredictionVersion, isCouponCandidateForFreshQuote, isCouponRejectionGroupSpecific, isKickoffToday, buildSingleCouponBatchSeries, buildCouponBatchSeries, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, buildAutomaticCouponGenerationGroups, dailyCouponPackageRequestId, isCouponCandidateAvailable, couponCandidateMarketSelectionKey, europeanFixtureKey, europeanFixtureMarketSelectionKey } from "@/lib/domain";
 import type { Prediction } from "@/lib/types";
-import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey } from "@/lib/api-football-browser";
+import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
@@ -595,8 +595,8 @@ function Mecze(){
    if(scanScope==="europe")autoScanAttemptedDate.current=today;
    scan.mutate({
     scope:scanScope,
-    includeGlobalTeamHistory:scanScope==="global"&&hasLocalApiKey&&globalHistoryEnabled&&oddsContinuation.blockedReason===null,
-    forceIndependentGlobal:scanScope==="global"&&(!hasLocalApiKey||oddsContinuation.blockedReason!==null),
+    includeGlobalTeamHistory:shouldRequestGlobalTeamHistory(scanScope,hasLocalApiKey,globalHistoryEnabled),
+    forceIndependentGlobal:scanScope==="global"&&!hasLocalApiKey,
    });
   }catch(e){
    toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");
@@ -667,7 +667,7 @@ function Mecze(){
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
      <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Wspólne archiwum GLOBAL łączy wyniki tej samej drużyny w obrębie tego samego kraju, również z jej ligi i pucharów krajowych. To pole dodaje do 20 wyników z API-Football z dokładnie tej ligi/pucharu i sezonu, maksymalnie 10 zapytań na ręczny skan. Działa tylko przy potwierdzonej subskrypcji i wolnym limicie dziennym oraz minutowym; cache 12 godzin. Nie pobiera kursów ani nie tworzy kuponów.</span>
     </label>}
-    <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&(oddsContinuation.blockedReason!==null||oddsContinuation.pending))}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(globalHistoryEnabled&&apiKeySaved&&oddsContinuation.blockedReason===null?"Uruchom Global Beta + historię":"Uruchom Global Beta"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
+    <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&(oddsContinuation.blockedReason!==null||oddsContinuation.pending))}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(globalHistoryEnabled&&apiKeySaved?"Uruchom Global Beta + historię":"Uruchom Global Beta"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny API — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
     {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{oddsContinuation.blockedReason==="DAILY_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API": "Kolejna strona kursów: "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal}</span>}
    </div>}/>
   <details className="settings-disclosure mb-4" open={!apiKeySaved}>
