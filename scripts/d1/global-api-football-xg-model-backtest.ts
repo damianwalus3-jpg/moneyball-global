@@ -76,7 +76,7 @@ function finiteXg(value: unknown): number | null {
   const parsed = Number(value);
   return value == null || value === "" || !Number.isFinite(parsed) || parsed < 0 || parsed > 15 ? null : parsed;
 }
-function parseTargets(rows: RecordValue[]): { targets: Target[]; duplicates: number; xgCompleteRaw: number } {
+function parseTargets(rows: RecordValue[]): { targets: Target[]; duplicates: number } {
   const byFixture = new Map<string, Target>();
   const conflicts = new Set<string>();
   for (const row of rows) {
@@ -98,8 +98,9 @@ function parseTargets(rows: RecordValue[]): { targets: Target[]; duplicates: num
         isWomensTeam(home + " " + away + " " + competition)) continue;
     const competitionType = getGlobalCompetitionTypeFromName(competition);
     if (!isEligibleApiFootballGlobalTargetCompetition(country, competition, competitionType)) continue;
-    const homeXg = finiteXg(row["home_expected_goals"]);
-    const awayXg = finiteXg(row["away_expected_goals"]);
+    const hasCompleteXg = Number(row["xg_pair_available"]) === 1;
+    const homeXg = hasCompleteXg ? finiteXg(row["home_expected_goals"]) : null;
+    const awayXg = hasCompleteXg ? finiteXg(row["away_expected_goals"]) : null;
     const target: Target = {
       id: "API_FOOTBALL_ARCHIVE:" + fixtureId,
       fixture_id: fixtureId,
