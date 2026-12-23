@@ -34,7 +34,7 @@ function normalized(value: unknown): string {
     .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-function eligible(row: GlobalOwnerHistoryInput): boolean {
+export function isEligibleGlobalOwnerHistoryRow(row: GlobalOwnerHistoryInput): boolean {
   const country = String(row.country ?? "").trim();
   const competition = String(row.competition ?? "").trim();
   const gender = String(row.gender ?? "men").trim().toLowerCase();
@@ -59,6 +59,20 @@ function outcome(row: HistoricalMatchRow): "1" | "X" | "2" | null {
   const away = Number(row.away_score);
   if (!Number.isSafeInteger(home) || !Number.isSafeInteger(away) || home < 0 || away < 0) return null;
   return home > away ? "1" : home < away ? "2" : "X";
+}
+
+export function selectGlobalOwnerHistoryForTarget(
+  target: Pick<HistoricalMatchRow, "country" | "competition" | "kickoff_at">,
+  history: HistoricalMatchRow[],
+): HistoricalMatchRow[] {
+  const cutoff = Date.parse(String(target.kickoff_at ?? ""));
+  const country = normalized(target.country);
+  const competition = normalized(target.competition);
+  return history.filter((row) =>
+    normalized(row.country) === country &&
+    normalized(row.competition) === competition &&
+    Date.parse(String(row.kickoff_at ?? "")) < cutoff
+  );
 }
 
 function baselineProbabilities(
@@ -103,14 +117,9 @@ function evaluate(
   for (const target of targets) {
     const country = String(target.country ?? "");
     const competition = String(target.competition ?? "");
-    const cutoff = Date.parse(String(target.kickoff_at ?? ""));
     // This deliberately mirrors production GLOBAL: same country + exact
     // competition, only results strictly before kickoff, and at most 17 rows.
-    const priorHistory = history.filter((row) =>
-      normalized(row.country) === normalized(country) &&
-      normalized(row.competition) === normalized(competition) &&
-      Date.parse(String(row.kickoff_at ?? "")) < cutoff
-    );
+    const priorHistory = selectGlobalOwnerHistoryForTarget(target, history);
     const home = summarizeTeamForm(
       priorHistory, target.home_team, target.kickoff_at ?? undefined,
       undefined, country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, competition,
@@ -200,15 +209,19 @@ export interface GlobalOwnerG3Report {
     validation_min: number;
     holdout_min: number;
   };
+  source_rows_truncated: boolean;
   production_coupon_gate: "NOT_APPROVED_REQUIRES_G4_AND_G6";
 }
 
-export function buildGlobalOwnerG3Report(rows: GlobalOwnerHistoryInput[]): GlobalOwnerG3Report {
+export function buildGlobalOwnerG3Report(
+  rows: GlobalOwnerHistoryInput[],
+  options: { sourceRowsTruncated?: boolean } = {},
+): GlobalOwnerG3Report {
   const byId = new Map<string, HistoricalMatchRow>();
   const conflicts = new Set<string>();
   for (const row of rows) {
     const id = String(row.id ?? "").trim();
-    if (!id || !eligible(row)) continue;
+    if (!id || !isEligibleGlobalOwnerHistoryRow(row)) continue;
     const mapped: HistoricalMatchRow = {
       id,
       home_team: String(row.home_team),
@@ -259,7 +272,9 @@ export function buildGlobalOwnerG3Report(rows: GlobalOwnerHistoryInput[]): Globa
     holdoutModel.log_loss <= holdoutBaseline.log_loss + 0.02 &&
     validationModel.top_label_ece <= validationBaseline.top_label_ece + 0.03 &&
     holdoutModel.top_label_ece <= holdoutBaseline.top_label_ece + 0.03;
-  const sampleInsufficient = history.length < GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES ||
+  const sourceRowsTruncated = options.sourceRowsTruncated === true;
+  const sampleInsufficient = sourceRowsTruncated ||
+    history.length < GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES ||
     validation.length < GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS ||
     holdout.length < GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
   return {
@@ -290,6 +305,7 @@ export function buildGlobalOwnerG3Report(rows: GlobalOwnerHistoryInput[]): Globa
       status: "NOT_AVAILABLE_IN_OWNER_HISTORY_SOURCE",
       sample: 0,
     },
+    source_rows_truncated: sourceRowsTruncated,
     policy: {
       team_history_max: GLOBAL_BETA_MAX_MATCHES_PER_TEAM,
       team_history_min: 4,
