@@ -122,16 +122,6 @@ function parseTargets(rows: RecordValue[]): Target[] {
     Date.parse(a.kickoff_at ?? "") - Date.parse(b.kickoff_at ?? "") ||
     a.fixture_id.localeCompare(b.fixture_id));
 }
-const GENERIC_GLOBAL_COUNTRIES = new Set([
-  "world", "international", "international clubs", "europe", "uefa", "unknown",
-  "asia", "africa", "north america", "south america", "central america",
-  "oceania", "caribbean", "caf", "afc", "concacaf", "ofc",
-]);
-function isGenericGlobalCountry(value: string): boolean {
-  const key = value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
-  return GENERIC_GLOBAL_COUNTRIES.has(key);
-}
 function baselineProbabilities(target: Target, history: Target[]): [number, number, number] | null {
   const cutoff = Date.parse(target.kickoff_at ?? "");
   const prior = history.filter(row =>
