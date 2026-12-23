@@ -22,11 +22,17 @@ Additional scope hardening:
 - Coupon lookup continues to use the canonical fixture ID and prediction ID, with the parent coupon's GLOBAL marker controlling scope.
 - No result source was weakened; public archive rows are never owner-verified settlement results.
 
-## PR #512 — follow-up regression fix (open, not deployed at checkpoint creation)
+## PR #512 — follow-up regression fix (merged and deployed)
 
 Branch: fix/global-shared-result-scope-rejected-filter-20261223
 
 PR #512: https://github.com/damianwalus3-jpg/moneyball-global/pull/512
+- Merged commit: fa4569cec59c565ccac680bab130d3cd2b67e0a0.
+- Exact-head PR CI run 51385769455: SUCCESS (tests, type-check, build, Wrangler binding dry-run).
+- Post-merge main CI run 51386169652: SUCCESS.
+- Post-merge Cloudflare deploy run 51386169570: SUCCESS.
+- Deployed Worker version: f094d0a0-c116-498f-ba50-b132bb6b46e8.
+- Live health after deployment: ok=true, schema_ready=true, auth_crypto_ready=true; all four D1 databases ready 17/17 with no missing tables.
 
 The first combined both result path applied EUROPA's rejected-prediction rule to GLOBAL analysis predictions on a shared fixture. The follow-up introduces a scope-aware helper:
 - EUROPA rejected diagnostics remain excluded from automatic settlement.
@@ -88,7 +94,7 @@ At the live health snapshot:
 
 ## Remaining acceptance gates
 
-1. PR #512 must pass CI before merge; then verify the post-merge CI and Cloudflare deploy.
+1. PR #512 is merged and deployed; exact-head CI, post-merge CI and Cloudflare production deploy all passed. Live health was re-read after deployment.
 2. Run one fresh GLOBAL scan from the authenticated Android /mecze page with the already-saved local API-Football key. The browser scan has its own GLOBAL odds page cursor and quota-aware continuation. Do not paste the key or credentials into chat.
 3. Inspect the returned GLOBAL scan report: provider page totals/completion, exact API fixture-ID matches, mapped quote count, named bookmakers, capture/poll/price timestamps, and fresh quote count. A scan that returns zero matched fresh quotes leaves G4 blocked.
 4. Only after a real GLOBAL owner-verified history sample is saved, rerun the source-aware chronological G3 owner-history benchmark. Public OpenFootball archive rows do not count toward this threshold.
@@ -98,9 +104,10 @@ At the live health snapshot:
 ## State summary
 
 - PR #511: merged, CI PASS, deployed, live health PASS.
+- PR #512: merged, exact-head CI PASS, post-merge CI PASS, Cloudflare deploy PASS; Worker version f094d0a0-c116-498f-ba50-b132bb6b46e8; live health PASS.
 - Public archive import: 113 completed seasons, 22,922 fixtures/results; still below the 140-file expected catalogue.
 - Public archive G3 research report: SUCCESS; model better than transparent baseline in the reported aggregate blocks; not a production coupon gate.
 - Owner-verified GLOBAL G3: not yet passed.
 - G4 production live odds data gate: BLOCKED, zero fresh GLOBAL quotes across six eligible fixtures at audit time.
-- PR #512: open; fixes shared-scope rejected prediction handling and corrects stale GLOBAL scan help copy.
+- PR #512: merged and deployed as fa4569cec59c565ccac680bab130d3cd2b67e0a0; fixes shared-scope rejected prediction handling, corrects GLOBAL scan help copy, and repairs GLOBAL odds cursor quota/resume UI.
 - GLOBAL coupons/settlement rollout: remains disabled pending owner-verified G3, live odds G4 and authenticated end-to-end acceptance.
