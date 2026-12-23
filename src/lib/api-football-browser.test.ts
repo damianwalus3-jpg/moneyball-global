@@ -674,9 +674,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
   it("keeps generic World cup history on its exact tournament and season", async () => {
     saveBrowserApiFootballKey(KEY);
     const cupFixture = fixture(850, "World", "Copa Libertadores", "Flamengo", "Palmeiras", "Cup");
-    (cupFixture.fixture as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    (cupFixture.league as Record<string, unknown>)["id"] = 1810;
-    (cupFixture.league as Record<string, unknown>)["season"] = 2026;
+    (cupFixture["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    (cupFixture["league"] as Record<string, unknown>)["id"] = 1810;
+    (cupFixture["league"] as Record<string, unknown>)["season"] = 2026;
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
         errors: [], response: [cupFixture], paging: { current: 1, total: 1 },
@@ -709,9 +709,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
   it("normalizes Türkiye country aliases while accepting same-country league history for a Turkish cup target", async () => {
     saveBrowserApiFootballKey(KEY);
     const cupFixture = fixture(851, "Türkiye", "Türkiye Kupasi", "Alanyaspor", "1461 Trabzon FK", "Cup");
-    (cupFixture.fixture as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    (cupFixture.league as Record<string, unknown>)["id"] = 1812;
-    (cupFixture.league as Record<string, unknown>)["season"] = 2026;
+    (cupFixture["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    (cupFixture["league"] as Record<string, unknown>)["id"] = 1812;
+    (cupFixture["league"] as Record<string, unknown>)["season"] = 2026;
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
         errors: [], response: [cupFixture], paging: { current: 1, total: 1 },
