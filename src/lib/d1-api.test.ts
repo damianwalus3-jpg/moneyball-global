@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { brusselsDateKey } from "./api-football-browser";
+import { brusselsDateKey, saveBrowserApiFootballKey } from "./api-football-browser";
 import {
   createD1CouponBatch,
   fetchD1Bankroll,
@@ -534,6 +534,62 @@ describe("independent GLOBAL scan quota isolation", () => {
     });
     expect(payload.api_football_history_stats.error.message).toContain("Lokalny limit");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("api-sports.io"))).toBe(false);
+  });
+
+  it("lets a saved GLOBAL browser key try its own network during a Worker shared-IP cooldown", async () => {
+    const key = "test-api-football-key-123456789012345";
+    saveBrowserApiFootballKey(key);
+    const scanDate = brusselsDateKey();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({
+        blocked: true,
+        blocked_until: "2026-12-24T04:30:46.000Z",
+        source: "results_sync",
+        failure_code: "RATE_LIMIT",
+      }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        errors: [],
+        response: [],
+        results: 0,
+        paging: { current: 1, total: 1 },
+      }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }))
+      .mockResolvedValueOnce(ok({
+        scan_id: "global-local-browser-1",
+        global_analysis_only: true,
+        scan_scope: "global",
+        matches_found: 0,
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("global", true, false)).resolves.toMatchObject({
+      scan_id: "global-local-browser-1",
+      global_analysis_only: true,
+      scan_scope: "global",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest");
+    const [fixtureUrl, fixtureInit] = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(String(fixtureUrl)).toContain("v3.football.api-sports.io/fixtures?from=");
+    expect(new Headers(fixtureInit.headers).get("x-apisports-key")).toBe(key);
+    const [scanUrl, scanInit] = fetchMock.mock.calls[3] as [string, RequestInit];
+    expect(scanUrl).toBe("/api/d1/scan/run");
+    const payload = JSON.parse(String(scanInit.body));
+    expect(payload).toMatchObject({
+      api_football_source: "browser",
+      api_football_date: scanDate,
+      api_football_scan_scope: "global",
+      api_football_fixtures: [],
+      api_football_odds: [],
+      api_football_odds_complete: true,
+    });
+    expect(payload.api_football_fixture_error).toBeUndefined();
+    expect(JSON.stringify(payload)).not.toContain(key);
   });
 
   it("uses the same independent fallback when the server reports a shared API-Football cooldown", async () => {
