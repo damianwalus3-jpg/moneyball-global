@@ -161,13 +161,9 @@ const MAX_THESPORTSDB_QUERIES_PER_RUN = 4;
 const MAX_COUPON_RECONCILIATION_SWEEP = 200;
 // Pending fixtures remain eligible for the full current season; batches stay bounded and rotate.
 
-/** Run D1-heavy read stages one at a time to avoid exhausting the D1 10-second CPU/resource window. */
-export async function runD1SequentialStages<T extends readonly (() => Promise<unknown>)[]>(
-  tasks: T,
-): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
-  const results: unknown[] = [];
-  for (const task of tasks) results.push(await task());
-  return results as unknown as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
+export function createD1ResultSyncStageError(stage: string, error: unknown): Error {
+  const detail = error instanceof Error ? error.message.slice(0, 300) : "UNKNOWN_D1_RESULT_SYNC_ERROR";
+  return new Error("D1_RESULT_SYNC_STAGE:" + stage + "; " + detail);
 }
 
 function brusselsDay(value: string | Date): string {
@@ -2216,8 +2212,8 @@ export async function runD1AutomaticResultSync(
   console.log("[moneyball-d1-results-sync]", JSON.stringify(summary));
   return summary;
   } catch (error) {
-    const detail = error instanceof Error ? error.message.slice(0, 300) : "UNKNOWN_D1_RESULT_SYNC_ERROR";
-    console.error("[moneyball-d1-results-sync] stage failed", JSON.stringify({ stage, detail }));
-    throw new Error("D1_RESULT_SYNC_STAGE:" + stage + "; " + detail);
+    const stageError = createD1ResultSyncStageError(stage, error);
+    console.error("[moneyball-d1-results-sync] stage failed", JSON.stringify({ stage, detail: stageError.message }));
+    throw stageError;
   }
 }
