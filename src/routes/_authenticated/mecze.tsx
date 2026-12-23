@@ -684,7 +684,7 @@ function Mecze(){
  const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
  return <div>
   <PageHeader eyebrow={scanScope==="global"?"GLOBAL · terminarz poza Europą · kursy i kupony":"Terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
-   description={scanScope==="global"?"GLOBAL: ligi krajowe poziomu 1–2 oraz wybrane puchary i rozgrywki klubowe seniorów mężczyzn poza geograficzną Europą. Europę obsługuje wyłącznie osobny tryb EUROPA. Prognozy, kursy i rozliczenia GLOBAL są odrębne. Przy każdym rynku pokazujemy świeży kurs dla dokładnej selekcji i EV. Generator kuponów zostaje zamknięty do zaliczenia G3, G4 i G6.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
+   description={scanScope==="global"?"GLOBAL: ligi krajowe poziomu 1–2 oraz wybrane puchary i rozgrywki klubowe seniorów mężczyzn poza zakresem EUROPA (Europa geograficzna i kraje UEFA). Europę obsługuje wyłącznie osobny tryb EUROPA. Prognozy, kursy i rozliczenia GLOBAL są odrębne. Przy każdym rynku pokazujemy świeży kurs dla dokładnej selekcji i EV. Generator kuponów zostaje zamknięty do zaliczenia G3, G4 i G6.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
    actions={<div className="flex flex-col items-end gap-1">
     <div className="flex gap-1">
      <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>{setScanScope("europe");setGlobalHistoryEnabled(false);}} disabled={scan.isPending}>Europa</Button>
@@ -1274,7 +1274,7 @@ function Mecze(){
     )}
    </div>
   )}
-  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description={scanScope==="global"?"GLOBAL pobiera dzisiejsze seniorskie ligi i zatwierdzone puchary poza geograficzną Europą. Europę obsługuje osobny tryb EUROPA."":"Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów."} action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
+  {matches.length===0?<EmptyState icon={CalendarDays} title="Brak meczów do analizy" description={scanScope==="global"?"GLOBAL pobiera dzisiejsze seniorskie ligi i zatwierdzone puchary poza zakresem EUROPA (Europa geograficzna i kraje UEFA). Europę obsługuje osobny tryb EUROPA."":"Skan pobiera mecze zaplanowane na dzisiaj w europejskich ligach seniorów."} action={<Button onClick={startScan} disabled={scan.isPending}>Uruchom skan</Button>}/>:<div className="grid gap-3">
    {matches.map(match=>{
     const allRowsForMatch=byMatch.get(String(match["id"]))??[];
     const rows=allRowsForMatch.filter(row=>scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row));
