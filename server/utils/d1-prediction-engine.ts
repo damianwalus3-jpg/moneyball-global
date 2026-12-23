@@ -120,7 +120,25 @@ export function summarizeTeamForm(
   const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
   const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const expectedCountry = normalizeCountry(targetCountry);
+  const countryAlias:Record<string,string>={
+    "usa":"united states","u s a":"united states","united states of america":"united states",
+    "turkiye":"turkey",
+    "czech republic":"czechia",
+    "korea republic":"south korea","republic of korea":"south korea",
+    "macedonia":"north macedonia",
+    "uae":"united arab emirates",
+    "ivory coast":"cote d ivoire",
+    "bosnia":"bosnia and herzegovina",
+    "cape verde":"cabo verde",
+    "swaziland":"eswatini",
+    "viet nam":"vietnam",
+    "dr congo":"democratic republic of the congo","congo dr":"democratic republic of the congo",
+  };
+  const canonicalCountry=(value:string|null|undefined)=>{
+    const key=normalizeCountry(value);
+    return countryAlias[key]??key;
+  };
+  const expectedCountry = canonicalCountry(targetCountry);
   const normalizeCompetition = (value: string | null | undefined) => String(value ?? "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const expectedCompetition = normalizeCompetition(targetCompetition);
@@ -144,7 +162,7 @@ export function summarizeTeamForm(
     if (!Number.isSafeInteger(row.home_score) || (row.home_score as number) < 0 ||
         !Number.isSafeInteger(row.away_score) || (row.away_score as number) < 0 ||
         !String(row.home_team ?? "").trim() || !String(row.away_team ?? "").trim()) continue;
-    const rowCountry = normalizeCountry(row.country);
+    const rowCountry = canonicalCountry(row.country);
     if (expectedCompetition && normalizeCompetition(row.competition) !== expectedCompetition) continue;
     if (row.source_type === "EUROPEAN_ARCHIVE") {
       if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
