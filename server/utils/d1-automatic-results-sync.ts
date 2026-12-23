@@ -612,6 +612,22 @@ interface StoredD1VerifiedResult {
   source: string;
 }
 
+export const D1_STORED_RESULT_READ_BATCH_STATEMENTS = 20;
+
+export function chunkD1ReusableStoredResultsQueries<T>(
+  queries: T[],
+  maxStatements = D1_STORED_RESULT_READ_BATCH_STATEMENTS,
+): T[][] {
+  const size = Number.isSafeInteger(maxStatements)
+    ? Math.max(1, Math.min(50, maxStatements))
+    : D1_STORED_RESULT_READ_BATCH_STATEMENTS;
+  const batches: T[][] = [];
+  for (let offset = 0; offset < queries.length; offset += size) {
+    batches.push(queries.slice(offset, offset + size));
+  }
+  return batches;
+}
+
 export function buildD1ReusableStoredResultsQueries(
   matches: Array<{ id: string; owner_id: string }>,
 ): Array<{ sql: string; bindings: string[] }> {
@@ -652,11 +668,59 @@ async function getD1ReusableStoredResults(
   matches: DueMatch[],
 ): Promise<Map<string, StoredD1VerifiedResult>> {
   const output = new Map<string, StoredD1VerifiedResult>();
-  for (const query of buildD1ReusableStoredResultsQueries(matches)) {
-    const rows = await db.prepare(query.sql).bind(...query.bindings).all<StoredD1VerifiedResult>();
-    for (const row of rows.results ?? []) {
-      if (!isReusableD1VerifiedResult(row.source, row.home_score, row.away_score)) continue;
-      output.set(storedD1VerifiedResultKey(row.owner_id, row.match_id), row);
+  const queries = buildD1ReusableStoredResultsQueries(matches);
+  const batches = chunkD1ReusableStoredResultsQueries(queries);
+  const ownerCount = new Set(matches.map(match => match.owner_id).filter(Boolean)).size;
+  console.log("[moneyball-d1-results-sync] stored dual-source read plan", JSON.stringify({
+    matches: matches.length,
+    owners: ownerCount,
+    queries: queries.length,
+    batches: batches.length,
+    statements_per_batch: D1_STORED_RESULT_READ_BATCH_STATEMENTS,
+  }));
+
+  for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
+    const batch = batches[batchIndex]!;
+    const statements = batch.map(query => db.prepare(query.sql).bind(...query.bindings));
+    let results: D1Result[];
+    try {
+      // D1 is single-threaded per database. A bounded read-only batch pays
+      // request overhead once for many indexed owner/match lookups, instead
+      // of queueing a separate network request for every owner partition.
+      results = await db.batch(statements);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "UNKNOWN_D1_STORED_RESULT_BATCH_ERROR";
+      throw new Error(
+        "D1_STORED_RESULTS_BATCH_READ_FAILED: batch=" + (batchIndex + 1) + "/" + batches.length +
+        "; statements=" + batch.length +
+        "; matches=" + matches.length +
+        "; owners=" + ownerCount +
+        "; queries=" + queries.length +
+        "; error=" + detail.slice(0, 250),
+      );
+    }
+    if (results.length !== batch.length) {
+      throw new Error(
+        "D1_STORED_RESULTS_BATCH_RESULT_MISMATCH: batch=" + (batchIndex + 1) +
+        "; expected=" + batch.length + "; actual=" + results.length +
+        "; matches=" + matches.length + "; owners=" + ownerCount +
+        "; queries=" + queries.length,
+      );
+    }
+    for (let resultIndex = 0; resultIndex < results.length; resultIndex += 1) {
+      const result = results[resultIndex]!;
+      if (!result.success) {
+        throw new Error(
+          "D1_STORED_RESULTS_BATCH_STATEMENT_FAILED: batch=" + (batchIndex + 1) +
+          "; statement=" + resultIndex +
+          "; error=" + String(result.error ?? "UNKNOWN_D1_STATEMENT_ERROR").slice(0, 250),
+        );
+      }
+      for (const rawRow of result.results ?? []) {
+        const row = rawRow as unknown as StoredD1VerifiedResult;
+        if (!isReusableD1VerifiedResult(row.source, row.home_score, row.away_score)) continue;
+        output.set(storedD1VerifiedResultKey(row.owner_id, row.match_id), row);
+      }
     }
   }
   return output;
