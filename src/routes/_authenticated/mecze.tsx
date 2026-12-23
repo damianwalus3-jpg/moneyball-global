@@ -529,7 +529,7 @@ function Mecze(){
      (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
      (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
    }
-   if((result.history_sync?.fixtures_skipped??0)>0){
+   if(result.history_sync&&(result.history_sync.fixtures_skipped??0)>0){
     toast.info(
      "Historia częściowa: zapisano "+result.history_sync.results_saved+" wyników; pominięto "+result.history_sync.fixtures_skipped+
      " rekordów z naruszeniem integralności D1. Prawidłowe rekordy zostały zachowane, analiza może działać na zapisanej historii, a kupony pozostają zablokowane do pełnego uzupełnienia danych."
