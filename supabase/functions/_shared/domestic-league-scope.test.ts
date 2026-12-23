@@ -75,6 +75,24 @@ Deno.test("API-Football League type accepts every geographic-European domestic t
     }
   }
   const rejected: Array<[string,string,string]> = [
+    // Europe is handled only by EUROPA and must never enter GLOBAL.
+    ["Albania","Abissnet Superiore","League"],
+    ["Belgium","Jupiler Pro League","League"],
+    ["England","Championship","League"],
+    ["England","FA Cup","Cup"],
+    ["France","Ligue 2","League"],
+    ["France","Coupe de France","Cup"],
+    ["Germany","DFB Pokal","Cup"],
+    ["Italy","Coppa Italia","Cup"],
+    ["Netherlands","KNVB Beker","Cup"],
+    ["Portugal","Liga Portugal 2","League"],
+    ["Scotland","Premiership","League"],
+    ["Scotland","Championship","League"],
+    ["Scotland","Scottish Cup","Cup"],
+    ["Spain","Copa del Rey","Cup"],
+    ["World","UEFA Champions League","Cup"],
+    ["Europe","UEFA Champions League","Cup"],
+    ["UEFA","UEFA Europa League","Cup"],
     ["England","National Cup","League"],
     ["Spain","Copa Regional","Cup"],
     ["World","UEFA Nations League","League"],
@@ -94,10 +112,10 @@ Deno.test("API-Football League type accepts every geographic-European domestic t
 Deno.test("API-Football senior competition scope is geographic-Europe plus explicit UEFA", () => {
   const accepted: Array<[string,string,string]> = [
     ["Lithuania","UEFA Europa Conference League","Cup"],
-    ["World","UEFA Champions League","Cup"],
+
     ["World","UEFA Europa League","Cup"],
     ["World","UEFA Nations League","League"],
-    ["England","FA Cup","Cup"],
+
     ["Belgium","Jupiler Pro League","League"],
   ];
   for (const [country,competition,type] of accepted) {
@@ -186,11 +204,11 @@ Deno.test("Global Beta never changes the existing Europe-specific API-Football s
 Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and selected major cups only", () => {
   const accepted: Array<[string,string,string]> = [
     ["United States","Major League Soccer","League"],
-    ["Scotland","Premiership","League"],
-    ["Scotland","Championship","League"],
-    ["England","Championship","League"],
-    ["France","Ligue 2","League"],
-    ["Portugal","Liga Portugal 2","League"],
+
+
+
+
+
     ["United States","USL Championship","League"],
     ["Brazil","Serie A","League"],
     ["Brazil","Serie B","League"],
@@ -226,12 +244,12 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
     ["Nigeria","Nigeria Premier League","League"],
     ["South Africa","National First Division","League"],
     ["England","FA Cup","Cup"],
-    ["Spain","Copa del Rey","Cup"],
-    ["Italy","Coppa Italia","Cup"],
-    ["France","Coupe de France","Cup"],
-    ["Germany","DFB Pokal","Cup"],
-    ["Netherlands","KNVB Beker","Cup"],
-    ["Belgium","Belgian Cup","Cup"],
+
+
+
+
+
+
     ["United States","US Open Cup","Cup"],
     ["Brazil","Copa do Brasil","Cup"],
     ["Japan","Emperor's Cup","Cup"],
@@ -293,6 +311,34 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
 });
 
 
+
+Deno.test("GLOBAL senior competition gate rejects Europe but accepts non-European federations", () => {
+  const rejected = [
+    ["England", "Premier League", "League"],
+    ["Scotland", "Premiership", "League"],
+    ["Belgium", "Jupiler Pro League", "League"],
+    ["Europe", "UEFA Champions League", "Cup"],
+    ["UEFA", "UEFA Europa League", "Cup"],
+  ] as const;
+  for (const [country, competition, type] of rejected) {
+    if (isEligibleApiFootballGlobalSeniorCompetition(country, competition, type)) {
+      throw new Error("European competition leaked into GLOBAL: " + country + " / " + competition);
+    }
+  }
+  const accepted = [
+    ["Brazil", "Serie A", "League"],
+    ["Japan", "J1 League", "League"],
+    ["Saudi Arabia", "Saudi Pro League", "League"],
+    ["World", "AFC Champions League Elite", "Cup"],
+    ["World", "CAF Champions League", "Cup"],
+    ["World", "Copa Libertadores", "Cup"],
+  ] as const;
+  for (const [country, competition, type] of accepted) {
+    if (!isEligibleApiFootballGlobalSeniorCompetition(country, competition, type)) {
+      throw new Error("Non-European GLOBAL competition rejected: " + country + " / " + competition);
+    }
+  }
+});
 
 Deno.test("GLOBAL archive feeds are limited to reviewed senior men's top-two domestic leagues", () => {
   const sources: Array<[string,string]> = [
