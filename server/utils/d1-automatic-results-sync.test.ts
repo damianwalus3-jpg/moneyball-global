@@ -8,6 +8,7 @@ import {
   buildD1MatchesByPendingIdsQuery,
   buildD1PendingCouponMatchJoin,
   chunkD1PendingResultMatchIds,
+  buildD1ReusableStoredResultsQueries,
   buildD1OldestPendingCouponMatchesQuery,
   buildD1ReadyCouponReconciliationQuery,
   isReusableD1VerifiedResult,
@@ -147,6 +148,39 @@ describe("D1 pending result ID batching", () => {
   });
 });
 
+
+describe("D1 stored dual-source result lookup", () => {
+  it("uses the owner/verified/match composite index and never mixes owners", () => {
+    const queries = buildD1ReusableStoredResultsQueries([
+      { owner_id: "owner-a", id: "match-1" },
+      { owner_id: "owner-a", id: "match-2" },
+      { owner_id: "owner-a", id: "match-1" },
+      { owner_id: "owner-b", id: "match-1" },
+      { owner_id: "owner-b", id: "match-3" },
+    ]);
+
+    expect(queries).toHaveLength(2);
+    expect(queries[0]).toEqual({
+      sql: "SELECT owner_id, match_id, home_score, away_score, source FROM match_results WHERE owner_id = ? AND verified = 1 AND match_id IN (?,?)",
+      bindings: ["owner-a", "match-1", "match-2"],
+    });
+    expect(queries[1]).toEqual({
+      sql: "SELECT owner_id, match_id, home_score, away_score, source FROM match_results WHERE owner_id = ? AND verified = 1 AND match_id IN (?,?)",
+      bindings: ["owner-b", "match-1", "match-3"],
+    });
+  });
+
+  it("keeps every owner-scoped read within the 40-match bind limit", () => {
+    const matches = Array.from({ length: 85 }, (_, index) => ({
+      owner_id: index < 43 ? "owner-a" : "owner-b",
+      id: "match-" + index,
+    }));
+    const queries = buildD1ReusableStoredResultsQueries(matches);
+    expect(queries.map(query => query.bindings.length)).toEqual([41, 4, 41, 3]);
+    expect(queries.every(query => query.bindings.length <= 41)).toBe(true);
+    expect(queries[0]?.sql).toContain("WHERE owner_id = ? AND verified = 1 AND match_id IN (");
+  });
+});
 
 describe("D1 coupon-leg lookup by authoritative prediction link", () => {
   it("finds legs even when their stored match_id differs from the canonical fixture", () => {
