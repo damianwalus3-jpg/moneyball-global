@@ -1083,6 +1083,9 @@ export default defineHandler(async(event)=>{
         "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND source='API-Football' AND kickoff_date BETWEEN ? AND ?"
       ).bind(user.id,day,globalWindowEndDay,user.id,day,globalWindowEndDay,user.id,day,globalWindowEndDay)
+        .all<Record<string,unknown>&{
+          home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
+        }>()
       : db.prepare(
         "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
         "FROM matches WHERE owner_id=? AND kickoff_date=? " +
