@@ -30,13 +30,11 @@ export function getOwnerVerifiedHistorySources(
     : EUROPEAN_OWNER_HISTORY_SOURCES;
 }
 
-/** GLOBAL history begins in 2024; EUROPA retains its independently validated 2025 archive window. */
+/** Keep GLOBAL and EUROPA model-history reads on the same validated 2025 archive window. */
 export function getOwnerVerifiedHistoryStartAt(
-  scanScope: OwnerVerifiedHistoryScope,
+  _scanScope: OwnerVerifiedHistoryScope,
 ): string {
-  return scanScope === "global"
-    ? "2024-01-01T00:00:00.000Z"
-    : EUROPEAN_ARCHIVE_HISTORY_START_AT;
+  return EUROPEAN_ARCHIVE_HISTORY_START_AT;
 }
 import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 import {
