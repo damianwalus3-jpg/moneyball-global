@@ -83,8 +83,9 @@ export function buildPredictionQuotePresentation(
     provider_polled_at: coverage["decision_quote_provider_polled_at"],
     price_timestamp: coverage["decision_quote_price_timestamp"],
   };
+  const hasDecisionQuoteId = String(coverage["decision_quote_id"] ?? "").trim().length > 0;
   const freshConfirmed = reportedQuoteStatus === "FRESH_CONFIRMED" &&
-    exactMarketSelection && isFreshConfirmedProviderQuote(quoteForValidation, nowMs);
+    hasDecisionQuoteId && exactMarketSelection && isFreshConfirmedProviderQuote(quoteForValidation, nowMs);
   const noFreshQuote = reportedQuoteStatus === "NO_FRESH_QUOTE" ||
     (reportedQuoteStatus === "FRESH_CONFIRMED" && !freshConfirmed);
   const decisionQuoteStatus = freshConfirmed ? "FRESH_CONFIRMED"
