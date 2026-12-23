@@ -153,6 +153,18 @@ export function summarizeTeamForm(
       "turkey|turkish super lig": "super lig",
       "turkey|super lig": "super lig",
       "turkey|süper lig": "super lig",
+      "australia|a league": "a league men",
+      "australia|a league men": "a league men",
+      "morocco|botola pro": "botola pro 1",
+      "morocco|botola pro 1": "botola pro 1",
+      "algeria|ligue 1": "algerian ligue 1",
+      "algeria|algerian ligue 1": "algerian ligue 1",
+      "saudi arabia|saudi professional league": "saudi pro league",
+      "saudi arabia|saudi pro league": "saudi pro league",
+      "israel|premier league": "israeli premier league",
+      "israel|israeli premier league": "israeli premier league",
+      "costa rica|primera division": "primera division costa rica",
+      "costa rica|primera division costa rica": "primera division costa rica",
       "world|copa libertadores": "copa libertadores",
     };
     return aliases[country + "|" + key] ?? key;
