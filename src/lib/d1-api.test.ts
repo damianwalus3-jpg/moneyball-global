@@ -501,3 +501,71 @@ describe("D1 manual CSV scan import", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+
+describe("independent GLOBAL scan quota isolation", () => {
+  const ok = (payload: unknown) => new Response(JSON.stringify({ ok: true, ...payload }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+
+  it("uses only the independent server fallback when the local API quota guard is active", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan_id: "global-fallback-1", global_analysis_only: true, matches_found: 12 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("global", true, true)).resolves.toMatchObject({
+      scan_id: "global-fallback-1",
+      global_analysis_only: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [cooldownUrl] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [scanUrl, scanInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(cooldownUrl).toBe("/api/d1/api-football/cooldown");
+    expect(scanUrl).toBe("/api/d1/scan/run");
+    const payload = JSON.parse(String(scanInit.body));
+    expect(payload).toMatchObject({
+      api_football_scan_scope: "global",
+      api_football_fixture_error: { code: "PROVIDER_ERROR" },
+      api_football_fixtures: [],
+      api_football_odds: [],
+      api_football_history: [],
+    });
+    expect(payload.api_football_history_stats.error.message).toContain("Lokalny limit");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("api-sports.io"))).toBe(false);
+  });
+
+  it("uses the same independent fallback when the server reports a shared API-Football cooldown", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({
+        blocked: true,
+        blocked_until: "2026-12-23T10:30:00.000Z",
+        source: "browser",
+        failure_code: "RATE_LIMIT",
+      }))
+      .mockResolvedValueOnce(ok({ scan_id: "global-cooldown-1", global_analysis_only: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("global", false)).resolves.toMatchObject({
+      scan_id: "global-cooldown-1",
+      global_analysis_only: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, scanInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(scanInit.body)).api_football_fixture_error.code).toBe("RATE_LIMIT");
+  });
+
+  it("continues to stop EUROPA when the shared provider cooldown is active", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok({
+      blocked: true,
+      blocked_until: "2026-12-23T10:30:00.000Z",
+      source: "browser",
+      failure_code: "RATE_LIMIT",
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("europe")).rejects.toThrow("EUROPA pozostaje wstrzymana");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
