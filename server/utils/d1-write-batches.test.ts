@@ -115,7 +115,7 @@ describe("paced D1 write batches", () => {
       pauseMs: 0,
       isolateForeignKeyFailures: true,
       operationName: "history_results",
-    })).resolves.toBeUndefined();
+    })).resolves.toMatchObject({ statementCount: 4, persistedStatements: 4, failedStatements: [] });
     expect(committed.sort()).toEqual([0, 1, 2, 3]);
     expect(db.batch).toHaveBeenCalledTimes(3);
   });
