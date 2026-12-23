@@ -24,8 +24,8 @@ describe("Global OpenMatchday archive eligibility and CSV parsing", () => {
   it("uses only first- and second-tier senior leagues plus explicitly approved domestic and continental cups", () => {
     const competitions = parseGlobalOpenMatchdayIndex(index);
     expect(competitions.map((row) => row.folder)).toEqual([
-      "ENG_1_premier-league",
       "ENG_2_championship",
+      "ENG_1_premier-league",
       "GRC_CUP_greek-cup",
       "UEFA_1_champions-league",
     ]);
@@ -94,15 +94,15 @@ describe("Global OpenMatchday archive eligibility and CSV parsing", () => {
       ...parseGlobalOpenMatchdayIndex(index, 2025),
     ];
     const next = rotateGlobalOpenMatchdayQueue(competitions, "ENG_1_premier-league|2026");
-    expect(next[0]).toMatchObject({ folder:"ENG_2_championship", season:2026 });
+    expect(next[0]).toMatchObject({ folder:"GRC_CUP_greek-cup", season:2026 });
     const afterCurrentSeason = rotateGlobalOpenMatchdayQueue(competitions, "UEFA_1_champions-league|2026");
-    expect(afterCurrentSeason[0]).toMatchObject({ folder:"ENG_1_premier-league", season:2025 });
+    expect(afterCurrentSeason[0]).toMatchObject({ folder:"ENG_2_championship", season:2025 });
   });
 
   it("rotates the queue after the last successfully checked folder", () => {
     const competitions = parseGlobalOpenMatchdayIndex(index);
     expect(rotateGlobalOpenMatchdayQueue(competitions, "ENG_1_premier-league").map((row) => row.folder))
-      .toEqual(["ENG_2_championship", "GRC_CUP_greek-cup", "UEFA_1_champions-league", "ENG_1_premier-league"]);
+      .toEqual(["GRC_CUP_greek-cup", "UEFA_1_champions-league", "ENG_2_championship", "ENG_1_premier-league"]);
   });
 });
 
