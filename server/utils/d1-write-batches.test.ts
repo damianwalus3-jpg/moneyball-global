@@ -149,5 +149,26 @@ describe("paced D1 write batches", () => {
     });
     expect(outcome.failedStatements[0]?.error).toContain("FOREIGN KEY constraint failed");
   });
+  it("can isolate a full 40-row history batch without hitting the bisection guard", async () => {
+    const statements = Array.from({ length: 40 }, (_, id) => ({ id }) as unknown as D1Statement);
+    const db = {
+      batch: vi.fn(async () => {
+        throw new Error("D1_ERROR: batch transaction failed", { cause: new Error("FOREIGN KEY constraint failed") });
+      }),
+    } as unknown as D1DatabaseBinding;
+
+    const outcome = await runD1StatementBatches(db, statements, {
+      batchSize: 40,
+      pauseMs: 0,
+      isolateForeignKeyFailures: true,
+      continueOnIsolatedForeignKeyFailures: true,
+      operationName: "history_matches",
+    });
+
+    expect(outcome.statementCount).toBe(40);
+    expect(outcome.persistedStatements).toBe(0);
+    expect(outcome.failedStatements).toHaveLength(40);
+    expect(new Set(outcome.failedStatements.map(item => item.statementOffset)).size).toBe(40);
+  });
 
 });
