@@ -1673,13 +1673,22 @@ export default defineHandler(async(event)=>{
             +", pozostali belgijscy="+belgianAlternativeQuotesSelected
             +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected)
         +(historySync
-          ?"; historia drużyn: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
+          ?"; historia API-Football: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
             +"; cache="+historySync.cached_teams
             +"; wyniki zapisane="+historySync.results_saved
             +"; teams_pending="+historySync.teams_pending
             +"; history_complete="+String(historySync.complete)
             +(historySync.skipped_reason?"; historia_powód="+historySync.skipped_reason:"")
-          :"; historia drużyn: wspólna baza D1")
+          :"; uzupełnianie API-Football: niezamawiane")
+        +(globalAnalysisOnly
+          ?"; wspólne archiwum GLOBAL: kraje="+archivedHistory.countries_queried
+            +"; wyszukane drużyny="+archivedHistory.search_terms
+            +"; wiersze D1="+archivedHistory.fetched_rows
+            +"; dodane="+mergedHistory.archive_rows_added
+            +"; wykorzystane wyniki="+archiveHistoryMatchesUsed
+            +"; mecze z historią="+fixturesWithModelPicks+"/"+fixturesAnalyzed
+            +"; próbki braków="+withoutHistorySamples.slice(0,3).map(row=>row.country+"/"+row.competition+": "+row.home+" ("+row.home_history_matches+") / "+row.away+" ("+row.away_history_matches+")").join(" | ")
+          :"")
         +(globalAnalysisOnly?"; kursy strony: POMINIĘTE":(browserMode||Boolean(env.API_FOOTBALL_KEY))?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
         +(browserFixtureOddsProbes?"; sprawdzenia kursów po ID: próby="+browserFixtureOddsProbes.attempted
           +"; odpowiedzi="+browserFixtureOddsProbes.returned
