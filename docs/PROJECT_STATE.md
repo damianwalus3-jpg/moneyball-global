@@ -13,8 +13,8 @@ Last verified: 2026-12-23 (Europe/Brussels)
 - 12-hour cache keyed by team + league + season remains; repeated scans reuse cached history.
 - Completed scan diagnostics now expose budget, plan, daily limit/remaining, minute remaining and pacing interval, alongside requested/cached/pending counts.
 - PR-head CI #51340930340 SUCCESS: 96/96 test files, 1157/1157 tests, TypeScript, build, Cron handler validation and Wrangler dry-run all passed.
-- Post-merge main CI #51341546887 SUCCESS. Cloudflare production deploy #51341546779 SUCCESS; Worker version `69339b30-8783-48bd-a764-f27bf344aa9c`.
-- Post-deploy live `/api/d1/health`: `ok=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds D1 databases each ready with 17/17 migrations and no missing tables.
+- Latest post-merge main CI #51342476905 SUCCESS; latest Cloudflare production deploy #51342476910 SUCCESS at deployed main commit `38a11d48ada71cbd4e59d2bffce00b674dfa4d9d`; Worker version `82c27914-d9f5-4f2f-98e2-46a25934cd97`.
+- Post-deploy live `/api/d1/health`: `ok=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds D1 databases each ready with 17/17 migrations and no missing tables. OpenFootball v4 is active: 83 completed league seasons, 18,283 fixtures, 18,283 results, 0 running/failed seasons; the queue expects 140 files and is still in progress.
 - A fresh post-PR #509 authenticated Android scan is still required to measure actual updated history coverage and check new daily/minute quota diagnostics. Do not claim a coverage increase before that scan.
 - GLOBAL remains analysis-only; no odds, EV, coupon, bankroll or settlement changes.
 - Checkpoint: `docs/checkpoints/CP-GLOBAL-API-FOOTBALL-HISTORY-BATCH-2026-12-23.md`.
