@@ -159,6 +159,34 @@ describe("D1 Poisson prediction engine", () => {
     ).matches).toBe(0);
   });
 
+  it("matches verified GLOBAL history across canonical country aliases", () => {
+    const history: HistoricalMatchRow[] = [
+      {
+        id: "bosnia-alias",
+        home_team: "FK Sarajevo",
+        away_team: "HŠK Zrinjski",
+        country: "Bosnia-Herzegovina",
+        competition: "Premier League of Bosnia and Herzegovina",
+        kickoff_at: "2025-11-20T20:00:00.000Z",
+        home_score: 2,
+        away_score: 1,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+    ];
+    const form = summarizeTeamForm(
+      history,
+      "FK Sarajevo",
+      "2025-12-01T20:00:00.000Z",
+      undefined,
+      "Bosnia and Herzegovina",
+      80,
+      "Premier League of Bosnia and Herzegovina",
+    );
+    expect(form.matches).toBe(1);
+    expect(form.archive_matches).toBe(1);
+    expect(form.recent_matches.map((game) => game.source_match_id)).toEqual(["bosnia-alias"]);
+  });
+
   it("uses shared GLOBAL archive history across domestic competitions within the target country", () => {
     const history: HistoricalMatchRow[] = [
       {
