@@ -1059,8 +1059,11 @@ async function fetchRecentTeamHistory(
     // The upcoming fixture is enriched from /leagues, whose metadata contains
     // the official type. The /fixtures history response itself may omit type,
     // so preserve this trusted classification for validating returned rows.
+    const rawLeagueType = String(league["type"] ?? "").trim();
     const leagueType = scanScope === "global"
-      ? String(league["type"] ?? "").trim() || getGlobalCompetitionTypeFromName(league["name"])
+      ? rawLeagueType
+        ? rawLeagueType.toLowerCase() === "cup" ? "Cup" : "League"
+        : getGlobalCompetitionTypeFromName(league["name"])
       : "";
     // GLOBAL history is requested per team + exact competition + season.
     // A team-only last=20 query can be dominated by its cup/continental matches
@@ -1175,7 +1178,12 @@ async function fetchRecentTeamHistory(
         // API-Football /fixtures embeds league ID/name/country/season but may
         // omit league.type on historical fixture rows. Use the exact type
         // captured from the trusted /leagues catalogue for this requested ID.
-        const leagueType = String(league["type"] ?? "").trim() || lookup.leagueType;
+        const rawHistoryLeagueType = String(league["type"] ?? "").trim();
+        const leagueType = scanScope === "global"
+          ? rawHistoryLeagueType
+            ? rawHistoryLeagueType.toLowerCase() === "cup" ? "Cup" : "League"
+            : lookup.leagueType
+          : rawHistoryLeagueType || lookup.leagueType;
         const sameRequestedCompetition = scanScope !== "global" ||
           (Number(league["id"]) === lookup.leagueId && Number(league["season"]) === lookup.season);
         const eligibleCompetition = scanScope === "global"
