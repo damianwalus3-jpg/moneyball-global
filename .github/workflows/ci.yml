@@ -2,7 +2,7 @@ name: Moneyball CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/global-real-odds-independent-coupons-20261223]
   pull_request:
     branches: [main]
 
