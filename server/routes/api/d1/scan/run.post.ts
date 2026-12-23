@@ -1673,13 +1673,22 @@ export default defineHandler(async(event)=>{
             +", pozostali belgijscy="+belgianAlternativeQuotesSelected
             +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected)
         +(historySync
-          ?"; historia drużyn: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
+          ?"; historia API-Football: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
             +"; cache="+historySync.cached_teams
             +"; wyniki zapisane="+historySync.results_saved
             +"; teams_pending="+historySync.teams_pending
             +"; history_complete="+String(historySync.complete)
             +(historySync.skipped_reason?"; historia_powód="+historySync.skipped_reason:"")
-          :"; historia drużyn: wspólna baza D1")
+          :"; uzupełnianie API-Football: niezamawiane")
+        +(globalAnalysisOnly
+          ?"; wspólne archiwum GLOBAL: kraje="+archivedHistory.countries_queried
+            +"; wyszukane drużyny="+archivedHistory.search_terms
+            +"; wiersze D1="+archivedHistory.fetched_rows
+            +"; dodane="+mergedHistory.archive_rows_added
+            +"; wykorzystane wyniki="+archiveHistoryMatchesUsed
+            +"; mecze z historią="+fixturesWithModelPicks+"/"+fixturesAnalyzed
+            +"; próbki braków="+withoutHistorySamples.slice(0,3).map(row=>row.country+"/"+row.competition+": "+row.home+" ("+row.home_history_matches+") / "+row.away+" ("+row.away_history_matches+")").join(" | ")
+          :"")
         +(globalAnalysisOnly?"; kursy strony: POMINIĘTE":(browserMode||Boolean(env.API_FOOTBALL_KEY))?"; kursy strony: "+oddsPagesFetched+"/"+oddsPagesTotal+(oddsPaginationComplete?" (pełne)":" (częściowo)"):"")
         +(browserFixtureOddsProbes?"; sprawdzenia kursów po ID: próby="+browserFixtureOddsProbes.attempted
           +"; odpowiedzi="+browserFixtureOddsProbes.returned
@@ -1756,7 +1765,7 @@ export default defineHandler(async(event)=>{
       market_rejection_breakdown:marketRejectionBreakdown,
       fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
        archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
-       stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified match_results only · same country · no European archive":archiveHistoryMatchesUsed>0?"D1 verified match_results + shared European season archive":"D1 verified match_results (archive did not contribute to analysed team form)",
+       stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified owner results + shared OpenFootball GLOBAL archive · same team + same country; league and domestic cup history combined":"D1 verified match_results + shared European season archive",
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){

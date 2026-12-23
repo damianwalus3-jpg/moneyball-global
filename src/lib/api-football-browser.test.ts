@@ -4,6 +4,8 @@ import {
   calculateApiFootballPredictionRequestBudget,
   calculateTeamHistoryRequestBudget,
   calculateGlobalTeamHistoryRequestBudget,
+  shouldRequestGlobalTeamHistory,
+  getGlobalTeamHistoryRequestIntervalMs,
   isEligibleGlobalTeamHistoryTimestamp,
   clearBrowserApiFootballKey,
   hasPendingBrowserApiFootballOdds,
@@ -116,6 +118,15 @@ function teamHistoryMatch(
     goals: { home: 2, away: 1 },
   };
 }
+
+describe("GLOBAL history versus bookmaker pagination", () => {
+  it("does not let the EUROPA odds cursor decide whether GLOBAL may request team history", () => {
+    expect(shouldRequestGlobalTeamHistory("global", true, true)).toBe(true);
+    expect(shouldRequestGlobalTeamHistory("global", true, false)).toBe(false);
+    expect(shouldRequestGlobalTeamHistory("global", false, true)).toBe(false);
+    expect(shouldRequestGlobalTeamHistory("europe", true, true)).toBe(false);
+  });
+});
 
 describe("browser-direct API-Football full daily scan transport", () => {
   it("reserves daily and per-minute API quota before requesting independent predictions", () => {
@@ -368,14 +379,22 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(isEligibleGlobalTeamHistoryTimestamp(Number.NaN, now)).toBe(false);
   });
 
-  it("caps opt-in Global Beta history requests at ten and fails closed on unknown quotas", () => {
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 7, 100)).toBe(7);
-    expect(calculateGlobalTeamHistoryRequestBudget(5, 3, 100)).toBe(3);
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 100, 100)).toBe(10);
-    expect(calculateGlobalTeamHistoryRequestBudget(0, 7, 100)).toBe(0);
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 0, 100)).toBe(0);
-    expect(calculateGlobalTeamHistoryRequestBudget(null, 7, 100)).toBe(0);
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100)).toBe(0);
+  it("caps opt-in Global Beta history requests using the confirmed daily quota and safe plan pacing", () => {
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 7, 100, "Pro")).toBe(7);
+    expect(calculateGlobalTeamHistoryRequestBudget(5, 3, 100, "Pro")).toBe(3);
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 100, 100, "Pro")).toBe(10);
+    expect(calculateGlobalTeamHistoryRequestBudget(0, 7, 100, "Pro")).toBe(0);
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 0, 100, "Pro")).toBe(0);
+    expect(calculateGlobalTeamHistoryRequestBudget(null, 7, 100, "Pro")).toBe(0);
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100, "Pro")).toBe(10);
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100, "Free")).toBe(8);
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100, null)).toBe(8);
+    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100, "Pro")).toBe(10);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Pro")).toBe(1_000);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Ultra")).toBe(1_000);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Mega")).toBe(1_000);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Free")).toBe(7_500);
+    expect(getGlobalTeamHistoryRequestIntervalMs(null)).toBe(7_500);
   });
 
   it("allocates Pro quota to team history while reserving capacity for odds pages", () => {

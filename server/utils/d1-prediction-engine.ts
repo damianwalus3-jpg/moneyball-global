@@ -122,9 +122,20 @@ export function summarizeTeamForm(
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const canonicalCountry = (value: string | null | undefined) => {
     const key = normalizeCountry(value);
-    if (["usa", "u s a", "united states of america"].includes(key)) return "united states";
-    if (["turkiye", "türkiye"].includes(key)) return "turkey";
-    return key;
+    const aliases: Record<string, string> = {
+      "usa": "united states",
+      "u s a": "united states",
+      "united states of america": "united states",
+      "turkiye": "turkey",
+      "bosnia and herzegovina": "bosnia herzegovina",
+      "bosnia herzegovina": "bosnia herzegovina",
+      "czechia": "czech republic",
+      "republic of ireland": "ireland",
+      "fyrom": "north macedonia",
+      "macedonia": "north macedonia",
+      "republic of moldova": "moldova",
+    };
+    return aliases[key] ?? key;
   };
   const expectedCountry = canonicalCountry(targetCountry);
   const normalizeCompetition = (value: string | null | undefined) => String(value ?? "")
@@ -191,7 +202,13 @@ export function summarizeTeamForm(
         !Number.isSafeInteger(row.away_score) || (row.away_score as number) < 0 ||
         !String(row.home_team ?? "").trim() || !String(row.away_team ?? "").trim()) continue;
     const rowCountry = canonicalCountry(row.country);
-    if (expectedCompetition && canonicalCompetition(row.competition, expectedCountry) !== expectedCompetition) continue;
+    // GLOBAL domestic fixtures use the same team's verified results from the
+    // same country, including its league and domestic cup matches. Requiring
+    // an identical competition here starved cup fixtures of useful league form
+    // and lower-tier fixtures of promotion/relegation history. International
+    // targets labelled World/UEFA/CAF still require the exact approved cup.
+    if (isGenericTargetCountry && expectedCompetition &&
+        canonicalCompetition(row.competition, expectedCountry) !== expectedCompetition) continue;
     const sharedArchiveRow = row.source_type === "EUROPEAN_ARCHIVE" || row.source_type === "GLOBAL_ARCHIVE";
     if (sharedArchiveRow) {
       if (!rowCountry || !expectedCountry || rowCountry !== expectedCountry) continue;

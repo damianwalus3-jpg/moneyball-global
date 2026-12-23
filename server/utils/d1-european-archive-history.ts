@@ -36,9 +36,21 @@ type SharedArchiveSourceType = "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
 
 function canonicalArchiveCountry(value: string): string {
   const key = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  if (["usa", "u s a", "united states of america"].includes(key)) return "United States";
-  if (["turkiye", "turkey"].includes(key)) return "Turkey";
-  return value;
+  const aliases: Record<string, string> = {
+    "usa": "United States",
+    "u s a": "United States",
+    "united states of america": "United States",
+    "turkiye": "Turkey",
+    "türkiye": "Turkey",
+    "czechia": "Czech Republic",
+    "bosnia and herzegovina": "Bosnia-Herzegovina",
+    "bosnia herzegovina": "Bosnia-Herzegovina",
+    "republic of ireland": "Ireland",
+    "fyrom": "North Macedonia",
+    "macedonia": "North Macedonia",
+    "republic of moldova": "Moldova",
+  };
+  return aliases[key] ?? value;
 }
 
 const GENERIC_TEAM_TOKENS = new Set([

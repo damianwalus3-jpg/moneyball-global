@@ -159,7 +159,35 @@ describe("D1 Poisson prediction engine", () => {
     ).matches).toBe(0);
   });
 
-  it("uses shared GLOBAL archive history only for the target country and exact competition", () => {
+  it("matches verified GLOBAL history across canonical country aliases", () => {
+    const history: HistoricalMatchRow[] = [
+      {
+        id: "bosnia-alias",
+        home_team: "FK Sarajevo",
+        away_team: "HŠK Zrinjski",
+        country: "Bosnia-Herzegovina",
+        competition: "Premier League of Bosnia and Herzegovina",
+        kickoff_at: "2025-11-20T20:00:00.000Z",
+        home_score: 2,
+        away_score: 1,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+    ];
+    const form = summarizeTeamForm(
+      history,
+      "FK Sarajevo",
+      "2025-12-01T20:00:00.000Z",
+      undefined,
+      "Bosnia and Herzegovina",
+      80,
+      "Premier League of Bosnia and Herzegovina",
+    );
+    expect(form.matches).toBe(1);
+    expect(form.archive_matches).toBe(1);
+    expect(form.recent_matches.map((game) => game.source_match_id)).toEqual(["bosnia-alias"]);
+  });
+
+  it("uses shared GLOBAL archive history across domestic competitions within the target country", () => {
     const history: HistoricalMatchRow[] = [
       {
         id: "brazil-serie-a",
@@ -204,10 +232,10 @@ describe("D1 Poisson prediction engine", () => {
       80,
       "Serie A",
     );
-    expect(form.matches).toBe(1);
-    expect(form.archive_matches).toBe(1);
+    expect(form.matches).toBe(2);
+    expect(form.archive_matches).toBe(2);
     expect(form.owner_verified_matches).toBe(0);
-    expect(form.recent_matches.map((game) => game.source_match_id)).toEqual(["brazil-serie-a"]);
+    expect(form.recent_matches.map((game) => game.source_match_id)).toEqual(["brazil-serie-a", "brazil-serie-b"]);
   });
 
   it("uses World GLOBAL archive rows only for the exact approved continental cup", () => {
@@ -269,7 +297,7 @@ describe("D1 Poisson prediction engine", () => {
     ).matches).toBe(0);
   });
 
-  it("isolates GLOBAL team form to the target domestic competition", () => {
+  it("isolates GLOBAL domestic team form by country while allowing league and cup history", () => {
     const history: HistoricalMatchRow[] = [
       {
         id: "mls-1", home_team: "Inter Miami", away_team: "Orlando City",
@@ -302,8 +330,8 @@ describe("D1 Poisson prediction engine", () => {
     const isolated = summarizeTeamForm(history, "Inter Miami", "2026-12-10T20:00:00.000Z", undefined, "United States", 80, "Major League Soccer");
 
     expect(unrestricted.matches).toBe(4);
-    expect(isolated.matches).toBe(2);
-    expect(isolated.recent_matches.map(game => game.source_match_id)).toEqual(["mls-1", "mls-2"]);
+    expect(isolated.matches).toBe(4);
+    expect(isolated.recent_matches.map(game => game.source_match_id)).toEqual(["mls-1", "mls-2", "us-open-cup", "usl"]);
   });
 
   it("keeps the ten-match display default but supports the 80-match 2025+ archive window", () => {
