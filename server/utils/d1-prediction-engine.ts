@@ -1,3 +1,4 @@
+import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { teamNamesMatch } from "./api-football-team-matching";
 
 export interface HistoricalMatchRow {
@@ -128,6 +129,17 @@ export function summarizeTeamForm(
     "asia", "africa", "north america", "south america", "central america",
     "oceania", "caribbean", "caf", "afc", "concacaf", "ofc",
   ]).has(expectedCountry);
+  // A small explicit set of senior continental club competitions uses a
+  // non-domestic provider country such as "World". These rows may be used
+  // only when the scan also supplies the exact competition label; all
+  // domestic GLOBAL history remains isolated by its named country.
+  const approvedGenericCountryCompetition = Boolean(
+    isGenericTargetCountry &&
+    expectedCompetition &&
+    targetCountry &&
+    targetCompetition &&
+    isEligibleApiFootballGlobalTargetCompetition(targetCountry, targetCompetition, "Cup")
+  );
   for (const row of rows) {
     if (!Number.isSafeInteger(row.home_score) || (row.home_score as number) < 0 ||
         !Number.isSafeInteger(row.away_score) || (row.away_score as number) < 0 ||
@@ -136,9 +148,13 @@ export function summarizeTeamForm(
     if (expectedCompetition && normalizeCompetition(row.competition) !== expectedCompetition) continue;
     if (row.source_type === "EUROPEAN_ARCHIVE") {
       if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
-    } else if (expectedCountry &&
-        (isGenericTargetCountry || !rowCountry || rowCountry !== expectedCountry)) {
-      // An owner-verified result must carry the same explicit domestic country
+    } else if (expectedCountry && isGenericTargetCountry) {
+      // Never borrow a domestic country row for an international target.
+      // For allowlisted continental club cups, both the generic country label
+      // and the exact competition must match the target.
+      if (!approvedGenericCountryCompetition || !rowCountry || rowCountry !== expectedCountry) continue;
+    } else if (expectedCountry && (!rowCountry || rowCountry !== expectedCountry)) {
+      // A domestic owner-verified result must carry the same explicit country
       // as the target fixture. Missing/unknown country is not permission to
       // merge same-named clubs across leagues or national associations.
       continue;
