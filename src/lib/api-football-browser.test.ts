@@ -577,20 +577,22 @@ describe("browser-direct API-Football full daily scan transport", () => {
       ] }))
       .mockResolvedValueOnce(response({ errors: [], response: [
         teamHistoryMatch(7005, "Brazil", "Serie A", "League", "Flamengo", "Corinthians", 3810, 9013, "2026-12-10T18:00:00+00:00", 1810, 2026),
-      ] }))
-      .mockResolvedValueOnce(response({ errors: [], response: [], results: 0, paging: { current: 1, total: 1 } }));
+      ] }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/status");
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&league=1810&season=2026&last=20");
     expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&league=1810&season=2026&last=20");
-    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/odds?date=");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/odds?"))).toBe(false);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/predictions?"))).toBe(false);
     expect(result.api_football_scan_scope).toBe("global");
     expect(result.api_football_odds).toEqual([]);
+    expect(result.api_football_odds_pages_fetched).toBe(0);
+    expect(result.api_football_odds_pages_total).toBe(0);
+    expect(result.api_football_bookmakers_catalog_status).toBe("not_checked");
     expect(result.api_football_predictions).toBeUndefined();
     expect(result.api_football_history).toHaveLength(2);
     expect(result.api_football_history).toEqual(expect.arrayContaining([
