@@ -12,7 +12,22 @@ export interface D1ApiFootballHistoryRow {
 }
 export type D1ApiFootballHistorySource = "API-Football-History" | "API-Football-Global-History";
 
-/** Persist provider archive fixtures independently from the daily scan, with explicit FK preflight. */
+export interface D1ApiFootballHistoryPersistenceWarning {
+  external_fixture_id: string;
+  stage: "MATCHES" | "RESULTS";
+  code: "FOREIGN_KEY_CONSTRAINT" | "MATCH_PARENT_MISSING" | "RESULT_ROW_MISSING";
+  statement_offset?: number;
+  detail?: string;
+}
+
+export interface D1ApiFootballHistoryPersistenceStats {
+  fixtures_requested: number;
+  results_saved: number;
+  fixtures_skipped: number;
+  persistence_warnings: D1ApiFootballHistoryPersistenceWarning[];
+}
+
+/** Persist independently keyed provider archive fixtures; isolate and skip only bad FK rows. */
 export async function persistD1ApiFootballHistoryRows(
   db: D1DatabaseBinding,
   ownerId: string,
@@ -20,8 +35,21 @@ export async function persistD1ApiFootballHistoryRows(
   historySource: D1ApiFootballHistorySource,
   createId: () => string = () => crypto.randomUUID(),
   onStage: (stage: "MATCHES" | "RESULTS") => void = () => undefined,
-): Promise<number> {
-  if (rows.size === 0) return 0;
+): Promise<D1ApiFootballHistoryPersistenceStats> {
+  const stats: D1ApiFootballHistoryPersistenceStats = {
+    fixtures_requested: rows.size,
+    results_saved: 0,
+    fixtures_skipped: 0,
+    persistence_warnings: [],
+  };
+  if (rows.size === 0) return stats;
+
+  const skipped = new Set<string>();
+  const warnings = new Map<string, D1ApiFootballHistoryPersistenceWarning>();
+  const addWarning = (warning: D1ApiFootballHistoryPersistenceWarning) => {
+    skipped.add(warning.external_fixture_id);
+    if (!warnings.has(warning.external_fixture_id)) warnings.set(warning.external_fixture_id, warning);
+  };
 
   // Set a precise stage before even the preflight reads, so a thrown D1
   // exception cannot fall back to the broad outer scan stage.
@@ -40,7 +68,7 @@ export async function persistD1ApiFootballHistoryRows(
 
   const now = new Date().toISOString();
   const matchStatements: D1Statement[] = [];
-  const resultStatements: D1Statement[] = [];
+  const matchStatementExternalIds: string[] = [];
   const matchIdByExternal = new Map<string, string>();
 
   for (const [externalId, row] of rows) {
@@ -58,8 +86,64 @@ export async function persistD1ApiFootballHistoryRows(
         "men", row.home_team, row.away_team, row.kickoff_at, "finished",
         now, now, row.competition, localDate, ownerId,
       ));
+      matchStatementExternalIds.push(externalId);
     }
     matchIdByExternal.set(externalId, matchId);
+  }
+
+  const matchBatch = await runD1StatementBatches(db, matchStatements, {
+    batchSize: 40,
+    pauseMs: 75,
+    isolateForeignKeyFailures: true,
+    continueOnIsolatedForeignKeyFailures: true,
+    operationName: "history_matches",
+  });
+  for (const failure of matchBatch.failedStatements) {
+    const externalId = matchStatementExternalIds[failure.statementOffset];
+    if (externalId) {
+      addWarning({
+        external_fixture_id: externalId,
+        stage: "MATCHES",
+        code: "FOREIGN_KEY_CONSTRAINT",
+        statement_offset: failure.statementOffset,
+        detail: failure.error.slice(0, 180),
+      });
+    }
+  }
+
+  // Verify parents after every bounded write. A missing parent is isolated to
+  // its fixture, so no result insert is attempted for that fixture.
+  const allPairs = [...matchIdByExternal.entries()];
+  const persistedMatchOwners = new Map<string, string>();
+  for (let offset = 0; offset < allPairs.length; offset += 80) {
+    const chunk = allPairs.slice(offset, offset + 80);
+    const ids = chunk.map(([, id]) => id);
+    const persisted = await db.prepare(
+      "SELECT id,owner_id FROM matches WHERE id IN (" + ids.map(() => "?").join(",") + ")",
+    ).bind(...ids).all<{ id: string; owner_id: string }>();
+    for (const row of persisted.results ?? []) persistedMatchOwners.set(row.id, row.owner_id);
+  }
+
+  const validPairs: Array<[string, string]> = [];
+  for (const [externalId, matchId] of allPairs) {
+    if (skipped.has(externalId)) continue;
+    if (persistedMatchOwners.get(matchId) !== ownerId) {
+      addWarning({
+        external_fixture_id: externalId,
+        stage: "MATCHES",
+        code: "MATCH_PARENT_MISSING",
+      });
+      continue;
+    }
+    validPairs.push([externalId, matchId]);
+  }
+
+  onStage("RESULTS");
+  const resultStatements: D1Statement[] = [];
+  const resultStatementExternalIds: string[] = [];
+  for (const [externalId, matchId] of validPairs) {
+    const row = rows.get(externalId);
+    if (!row) continue;
     const outcome = row.home_score > row.away_score ? "1" : row.home_score < row.away_score ? "2" : "X";
     resultStatements.push(db.prepare(
       "INSERT INTO match_results (id,owner_id,match_id,home_score,away_score,outcome_1x2,verified,source,finished_at,verified_at,created_at,home_goals,away_goals) " +
@@ -70,47 +154,58 @@ export async function persistD1ApiFootballHistoryRows(
       historySource, row.kickoff_at, now, now, row.home_score, row.away_score,
       matchId, ownerId,
     ));
+    resultStatementExternalIds.push(externalId);
   }
 
-  await runD1StatementBatches(db, matchStatements, {
+  const resultBatch = await runD1StatementBatches(db, resultStatements, {
     batchSize: 40,
     pauseMs: 75,
     isolateForeignKeyFailures: true,
-    operationName: "history_matches",
-  });
-
-  const allMatchIds = [...new Set(matchIdByExternal.values())];
-  for (let offset = 0; offset < allMatchIds.length; offset += 80) {
-    const chunk = allMatchIds.slice(offset, offset + 80);
-    const persisted = await db.prepare(
-      "SELECT id,owner_id FROM matches WHERE id IN (" + chunk.map(() => "?").join(",") + ")",
-    ).bind(...chunk).all<{ id: string; owner_id: string }>();
-    const found = new Map((persisted.results ?? []).map(row => [row.id, row.owner_id]));
-    if (chunk.some(id => found.get(id) !== ownerId)) {
-      throw new Error("D1_HISTORY_FK_MATCH_PARENT_MISSING");
-    }
-  }
-
-  onStage("RESULTS");
-  await runD1StatementBatches(db, resultStatements, {
-    batchSize: 40,
-    pauseMs: 75,
-    isolateForeignKeyFailures: true,
+    continueOnIsolatedForeignKeyFailures: true,
     operationName: "history_results",
   });
-
-  // The INSERT..SELECT guard above makes a missing/deleted parent a no-op
-  // instead of a transaction-wide FK exception. Verify every expected result
-  // so a skipped row is surfaced explicitly and can be safely retried.
-  for (let offset = 0; offset < allMatchIds.length; offset += 80) {
-    const chunk = allMatchIds.slice(offset, offset + 80);
-    const persisted = await db.prepare(
-      "SELECT match_id FROM match_results WHERE owner_id=? AND match_id IN (" + chunk.map(() => "?").join(",") + ")",
-    ).bind(ownerId, ...chunk).all<{ match_id: string }>();
-    const found = new Set((persisted.results ?? []).map(row => row.match_id));
-    if (chunk.some(id => !found.has(id))) {
-      throw new Error("D1_HISTORY_FK_RESULT_PARENT_MISSING");
+  for (const failure of resultBatch.failedStatements) {
+    const externalId = resultStatementExternalIds[failure.statementOffset];
+    if (externalId) {
+      addWarning({
+        external_fixture_id: externalId,
+        stage: "RESULTS",
+        code: "FOREIGN_KEY_CONSTRAINT",
+        statement_offset: failure.statementOffset,
+        detail: failure.error.slice(0, 180),
+      });
     }
   }
-  return rows.size;
+
+  // Confirm each expected result. The failed statements are excluded even if an
+  // older result row exists, because the latest provider observation was not
+  // proven to have been persisted.
+  const expectedResults = validPairs.filter(([externalId]) => !skipped.has(externalId));
+  const persistedResults = new Set<string>();
+  for (let offset = 0; offset < expectedResults.length; offset += 80) {
+    const chunk = expectedResults.slice(offset, offset + 80);
+    const ids = chunk.map(([, id]) => id);
+    const result = await db.prepare(
+      "SELECT match_id FROM match_results WHERE owner_id=? AND match_id IN (" +
+        ids.map(() => "?").join(",") + ")",
+    ).bind(ownerId, ...ids).all<{ match_id: string }>();
+    for (const row of result.results ?? []) persistedResults.add(row.match_id);
+  }
+
+  for (const [externalId, matchId] of expectedResults) {
+    if (skipped.has(externalId)) continue;
+    if (!persistedResults.has(matchId)) {
+      addWarning({
+        external_fixture_id: externalId,
+        stage: "RESULTS",
+        code: "RESULT_ROW_MISSING",
+      });
+    } else {
+      stats.results_saved += 1;
+    }
+  }
+
+  stats.fixtures_skipped = skipped.size;
+  stats.persistence_warnings = [...warnings.values()].slice(0, 10);
+  return stats;
 }
