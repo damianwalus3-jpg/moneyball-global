@@ -751,7 +751,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       request_budget: 2, request_interval_ms: 500, account_plan: "Pro",
       daily_quota_limit: 7_500, daily_quota_remaining: 7_489, minute_quota_remaining: 6,
     });
-    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v3.2810.country.brazil")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v4.2810.country.brazil")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
     expect(JSON.stringify(result)).not.toContain("private@example.test");
   });
@@ -790,7 +790,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3850&league=1810&season=2026&last=17");
     expect(result.api_football_history).toHaveLength(2);
     expect(result.api_football_history?.map(row => String(row["external_id"])).sort()).toEqual(["7101", "7104"]);
-    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v3.2850.exact.world.1810.2026")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v4.2850.exact.world.1810.2026")).not.toBeNull();
   });
 
   it("normalizes Türkiye country aliases while accepting same-country league history for a Turkish cup target", async () => {
