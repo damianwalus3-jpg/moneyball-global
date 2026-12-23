@@ -1921,40 +1921,43 @@ export async function prepareBrowserApiFootballScanInput(
   }
 
   if (scanScope === "global") {
-    // GLOBAL uses the same all-bookmaker /odds pagination and quote validation
-    // as EUROPA, but keeps its own durable browser continuation cursor. History
-    // fallback remains opt-in and reserves quota before the odds pages.
+    // GLOBAL uses the same quota-checked all-bookmaker odds feed as EUROPA,
+    // but reads/writes its own durable pagination cursor. Reserve odds quota
+    // first so optional per-team history cannot starve the coupon-price scan.
     let account: ApiFootballAccountStatus | null = null;
     let accountError: BrowserOddsError | undefined;
-    let history: Awaited<ReturnType<typeof fetchRecentTeamHistory>> | null = null;
-    const resumeOddsPages = readApiFootballOddsCursor("global")?.date === date;
     try {
+      const resumeOddsPages = readApiFootballOddsCursor("global")?.date === date;
       account = (await fetchApiFootballAccountStatus(key, resumeOddsPages || includeBrowserHistory)).value;
     } catch (error) {
       accountError = providerError(error);
     }
+
+    const bookmakerCatalog = await fetchBookmakerCatalog(key, false);
+    const odds = await fetchAllBookmakerOdds(key, date, account, fixtureData.fixtures, "global");
+    let history: Awaited<ReturnType<typeof fetchRecentTeamHistory>> | null = null;
     if (includeBrowserHistory) {
-      // Only request history for fixtures that will actually enter GLOBAL's
-      // pre-match model. Started, finished, postponed and cancelled matches
-      // cannot produce a prediction and must not consume per-team API calls.
       const historyTargets = fixtureData.fixtures.filter((fixture) => isGlobalHistoryTargetFixture(fixture));
-      if (account && historyTargets.length > 0) {
+      const historyAccount = account ? {
+        ...account,
+        requests_remaining: account.requests_remaining == null
+          ? null : Math.max(0, account.requests_remaining - odds.requestsMade),
+        requests_per_minute_remaining: account.requests_per_minute_remaining == null
+          ? null : Math.max(0, account.requests_per_minute_remaining - odds.requestsMade),
+      } : null;
+      if (historyAccount && historyTargets.length > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
       }
-      history = await fetchRecentTeamHistory(key, historyTargets, account, "global");
+      history = await fetchRecentTeamHistory(key, historyTargets, historyAccount, "global");
       if (accountError) {
         history.stats.complete = false;
         history.stats.error = accountError;
       }
     }
-    // Global Beta is analysis-only. Do not query odds, bookmaker catalogues,
-    // fixture probes or odds pagination at all; this also preserves the user's
-    // API-Football quota exclusively for the explicitly requested team history.
-    const emptyFixtureProbes: ApiFootballFixtureOddsProbeStats = {
-      candidates: 0, attempted: 0, returned: 0, empty: 0, bookmaker_rows: 0,
-      pages_fetched: 0, pages_total: 0, skipped_cooldown: 0, skipped_quota: 0,
-      deferred_for_pagination: 0,
-    };
+
+    // Global forecasts remain analytical observations. The independent coupon
+    // writer (and the G3/G4/G6 activation gates) decides whether any prediction
+    // can become a GLOBAL betting selection; never request /predictions here.
     return {
       api_football_source: "browser",
       api_football_date: date,
@@ -1964,19 +1967,21 @@ export async function prepareBrowserApiFootballScanInput(
       api_football_fixtures_total: fixtureData.total,
       api_football_fixtures_eligible: fixtureData.fixtures.length,
       api_football_filter_diagnostics: fixtureData.filterDiagnostics,
-      api_football_odds: [],
-      api_football_odds_fixture_probes: emptyFixtureProbes,
-      api_football_bookmakers_catalog: [],
-      api_football_bookmakers_catalog_total: 0,
-      api_football_bookmakers_catalog_status: "not_checked",
-      api_football_bookmaker_queries: [],
+      api_football_odds: odds.odds,
+      api_football_odds_fixture_probes: odds.fixtureProbes,
+      ...(history ? { api_football_history: history.rows, api_football_history_stats: history.stats } : {}),
+      api_football_bookmakers_catalog: bookmakerCatalog.entries,
+      api_football_bookmakers_catalog_total: bookmakerCatalog.total,
+      api_football_bookmakers_catalog_status: bookmakerCatalog.status,
+      ...(bookmakerCatalog.error ? { api_football_bookmakers_catalog_error: bookmakerCatalog.error } : {}),
+      api_football_bookmaker_queries: odds.queries,
       api_football_odds_coverage: collectOddsCoverage(fixtureData.fixtures),
       api_football_account: account,
-      ...(history ? { api_football_history: history.rows, api_football_history_stats: history.stats } : {}),
       ...(accountError ? { api_football_account_error: accountError } : {}),
-      api_football_odds_pages_fetched: 0,
-      api_football_odds_pages_total: 0,
-      api_football_odds_complete: false,
+      api_football_odds_pages_fetched: odds.pagesFetched,
+      api_football_odds_pages_total: odds.pagesTotal,
+      api_football_odds_complete: odds.complete,
+      ...(odds.error ? { api_football_error: odds.error } : {}),
     };
   }
 

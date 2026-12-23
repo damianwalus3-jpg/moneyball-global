@@ -1,0 +1,218 @@
+import { readFile } from "node:fs/promises";
+import {
+  isEligibleApiFootballGlobalTargetCompetition,
+  getGlobalCompetitionTypeFromName,
+} from "../../supabase/functions/_shared/domestic-league-scope";
+import { isWomensTeam, isExcludedSeniorTeam } from "../../supabase/functions/_shared/team-normalization";
+import { isFreshConfirmedProviderQuote } from "../../supabase/functions/_shared/provider-odds-validation";
+
+type Row = Record<string, unknown>;
+function isRecord(value: unknown): value is Row {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function extractRows(payload: unknown): Row[] {
+  const sets: Row[][] = [];
+  const visit = (value: unknown, depth = 0): void => {
+    if (depth > 8 || value == null) return;
+    if (Array.isArray(value)) {
+      if (value.length && value.every(item => isRecord(item) && Array.isArray(item["results"]))) {
+        for (const item of value) sets.push(item["results"] as Row[]);
+      } else for (const item of value) visit(item, depth + 1);
+      return;
+    }
+    if (!isRecord(value)) return;
+    if (Array.isArray(value["results"])) {
+      const results = value["results"];
+      if (results.length && results.some(item => isRecord(item) && Array.isArray(item["results"]))) visit(results, depth + 1);
+      else sets.push(results.filter(isRecord));
+      return;
+    }
+    if ("result" in value) visit(value["result"], depth + 1);
+  };
+  visit(payload);
+  if (!sets.length) throw new Error("Wrangler output contains no result set.");
+  return sets[0] ?? [];
+}
+function value(row: Row, key: string): string {
+  return String(row[key] ?? "").trim();
+}
+function brusselsDay(date: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Brussels",
+    year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(date);
+}
+function isMenSenior(row: Row): boolean {
+  const gender = value(row, "gender").toLowerCase();
+  const home = value(row, "home_team");
+  const away = value(row, "away_team");
+  const competition = value(row, "competition");
+  return ["men", "male", "m", "mens", "men senior"].includes(gender) &&
+    !isWomensTeam(home + " " + away + " " + competition) &&
+    !isExcludedSeniorTeam(home) && !isExcludedSeniorTeam(away);
+}
+function isGlobalMatch(row: Row): boolean {
+  const country = value(row, "country");
+  const competition = value(row, "competition");
+  if (!country || !competition || !isMenSenior(row)) return false;
+  const type = getGlobalCompetitionTypeFromName(competition);
+  return isEligibleApiFootballGlobalTargetCompetition(country, competition, type);
+}
+export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
+  const today = brusselsDay(new Date(nowMs));
+  const globalRows = rows.filter(isGlobalMatch);
+  const todayFutureMatches = new Map<string, Row>();
+  for (const row of globalRows) {
+    const kickoff = Date.parse(value(row, "kickoff_at"));
+    if (!Number.isFinite(kickoff) || kickoff <= nowMs || brusselsDay(new Date(kickoff)) !== today ||
+        value(row, "match_status").toLowerCase() !== "scheduled") continue;
+    todayFutureMatches.set(value(row, "match_id"), row);
+  }
+
+  const freshRows: Row[] = [];
+  const rejected = {
+    missing_provider_fixture_id: 0,
+    missing_provider: 0,
+    missing_bookmaker: 0,
+    excluded_provider: 0,
+    invalid_odds: 0,
+    invalid_market_or_selection: 0,
+    not_prematch: 0,
+    suspended: 0,
+    missing_capture_timestamp: 0,
+    stale_capture_timestamp: 0,
+    future_capture_timestamp: 0,
+    missing_provider_poll_timestamp: 0,
+    stale_provider_poll_timestamp: 0,
+    future_provider_poll_timestamp: 0,
+    missing_price_timestamp: 0,
+    stale_price_timestamp: 0,
+    future_price_timestamp: 0,
+    invalid_or_old_quote_other: 0,
+    not_global_or_not_today: 0,
+  };
+  for (const row of rows) {
+    const matchId = value(row, "match_id");
+    const match = todayFutureMatches.get(matchId);
+    if (!match) {
+      rejected.not_global_or_not_today += 1;
+      continue;
+    }
+    if (!value(row, "provider_fixture_id")) {
+      rejected.missing_provider_fixture_id += 1;
+      continue;
+    }
+    const quote = {
+      odds: row["odds"],
+      bookmaker: value(row, "bookmaker"),
+      provider: value(row, "provider"),
+      phase: value(row, "phase"),
+      suspended: Number(row["suspended"] ?? 0) === 1 || row["suspended"] === true,
+      mapped_market: value(row, "mapped_market"),
+      mapped_selection: value(row, "mapped_selection"),
+      captured_at: value(row, "captured_at"),
+      provider_polled_at: value(row, "provider_polled_at"),
+      price_timestamp: value(row, "price_timestamp"),
+    };
+    let rejectedRow = false;
+    const mark = (key: keyof typeof rejected) => { rejected[key] += 1; rejectedRow = true; };
+    const ts = (v: string) => Date.parse(v);
+    const ageCheck = (v: string, missing: keyof typeof rejected, stale: keyof typeof rejected, future: keyof typeof rejected) => {
+      const t = ts(v);
+      if (!Number.isFinite(t)) mark(missing);
+      else if (t > nowMs) mark(future);
+      else if (nowMs - t > 6 * 60 * 60 * 1000) mark(stale);
+    };
+    if (!quote.provider) mark("missing_provider");
+    else if (/(tipsaudit|fair.?market|strikerapi)/i.test(quote.provider)) mark("excluded_provider");
+    if (!quote.bookmaker || /^(unknown|n\/a|none|null)$/i.test(quote.bookmaker)) mark("missing_bookmaker");
+    if (!Number.isFinite(Number(quote.odds)) || Number(quote.odds) <= 1) mark("invalid_odds");
+    if (!["1X2", "DOUBLE_CHANCE", "GOALS"].includes(quote.mapped_market) || !quote.mapped_selection) mark("invalid_market_or_selection");
+    if (quote.phase.toLowerCase() !== "prematch") mark("not_prematch");
+    if (quote.suspended) mark("suspended");
+    ageCheck(quote.captured_at, "missing_capture_timestamp", "stale_capture_timestamp", "future_capture_timestamp");
+    ageCheck(quote.provider_polled_at, "missing_provider_poll_timestamp", "stale_provider_poll_timestamp", "future_provider_poll_timestamp");
+    const priceTime = ts(quote.price_timestamp);
+    if (!Number.isFinite(priceTime)) mark("missing_price_timestamp");
+    else if (priceTime > nowMs) mark("future_price_timestamp");
+    else if (quote.provider.toLowerCase() !== "oddspapi" && nowMs - priceTime > 6 * 60 * 60 * 1000) mark("stale_price_timestamp");
+    if (rejectedRow || !isFreshConfirmedProviderQuote(quote, nowMs)) {
+      if (!rejectedRow) rejected.invalid_or_old_quote_other += 1;
+      continue;
+    }
+    freshRows.push(row);
+  }
+
+  const fixtures = new Set(freshRows.map(row => value(row, "match_id")));
+  const books = new Set(freshRows.map(row => value(row, "bookmaker")));
+  const providerFixtures = new Set(freshRows.map(row => value(row, "provider_fixture_id")));
+  const tripletGroups = new Map<string, Set<string>>();
+  for (const row of freshRows) {
+    if (value(row, "mapped_market") !== "1X2") continue;
+    const selection = value(row, "mapped_selection");
+    if (!["1", "X", "2"].includes(selection)) continue;
+    const key = [value(row, "match_id"), value(row, "provider"), value(row, "bookmaker")].join("|");
+    const set = tripletGroups.get(key) ?? new Set<string>();
+    set.add(selection);
+    tripletGroups.set(key, set);
+  }
+  const completeTriplets = [...tripletGroups.values()].filter(set => set.size === 3).length;
+  const completeTripletFixtures = new Set(
+    [...tripletGroups.entries()].filter(([, set]) => set.size === 3).map(([key]) => key.split("|")[0]),
+  );
+  const gate = fixtures.size >= 3 && completeTriplets >= 3
+    ? "PASS"
+    : freshRows.length > 0
+      ? "PARTIAL_INSUFFICIENT_GLOBAL_FIXTURE_COVERAGE"
+      : "BLOCKED_NO_FRESH_GLOBAL_PREMATCH_QUOTES";
+
+  return {
+    generated_at: new Date(nowMs).toISOString(),
+    brussels_day: today,
+    source_database: "moneyball-provider-odds-db (ODDS binding)",
+    source_table: "provider_odds JOIN matches",
+    quote_freshness_policy: {
+      max_age_minutes: 360,
+      requires_capture_timestamp: true,
+      requires_provider_poll_timestamp: true,
+      price_timestamp_policy: "six-hour freshness except OddsPapi, which uses a non-future provider price timestamp, matching production validation",
+      requires_named_bookmaker: true,
+      requires_supported_mapped_market: true,
+      requires_prematch_unsuspended_quote: true,
+    },
+    counts: {
+      raw_joined_quote_rows: rows.length,
+      global_scope_quote_rows_in_query: globalRows.length,
+      global_scheduled_fixtures_today: todayFutureMatches.size,
+      fresh_valid_quote_rows_today: freshRows.length,
+      fresh_global_fixtures: fixtures.size,
+      fresh_bookmakers: books.size,
+      provider_fixture_ids: providerFixtures.size,
+      complete_1x2_fixture_provider_bookmaker_triplets: completeTriplets,
+      fixtures_with_complete_1x2_triplet: completeTripletFixtures.size,
+    },
+    observed_fresh_bookmakers: [...books].sort(),
+    rejection_counts: rejected,
+    gate,
+    limitations: [
+      "G4 is a point-in-time operational quote audit, not a profitability claim.",
+      "A candidate still needs a fresh quote for its exact market and selection, plus probability and EV >= +3%.",
+      "A complete 1X2 triplet is counted only when all three outcomes are fresh for the same fixture, provider and bookmaker.",
+      "Historical public OpenFootball rows are not paired with present-day quotes and are never settlement eligible.",
+    ],
+  };
+}
+
+async function main() {
+  const inputPath = process.argv[2];
+  if (!inputPath) throw new Error("Usage: bun run scripts/d1/global-prematch-odds-audit.ts <wrangler-json>");
+  const payload = JSON.parse(await readFile(inputPath, "utf8")) as unknown;
+  const rows = extractRows(payload);
+  const report = auditGlobalPrematchQuotes(rows);
+  console.log(JSON.stringify(report, null, 2));
+  if (report.gate !== "PASS") console.warn("G4_DATA_GATE_BLOCKED: audit completed successfully, but fresh production GLOBAL odds are not sufficient for coupons.");
+}
+main().catch(error => {
+  console.error(error instanceof Error ? error.message : "GLOBAL_G4_AUDIT_FAILED");
+  process.exitCode = 1;
+});

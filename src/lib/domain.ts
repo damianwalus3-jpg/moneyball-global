@@ -13,7 +13,7 @@ import type {
 import { brusselsDayKey } from "./time";
 import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stake.ts";
 export { FIXED_STAKE_EUR };
-import { isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
+import { isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization.ts";
 import { isFreshConfirmedManualQuote, isFreshConfirmedProviderQuote } from "../../supabase/functions/_shared/provider-odds-validation.ts";
 
@@ -80,6 +80,7 @@ export function dailyCouponPackageRequestId(
   dateKey: string,
   couponType: AutomaticCouponType,
   batchIndex = 0,
+  scope: "europe" | "global" = "europe",
 ): string {
   const compactDate = dateKey.replace(/-/g, "");
   if (!/^\d{8}$/.test(compactDate)) throw new Error("Nieprawidłowa data klucza kuponu.");
@@ -90,9 +91,13 @@ export function dailyCouponPackageRequestId(
   // the middle two digits as a sequence, while the final digit remains
   // the coupon type, so all four daily namespaces stay collision-free.
   const typeCode = couponType === "MAIN" ? "1" : couponType === "MEGA" ? "2" : couponType === "JACKPOT" ? "3" : "4";
-  const suffix = "1" + String(batchIndex).padStart(2, "0") + typeCode;
+  const scopeCode = scope === "global" ? "2" : "1";
+  const suffix = scopeCode + String(batchIndex).padStart(2, "0") + typeCode;
   return "00000000-0000-4000-8000-" + compactDate + suffix;
 }
+
+/** The isolated GLOBAL generator is active; every write is still fail-closed on fresh decision odds, model evidence, EV and verified settlement. */
+export const GLOBAL_COUPON_GENERATION_ENABLED = true;
 
 export const MIN_COUPON_EXPECTED_VALUE = 0.03;
 export const MIN_MAIN_SINGLE_ODDS = 1.4;
@@ -406,14 +411,18 @@ function hasBookmakerName(value: unknown): boolean {
 /** Model evidence gate shared by manual-odds promotion, coupons and dashboard candidates. */
 export function hasSufficientPredictionEvidence(
   prediction: Pick<Prediction, "model_version" | "data_source" | "rationale" | "data_coverage" | "confidence">,
+  allowGlobalAnalysis = false,
 ): boolean {
   const coverage = prediction.data_coverage ?? {};
   const dataSource = String(prediction.data_source ?? "").trim().toUpperCase();
   if (!dataSource || !String(prediction.rationale ?? "").trim()) return false;
-  // Global Beta is deliberately analytical only. Even a later manually added
-  // quote must not promote its predictions into the Europe MAIN/MEGA pipeline.
-  if (coverage["global_analysis_only"] === true ||
-      String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true") return false;
+  // GLOBAL stays excluded from EUROPA. Only the separately scoped GLOBAL
+  // generator may inspect forecasts with both explicit namespace markers.
+  const isGlobalAnalysis = coverage["global_analysis_only"] === true ||
+    String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true";
+  if (isGlobalAnalysis && (!allowGlobalAnalysis ||
+      !String(prediction.model_version ?? "").toUpperCase().includes("GLOBAL_BETA") ||
+      String(coverage["fixture_scope"] ?? "").toLowerCase() !== "global")) return false;
   if (coverage["baseline_only"] === true || String(coverage["baseline_only"] ?? "").toLowerCase() === "true") return false;
   const books = Number(coverage["books"]);
   const normalized = coverage["normalised"] === true || String(coverage["normalised"] ?? "").toLowerCase() === "true";
@@ -521,6 +530,41 @@ export function isCouponCandidateForFreshQuote(
     prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
 }
 
+/** GLOBAL research forecasts can enter only the isolated coupon builder after all model evidence gates pass. */
+export function isGlobalCouponCandidateForFreshQuote(
+  prediction: Prediction,
+  match: Match | undefined,
+  nowMs: number,
+): boolean {
+  const coverage = prediction.data_coverage ?? {};
+  const globalMarker = coverage["global_analysis_only"] === true ||
+    String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true";
+  if (!match || !globalMarker ||
+      String(coverage["fixture_scope"] ?? "").toLowerCase() !== "global" ||
+      !prediction.model_version.toUpperCase().includes("GLOBAL_BETA") ||
+      prediction.decision_status !== "ANALYSIS_ONLY") return false;
+  if (!match.country || !match.competition ||
+      !(isEligibleApiFootballGlobalTargetCompetition(match.country, match.competition, "League") ||
+        isEligibleApiFootballGlobalTargetCompetition(match.country, match.competition, "Cup")) ||
+      !["men", "male", "m", "mens", "men senior"].includes(String(match.gender ?? "").trim().toLowerCase()) ||
+      isWomensTeam(match.home_team) || isWomensTeam(match.away_team) ||
+      isExcludedSeniorTeam(match.home_team) || isExcludedSeniorTeam(match.away_team)) return false;
+  const homeHistoryMatches = Number(coverage["home_history_matches"]);
+  const awayHistoryMatches = Number(coverage["away_history_matches"]);
+  if (!Number.isSafeInteger(homeHistoryMatches) || homeHistoryMatches < 4 ||
+      !Number.isSafeInteger(awayHistoryMatches) || awayHistoryMatches < 4) return false;
+  if (prediction.settlement_status !== "pending" ||
+      prediction.probability == null || !Number.isFinite(Number(prediction.probability)) ||
+      Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY ||
+      Number(prediction.probability) > 100) return false;
+  if (String(match.status ?? "").toLowerCase() !== "scheduled" ||
+      !match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs ||
+      !isKickoffToday(match.kickoff_at, nowMs)) return false;
+  const bettingEquivalent = { ...prediction, verdict: "WYBRANY" as const, rejection_reason: null };
+  return hasSufficientPredictionEvidence(bettingEquivalent, true) &&
+    prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
+}
+
 export function isMissingOddsRejectionReason(reason: string | null | undefined): boolean {
   return /Brak (?:aktualnego, )?potwierdzonego kursu/i.test(String(reason ?? ""));
 }
@@ -578,6 +622,7 @@ export function isEligibleCouponPrediction(
  */
 export function isEligibleCouponPredictionForFreshQuote(
   prediction: Pick<Prediction, "verdict" | "rejection_reason" | "settlement_status" | "probability" | "model_version" | "data_source" | "rationale" | "data_coverage" | "confidence">,
+  allowGlobalAnalysis = false,
 ): boolean {
   const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
@@ -591,7 +636,7 @@ export function isEligibleCouponPredictionForFreshQuote(
     && Number.isFinite(Number(prediction.probability))
     && Number(prediction.probability) > CANDIDATE_MIN_PROBABILITY
     && Number(prediction.probability) <= 100
-    && hasSufficientPredictionEvidence(prediction);
+    && hasSufficientPredictionEvidence(prediction, allowGlobalAnalysis);
 }
 
 export function isKickoffToday(kickoffAt: string | null | undefined, nowMs: number): boolean {

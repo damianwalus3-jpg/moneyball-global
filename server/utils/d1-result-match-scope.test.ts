@@ -9,6 +9,30 @@ const apiFootballMen = {
   external_id: "123456",
 };
 
+describe("independent GLOBAL result match scope", () => {
+  it("accepts only reviewed senior men's Global competitions", () => {
+    const matches = [
+      { ...apiFootballMen, id:"mls", country:"United States", competition:"Major League Soccer" },
+      { ...apiFootballMen, id:"ucl", country:"World", competition:"UEFA Champions League", home_team:"Real Madrid", away_team:"Manchester City" },
+      { ...apiFootballMen, id:"women", country:"United States", competition:"Major League Soccer", gender:"women", home_team:"Orlando Pride", away_team:"NJ/NY Gotham" },
+      { ...apiFootballMen, id:"u21", country:"Brazil", competition:"Brazil Serie A", home_team:"Palmeiras U21", away_team:"Santos U21" },
+      { ...apiFootballMen, id:"unknown", country:"Unknownland", competition:"Premier League" },
+      { ...apiFootballMen, id:"reserve", country:"Germany", competition:"2. Bundesliga", away_team:"Bayern II" },
+    ];
+    const result = partitionD1ResultMatches(matches, "global");
+    expect(result.eligible.map((match) => match.id)).toEqual(["mls", "ucl"]);
+    expect(result.excluded.map((match) => match.id)).toEqual(["women", "u21", "unknown", "reserve"]);
+  });
+
+  it("does not allow non-European fixtures into the default Europe settlement scope", () => {
+    const result = partitionD1ResultMatches([
+      { ...apiFootballMen, id:"mls", country:"United States", competition:"Major League Soccer" },
+    ]);
+    expect(result.eligible).toEqual([]);
+    expect(result.excluded.map((match) => match.id)).toEqual(["mls"]);
+  });
+});
+
 describe("D1 result settlement fixture scope", () => {
   it("keeps all geographic-European senior domestic league tiers", () => {
     const matches = [

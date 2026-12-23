@@ -17,7 +17,25 @@ const request = (
     stake: 5,
     notes,
     targetLegs,
+    scanScope: "europe" as string,
   },
+});
+
+describe("D1 coupon scope parser", () => {
+  it("defaults legacy requests to EUROPA and accepts an explicit GLOBAL namespace", () => {
+    const europe = parseMoneyballCouponCreateRequest(request("MAIN", 1, "main"));
+    const globalRequest = request("MAIN", 1, "global");
+    globalRequest.options["scanScope"] = "global";
+    const global = parseMoneyballCouponCreateRequest(globalRequest);
+    expect(europe.options.scanScope).toBe("europe");
+    expect(global.options.scanScope).toBe("global");
+  });
+
+  it("rejects unknown coupon scopes", () => {
+    const invalid = request("MAIN", 1, "invalid");
+    invalid.options["scanScope"] = "world";
+    expect(() => parseMoneyballCouponCreateRequest(invalid)).toThrow("Nieprawidłowy zakres kuponu.");
+  });
 });
 
 describe("D1 coupon structure guards", () => {

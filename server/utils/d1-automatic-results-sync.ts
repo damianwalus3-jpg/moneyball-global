@@ -20,7 +20,7 @@ import {
   buildD1CouponReturnDeleteSql,
 } from "./d1-coupon-finance";
 import { rotateEspnLeagues } from "../../supabase/functions/moneyball-results-sync/espn-leagues";
-import { partitionD1ResultMatches } from "./d1-result-match-scope";
+import { partitionD1ResultMatches, type D1ResultScope } from "./d1-result-match-scope";
 import { fetchD1EspnScoreboard, mergeD1EspnFixtureObservations, selectD1SupportedEspnLeagues } from "./d1-results-espn";
 import { checkPublicResultConfirmation, classifyPublicFixtureStatus, getExactPublicFixtures, parseFootyNomadResultsForMatches, type PublicScoreFixture } from "./d1-results-public-feeds";
 import { confirmPublicResult } from "./d1-results-public-feeds";
@@ -58,6 +58,47 @@ export interface D1DueMatch {
   gender?: string;
 }
 type DueMatch = D1DueMatch;
+
+/** Plan which result scopes own each canonical fixture before any provider request is made. */
+export function buildD1ResultScopePlan(
+  candidates: D1DueMatch[],
+  globalPendingIds: ReadonlySet<string>,
+  europePendingIds: ReadonlySet<string>,
+): {
+  due: D1DueMatch[];
+  scopeByMatchId: Map<string, D1ResultScope>;
+  outOfScopeMatches: number;
+  globalOutOfScopeMatches: number;
+  globalDueMatches: number;
+} {
+  const globalCandidates = candidates.filter(match => globalPendingIds.has(match.id));
+  const globalScoped = partitionD1ResultMatches(globalCandidates, "global");
+  const globalDueIds = new Set(globalScoped.eligible.map(match => match.id));
+  // GLOBAL-only candidates must never enter Europe's settlement path.
+  // Shared fixtures can settle both coupon namespaces from one dual-source result.
+  const europeCandidates = candidates.filter(match =>
+    !globalPendingIds.has(match.id) || europePendingIds.has(match.id)
+  );
+  const europeScoped = partitionD1ResultMatches(europeCandidates, "europe");
+  const europeDueIds = new Set(europeScoped.eligible.map(match => match.id));
+  const scopeByMatchId = new Map<string, D1ResultScope>();
+  const dueMap = new Map<string, D1DueMatch>();
+  for (const match of candidates) {
+    const isGlobal = globalDueIds.has(match.id);
+    const isEurope = europeDueIds.has(match.id);
+    if (!isGlobal && !isEurope) continue;
+    dueMap.set(match.id, match);
+    scopeByMatchId.set(match.id, isGlobal && isEurope ? "both" : isGlobal ? "global" : "europe");
+  }
+  const due = [...dueMap.values()];
+  return {
+    due,
+    scopeByMatchId,
+    outOfScopeMatches: globalScoped.excluded.length + europeScoped.excluded.length,
+    globalOutOfScopeMatches: globalScoped.excluded.length,
+    globalDueMatches: [...scopeByMatchId.values()].filter(scope => scope === "global" || scope === "both").length,
+  };
+}
 
 export function isD1TheSportsDbRateLimitError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');
@@ -422,19 +463,28 @@ export function chunkD1PendingResultMatchIds(
  * prediction foreign key. The prediction_id path recovers imported/legacy legs
  * whose stored match_id differs from the canonical D1 match row.
  */
+function couponScopeSql(scope: D1ResultScope, alias = "c"): string {
+  const globalCoupon =
+    "(instr(COALESCE(" + alias + ".notes, ''), 'GLOBAL_COUPON_SCOPE_V1') > 0 " +
+    "OR COALESCE(" + alias + ".name, '') LIKE 'MONEYBALL AUTO GLOBAL %')";
+  return scope === "both" ? "" : scope === "global" ? " AND " + globalCoupon : " AND NOT " + globalCoupon;
+}
+
 export function buildD1CouponLegLookupQueries(
   ownerId: string,
   matchId: string,
   predictionIds: string[],
+  scope: D1ResultScope = "europe",
 ): Array<{ sql: string; bindings: string[] }> {
   const chunks = chunkD1PendingResultMatchIds(predictionIds);
   const pages = chunks.length ? chunks : [[]];
   return pages.map((ids) => ({
     sql:
-      "SELECT id, coupon_id, prediction_id, status, prediction_type, pick FROM coupon_legs " +
-      "WHERE owner_id = ? AND (match_id = ?" +
+      "SELECT id, coupon_id, prediction_id, status, prediction_type, pick " +
+      "FROM coupon_legs WHERE owner_id = ? AND (match_id = ?" +
       (ids.length ? " OR prediction_id IN (" + ids.map(() => "?").join(",") + ")" : "") +
-      ")",
+      ") AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = coupon_id AND c.owner_id = coupon_legs.owner_id" +
+      couponScopeSql(scope) + ")",
     bindings: [ownerId, matchId, ...ids],
   }));
 }
@@ -468,7 +518,7 @@ export function buildD1MatchesByPendingIdsQuery(
  * while the parent coupon is still active; replay then needs that match ID to
  * reconcile the coupon finance safely.
  */
-export function buildD1PendingCouponMatchJoin(): string {
+export function buildD1PendingCouponMatchJoin(scope: D1ResultScope = "europe"): string {
   const legStatus = "lower(replace(replace(COALESCE(cl.status, 'pending'), ' ', '_'), '-', '_'))";
   return (
     " FROM coupon_legs cl INNER JOIN coupons c " +
@@ -476,7 +526,7 @@ export function buildD1PendingCouponMatchJoin(): string {
     "LEFT JOIN predictions p ON p.id = cl.prediction_id AND p.owner_id = cl.owner_id " +
     "WHERE (lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
     "OR (lower(COALESCE(c.status, '')) = 'lost' AND " + legStatus + " NOT IN ('won','lost','void'))) " +
-    "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL"
+    "AND COALESCE(p.match_id, cl.match_id) IS NOT NULL" + couponScopeSql(scope)
   );
 }
 
@@ -496,12 +546,15 @@ export async function getD1MatchesByPendingIds(
   return [...matches.values()];
 }
 
-export function buildD1OldestPendingCouponMatchesQuery(limit = 400): { sql: string; bindings: number[] } {
+export function buildD1OldestPendingCouponMatchesQuery(
+  limit = 400,
+  scope: D1ResultScope = "europe",
+): { sql: string; bindings: number[] } {
   const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(400, Math.trunc(limit))) : 400;
   return {
     sql:
       "SELECT COALESCE(p.match_id, cl.match_id) AS match_id" +
-      buildD1PendingCouponMatchJoin() +
+      buildD1PendingCouponMatchJoin(scope) +
       " GROUP BY COALESCE(p.match_id, cl.match_id) " +
       "ORDER BY MIN(c.created_at) ASC, match_id ASC LIMIT ?",
     bindings: [safeLimit],
@@ -795,6 +848,7 @@ export function buildD1PendingCouponHighlightlyDiagnosticsQuery(): string {
 
 export function buildD1ReadyCouponReconciliationQuery(
   limit = MAX_COUPON_RECONCILIATION_SWEEP,
+  scope: D1ResultScope = "europe",
 ): { sql: string; bindings: number[] } {
   const safeLimit = Number.isFinite(limit)
     ? Math.max(1, Math.min(MAX_COUPON_RECONCILIATION_SWEEP, Math.trunc(limit)))
@@ -806,7 +860,7 @@ export function buildD1ReadyCouponReconciliationQuery(
     sql:
       "SELECT c.id, c.owner_id FROM coupons c " +
       "INNER JOIN coupon_legs cl ON cl.coupon_id = c.id AND cl.owner_id = c.owner_id " +
-      "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " +
+      "WHERE lower(COALESCE(c.status, 'pending')) IN ('pending','open','in_play') " + couponScopeSql(scope) + " " +
       "GROUP BY c.id, c.owner_id, c.coupon_type, c.target_legs, c.created_at " +
       "HAVING ((" + normalizedCouponType + " = 'JACKPOT' AND COUNT(*) BETWEEN 3 AND 20) " +
       "OR (" + normalizedCouponType + " <> 'JACKPOT' AND COUNT(*) = c.target_legs)) " +
@@ -874,35 +928,41 @@ export async function getD1PendingResultMatchIds(
   stores: Array<{ name: string; db: D1DatabaseBinding }>,
   rotationSlot: number,
   pageSize = 200,
+  scope: "europe" | "global" = "europe",
 ): Promise<string[]> {
   const ids = new Set<string>();
+  const globalPrediction = "json_valid(data_coverage) = 1 AND " +
+    "lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'), 'false')) = 'true' AND " +
+    "lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'), '')) = 'global'";
+  const predictionScope = scope === "global"
+    ? " AND " + globalPrediction
+    : " AND NOT (" + globalPrediction + ")";
   for (const store of stores) {
     const count = await store.db.prepare(
       "SELECT COUNT(DISTINCT match_id) AS count FROM predictions " +
-      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL",
+      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL" +
+      predictionScope,
     ).first<{ count: number }>();
     const total = Number(count?.count ?? 0);
     if (total <= 0) continue;
     const offset = getRotatingBatchOffset(total, rotationSlot, pageSize);
     const rows = await store.db.prepare(
       "SELECT DISTINCT match_id FROM predictions " +
-      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL " +
-      "ORDER BY match_id LIMIT ? OFFSET ?",
+      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL" +
+      predictionScope +
+      " ORDER BY match_id LIMIT ? OFFSET ?",
     ).bind(pageSize, offset).all<{ match_id: string }>();
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
 
-  // Resolve the canonical fixture through the linked prediction first. Imported or
-  // historical coupon legs can carry a stale match_id while prediction_id remains valid.
-  const couponMatchJoin = buildD1PendingCouponMatchJoin();
+  // Resolve the canonical fixture through only this scope's active coupons.
+  const couponMatchJoin = buildD1PendingCouponMatchJoin(scope);
   const couponCount = await db.prepare(
     "SELECT COUNT(DISTINCT COALESCE(p.match_id, cl.match_id)) AS count" + couponMatchJoin,
   ).first<{ count: number }>();
   const totalCouponMatches = Number(couponCount?.count ?? 0);
   if (totalCouponMatches > 0) {
-    // Coupon-linked matches are queued oldest-first, not rotated. A large live
-    // backlog must never keep yesterday's saved coupons waiting indefinitely.
-    const query = buildD1OldestPendingCouponMatchesQuery(Math.max(pageSize, 400));
+    const query = buildD1OldestPendingCouponMatchesQuery(Math.max(pageSize, 400), scope);
     const rows = await db.prepare(query.sql).bind(...query.bindings).all<{ match_id: string }>();
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
@@ -915,6 +975,7 @@ async function updatePredictionsForMatch(
   result: { home: number; away: number } | null,
   voidReason: string | null,
   now: string,
+  scope: D1ResultScope,
 ): Promise<{
   outcomes: Map<string, "won" | "lost" | "void">;
   predictionIds: string[];
@@ -942,13 +1003,15 @@ async function updatePredictionsForMatch(
     found += predictionRows.length;
     const statements = [];
     for (const prediction of predictionRows) {
-      // Global Beta is analysis-only, not a result-settlement candidate.
-      // Keep it out of outcomes and predictionIds so no coupon leg can be
-      // resolved through this European match-result pipeline.
-      if (isD1GlobalAnalysisOnlyPrediction(prediction.data_coverage)) continue;
+      // Only the matching prediction namespace is eligible in each result run.
+      // GLOBAL analysis forecasts remain non-betting observations in EUROPA, but
+      // their outcomes are evaluated by the independent GLOBAL result pipeline.
+      const globalAnalysisPrediction = isD1GlobalAnalysisOnlyPrediction(prediction.data_coverage);
+      if (scope !== "both" && (scope === "global" ? !globalAnalysisPrediction : globalAnalysisPrediction)) continue;
       predictionIds.add(prediction.id);
       const isPending = isD1PendingSettlementStatus(prediction.settlement_status);
-      if (isPending && isD1RejectedPredictionForSettlement(prediction.verdict, prediction.decision_status)) {
+      if (isPending && scope !== "global" &&
+          isD1RejectedPredictionForSettlement(prediction.verdict, prediction.decision_status)) {
         rejectedPendingIgnored += 1;
         continue;
       }
@@ -1096,8 +1159,9 @@ export async function reconcileD1Coupon(
 async function reconcileD1ReadyCoupons(
   db: D1DatabaseBinding,
   now: string,
+  scope: D1ResultScope,
 ): Promise<{ examined: number; settled: number; errors: number }> {
-  const query = buildD1ReadyCouponReconciliationQuery();
+  const query = buildD1ReadyCouponReconciliationQuery(MAX_COUPON_RECONCILIATION_SWEEP, scope);
   const rows = await db.prepare(query.sql).bind(...query.bindings)
     .all<{ id: string; owner_id: string }>();
   let examined = 0;
@@ -1123,6 +1187,7 @@ export async function processMatchResult(
   fixture: PublicScoreFixture,
   now: string,
   resultSource: string,
+  scope: D1ResultScope = "europe",
 ): Promise<{
   predictions: number;
   coupons: number;
@@ -1181,6 +1246,7 @@ export async function processMatchResult(
     score,
     isVoid ? "Status potwierdzony przez " + resultSource + ": " + fixture.status_short : null,
     now,
+    scope,
   );
   const outcomes = predictionSettlement.outcomes;
 
@@ -1199,6 +1265,7 @@ export async function processMatchResult(
     match.owner_id,
     match.id,
     predictionSettlement.predictionIds,
+    scope,
   )) {
     const page = await db.prepare(lookup.sql).bind(...lookup.bindings)
       .all<{
@@ -1284,6 +1351,8 @@ export interface D1ResultSyncSummary {
   due_matches?: number;
   provider_dates_requested?: number;
   out_of_scope_matches?: number;
+  global_due_matches?: number;
+  global_out_of_scope_matches?: number;
   result_sources?: string[];
   public_feed_dates_requested?: number;
   api_football_configured?: boolean;
@@ -1392,15 +1461,34 @@ export async function runD1AutomaticResultSync(
   const stores = getStores(env);
   // Repair coupons whose persisted leg outcomes are already final, even when
   // their source matches no longer need to be fetched by the result providers.
-  const couponSweep = await reconcileD1ReadyCoupons(db, nowIso);
-  const pendingMatchIds = await getD1PendingResultMatchIds(db, stores, rotationSlot);
-  // Keep the oldest coupon-linked fixture IDs separately so their competition
-  // CSVs are fetched before general background leagues.
-  const oldestCouponQuery = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES);
-  const oldestCouponRows = await db.prepare(oldestCouponQuery.sql)
-    .bind(...oldestCouponQuery.bindings).all<{ match_id: string }>();
-  const oldestCouponMatchIds = (oldestCouponRows.results ?? [])
-    .map((row) => row.match_id).filter(Boolean);
+  const [europeCouponSweep, globalCouponSweep] = await Promise.all([
+    reconcileD1ReadyCoupons(db, nowIso, "europe"),
+    reconcileD1ReadyCoupons(db, nowIso, "global"),
+  ]);
+  const couponSweep = {
+    examined: europeCouponSweep.examined + globalCouponSweep.examined,
+    settled: europeCouponSweep.settled + globalCouponSweep.settled,
+    errors: europeCouponSweep.errors + globalCouponSweep.errors,
+  };
+  const [pendingMatchIds, globalPendingMatchIds] = await Promise.all([
+    getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "europe"),
+    getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "global"),
+  ]);
+  // Each scope keeps its own coupon priority list. If the same canonical fixture
+  // is present in both modes, fetch/confirm its result once and settle both scopes
+  // through separate coupon and prediction filters.
+  const [oldestCouponRows, oldestGlobalCouponRows] = await Promise.all([
+    (async () => {
+      const query = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES, "europe");
+      return db.prepare(query.sql).bind(...query.bindings).all<{ match_id: string }>();
+    })(),
+    (async () => {
+      const query = buildD1OldestPendingCouponMatchesQuery(MAX_DUE_MATCHES, "global");
+      return db.prepare(query.sql).bind(...query.bindings).all<{ match_id: string }>();
+    })(),
+  ]);
+  const oldestCouponMatchIds = (oldestCouponRows.results ?? []).map((row) => row.match_id).filter(Boolean);
+  const oldestGlobalCouponMatchIds = (oldestGlobalCouponRows.results ?? []).map((row) => row.match_id).filter(Boolean);
   // Regular retry path: no verified result yet, regardless of a "finished" status.
   // Pending predictions/coupon legs are loaded separately in <=40-ID queries so
   // a large backlog can never exceed D1's SQL bind-variable limit.
@@ -1422,11 +1510,14 @@ export async function runD1AutomaticResultSync(
       " ORDER BY kickoff_at ASC, id ASC LIMIT ? OFFSET ?",
     ).bind(nowIso, fromIso, MAX_DUE_MATCHES, dueOffset).all<DueMatch>()
     : { results: [] as DueMatch[] };
-  const pendingRows = pendingMatchIds.length
-    ? await getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso)
-    : [];
+  const [pendingRows, globalPendingRows] = await Promise.all([
+    pendingMatchIds.length ? getD1MatchesByPendingIds(db, pendingMatchIds, nowIso, fromIso) : [],
+    globalPendingMatchIds.length ? getD1MatchesByPendingIds(db, globalPendingMatchIds, nowIso, fromIso) : [],
+  ]);
+  const globalPendingIds = new Set(globalPendingRows.map((row) => row.id));
+  const europePendingIds = new Set(pendingRows.map((row) => row.id));
   const candidateMap = new Map<string, DueMatch>();
-  for (const row of [...(dueResult.results ?? []), ...pendingRows]) candidateMap.set(row.id, row);
+  for (const row of [...(dueResult.results ?? []), ...pendingRows, ...globalPendingRows]) candidateMap.set(row.id, row);
   const candidates = [...candidateMap.values()].sort((a, b) =>
     a.kickoff_at.localeCompare(b.kickoff_at) || a.id.localeCompare(b.id)
   );
@@ -1441,14 +1532,19 @@ export async function runD1AutomaticResultSync(
       coupon_leg_snapshot_settlements: 0,
     };
   }
-  const scoped = partitionD1ResultMatches(candidates);
-  const due = scoped.eligible;
+  const scopePlan = buildD1ResultScopePlan(candidates, globalPendingIds, europePendingIds);
+  const due = scopePlan.due;
+  const resultScopeByMatchId = scopePlan.scopeByMatchId;
+  const outOfScopeMatches = scopePlan.outOfScopeMatches;
+  const globalDueMatches = scopePlan.globalDueMatches;
   if (!due.length) {
     return {
       ok: true,
-      reason: candidates.length ? "NO_DUE_EUROPEAN_DOMESTIC_MATCHES_IN_ROTATED_BATCH" : "NO_DUE_API_FOOTBALL_MATCHES_IN_ROTATED_BATCH",
+      reason: candidates.length ? "NO_DUE_SCOPED_MATCHES_IN_ROTATED_BATCH" : "NO_DUE_API_FOOTBALL_MATCHES",
       due_matches: 0,
-      out_of_scope_matches: scoped.excluded.length,
+      global_due_matches: 0,
+      out_of_scope_matches: outOfScopeMatches,
+      global_out_of_scope_matches: scopePlan.globalOutOfScopeMatches,
       coupon_reconciliation_sweep_examined: couponSweep.examined,
       coupon_reconciliation_sweep_settled: couponSweep.settled,
       coupon_reconciliation_sweep_errors: couponSweep.errors,
@@ -1459,7 +1555,9 @@ export async function runD1AutomaticResultSync(
   const summary: D1ResultSyncSummary = {
     ok: true,
     due_matches: due.length,
-    out_of_scope_matches: scoped.excluded.length,
+    out_of_scope_matches: outOfScopeMatches,
+    global_due_matches: globalDueMatches,
+    global_out_of_scope_matches: scopePlan.globalOutOfScopeMatches,
     provider_dates_requested: 0,
     result_sources: [...D1_RESULT_PROVIDERS],
     public_feed_dates_requested: 0,
@@ -1551,7 +1649,7 @@ export async function runD1AutomaticResultSync(
       home_score: Number(stored.home_score),
       away_score: Number(stored.away_score),
     };
-    const processed = await processMatchResult(db, stores, match, synthetic, nowIso, stored.source);
+    const processed = await processMatchResult(db, stores, match, synthetic, nowIso, stored.source, resultScopeByMatchId.get(match.id) ?? "europe");
     storedReusedMatchIds.add(match.id);
     summary.stored_dual_source_results_reused = Number(summary.stored_dual_source_results_reused) + 1;
     addProcessedD1MatchSummary(summary, processed);
@@ -1578,7 +1676,8 @@ export async function runD1AutomaticResultSync(
     );
   }
   const dueById = new Map(matchesNeedingProviderCheck.map((match) => [match.id, match]));
-  const priorityCouponMatches = oldestCouponMatchIds.flatMap((id) => {
+  const priorityCouponIds = new Set([...oldestCouponMatchIds, ...oldestGlobalCouponMatchIds]);
+  const priorityCouponMatches = [...priorityCouponIds].flatMap((id) => {
     const match = dueById.get(id);
     return match ? [match] : [];
   });
@@ -2086,7 +2185,7 @@ export async function runD1AutomaticResultSync(
         home_score: confirmed.status === "finished" ? confirmed.home : null,
         away_score: confirmed.status === "finished" ? confirmed.away : null,
       };
-      const processed = await processMatchResult(db, stores, match, synthetic, nowIso, confirmedBy);
+      const processed = await processMatchResult(db, stores, match, synthetic, nowIso, confirmedBy, resultScopeByMatchId.get(match.id) ?? "europe");
       addProcessedD1MatchSummary(summary, processed);
     }
   }
