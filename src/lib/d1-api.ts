@@ -1072,7 +1072,7 @@ export interface D1ScanResult {
  }|null;
  archive_history?:{countries_queried:number;search_terms:number;fixtures_read:number;fixtures_added:number;duplicates_ignored:number;history_matches_used:number;history_start_date:string;max_matches_per_team:number};
  global_openmatchday_history?:{
-  countries_queried:number;search_terms:number;search_entries:number;fixtures_read:number;fixtures_added:number;
+  countries_queried:number;search_terms:number;search_entries:number;fixtures_read:number;fixtures_matched:number;fixtures_added:number;
   duplicates_ignored:number;history_start_date:string;max_matches_per_team:number;
   import:{index_rows:number;eligible_competitions:number;files_checked:number;files_imported:number;fixtures_saved:number;skipped:number;errors:string[]}|null;
   import_error:string|null;
