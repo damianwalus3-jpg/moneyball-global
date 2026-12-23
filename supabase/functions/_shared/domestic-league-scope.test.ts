@@ -289,6 +289,73 @@ Deno.test("approved GLOBAL product scope accepts worldwide tier 1/2 leagues and 
 
 
 
+Deno.test("GLOBAL archive feeds are limited to reviewed senior men's top-two domestic leagues", () => {
+  const sources: Array<[string,string]> = [
+    ["Albania","Abissnet Superiore"],
+    ["Andorra","Primera Divisio"],
+    ["Armenia","Armenian Premier League"],
+    ["Azerbaijan","Azerbaijan Premier League"],
+    ["Belarus","Belarusian Premier League"],
+    ["Bosnia-Herzegovina","Premier League of Bosnia and Herzegovina"],
+    ["Bulgaria","First Professional League"],
+    ["Croatia","HNL"],
+    ["Cyprus","Cyprus First Division"],
+    ["Czech Republic","Czech First League"],
+    ["Czech Republic","Czech Second League"],
+    ["Denmark","Superliga"],
+    ["Estonia","Meistriliiga"],
+    ["Faroe Islands","Premier League"],
+    ["Finland","Veikkausliiga"],
+    ["Georgia","Erovnuli Liga"],
+    ["Gibraltar","Gibraltar Football League"],
+    ["Hungary","NB I"],
+    ["Iceland","Urvalsdeild"],
+    ["Iceland","Besta deild"],
+    ["Ireland","Premier Division"],
+    ["Kosovo","Superliga Kosovo"],
+    ["Latvia","Virsliga"],
+    ["Lithuania","A Lyga"],
+    ["Luxembourg","National Division"],
+    ["Malta","Malta Premier League"],
+    ["Moldova","Super Liga"],
+    ["Montenegro","Montenegro First League"],
+    ["North Macedonia","First Macedonian Football League"],
+    ["Northern Ireland","NIFL Premiership"],
+    ["Norway","Eliteserien"],
+    ["Norway","1st Division"],
+    ["Poland","Ekstraklasa"],
+    ["Poland","I Liga"],
+    ["Romania","Liga I"],
+    ["Russia","Russian Premier League"],
+    ["San Marino","Campionato Sammarinese"],
+    ["Serbia","SuperLiga Serbia"],
+    ["Slovakia","Slovak Super Liga"],
+    ["Slovenia","PrvaLiga"],
+    ["Sweden","Allsvenskan"],
+    ["Sweden","Superettan"],
+    ["Switzerland","Swiss Super League"],
+    ["Switzerland","Swiss Challenge League"],
+    ["Ukraine","Ukrainian Premier League"],
+    ["Wales","Cymru Premier"],
+    ["Ghana","Ghana Premier League"],
+    ["Kenya","Kenya Premier League"],
+    ["Malawi","Malawi Super League"],
+    ["Nigeria","Nigeria National League"],
+    ["Rwanda","Rwanda Premier League"],
+    ["Senegal","Senegal Premier League"],
+    ["Tanzania","Tanzanian Premier League"],
+    ["Uganda","Uganda Premier League"],
+    ["Zambia","Zambian Super League"],
+    ["Zimbabwe","Zimbabwe Premier Soccer League"],
+    ["Kazakhstan","Kazakhstan Premier League"],
+  ];
+  for (const [country, competition] of sources) {
+    if (!isEligibleApiFootballGlobalTargetCompetition(country, competition, "League")) {
+      throw new Error("OpenFootball archive source outside GLOBAL top-two allowlist: " + country + " / " + competition);
+    }
+  }
+});
+
 Deno.test("FootyNomad recognizes explicitly approved continental club tournaments as cups", () => {
   const competitions = [
     "UEFA Champions League",
