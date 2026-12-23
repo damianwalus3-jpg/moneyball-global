@@ -157,7 +157,7 @@ describe("Global OpenMatchday scheduled importer", () => {
       fixtures_saved: 1,
     });
     expect(fetchCalls).toHaveLength(2);
-    expect(fetchCalls[1]).toContain("GRC_CUP_greek-cup/results_2526.csv");
+    expect(fetchCalls[1]).toContain("GRC_CUP_greek-cup/results_2627.csv");
     expect(batchRows).toBe(1);
     expect(statements.some((item) => item.sql.includes("INSERT INTO mb_global_openmatchday_fixtures"))).toBe(true);
     expect(statements.some((item) => item.sql.includes("match_results"))).toBe(false);
