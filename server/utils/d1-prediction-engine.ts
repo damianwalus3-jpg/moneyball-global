@@ -122,9 +122,20 @@ export function summarizeTeamForm(
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const canonicalCountry = (value: string | null | undefined) => {
     const key = normalizeCountry(value);
-    if (["usa", "u s a", "united states of america"].includes(key)) return "united states";
-    if (["turkiye", "türkiye"].includes(key)) return "turkey";
-    return key;
+    const aliases: Record<string, string> = {
+      "usa": "united states",
+      "u s a": "united states",
+      "united states of america": "united states",
+      "turkiye": "turkey",
+      "bosnia and herzegovina": "bosnia herzegovina",
+      "bosnia herzegovina": "bosnia herzegovina",
+      "czechia": "czech republic",
+      "republic of ireland": "ireland",
+      "fyrom": "north macedonia",
+      "macedonia": "north macedonia",
+      "republic of moldova": "moldova",
+    };
+    return aliases[key] ?? key;
   };
   const expectedCountry = canonicalCountry(targetCountry);
   const normalizeCompetition = (value: string | null | undefined) => String(value ?? "")
