@@ -1697,6 +1697,14 @@ export default defineHandler(async(event)=>{
             +"; wybrane kursy: Bwin="+bwinQuotesSelected
             +", pozostali belgijscy="+belgianAlternativeQuotesSelected
             +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected)
+        +(globalAnalysisOnly&&globalOpenMatchdayHistory
+          ?"; archiwum OpenMatchday: odczyt="+globalOpenMatchdayHistory.fetched_rows
+            +"; użyte rekordy="+globalOpenMatchdayMerge.archive_rows_added
+            +"; import plików="+(globalOpenMatchdayImport?.files_imported??0)
+            +"; zapisane wyniki="+(globalOpenMatchdayImport?.fixtures_saved??0)
+            +"; dozwolone rozgrywki="+(globalOpenMatchdayImport?.eligible_competitions??0)
+            +(globalOpenMatchdayImportError?"; import_błąd="+globalOpenMatchdayImportError:"")
+          :"")
         +(historySync
           ?"; historia drużyn: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
             +"; cache="+historySync.cached_teams
