@@ -3,7 +3,14 @@ name: Moneyball GLOBAL public-archive chronological benchmark
 on:
   push:
     branches:
-      - feat/global-real-odds-independent-coupons-20261223
+      - main
+      - fix/global-g3-owner-benchmark-xg-and-d1-sync-20261223
+    paths:
+      - ".github/workflows/global-public-archive-model-backtest.yml"
+      - "scripts/d1/global-public-archive-benchmark.sql"
+      - "scripts/d1/global-public-archive-model-backtest.ts"
+      - "server/utils/d1-prediction-engine.ts"
+      - "server/utils/d1-global-beta-analysis.ts"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +36,8 @@ jobs:
         run: |
           set -euo pipefail
           sql="$(cat scripts/d1/global-public-archive-benchmark.sql)"
-          if ! grep -Eiq '^[[:space:]]*SELECT([[:space:]]|$)' <<< "$sql"; then
+          first_sql_line="$(sed '/^[[:space:]]*--/d; /^[[:space:]]*$/d' "scripts/d1/global-public-archive-benchmark.sql" | head -n 1)"
+          if [[ ! "$first_sql_line" =~ ^[[:space:]]*SELECT([[:space:]]|$) ]]; then
             echo "Benchmark extraction must remain read-only SELECT SQL."
             exit 1
           fi

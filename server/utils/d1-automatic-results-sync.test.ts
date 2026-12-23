@@ -20,8 +20,22 @@ import {
   confirmD1StoredHighlightlyWithAlternates,
   confirmD1IndependentAlternatePair,
   buildD1ResultScopePlan,
+  createD1ResultSyncStageError,
 } from "./d1-automatic-results-sync";
 import { confirmPublicResult, type PublicScoreFixture } from "./d1-results-public-feeds";
+
+describe("D1 result-sync failure stage diagnostics", () => {
+  it("preserves the failing stage and bounded error detail", () => {
+    const error = createD1ResultSyncStageError("GLOBAL_PENDING_MATCH_IDS", new Error("D1 DB is overloaded"));
+    expect(error.message).toBe("D1_RESULT_SYNC_STAGE:GLOBAL_PENDING_MATCH_IDS; D1 DB is overloaded");
+  });
+
+  it("bounds unknown provider/runtime error detail", () => {
+    const error = createD1ResultSyncStageError("DUE_MATCH_COUNT", "x".repeat(500));
+    expect(error.message.startsWith("D1_RESULT_SYNC_STAGE:DUE_MATCH_COUNT; UNKNOWN_D1_RESULT_SYNC_ERROR")).toBe(true);
+    expect(error.message.length).toBeLessThan(150);
+  });
+});
 
 describe("EUROPA/GLOBAL result scope planning", () => {
   const europe = {

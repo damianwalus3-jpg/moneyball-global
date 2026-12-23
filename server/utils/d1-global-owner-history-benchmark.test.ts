@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import type { HistoricalMatchRow } from "./d1-prediction-engine";
+import {
+  buildGlobalOwnerG3Report,
+  buildGlobalOwnerHistoryQuery,
+  isEligibleGlobalOwnerHistoryRow,
+  selectGlobalOwnerHistoryForTarget,
+  GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
+} from "./d1-global-owner-history-benchmark";
+
+function row(
+  id: string,
+  kickoff: string,
+  home = "Alpha United",
+  away = "Beta Town",
+  competition = "Major League Soccer",
+  country = "United States",
+  homeScore = 2,
+  awayScore = 1,
+  gender = "men",
+) {
+  return {
+    id,
+    home_team: home,
+    away_team: away,
+    competition,
+    country,
+    kickoff_at: kickoff,
+    home_score: homeScore,
+    away_score: awayScore,
+    gender,
+  };
+}
+
+describe("authenticated owner GLOBAL G3 benchmark", () => {
+  it("builds a parameterized owner-scoped query with verified GLOBAL history only", () => {
+    const query = buildGlobalOwnerHistoryQuery("authenticated-owner", "2024-01-01T00:00:00.000Z", "2026-12-23T00:00:00.000Z");
+    expect(query.sql).toContain("m.owner_id=? AND mr.owner_id=?");
+    expect(query.sql).toContain("m.source='API-Football-Global-History'");
+    expect(query.sql).toContain("mr.source='API-Football-Global-History' AND mr.verified=1");
+    expect(query.sql).toContain("m.kickoff_at>=? AND m.kickoff_at<?");
+    expect(query.sql).toContain("ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?");
+    expect(query.bindings).toEqual([
+      "authenticated-owner",
+      "authenticated-owner",
+      "2024-01-01T00:00:00.000Z",
+      "2026-12-23T00:00:00.000Z",
+      GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
+    ]);
+    expect(query.sql).not.toContain("SELECT owner_id");
+  });
+
+  it("fails closed for women and excluded reserve/youth competitions", () => {
+    expect(isEligibleGlobalOwnerHistoryRow(row("men", "2025-01-01T00:00:00.000Z"))).toBe(true);
+    expect(isEligibleGlobalOwnerHistoryRow(row("women", "2025-01-01T00:00:00.000Z", "Team A", "Team B", "Women's League", "United States", 1, 0, "women"))).toBe(false);
+    expect(isEligibleGlobalOwnerHistoryRow(row("u19", "2025-01-01T00:00:00.000Z", "Team U19", "Team U19 B"))).toBe(false);
+  });
+
+  it("uses only past matches from the exact same country and competition", () => {
+    const target: HistoricalMatchRow = {
+      id: "target",
+      home_team: "Club A",
+      away_team: "Club B",
+      country: "United States",
+      competition: "Major League Soccer",
+      kickoff_at: "2025-08-01T18:00:00.000Z",
+      home_score: 1,
+      away_score: 0,
+    };
+    const selected = selectGlobalOwnerHistoryForTarget(target, [
+      row("same-competition", "2025-07-01T18:00:00.000Z"),
+      row("other-competition", "2025-07-02T18:00:00.000Z", "Alpha United", "Beta Town", "USL Championship"),
+      row("other-country", "2025-07-03T18:00:00.000Z", "Alpha United", "Beta Town", "Major League Soccer", "Canada"),
+      row("future", "2025-08-02T18:00:00.000Z"),
+    ]);
+    expect(selected.map((item) => item.id)).toEqual(["same-competition"]);
+  });
+
+  it("does not approve truncated source history even when the available sample could score", () => {
+    const rows = Array.from({ length: 10 }, (_, index) =>
+      row("fixture-" + index, new Date(Date.UTC(2025, 0, index + 1)).toISOString())
+    );
+    const report = buildGlobalOwnerG3Report(rows, { sourceRowsTruncated: true });
+    expect(report.source_rows_truncated).toBe(true);
+    expect(report.gate).toBe("BLOCKED_INSUFFICIENT_OWNER_HISTORY");
+    expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
+  });
+
+  it("uses shared GLOBAL archive rows only as history, never as owner forecast targets", () => {
+    const ownerRows = Array.from({ length: 24 }, (_, index) =>
+      row("owner-fixture-" + index, new Date(Date.UTC(2025, 0, index + 1)).toISOString())
+    );
+    const archiveRows: HistoricalMatchRow[] = [
+      {
+        id: "GLOBAL_ARCHIVE:-123",
+        country: "United States",
+        competition: "Major League Soccer",
+        home_team: "Club A",
+        away_team: "Club C",
+        kickoff_at: "2024-12-01T18:00:00.000Z",
+        home_score: 1,
+        away_score: 0,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+    ];
+    const report = buildGlobalOwnerG3Report(ownerRows, { archiveHistoryRows: archiveRows });
+    expect(report.owner_verified_history_fixtures).toBe(24);
+    expect(report.shared_archive_history_rows_read).toBe(1);
+    expect(report.development.targets + report.validation.targets + report.untouched_holdout.targets).toBe(24);
+  });
+
+  it("uses the production history cap and blocks undersized owner samples", () => {
+    const rows = Array.from({ length: 24 }, (_, index) =>
+      row("fixture-" + index, new Date(Date.UTC(2025, 0, index + 1)).toISOString())
+    );
+    const report = buildGlobalOwnerG3Report(rows);
+    expect(report.policy.team_history_max).toBe(17);
+    expect(report.policy.team_history_min).toBe(4);
+    expect(report.policy.recency_half_life_days).toBe(730);
+    expect(report.owner_verified_history_fixtures).toBe(24);
+    expect(report.gate).toBe("BLOCKED_INSUFFICIENT_OWNER_HISTORY");
+    expect(report.market_implied_comparison.sample).toBe(0);
+  });
+
+  it("cannot pass G3 when market-implied validation is unavailable", () => {
+    const teams = Array.from({ length: 12 }, (_, index) => "Team " + String.fromCharCode(65 + index) + " United");
+    const rows = Array.from({ length: 200 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "market-check-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 4 === 0 ? 0 : 2,
+        index % 3 === 0 ? 1 : 0,
+      );
+    });
+    const report = buildGlobalOwnerG3Report(rows);
+    expect(report.validation.evaluated).toBeGreaterThanOrEqual(30);
+    expect(report.untouched_holdout.evaluated).toBeGreaterThanOrEqual(30);
+    expect(report.market_implied_comparison.sample).toBe(0);
+    expect(report.gate).toBe("BLOCKED_MARKET_COMPARISON_UNAVAILABLE");
+    expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
+  });
+
+  it("produces aggregate chronological samples without returning raw fixture IDs or owner identifiers", () => {
+    const teams = Array.from({ length: 12 }, (_, index) => "Team " + String.fromCharCode(65 + index) + " United");
+    const rows = Array.from({ length: 120 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "private-fixture-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 3)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 4 === 0 ? 0 : 2,
+        index % 3 === 0 ? 1 : 0,
+      );
+    });
+    const report = buildGlobalOwnerG3Report(rows);
+    expect(report.owner_verified_history_fixtures).toBe(120);
+    expect(report.development.targets + report.validation.targets + report.untouched_holdout.targets).toBe(120);
+    expect(report.development.targets).toBe(72);
+    expect(report.validation.targets).toBe(24);
+    expect(report.untouched_holdout.targets).toBe(24);
+    expect(JSON.stringify(report)).not.toContain("private-fixture");
+    expect(JSON.stringify(report)).not.toContain("owner_id");
+    expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
+  });
+});

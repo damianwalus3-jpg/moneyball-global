@@ -3,7 +3,12 @@ name: Moneyball GLOBAL production prematch odds G4 audit
 on:
   push:
     branches:
-      - feat/global-real-odds-independent-coupons-20261223
+      - main
+      - fix/global-g3-owner-benchmark-xg-and-d1-sync-20261223
+    paths:
+      - ".github/workflows/global-prematch-odds-g4-audit.yml"
+      - "scripts/d1/global-prematch-odds-audit.sql"
+      - "scripts/d1/global-prematch-odds-audit.ts"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +34,8 @@ jobs:
         run: |
           set -euo pipefail
           sql="$(cat scripts/d1/global-prematch-odds-audit.sql)"
-          if ! grep -Eiq '^[[:space:]]*SELECT([[:space:]]|$)' <<< "$sql"; then
+          first_sql_line="$(sed '/^[[:space:]]*--/d; /^[[:space:]]*$/d' "scripts/d1/global-prematch-odds-audit.sql" | head -n 1)"
+          if [[ ! "$first_sql_line" =~ ^[[:space:]]*SELECT([[:space:]]|$) ]]; then
             echo "G4 input must remain read-only SELECT SQL."
             exit 1
           fi

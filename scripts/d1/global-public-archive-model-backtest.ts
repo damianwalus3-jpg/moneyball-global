@@ -6,6 +6,7 @@ import {
 } from "../../server/utils/d1-prediction-engine";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
+import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "../../server/utils/d1-global-beta-analysis";
 
 type RecordValue = Record<string, unknown>;
 interface Target extends Omit<HistoricalMatchRow, "country" | "competition" | "kickoff_at" | "home_team" | "away_team" | "home_score" | "away_score"> {
@@ -122,16 +123,6 @@ function parseTargets(rows: RecordValue[]): Target[] {
     Date.parse(a.kickoff_at ?? "") - Date.parse(b.kickoff_at ?? "") ||
     a.fixture_id.localeCompare(b.fixture_id));
 }
-const GENERIC_GLOBAL_COUNTRIES = new Set([
-  "world", "international", "international clubs", "europe", "uefa", "unknown",
-  "asia", "africa", "north america", "south america", "central america",
-  "oceania", "caribbean", "caf", "afc", "concacaf", "ofc",
-]);
-function isGenericGlobalCountry(value: string): boolean {
-  const key = value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
-  return GENERIC_GLOBAL_COUNTRIES.has(key);
-}
 function baselineProbabilities(target: Target, history: Target[]): [number, number, number] | null {
   const cutoff = Date.parse(target.kickoff_at ?? "");
   const prior = history.filter(row =>
@@ -243,9 +234,12 @@ function metrics(rows: Score[], key: "model" | "baseline" | "market"): Metrics {
 function evaluate(targets: Target[], history: Target[], oddsByFixture: Map<string, [number, number, number]>): Score[] {
   const output: Score[] = [];
   for (const target of targets) {
-    const targetCompetition = isGenericGlobalCountry(target.country) ? target.competition : undefined;
-    const home = summarizeTeamForm(history, target.home_team, target.kickoff_at ?? undefined, undefined, target.country, 80, targetCompetition);
-    const away = summarizeTeamForm(history, target.away_team, target.kickoff_at ?? undefined, undefined, target.country, 80, targetCompetition);
+    // Keep the research benchmark in parity with the deployed GLOBAL model:
+    // exact country + competition, 17 recent matches per team, and only
+    // earlier fixtures (summarizeTeamForm applies the target kickoff cutoff).
+    const targetCompetition = target.competition;
+    const home = summarizeTeamForm(history, target.home_team, target.kickoff_at ?? undefined, undefined, target.country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, targetCompetition);
+    const away = summarizeTeamForm(history, target.away_team, target.kickoff_at ?? undefined, undefined, target.country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, targetCompetition);
     if (home.matches < 4 || away.matches < 4) continue;
     const picks = calculatePoissonPicks(home, away, { recency_half_life_days: 730 });
     const oneXTwo = picks.filter(pick => pick.market === "1X2");
@@ -354,7 +348,14 @@ async function main(): Promise<void> {
       untouched_holdout: { model: metrics(holdoutMarketPaired, "model"), market: metrics(holdoutMarketPaired, "market"), baseline: metrics(holdoutMarketPaired, "baseline"), paired_sample: holdoutMarketPaired.length },
       note: "Only complete 1X2 triplets from the same provider/bookmaker, unsuspended prematch phase, captured and priced no more than six hours before kickoff, with all three selections captured within one hour, are compared.",
     },
-    leakage_policy: "Each target uses only earlier GLOBAL_ARCHIVE results. Domestic fixtures use same-country senior history across eligible leagues and domestic cups; generic World/confederation fixtures require the exact approved continental cup. Targets are chronologically split 60/20/20; no random split.",
+    leakage_policy: "Each target uses only earlier GLOBAL_ARCHIVE results from the exact same country and competition, capped to the 17 most recent matches per team. Targets are chronologically split 60/20/20; no random split.",
+    production_model_parity: {
+      team_history_max: GLOBAL_BETA_MAX_MATCHES_PER_TEAM,
+      team_history_min: 4,
+      recency_half_life_days: 730,
+      exact_country_and_competition: true,
+      future_results_excluded: true,
+    },
     promotion_policy: "At least 30 evaluated forecasts in validation and untouched holdout; Brier <= baseline +0.01, log loss <= baseline +0.02 and top-label ECE <= baseline +0.03 in both blocks. Passing this public archive report does not activate coupons or settlement.",
     source_limitations: "OpenFootball records are public historical research data. They are not API-Football owner-verified results, not dual-source-confirmed settlement records, and are not eligible to settle predictions or coupons.",
     market_odds_limit: "Provider odds retained in D1 are limited to a recent window and cannot be paired as historical pre-kickoff odds with the full public archive sample by exact provider fixture ID. No market comparison is claimed unless exact triplets are matched.",
