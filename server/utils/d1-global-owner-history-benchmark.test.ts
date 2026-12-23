@@ -122,6 +122,30 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.market_implied_comparison.sample).toBe(0);
   });
 
+  it("cannot pass G3 when market-implied validation is unavailable", () => {
+    const teams = Array.from({ length: 12 }, (_, index) => "Team " + String.fromCharCode(65 + index) + " United");
+    const rows = Array.from({ length: 200 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "market-check-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 4 === 0 ? 0 : 2,
+        index % 3 === 0 ? 1 : 0,
+      );
+    });
+    const report = buildGlobalOwnerG3Report(rows);
+    expect(report.validation.evaluated).toBeGreaterThanOrEqual(30);
+    expect(report.untouched_holdout.evaluated).toBeGreaterThanOrEqual(30);
+    expect(report.market_implied_comparison.sample).toBe(0);
+    expect(report.gate).toBe("BLOCKED_MARKET_COMPARISON_UNAVAILABLE");
+    expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
+  });
+
   it("produces aggregate chronological samples without returning raw fixture IDs or owner identifiers", () => {
     const teams = Array.from({ length: 12 }, (_, index) => "Team " + String.fromCharCode(65 + index) + " United");
     const rows = Array.from({ length: 120 }, (_, index) => {
