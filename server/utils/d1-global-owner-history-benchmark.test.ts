@@ -11,8 +11,8 @@ import {
 function row(
   id: string,
   kickoff: string,
-  home = "Club A",
-  away = "Club B",
+  home = "Alpha United",
+  away = "Beta Town",
   competition = "Major League Soccer",
   country = "United States",
   homeScore = 2,
@@ -69,8 +69,8 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     };
     const selected = selectGlobalOwnerHistoryForTarget(target, [
       row("same-competition", "2025-07-01T18:00:00.000Z"),
-      row("other-competition", "2025-07-02T18:00:00.000Z", "Club A", "Club B", "USL Championship"),
-      row("other-country", "2025-07-03T18:00:00.000Z", "Club A", "Club B", "Major League Soccer", "Canada"),
+      row("other-competition", "2025-07-02T18:00:00.000Z", "Alpha United", "Beta Town", "USL Championship"),
+      row("other-country", "2025-07-03T18:00:00.000Z", "Alpha United", "Beta Town", "Major League Soccer", "Canada"),
       row("future", "2025-08-02T18:00:00.000Z"),
     ]);
     expect(selected.map((item) => item.id)).toEqual(["same-competition"]);
@@ -123,7 +123,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
   });
 
   it("produces aggregate chronological samples without returning raw fixture IDs or owner identifiers", () => {
-    const teams = Array.from({ length: 12 }, (_, index) => "Club " + String.fromCharCode(65 + index));
+    const teams = Array.from({ length: 12 }, (_, index) => "Team " + String.fromCharCode(65 + index) + " United");
     const rows = Array.from({ length: 120 }, (_, index) => {
       const homeIndex = index % teams.length;
       const awayIndex = (homeIndex + 5) % teams.length;
