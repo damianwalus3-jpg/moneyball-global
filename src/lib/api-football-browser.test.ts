@@ -102,6 +102,8 @@ function teamHistoryMatch(
   homeId: number,
   awayId: number,
   kickoffAt = "2026-12-10T18:00:00+00:00",
+  leagueId = id + 1000,
+  season = 2026,
 ) {
   return {
     fixture: {
@@ -109,7 +111,7 @@ function teamHistoryMatch(
       date: kickoffAt,
       status: { short: "FT", long: "Match Finished" },
     },
-    league: { id: id + 1000, name: competition, country, type: leagueType },
+    league: { id: leagueId, season, name: competition, country, type: leagueType },
     teams: { home: { id: homeId, name: home }, away: { id: awayId, name: away } },
     goals: { home: 2, away: 1 },
   };
@@ -567,14 +569,14 @@ describe("browser-direct API-Football full daily scan transport", () => {
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
       .mockResolvedValueOnce(response({ errors: [], response: [
-        teamHistoryMatch(7001, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010),
-        teamHistoryMatch(7002, "Brazil", "Copa do Brasil", "Cup", "Palmeiras", "Bahia", 2810, 9011),
-        teamHistoryMatch(7003, "Brazil", "U20 League", "League", "Palmeiras U20", "Santos U20", 2810, 9012),
-        teamHistoryMatch(7004, "Brazil", "International Friendly", "League", "Palmeiras", "Santos", 2810, 9010),
-        teamHistoryMatch(7006, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010, "2023-12-31T18:00:00+00:00"),
+        teamHistoryMatch(7001, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010, "2026-12-10T18:00:00+00:00", 1810, 2026),
+        teamHistoryMatch(7002, "Brazil", "Copa do Brasil", "Cup", "Palmeiras", "Bahia", 2810, 9011, "2026-12-10T18:00:00+00:00", 1811, 2026),
+        teamHistoryMatch(7003, "Brazil", "U20 League", "League", "Palmeiras U20", "Santos U20", 2810, 9012, "2026-12-10T18:00:00+00:00", 1810, 2026),
+        teamHistoryMatch(7004, "Brazil", "International Friendly", "League", "Palmeiras", "Santos", 2810, 9010, "2026-12-10T18:00:00+00:00", 1810, 2026),
+        teamHistoryMatch(7006, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010, "2023-12-31T18:00:00+00:00", 1810, 2026),
       ] }))
       .mockResolvedValueOnce(response({ errors: [], response: [
-        teamHistoryMatch(7005, "Brazil", "Serie A", "League", "Flamengo", "Corinthians", 3810, 9013),
+        teamHistoryMatch(7005, "Brazil", "Serie A", "League", "Flamengo", "Corinthians", 3810, 9013, "2026-12-10T18:00:00+00:00", 1810, 2026),
       ] }))
       .mockResolvedValueOnce(response({ errors: [], response: [], results: 0, paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", fetchMock);
@@ -583,8 +585,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/status");
-    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&last=20");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&last=20");
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&league=1810&season=2026&last=20");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&league=1810&season=2026&last=20");
     expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/odds?date=");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/predictions?"))).toBe(false);
     expect(result.api_football_scan_scope).toBe("global");
@@ -601,7 +603,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       teams_total: 2, teams_requested: 2, teams_pending: 0,
       fixtures_received: 6, cached_teams: 0, complete: true,
     });
-    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v1.2810")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v2.2810.1810.2026")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
     expect(JSON.stringify(result)).not.toContain("private@example.test");
   });
