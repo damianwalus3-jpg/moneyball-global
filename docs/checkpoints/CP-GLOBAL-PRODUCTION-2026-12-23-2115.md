@@ -96,3 +96,52 @@ Doprowadzić niezależny tryb GLOBAL do bezpiecznego generowania kuponów na pod
 - OpenFootball archive nadal 134/140 kompletnych sezonów, 6 failed, 27,912 wyników; cursor przesunął się do 21:40:40Z, ale last_import_at pozostał 18:55:40Z — sprawdzić szczegółowe failed states i czy kolejne pliki są faktycznie importowane.
 - PR #475 (G5 generator) i PR #476 (owner/API-Football G3) nadal open, unmerged.
 - Wniosek: publiczny benchmark G3 PASS; G4 i G6 NIEZALICZONE; API-Football owner G3 i xG nadal niewystarczające. Kupony GLOBAL nadal NIE mogą być włączone. Nie ustawiać flagi generatora na true.
+
+
+## Aktualizacja — PR #538 / Global siedmiodniowy skan i kupony (23.12.2026 22:39 CET)
+
+### Zmiana wdrożona
+- PR #538 scalony do `main`; merge SHA `14f8c317217716a2c5f1b74bd90be758c6b2a598`.
+- Branch implementacyjny: `feat/global-7day-worldwide-coupon-window-20261223`.
+- GLOBAL pobiera terminarz API-Football przez `/fixtures?from=YYYY-MM-DD&to=YYYY-MM-DD&timezone=Europe/Brussels` dla siedmiu kolejnych dat belgijskich. EUROPA nadal używa `/fixtures?date=YYYY-MM-DD`.
+- Fallback FootyNomad pobiera siedem dat i ogranicza spotkania do tego samego okna.
+- Server mapuje i zapisuje fixture IDs w siedmiodniowym zakresie; istniejące matches i `moneyball_global_fixture_feed` są odczytywane w tym oknie. Nie wracają stare, przyszłe spotkania spoza tego zakresu.
+- Global candidate selection i server coupon validation używają tego samego przyszłego okna 7 dni; Europe pozostaje tego samego dnia.
+- GLOBAL nadal jest poza geograficzną Europą i poza krajami/rozgrywkami oddzielnymi dla EUROPA (w tym UEFA). Kobiety, młodzież, rezerwy, niższe poziomy poza zatwierdzonym katalogiem oraz rozgrywki reprezentacyjne są wykluczone.
+- Browser odds: osobny GLOBAL cursor, limitowane zapytania `/odds?fixture=ID` dla przyszłych spotkań i kwotowanie z zachowaniem limitów API, cooldown, timestampów i dokładnego dopasowania.
+- Server odzwierciedla matches do osobnej bazy ODDS przed zapisaniem kursów, a już wdrożony importer może używać API-Football / OddsPapi zgodnie z konfiguracją. Nie łączy cen z różnych fixture/provider/bookmaker i nie pozwala zastąpić ceny starym snapshotem.
+
+### Testy i wdrożenie
+- PR #538 pełny Moneyball CI: SUCCESS (run `51454603360` dla exact head `901f2aebacc3cdaf0d56d8b146fee97e9112c2ce`).
+- Testy: 1221/1221 PASS; 99/99 plików testowych; TypeScript PASS; Build PASS; Cron handler PASS; Wrangler D1 dry-run PASS.
+- Cloudflare Workers preview: SUCCESS dla exact PR head.
+- PR #538 merge: `14f8c317217716a2c5f1b74bd90be758c6b2a598`.
+- Main CI po merge: run `51455045238` SUCCESS.
+- Deploy Cloudflare po merge: run `51455045157` SUCCESS.
+- Worker version: `da17db21-3268-4f45-a9f1-26d5fae3ff4b`.
+- Read-only production SQL smoke: wszystkie bazy `main`, `predictions_a`, `predictions_b`, `odds` gotowe, 18/18 migracji i brak brakujących tabel.
+- Production health: `ok=true`.
+
+### G4 po wdrożeniu siedmiodniowego skanu
+- G4 workflow run `51455045107`: workflow SUCCESS, lecz gate `BLOCKED_NO_FRESH_GLOBAL_PREMATCH_QUOTES`.
+- Produkcyjny audyt kursów: 7 unikalnych meczów w dotychczasowym zbiorze, 0 spotkań kwalifikujących się jako przedmeczowe w oknie 7 dni, 0 świeżych wierszy kursowych i 0 kompletnych tripletów 1X2.
+- 2,533 wiersze z ODDS zostały policzone jako nieglobalne lub poza oknem. To oznacza, że w ODDS D1 nie ma jeszcze przyszłych spotkań po nowej implementacji — wymagany jest nowy uwierzytelniony skan aplikacji. Nie interpretować zielonego workflow jako G4 PASS.
+- Raport: https://github.com/damianwalus3-jpg/moneyball-global/actions/runs/51455045107
+
+### Co nadal blokuje produkcyjne kupony
+- G3 owner: wymaga nowej próby uwierzytelnionych, właścicielskich wyników API-Football GLOBAL i chronologicznego benchmarku. Publiczny OpenFootball G3 PASS jest wyłącznie badawczy.
+- G4: niezaliczony, bo w ODDS D1 nadal brak świeżych cen dla przyszłych Global fixture.
+- G6: niezaliczony; brak Android E2E i realnego rozliczenia globalnego meczu po dwustronnym potwierdzeniu. Poprawka D1 z PR #530 działa, ale najnowsza synchronizacja ma `global_due_matches=0`, więc nie dowodzi jeszcze globalnego settlement.
+- `GLOBAL_COUPON_GENERATION_ENABLED=false` pozostaje bez zmian. Nie otwierać flagi ani nie omijać G3/G4/G6.
+- Aktualny provider API-Football cooldown w health: do `2026-12-24T03:30:46.000Z` (04:30:46 czasu Europe/Brussels). Po tym czasie najpierw sprawdzić quota/plan i wykonać tylko jeden skan.
+
+### Następny krok użytkownika — niezbędny
+Po 04:30:46 CET (lub po tym, jak panel API-Football pokaże brak cooldownu i dostępną kwotę) w zalogowanej aplikacji Android:
+1. Otworzyć Mecze → GLOBAL · Beta.
+2. Upewnić się, że lokalny klucz API-Football jest zapisany, ale nie wysyłać go w czacie.
+3. Uruchomić jeden skan GLOBAL z uzupełnianiem historii drużyn.
+4. Przesłać raport skanu; następnie odczytać w tej samej zalogowanej przeglądarce `/api/d1/scan/global-model-validation`.
+5. Powtórzyć G4 po zapisaniu kursów. Dopiero jeśli G3, G4, G6 przejdą niezależnie, rozważyć kontrolowane otwarcie generatora i test MAIN/MEGA/JACKPOT.
+
+### Zasada
+Skan GLOBAL jest teraz siedmiodniowy w całym łańcuchu, ale produkcyjne kupony nie są jeszcze dopuszczone, ponieważ aktualna baza ODDS nie ma przyszłych świeżych cen, a G3/G6 nie mają pełnego dowodu. Nie deklarować ukończenia kuponów przed ich rzeczywistym pojawieniem się i poprawnym rozliczeniem w aplikacji.
