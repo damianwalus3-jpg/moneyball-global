@@ -17,7 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: moneyball-global-public-archive-g3
+  group: moneyball-global-d1-readonly-audits
+  cancel-in-progress: false
   cancel-in-progress: false
 
 jobs:
