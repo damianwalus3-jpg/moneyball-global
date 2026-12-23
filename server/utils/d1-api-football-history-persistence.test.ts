@@ -64,8 +64,10 @@ describe("D1 API-Football history persistence", () => {
     expect(stages).toEqual(["MATCHES", "RESULTS"]);
     expect(batches).toHaveLength(2);
     expect(batches[0]?.[0]).toContain("INSERT INTO matches");
-    expect(batches[0]?.[0]).toContain("VALUES (?,?,NULL,");
+    expect(batches[0]?.[0]).toContain("FROM app_users u WHERE u.id=?");
     expect(batches[1]?.[0]).toContain("INSERT INTO match_results");
+    expect(batches[1]?.[0]).toContain("FROM matches m WHERE m.id=? AND m.owner_id=?");
+    expect(batches[1]?.[0]).toContain("ON CONFLICT(owner_id,match_id) DO UPDATE");
     expect(binds[1]?.[0]?.[10]).toBe("generated-id");
   });
 
