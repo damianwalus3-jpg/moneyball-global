@@ -5,6 +5,8 @@ import {
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerMarketQuoteQueries,
   buildGlobalOwnerMarketProbabilities,
+  buildGlobalOwnerMarketQuoteQueries,
+  buildGlobalOwnerMarketProbabilities,
   isEligibleGlobalOwnerHistoryRow,
   selectGlobalOwnerHistoryForTarget,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
@@ -33,6 +35,90 @@ function row(
     gender,
   };
 }
+
+describe("owner-scoped historical prematch market evidence", () => {
+  it("uses only the authenticated owner's match IDs and bounded 40-fixture query batches", () => {
+    const queries = buildGlobalOwnerMarketQuoteQueries(
+      "owner-a",
+      Array.from({ length: 41 }, (_, index) => "fixture-" + index).concat(["fixture-0"]),
+    );
+    expect(queries).toHaveLength(2);
+    expect(queries[0]?.sql).toContain("o.owner_id=? AND o.match_id IN (");
+    expect(queries[0]?.sql).toContain("o.mapped_market='1X2'");
+    expect(queries[0]?.sql).toContain("o.phase='prematch' AND o.suspended=0 AND o.odds>1");
+    expect(queries[0]?.bindings).toHaveLength(41);
+    expect(queries[0]?.bindings[0]).toBe("owner-a");
+    expect(queries[1]?.bindings).toEqual(["owner-a", "fixture-40"]);
+    expect(buildGlobalOwnerMarketQuoteQueries("", ["fixture-1"])).toEqual([]);
+  });
+
+  it("de-vigs a complete same-bookmaker prematch 1X2 triplet before kickoff", () => {
+    const kickoff = "2026-10-10T12:00:00.000Z";
+    const timestamp = "2026-10-10T10:00:00.000Z";
+    const base = {
+      match_id: "fixture-1",
+      kickoff_at: kickoff,
+      provider: "API-Football",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: timestamp,
+      provider_polled_at: timestamp,
+      captured_at: timestamp,
+    };
+    const result = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2 },
+      { ...base, mapped_selection: "X", odds: 3 },
+      { ...base, mapped_selection: "2", odds: 4 },
+    ]);
+    const market = result.probabilitiesByFixture.get("fixture-1");
+    expect(result.complete_bookmaker_triplets).toBe(1);
+    expect(result.rejected_quote_rows).toBe(0);
+    expect(market).toBeDefined();
+    expect(market?.[0]).toBeCloseTo((1 / 2) / (1 / 2 + 1 / 3 + 1 / 4), 10);
+    expect(market?.[1]).toBeCloseTo((1 / 3) / (1 / 2 + 1 / 3 + 1 / 4), 10);
+    expect(market?.[2]).toBeCloseTo((1 / 4) / (1 / 2 + 1 / 3 + 1 / 4), 10);
+  });
+
+  it("rejects incomplete, suspended, in-play, stale, future and mixed-time quote sets", () => {
+    const kickoff = "2026-10-10T12:00:00.000Z";
+    const fresh = "2026-10-10T10:00:00.000Z";
+    const base = {
+      match_id: "fixture-2",
+      kickoff_at: kickoff,
+      provider: "API-Football",
+      bookmaker: "Betano",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: fresh,
+      provider_polled_at: fresh,
+      captured_at: fresh,
+    };
+    const result = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2 },
+      { ...base, mapped_selection: "X", odds: 3 },
+      { ...base, mapped_selection: "2", odds: 4, price_timestamp: "2026-10-10T11:30:00.000Z" },
+      { ...base, match_id: "stale", mapped_selection: "1", odds: 2, price_timestamp: "2026-10-10T01:00:00.000Z" },
+      { ...base, match_id: "stale", mapped_selection: "X", odds: 3, price_timestamp: "2026-10-10T01:00:00.000Z" },
+      { ...base, match_id: "stale", mapped_selection: "2", odds: 4, price_timestamp: "2026-10-10T01:00:00.000Z" },
+      { ...base, match_id: "live", mapped_selection: "1", odds: 2, phase: "live" },
+      { ...base, match_id: "live", mapped_selection: "X", odds: 3, phase: "live" },
+      { ...base, match_id: "live", mapped_selection: "2", odds: 4, phase: "live" },
+      { ...base, match_id: "suspended", mapped_selection: "1", odds: 2, suspended: 1 },
+      { ...base, match_id: "suspended", mapped_selection: "X", odds: 3, suspended: 1 },
+      { ...base, match_id: "suspended", mapped_selection: "2", odds: 4, suspended: 1 },
+      { ...base, match_id: "future", mapped_selection: "1", odds: 2, price_timestamp: "2026-10-10T13:00:00.000Z" },
+      { ...base, match_id: "future", mapped_selection: "X", odds: 3, price_timestamp: "2026-10-10T13:00:00.000Z" },
+      { ...base, match_id: "future", mapped_selection: "2", odds: 4, price_timestamp: "2026-10-10T13:00:00.000Z" },
+    ]);
+    expect(result.probabilitiesByFixture.has("fixture-2")).toBe(false);
+    expect(result.probabilitiesByFixture.has("stale")).toBe(false);
+    expect(result.probabilitiesByFixture.has("live")).toBe(false);
+    expect(result.probabilitiesByFixture.has("suspended")).toBe(false);
+    expect(result.probabilitiesByFixture.has("future")).toBe(false);
+    expect(result.rejected_quote_rows).toBeGreaterThan(0);
+  });
+});
 
 describe("owner-scoped historical prematch market evidence", () => {
   it("uses only the authenticated owner's match IDs and bounded 40-fixture query batches", () => {
@@ -230,6 +316,39 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.market_implied_comparison.sample).toBe(0);
     expect(report.gate).toBe("BLOCKED_MARKET_COMPARISON_UNAVAILABLE");
     expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
+  });
+
+  it("reports owner market coverage on chronological validation and untouched holdout", () => {
+    const teams = Array.from({ length: 12 }, (_, index) => "Market Team " + String.fromCharCode(65 + index) + " United");
+    const rows = Array.from({ length: 200 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "market-evidence-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 4 === 0 ? 0 : 2,
+        index % 3 === 0 ? 1 : 0,
+      );
+    });
+    const marketProbabilities = new Map(rows.map(item => [
+      item.id,
+      [0.46, 0.30, 0.24] as [number, number, number],
+    ]));
+    const report = buildGlobalOwnerG3Report(rows, {
+      marketProbabilitiesByFixture: marketProbabilities,
+      marketCompleteTriplets: 200,
+    });
+    expect(report.market_implied_comparison.validation_sample).toBe(report.validation.evaluated);
+    expect(report.market_implied_comparison.holdout_sample).toBe(report.untouched_holdout.evaluated);
+    expect(report.market_implied_comparison.sample).toBe(
+      report.validation.evaluated + report.untouched_holdout.evaluated,
+    );
+    expect(report.market_implied_comparison.complete_bookmaker_triplets).toBe(200);
+    expect(report.market_implied_comparison.status).toBe("OWNER_PREMATCH_1X2_QUOTE_CONSENSUS");
   });
 
   it("produces aggregate chronological samples without returning raw fixture IDs or owner identifiers", () => {
