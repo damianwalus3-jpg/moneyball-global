@@ -138,6 +138,8 @@ export function selectFreshDecisionQuoteForCoupon(
     .filter((option): option is ProviderOddsQuote & { id: string } =>
       option !== null && (isGlobalLockedSnapshot
         ? String(option.phase??"").toLowerCase()==="prematch" && option.suspended===false &&
+          String(option.bookmaker??"").trim().length>0 && String(option.provider??"").trim().length>0 &&
+          !/(tipsaudit|fair.?market|strikerapi)/i.test(String(option.provider??"")) &&
           [option.captured_at,option.provider_polled_at,option.price_timestamp]
             .every(value=>Number.isFinite(Date.parse(String(value??""))) && Date.parse(String(value??""))<=nowMs)
         : isFreshConfirmedProviderQuote(option, nowMs)));
