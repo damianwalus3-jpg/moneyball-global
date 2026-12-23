@@ -10,7 +10,7 @@ export interface HistoricalMatchRow {
   kickoff_at: string | null;
   home_score: number | null;
   away_score: number | null;
-  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE";
+  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
   /** Paired, provider-sourced xG values; absent means the fixture lacks full xG coverage. */
   home_expected_goals?: number | null;
   away_expected_goals?: number | null;
@@ -28,7 +28,7 @@ export interface RecentTeamGame {
   expected_goals_for: number | null;
   expected_goals_against: number | null;
   result: "W" | "D" | "L";
-  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE";
+  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
 }
 
 export interface TeamFormSummary {
@@ -120,10 +120,56 @@ export function summarizeTeamForm(
   const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
   const normalizeCountry = (value: string | null | undefined) => String(value ?? "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const expectedCountry = normalizeCountry(targetCountry);
+  const canonicalCountry = (value: string | null | undefined) => {
+    const key = normalizeCountry(value);
+    if (["usa", "u s a", "united states of america"].includes(key)) return "united states";
+    if (["turkiye", "türkiye"].includes(key)) return "turkey";
+    return key;
+  };
+  const expectedCountry = canonicalCountry(targetCountry);
   const normalizeCompetition = (value: string | null | undefined) => String(value ?? "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const expectedCompetition = normalizeCompetition(targetCompetition);
+  const canonicalCompetition = (value: string | null | undefined, country: string) => {
+    const key = normalizeCompetition(value);
+    const aliases: Record<string, string> = {
+      "brazil|serie a": "brasileirao serie a",
+      "brazil|campeonato brasileiro serie a": "brasileirao serie a",
+      "brazil|brasileirao serie a": "brasileirao serie a",
+      "brazil|serie b": "brasileirao serie b",
+      "brazil|campeonato brasileiro serie b": "brasileirao serie b",
+      "brazil|brasileirao serie b": "brasileirao serie b",
+      "argentina|primera division": "primera division argentina",
+      "argentina|argentina primera division": "primera division argentina",
+      "argentina|primera division argentina": "primera division argentina",
+      "colombia|primera a": "primera a colombia",
+      "colombia|liga betplay": "primera a colombia",
+      "colombia|primera a colombia": "primera a colombia",
+      "japan|j1": "j1 league",
+      "japan|j1 league": "j1 league",
+      "united states|mls": "major league soccer",
+      "united states|major league soccer": "major league soccer",
+      "china|china super league": "chinese super league",
+      "china|chinese super league": "chinese super league",
+      "turkey|turkish super lig": "super lig",
+      "turkey|super lig": "super lig",
+      "turkey|süper lig": "super lig",
+      "australia|a league": "a league men",
+      "australia|a league men": "a league men",
+      "morocco|botola pro": "botola pro 1",
+      "morocco|botola pro 1": "botola pro 1",
+      "algeria|ligue 1": "algerian ligue 1",
+      "algeria|algerian ligue 1": "algerian ligue 1",
+      "saudi arabia|saudi professional league": "saudi pro league",
+      "saudi arabia|saudi pro league": "saudi pro league",
+      "israel|premier league": "israeli premier league",
+      "israel|israeli premier league": "israeli premier league",
+      "costa rica|primera division": "primera division costa rica",
+      "costa rica|primera division costa rica": "primera division costa rica",
+      "world|copa libertadores": "copa libertadores",
+    };
+    return aliases[country + "|" + key] ?? key;
+  };
+  const expectedCompetition = canonicalCompetition(targetCompetition, expectedCountry);
   const isGenericTargetCountry = new Set([
     "world", "international", "international clubs", "europe", "uefa", "unknown",
     "asia", "africa", "north america", "south america", "central america",
@@ -144,10 +190,13 @@ export function summarizeTeamForm(
     if (!Number.isSafeInteger(row.home_score) || (row.home_score as number) < 0 ||
         !Number.isSafeInteger(row.away_score) || (row.away_score as number) < 0 ||
         !String(row.home_team ?? "").trim() || !String(row.away_team ?? "").trim()) continue;
-    const rowCountry = normalizeCountry(row.country);
-    if (expectedCompetition && normalizeCompetition(row.competition) !== expectedCompetition) continue;
-    if (row.source_type === "EUROPEAN_ARCHIVE") {
-      if (!rowCountry || !expectedCountry || isGenericTargetCountry || rowCountry !== expectedCountry) continue;
+    const rowCountry = canonicalCountry(row.country);
+    if (expectedCompetition && canonicalCompetition(row.competition, expectedCountry) !== expectedCompetition) continue;
+    const sharedArchiveRow = row.source_type === "EUROPEAN_ARCHIVE" || row.source_type === "GLOBAL_ARCHIVE";
+    if (sharedArchiveRow) {
+      if (!rowCountry || !expectedCountry || rowCountry !== expectedCountry) continue;
+      if (isGenericTargetCountry &&
+          !(row.source_type === "GLOBAL_ARCHIVE" && approvedGenericCountryCompetition)) continue;
     } else if (expectedCountry && isGenericTargetCountry) {
       // Never borrow a domestic country row for an international target.
       // For allowlisted continental club cups, both the generic country label
@@ -227,8 +276,8 @@ export function summarizeTeamForm(
     avg_goals_against: average(goalsAgainst),
     home_matches: homeGames.length,
     away_matches: awayGames.length,
-    archive_matches: recent.filter((game) => game.source_type === "EUROPEAN_ARCHIVE").length,
-    owner_verified_matches: recent.filter((game) => game.source_type !== "EUROPEAN_ARCHIVE").length,
+    archive_matches: recent.filter((game) => game.source_type === "EUROPEAN_ARCHIVE" || game.source_type === "GLOBAL_ARCHIVE").length,
+    owner_verified_matches: recent.filter((game) => game.source_type !== "EUROPEAN_ARCHIVE" && game.source_type !== "GLOBAL_ARCHIVE").length,
     avg_home_goals_for: average(homeFor),
     avg_home_goals_against: average(homeAgainst),
     avg_away_goals_for: average(awayFor),

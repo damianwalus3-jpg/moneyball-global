@@ -7,9 +7,38 @@ export interface OpenFootballLeagueFile {
   league: string;
   season: number;
   current: boolean;
+  /** Calendar-year datasets use January–December, not a July–June season window. */
+  calendarYear?: boolean;
+  repository?: "world";
 }
 
 const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
+  // OpenFootball/world Football.TXT sources broaden the shared archive beyond
+  // the JSON collection. Files are pinned to explicit senior men's competitions.
+  { path: "north-america/mexico/2024-25_mx1.txt", repository: "world", country: "Mexico", league: "Liga MX", season: 2024, current: false },
+  { path: "north-america/mexico/2024-25_mx2expansion.txt", repository: "world", country: "Mexico", league: "Liga de Expansión MX", season: 2024, current: false },
+  { path: "pacific/australia/2024-25_au1.txt", repository: "world", country: "Australia", league: "A-League Men", season: 2024, current: false },
+  { path: "africa/morocco/2024-25_ma1.txt", repository: "world", country: "Morocco", league: "Botola Pro 1", season: 2024, current: false },
+  { path: "africa/algeria/2024-25_dz1.txt", repository: "world", country: "Algeria", league: "Algerian Ligue 1", season: 2024, current: false },
+  { path: "africa/egypt/2024-25_eg1.txt", repository: "world", country: "Egypt", league: "Egyptian Premier League", season: 2024, current: false },
+  { path: "africa/nigeria/2025-26_ng1.txt", repository: "world", country: "Nigeria", league: "Nigeria Premier League", season: 2025, current: false },
+  { path: "africa/south-africa/2024-25_za1.txt", repository: "world", country: "South Africa", league: "Premier Soccer League", season: 2024, current: false },
+  { path: "middle-east/saudi-arabia/2024-25_sa1.txt", repository: "world", country: "Saudi Arabia", league: "Saudi Pro League", season: 2024, current: false },
+  { path: "middle-east/israel/2024-25_il1.txt", repository: "world", country: "Israel", league: "Premier League", season: 2024, current: false },
+  { path: "middle-east/israel/2024-25_il2.txt", repository: "world", country: "Israel", league: "Israeli National League", season: 2024, current: false },
+  { path: "central-america/costa-rica/2024-25_cr1.txt", repository: "world", country: "Costa Rica", league: "Primera Division Costa Rica", season: 2024, current: false },
+  // Additional public-domain worldwide senior results. These files are shared
+  // with every account through D1 and require no API key or paid data provider.
+  { path: "2025/ar.1.json", country: "Argentina", league: "Primera División Argentina", season: 2025, current: false, calendarYear: true },
+  { path: "2025/br.1.json", country: "Brazil", league: "Brasileirao Serie A", season: 2025, current: false, calendarYear: true },
+  { path: "2025/br.2.json", country: "Brazil", league: "Brasileirao Serie B", season: 2025, current: false, calendarYear: true },
+  { path: "2025/cn.1.json", country: "China", league: "Chinese Super League", season: 2025, current: false, calendarYear: true },
+  { path: "2025/co.1.json", country: "Colombia", league: "Primera A Colombia", season: 2025, current: false, calendarYear: true },
+  { path: "2025/jp.1.json", country: "Japan", league: "J1 League", season: 2025, current: false, calendarYear: true },
+  { path: "2025/mls.json", country: "United States", league: "Major League Soccer", season: 2025, current: false, calendarYear: true },
+  { path: "2025/copa.l.json", country: "World", league: "Copa Libertadores", season: 2025, current: false, calendarYear: true },
+  { path: "2026/br.1.json", country: "Brazil", league: "Brasileirao Serie A", season: 2026, current: true, calendarYear: true },
+  { path: "2025-26/tr.1.json", country: "Turkey", league: "Super Lig", season: 2025, current: false },
   ...["at.1","at.2","be.1","de.1","de.2","en.1","en.2","en.3","en.4","es.1","es.2","fr.1","fr.2","gr.1","it.1","it.2","nl.1","pt.1","sco.1"].map((code) => ({
     path: "2024-25/" + code + ".json", country: countryForCode(code), league: leagueForCode(code), season: 2024, current: false,
   })),
@@ -21,8 +50,9 @@ const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
   })),
 ];
 
-const OPENFOOTBALL_IMPORT_DATASET = "openfootball_archive_v1";
+const OPENFOOTBALL_IMPORT_DATASET = "openfootball_global_archive_v3";
 const OPENFOOTBALL_RAW_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master/";
+const OPENFOOTBALL_WORLD_RAW_BASE = "https://raw.githubusercontent.com/openfootball/world/master/";
 const MAX_FILES_PER_RUN = 3;
 
 /**
@@ -43,7 +73,8 @@ function countryForCode(code: string): string {
   const countries: Record<string,string> = {
     at: "Austria", be: "Belgium", de: "Germany", en: "England", es: "Spain",
     fr: "France", gr: "Greece", it: "Italy", nl: "Netherlands", pt: "Portugal",
-    sco: "Scotland",
+    sco: "Scotland", ar: "Argentina", br: "Brazil", cn: "China", co: "Colombia",
+    jp: "Japan", tr: "Turkey", mls: "United States", copa: "World",
   };
   return countries[key] ?? "Unknown";
 }
@@ -58,6 +89,10 @@ function leagueForCode(code: string): string {
     "es.1": "La Liga", "es.2": "Segunda División", "fr.1": "Ligue 1", "fr.2": "Ligue 2",
     "gr.1": "Super League Greece", "it.1": "Serie A", "it.2": "Serie B",
     "nl.1": "Eredivisie", "pt.1": "Primeira Liga", "sco.1": "Scottish Premiership",
+    "ar.1": "Primera División Argentina", "br.1": "Brasileirao Serie A",
+    "br.2": "Brasileirao Serie B", "cn.1": "Chinese Super League",
+    "co.1": "Primera A Colombia", "jp.1": "J1 League", "tr.1": "Super Lig",
+    "mls.undefined": "Major League Soccer", "copa.l": "Copa Libertadores",
   };
   return names[country + "." + tier] ?? (country + "." + tier);
 }
@@ -122,7 +157,7 @@ export interface OpenFootballArchiveFixture {
 
 function openFootballLeagueId(path: string): number {
   const filename = path.split("/").pop() ?? path;
-  const leagueCode = filename.replace(/\.json$/i, "");
+  const leagueCode = filename.replace(/\.(?:json|txt)$/i, "");
   return stableNegativeId("openfootball-league|" + leagueCode);
 }
 
@@ -142,7 +177,7 @@ export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueF
     const home = safeText(candidate["team1"]);
     const away = safeText(candidate["team2"]);
     const score = isRecord(candidate["score"]) ? candidate["score"] : {};
-    const fulltime = safeScorePair(score["ft"]);
+    const fulltime = safeScorePair(Array.isArray(candidate["score"]) ? candidate["score"] : score["ft"]);
     const halftime = safeScorePair(score["ht"]);
 
     if (!validDate || !date || !home || !away || home === away || !fulltime
@@ -184,6 +219,70 @@ export function parseOpenFootballMatches(raw: unknown, file: OpenFootballLeagueF
   }
 
   return [...output.values()];
+}
+
+/**
+ * Parses the public Football.TXT format used by openfootball/world. Scores are
+ * imported only when a final score is present; postponed/abandoned fixtures
+ * and rows without a date remain unavailable. Local kickoff times are omitted
+ * because the text files do not declare a consistent timezone.
+ */
+export function parseOpenFootballTextMatches(text: string, file: OpenFootballLeagueFile): OpenFootballArchiveFixture[] {
+  const monthNumbers: Record<string, string> = {
+    Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06",
+    Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12",
+  };
+  const matches: Array<Record<string, unknown>> = [];
+  let currentDate = "";
+  let currentYear = file.season;
+  let previousMonth = -1;
+  let round = "";
+
+  for (const line of text.split(/\r?\n/)) {
+    const roundMatch = line.match(/^\s*▪\s*(.+)$/u);
+    if (roundMatch?.[1]) {
+      round = roundMatch[1].trim().slice(0, 120);
+      continue;
+    }
+    const dateMatch = line.match(/^\s{2}[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$/);
+    if (dateMatch) {
+      const month = monthNumbers[dateMatch[1] ?? ""];
+      const day = Number(dateMatch[2]);
+      if (!month || !Number.isInteger(day) || day < 1 || day > 31) {
+        currentDate = "";
+        continue;
+      }
+      const monthIndex = Number(month);
+      if (dateMatch[3]) {
+        currentYear = Number(dateMatch[3]);
+      } else if (previousMonth >= 0 && monthIndex < previousMonth - 6) {
+        currentYear += 1;
+      }
+      previousMonth = monthIndex;
+      const date = currentYear + "-" + month + "-" + String(day).padStart(2, "0");
+      const parsed = new Date(date + "T12:00:00.000Z");
+      currentDate = Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date
+        ? date : "";
+      continue;
+    }
+    if (!currentDate) continue;
+    const fixtureMatch = line.match(/^\s{4,}(?:(?:\d{1,2}:\d{2})\s+)?(.+?)\s+v\s+(.+?)\s+(\d{1,2})\s*-\s*(\d{1,2})(?:\s+\((\d{1,2})\s*-\s*(\d{1,2})\))?\s*$/);
+    if (!fixtureMatch) continue;
+    matches.push({
+      date: currentDate,
+      team1: fixtureMatch[1]?.trim(),
+      team2: fixtureMatch[2]?.trim(),
+      score: {
+        ft: [Number(fixtureMatch[3]), Number(fixtureMatch[4])],
+        ...(fixtureMatch[5] != null && fixtureMatch[6] != null
+          ? { ht: [Number(fixtureMatch[5]), Number(fixtureMatch[6])] }
+          : {}),
+      },
+      round,
+    });
+  }
+
+  return parseOpenFootballMatches({ matches }, file);
 }
 
 /** Resume immediately after the last stored path and wrap around without restarting at file 1. */
@@ -252,7 +351,9 @@ async function markSeasonRunning(
     "next_attempt_at=NULL,last_error_code=NULL,updated_at=excluded.updated_at",
   ).bind(
     leagueId,file.season,file.league,file.country,
-    file.season + "-07-01",(file.season + 1) + "-06-30",file.current ? 1 : 0,nowIso,nowIso,
+    file.calendarYear ? file.season + "-01-01" : file.season + "-07-01",
+    file.calendarYear ? file.season + "-12-31" : (file.season + 1) + "-06-30",
+    file.current ? 1 : 0,nowIso,nowIso,
   ).run();
 }
 
@@ -364,20 +465,20 @@ export async function runD1OpenFootballArchiveBatch(
 
     try {
       await markSeasonRunning(db, file, leagueId, nowIso);
-      const response = await fetcher(OPENFOOTBALL_RAW_BASE + file.path, {
+      const sourceUrl = (file.repository === "world" ? OPENFOOTBALL_WORLD_RAW_BASE : OPENFOOTBALL_RAW_BASE) + file.path;
+      const response = await fetcher(sourceUrl, {
         headers: {
-          "Accept": "application/json",
+          "Accept": file.repository === "world" ? "text/plain" : "application/json",
           "User-Agent": "Moneyball-Global/2.0 (OpenFootball public historical archive)",
         },
         signal: AbortSignal.timeout(20_000),
       });
       if (!response.ok) throw new Error("HTTP_" + response.status);
 
-      const raw: unknown = await response.json().catch(() => null);
-      const matches = isRecord(raw) && Array.isArray(raw["matches"]) ? raw["matches"] : null;
-      if (!matches || matches.length === 0) throw new Error("INVALID_OR_EMPTY_SEASON_FILE");
-
-      const rows = parseOpenFootballMatches(raw, file);
+      const rows = file.repository === "world"
+        ? parseOpenFootballTextMatches(await response.text(), file)
+        : parseOpenFootballMatches(await response.json().catch(() => null), file);
+      if (!rows.length) throw new Error("INVALID_OR_EMPTY_SEASON_FILE");
       await saveOpenFootballFixtures(db, rows, nowIso);
       const existingCount = rows.length > 0
         ? rows.length

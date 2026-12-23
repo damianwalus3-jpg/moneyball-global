@@ -1177,11 +1177,13 @@ export default defineHandler(async(event)=>{
     }:null;
     const [verifiedHistory, archivedHistory] = await Promise.all([
       readHistory(db,user.id,scanScope),
-      globalAnalysisOnly
-        ?Promise.resolve({rows:[],countries_queried:0,search_terms:0,search_entries:[],fetched_rows:0,history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,max_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM})
-        :readD1EuropeanArchiveHistory(db,matches),
+      // Both scan scopes read the same shared, provider-verified archive. GLOBAL
+      // uses a separate provenance tag and strict same-country/exact-competition
+      // gate in summarizeTeamForm; generic World records are limited to the
+      // explicit allowlist of senior continental club cups.
+      readD1EuropeanArchiveHistory(db,matches,globalAnalysisOnly?"GLOBAL_ARCHIVE":"EUROPEAN_ARCHIVE"),
     ]);
-    const mergedHistory = globalAnalysisOnly?{rows:verifiedHistory,archive_rows_added:0,duplicate_archive_rows_ignored:0}:mergeEuropeanArchiveHistory(verifiedHistory,archivedHistory.rows);
+    const mergedHistory = mergeEuropeanArchiveHistory(verifiedHistory,archivedHistory.rows);
     const history = mergedHistory.rows;
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
@@ -1349,7 +1351,7 @@ export default defineHandler(async(event)=>{
         continue;
       }
       fixturesAnalyzed++;
-      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),coverage=modelCoverage(home,away);
+      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
       // Global Beta uses the same strict minimum history floor, but never invents

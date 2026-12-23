@@ -159,6 +159,116 @@ describe("D1 Poisson prediction engine", () => {
     ).matches).toBe(0);
   });
 
+  it("uses shared GLOBAL archive history only for the target country and exact competition", () => {
+    const history: HistoricalMatchRow[] = [
+      {
+        id: "brazil-serie-a",
+        home_team: "Flamengo",
+        away_team: "Santos",
+        country: "Brazil",
+        competition: "Brasileirao Serie A",
+        kickoff_at: "2025-11-20T20:00:00.000Z",
+        home_score: 2,
+        away_score: 1,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+      {
+        id: "brazil-serie-b",
+        home_team: "Flamengo",
+        away_team: "Sport Recife",
+        country: "Brazil",
+        competition: "Brasileirao Serie B",
+        kickoff_at: "2025-11-15T20:00:00.000Z",
+        home_score: 0,
+        away_score: 3,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+      {
+        id: "argentina-same-name",
+        home_team: "Flamengo",
+        away_team: "River Plate",
+        country: "Argentina",
+        competition: "Primera División Argentina",
+        kickoff_at: "2025-11-10T20:00:00.000Z",
+        home_score: 0,
+        away_score: 4,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+    ];
+    const form = summarizeTeamForm(
+      history,
+      "Flamengo",
+      "2025-12-01T20:00:00.000Z",
+      undefined,
+      "Brazil",
+      80,
+      "Serie A",
+    );
+    expect(form.matches).toBe(1);
+    expect(form.archive_matches).toBe(1);
+    expect(form.owner_verified_matches).toBe(0);
+    expect(form.recent_matches.map((game) => game.source_match_id)).toEqual(["brazil-serie-a"]);
+  });
+
+  it("uses World GLOBAL archive rows only for the exact approved continental cup", () => {
+    const history: HistoricalMatchRow[] = [
+      {
+        id: "libertadores-world",
+        home_team: "Flamengo",
+        away_team: "Palmeiras",
+        country: "World",
+        competition: "Copa Libertadores",
+        kickoff_at: "2025-11-20T20:00:00.000Z",
+        home_score: 2,
+        away_score: 1,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+      {
+        id: "sudamericana-world",
+        home_team: "Flamengo",
+        away_team: "Lanús",
+        country: "World",
+        competition: "Copa Sudamericana",
+        kickoff_at: "2025-11-15T20:00:00.000Z",
+        home_score: 0,
+        away_score: 1,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+      {
+        id: "argentina-domestic",
+        home_team: "Flamengo",
+        away_team: "River Plate",
+        country: "Argentina",
+        competition: "Copa Libertadores",
+        kickoff_at: "2025-11-10T20:00:00.000Z",
+        home_score: 3,
+        away_score: 0,
+        source_type: "GLOBAL_ARCHIVE",
+      },
+    ];
+    const form = summarizeTeamForm(
+      history,
+      "Flamengo",
+      "2025-12-01T20:00:00.000Z",
+      undefined,
+      "World",
+      80,
+      "Copa Libertadores",
+    );
+    expect(form.matches).toBe(1);
+    expect(form.archive_matches).toBe(1);
+    expect(form.recent_matches.map((game) => game.source_match_id)).toEqual(["libertadores-world"]);
+    expect(summarizeTeamForm(
+      history,
+      "Flamengo",
+      "2025-12-01T20:00:00.000Z",
+      undefined,
+      "World",
+      80,
+      "Unknown Cup",
+    ).matches).toBe(0);
+  });
+
   it("isolates GLOBAL team form to the target domestic competition", () => {
     const history: HistoricalMatchRow[] = [
       {
