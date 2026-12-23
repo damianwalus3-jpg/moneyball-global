@@ -471,10 +471,11 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(isGlobalHistoryTargetFixture({}, now)).toBe(false);
   });
 
-  it("uses the shared 2025 history cutoff for Global Beta fallback results", () => {
+  it("uses the approved 2024 history cutoff for Global Beta fallback results", () => {
     const now = Date.parse("2026-12-23T12:00:00.000Z");
-    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2024-12-31T23:59:59.000Z"), now)).toBe(false);
-    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2025-01-01T00:00:00.000Z"), now)).toBe(true);
+    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2023-12-31T23:59:59.000Z"), now)).toBe(false);
+    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2024-01-01T00:00:00.000Z"), now)).toBe(true);
+    expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2024-12-31T23:59:59.000Z"), now)).toBe(true);
     expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2026-12-23T12:00:01.000Z"), now)).toBe(false);
     expect(isEligibleGlobalTeamHistoryTimestamp(Number.NaN, now)).toBe(false);
   });
