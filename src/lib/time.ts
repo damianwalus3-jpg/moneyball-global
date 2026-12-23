@@ -53,8 +53,8 @@ export function brusselsDayKey(iso: string | Date): string {
   return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
 }
 
-/** GLOBAL scans upcoming world fixtures over the current Brussels day plus six following days. */
-export const GLOBAL_FIXTURE_WINDOW_DAYS = 7;
+/** GLOBAL scans only today's eligible world fixtures in the Europe/Brussels calendar day. */
+export const GLOBAL_FIXTURE_WINDOW_DAYS = 1;
 
 /** Add whole calendar days to a Brussels YYYY-MM-DD date key without DST drift. */
 export function addCalendarDaysToDayKey(dayKey: string, days: number): string {
