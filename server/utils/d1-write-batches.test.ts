@@ -74,4 +74,50 @@ describe("paced D1 write batches", () => {
     await expect(runD1StatementBatches(db, [{} as D1Statement], { pauseMs: 0 }))
       .rejects.toThrow("Too many resources consumed within a 10 second window");
   });
+  it("isolates one FK-failing history statement and reports its exact global offset", async () => {
+    const statements = Array.from({ length: 5 }, (_, id) => ({ id }) as unknown as D1Statement);
+    const committed: number[] = [];
+    const failure = new Error("D1_ERROR: batch transaction failed") as Error & { cause?: Error };
+    failure.cause = new Error("FOREIGN KEY constraint failed");
+    const db = {
+      batch: vi.fn(async (chunk: D1Statement[]) => {
+        const ids = chunk.map((statement) => (statement as unknown as { id: number }).id);
+        if (ids.includes(2)) throw failure;
+        committed.push(...ids);
+        return chunk.map(() => ({ success: true }));
+      }),
+    } as unknown as D1DatabaseBinding;
+
+    await expect(runD1StatementBatches(db, statements, {
+      batchSize: 5,
+      pauseMs: 0,
+      isolateForeignKeyFailures: true,
+      operationName: "history_matches",
+    })).rejects.toThrow(
+      "D1_BATCH_FK_ISOLATED: operation=history_matches; batch_offset=0; batch_size=5; statement_index=2; statement_offset=2; failed_statements=1; recovered_statements=4",
+    );
+    expect(committed.sort()).toEqual([0, 1, 3, 4]);
+  });
+
+  it("recovers a transaction-only FK failure by splitting into successful sub-batches", async () => {
+    const statements = Array.from({ length: 4 }, (_, id) => ({ id }) as unknown as D1Statement);
+    const committed: number[] = [];
+    const db = {
+      batch: vi.fn(async (chunk: D1Statement[]) => {
+        if (chunk.length > 2) throw new Error("FOREIGN KEY constraint failed");
+        committed.push(...chunk.map((statement) => (statement as unknown as { id: number }).id));
+        return chunk.map(() => ({ success: true }));
+      }),
+    } as unknown as D1DatabaseBinding;
+
+    await expect(runD1StatementBatches(db, statements, {
+      batchSize: 4,
+      pauseMs: 0,
+      isolateForeignKeyFailures: true,
+      operationName: "history_results",
+    })).resolves.toBeUndefined();
+    expect(committed.sort()).toEqual([0, 1, 2, 3]);
+    expect(db.batch).toHaveBeenCalledTimes(3);
+  });
+
 });
