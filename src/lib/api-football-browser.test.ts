@@ -668,7 +668,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       teams_total: 2, teams_requested: 2, teams_pending: 0,
       fixtures_received: 8, cached_teams: 0, complete: true,
       request_budget: 2, request_interval_ms: 500, account_plan: "Pro",
-      daily_quota_limit: 7_500, daily_quota_remaining: 7_490, minute_quota_remaining: 7,
+      daily_quota_limit: 7_500, daily_quota_remaining: 7_489, minute_quota_remaining: 6,
     });
     expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v3.2810.country.brazil")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
@@ -690,6 +690,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(850))
       .mockResolvedValueOnce(response({ errors: [], response: [
         teamHistoryMatch(7101, "World", "Copa Libertadores", "Cup", "Flamengo", "River Plate", 2850, 9010, "2026-12-10T18:00:00+00:00", 1810, 2026),
         teamHistoryMatch(7102, "World", "Copa Sudamericana", "Cup", "Flamengo", "Independiente", 2850, 9011, "2026-12-09T18:00:00+00:00", 1811, 2026),
@@ -702,9 +703,10 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2850&league=1810&season=2026&last=20");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3850&league=1810&season=2026&last=20");
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/odds?");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2850&league=1810&season=2026&last=20");
+    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3850&league=1810&season=2026&last=20");
     expect(result.api_football_history).toHaveLength(2);
     expect(result.api_football_history?.map(row => String(row["external_id"])).sort()).toEqual(["7101", "7104"]);
     expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v3.2850.exact.world.1810.2026")).not.toBeNull();
@@ -725,6 +727,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(851))
       .mockResolvedValueOnce(response({ errors: [], response: [
         teamHistoryMatch(7111, "Turkey", "Super Lig", "League", "Alanyaspor", "Trabzonspor", 2851, 9010, "2026-12-10T18:00:00+00:00", 1813, 2026),
         teamHistoryMatch(7113, "Greece", "Super League", "League", "Alanyaspor", "Other FC", 2851, 9012, "2026-12-09T18:00:00+00:00", 1910, 2026),
@@ -737,10 +740,11 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2851&last=20");
-    expect(String(fetchMock.mock.calls[3]?.[0])).not.toContain("&league=");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3851&last=20");
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/odds?");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2851&last=20");
+    expect(String(fetchMock.mock.calls[4]?.[0])).not.toContain("&league=");
+    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3851&last=20");
     expect(result.api_football_history).toHaveLength(2);
     expect(result.api_football_history).toEqual(expect.arrayContaining([
       expect.objectContaining({ external_id: "7111", country: "Turkey", competition: "Super Lig" }),
