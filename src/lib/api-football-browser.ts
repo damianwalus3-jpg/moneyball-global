@@ -133,6 +133,16 @@ function readApiFootballOddsCursor(scope: ApiFootballScanScope = "europe"): ApiF
   }
 }
 
+/** GLOBAL team-history lookups use their own provider quota check and must
+ * never be disabled by an unfinished EUROPE bookmaker-odds page cursor. */
+export function shouldRequestGlobalTeamHistory(
+  scanScope: ApiFootballScanScope,
+  apiKeyAvailable: boolean,
+  historyEnabled: boolean,
+): boolean {
+  return scanScope === "global" && apiKeyAvailable && historyEnabled;
+}
+
 export interface BrowserApiFootballOddsContinuationState {
   pending: boolean;
   nextPage: number | null;
