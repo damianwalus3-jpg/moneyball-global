@@ -1008,14 +1008,32 @@ export function calculateTeamHistoryRequestBudget(availableRequests: number, mis
  * Require both provider quota counters to be known, and cap each run at ten
  * per-team requests. No odds quota is involved in this analysis-only mode.
  */
+/** Conservative GLOBAL pacing when browsers do not expose the minute header. */
+export function getGlobalTeamHistoryRequestIntervalMs(plan: string | null): number {
+  const normalized = String(plan ?? "").trim().toLowerCase();
+  // API-Football currently documents 300 requests/minute for Pro and higher
+  // limits for Ultra/Mega. One request/second remains far below all three.
+  if (["pro", "ultra", "mega"].some((name) => normalized === name || normalized.startsWith(name + " "))) {
+    return 1_000;
+  }
+  // Free is documented at 10 requests/minute. Unknown/custom plans fail
+  // toward a deliberately lower rate of at most 8 requests/minute.
+  return 7_500;
+}
+
 export function calculateGlobalTeamHistoryRequestBudget(
   dailyRemaining: number | null,
   perMinuteRemaining: number | null,
   missingTeams: number,
+  plan: string | null = null,
 ): number {
-  if (dailyRemaining == null || perMinuteRemaining == null) return 0;
-  const daily = Number.isFinite(dailyRemaining) ? Math.max(0, Math.floor(dailyRemaining)) : 0;
-  const minute = Number.isFinite(perMinuteRemaining) ? Math.max(0, Math.floor(perMinuteRemaining)) : 0;
+  if (dailyRemaining == null || !Number.isFinite(dailyRemaining)) return 0;
+  const daily = Math.max(0, Math.floor(dailyRemaining));
+  const minute = perMinuteRemaining == null
+    ? (getGlobalTeamHistoryRequestIntervalMs(plan) === 1_000
+      ? MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN
+      : 8)
+    : Number.isFinite(perMinuteRemaining) ? Math.max(0, Math.floor(perMinuteRemaining)) : 0;
   const missing = Number.isFinite(missingTeams) ? Math.max(0, Math.floor(missingTeams)) : 0;
   return Math.min(MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN, daily, minute, missing);
 }
@@ -1126,7 +1144,7 @@ async function fetchRecentTeamHistory(
   const globalSubscriptionVerified = scanScope !== "global" || account?.subscription_active === true;
   const budget = scanScope === "global"
     ? globalSubscriptionVerified
-      ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length)
+      ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length, account?.plan ?? null)
       : 0
     : calculateTeamHistoryRequestBudget(available, missing.length);
   if (missing.length > 0 && budget === 0 && !error) {
@@ -1135,7 +1153,7 @@ async function fetchRecentTeamHistory(
       message: scanScope === "global"
         ? account?.subscription_active !== true
           ? "Global Beta nie pobrał historii, ponieważ status aktywnej subskrypcji API-Football nie został potwierdzony. Nie wysłano zapytań historii."
-          : "Global Beta nie pobrał historii, ponieważ limit dzienny lub minutowy API-Football jest wyczerpany albo nieznany. Nie wysłano zapytań historii."
+          : "Global Beta nie pobrał historii, ponieważ dzienny limit API-Football jest wyczerpany lub nie został potwierdzony. Nie wysłano zapytań historii."
         : "Nie potwierdzono limitu API-Football; nie wysłano zapytań historii.",
       http_status: null,
     };
@@ -1144,7 +1162,10 @@ async function fetchRecentTeamHistory(
   for (const lookup of missing.slice(0, budget)) {
     try {
       if (requested > 0) {
-        await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+        const interval = scanScope === "global"
+          ? getGlobalTeamHistoryRequestIntervalMs(account?.plan ?? null)
+          : API_REQUEST_MIN_INTERVAL_MS;
+        await new Promise<void>((resolve) => setTimeout(resolve, interval));
       }
       // Count attempted calls, including a failed provider response, so the
       // remaining quota shown to the user is not overstated.
