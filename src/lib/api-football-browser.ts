@@ -1098,6 +1098,42 @@ export function calculateGlobalTeamHistoryRequestBudget(
   return Math.min(MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN, daily, minute, missing);
 }
 
+/** Distinguish an exhausted, verified provider quota from missing quota metadata. */
+export function getGlobalTeamHistoryBudgetBlockError(
+  account: ApiFootballAccountStatus | null,
+): BrowserOddsError {
+  if (account?.subscription_active === false) {
+    return {
+      code: "PLAN_ACCESS",
+      message: "Subskrypcja API-Football jest nieaktywna. Nie wysłano zapytań historii.",
+      http_status: null,
+    };
+  }
+  if (!account || account.subscription_active !== true ||
+      account.requests_remaining == null || !Number.isFinite(account.requests_remaining)) {
+    return {
+      code: "PROVIDER_ERROR",
+      message: "Nie udało się potwierdzić statusu aktywnej subskrypcji lub pozostałego limitu dziennego API-Football. Nie wysłano zapytań historii; to nie jest potwierdzenie wyczerpania limitu.",
+      http_status: null,
+    };
+  }
+  if (account.requests_remaining <= 0 ||
+      (account.requests_per_minute_remaining != null &&
+       Number.isFinite(account.requests_per_minute_remaining) &&
+       account.requests_per_minute_remaining <= 0)) {
+    return {
+      code: "RATE_LIMIT",
+      message: "Potwierdzony dzienny lub minutowy limit API-Football jest wyczerpany. Nie wysłano zapytań historii.",
+      http_status: null,
+    };
+  }
+  return {
+    code: "PROVIDER_ERROR",
+    message: "Nie udało się ustalić dostępnego budżetu zapytań historii API-Football. Nie wysłano zapytań.",
+    http_status: null,
+  };
+}
+
 async function fetchRecentTeamHistory(
   key: string,
   fixtures: Array<Record<string, unknown>>,
@@ -1231,15 +1267,13 @@ async function fetchRecentTeamHistory(
     ? getGlobalTeamHistoryRequestIntervalMs(account?.plan ?? null)
     : API_REQUEST_MIN_INTERVAL_MS;
   if (missing.length > 0 && budget === 0 && !error) {
-    error = {
-      code: account?.subscription_active === false ? "PLAN_ACCESS" : account ? "RATE_LIMIT" : "PROVIDER_ERROR",
-      message: scanScope === "global"
-        ? account?.subscription_active !== true
-          ? "Global Beta nie pobrał historii, ponieważ status aktywnej subskrypcji API-Football nie został potwierdzony. Nie wysłano zapytań historii."
-          : "Global Beta nie pobrał historii, ponieważ dzienny limit API-Football jest wyczerpany lub nie został potwierdzony. Nie wysłano zapytań historii."
-        : "Nie potwierdzono limitu API-Football; nie wysłano zapytań historii.",
-      http_status: null,
-    };
+    error = scanScope === "global"
+      ? getGlobalTeamHistoryBudgetBlockError(account)
+      : {
+        code: account?.subscription_active === false ? "PLAN_ACCESS" : account ? "RATE_LIMIT" : "PROVIDER_ERROR",
+        message: "Nie potwierdzono limitu API-Football; nie wysłano zapytań historii.",
+        http_status: null,
+      };
   }
 
   for (const lookup of missing.slice(0, budget)) {
