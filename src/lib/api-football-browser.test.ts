@@ -557,6 +557,11 @@ describe("browser-direct API-Football full daily scan transport", () => {
       cachedAt: Date.now(),
       rows: [{ external_id: "europe-only", country: "England", home_team: "Arsenal", away_team: "Chelsea" }],
     }));
+    const historyWithoutLeagueType = teamHistoryMatch(
+      7001, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010,
+      "2026-12-10T18:00:00+00:00", 1810, 2026,
+    );
+    delete (historyWithoutLeagueType.league as Record<string, unknown>)["type"];
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
         errors: [], response: [fixture(810, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League")],
@@ -568,7 +573,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
       .mockResolvedValueOnce(response({ errors: [], response: [
-        teamHistoryMatch(7001, "Brazil", "Serie A", "League", "Palmeiras", "Santos", 2810, 9010, "2026-12-10T18:00:00+00:00", 1810, 2026),
+        historyWithoutLeagueType,
         teamHistoryMatch(7002, "Brazil", "Copa do Brasil", "Cup", "Palmeiras", "Bahia", 2810, 9011, "2026-12-10T18:00:00+00:00", 1811, 2026),
         teamHistoryMatch(7003, "Brazil", "U20 League", "League", "Palmeiras U20", "Santos U20", 2810, 9012, "2026-12-10T18:00:00+00:00", 1810, 2026),
         teamHistoryMatch(7004, "Brazil", "International Friendly", "League", "Palmeiras", "Santos", 2810, 9010, "2026-12-10T18:00:00+00:00", 1810, 2026),
