@@ -674,12 +674,12 @@ function Mecze(){
    <summary>
     <span className="min-w-0">
      <span className="block text-sm">API-Football · klucz zapisany lokalnie</span>
-     <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{apiKeySaved?"Klucz jest zapisany na tym urządzeniu":scanScope==="global"?"Wymagany do pobrania globalnego terminarza":"Wymagany do pobrania terminarza i kursów"}</span>
+     <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{apiKeySaved?"Klucz jest zapisany na tym urządzeniu":scanScope==="global"?"Opcjonalny dla terminarza awaryjnego; potrzebny do uzupełniania historii":"Wymagany do pobrania terminarza i kursów"}</span>
     </span>
     <Badge variant={apiKeySaved?"success":"warning"}>{apiKeySaved?"ZAPISANY":"WYMAGANY"}</Badge>
    </summary>
    <div className="space-y-3 border-t border-border p-3 sm:p-4">
-    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"Global Beta pobiera terminarz i katalog rozgrywek. Opcjonalne uzupełnianie historii pobiera do 20 ostatnich zakończonych meczów na drużynę (od 2025 r.), maksymalnie 10 zapytań /fixtures?team=... na skan i tylko przy potwierdzonych limitach API. Nie pobiera kursów ani prognoz Pro. Przy nieznanym limicie zapytania historii są pomijane.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
+    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"Global Beta pobiera terminarz niezależnie z FootyNomad, gdy API-Football jest niedostępne, ma cooldown lub nie ma lokalnego klucza. Zapisany klucz umożliwia dodatkowe uzupełnianie do 20 ostatnich zakończonych meczów na drużynę (od 2025 r.), maksymalnie 10 zapytań /fixtures?team=... na skan i tylko przy potwierdzonych limitach API. Nie pobiera kursów ani prognoz Pro.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
     <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
     <div className="flex flex-wrap items-center gap-2">
      <Button size="sm" onClick={saveKey} disabled={!apiKeyInput.trim()}>Zapisz na tym urządzeniu</Button>
