@@ -66,6 +66,18 @@ describe("API-Football daily European fixture mapping", () => {
     expect(rows.map(row => row.external_id)).toEqual(["1", "2", "7"]);
   });
 
+  it("keeps all geographic Europe and UEFA out of GLOBAL while admitting worldwide leagues", () => {
+    const rows = mapApiFootballFixtures([
+      makeFixture(201, "England", "Premier League", { type: "League" }),
+      makeFixture(202, "Scotland", "Premiership", { type: "League" }),
+      makeFixture(203, "Belgium", "Jupiler Pro League", { type: "League" }),
+      makeFixture(204, "World", "UEFA Champions League", { type: "Cup" }),
+      makeFixture(205, "Brazil", "Serie A", { type: "League" }),
+      makeFixture(206, "Japan", "J1 League", { type: "League" }),
+    ], "2026-12-16", "global", 7);
+    expect(rows.map(row => row.external_id)).toEqual(["205", "206"]);
+  });
+
   it("maps provider status and keeps the stable API fixture ID", () => {
     const rows = mapApiFootballFixtures([
       makeFixture(11, "Belgium", "Jupiler Pro League", { status: "NS" }),
