@@ -36,7 +36,8 @@ jobs:
         run: |
           set -euo pipefail
           sql="$(cat scripts/d1/global-api-football-xg-benchmark.sql)"
-          if ! grep -Eiq '^[[:space:]]*SELECT([[:space:]]|$)' <<< "$sql"; then
+          first_sql_line="$(sed '/^[[:space:]]*--/d; /^[[:space:]]*$/d' "scripts/d1/global-api-football-xg-benchmark.sql" | head -n 1)"
+          if [[ ! "$first_sql_line" =~ ^[[:space:]]*SELECT([[:space:]]|$) ]]; then
             echo "xG benchmark extraction must remain read-only SELECT SQL."
             exit 1
           fi
