@@ -137,7 +137,6 @@ export async function readD1GlobalOpenMatchdayHistory(
           "AND lower(h.country)=lower(json_extract(target.value,'$.country'))) " +
         "OR " +
         "(json_extract(target.value,'$.scope')='generic_competition' " +
-          "AND lower(h.competition)=lower(json_extract(target.value,'$.competition')) " +
           "AND lower(h.country) IN ('world','international','international clubs','europe','uefa','unknown'," +
             "'asia','africa','north america','south america','central america','oceania','caribbean'," +
             "'caf','afc','concacaf','ofc'))" +
@@ -172,6 +171,7 @@ export async function readD1GlobalOpenMatchdayHistory(
     const rowCompetition = normalized(competition);
     const genericMatch = genericTargets.some((target) =>
       normalized(clean(target.competition)) === rowCompetition &&
+      isEligibleApiFootballGlobalTargetCompetition(target.country,target.competition,"Cup") &&
       GENERIC_GLOBAL_COUNTRIES.has(rowCountry) &&
       (teamNamesMatch(home, target.home_team) || teamNamesMatch(away, target.home_team) ||
        teamNamesMatch(home, target.away_team) || teamNamesMatch(away, target.away_team))
