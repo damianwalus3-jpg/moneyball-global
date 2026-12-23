@@ -1192,7 +1192,21 @@ export default defineHandler(async(event)=>{
     let importDiagnostic:OddsImportStats|null=null;
     let oddsProviderStats:OddsPapiImportStats|null=null;
     const oddsPapiKeyConfigured=!globalAnalysisOnly&&isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
-    if(browserMode&&globalAnalysisOnly){
+    if(browserMode&&globalAnalysisOnly&&browserFixtureError){
+      // A deliberately skipped odds feed must never hide a real fixture-provider
+      // failure. Keep the fixture failure visible while the scan uses FootyNomad.
+      const code=String(browserFixtureError["code"]??"PROVIDER_ERROR");
+      const messages:Record<string,string>={
+        RATE_LIMIT:"API-Football jest w cooldownie lub zgłosiło limit. GLOBAL użył awaryjnego terminarza FootyNomad; zapytania API-Football nie zostały ponowione.",
+        AUTHENTICATION_ERROR:"API-Football odrzuciło lokalny klucz. GLOBAL użył awaryjnego terminarza FootyNomad.",
+        PLAN_ACCESS:"Subskrypcja API-Football nie obejmuje żądanego terminarza. GLOBAL użył awaryjnego terminarza FootyNomad.",
+        NETWORK_ERROR:"Nie udało się połączyć z API-Football. GLOBAL użył awaryjnego terminarza FootyNomad.",
+        INVALID_RESPONSE:"API-Football zwróciło nieprawidłowy terminarz. GLOBAL użył awaryjnego terminarza FootyNomad.",
+        PROVIDER_ERROR:"API-Football nie dostarczyło terminarza. GLOBAL użył awaryjnego terminarza FootyNomad.",
+      };
+      apiStatus="provider_error";
+      apiDiagnostic={code:messages[code]?code:"PROVIDER_ERROR",message:messages[code]??messages["PROVIDER_ERROR"]!,http_status:nullableApiNumber(browserFixtureError["http_status"])};
+    }else if(browserMode&&globalAnalysisOnly){
       // GLOBAL Beta is deliberately analysis-only: odds are not requested or imported.
       // Report that policy explicitly instead of interpreting the intentional 0/0
       // odds pages as an incomplete API-Football pagination failure.
