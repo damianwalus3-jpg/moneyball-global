@@ -226,7 +226,7 @@ describe("OpenFootball public archive importer", () => {
         "",
         "  Fri Jul 5 2024",
         "    16:45  Puebla FC               v Santos Laguna            1-0 (0-0)",
-      ].join("\\n"), {
+      ].join("\n"), {
         status: 200,
         headers: { "content-type": "text/plain" },
       });
