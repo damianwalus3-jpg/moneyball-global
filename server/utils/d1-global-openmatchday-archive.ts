@@ -8,7 +8,7 @@ import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 const OPENMATCHDAY_INDEX_URL = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/LEAGUE_INDEX.md";
 const OPENMATCHDAY_RAW_BASE = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/";
-const OPENMATCHDAY_HISTORY_SEASONS = [2025, 2026] as const;
+const OPENMATCHDAY_HISTORY_SEASONS = [2026, 2025] as const;
 const OPENMATCHDAY_DATASET = "global_openmatchday_archive_v1";
 const HISTORY_START_DATE = "2025-01-01";
 const MAX_FILES_PER_RUN = 3;
