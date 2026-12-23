@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isEligibleApiFootballHistoryLookupRecord, isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "./d1-owner-history-eligibility";
+import {
+  getOwnerVerifiedHistorySources,
+  getOwnerVerifiedHistoryStartAt,
+  isEligibleApiFootballHistoryLookupRecord,
+  isEligibleOwnerVerifiedGlobalHistoryRecord,
+  isEligibleOwnerVerifiedHistoryRecord,
+} from "./d1-owner-history-eligibility";
+import { EUROPEAN_ARCHIVE_HISTORY_START_AT } from "./d1-european-archive-history";
 
 const base = {
   source: "FootyNomad",
@@ -125,6 +132,25 @@ describe("isEligibleOwnerVerifiedGlobalHistoryRecord", () => {
     })).toBe(false);
   });
 
+  it("includes OpenMatchday only for GLOBAL history and limits it to reviewed top-two tiers", () => {
+    const openMatchdayChampionship = {
+      ...base,
+      source: "OpenMatchday",
+      country: "England",
+      competition: "Championship",
+    };
+
+    expect(isEligibleOwnerVerifiedGlobalHistoryRecord(openMatchdayChampionship)).toBe(true);
+    expect(isEligibleOwnerVerifiedHistoryRecord(openMatchdayChampionship)).toBe(false);
+
+    for (const lowerTier of ["National League North", "Isthmian Premier Division", "Southern League Premier Central"]) {
+      expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
+        ...openMatchdayChampionship,
+        competition: lowerTier,
+      })).toBe(false);
+    }
+  });
+
   it("allows explicit continental senior club tournaments but not national-team events", () => {
     expect(isEligibleOwnerVerifiedGlobalHistoryRecord({
       ...base, country: "World", competition: "Copa Libertadores",
@@ -196,5 +222,29 @@ describe("isEligibleApiFootballHistoryLookupRecord", () => {
     expect(isEligibleApiFootballHistoryLookupRecord({
       ...base, scan_scope: "europe", country: "Japan", competition: "J1 League",
     })).toBe(false);
+  });
+});
+
+
+describe("owner-verified history source and date policy", () => {
+  it("adds OpenMatchday and isolated GLOBAL API history only to GLOBAL retrieval", () => {
+    expect(getOwnerVerifiedHistorySources("europe")).toEqual([
+      "footynomad",
+      "api-football",
+      "api-football-history",
+    ]);
+    expect(getOwnerVerifiedHistorySources("global")).toEqual([
+      "footynomad",
+      "api-football",
+      "api-football-history",
+      "api-football-global-history",
+      "openmatchday",
+    ]);
+  });
+
+  it("uses the requested 2024 start for GLOBAL without widening EUROPA's 2025 window", () => {
+    expect(getOwnerVerifiedHistoryStartAt("global")).toBe("2024-01-01T00:00:00.000Z");
+    expect(getOwnerVerifiedHistoryStartAt("europe")).toBe(EUROPEAN_ARCHIVE_HISTORY_START_AT);
+    expect(getOwnerVerifiedHistoryStartAt("europe")).toBe("2025-01-01T00:00:00.000Z");
   });
 });
