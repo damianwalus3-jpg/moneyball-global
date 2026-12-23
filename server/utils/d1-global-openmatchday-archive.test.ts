@@ -107,7 +107,7 @@ describe("Global OpenMatchday archive eligibility and CSV parsing", () => {
 });
 
 describe("Global OpenMatchday scheduled importer", () => {
-  it("prioritizes current-scan competitions and writes stable finished-result rows without owner result tables", async () => {
+  it("skips a fresh current-season priority file and continues to the previous season without owner result writes", async () => {
     const statements: Array<{ sql: string; bindings: unknown[] }> = [];
     let batchRows = 0;
     const db = {
@@ -121,6 +121,17 @@ describe("Global OpenMatchday scheduled importer", () => {
           },
           async first() {
             if (sql.includes("SELECT last_id FROM moneyball_import_state")) return { last_id: null };
+            if (sql.includes("SELECT status,last_synced_at") &&
+                statement.bindings[0] === "GRC_CUP_greek-cup" &&
+                Number(statement.bindings[1]) === 2026) {
+              return {
+                status:"complete",
+                last_synced_at:"2026-12-23T09:30:00.000Z",
+                next_attempt_at:null,
+                updated_at:"2026-12-23T09:30:00.000Z",
+                fixtures_count:12,
+              };
+            }
             if (sql.includes("SELECT status,last_synced_at")) return null;
             return null;
           },
@@ -166,9 +177,10 @@ describe("Global OpenMatchday scheduled importer", () => {
       files_checked: 1,
       files_imported: 1,
       fixtures_saved: 1,
+      skipped: 1,
     });
     expect(fetchCalls).toHaveLength(2);
-    expect(fetchCalls[1]).toContain("GRC_CUP_greek-cup/results_2627.csv");
+    expect(fetchCalls[1]).toContain("GRC_CUP_greek-cup/results_2526.csv");
     expect(batchRows).toBe(1);
     expect(statements.some((item) => item.sql.includes("INSERT INTO mb_global_openmatchday_fixtures"))).toBe(true);
     expect(statements.some((item) => item.sql.includes("match_results"))).toBe(false);
