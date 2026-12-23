@@ -47,17 +47,23 @@ export function shouldRunEuropeDailyScan(
  * already contains fresh provider quotes from an earlier completed scan.
  * The coupon API revalidates exact quote identity, freshness and every policy
  * gate; this only avoids blocking that safe attempt on a failed new page fetch.
- * An explicitly incomplete requested team-history batch remains a hard block.
+ * An explicitly incomplete requested team-history batch remains a hard block by default.
+ * GLOBAL's browser history lookup is only a supplement: each GLOBAL prediction
+ * already carries its own verified same-country history counts and is checked
+ * independently before coupon planning. Pass historyRequired=false for that scope.
  */
 export function canGenerateAutomaticCouponsAfterScan(input: {
   oddsComplete?: boolean | null | undefined;
   historyComplete?: boolean | null | undefined;
+  /** Defaults to true; false only when this history request is an optional supplement. */
+  historyRequired?: boolean | null | undefined;
   freshBookmakerQuotes?: number | null | undefined;
 }): boolean {
   const hasFreshStoredQuotes =
     typeof input.freshBookmakerQuotes === "number" &&
     Number.isSafeInteger(input.freshBookmakerQuotes) &&
     input.freshBookmakerQuotes > 0;
-  return input.historyComplete !== false &&
+  const requiredHistoryIsIncomplete = input.historyRequired !== false && input.historyComplete === false;
+  return !requiredHistoryIsIncomplete &&
     (input.oddsComplete !== false || hasFreshStoredQuotes);
 }

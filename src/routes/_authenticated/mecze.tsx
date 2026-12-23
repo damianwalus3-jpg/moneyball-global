@@ -532,7 +532,7 @@ function Mecze(){
     ["zapisane",result.persisted_fixtures_added],
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" +"+count).join(", ");
    if(result.global_analysis_only){
-    toast.success("GLOBAL · "+result.matches_found+" meczów światowych · przedmeczowe: "+(result.global_analysis_fixtures_analyzed??coverage?.analyzed??0)+" · live/zakończone: "+(result.global_analysis_fixtures_not_pre_match??coverage?.not_pre_match??0)+" · rynki modelu: "+(result.global_analysis_markets??0)+" · prognozy: "+(result.global_analysis_forecasts_created??0)+" utworzone / "+(result.global_analysis_forecasts_updated??0)+" zaktualizowane · historia: "+(result.global_analysis_fixtures_with_history??0)+" gotowych / "+(result.global_analysis_fixtures_without_history??0)+" bez historii · świeże kursy: "+(result.fresh_bookmaker_quotes??0)+".");
+    toast.success("GLOBAL · "+result.matches_found+" meczów światowych · przedmeczowe: "+(result.global_analysis_fixtures_analyzed??coverage?.analyzed??0)+" · live/zakończone: "+(result.global_analysis_fixtures_not_pre_match??coverage?.not_pre_match??0)+" · rynki modelu: "+(result.global_analysis_markets??0)+" · świeży kurs dla dokładnego rynku/selekcji: "+(result.model_markets_with_quotes??0)+"/"+(result.global_analysis_markets??0)+" · bez świeżego kursu dla selekcji: "+(result.global_analysis_markets_without_fresh_quotes??0)+" · raw EV >= +3%: "+(result.global_analysis_markets_raw_ev_at_least_3pct??0)+" · raw EV < +3%: "+(result.global_analysis_markets_raw_ev_below_3pct??0)+" · prognozy: "+(result.global_analysis_forecasts_created??0)+" utworzone / "+(result.global_analysis_forecasts_updated??0)+" zaktualizowane · historia: "+(result.global_analysis_fixtures_with_history??0)+" gotowych / "+(result.global_analysis_fixtures_without_history??0)+" bez historii · wszystkie świeże kursy w bazie: "+(result.fresh_bookmaker_quotes??0)+".");
     if(result.history_sync){
      toast.info("Historia API-Football · zapisano "+result.history_sync.results_saved+" wyników · zapytania "+result.history_sync.teams_requested+"/"+result.history_sync.teams_total+" · cache "+result.history_sync.cached_teams+" · oczekuje "+result.history_sync.teams_pending+(result.history_sync.skipped_reason?" · "+result.history_sync.skipped_reason:"")+".");
     }
@@ -567,6 +567,9 @@ function Mecze(){
     }else if(canGenerateAutomaticCouponsAfterScan({
      oddsComplete:result.api_football_odds_complete,
      historyComplete:result.history_sync?.complete,
+     // Browser API-Football history is an optional supplement. Each candidate
+     // is separately gated by its saved same-country history counts (>=4/team).
+     historyRequired:false,
      freshBookmakerQuotes:result.fresh_bookmaker_quotes??0,
     })){
      void runAutomaticCouponGeneration(result.scan_id??null,"global");

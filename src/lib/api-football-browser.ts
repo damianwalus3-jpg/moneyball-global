@@ -775,6 +775,38 @@ function readCachedApiFootballAccountStatus(): { cachedAt: number; value: ApiFoo
 }
 
 /** Returns only plan/quota fields. Account name, email and other PII are never stored or sent to MONEYBALL. */
+/** Resolve API-Football quotas from /status JSON first, then its documented response headers. */
+export function parseApiFootballQuotaStatus(
+  requests: Record<string, unknown> | null,
+  getHeader: (name: string) => string | null,
+): Pick<ApiFootballAccountStatus,
+  "requests_current" | "requests_limit_day" | "requests_remaining" | "requests_per_minute_remaining"
+> {
+  const numeric = (value: unknown): number | null => {
+    if (value == null || value === "") return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  };
+  const header = (name: string): number | null => numeric(getHeader(name));
+  const bodyCurrent = numeric(requests?.["current"]);
+  const bodyLimit = numeric(requests?.["limit_day"]);
+  const dailyLimit = bodyLimit ?? header("x-ratelimit-requests-limit");
+  const dailyRemaining = dailyLimit != null && bodyCurrent != null
+    ? Math.max(0, dailyLimit - bodyCurrent)
+    : header("x-ratelimit-requests-remaining");
+  const current = bodyCurrent ?? (
+    dailyLimit != null && dailyRemaining != null
+      ? Math.max(0, dailyLimit - dailyRemaining)
+      : null
+  );
+  return {
+    requests_current: current,
+    requests_limit_day: dailyLimit,
+    requests_remaining: dailyRemaining,
+    requests_per_minute_remaining: header("X-RateLimit-Remaining"),
+  };
+}
+
 async function fetchApiFootballAccountStatus(
   key: string,
   forceRefresh = false,
@@ -805,17 +837,11 @@ async function fetchApiFootballAccountStatus(
   const requests = asFixtureRecord(body.response["requests"]) ? body.response["requests"] : null;
   if (!subscription) throw new Error("INVALID_API_RESPONSE");
 
-  const current = requests?.["current"] == null ? Number.NaN : Number(requests["current"]);
-  const limit = requests?.["limit_day"] == null ? Number.NaN : Number(requests["limit_day"]);
-  const minuteRemainingRaw = response.headers.get("X-RateLimit-Remaining");
-  const minuteRemaining = minuteRemainingRaw == null ? Number.NaN : Number(minuteRemainingRaw);
+  const quota = parseApiFootballQuotaStatus(requests, (name) => response.headers.get(name));
   const value: ApiFootballAccountStatus = {
     plan: subscription["plan"] == null ? null : String(subscription["plan"]),
     subscription_active: typeof subscription["active"] === "boolean" ? subscription["active"] : null,
-    requests_current: Number.isFinite(current) ? current : null,
-    requests_limit_day: Number.isFinite(limit) ? limit : null,
-    requests_remaining: Number.isFinite(current) && Number.isFinite(limit) ? Math.max(0, limit - current) : null,
-    requests_per_minute_remaining: Number.isFinite(minuteRemaining) ? minuteRemaining : null,
+    ...quota,
   };
   try {
     storage()?.setItem(API_FOOTBALL_ACCOUNT_CACHE_KEY, JSON.stringify({ cachedAt: Date.now(), value }));
@@ -1098,6 +1124,42 @@ export function calculateGlobalTeamHistoryRequestBudget(
   return Math.min(MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN, daily, minute, missing);
 }
 
+/** Distinguish an exhausted, verified provider quota from missing quota metadata. */
+export function getGlobalTeamHistoryBudgetBlockError(
+  account: ApiFootballAccountStatus | null,
+): BrowserOddsError {
+  if (account?.subscription_active === false) {
+    return {
+      code: "PLAN_ACCESS",
+      message: "Subskrypcja API-Football jest nieaktywna. Nie wysłano zapytań historii.",
+      http_status: null,
+    };
+  }
+  if (!account || account.subscription_active !== true ||
+      account.requests_remaining == null || !Number.isFinite(account.requests_remaining)) {
+    return {
+      code: "PROVIDER_ERROR",
+      message: "Nie udało się potwierdzić statusu aktywnej subskrypcji lub pozostałego limitu dziennego API-Football. Nie wysłano zapytań historii; to nie jest potwierdzenie wyczerpania limitu.",
+      http_status: null,
+    };
+  }
+  if (account.requests_remaining <= 0 ||
+      (account.requests_per_minute_remaining != null &&
+       Number.isFinite(account.requests_per_minute_remaining) &&
+       account.requests_per_minute_remaining <= 0)) {
+    return {
+      code: "RATE_LIMIT",
+      message: "Potwierdzony dzienny lub minutowy limit API-Football jest wyczerpany. Nie wysłano zapytań historii.",
+      http_status: null,
+    };
+  }
+  return {
+    code: "PROVIDER_ERROR",
+    message: "Nie udało się ustalić dostępnego budżetu zapytań historii API-Football. Nie wysłano zapytań.",
+    http_status: null,
+  };
+}
+
 async function fetchRecentTeamHistory(
   key: string,
   fixtures: Array<Record<string, unknown>>,
@@ -1231,15 +1293,13 @@ async function fetchRecentTeamHistory(
     ? getGlobalTeamHistoryRequestIntervalMs(account?.plan ?? null)
     : API_REQUEST_MIN_INTERVAL_MS;
   if (missing.length > 0 && budget === 0 && !error) {
-    error = {
-      code: account?.subscription_active === false ? "PLAN_ACCESS" : account ? "RATE_LIMIT" : "PROVIDER_ERROR",
-      message: scanScope === "global"
-        ? account?.subscription_active !== true
-          ? "Global Beta nie pobrał historii, ponieważ status aktywnej subskrypcji API-Football nie został potwierdzony. Nie wysłano zapytań historii."
-          : "Global Beta nie pobrał historii, ponieważ dzienny limit API-Football jest wyczerpany lub nie został potwierdzony. Nie wysłano zapytań historii."
-        : "Nie potwierdzono limitu API-Football; nie wysłano zapytań historii.",
-      http_status: null,
-    };
+    error = scanScope === "global"
+      ? getGlobalTeamHistoryBudgetBlockError(account)
+      : {
+        code: account?.subscription_active === false ? "PLAN_ACCESS" : account ? "RATE_LIMIT" : "PROVIDER_ERROR",
+        message: "Nie potwierdzono limitu API-Football; nie wysłano zapytań historii.",
+        http_status: null,
+      };
   }
 
   for (const lookup of missing.slice(0, budget)) {

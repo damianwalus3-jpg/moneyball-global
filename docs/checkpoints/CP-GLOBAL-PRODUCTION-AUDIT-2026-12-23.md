@@ -92,6 +92,44 @@ At the live health snapshot:
 - ESPN mapping diagnostics still report Albania Superliga/1st Division and Malta FA Trophy as unmapped.
 - TheSportsDB remains paused because the shared free key repeatedly returned HTTP 429. Do not retry around the cooldown, change credentials, or bypass quota limits.
 
+## 23 Dec 2026 — authenticated Android GLOBAL scan and coupon preflight repair (PR #514)
+
+### Owner-submitted Android scan evidence (17:58 Europe/Brussels)
+
+The authenticated user ran GLOBAL Beta from the Android browser with the local API-Football key showing as saved. The screenshots report:
+- Scan status: completed; scope: GLOBAL.
+- API-Football fixtures: 59 total; 19 prematch; 40 started/finished or otherwise omitted from prematch.
+- Model markets: 98; forecasts created 0, updated 98.
+- Fresh quote rows imported: 1,435; odds pagination 10/10; all-bookmaker import diagnostic `ODDS_IMPORTED`.
+- Bulk provider fixtures: 90; canonical fixture matches: 47; accepted bookmakers: 10; mapped quotes: 1,435.
+- Match-name fallback count same country/league: 0; scope mismatch: 0; time mismatch: 0. Individual fixture-odds probes: attempted 1, returned 0, empty 1. This isolated probe miss does not negate the complete bulk odds pagination.
+- Team-history supplement: 0/98 calls; 98 pending; history_complete=false; local-browser account/limit metadata incomplete; the old client labelled this RATE_LIMIT. D1 shared GLOBAL history archive rows: 375 added; 116 used. The existing per-fixture model-history requirement remains 4 verified results per team and 55% coverage. 7 fixtures had model history; 12 did not.
+
+These counts must not be conflated: 1,435 are imported quote rows, not 1,435 candidate selections with a fresh price. The decisive quantity is the fresh quote matched to the exact canonical fixture, market and selection used by each of the 98 model observations.
+
+### PR #514 — fixes prepared on isolated branch
+
+PR: https://github.com/damianwalus3-jpg/moneyball-global/pull/514
+Branch: `fix/global-coupon-preflight-and-odds-diagnostics-20261223`
+
+Changes:
+- The GLOBAL preflight no longer blocks a safe generator *attempt* solely because the optional browser history supplement is incomplete. Every individual GLOBAL candidate still must pass its saved same-country verified-history requirements and server-side eligibility checks. EUROPA history requirements remain unchanged.
+- Scan output now exposes exact model-market fresh-quote coverage, model markets without a fresh quote, and the raw model-EV split around +3%. The page shows those separately from the total imported quote-row count.
+- Missing API-Football daily quota/subscription metadata is now reported as an unverified provider status, not falsely as a confirmed RATE_LIMIT. RATE_LIMIT is retained only for an explicitly confirmed exhausted daily/minute quota; inactive subscription remains PLAN_ACCESS.
+- Added regression tests for optional-history preflight and quota diagnostic classification.
+- IMPORTANT: `GLOBAL_COUPON_GENERATION_ENABLED` is set to false on this branch and must remain false until owner-verified G3, live production G4 and verified settlement G6 pass independently. No coupon-write gate is weakened; model history, freshness, bookmaker, market mapping, probability and EV thresholds remain intact.
+
+CI note at checkpoint edit time: an earlier PR head passed (1175-test run was initially all green before the quota-message correction), but the subsequent quota correction exposed one stale test expectation. That expectation was corrected from RATE_LIMIT to PROVIDER_ERROR; the newest CI run must pass before merge/deploy. Cloudflare preview build succeeded on the preceding PR head. Do not merge based on an older SHA's green checks.
+
+### Next exact steps
+
+1. Poll the newest Moneyball CI run for the *current PR head SHA*; require tests, TypeScript, app build, Cron verification, Wrangler dry run and Cloudflare Worker build to pass.
+2. Merge PR #514 only against that exact green head SHA. Verify post-merge CI and production Cloudflare deployment; verify live health afterwards.
+3. Re-run the dedicated read-only production G4 audit against the newly imported Android scan data. It must prove fresh provider rows for eligible, same-day prematch GLOBAL fixtures, canonical match IDs, recognized bookmakers and valid capture/poll/price timestamps. Total quote-row count alone is not G4.
+4. Owner-verified GLOBAL G3 is still not passed: this Android scan got zero API-Football history calls; public OpenFootball/shared archive data are research-only and do not count as owner-verified settlement history. Wait for trustworthy owner history samples before source-aware G3 benchmark.
+5. G6 still requires authenticated, verified GLOBAL prediction and coupon settlement end-to-end. Keep GLOBAL writes disabled until G3/G4/G6 pass. Do not manufacture test coupons in production.
+6. After deploy, the user can run one new GLOBAL scan to see the corrected per-market quote / raw-EV diagnostics; no API key should be pasted into chat. Do not repeat scans to work around provider cooldowns or quota metadata issues.
+
 ## Remaining acceptance gates
 
 1. PR #512 is merged and deployed; exact-head CI, post-merge CI and Cloudflare production deploy all passed. Live health was re-read after deployment.

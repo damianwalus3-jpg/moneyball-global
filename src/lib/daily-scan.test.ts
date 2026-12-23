@@ -112,6 +112,26 @@ describe("automatic coupon generation readiness", () => {
     expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false, freshBookmakerQuotes: 1.5 })).toBe(false);
   });
 
+  it("does not block GLOBAL quote preflight when optional browser history is incomplete", () => {
+    expect(canGenerateAutomaticCouponsAfterScan({
+      oddsComplete: true,
+      historyComplete: false,
+      historyRequired: false,
+    })).toBe(true);
+    expect(canGenerateAutomaticCouponsAfterScan({
+      oddsComplete: false,
+      freshBookmakerQuotes: 84,
+      historyComplete: false,
+      historyRequired: false,
+    })).toBe(true);
+    expect(canGenerateAutomaticCouponsAfterScan({
+      oddsComplete: false,
+      freshBookmakerQuotes: 0,
+      historyComplete: false,
+      historyRequired: false,
+    })).toBe(false);
+  });
+
   it("keeps compatible behavior for scan sources without pagination/history fields", () => {
     expect(canGenerateAutomaticCouponsAfterScan({})).toBe(true);
   });

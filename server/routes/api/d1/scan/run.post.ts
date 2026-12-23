@@ -1331,7 +1331,7 @@ export default defineHandler(async(event)=>{
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
-    let approved=0,rejected=0,lockedPredictionsReused=0,refreshedUnpricedPredictions=0,refreshedLockedRejections=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,deferredUnpricedPredictions=0,globalAnalysisForecastsCreated=0,globalAnalysisForecastsUpdated=0;
+    let approved=0,rejected=0,lockedPredictionsReused=0,refreshedUnpricedPredictions=0,refreshedLockedRejections=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,modelMarketsWithoutFreshQuotes=0,modelMarketsRawEvAtLeast3Pct=0,modelMarketsRawEvBelow3Pct=0,deferredUnpricedPredictions=0,globalAnalysisForecastsCreated=0,globalAnalysisForecastsUpdated=0;
     const marketRejectionBreakdown=createD1ScanMarketRejectionCounts();
     let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0,globalAnalysisFixturesNotPreMatch=0;
@@ -1431,6 +1431,14 @@ export default defineHandler(async(event)=>{
         });
         const quote=pick.probability==null?null:
           selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
+        if(pick.probability!=null&&pick.selection!=="—"){
+          if(!quote)modelMarketsWithoutFreshQuotes++;
+          else{
+            const rawDecisionEv=(Number(pick.probability)/100)*Number(quote.odds)-1;
+            if(Number.isFinite(rawDecisionEv)&&rawDecisionEv+Number.EPSILON>=0.03)modelMarketsRawEvAtLeast3Pct++;
+            else modelMarketsRawEvBelow3Pct++;
+          }
+        }
         if(frozen&&!shouldRefreshFrozenRejection){
           const storedVerdict=String(frozen.verdict??"ODRZUCONY");
           if(storedVerdict==="WYBRANY")approved++;else rejected++;
@@ -1661,7 +1669,7 @@ export default defineHandler(async(event)=>{
           :"")
         +"; niezależne prognozy API-Football zapisane: "+providerForecastStatements.length
         +(globalAnalysisOnly
-          ?"; rynki analizy modelowej: "+modelMarketsEvaluated+"; prognozy Beta utworzone: "+globalAnalysisForecastsCreated+"; prognozy Beta zaktualizowane: "+globalAnalysisForecastsUpdated+"; kursy i EV: pominięte; generator kuponów: wyłączony"
+          ?"; rynki analizy modelowej: "+modelMarketsEvaluated+"; świeży kurs dla dokładnego rynku/selekcji: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated+"; bez świeżego kursu dla selekcji: "+modelMarketsWithoutFreshQuotes+"; raw EV >= +3%: "+modelMarketsRawEvAtLeast3Pct+"; raw EV < +3%: "+modelMarketsRawEvBelow3Pct+"; prognozy Beta utworzone: "+globalAnalysisForecastsCreated+"; prognozy Beta zaktualizowane: "+globalAnalysisForecastsUpdated+"; generator kuponów: zablokowany do przejścia G3/G4/G6"
           :"; prognozy odroczone do pełnych kursów: "+deferredUnpricedPredictions
             +"; prognozy ponownie użyte z zablokowanym kursem: "+lockedPredictionsReused
             +"; odrzucone prognozy bez zablokowanego kursu odświeżone: "+refreshedUnpricedPredictions
@@ -1758,6 +1766,9 @@ export default defineHandler(async(event)=>{
       locked_predictions_reused:lockedPredictionsReused,refreshed_unpriced_predictions:refreshedUnpricedPredictions,refreshed_locked_rejections:refreshedLockedRejections,deferred_unpriced_predictions:deferredUnpricedPredictions,
       model_markets_evaluated:modelMarketsEvaluated,model_markets_with_quotes:modelMarketsWithQuotes,
       global_analysis_markets:globalAnalysisOnly?modelMarketsEvaluated:undefined,
+      global_analysis_markets_without_fresh_quotes:globalAnalysisOnly?modelMarketsWithoutFreshQuotes:undefined,
+      global_analysis_markets_raw_ev_at_least_3pct:globalAnalysisOnly?modelMarketsRawEvAtLeast3Pct:undefined,
+      global_analysis_markets_raw_ev_below_3pct:globalAnalysisOnly?modelMarketsRawEvBelow3Pct:undefined,
       global_analysis_forecasts_created:globalAnalysisOnly?globalAnalysisForecastsCreated:undefined,
       global_analysis_forecasts_updated:globalAnalysisOnly?globalAnalysisForecastsUpdated:undefined,
       global_analysis_fixtures_analyzed:globalAnalysisOnly?fixturesAnalyzed:undefined,
