@@ -28,7 +28,7 @@ import { fetchOpenLigaDbResults, fetchTheSportsDbResult } from "./d1-results-add
 import { fetchSportScoreResults } from "./d1-results-sportscore";
 import { D1_RESULT_PROVIDERS } from "./d1-result-provider-list";
 import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-results-open-matchday";
-import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
+import type { D1DatabaseBinding, D1Result, D1WorkerEnv } from "./d1-auth";
 import { fetchD1ApiFootballResults, getExactD1ApiFootballFixture } from "./d1-results-api-football";
 import {
   getD1ApiFootballResultCooldownMs,
