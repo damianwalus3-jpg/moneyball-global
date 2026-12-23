@@ -8,13 +8,13 @@ import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 const OPENMATCHDAY_INDEX_URL = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/LEAGUE_INDEX.md";
 const OPENMATCHDAY_RAW_BASE = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/";
-const OPENMATCHDAY_RESULTS_FILE = "results_2627.csv";
-const OPENMATCHDAY_FALLBACK_RESULTS_FILE = "results_2026.csv";
+const OPENMATCHDAY_HISTORY_SEASONS = [2025, 2026] as const;
 const OPENMATCHDAY_DATASET = "global_openmatchday_archive_v1";
 const HISTORY_START_DATE = "2025-01-01";
 const MAX_FILES_PER_RUN = 3;
 const MAX_BATCH_ROWS = 40;
 const FRESH_FOR_MS = 20 * 60 * 60 * 1000;
+const HISTORICAL_SEASON_FRESH_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 const STALE_RUNNING_MS = 60 * 60 * 1000;
 const GENERIC_COUNTRIES = new Set([
   "world", "international", "international clubs", "europe", "uefa", "unknown",
@@ -331,9 +331,10 @@ async function fetchResultsCsv(
   fetcher: typeof fetch,
   competition: GlobalOpenMatchdayCompetition,
 ): Promise<string> {
+  const seasonSuffix = String(competition.season).slice(-2) + String(competition.season + 1).slice(-2);
   const paths = [
-    competition.folder + "/" + OPENMATCHDAY_RESULTS_FILE,
-    competition.folder + "/" + OPENMATCHDAY_FALLBACK_RESULTS_FILE,
+    competition.folder + "/results_" + seasonSuffix + ".csv",
+    competition.folder + "/results_" + competition.season + ".csv",
   ];
   let lastError = "OPENMATCHDAY_RESULTS_FETCH_FAILED";
   for (const path of paths) {
@@ -374,14 +375,14 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
     files_imported: 0, fixtures_saved: 0, skipped: 0, errors: [],
   };
   const nowIso = now.toISOString();
-  const season = 2026;
   const indexResponse = await fetcher(OPENMATCHDAY_INDEX_URL, {
     headers: { "Accept": "text/plain", "User-Agent": "MONEYBALL-GLOBAL/2.0 (OpenMatchday history index)" },
     signal: AbortSignal.timeout(20_000),
   });
   if (!indexResponse.ok) throw new Error("GLOBAL_OPENMATCHDAY_INDEX_HTTP_" + indexResponse.status);
   const indexText = await indexResponse.text();
-  const competitions = parseGlobalOpenMatchdayIndex(indexText, season);
+  const currentSeason = 2026;
+  const competitions = OPENMATCHDAY_HISTORY_SEASONS.flatMap((season) => parseGlobalOpenMatchdayIndex(indexText, season));
   summary.index_rows = [...indexText.matchAll(/^\|\s*`[A-Za-z0-9_-]+`\s*\|/gm)].length;
   summary.eligible_competitions = competitions.length;
   if (!competitions.length) throw new Error("GLOBAL_OPENMATCHDAY_NO_ELIGIBLE_COMPETITIONS");
@@ -396,7 +397,7 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
   const ordered = [...rotated].sort((left, right) => {
     const leftPriority = priorityKeys.has(normalized(left.country) + "|" + normalized(left.competition)) ? 0 : 1;
     const rightPriority = priorityKeys.has(normalized(right.country) + "|" + normalized(right.competition)) ? 0 : 1;
-    return leftPriority - rightPriority;
+    return leftPriority - rightPriority || left.season - right.season;
   });
   const requestLimit = Number.isFinite(maxFiles)
     ? Math.max(0, Math.min(8, Math.trunc(maxFiles)))
@@ -412,8 +413,9 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
     }>();
 
     const syncedAt = Date.parse(String(existing?.last_synced_at ?? ""));
+    const freshnessWindow = competition.season === currentSeason ? FRESH_FOR_MS : HISTORICAL_SEASON_FRESH_FOR_MS;
     const isFresh = existing?.status === "complete" && Number.isFinite(syncedAt) &&
-      now.getTime() - syncedAt >= 0 && now.getTime() - syncedAt < FRESH_FOR_MS;
+      now.getTime() - syncedAt >= 0 && now.getTime() - syncedAt < freshnessWindow;
     const retryAtMs = Date.parse(String(existing?.next_attempt_at ?? ""));
     const retryDeferred = existing?.status === "error" && Number.isFinite(retryAtMs) && retryAtMs > now.getTime();
     const runningAt = Date.parse(String(existing?.updated_at ?? ""));
@@ -422,7 +424,7 @@ export async function runD1GlobalOpenMatchdayArchiveBatch(
 
     if (isFresh || retryDeferred || activeRun) {
       summary.skipped += 1;
-      await saveImportCursor(db, competition.folder, competitions.length, nowIso);
+      await saveImportCursor(db, competition.folder + "|" + competition.season, competitions.length, nowIso);
       continue;
     }
 
