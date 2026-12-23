@@ -47,27 +47,27 @@ describe("GLOBAL prematch odds audit", () => {
     expect(result.counts.complete_1x2_fixture_provider_bookmaker_triplets).toBe(1);
   });
 
-  it("includes scheduled GLOBAL fixtures later in the seven-day window but excludes fixtures beyond it", () => {
+  it("includes only today's scheduled GLOBAL fixtures and excludes tomorrow", () => {
     const rows = ["1", "X", "2"].map((selection, i) => ({
       ...base,
-      id: "future-" + i,
-      match_id: "future-match",
+      id: "tomorrow-" + i,
+      match_id: "tomorrow-match",
       provider_fixture_id: "9010",
-      kickoff_at: "2026-12-28T12:00:00.000Z",
+      kickoff_at: "2026-12-24T12:00:00.000Z",
       mapped_selection: selection,
-    })).concat(["1", "X", "2"].map((selection, i) => ({
+    }));
+    const todayRows = ["1", "X", "2"].map((selection, i) => ({
       ...base,
-      id: "outside-" + i,
-      match_id: "outside-match",
-      provider_fixture_id: "9020",
-      kickoff_at: "2027-01-02T12:00:00.000Z",
+      id: "today-" + i,
+      match_id: "today-match",
+      provider_fixture_id: "9011",
       mapped_selection: selection,
-    })));
-    const result = auditGlobalPrematchQuotes(rows, now);
-    expect(result.counts.global_scheduled_fixtures_next_7_days).toBe(1);
+    }));
+    const result = auditGlobalPrematchQuotes([...todayRows, ...rows], now);
+    expect(result.counts.global_scheduled_fixtures_today).toBe(1);
     expect(result.counts.fresh_global_fixtures).toBe(1);
     expect(result.counts.complete_1x2_fixture_provider_bookmaker_triplets).toBe(1);
-    expect(result.audit_window.horizon_days).toBe(7);
+    expect(result.audit_window.horizon_days).toBe(1);
   });
 
   it("fails closed for stale, suspended, missing-bookmaker, women, youth and unknown-country rows", () => {
@@ -84,24 +84,24 @@ describe("GLOBAL prematch odds audit", () => {
     expect(result.counts.fresh_valid_quote_rows_in_window).toBe(0);
   });
 
-  it("counts NS and TBD status aliases as upcoming but never includes live or finished rows", () => {
+  it("counts NS and TBD status aliases for today but never includes live or finished rows", () => {
     const rows = [
       ...["1","X","2"].map((selection,i) => ({
         ...base,id:"ns-"+i,match_id:"ns-match",provider_fixture_id:"9101",
-        match_status:"NS",kickoff_at:"2026-12-28T12:00:00.000Z",mapped_selection:selection,
+        match_status:"NS",kickoff_at:"2026-12-23T21:00:00.000Z",mapped_selection:selection,
       })),
       ...["1","X","2"].map((selection,i) => ({
         ...base,id:"tbd-"+i,match_id:"tbd-match",provider_fixture_id:"9102",
-        match_status:"TBD",kickoff_at:"2026-12-29T12:00:00.000Z",mapped_selection:selection,
+        match_status:"TBD",kickoff_at:"2026-12-23T22:00:00.000Z",mapped_selection:selection,
       })),
       ...["1","X","2"].map((selection,i) => ({
         ...base,id:"live-"+i,match_id:"live-match",provider_fixture_id:"9103",
-        match_status:"live",kickoff_at:"2026-12-28T12:00:00.000Z",mapped_selection:selection,
+        match_status:"live",kickoff_at:"2026-12-23T22:30:00.000Z",mapped_selection:selection,
       })),
     ];
     const result = auditGlobalPrematchQuotes(rows, now);
     expect(result.counts.global_distinct_fixtures_in_query).toBe(3);
-    expect(result.counts.global_scheduled_fixtures_next_7_days).toBe(2);
+    expect(result.counts.global_scheduled_fixtures_today).toBe(2);
     expect(result.counts.global_fixture_status_counts).toEqual({ ns: 1, tbd: 1, live: 1 });
     expect(result.counts.rejected_global_fixture_counts.status_not_prematch).toBe(1);
     expect(result.counts.fresh_global_fixtures).toBe(2);
