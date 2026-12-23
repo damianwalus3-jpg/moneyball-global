@@ -981,7 +981,13 @@ const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
 const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v1.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 10;
-const GLOBAL_TEAM_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
+const GLOBAL_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
+
+/** Global fallback history follows the same validated date window as the shared D1 history. */
+export function isEligibleGlobalTeamHistoryTimestamp(kickoffAtMs: number, nowMs = Date.now()): boolean {
+  return Number.isFinite(kickoffAtMs) && Number.isFinite(nowMs) &&
+    kickoffAtMs >= Date.parse(GLOBAL_TEAM_HISTORY_START_AT) && kickoffAtMs < nowMs;
+}
 const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 20;
 
 /**
@@ -1140,7 +1146,7 @@ async function fetchRecentTeamHistory(
             isEligibleApiFootballSeniorCompetition(country, competition, "league");
         if (!externalId || !home || !away || !country || !competition ||
             !Number.isFinite(kickoff.getTime()) || kickoff.getTime() >= Date.now() ||
-            (scanScope === "global" && kickoff.getTime() < Date.parse(GLOBAL_TEAM_HISTORY_START_AT)) ||
+            (scanScope === "global" && !isEligibleGlobalTeamHistoryTimestamp(kickoff.getTime())) ||
             !["FT", "AET", "PEN"].includes(status) || !Number.isInteger(hs) || !Number.isInteger(as) ||
             !eligibleCompetition || isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
             isWomensTeam(home + " " + away + " " + competition)) continue;
