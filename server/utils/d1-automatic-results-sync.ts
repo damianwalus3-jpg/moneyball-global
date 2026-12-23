@@ -59,6 +59,47 @@ export interface D1DueMatch {
 }
 type DueMatch = D1DueMatch;
 
+/** Plan which result scopes own each canonical fixture before any provider request is made. */
+export function buildD1ResultScopePlan(
+  candidates: D1DueMatch[],
+  globalPendingIds: ReadonlySet<string>,
+  europePendingIds: ReadonlySet<string>,
+): {
+  due: D1DueMatch[];
+  scopeByMatchId: Map<string, D1ResultScope>;
+  outOfScopeMatches: number;
+  globalOutOfScopeMatches: number;
+  globalDueMatches: number;
+} {
+  const globalCandidates = candidates.filter(match => globalPendingIds.has(match.id));
+  const globalScoped = partitionD1ResultMatches(globalCandidates, "global");
+  const globalDueIds = new Set(globalScoped.eligible.map(match => match.id));
+  // GLOBAL-only candidates must never enter Europe's settlement path.
+  // Shared fixtures can settle both coupon namespaces from one dual-source result.
+  const europeCandidates = candidates.filter(match =>
+    !globalPendingIds.has(match.id) || europePendingIds.has(match.id)
+  );
+  const europeScoped = partitionD1ResultMatches(europeCandidates, "europe");
+  const europeDueIds = new Set(europeScoped.eligible.map(match => match.id));
+  const scopeByMatchId = new Map<string, D1ResultScope>();
+  const dueMap = new Map<string, D1DueMatch>();
+  for (const match of candidates) {
+    const isGlobal = globalDueIds.has(match.id);
+    const isEurope = europeDueIds.has(match.id);
+    if (!isGlobal && !isEurope) continue;
+    dueMap.set(match.id, match);
+    scopeByMatchId.set(match.id, isGlobal && isEurope ? "both" : isGlobal ? "global" : "europe");
+  }
+  const due = [...dueMap.values()];
+  return {
+    due,
+    scopeByMatchId,
+    outOfScopeMatches: globalScoped.excluded.length + europeScoped.excluded.length,
+    globalOutOfScopeMatches: globalScoped.excluded.length,
+    globalDueMatches: [...scopeByMatchId.values()].filter(scope => scope === "global" || scope === "both").length,
+  };
+}
+
 export function isD1TheSportsDbRateLimitError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');
   return /\b429\b|rate[\s_-]?limit|too many requests/i.test(message);
@@ -1491,28 +1532,11 @@ export async function runD1AutomaticResultSync(
       coupon_leg_snapshot_settlements: 0,
     };
   }
-  const globalCandidates = candidates.filter((match) => globalPendingIds.has(match.id));
-  const globalScoped = partitionD1ResultMatches(globalCandidates, "global");
-  const globalDueIds = new Set(globalScoped.eligible.map((match) => match.id));
-  // GLOBAL-only candidates must never enter Europe's settlement path.
-  // Shared fixtures can settle both coupon namespaces from one dual-source result.
-  const europeCandidates = candidates.filter((match) =>
-    !globalPendingIds.has(match.id) || europePendingIds.has(match.id)
-  );
-  const europeScoped = partitionD1ResultMatches(europeCandidates, "europe");
-  const europeDueIds = new Set(europeScoped.eligible.map((match) => match.id));
-  const resultScopeByMatchId = new Map<string, D1ResultScope>();
-  const dueMap = new Map<string, DueMatch>();
-  for (const match of candidates) {
-    const isGlobal = globalDueIds.has(match.id);
-    const isEurope = europeDueIds.has(match.id);
-    if (!isGlobal && !isEurope) continue;
-    dueMap.set(match.id, match);
-    resultScopeByMatchId.set(match.id, isGlobal && isEurope ? "both" : isGlobal ? "global" : "europe");
-  }
-  const due = [...dueMap.values()];
-  const outOfScopeMatches = globalScoped.excluded.length + europeScoped.excluded.length;
-  const globalDueMatches = [...resultScopeByMatchId.values()].filter(scope => scope === "global" || scope === "both").length;
+  const scopePlan = buildD1ResultScopePlan(candidates, globalPendingIds, europePendingIds);
+  const due = scopePlan.due;
+  const resultScopeByMatchId = scopePlan.scopeByMatchId;
+  const outOfScopeMatches = scopePlan.outOfScopeMatches;
+  const globalDueMatches = scopePlan.globalDueMatches;
   if (!due.length) {
     return {
       ok: true,
@@ -1520,7 +1544,7 @@ export async function runD1AutomaticResultSync(
       due_matches: 0,
       global_due_matches: 0,
       out_of_scope_matches: outOfScopeMatches,
-      global_out_of_scope_matches: globalScoped.excluded.length,
+      global_out_of_scope_matches: scopePlan.globalOutOfScopeMatches,
       coupon_reconciliation_sweep_examined: couponSweep.examined,
       coupon_reconciliation_sweep_settled: couponSweep.settled,
       coupon_reconciliation_sweep_errors: couponSweep.errors,
@@ -1533,7 +1557,7 @@ export async function runD1AutomaticResultSync(
     due_matches: due.length,
     out_of_scope_matches: outOfScopeMatches,
     global_due_matches: globalDueMatches,
-    global_out_of_scope_matches: globalScoped.excluded.length,
+    global_out_of_scope_matches: scopePlan.globalOutOfScopeMatches,
     provider_dates_requested: 0,
     result_sources: [...D1_RESULT_PROVIDERS],
     public_feed_dates_requested: 0,
