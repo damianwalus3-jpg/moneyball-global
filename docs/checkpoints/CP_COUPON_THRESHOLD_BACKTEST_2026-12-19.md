@@ -11,7 +11,7 @@ Date: 2026-12-19 (Europe/Brussels)
 
 ## Audit findings
 - The live scan explicitly passes `EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM` (80) to `summarizeTeamForm`; it is not restricted to ten recent matches.
-- The production scan currently calls `calculatePoissonPicks(home, away)` without optional recency settings, so its up-to-80 historical results are equally weighted.
+- Initial audit on 2026-12-19 found the production scan still using equal-weight Poisson. The subsequent benchmark and promotion below superseded that interim finding: the current live scan uses the validated 730-day recency half-life.
 - The automatic coupon builder filters accepted predictions, upcoming Brussels-day fixtures, fresh confirmed prematch odds, no duplicate/pending match use, and EV >= +3%; it then sorts by probability.
 - Existing safety and coupon rules are unchanged: probability strictly >65%, EV >= +3%, frozen first confirmed prematch odds, €5 virtual stake, MAIN 1 selection, MEGA 3 selections, JACKPOT combined odds target 2.80–3.00. No real bets.
 - Existing model experiments for Elo, temperature calibration and league-strength shrinkage were not promoted to live because they did not demonstrate a reliable holdout hit-rate gain.
