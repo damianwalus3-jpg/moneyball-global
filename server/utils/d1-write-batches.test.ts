@@ -120,4 +120,34 @@ describe("paced D1 write batches", () => {
     expect(db.batch).toHaveBeenCalledTimes(3);
   });
 
+  it("returns isolated FK failures without dropping successful archive statements", async () => {
+    const statements = Array.from({ length: 4 }, (_, id) => ({ id }) as unknown as D1Statement);
+    const committed: number[] = [];
+    const failure = new Error("D1_ERROR: batch transaction failed", { cause: new Error("FOREIGN KEY constraint failed") });
+    const db = {
+      batch: vi.fn(async (chunk: D1Statement[]) => {
+        const ids = chunk.map((statement) => (statement as unknown as { id: number }).id);
+        if (ids.includes(2)) throw failure;
+        committed.push(...ids);
+        return chunk.map(() => ({ success: true }));
+      }),
+    } as unknown as D1DatabaseBinding;
+
+    const outcome = await runD1StatementBatches(db, statements, {
+      batchSize: 4,
+      pauseMs: 0,
+      isolateForeignKeyFailures: true,
+      continueOnIsolatedForeignKeyFailures: true,
+      operationName: "history_matches",
+    });
+
+    expect(committed.sort()).toEqual([0, 1, 3]);
+    expect(outcome).toMatchObject({
+      statementCount: 4,
+      persistedStatements: 3,
+      failedStatements: [{ statementOffset: 2 }],
+    });
+    expect(outcome.failedStatements[0]?.error).toContain("FOREIGN KEY constraint failed");
+  });
+
 });
