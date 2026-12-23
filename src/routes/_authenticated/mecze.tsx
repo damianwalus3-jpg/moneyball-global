@@ -529,6 +529,12 @@ function Mecze(){
      (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
      (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
    }
+   if(result.history_sync&&(result.history_sync.fixtures_skipped??0)>0){
+    toast.info(
+     "Historia częściowa: zapisano "+result.history_sync.results_saved+" wyników; pominięto "+result.history_sync.fixtures_skipped+
+     " rekordów z naruszeniem integralności D1. Prawidłowe rekordy zostały zachowane, analiza może działać na zapisanej historii, a kupony pozostają zablokowane do pełnego uzupełnienia danych."
+    );
+   }
    if(!result.global_analysis_only&&coverage&&coverage.analyzed>0&&coverage.with_fresh_quotes===0){
     toast.info("Analiza modelowa została wykonana dla "+coverage.analyzed+" meczów"+(coverage.with_model_picks>0?"; model wyliczył prognozy dla "+coverage.with_model_picks:"")+"; nie znaleziono świeżych potwierdzonych kursów. Brak zatwierdzonych typów wynika z braku ceny do sprawdzenia EV, a nie z pominięcia analizy.");
    }
@@ -555,7 +561,8 @@ function Mecze(){
    }else{
     const pendingReasons=[
      result.api_football_odds_complete===false?"kursy bukmacherskie — "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??0)+" stron":""
-     ,result.history_sync?.complete===false?"historia drużyn — pozostało "+result.history_sync.teams_pending+" zespołów":""
+     ,result.history_sync?.complete===false
+      ?"historia drużyn — pominięto "+(result.history_sync.fixtures_skipped??0)+" rekordów; pozostało "+result.history_sync.teams_pending+" zespołów":""
     ].filter(Boolean);
     if(pendingReasons.length)toast.info("Kupony odroczone do zakończenia pobierania danych: "+pendingReasons.join("; ")+". Dokończ pobieranie, a generator uruchomi się po pełnym skanie.");
    }

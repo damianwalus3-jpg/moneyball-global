@@ -77,9 +77,19 @@ async function readFixtures(day:string):Promise<Fixture[]>{
   }
   return [...new Map(fixtures.map(x=>[x.external_id,x])).values()];
 }
-type ApiFootballHistoryStats={teams_requested:number;fixtures_received:number;results_saved:number;skipped_reason:string|null};
+type ApiFootballHistoryStats={
+  teams_requested:number;
+  fixtures_received:number;
+  results_saved:number;
+  fixtures_skipped:number;
+  persistence_warnings:Array<{external_fixture_id:string;stage:"MATCHES"|"RESULTS";code:string;statement_offset?:number;detail?:string}>;
+  skipped_reason:string|null;
+};
 async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,raw:unknown,scanScope:"europe"|"global"="europe",onStage:(stage:"MATCHES"|"RESULTS")=>void=()=>undefined):Promise<ApiFootballHistoryStats>{
-  const stats:ApiFootballHistoryStats={teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:null};
+  const stats:ApiFootballHistoryStats={
+    teams_requested:0,fixtures_received:0,results_saved:0,fixtures_skipped:0,
+    persistence_warnings:[],skipped_reason:null,
+  };
   if(!Array.isArray(raw)){stats.skipped_reason="HISTORY_PAYLOAD_MISSING";return stats;}
   const historySource=scanScope==="global"?"API-Football-Global-History":"API-Football-History";
   const rows=new Map<string,{competition:string;country:string;home_team:string;away_team:string;kickoff_at:string;home_score:number;away_score:number}>();
@@ -100,8 +110,13 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,raw:unkn
   }
   stats.fixtures_received=raw.length;
   if(!rows.size){stats.skipped_reason="NO_ELIGIBLE_FINISHED_RESULTS";return stats;}
+  stats.teams_requested=Number(new Set((raw as Record<string,unknown>[]).map(x=>String(x["team_id"]??"")).filter(Boolean)).size);
   try {
-    stats.results_saved=await persistD1ApiFootballHistoryRows(db,owner,rows,historySource,undefined,onStage);
+    const persisted=await persistD1ApiFootballHistoryRows(db,owner,rows,historySource,undefined,onStage);
+    stats.results_saved=persisted.results_saved;
+    stats.fixtures_skipped=persisted.fixtures_skipped;
+    stats.persistence_warnings=persisted.persistence_warnings;
+    if(stats.fixtures_skipped>0)stats.skipped_reason="D1_HISTORY_PARTIAL_FOREIGN_KEY_ROWS";
   } catch(error) {
     const detail=error instanceof Error?error.message:"UNKNOWN_D1_HISTORY_ERROR";
     throw new Error(
@@ -111,7 +126,6 @@ async function syncApiFootballHistory(db:D1DatabaseBinding,owner:string,raw:unkn
       "; "+detail.slice(0,250)
     );
   }
-  stats.teams_requested=Number(new Set((raw as Record<string,unknown>[]).map(x=>String(x["team_id"]??"")).filter(Boolean)).size);
   return stats;
 }
 async function readHistory(db:D1DatabaseBinding,owner:string,scanScope:"europe"|"global"="europe"):Promise<HistoricalMatchRow[]>{
@@ -1124,7 +1138,10 @@ export default defineHandler(async(event)=>{
     scanStage="PERSIST_GLOBAL_OR_EUROPE_HISTORY";
     const historySyncBase=browserMode&&browserHistoryLookupRequested
       ? await syncApiFootballHistory(db,user.id,scanInput.api_football_history,scanScope,(stage)=>{scanStage=stage==="MATCHES"?"PERSIST_GLOBAL_OR_EUROPE_HISTORY_MATCHES":"PERSIST_GLOBAL_OR_EUROPE_HISTORY_RESULTS";})
-      : {teams_requested:0,fixtures_received:0,results_saved:0,skipped_reason:"PERSISTENT_D1_HISTORY"};
+      : {
+        teams_requested:0,fixtures_received:0,results_saved:0,fixtures_skipped:0,
+        persistence_warnings:[],skipped_reason:"PERSISTENT_D1_HISTORY",
+      };
     const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object" ? scanInput.api_football_history_stats as Record<string,unknown> : {};
     const historyRequested=Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0);
     const historyCached=Math.max(0,Number(clientHistoryStats["cached_teams"]??0)||0);
@@ -1134,6 +1151,7 @@ export default defineHandler(async(event)=>{
       ?clientHistoryStats["error"] as Record<string,unknown>:null;
     const historyComplete=!browserHistoryLookupRequested||
       (clientHistoryStats["complete"]===true&&historyPending===0&&!historyClientError&&
+        historySyncBase.fixtures_skipped===0&&
         !(historySyncBase.fixtures_received>0&&historySyncBase.results_saved===0));
     const historySync=browserHistoryLookupRequested?{
       teams_total:historyTotal,
@@ -1142,6 +1160,8 @@ export default defineHandler(async(event)=>{
       fixtures_received:Math.max(0,Number(clientHistoryStats["fixtures_received"]??historySyncBase.fixtures_received)||0),
       cached_teams:historyCached,
       results_saved:historySyncBase.results_saved,
+      fixtures_skipped:historySyncBase.fixtures_skipped,
+      persistence_warnings:historySyncBase.persistence_warnings,
       complete:historyComplete,
       skipped_reason:historyClientError?String(historyClientError["code"]??"HISTORY_PROVIDER_ERROR"):historyPending>0?"HISTORY_REQUEST_BUDGET_PARTIAL":historySyncBase.skipped_reason??(historyComplete?null:"HISTORY_INCOMPLETE"),
       error:historyClientError?{
@@ -1712,7 +1732,7 @@ export default defineHandler(async(event)=>{
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
-    const message=("GLOBAL_HISTORY_FK_GUARD_2026-12-23_R2 | "+scanStage+" | "+
+    const message=("GLOBAL_HISTORY_FK_GUARD_2026-12-23_R3 | "+scanStage+" | "+
       (error instanceof Error?error.message:"UNKNOWN_SCAN_ERROR")).slice(0,350);
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='failed',notes=? WHERE id=? AND owner_id=?")
       .bind(new Date().toISOString(),"Skan nieudany: "+message.slice(0,350),scanId,user.id).run().catch(()=>null);

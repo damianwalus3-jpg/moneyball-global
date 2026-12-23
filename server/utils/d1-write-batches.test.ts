@@ -115,9 +115,60 @@ describe("paced D1 write batches", () => {
       pauseMs: 0,
       isolateForeignKeyFailures: true,
       operationName: "history_results",
-    })).resolves.toBeUndefined();
+    })).resolves.toMatchObject({ statementCount: 4, persistedStatements: 4, failedStatements: [] });
     expect(committed.sort()).toEqual([0, 1, 2, 3]);
     expect(db.batch).toHaveBeenCalledTimes(3);
+  });
+
+  it("returns isolated FK failures without dropping successful archive statements", async () => {
+    const statements = Array.from({ length: 4 }, (_, id) => ({ id }) as unknown as D1Statement);
+    const committed: number[] = [];
+    const failure = new Error("D1_ERROR: batch transaction failed", { cause: new Error("FOREIGN KEY constraint failed") });
+    const db = {
+      batch: vi.fn(async (chunk: D1Statement[]) => {
+        const ids = chunk.map((statement) => (statement as unknown as { id: number }).id);
+        if (ids.includes(2)) throw failure;
+        committed.push(...ids);
+        return chunk.map(() => ({ success: true }));
+      }),
+    } as unknown as D1DatabaseBinding;
+
+    const outcome = await runD1StatementBatches(db, statements, {
+      batchSize: 4,
+      pauseMs: 0,
+      isolateForeignKeyFailures: true,
+      continueOnIsolatedForeignKeyFailures: true,
+      operationName: "history_matches",
+    });
+
+    expect(committed.sort()).toEqual([0, 1, 3]);
+    expect(outcome).toMatchObject({
+      statementCount: 4,
+      persistedStatements: 3,
+      failedStatements: [{ statementOffset: 2 }],
+    });
+    expect(outcome.failedStatements[0]?.error).toContain("FOREIGN KEY constraint failed");
+  });
+  it("can isolate a full 40-row history batch without hitting the bisection guard", async () => {
+    const statements = Array.from({ length: 40 }, (_, id) => ({ id }) as unknown as D1Statement);
+    const db = {
+      batch: vi.fn(async () => {
+        throw new Error("D1_ERROR: batch transaction failed", { cause: new Error("FOREIGN KEY constraint failed") });
+      }),
+    } as unknown as D1DatabaseBinding;
+
+    const outcome = await runD1StatementBatches(db, statements, {
+      batchSize: 40,
+      pauseMs: 0,
+      isolateForeignKeyFailures: true,
+      continueOnIsolatedForeignKeyFailures: true,
+      operationName: "history_matches",
+    });
+
+    expect(outcome.statementCount).toBe(40);
+    expect(outcome.persistedStatements).toBe(0);
+    expect(outcome.failedStatements).toHaveLength(40);
+    expect(new Set(outcome.failedStatements.map(item => item.statementOffset)).size).toBe(40);
   });
 
 });
