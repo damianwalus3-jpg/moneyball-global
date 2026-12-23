@@ -934,6 +934,7 @@ async function updatePredictionsForMatch(
   result: { home: number; away: number } | null,
   voidReason: string | null,
   now: string,
+  scope: D1ResultScope,
 ): Promise<{
   outcomes: Map<string, "won" | "lost" | "void">;
   predictionIds: string[];
@@ -961,13 +962,15 @@ async function updatePredictionsForMatch(
     found += predictionRows.length;
     const statements = [];
     for (const prediction of predictionRows) {
-      // Global Beta is analysis-only, not a result-settlement candidate.
-      // Keep it out of outcomes and predictionIds so no coupon leg can be
-      // resolved through this European match-result pipeline.
-      if (isD1GlobalAnalysisOnlyPrediction(prediction.data_coverage)) continue;
+      // Only the matching prediction namespace is eligible in each result run.
+      // GLOBAL analysis forecasts remain non-betting observations in EUROPA, but
+      // their outcomes are evaluated by the independent GLOBAL result pipeline.
+      const globalAnalysisPrediction = isD1GlobalAnalysisOnlyPrediction(prediction.data_coverage);
+      if (scope === "global" ? !globalAnalysisPrediction : globalAnalysisPrediction) continue;
       predictionIds.add(prediction.id);
       const isPending = isD1PendingSettlementStatus(prediction.settlement_status);
-      if (isPending && isD1RejectedPredictionForSettlement(prediction.verdict, prediction.decision_status)) {
+      if (isPending && scope === "europe" &&
+          isD1RejectedPredictionForSettlement(prediction.verdict, prediction.decision_status)) {
         rejectedPendingIgnored += 1;
         continue;
       }
@@ -1115,8 +1118,9 @@ export async function reconcileD1Coupon(
 async function reconcileD1ReadyCoupons(
   db: D1DatabaseBinding,
   now: string,
+  scope: D1ResultScope,
 ): Promise<{ examined: number; settled: number; errors: number }> {
-  const query = buildD1ReadyCouponReconciliationQuery();
+  const query = buildD1ReadyCouponReconciliationQuery(MAX_COUPON_RECONCILIATION_SWEEP, scope);
   const rows = await db.prepare(query.sql).bind(...query.bindings)
     .all<{ id: string; owner_id: string }>();
   let examined = 0;
@@ -1142,6 +1146,7 @@ export async function processMatchResult(
   fixture: PublicScoreFixture,
   now: string,
   resultSource: string,
+  scope: D1ResultScope = "europe",
 ): Promise<{
   predictions: number;
   coupons: number;
@@ -1200,6 +1205,7 @@ export async function processMatchResult(
     score,
     isVoid ? "Status potwierdzony przez " + resultSource + ": " + fixture.status_short : null,
     now,
+    scope,
   );
   const outcomes = predictionSettlement.outcomes;
 
@@ -1218,6 +1224,7 @@ export async function processMatchResult(
     match.owner_id,
     match.id,
     predictionSettlement.predictionIds,
+    scope,
   )) {
     const page = await db.prepare(lookup.sql).bind(...lookup.bindings)
       .all<{
