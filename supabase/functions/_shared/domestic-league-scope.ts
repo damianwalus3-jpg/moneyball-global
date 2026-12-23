@@ -1,4 +1,4 @@
-import { isEuropeanFootballCountry } from "./geographic-europe.ts";
+import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "./geographic-europe.ts";
 
 const normalizeCompetition = (value: unknown) =>
   String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
