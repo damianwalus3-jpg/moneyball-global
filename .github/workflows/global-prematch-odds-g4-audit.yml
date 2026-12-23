@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: moneyball-global-d1-readonly-audits
+  group: moneyball-global-g4-live-odds-audit
   cancel-in-progress: false
 
 jobs:
