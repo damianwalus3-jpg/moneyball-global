@@ -244,7 +244,7 @@ export function parseOpenFootballTextMatches(text: string, file: OpenFootballLea
       round = roundMatch[1].trim().slice(0, 120);
       continue;
     }
-    const dateMatch = line.match(/^\s{2}([A-Z][a-z]{2})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$/);
+    const dateMatch = line.match(/^\s{2}[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$/);
     if (dateMatch) {
       const month = monthNumbers[dateMatch[1] ?? ""];
       const day = Number(dateMatch[2]);
