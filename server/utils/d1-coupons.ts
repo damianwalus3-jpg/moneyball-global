@@ -11,6 +11,7 @@ export interface MoneyballCouponCreateRequest {
     stake: number;
     notes?: string | null;
     targetLegs: 1 | 3;
+    scanScope: "europe" | "global";
   };
 }
 
@@ -72,6 +73,11 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   if (targetLegs === 1 && couponType !== "MAIN" && !isMarkedPartialMega) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
+  const scanScopeValue = opts["scanScope"];
+  const scanScope = scanScopeValue == null ? "europe" : scanScopeValue;
+  if (scanScope !== "europe" && scanScope !== "global") {
+    throw new Error("Nieprawidłowy zakres kuponu.");
+  }
   const scanRunIdValue = opts["scanRunId"];
   const scanRunId =
     scanRunIdValue == null
@@ -128,6 +134,7 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
       stake: 5,
       notes,
       targetLegs,
+      scanScope,
     },
   };
 }
