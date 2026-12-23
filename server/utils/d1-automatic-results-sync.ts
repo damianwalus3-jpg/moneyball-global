@@ -167,7 +167,7 @@ export async function runD1SequentialStages<T extends readonly (() => Promise<un
 ): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
   const results: unknown[] = [];
   for (const task of tasks) results.push(await task());
-  return results as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
+  return results as unknown as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
 }
 
 function brusselsDay(value: string | Date): string {
