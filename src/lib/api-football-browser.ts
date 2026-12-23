@@ -990,7 +990,7 @@ async function fetchAllBookmakerOdds(
 const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
 const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v2.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
-const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 10;
+const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 100;
 const GLOBAL_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
 
 /** Global fallback history follows the same validated date window as the shared D1 history. */
@@ -999,6 +999,26 @@ export function isEligibleGlobalTeamHistoryTimestamp(kickoffAtMs: number, nowMs 
     kickoffAtMs >= Date.parse(GLOBAL_TEAM_HISTORY_START_AT) && kickoffAtMs < nowMs;
 }
 const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 20;
+
+/** Only future NS fixtures and same-day TBD fixtures need team-history requests. */
+export function isGlobalHistoryTargetFixture(value: unknown, nowMs = Date.now()): boolean {
+  if (!asFixtureRecord(value) || !Number.isFinite(nowMs)) return false;
+  const fixture = asFixtureRecord(value["fixture"]) ? value["fixture"] as Record<string, unknown> : {};
+  const statusValue = asFixtureRecord(fixture["status"]) ? fixture["status"] as Record<string, unknown> : {};
+  const status = String(statusValue["short"] ?? "").trim().toUpperCase();
+  const kickoff = Date.parse(String(fixture["date"] ?? ""));
+  if (!Number.isFinite(kickoff)) return false;
+  if (status === "NS") return kickoff > nowMs;
+  if (status !== "TBD") return false;
+
+  const dateInBrussels = (valueMs: number) => new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Brussels",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(valueMs));
+  return dateInBrussels(kickoff) >= dateInBrussels(nowMs);
+}
 
 /**
  * Explicit fallback only: reserve calls for paginated odds, then spend any
@@ -1015,16 +1035,18 @@ export function calculateTeamHistoryRequestBudget(availableRequests: number, mis
 
 /**
  * Global Beta history lookups are explicitly user-triggered, never automatic.
- * Require both provider quota counters to be known, and cap each run at ten
- * per-team requests. No odds quota is involved in this analysis-only mode.
+ * Require a confirmed daily quota and honor the live per-minute header. The
+ * 100-call batch is paced at <=2 requests/second (below Pro's documented
+ * 5 requests/second), keeping mobile-browser requests bounded.
  */
 /** Conservative GLOBAL pacing when browsers do not expose the minute header. */
 export function getGlobalTeamHistoryRequestIntervalMs(plan: string | null): number {
   const normalized = String(plan ?? "").trim().toLowerCase();
-  // API-Football currently documents 300 requests/minute for Pro and higher
-  // limits for Ultra/Mega. One request/second remains far below all three.
+  // API-Football documents 300 requests/minute (5/second) for Pro.
+  // 500ms pacing caps this browser loop at 120/minute, leaving headroom for
+  // the status request and any unrelated use of the same key.
   if (["pro", "ultra", "mega"].some((name) => normalized === name || normalized.startsWith(name + " "))) {
-    return 1_000;
+    return 500;
   }
   // Free is documented at 10 requests/minute. Unknown/custom plans fail
   // toward a deliberately lower rate of at most 8 requests/minute.
@@ -1039,10 +1061,12 @@ export function calculateGlobalTeamHistoryRequestBudget(
 ): number {
   if (dailyRemaining == null || !Number.isFinite(dailyRemaining)) return 0;
   const daily = Math.max(0, Math.floor(dailyRemaining));
+  const normalizedPlan = String(plan ?? "").trim().toLowerCase();
+  const paidPlan = ["pro", "ultra", "mega"].some((name) =>
+    normalizedPlan === name || normalizedPlan.startsWith(name + " "),
+  );
   const minute = perMinuteRemaining == null
-    ? (getGlobalTeamHistoryRequestIntervalMs(plan) === 1_000
-      ? MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN
-      : 8)
+    ? (paidPlan ? MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN : 8)
     : Number.isFinite(perMinuteRemaining) ? Math.max(0, Math.floor(perMinuteRemaining)) : 0;
   const missing = Number.isFinite(missingTeams) ? Math.max(0, Math.floor(missingTeams)) : 0;
   return Math.min(MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN, daily, minute, missing);
@@ -1062,6 +1086,12 @@ async function fetchRecentTeamHistory(
     fixtures_received: number;
     cached_teams: number;
     complete: boolean;
+    request_budget: number;
+    request_interval_ms: number;
+    account_plan: string | null;
+    daily_quota_limit: number | null;
+    daily_quota_remaining: number | null;
+    minute_quota_remaining: number | null;
     error?: BrowserOddsError;
   };
   requestsUsed: number;
@@ -1157,6 +1187,9 @@ async function fetchRecentTeamHistory(
       ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length, account?.plan ?? null)
       : 0
     : calculateTeamHistoryRequestBudget(available, missing.length);
+  const requestIntervalMs = scanScope === "global"
+    ? getGlobalTeamHistoryRequestIntervalMs(account?.plan ?? null)
+    : API_REQUEST_MIN_INTERVAL_MS;
   if (missing.length > 0 && budget === 0 && !error) {
     error = {
       code: account?.subscription_active === false ? "PLAN_ACCESS" : account ? "RATE_LIMIT" : "PROVIDER_ERROR",
@@ -1172,10 +1205,7 @@ async function fetchRecentTeamHistory(
   for (const lookup of missing.slice(0, budget)) {
     try {
       if (requested > 0) {
-        const interval = scanScope === "global"
-          ? getGlobalTeamHistoryRequestIntervalMs(account?.plan ?? null)
-          : API_REQUEST_MIN_INTERVAL_MS;
-        await new Promise<void>((resolve) => setTimeout(resolve, interval));
+        await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
       }
       // Count attempted calls, including a failed provider response, so the
       // remaining quota shown to the user is not overstated.
@@ -1269,6 +1299,12 @@ async function fetchRecentTeamHistory(
       fixtures_received: received,
       cached_teams: cached,
       complete: pending === 0 && !error,
+      request_budget: budget,
+      request_interval_ms: requestIntervalMs,
+      account_plan: account?.plan ?? null,
+      daily_quota_limit: account?.requests_limit_day ?? null,
+      daily_quota_remaining: dailyAvailable,
+      minute_quota_remaining: minuteAvailable,
       ...(error ? { error } : {}),
     },
     requestsUsed,
@@ -1846,10 +1882,14 @@ export async function prepareBrowserApiFootballScanInput(
       accountError = providerError(error);
     }
     if (includeBrowserHistory) {
-      if (account && fixtureData.fixtures.length > 0) {
+      // Only request history for fixtures that will actually enter GLOBAL's
+      // pre-match model. Started, finished, postponed and cancelled matches
+      // cannot produce a prediction and must not consume per-team API calls.
+      const historyTargets = fixtureData.fixtures.filter((fixture) => isGlobalHistoryTargetFixture(fixture));
+      if (account && historyTargets.length > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
       }
-      history = await fetchRecentTeamHistory(key, fixtureData.fixtures, account, "global");
+      history = await fetchRecentTeamHistory(key, historyTargets, account, "global");
       if (accountError) {
         history.stats.complete = false;
         history.stats.error = accountError;

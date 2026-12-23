@@ -6,6 +6,7 @@ import {
   calculateGlobalTeamHistoryRequestBudget,
   shouldRequestGlobalTeamHistory,
   getGlobalTeamHistoryRequestIntervalMs,
+  isGlobalHistoryTargetFixture,
   isEligibleGlobalTeamHistoryTimestamp,
   clearBrowserApiFootballKey,
   hasPendingBrowserApiFootballOdds,
@@ -371,6 +372,23 @@ describe("browser-direct API-Football full daily scan transport", () => {
     });
   });
 
+  it("targets only future NS and same-day TBD fixtures for Global history requests", () => {
+    const now = Date.parse("2026-12-23T12:00:00.000Z");
+    const make = (status: string, date: string) => {
+      const row = fixture(900, "Brazil", "Serie A");
+      (row["fixture"] as Record<string, unknown>)["status"] = { short: status };
+      (row["fixture"] as Record<string, unknown>)["date"] = date;
+      return row;
+    };
+    expect(isGlobalHistoryTargetFixture(make("NS", "2026-12-23T14:00:00.000Z"), now)).toBe(true);
+    expect(isGlobalHistoryTargetFixture(make("NS", "2026-12-23T11:00:00.000Z"), now)).toBe(false);
+    expect(isGlobalHistoryTargetFixture(make("TBD", "2026-12-23T00:00:00.000Z"), now)).toBe(true);
+    expect(isGlobalHistoryTargetFixture(make("TBD", "2026-12-22T00:00:00.000Z"), now)).toBe(false);
+    expect(isGlobalHistoryTargetFixture(make("1H", "2026-12-23T14:00:00.000Z"), now)).toBe(false);
+    expect(isGlobalHistoryTargetFixture(make("FT", "2026-12-23T14:00:00.000Z"), now)).toBe(false);
+    expect(isGlobalHistoryTargetFixture({}, now)).toBe(false);
+  });
+
   it("uses the shared 2025 history cutoff for Global Beta fallback results", () => {
     const now = Date.parse("2026-12-23T12:00:00.000Z");
     expect(isEligibleGlobalTeamHistoryTimestamp(Date.parse("2024-12-31T23:59:59.000Z"), now)).toBe(false);
@@ -379,20 +397,20 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(isEligibleGlobalTeamHistoryTimestamp(Number.NaN, now)).toBe(false);
   });
 
-  it("caps opt-in Global Beta history requests using the confirmed daily quota and safe plan pacing", () => {
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 7, 100, "Pro")).toBe(7);
+  it("uses the live API quota and a safe 100-request paid-plan history batch", () => {
+    expect(calculateGlobalTeamHistoryRequestBudget(74_510, 300, 110, "Pro")).toBe(100);
+    expect(calculateGlobalTeamHistoryRequestBudget(74_510, 10, 110, "Pro")).toBe(10);
+    expect(calculateGlobalTeamHistoryRequestBudget(74_510, 300, 62, "Pro")).toBe(62);
     expect(calculateGlobalTeamHistoryRequestBudget(5, 3, 100, "Pro")).toBe(3);
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 100, 100, "Pro")).toBe(10);
-    expect(calculateGlobalTeamHistoryRequestBudget(0, 7, 100, "Pro")).toBe(0);
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, 0, 100, "Pro")).toBe(0);
-    expect(calculateGlobalTeamHistoryRequestBudget(null, 7, 100, "Pro")).toBe(0);
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100, "Pro")).toBe(10);
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100, "Free")).toBe(8);
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100, null)).toBe(8);
-    expect(calculateGlobalTeamHistoryRequestBudget(7_490, null, 100, "Pro")).toBe(10);
-    expect(getGlobalTeamHistoryRequestIntervalMs("Pro")).toBe(1_000);
-    expect(getGlobalTeamHistoryRequestIntervalMs("Ultra")).toBe(1_000);
-    expect(getGlobalTeamHistoryRequestIntervalMs("Mega")).toBe(1_000);
+    expect(calculateGlobalTeamHistoryRequestBudget(0, 300, 100, "Pro")).toBe(0);
+    expect(calculateGlobalTeamHistoryRequestBudget(74_510, 0, 100, "Pro")).toBe(0);
+    expect(calculateGlobalTeamHistoryRequestBudget(null, 300, 100, "Pro")).toBe(0);
+    expect(calculateGlobalTeamHistoryRequestBudget(74_510, null, 110, "Pro")).toBe(100);
+    expect(calculateGlobalTeamHistoryRequestBudget(74_510, null, 100, "Free")).toBe(8);
+    expect(calculateGlobalTeamHistoryRequestBudget(74_510, null, 100, null)).toBe(8);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Pro")).toBe(500);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Ultra")).toBe(500);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Mega")).toBe(500);
     expect(getGlobalTeamHistoryRequestIntervalMs("Free")).toBe(7_500);
     expect(getGlobalTeamHistoryRequestIntervalMs(null)).toBe(7_500);
   });
@@ -581,9 +599,19 @@ describe("browser-direct API-Football full daily scan transport", () => {
       "2026-12-10T18:00:00+00:00", 1810, 2026,
     );
     delete (historyWithoutLeagueType.league as Record<string, unknown>)["type"];
+    const globalFixture = fixture(810, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League");
+    (globalFixture["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const finishedFixture = fixture(811, "Brazil", "Serie A", "Santos", "Grêmio", "League");
+    (finishedFixture["fixture"] as Record<string, unknown>)["status"] = { short: "FT" };
+    (finishedFixture["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    (finishedFixture["league"] as Record<string, unknown>)["id"] = 1810;
+    const liveFixture = fixture(812, "Brazil", "Serie A", "Corinthians", "Bahia", "League");
+    (liveFixture["fixture"] as Record<string, unknown>)["status"] = { short: "1H" };
+    (liveFixture["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    (liveFixture["league"] as Record<string, unknown>)["id"] = 1810;
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(810, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League")],
+        errors: [], response: [globalFixture, finishedFixture, liveFixture],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -626,6 +654,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2, teams_requested: 2, teams_pending: 0,
       fixtures_received: 6, cached_teams: 0, complete: true,
+      request_budget: 2, request_interval_ms: 500, account_plan: "Pro",
+      daily_quota_limit: 7_500, daily_quota_remaining: 7_490, minute_quota_remaining: 7,
     });
     expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v2.2810.1810.2026")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
@@ -636,7 +666,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(811, "Japan", "J1 League", "Kashima Antlers", "Urawa Reds", "League")],
+        errors: [], response: [(() => { const row = fixture(811, "Japan", "J1 League", "Kashima Antlers", "Urawa Reds", "League"); (row["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString(); return row; })()],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -668,7 +698,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(812, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League")],
+        errors: [], response: [(() => { const row = fixture(812, "Brazil", "Serie A", "Palmeiras", "Flamengo", "League"); (row["fixture"] as Record<string, unknown>)["date"] = new Date(Date.now() + 60 * 60 * 1000).toISOString(); return row; })()],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({

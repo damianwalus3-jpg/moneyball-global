@@ -1165,6 +1165,12 @@ export default defineHandler(async(event)=>{
       teams_pending:historyPending,
       fixtures_received:Math.max(0,Number(clientHistoryStats["fixtures_received"]??historySyncBase.fixtures_received)||0),
       cached_teams:historyCached,
+      request_budget:Math.max(0,Number(clientHistoryStats["request_budget"]??0)||0),
+      request_interval_ms:Math.max(0,Number(clientHistoryStats["request_interval_ms"]??0)||0),
+      account_plan:typeof clientHistoryStats["account_plan"]==="string"?clientHistoryStats["account_plan"]:null,
+      daily_quota_limit:clientHistoryStats["daily_quota_limit"]==null?null:Math.max(0,Number(clientHistoryStats["daily_quota_limit"])||0),
+      daily_quota_remaining:clientHistoryStats["daily_quota_remaining"]==null?null:Math.max(0,Number(clientHistoryStats["daily_quota_remaining"])||0),
+      minute_quota_remaining:clientHistoryStats["minute_quota_remaining"]==null?null:Math.max(0,Number(clientHistoryStats["minute_quota_remaining"])||0),
       results_saved:historySyncBase.results_saved,
       fixtures_skipped:historySyncBase.fixtures_skipped,
       persistence_warnings:historySyncBase.persistence_warnings,
@@ -1674,6 +1680,11 @@ export default defineHandler(async(event)=>{
             +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected)
         +(historySync
           ?"; historia API-Football: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
+            +"; budżet skanu="+historySync.request_budget
+            +"; plan="+(historySync.account_plan??"nieznany")
+            +"; limit dzienny="+(historySync.daily_quota_remaining==null?"brak":historySync.daily_quota_remaining)+"/"+(historySync.daily_quota_limit==null?"brak":historySync.daily_quota_limit)
+            +"; limit minutowy pozostały="+(historySync.minute_quota_remaining==null?"nagłówek niedostępny":historySync.minute_quota_remaining)
+            +"; tempo ms="+historySync.request_interval_ms
             +"; cache="+historySync.cached_teams
             +"; wyniki zapisane="+historySync.results_saved
             +"; teams_pending="+historySync.teams_pending
