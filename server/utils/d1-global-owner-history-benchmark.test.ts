@@ -5,8 +5,6 @@ import {
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerMarketQuoteQueries,
   buildGlobalOwnerMarketProbabilities,
-  buildGlobalOwnerMarketQuoteQueries,
-  buildGlobalOwnerMarketProbabilities,
   isEligibleGlobalOwnerHistoryRow,
   selectGlobalOwnerHistoryForTarget,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
