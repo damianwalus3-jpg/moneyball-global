@@ -824,7 +824,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_history).toEqual([]);
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2, teams_requested: 0, teams_pending: 2, cached_teams: 0,
-      complete: false, error: { code: "RATE_LIMIT" },
+      complete: false, error: { code: "PROVIDER_ERROR" },
     });
   });
 
