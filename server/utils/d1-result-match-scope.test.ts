@@ -20,8 +20,8 @@ describe("independent GLOBAL result match scope", () => {
       { ...apiFootballMen, id:"reserve", country:"Germany", competition:"2. Bundesliga", away_team:"Bayern II" },
     ];
     const result = partitionD1ResultMatches(matches, "global");
-    expect(result.eligible.map((match) => match.id)).toEqual(["mls", "ucl"]);
-    expect(result.excluded.map((match) => match.id)).toEqual(["women", "u21", "unknown", "reserve"]);
+    expect(result.eligible.map((match) => match.id)).toEqual(["mls"]);
+    expect(result.excluded.map((match) => match.id)).toEqual(["ucl", "women", "u21", "unknown", "reserve"]);
   });
 
   it("does not allow non-European fixtures into the default Europe settlement scope", () => {
