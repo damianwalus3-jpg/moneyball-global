@@ -242,7 +242,9 @@ export function rotateGlobalOpenMatchdayQueue(
   lastFolder: string | null,
 ): GlobalOpenMatchdayCompetition[] {
   if (!competitions.length) return [];
-  const index = lastFolder ? competitions.findIndex((item) => item.folder === lastFolder) : -1;
+  const index = lastFolder
+    ? competitions.findIndex((item) => item.folder + "|" + item.season === lastFolder || item.folder === lastFolder)
+    : -1;
   const start = index < 0 ? 0 : (index + 1) % competitions.length;
   return [...competitions.slice(start), ...competitions.slice(0, start)];
 }
