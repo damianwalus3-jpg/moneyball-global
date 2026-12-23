@@ -19,18 +19,18 @@ const TOP_TWO_EXCLUSIONS = /\b(?:national [2-5]|serie c|serie d|lega pro|serie c
  */
 function isExcludedCountrySpecificTopTwoCompetition(country: unknown, label: string): boolean {
   const countryKey = normalizeCompetition(country);
-  if (["scotland", "sco"].includes(countryKey) && /\\b(?:lowland league|highland league)\\b/.test(label)) return true;
-  if (["denmark", "dnk", "norway", "nor", "belarus", "blr"].includes(countryKey) && /\\b2 division\\b/.test(label)) return true;
-  if (["denmark", "dnk"].includes(countryKey) && /\\b2nd division\\b/.test(label)) return true;
-  if (["russia", "rus", "belarus", "blr"].includes(countryKey) && /\\bsecond league\\b/.test(label)) return true;
-  if (["spain", "esp"].includes(countryKey) && /\\b(?:primera division rfef|segunda division rfef)\\b/.test(label)) return true;
-  if (["switzerland", "sui", "che"].includes(countryKey) && /\\b1 liga (?:promotion|classic)\\b/.test(label)) return true;
-  if (["sweden", "swe"].includes(countryKey) && /\\bdivision [12]\\b/.test(label)) return true;
-  if (["albania", "alb"].includes(countryKey) && /\\b2nd division\\b/.test(label)) return true;
-  if (["croatia", "cro"].includes(countryKey) && /\\bsecond nl\\b/.test(label)) return true;
-  if (["estonia", "est"].includes(countryKey) && /\\besiliiga b\\b/.test(label)) return true;
-  if (["greece", "gre", "grc"].includes(countryKey) && /\\bfootball league\\b/.test(label)) return true;
-  if (["poland", "pol"].includes(countryKey) && /\\b(?:ii|2) liga\\b/.test(label)) return true;
+  if (["scotland", "sco"].includes(countryKey) && /\b(?:lowland league|highland league)\b/.test(label)) return true;
+  if (["denmark", "dnk", "norway", "nor", "belarus", "blr"].includes(countryKey) && /\b2 division\b/.test(label)) return true;
+  if (["denmark", "dnk"].includes(countryKey) && /\b2nd division\b/.test(label)) return true;
+  if (["russia", "rus", "belarus", "blr"].includes(countryKey) && /\bsecond league\b/.test(label)) return true;
+  if (["spain", "esp"].includes(countryKey) && /\b(?:primera division rfef|segunda division rfef)\b/.test(label)) return true;
+  if (["switzerland", "sui", "che"].includes(countryKey) && /\b1 liga (?:promotion|classic)\b/.test(label)) return true;
+  if (["sweden", "swe"].includes(countryKey) && /\bdivision [12]\b/.test(label)) return true;
+  if (["albania", "alb"].includes(countryKey) && /\b2nd division\b/.test(label)) return true;
+  if (["croatia", "cro"].includes(countryKey) && /\bsecond nl\b/.test(label)) return true;
+  if (["estonia", "est"].includes(countryKey) && /\besiliiga b\b/.test(label)) return true;
+  if (["greece", "gre", "grc"].includes(countryKey) && /\bfootball league\b/.test(label)) return true;
+  if (["poland", "pol"].includes(countryKey) && /\b(?:ii|2) liga\b/.test(label)) return true;
   return false;
 }
 
@@ -64,12 +64,13 @@ export function isEligibleDomesticSeniorLeague(country: unknown, competition: un
 /** OpenMatchday source scope: its published catalogue currently contains tiers 1 and 2 only. */
 export function isEligibleDomesticTopTwoLeague(country: unknown, competition: unknown): boolean {
   const label = normalizeCompetition(competition);
-  const countryKey = normalizeCompetition(country);
   if (!label || !isGeographicEuropeCountry(country)) return false;
   if (isUefaNationsLeagueCompetition(competition) || OUT_OF_SCOPE_COMPETITION.test(label) ||
       TOP_TWO_EXCLUSIONS.test(label) || isExcludedCountrySpecificTopTwoCompetition(country, label)) return false;
   return TOP_TWO_COMPETITION.test(label);
-}/** OpenMatchday folders encode the competition tier explicitly (COUNTRY_TIER_NAME). */
+}
+
+/** OpenMatchday folders encode the competition tier explicitly (COUNTRY_TIER_NAME). */
 export function isEligibleOpenMatchdayTier(value: unknown): boolean {
   const folder = String(value ?? "").replace(/^om:/i, "").split(":")[0]?.trim() ?? "";
   const match = folder.match(/^[A-Z]{3}_([1-9][0-9]*)_[A-Z0-9-]+$/i);
