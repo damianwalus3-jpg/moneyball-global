@@ -219,7 +219,7 @@ function calculateMetrics(rows: ForecastRow[], key: "model" | "baseline"): Globa
 }
 
 export interface GlobalOwnerG3Report {
-  gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE";
+  gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
   duplicate_fixture_ids_removed: number;
   development: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
@@ -299,7 +299,9 @@ export function buildGlobalOwnerG3Report(
   const holdoutBaseline = calculateMetrics(holdout, "baseline");
   const enoughSamples = validation.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
     holdout.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
-  const modelNotMateriallyWorse = enoughSamples &&
+  const marketComparisonSample = 0;
+  const marketComparisonAvailable = marketComparisonSample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
+  const modelNotMateriallyWorse = enoughSamples && marketComparisonAvailable &&
     validationModel.brier_score != null && validationBaseline.brier_score != null &&
     holdoutModel.brier_score != null && holdoutBaseline.brier_score != null &&
     validationModel.log_loss != null && validationBaseline.log_loss != null &&
@@ -320,6 +322,7 @@ export function buildGlobalOwnerG3Report(
   return {
     gate: sampleInsufficient
       ? "BLOCKED_INSUFFICIENT_OWNER_HISTORY"
+      : !marketComparisonAvailable ? "BLOCKED_MARKET_COMPARISON_UNAVAILABLE"
       : modelNotMateriallyWorse ? "PASS" : "BLOCKED_MODEL_OR_SAMPLE",
     owner_verified_history_fixtures: ownerHistory.length,
     duplicate_fixture_ids_removed: conflicts.size,
