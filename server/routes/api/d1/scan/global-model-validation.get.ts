@@ -39,8 +39,15 @@ export default defineHandler(async (event) => {
     // GLOBAL archive, then filters each target to its exact competition and
     // strict past-only cutoff. Keep this archive read bounded and sequential.
     const archiveHistoryRows: HistoricalMatchRow[] = [];
-    for (let offset = 0; offset < rows.length; offset += 50) {
-      const batch = rows.slice(offset, offset + 50);
+    const archiveTargets: EuropeanArchiveHistoryTarget[] = rows.map((row) => ({
+      country: row.country ?? null,
+      competition: row.competition ?? null,
+      home_team: String(row.home_team ?? ""),
+      away_team: String(row.away_team ?? ""),
+      kickoff_at: row.kickoff_at ?? null,
+    }));
+    for (let offset = 0; offset < archiveTargets.length; offset += 50) {
+      const batch = archiveTargets.slice(offset, offset + 50);
       const archive = await readD1EuropeanArchiveHistory(
         db,
         batch,
