@@ -447,6 +447,30 @@ describe("verified result → prediction → coupon leg → bankroll settlement 
     },
   );
 
+  it("settles a GLOBAL coupon only through the GLOBAL result scope after dual-source confirmation", async () => {
+    const { mainDb, predictionDb, state } = createScenario();
+    state.prediction.data_coverage = JSON.stringify({ global_analysis_only: true, fixture_scope: "global" });
+    state.coupon.name = "MONEYBALL AUTO GLOBAL MAIN #1";
+    const processed = await processMatchResult(
+      mainDb, [{ name: "DB", db: predictionDb }], match, confirmedFixture, now,
+      "FootyNomad+Highlightly", "global",
+    );
+    expect(state.matchResult).toEqual({ verified: true, home_score: 2, away_score: 1, source: "FootyNomad+Highlightly" });
+    expect(processed).toMatchObject({
+      status: "finished", predictions: 1, coupons: 1, predictionsFound: 1,
+      pendingPredictionsBefore: 1, couponLegsFound: 1, pendingCouponLegsBefore: 1, couponsExamined: 1,
+    });
+    expect(state.prediction).toMatchObject({ settlement_status: "won", settled_at: now, profit_loss: 5 });
+    expect(state.leg).toMatchObject({ status: "won", result_status: "won" });
+    expect(state.coupon).toMatchObject({
+      name: "MONEYBALL AUTO GLOBAL MAIN #1", status: "won", potential_return: 10, settled_at: now,
+    });
+    expect(state.transactions.filter((tx) => tx.transaction_type === "stake")).toHaveLength(1);
+    expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(1);
+    expect(state.transactions.find((tx) => tx.transaction_type === "return")?.amount).toBe(10);
+    expect(lastBalance(state)).toBe(105);
+  });
+
   it("never settles a Global Beta analysis-only prediction, even when its fixture is otherwise a European match", async () => {
     const { mainDb, predictionDb, state } = createScenario();
     state.prediction.data_coverage = JSON.stringify({ global_analysis_only: true });
