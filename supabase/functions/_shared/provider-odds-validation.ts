@@ -80,7 +80,7 @@ export function bookmakerPreferenceTier(value: unknown): 0 | 1 | 2 {
     .trim()
     .replace(/\s+/g, " ");
   if (/\bbwin\b/.test(name)) return 0;
-  if (/\b(unibet|ladbrokes|circus|betfirst)\b/.test(name)) return 1;
+  if (/\b(unibet|ladbrokes|circus|betfirst|betano)\b/.test(name)) return 1;
   return 2;
 }
 
