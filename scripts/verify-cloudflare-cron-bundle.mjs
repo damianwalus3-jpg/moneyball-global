@@ -62,6 +62,10 @@ for (const marker of [
   "moneyball-openfootball-archive",
   "runD1OpenFootballArchiveBatch",
   "isOpenFootballArchiveCronEnabled",
+  "moneyball-global-openmatchday-archive",
+  "runD1GlobalOpenMatchdayArchiveBatch",
+  "parseOpenMatchdayCsv",
+  "mb_global_openmatchday_fixtures",
   "HIGHLIGHTLY_API_KEY",
   "FootyNomad",
   "ESPN",
@@ -74,6 +78,6 @@ for (const marker of [
 console.log("PASS generated Cron Trigger: " + expectedCron);
 console.log("PASS Highlightly results Cron Trigger: " + highlightlyCron);
 console.log("PASS API-Football European archive Cron Trigger: " + archiveCron);
-console.log("PASS OpenFootball archive Cron Trigger: " + openFootballArchiveCron);
+console.log("PASS OpenFootball and worldwide OpenMatchday archive share Cron Trigger: " + openFootballArchiveCron);
 console.log("PASS Worker main entry contains scheduled handler: " + main);
 console.log("PASS scheduled result-sync and European archive code markers are present in " + jsFiles.length + " bundle files");
