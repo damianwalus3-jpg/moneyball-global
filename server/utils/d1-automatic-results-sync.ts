@@ -1420,7 +1420,15 @@ export async function runD1AutomaticResultSync(
   const stores = getStores(env);
   // Repair coupons whose persisted leg outcomes are already final, even when
   // their source matches no longer need to be fetched by the result providers.
-  const couponSweep = await reconcileD1ReadyCoupons(db, nowIso);
+  const [europeCouponSweep, globalCouponSweep] = await Promise.all([
+    reconcileD1ReadyCoupons(db, nowIso, "europe"),
+    reconcileD1ReadyCoupons(db, nowIso, "global"),
+  ]);
+  const couponSweep = {
+    examined: europeCouponSweep.examined + globalCouponSweep.examined,
+    settled: europeCouponSweep.settled + globalCouponSweep.settled,
+    errors: europeCouponSweep.errors + globalCouponSweep.errors,
+  };
   const [pendingMatchIds, globalPendingMatchIds] = await Promise.all([
     getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "europe"),
     getD1PendingResultMatchIds(db, stores, rotationSlot, 200, "global"),
