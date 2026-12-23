@@ -138,7 +138,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(calculateApiFootballPredictionRequestBudget(7_490, 7, 1, 0)).toBe(0);
   });
 
-  it("GLOBAL skips odds and bookmaker requests without sharing the Europe cursor or calling PRO predictions", async () => {
+  it("GLOBAL fetches real bookmaker odds with its own cursor and never calls PRO predictions", async () => {
     saveBrowserApiFootballKey(KEY);
     const globalFixture = fixture(810, "United States", "Major League Soccer", "Inter Miami", "LA Galaxy", "League");
     const fetchMock = vi.fn()
@@ -150,30 +150,32 @@ describe("browser-direct API-Football full daily scan transport", () => {
         response: [leagueEntry(1810, "Major League Soccer", "United States", "League", true)],
         paging: { current: 1, total: 1 },
       }))
-      .mockResolvedValueOnce(accountResponse(7_490, 7));
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(810));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY, false, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     const urls = fetchMock.mock.calls.map(call => String(call[0]));
     expect(urls[0]).toContain("/fixtures?date=");
     expect(urls[1]).toContain("/leagues?season=2026");
     expect(urls[2]).toContain("/status");
-    expect(urls.some(url => url.includes("/odds?") || url.includes("/bookmakers"))).toBe(false);
+    expect(urls[3]).toContain("/odds?");
+    expect(urls[3]).toContain("page=1");
     expect(urls.some(url => url.includes("/predictions?"))).toBe(false);
     expect(result).toMatchObject({
       api_football_scan_scope: "global",
       api_football_fixture_source: "api-football",
       api_football_fixtures_total: 1,
       api_football_fixtures_eligible: 1,
-      api_football_odds_pages_fetched: 0,
-      api_football_odds_pages_total: 0,
-      api_football_odds_complete: false,
+      api_football_odds_pages_fetched: 1,
+      api_football_odds_pages_total: 1,
+      api_football_odds_complete: true,
       api_football_bookmakers_catalog_status: "not_checked",
     });
-    expect(result.api_football_odds).toEqual([]);
-    expect(result.api_football_bookmaker_queries).toEqual([]);
+    expect(result.api_football_odds).toHaveLength(1);
+    expect(result.api_football_bookmaker_queries?.map(query => query.status)).toContain("returned");
     expect(snapshotBrowserApiFootballOddsCursor("global")).toBeNull();
     expect(snapshotBrowserApiFootballOddsCursor("europe")).toBeNull();
     expect(result.api_football_fixtures[0]?.["league"]).toMatchObject({
@@ -619,6 +621,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(810))
       .mockResolvedValueOnce(response({ errors: [], response: [
         historyWithoutLeagueType,
         teamHistoryMatch(7002, "Brazil", "Copa do Brasil", "Cup", "Palmeiras", "Bahia", 2810, 9011, "2026-12-10T18:00:00+00:00", 1811, 2026),
@@ -635,20 +638,21 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true, "global");
 
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/status");
-    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2810&last=20");
-    expect(String(fetchMock.mock.calls[3]?.[0])).not.toContain("&league=");
-    expect(String(fetchMock.mock.calls[3]?.[0])).not.toContain("&season=");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3810&last=20");
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/odds?");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2810&last=20");
     expect(String(fetchMock.mock.calls[4]?.[0])).not.toContain("&league=");
     expect(String(fetchMock.mock.calls[4]?.[0])).not.toContain("&season=");
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/odds?"))).toBe(false);
+    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3810&last=20");
+    expect(String(fetchMock.mock.calls[5]?.[0])).not.toContain("&league=");
+    expect(String(fetchMock.mock.calls[5]?.[0])).not.toContain("&season=");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/predictions?"))).toBe(false);
     expect(result.api_football_scan_scope).toBe("global");
-    expect(result.api_football_odds).toEqual([]);
-    expect(result.api_football_odds_pages_fetched).toBe(0);
-    expect(result.api_football_odds_pages_total).toBe(0);
+    expect(result.api_football_odds).toHaveLength(1);
+    expect(result.api_football_odds_pages_fetched).toBe(1);
+    expect(result.api_football_odds_pages_total).toBe(1);
+    expect(result.api_football_odds_complete).toBe(true);
     expect(result.api_football_bookmakers_catalog_status).toBe("not_checked");
     expect(result.api_football_predictions).toBeUndefined();
     expect(result.api_football_history).toHaveLength(3);
