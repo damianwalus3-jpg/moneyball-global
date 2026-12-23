@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isOpenFootballArchiveCronEnabled,
   parseOpenFootballMatches,
+  parseOpenFootballTextMatches,
   rotateOpenFootballQueue,
   runD1OpenFootballArchiveBatch,
   type OpenFootballLeagueFile,
@@ -84,6 +85,49 @@ describe("OpenFootball public archive importer", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ home_team: "São Paulo FC", away_team: "SC Recife", home_score: 0, away_score: 0 });
     expect(rows[1]).toMatchObject({ home_team: "Cruzeiro EC", away_team: "Mirassol FC", home_score: 2, away_score: 1 });
+  });
+
+  it("parses Football.TXT world archive dates, timed and untimed results and half-time scores", () => {
+    const rows = parseOpenFootballTextMatches(
+      [
+        "= Major League Soccer 2025",
+        "",
+        "▪ Matchday 1",
+        "  Sat Feb 22 2025",
+        "    16:45  Los Angeles FC          v Minnesota United FC      1-0 (0-0)",
+        "           Inter Miami CF          v New York City FC         2-2 (1-1)",
+        "  Sun Feb 23",
+        "    19:00  Los Angeles Galaxy       v San Diego FC             0-2 (0-0)",
+        "    20:00  Postponed FC             v Unknown FC               [postponed]",
+      ].join("\\n"),
+      {
+        path: "north-america/major-league-soccer/2025_mls.txt",
+        repository: "world",
+        country: "United States",
+        league: "Major League Soccer",
+        season: 2025,
+        current: false,
+        calendarYear: true,
+      },
+    );
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatchObject({
+      home_team: "Los Angeles FC",
+      away_team: "Minnesota United FC",
+      home_score: 1,
+      away_score: 0,
+      halftime_home: 0,
+      halftime_away: 0,
+      kickoff_at: "2025-02-22T23:59:59.999Z",
+    });
+    expect(rows[1]).toMatchObject({
+      home_team: "Inter Miami CF",
+      away_team: "New York City FC",
+      home_score: 2,
+      away_score: 2,
+      kickoff_at: "2025-02-22T23:59:59.999Z",
+    });
+    expect(rows[2]?.kickoff_at).toBe("2025-02-23T23:59:59.999Z");
   });
 
   it("does not turn scheduled matches or incomplete scores into finished results", () => {
@@ -177,17 +221,14 @@ describe("OpenFootball public archive importer", () => {
     let requestedUrl = "";
     const fetcher: typeof fetch = async (input) => {
       requestedUrl = String(input);
-      return new Response(JSON.stringify({
-        name: "Austrian Bundesliga",
-        matches: [{
-          date: "2024-08-03",
-          team1: "Rapid Wien",
-          team2: "SK Sturm Graz",
-          score: { ft: [2, 1] },
-        }],
-      }), {
+      return new Response([
+        "= Liga MX 2024/25",
+        "",
+        "  Fri Jul 5 2024",
+        "    16:45  Puebla FC               v Santos Laguna            1-0 (0-0)",
+      ].join("\\n"), {
         status: 200,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "text/plain" },
       });
     };
 
@@ -205,7 +246,7 @@ describe("OpenFootball public archive importer", () => {
       fixtures_saved: 1,
       errors: [],
     });
-    expect(requestedUrl).toContain("/2025/ar.1.json");
+    expect(requestedUrl).toContain("/world/master/north-america/mexico/2024-25_mx1.txt");
     expect(batchCalls).toBe(1);
     expect(statements.some((sql) =>
       sql.includes("INSERT INTO mb_european_archive_catalog") && sql.includes("archive_source")
