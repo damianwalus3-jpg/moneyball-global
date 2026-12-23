@@ -81,6 +81,14 @@ Deno.test("prefers configured Belgian alternatives over other fallback bookmaker
   }
 });
 
+Deno.test("classifies Belgian-licensed Betano as a Belgian bookmaker alternative", () => {
+  const betano = { ...fresh, bookmaker: "Betano", captured_at: "2026-11-18T07:20:00.000Z" };
+  const newerPinnacle = { ...fresh, bookmaker: "Pinnacle", captured_at: "2026-11-18T07:45:00.000Z" };
+  if (!(compareProviderQuotes(betano, newerPinnacle) < 0)) {
+    throw new Error("Betano Belgium must outrank a generic fallback bookmaker.");
+  }
+});
+
 Deno.test("uses the freshest quote and then the highest price within the same bookmaker tier", () => {
   const olderBwin = { ...fresh, bookmaker: "Bwin", odds: 2.0, captured_at: "2026-11-18T07:20:00.000Z" };
   const newerBwin = { ...fresh, bookmaker: "Bwin Belgium", odds: 2.05, captured_at: "2026-11-18T07:45:00.000Z" };
