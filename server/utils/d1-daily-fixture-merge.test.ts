@@ -154,12 +154,12 @@ describe("Global Beta persisted fixture mapping", () => {
     const future = stored({
       country: "United States",
       competition: "Major League Soccer",
-      kickoff_at: "2026-12-28T19:00:00.000Z",
-      kickoff_date: "2026-12-28",
+      kickoff_at: "2026-12-29T19:00:00.000Z",
+      kickoff_date: "2026-12-29",
       home_team: "Inter Miami",
       away_team: "LA Galaxy",
     });
-    expect(mapPersistedDailyGlobalFixture(future, "2026-12-23", 7)?.kickoff_date).toBe("2026-12-28");
+    expect(mapPersistedDailyGlobalFixture(future, "2026-12-23", 7)?.kickoff_date).toBe("2026-12-29");
     expect(mapPersistedDailyGlobalFixture(future, "2026-12-23", 6)).toBeNull();
     expect(mapPersistedDailyEuropeanFixture(future, "2026-12-23")).toBeNull();
   });
