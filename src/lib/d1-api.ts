@@ -1228,10 +1228,10 @@ export async function fetchD1ApiFootballCooldown():Promise<D1ApiFootballCooldown
  };
 }
 
-export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeGlobalTeamHistory=false):Promise<D1ScanResult>{
+export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeGlobalTeamHistory=false,forceIndependentGlobal=false):Promise<D1ScanResult>{
  const cooldown=await fetchD1ApiFootballCooldown();
- if(cooldown.blocked){
-  if(scanScope==="global"){
+ if(scanScope==="global"&&(cooldown.blocked||forceIndependentGlobal)){
+  const independentReason=forceIndependentGlobal?"local_api_quota_guard":cooldown.failure_code??"PROVIDER_ERROR";
    // GLOBAL has a no-API fallback path: send an empty, explicitly failed
    // provider payload so the server can discover fixtures from independent
    // FootyNomad data. This does not retry API-Football or consume its quota.
@@ -1243,8 +1243,8 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
     api_football_fixture_source:"api-football",
     api_football_fixtures:[],
     api_football_fixture_error:{
-     code:cooldown.failure_code==="RATE_LIMIT"?"RATE_LIMIT":"PROVIDER_ERROR",
-     message:"API-Football cooldown active; using independent GLOBAL fixture fallback.",
+     code:independentReason==="RATE_LIMIT"?"RATE_LIMIT":"PROVIDER_ERROR",
+     message:forceIndependentGlobal?"Local API-Football quota guard active; using independent GLOBAL fixture fallback.":"API-Football cooldown active; using independent GLOBAL fixture fallback.",
      http_status:null,
     },
     api_football_error:null,
@@ -1263,15 +1263,16 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
      cached_teams:0,
      complete:false,
      error:{
-      code:cooldown.failure_code==="RATE_LIMIT"?"RATE_LIMIT":"PROVIDER_ERROR",
-      message:"Uzupełnianie historii GLOBAL pominięto z powodu aktywnego cooldownu API-Football. Nie wysłano zapytań historii.",
+      code:independentReason==="RATE_LIMIT"?"RATE_LIMIT":"PROVIDER_ERROR",
+      message:forceIndependentGlobal?"Lokalny limit API-Football wstrzymał uzupełnianie historii. GLOBAL użył niezależnego terminarza bez zapytań do API-Football.":"Uzupełnianie historii GLOBAL pominięto z powodu aktywnego cooldownu API-Football. Nie wysłano zapytań historii.",
       http_status:null,
      },
     },
     api_football_predictions:[],
    };
    return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(fallbackInput)});
-  }
+ }
+ if(cooldown.blocked){
   const next=cooldown.blocked_until
    ?new Date(cooldown.blocked_until).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"})
    :"za kilka minut";
