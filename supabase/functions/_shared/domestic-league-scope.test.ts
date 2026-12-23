@@ -133,7 +133,6 @@ Deno.test("Global Beta admits worldwide domestic senior leagues and cups but onl
     ["South Africa","Premier Soccer League","League"],
     ["United States","US Open Cup","Cup"],
     ["Brazil","Copa do Brasil","Cup"],
-    ["World","UEFA Champions League","Cup"],
     ["World","AFC Champions League Elite","Cup"],
     ["World","CAF Champions League","Cup"],
     ["World","CONCACAF Champions Cup","Cup"],
@@ -339,12 +338,8 @@ Deno.test("GLOBAL senior competition gate rejects Europe but accepts non-Europea
   }
 });
 
-Deno.test("GLOBAL archive feeds are limited to reviewed senior men's top-two domestic leagues outside Europe", () => {
+Deno.test("GLOBAL archive feeds are limited to reviewed senior men's top-two domestic leagues outside the EUROPA geographic and UEFA scope", () => {
   const sources: Array<[string,string]> = [
-    ["Armenia","Armenian Premier League"],
-    ["Azerbaijan","Azerbaijan Premier League"],
-    ["Cyprus","Cyprus First Division"],
-    ["Georgia","Erovnuli Liga"],
     ["Ghana","Ghana Premier League"],
     ["Kenya","Kenya Premier League"],
     ["Malawi","Malawi Super League"],
@@ -355,7 +350,6 @@ Deno.test("GLOBAL archive feeds are limited to reviewed senior men's top-two dom
     ["Uganda","Uganda Premier League"],
     ["Zambia","Zambian Super League"],
     ["Zimbabwe","Zimbabwe Premier Soccer League"],
-    ["Kazakhstan","Kazakhstan Premier League"],
   ];
   for (const [country, competition] of sources) {
     if (!isEligibleApiFootballGlobalTargetCompetition(country, competition, "League")) {
