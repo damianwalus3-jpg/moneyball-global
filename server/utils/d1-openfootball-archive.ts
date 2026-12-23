@@ -125,7 +125,7 @@ const EXTRA_WORLD_OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
   { path: "africa/rwanda/2025-26_rw1.txt", repository: "world", country: "Rwanda", league: "Rwanda Premier League", season: 2025, current: false },
   { path: "africa/senegal/2024-25_sn1.txt", repository: "world", country: "Senegal", league: "Senegal Premier League", season: 2024, current: false },
   { path: "africa/senegal/2025-26_sn1.txt", repository: "world", country: "Senegal", league: "Senegal Premier League", season: 2025, current: false },
-  { path: "africa/tanzania/2024-25_tz1.txt", repository: "world", country: "Tanzania", league: "Tanzanian Premier League", season: 2024, current: false },
+  { path: "africa/tanzania/2024-25_tz1.txt", repository: "world", country: "Tanzania", league: "Tanzania Premier League", season: 2024, current: false },
   { path: "africa/tanzania/2025-26_tz1.txt", repository: "world", country: "Tanzania", league: "Tanzanian Premier League", season: 2025, current: false },
   { path: "africa/uganda/2024-25_ug1.txt", repository: "world", country: "Uganda", league: "Uganda Premier League", season: 2024, current: false },
   { path: "africa/uganda/2025-26_ug1.txt", repository: "world", country: "Uganda", league: "Uganda Premier League", season: 2025, current: false },
