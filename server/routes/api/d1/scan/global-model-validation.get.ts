@@ -1,5 +1,6 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../utils/d1-auth";
+import { readD1EuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerHistoryQuery,
@@ -32,7 +33,25 @@ export default defineHandler(async (event) => {
       .all<GlobalOwnerHistoryInput>();
     const rows = result.results ?? [];
     const sourceRowsTruncated = rows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
-    const report = buildGlobalOwnerG3Report(rows, { sourceRowsTruncated });
+    // The deployed GLOBAL model merges owner-verified results with the shared
+    // GLOBAL archive, then filters each target to its exact competition and
+    // strict past-only cutoff. Keep this archive read bounded and sequential.
+    const archiveHistoryRows = [];
+    let archiveDuplicateCount = 0;
+    for (let offset = 0; offset < rows.length; offset += 50) {
+      const batch = rows.slice(offset, offset + 50);
+      const archive = await readD1EuropeanArchiveHistory(
+        db,
+        batch,
+        "GLOBAL_ARCHIVE",
+        17,
+      );
+      archiveHistoryRows.push(...archive.rows);
+    }
+    const report = buildGlobalOwnerG3Report(rows, {
+      sourceRowsTruncated,
+      archiveHistoryRows,
+    });
 
     // Never return owner IDs, fixture IDs, team names, or raw match history.
     return jsonResponse({
@@ -45,6 +64,8 @@ export default defineHandler(async (event) => {
       source_rows_fetched: rows.length,
       source_rows_limit: GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
       source_rows_truncated: sourceRowsTruncated,
+      shared_archive_history_rows_loaded: report.shared_archive_history_rows_read,
+      shared_archive_history_duplicates_ignored: report.shared_archive_history_duplicates_ignored,
       report,
     });
   } catch (error) {
