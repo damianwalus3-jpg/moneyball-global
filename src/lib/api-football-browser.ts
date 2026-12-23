@@ -1024,7 +1024,7 @@ export function isEligibleGlobalTeamHistoryTimestamp(kickoffAtMs: number, nowMs 
   return Number.isFinite(kickoffAtMs) && Number.isFinite(nowMs) &&
     kickoffAtMs >= Date.parse(GLOBAL_TEAM_HISTORY_START_AT) && kickoffAtMs < nowMs;
 }
-const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 20;
+const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 17;
 
 const GLOBAL_GENERIC_HISTORY_COUNTRIES = new Set([
   "world", "international", "international clubs", "europe", "uefa", "unknown",

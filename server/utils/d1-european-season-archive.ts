@@ -1,6 +1,9 @@
 import {
+  getGlobalCompetitionTypeFromName,
   isEligibleApiFootballDomesticSeniorLeague,
+  isEligibleApiFootballGlobalTargetCompetition,
 } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 import {
   isExcludedSeniorTeam,
   isWomensTeam,
@@ -234,8 +237,10 @@ export function parseEuropeanArchiveLeagueSeasons(raw: unknown, seasonYear: numb
     const leagueName = asString(league["name"]);
     const leagueType = asString(league["type"], 30);
     const countryName = asString(country["name"], 100);
+    const europeanDomesticLeague = isEligibleApiFootballDomesticSeniorLeague(countryName, leagueName, leagueType);
+    const globalTargetCompetition = isEligibleApiFootballGlobalTargetCompetition(countryName, leagueName, leagueType);
     if (!leagueId || !leagueName || !countryName ||
-        !isEligibleApiFootballDomesticSeniorLeague(countryName, leagueName, leagueType)) continue;
+        (!europeanDomesticLeague && !globalTargetCompetition)) continue;
     const seasons = Array.isArray(candidate["seasons"]) ? candidate["seasons"] : [];
     const matchingSeason = seasons.find((value) => isRecord(value) && asInt(value["year"]) === seasonYear);
     if (!isRecord(matchingSeason)) continue;
@@ -249,7 +254,11 @@ export function parseEuropeanArchiveLeagueSeasons(raw: unknown, seasonYear: numb
       season_end: asString(matchingSeason["end"], 20),
       is_current: matchingSeason["current"] === true,
       fixtures_coverage: readCoverage(matchingSeason, "fixtures"),
-      standings_coverage: readCoverage(matchingSeason, "standings"),
+      // Non-European GLOBAL competitions need fixtures and fixture xG only;
+      // skip standings calls to preserve the shared API-Football request budget.
+      standings_coverage: isGeographicEuropeCountry(countryName) && String(leagueType).toLowerCase() === "league"
+        ? readCoverage(matchingSeason, "standings")
+        : false,
     });
   }
   return [...output.values()].sort((a, b) => a.country.localeCompare(b.country) || a.league_name.localeCompare(b.league_name));
@@ -282,6 +291,8 @@ export function parseEuropeanArchiveFixtures(
     const awayName = asString(away["name"], 160);
     const competition = asString(league["name"], 240) ?? leagueSeason.league_name;
     const country = asString(league["country"], 100) ?? leagueSeason.country;
+    const rawLeagueType = asString(league["type"], 30);
+    const leagueType = rawLeagueType ?? getGlobalCompetitionTypeFromName(competition);
     const kickoff = asString(fixture["date"], 50);
     const fixtureId = asInt(fixture["id"]);
     const providerLeagueId = asInt(league["id"]);
@@ -291,7 +302,8 @@ export function parseEuropeanArchiveFixtures(
         !kickoff || !Number.isFinite(kickoffMs) ||
         (providerLeagueId != null && providerLeagueId !== leagueSeason.league_id) ||
         (providerSeason != null && providerSeason !== leagueSeason.season) ||
-        !isEligibleApiFootballDomesticSeniorLeague(country, competition, "league") ||
+        (!isEligibleApiFootballDomesticSeniorLeague(country, competition, leagueType) &&
+          !isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)) ||
         isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName) ||
         isWomensTeam(homeName + " " + awayName + " " + competition)) continue;
 

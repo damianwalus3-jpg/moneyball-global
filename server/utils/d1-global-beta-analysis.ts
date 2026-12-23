@@ -30,6 +30,7 @@ function readCoverage(value: unknown): Record<string, unknown> {
 }
 
 /** The production model's existing minimum history gate, without using odds. */
+export const GLOBAL_BETA_MAX_MATCHES_PER_TEAM = 17;
 export const GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES = 4;
 export const GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT = 55;
 

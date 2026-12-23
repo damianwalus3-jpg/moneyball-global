@@ -84,6 +84,21 @@ describe("calibrated coupon EV preflight", () => {
     expect(result.reason).toBe("JACKPOT_PROBABILITY_TOO_LOW");
   });
 
+  it("reuses a GLOBAL locked prematch snapshot after six hours while EUROPA keeps the freshness limit", () => {
+    const global=prediction(2.1);
+    Object.assign(global.data_coverage,{
+      global_analysis_only:true,
+      decision_quote_captured_at:"2026-12-22T02:55:00.000Z",
+      decision_quote_decided_at:"2026-12-22T02:55:01.000Z",
+      decision_quote_provider_polled_at:"2026-12-22T02:55:00.000Z",
+      decision_quote_price_timestamp:"2026-12-22T02:54:00.000Z",
+    });
+    expect(assessFreshCouponDecisionCandidate(global,80,"MEGA",now).eligible).toBe(true);
+    const europe=prediction(2.1);
+    europe.data_coverage.decision_quote_decided_at="2026-12-22T02:55:01.000Z";
+    expect(assessFreshCouponDecisionCandidate(europe,80,"MEGA",now).reason).toBe("NO_FRESH_DECISION_QUOTE");
+  });
+
   it("rejects stale scan snapshots instead of switching to arbitrary stored prices", () => {
     const stale = prediction(2.1);
     stale.data_coverage.decision_quote_decided_at = "2026-12-22T03:59:00.000Z";

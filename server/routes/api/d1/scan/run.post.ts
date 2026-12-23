@@ -19,7 +19,7 @@ import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreM
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
 import { mapPersistedDailyEuropeanFixture, mapPersistedDailyGlobalFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
 import { buildDecisionQuoteSnapshotCoverage, findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
-import { GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT, GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES, globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks, summarizeGlobalBetaCountryHistoryCoverage } from "../../../../utils/d1-global-beta-analysis";
+import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM, GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT, GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES, globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks, summarizeGlobalBetaCountryHistoryCoverage } from "../../../../utils/d1-global-beta-analysis";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
 import { calculateOddsPapiMonthlyAppRequestLimit, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
@@ -1187,7 +1187,7 @@ export default defineHandler(async(event)=>{
       // uses a separate provenance tag and strict same-country/exact-competition
       // gate in summarizeTeamForm; generic World records are limited to the
       // explicit allowlist of senior continental club cups.
-      readD1EuropeanArchiveHistory(db,matches,globalAnalysisOnly?"GLOBAL_ARCHIVE":"EUROPEAN_ARCHIVE"),
+      readD1EuropeanArchiveHistory(db,matches,globalAnalysisOnly?"GLOBAL_ARCHIVE":"EUROPEAN_ARCHIVE",globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),
     ]);
     const mergedHistory = mergeEuropeanArchiveHistory(verifiedHistory,archivedHistory.rows);
     const history = mergedHistory.rows;
@@ -1298,8 +1298,8 @@ export default defineHandler(async(event)=>{
       for(const match of matches){
         if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
         const available=quotes.get(match.id)??[];
-        const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
-        const away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
+        const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
+        const away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
         const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS});
         const likelyPicks=picks.filter(pick=>pick.probability!=null&&pick.probability>65&&pick.selection!=="—");
         const needsMarketPrice=likelyPicks.some(pick=>{
@@ -1351,7 +1351,7 @@ export default defineHandler(async(event)=>{
         continue;
       }
       fixturesAnalyzed++;
-      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),coverage=modelCoverage(home,away);
+      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
       // Global Beta uses the same strict minimum history floor, but never invents
@@ -1402,7 +1402,7 @@ export default defineHandler(async(event)=>{
         if(pick.probability!=null&&pick.selection!=="—")modelMarketsEvaluated++;
         const predictionKey=match.id+"|"+scanModelVersion+"|"+pick.market.toUpperCase()+"|"+pick.selection.toUpperCase();
         const previous=predictionByKey.get(predictionKey)??[];
-        const frozen=globalAnalysisOnly?null:findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection,scanModelVersion);
+        const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection,scanModelVersion);
         const shouldRefreshFrozenRejection=Boolean(frozen&&isPendingRejectedPrediction(frozen));
         const existingCoverage=frozen?coverageRecord(frozen.data_coverage):{};
         const freshMarketConsensusSnapshot=pick.probability==null?null:
@@ -1416,8 +1416,11 @@ export default defineHandler(async(event)=>{
           String(q.mapped_market??"").toUpperCase()===pick.market&&
           String(q.mapped_selection??"")===pick.selection
         );
-        const toDecisionQuoteSnapshotOption=(option:typeof matchingQuotes[number])=>({
-          id:[option.provider,option.bookmaker,option.mapped_market,option.mapped_selection,option.odds,option.captured_at].map(value=>String(value??"")).join("|"),
+        const toDecisionQuoteSnapshotOption=(option:{
+          id?:string;odds:number;provider:string;bookmaker:string;phase:string;suspended:number|boolean;
+          mapped_market:string;mapped_selection:string;captured_at:string;provider_polled_at:string;price_timestamp:string;
+        })=>({
+          id:String(option.id??[option.provider,option.bookmaker,option.mapped_market,option.mapped_selection,option.odds,option.captured_at].map(value=>String(value??"")).join("|")),
           odds:Number(option.odds),
           provider:String(option.provider??""),
           bookmaker:String(option.bookmaker??""),
@@ -1429,8 +1432,29 @@ export default defineHandler(async(event)=>{
           provider_polled_at:String(option.provider_polled_at??""),
           price_timestamp:String(option.price_timestamp??""),
         });
-        const quote=pick.probability==null?null:
+        let quote=pick.probability==null?null:
           selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
+        // GLOBAL keeps the first confirmed exact-market snapshot for this fixture/model/pick.
+        // Subsequent scans reuse it; newly fetched prices must not silently replace the coupon price.
+        const lockedDecisionId=String(existingCoverage["decision_quote_id"]??"").trim();
+        if(globalAnalysisOnly&&frozen&&lockedDecisionId&&
+          String(existingCoverage["decision_quote_status"]??"").toUpperCase()==="FRESH_CONFIRMED"&&
+          String(existingCoverage["decision_quote_market"]??"").toUpperCase()===pick.market&&
+          String(existingCoverage["decision_quote_selection"]??"").toUpperCase()===pick.selection){
+          quote={
+            id:lockedDecisionId,
+            odds:Number(existingCoverage["decision_quote_odds"]),
+            provider:String(existingCoverage["decision_quote_source"]??""),
+            bookmaker:String(existingCoverage["decision_quote_bookmaker"]??""),
+            phase:String(existingCoverage["decision_quote_phase"]??""),
+            suspended:existingCoverage["decision_quote_suspended"]===true,
+            mapped_market:pick.market,
+            mapped_selection:pick.selection,
+            captured_at:String(existingCoverage["decision_quote_captured_at"]??""),
+            provider_polled_at:String(existingCoverage["decision_quote_provider_polled_at"]??""),
+            price_timestamp:String(existingCoverage["decision_quote_price_timestamp"]??""),
+          } as typeof matchingQuotes[number];
+        }
         if(pick.probability!=null&&pick.selection!=="—"){
           if(!quote)modelMarketsWithoutFreshQuotes++;
           else{
@@ -1445,7 +1469,25 @@ export default defineHandler(async(event)=>{
           const shadowForecast=apiFootballPredictionByFixture.get(String(match.external_id??""));
           const needsShadowForecast=Boolean(shadowForecast&&!existingCoverage["api_football_pro_forecast"]);
           const needsMarketConsensusSnapshot=Boolean(marketConsensusSnapshot&&!existingCoverage["market_consensus_snapshot"]);
-          const currentDecisionQuote=quote&&pick.probability!=null&&pick.selection!=="—"?quote:null;
+          const storedDecisionQuoteId=String(existingCoverage["decision_quote_id"]??"").trim();
+          const storedDecisionQuote=globalAnalysisOnly&&storedDecisionQuoteId&&
+            String(existingCoverage["decision_quote_status"]??"").toUpperCase()==="FRESH_CONFIRMED"&&
+            String(existingCoverage["decision_quote_market"]??"").toUpperCase()===pick.market&&
+            String(existingCoverage["decision_quote_selection"]??"").toUpperCase()===pick.selection
+            ?{
+              odds:Number(existingCoverage["decision_quote_odds"]),
+              provider:String(existingCoverage["decision_quote_source"]??""),
+              bookmaker:String(existingCoverage["decision_quote_bookmaker"]??""),
+              phase:String(existingCoverage["decision_quote_phase"]??""),
+              suspended:existingCoverage["decision_quote_suspended"]===true,
+              mapped_market:pick.market,
+              mapped_selection:pick.selection,
+              captured_at:String(existingCoverage["decision_quote_captured_at"]??""),
+              provider_polled_at:String(existingCoverage["decision_quote_provider_polled_at"]??""),
+              price_timestamp:String(existingCoverage["decision_quote_price_timestamp"]??""),
+              id:storedDecisionQuoteId,
+            }:null;
+          const currentDecisionQuote=storedDecisionQuote??(quote&&pick.probability!=null&&pick.selection!=="—"?quote:null);
           if(currentDecisionQuote){
             modelMarketsWithQuotes++;
             const tier=bookmakerPreferenceTier(currentDecisionQuote.bookmaker);
@@ -1528,7 +1570,7 @@ export default defineHandler(async(event)=>{
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
           home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly
             ?historySyncBase.results_saved>0?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY+API_FOOTBALL_GLOBAL_HISTORY":"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY"
-            :(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
+            :(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:EUROPEAN_ARCHIVE_HISTORY_START_DATE,history_matches_per_team:globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
           odds_selection_policy:"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK",

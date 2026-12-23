@@ -89,7 +89,10 @@ export function selectFreshDecisionQuoteForCoupon(
   const capturedAt = String(coverage["decision_quote_captured_at"] ?? "").trim();
   const decidedAt = String(coverage["decision_quote_decided_at"] ?? "").trim();
   const decidedMs = Date.parse(decidedAt);
-  if (!Number.isFinite(decidedMs) || decidedMs > nowMs || nowMs - decidedMs > 6 * 60 * 60 * 1000) {
+  const isGlobalLockedSnapshot = coverage["global_analysis_only"] === true ||
+    String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true";
+  if (!Number.isFinite(decidedMs) || decidedMs > nowMs ||
+      (!isGlobalLockedSnapshot && nowMs - decidedMs > 6 * 60 * 60 * 1000)) {
     return null;
   }
 
@@ -111,7 +114,18 @@ export function selectFreshDecisionQuoteForCoupon(
         price_timestamp: coverage["decision_quote_price_timestamp"],
       }, market, selection)
     : null;
-  const freshPrimary = primary && isFreshConfirmedProviderQuote(primary, nowMs) ? primary : null;
+  const validGlobalLockedPrimary = isGlobalLockedSnapshot && primary &&
+    Number.isFinite(Number(primary.odds)) && Number(primary.odds) > 1 &&
+    String(primary.bookmaker??"").trim().length>0 &&
+    String(primary.provider??"").trim().length>0 &&
+    !/(tipsaudit|fair.?market|strikerapi)/i.test(String(primary.provider??"")) &&
+    String(primary.phase??"").toLowerCase()==="prematch" &&
+    primary.suspended===false &&
+    [primary.captured_at,primary.provider_polled_at,primary.price_timestamp]
+      .every(value=>Number.isFinite(Date.parse(String(value??""))) && Date.parse(String(value??""))<=nowMs)
+      ? primary : null;
+  const freshPrimary = validGlobalLockedPrimary ??
+    (primary && isFreshConfirmedProviderQuote(primary, nowMs) ? primary : null);
 
   const rawOptions = Array.isArray(coverage["decision_quote_options"])
     ? coverage["decision_quote_options"] as unknown[]
@@ -122,7 +136,13 @@ export function selectFreshDecisionQuoteForCoupon(
   const options = rawOptions
     .map((option) => toDecisionQuoteOption(option, market, selection))
     .filter((option): option is ProviderOddsQuote & { id: string } =>
-      option !== null && isFreshConfirmedProviderQuote(option, nowMs));
+      option !== null && (isGlobalLockedSnapshot
+        ? String(option.phase??"").toLowerCase()==="prematch" && option.suspended===false &&
+          String(option.bookmaker??"").trim().length>0 && String(option.provider??"").trim().length>0 &&
+          !/(tipsaudit|fair.?market|strikerapi)/i.test(String(option.provider??"")) &&
+          [option.captured_at,option.provider_polled_at,option.price_timestamp]
+            .every(value=>Number.isFinite(Date.parse(String(value??""))) && Date.parse(String(value??""))<=nowMs)
+        : isFreshConfirmedProviderQuote(option, nowMs)));
   const candidates = [...options];
   if (freshPrimary && !candidates.some((option) => option.id === freshPrimary.id)) {
     candidates.push(freshPrimary);

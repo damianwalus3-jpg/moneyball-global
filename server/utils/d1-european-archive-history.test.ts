@@ -386,6 +386,36 @@ describe("shared European archive history integration", () => {
     expect(merged.rows).toHaveLength(1);
     expect(merged.rows[0]?.id).toBe("verified-2025-07-25");
   });
+  it("uses a 17-match per-team archive limit for GLOBAL while retaining Europe's default 80", async () => {
+    let sql = "";
+    const db = {
+      prepare(query: string) {
+        sql = query;
+        return { bind() { return { async all<T>() { return { results: [], success: true } as {results:T[];success:boolean}; } }; } };
+      },
+    } as unknown as D1DatabaseBinding;
+    const target = [{
+      country: "Brazil",
+      home_team: "Flamengo",
+      away_team: "Palmeiras",
+      competition: "Serie A",
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+    }];
+    const global = await readD1EuropeanArchiveHistory(db, target, "GLOBAL_ARCHIVE", 17);
+    expect(sql).toContain("team_rank<=17");
+    expect(global.max_matches_per_team).toBe(17);
+
+    const europe = await readD1EuropeanArchiveHistory(db, [{
+      country: "England",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      competition: "Premier League",
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+    }]);
+    expect(sql).toContain("team_rank<=80");
+    expect(europe.max_matches_per_team).toBe(80);
+  });
+
   it("uses a separate kickoff cutoff for each target in the batched chronological fallback", async () => {
     const rows = [
       { fixture_id: 1, league_id: 39, season: 2026, competition: "Premier League", country: "England", kickoff_at: "2026-12-09T18:00:00.000Z", status_short: "FT", home_team: "Arsenal", away_team: "Everton", fulltime_home: 2, fulltime_away: 0 },

@@ -107,7 +107,7 @@ describe("European league season archive parsing", () => {
     expect(() => europeanArchiveFixturesPath(39, 2023)).toThrow("INVALID_EUROPEAN_ARCHIVE_SEASON");
   });
 
-  it("keeps European domestic senior leagues and preserves every advertised season", () => {
+  it("archives European leagues plus approved Global leagues and cups with xG-capable fixture scope", () => {
     const rows = parseEuropeanArchiveLeagueSeasons([
       {
         league: { id: 78, name: "Bundesliga", type: "League" },
@@ -134,8 +134,8 @@ describe("European league season archive parsing", () => {
       },
     ], 2024);
 
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
+    expect(rows).toHaveLength(3);
+    expect(rows.find((row) => row.league_id === 78)).toMatchObject({
       league_id: 78,
       season: 2024,
       league_name: "Bundesliga",
@@ -143,6 +143,21 @@ describe("European league season archive parsing", () => {
       fixtures_coverage: true,
       standings_coverage: true,
     });
+    expect(rows.find((row) => row.league_id === 1)).toMatchObject({
+      league_id: 1,
+      league_name: "DFB Pokal",
+      country: "Germany",
+      fixtures_coverage: true,
+      standings_coverage: false,
+    });
+    expect(rows.find((row) => row.league_id === 3)).toMatchObject({
+      league_id: 3,
+      league_name: "MLS",
+      country: "United States",
+      fixtures_coverage: true,
+      standings_coverage: false,
+    });
+    expect(rows.some((row) => row.league_id === 2)).toBe(false);
   });
 
   it("stores fixture identities, scores and match metadata without importing excluded teams", () => {
@@ -199,6 +214,39 @@ describe("European league season archive parsing", () => {
       referee: "Referee Name",
     });
     expect(fixtures[0]!.kickoff_at).toBe("2024-08-23T18:30:00.000Z");
+  });
+
+  it("imports a provider-confirmed Global fixture and keeps its paired xG statistics parseable", () => {
+    const leagueSeason = {
+      league_id: 253,
+      season: 2026,
+      league_name: "MLS",
+      country: "United States",
+      country_code: "US",
+      season_start: "2026-02-20",
+      season_end: "2026-11-07",
+      is_current: true,
+      fixtures_coverage: true,
+      standings_coverage: false,
+    };
+    const fixtures = parseEuropeanArchiveFixtures([{
+      fixture: { id: 88001, date: "2026-10-12T23:00:00Z", status: { short: "FT", long: "Match Finished" } },
+      league: { id: 253, season: 2026, name: "MLS", country: "United States", type: "League" },
+      teams: { home: { id: 10, name: "Inter Miami" }, away: { id: 11, name: "LAFC" } },
+      goals: { home: 2, away: 1 },
+      score: { fulltime: { home: 2, away: 1 } },
+    }], leagueSeason);
+    expect(fixtures).toHaveLength(1);
+    expect(fixtures[0]).toMatchObject({
+      fixture_id: 88001, league_id: 253,
+      home_team: "Inter Miami", away_team: "LAFC",
+      fulltime_home: 2, fulltime_away: 1,
+    });
+    const stats = parseEuropeanArchiveFixtureStatistics([
+      { team: { id: 10 }, statistics: [{ type: "Expected Goals", value: "2.13" }] },
+      { team: { id: 11 }, statistics: [{ type: "Expected Goals", value: "0.91" }] },
+    ], 10, 11);
+    expect(stats).toEqual({ home_expected_goals: 2.13, away_expected_goals: 0.91, status: "available" });
   });
 
   it("keeps unknown coverage separate from a confirmed unsupported season", () => {

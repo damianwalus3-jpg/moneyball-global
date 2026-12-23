@@ -31,7 +31,7 @@ export interface EuropeanArchiveHistoryMerge {
 export const EUROPEAN_ARCHIVE_HISTORY_START_DATE = "2025-01-01";
 export const EUROPEAN_ARCHIVE_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
 export const EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM = 80;
-const MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
+const DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
 type SharedArchiveSourceType = "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
 
 function canonicalArchiveCountry(value: string): string {
@@ -156,7 +156,8 @@ export function buildEuropeanArchiveHistorySearchPlan(
   };
 }
 
-function archiveHistorySql(countryCount: number): string {
+function archiveHistorySql(countryCount: number, maxMatchesPerTeam: number): string {
+  const safeMaxMatches = Number.isSafeInteger(maxMatchesPerTeam) ? Math.max(1, Math.min(80, maxMatchesPerTeam)) : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM;
   const countryPlaceholders = Array.from({ length: countryCount }, () => "?").join(",");
   return (
     "WITH eligible AS (" +
@@ -190,7 +191,7 @@ function archiveHistorySql(countryCount: number): string {
     ") " +
     "SELECT DISTINCT fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
       "home_team,away_team,fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
-    "FROM ranked WHERE team_rank<=" + MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM + " " +
+    "FROM ranked WHERE team_rank<=" + safeMaxMatches + " " +
     "ORDER BY kickoff_at DESC,fixture_id DESC"
   );
 }
@@ -253,6 +254,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
   db: D1DatabaseBinding,
   targets: EuropeanArchiveHistoryTargetWithFixtureId[],
   batchSize = 10,
+  maxMatchesPerTeam = DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
 ): Promise<Map<number, HistoricalMatchRow[]>> {
   const output = new Map<number, HistoricalMatchRow[]>();
   const safeBatchSize = Number.isSafeInteger(batchSize) ? Math.max(1, Math.min(20, batchSize)) : 10;
@@ -263,7 +265,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
     const plan = buildEuropeanArchiveHistorySearchPlan([target]);
     const cutoff = Date.parse(String(target.kickoff_at ?? ""));
     if (!plan.countries.length || !plan.search_entries.length || !Number.isFinite(cutoff)) continue;
-    const statement = db.prepare(archiveHistorySql(1)).bind(
+    const statement = db.prepare(archiveHistorySql(1, maxMatchesPerTeam)).bind(
       plan.countries[0] ?? "",
       EUROPEAN_ARCHIVE_HISTORY_START_AT,
       new Date(cutoff).toISOString(),
@@ -318,6 +320,7 @@ export async function readD1EuropeanArchiveHistory(
   db: D1DatabaseBinding,
   targets: EuropeanArchiveHistoryTarget[],
   sourceType: SharedArchiveSourceType = "EUROPEAN_ARCHIVE",
+  maxMatchesPerTeam = DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
 ): Promise<EuropeanArchiveHistoryRead> {
   const plan = buildEuropeanArchiveHistorySearchPlan(targets);
   const empty: EuropeanArchiveHistoryRead = {
@@ -327,7 +330,7 @@ export async function readD1EuropeanArchiveHistory(
     search_entries: plan.search_entries,
     fetched_rows: 0,
     history_start_date: EUROPEAN_ARCHIVE_HISTORY_START_DATE,
-    max_matches_per_team: EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+    max_matches_per_team: Number.isSafeInteger(maxMatchesPerTeam) ? Math.max(1, Math.min(80, maxMatchesPerTeam)) : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
   };
   if (!plan.countries.length || !plan.search_entries.length) return empty;
 
@@ -339,7 +342,7 @@ export async function readD1EuropeanArchiveHistory(
   const latestKickoff = Math.max(...kickoffs);
   const from = EUROPEAN_ARCHIVE_HISTORY_START_AT;
   const before = new Date(latestKickoff).toISOString();
-  const statement = db.prepare(archiveHistorySql(plan.countries.length))
+  const statement = db.prepare(archiveHistorySql(plan.countries.length, maxMatchesPerTeam))
     .bind(...plan.countries, from, before, JSON.stringify(plan.search_entries));
   const result = await statement.all<Record<string, unknown>>();
   const rawRows = result.results ?? [];

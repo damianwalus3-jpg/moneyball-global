@@ -38,13 +38,30 @@ describe("prediction quote presentation", () => {
     expect(view.decisionOdds).toBe(1.75);
     expect(view.evPercent).toBeCloseTo(22.5, 8);
     expect(view.potentialReturn).toBe(8.75);
-    expect(view.quoteLabel).toBe("Świeży kurs do analizy");
+    expect(view.quoteLabel).toBe("Zablokowany kurs ze skanu");
     expect(view.evLabel).toBe("EV orientacyjne · surowe P");
-    expect(view.badgeLabel).toBe("ANALIZA · KURS POTWIERDZONY");
+    expect(view.badgeLabel).toBe("ANALIZA · KURS ZAPISANY");
     expect(view.badgeVariant).toBe("outline");
     expect(view.quoteDetail).toContain("Betano");
     expect(view.researchNote).toContain("badawcza");
     expect(view.researchNote).toContain("G3, G4 i G6");
+  });
+
+  it("keeps a GLOBAL locked snapshot visible after six hours without calling it a live bookmaker offer", () => {
+    const view=buildPredictionQuotePresentation({
+      globalAnalysis:true,probability:70,odds:1.75,market:"1X2",selection:"1",
+      dataCoverage:freshCoverage({
+        decision_quote_captured_at:"2026-12-23T09:00:00.000Z",
+        decision_quote_provider_polled_at:"2026-12-23T09:00:00.000Z",
+        decision_quote_price_timestamp:"2026-12-23T08:59:00.000Z",
+        decision_quote_decided_at:"2026-12-23T09:00:01.000Z",
+      }),
+    },5,now);
+    expect(view.freshConfirmed).toBe(true);
+    expect(view.decisionOdds).toBe(1.75);
+    expect(view.quoteLabel).toBe("Zablokowany kurs ze skanu");
+    expect(view.badgeLabel).toBe("ANALIZA · KURS ZAPISANY");
+    expect(view.quoteDetail).toContain("snapshot bez odświeżania");
   });
 
   it("does not display historical odds or EV as current GLOBAL evidence when the exact quote is missing", () => {
@@ -119,7 +136,7 @@ describe("prediction quote presentation", () => {
     expect(view.badgeLabel).toBe("ANALIZA · BRAK KURSU");
   });
 
-  it("rejects an old quote snapshot even when the previous scan marked it fresh", () => {
+  it("reuses an old GLOBAL snapshot as a locked coupon price without calling it fresh", () => {
     const stale = freshCoverage({
       decision_quote_captured_at: "2026-12-23T08:00:00.000Z",
       decision_quote_provider_polled_at: "2026-12-23T08:00:00.000Z",
@@ -135,10 +152,11 @@ describe("prediction quote presentation", () => {
       dataCoverage: stale,
     }, 5, now);
 
-    expect(view.freshConfirmed).toBe(false);
-    expect(view.decisionOdds).toBeNull();
-    expect(view.evPercent).toBeNull();
-    expect(view.warning).toContain("Brak aktualnego");
+    expect(view.freshConfirmed).toBe(true);
+    expect(view.decisionOdds).toBe(1.75);
+    expect(view.evPercent).toBeCloseTo(22.5,8);
+    expect(view.quoteLabel).toBe("Zablokowany kurs ze skanu");
+    expect(view.quoteDetail).toContain("snapshot bez odświeżania");
   });
 
   it("keeps the existing European fresh-quote EV and payout display", () => {
