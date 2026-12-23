@@ -28,7 +28,7 @@ export interface RecentTeamGame {
   expected_goals_for: number | null;
   expected_goals_against: number | null;
   result: "W" | "D" | "L";
-  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE";
+  source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE" | "GLOBAL_OPENMATCHDAY_ARCHIVE";
 }
 
 export interface TeamFormSummary {
