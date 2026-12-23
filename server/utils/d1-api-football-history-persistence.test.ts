@@ -19,6 +19,9 @@ function fakeDatabase(existingRows: Record<string, unknown>[] = []) {
           if (query.includes("SELECT id,owner_id FROM matches")) {
             return { success: true, results: values.map(id => ({ id, owner_id: "owner-1" })) };
           }
+          if (query.includes("SELECT match_id FROM match_results")) {
+            return { success: true, results: values.slice(1).map(match_id => ({ match_id })) };
+          }
           return { success: true, results: [] };
         },
         async run() { return { success: true, meta: { changes: 1 } }; },
@@ -61,9 +64,11 @@ describe("D1 API-Football history persistence", () => {
     expect(stages).toEqual(["MATCHES", "RESULTS"]);
     expect(batches).toHaveLength(2);
     expect(batches[0]?.[0]).toContain("INSERT INTO matches");
-    expect(batches[0]?.[0]).toContain("VALUES (?,?,NULL,");
+    expect(batches[0]?.[0]).toContain("FROM app_users u WHERE u.id=?");
     expect(batches[1]?.[0]).toContain("INSERT INTO match_results");
-    expect(binds[1]?.[0]?.[2]).toBe("generated-id");
+    expect(batches[1]?.[0]).toContain("FROM matches m WHERE m.id=? AND m.owner_id=?");
+    expect(batches[1]?.[0]).toContain("ON CONFLICT(owner_id,match_id) DO UPDATE");
+    expect(binds[1]?.[0]?.[10]).toBe("generated-id");
   });
 
   it("reuses an existing owner-scoped provider fixture and only upserts its result", async () => {
@@ -75,7 +80,7 @@ describe("D1 API-Football history persistence", () => {
     expect(saved).toBe(1);
     expect(batches).toHaveLength(1);
     expect(batches[0]?.[0]).toContain("INSERT INTO match_results");
-    expect(binds[0]?.[0]?.[2]).toBe("stored-match-id");
+    expect(binds[0]?.[0]?.[10]).toBe("stored-match-id");
   });
 
   it("does not issue writes for an empty history set", async () => {
