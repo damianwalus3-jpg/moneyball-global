@@ -176,8 +176,8 @@ describe("Global Beta persisted fixture mapping", () => {
     expect(mapPersistedDailyGlobalFixture(stored({
       country: "Turkey",
       competition: "Türkiye Kupası",
-      home_team: "Galatasaray",
-      away_team: "Fenerbahçe",
+      home_team: "Besiktas",
+      away_team: "Trabzonspor",
     }), "2026-12-22")).not.toBeNull();
     expect(mapPersistedDailyGlobalFixture(stored({
       country: "Japan",
