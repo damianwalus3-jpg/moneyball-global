@@ -1,7 +1,7 @@
 import { getGlobalCompetitionTypeFromName, isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { validateApiFootballPaginationPage } from "./api-football-pagination";
-import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "./time";
+import { GLOBAL_FIXTURE_WINDOW_DAYS } from "./time";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
@@ -1858,9 +1858,8 @@ export function buildApiFootballFixtureWindowRequestPath(
   scanScope: ApiFootballScanScope,
 ): string {
   if (scanScope === "global") {
-    const endDate = addCalendarDaysToDayKey(date, GLOBAL_FIXTURE_WINDOW_DAYS - 1);
-    return "/fixtures?from=" + encodeURIComponent(date) +
-      "&to=" + encodeURIComponent(endDate) +
+    // Match the exact same Brussels calendar day as EUROPA; only geography differs.
+    return "/fixtures?date=" + encodeURIComponent(date) +
       "&timezone=" + encodeURIComponent("Europe/Brussels");
   }
   return "/fixtures?date=" + encodeURIComponent(date) +
