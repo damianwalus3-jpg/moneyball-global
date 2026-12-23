@@ -2,7 +2,7 @@ import { isEligibleEuropeanMatch } from "../../src/lib/domain";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
-export type D1ResultScope = "europe" | "global";
+export type D1ResultScope = "europe" | "global" | "both";
 
 /**
  * Result sync must use the exact same competition/team policy as the coupon
