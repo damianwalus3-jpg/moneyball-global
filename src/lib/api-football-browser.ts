@@ -1,4 +1,4 @@
-import { isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
+import { getGlobalCompetitionTypeFromName, isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { validateApiFootballPaginationPage } from "./api-football-pagination";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
@@ -1043,6 +1043,7 @@ async function fetchRecentTeamHistory(
     teamName: string;
     leagueId: number | null;
     season: number | null;
+    leagueType: string;
     cacheKey: string;
   };
   const lookups = new Map<string, TeamHistoryLookup>();
@@ -1055,6 +1056,12 @@ async function fetchRecentTeamHistory(
       ? leagueIdValue : null;
     const season = scanScope === "global" && Number.isSafeInteger(seasonValue) && seasonValue >= 2025
       ? seasonValue : null;
+    // The upcoming fixture is enriched from /leagues, whose metadata contains
+    // the official type. The /fixtures history response itself may omit type,
+    // so preserve this trusted classification for validating returned rows.
+    const leagueType = scanScope === "global"
+      ? String(league["type"] ?? "").trim() || getGlobalCompetitionTypeFromName(league["name"])
+      : "";
     // GLOBAL history is requested per team + exact competition + season.
     // A team-only last=20 query can be dominated by its cup/continental matches
     // and then fail the model's same-country/exact-competition evidence gate.
@@ -1067,7 +1074,7 @@ async function fetchRecentTeamHistory(
       const cacheKey = scanScope === "global"
         ? String(id) + "." + String(leagueId) + "." + String(season)
         : String(id);
-      lookups.set(cacheKey, { teamId: id, teamName: name, leagueId, season, cacheKey });
+      lookups.set(cacheKey, { teamId: id, teamName: name, leagueId, season, leagueType, cacheKey });
     }
   }
 
@@ -1165,7 +1172,10 @@ async function fetchRecentTeamHistory(
         const externalId = String(fixture["id"] ?? "").trim();
         const hs = Number(goals["home"]);
         const as = Number(goals["away"]);
-        const leagueType = String(league["type"] ?? "").trim();
+        // API-Football /fixtures embeds league ID/name/country/season but may
+        // omit league.type on historical fixture rows. Use the exact type
+        // captured from the trusted /leagues catalogue for this requested ID.
+        const leagueType = String(league["type"] ?? "").trim() || lookup.leagueType;
         const sameRequestedCompetition = scanScope !== "global" ||
           (Number(league["id"]) === lookup.leagueId && Number(league["season"]) === lookup.season);
         const eligibleCompetition = scanScope === "global"
