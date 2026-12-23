@@ -22,6 +22,8 @@ import {
   isValidPick,
   groupHitRates,
   isCouponCandidate,
+  isActivePredictionVersion,
+  isActiveCouponGenerationModelVersion,
   isCouponCandidateForFreshQuote,
   isGlobalCouponCandidateForFreshQuote,
   GLOBAL_COUPON_GENERATION_ENABLED,
@@ -101,6 +103,22 @@ const match = (id: string, kickoff_at = "2026-11-11T20:00:00.000Z") =>
     created_at: "2026-11-10T10:00:00.000Z",
     updated_at: "2026-11-10T10:00:00.000Z",
   }) as Match;
+
+describe("scope-specific active coupon model versions", () => {
+  it("admits Global Beta forecasts only to GLOBAL coupon generation", () => {
+    const globalVersion = "D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA";
+    expect(isActivePredictionVersion(globalVersion)).toBe(false);
+    expect(isActiveCouponGenerationModelVersion(globalVersion, "global")).toBe(true);
+    expect(isActiveCouponGenerationModelVersion(globalVersion, "europe")).toBe(false);
+  });
+
+  it("keeps the existing EUROPA active/manual model policy unchanged", () => {
+    expect(isActiveCouponGenerationModelVersion("MONEYBALL D1 POISSON 1.0", "europe")).toBe(true);
+    expect(isActiveCouponGenerationModelVersion("MANUAL_IMPORT", "europe")).toBe(true);
+    expect(isActiveCouponGenerationModelVersion("MONEYBALL D1 POISSON 1.0", "global")).toBe(false);
+    expect(isActiveCouponGenerationModelVersion(null, "global")).toBe(false);
+  });
+});
 
 describe("deterministic daily coupon request IDs", () => {
   it("creates stable, valid UUIDs per Brussels date and coupon type", () => {
