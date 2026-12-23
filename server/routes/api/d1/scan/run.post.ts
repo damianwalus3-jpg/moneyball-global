@@ -1712,7 +1712,8 @@ export default defineHandler(async(event)=>{
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
-    const message=(scanStage+" | "+(error instanceof Error?error.message:"UNKNOWN_SCAN_ERROR")).slice(0,350);
+    const message=("GLOBAL_HISTORY_FK_GUARD_2026-12-23_R2 | "+scanStage+" | "+
+      (error instanceof Error?error.message:"UNKNOWN_SCAN_ERROR")).slice(0,350);
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='failed',notes=? WHERE id=? AND owner_id=?")
       .bind(new Date().toISOString(),"Skan nieudany: "+message.slice(0,350),scanId,user.id).run().catch(()=>null);
     return jsonResponse({ok:false,error:"SCAN_FAILED",message},503);
