@@ -972,6 +972,31 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(snapshotBrowserApiFootballOddsCursor("europe")).toBeNull();
   });
 
+  it("surfaces the GLOBAL cursor's own daily quota block without reading the EUROPA cursor", () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-20";
+    const cachedAt = Date.parse("2026-12-20T12:00:00.000Z");
+    restoreBrowserApiFootballOddsCursor(
+      { date, nextPage: 6, pagesTotal: 7, pagesFetched: 5 },
+      "global",
+    );
+    window.localStorage.setItem("moneyball.apiFootball.accountStatus.v1", JSON.stringify({
+      cachedAt,
+      value: {
+        plan: "Pro", subscription_active: true,
+        requests_remaining: 0, requests_per_minute_remaining: 100,
+      },
+    }));
+    expect(getBrowserApiFootballOddsContinuationState(
+      date, cachedAt + 60_000, "global",
+    )).toMatchObject({
+      pending: true, nextPage: 6, pagesTotal: 7, blockedReason: "DAILY_LIMIT",
+    });
+    expect(getBrowserApiFootballOddsContinuationState(
+      date, cachedAt + 60_000, "europe",
+    )).toMatchObject({ pending: false, blockedReason: null });
+  });
+
   it("rewinds a local odds cursor to the last partial page committed to D1", () => {
     saveBrowserApiFootballKey(KEY);
     const date = "2026-12-20";
