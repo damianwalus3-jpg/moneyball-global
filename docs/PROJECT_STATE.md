@@ -1,6 +1,21 @@
 # MONEYBALL GLOBAL 2.0 — durable project state
 
-Last verified: 2026-12-21 (Europe/Brussels)
+Last verified: 2026-12-23 (Europe/Brussels)
+
+## Current verified update — GLOBAL shared history + worldwide archive (2026-12-23)
+
+- User's Android screenshot showed 53 world fixtures / 49 pre-match fixtures but only 6 with sufficient history. Root cause: GLOBAL explicitly skipped the shared D1 archive and relied on owner-scoped results; the main Poisson path also omitted exact target-competition scoping.
+- PR #505 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/505; merge commit `bc0668b128490eeb1ce0b7d9f36dd13e27c25c84`. GLOBAL reads the shared provider-verified archive under `GLOBAL_ARCHIVE` provenance; exact team, country and target competition matching is enforced. Generic World/continental history is limited to explicitly approved senior men's continental cups. Main Poisson path now passes the exact competition.
+- The OpenFootball importer now contains worldwide JSON + Football.TXT sources (Argentina, Brazil, China, Colombia, Japan, MLS, Libertadores, Turkey, Mexico, Australia, Morocco, Algeria, Egypt, Nigeria, South Africa, Saudi Arabia, Israel, Costa Rica) and accepts both JSON score-pair variants and Football.TXT results. Dataset cursor is `openfootball_global_archive_v3`.
+- PR #505 CI #51308644902 SUCCESS; deploy #51309230764 SUCCESS.
+- PR #507 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/507; merge commit / current main commit `bdf1534b9ffafa71ddd623a32e430b605c09a700`. It adds public read-only aggregate OpenFootball import telemetry to `/api/d1/health`, without exposing user data or secrets.
+- PR #507 CI #51319358319 SUCCESS: 96/96 test files, 1152/1152 tests, TypeScript, build, Cron handler and Wrangler dry-run all passed. Cloudflare deploy #51319358320 SUCCESS. Worker version `386b54ae-aefe-474d-a9ff-ae4cb94fabaf`.
+- Production D1: main, predictions_a, predictions_b and odds each ready at 17/17 migrations; no missing tables.
+- Live production archive snapshot: importer enabled/active; queue expects 68 files; 9 worldwide league-seasons complete, 0 running, 0 failed; 2,080 fixtures and 2,080 completed results imported; cursor at `middle-east/saudi-arabia/2024-25_sa1.txt`; last import `2026-12-23T11:10:40.121Z`.
+- The archive queue is intentionally bounded to three files per scheduled run (`10,25,40,55 * * * *`). This snapshot is partial, not 68/68 complete. Subsequent scheduled runs continue processing.
+- Remaining: fresh authenticated Android GLOBAL scan is still required to measure how many current fixtures gain adequate history. Assistant did not access the user's Android session or trigger a user-owned scan. GLOBAL Beta remains analysis-only; coupon generation/odds/EV/settlement are not enabled for GLOBAL.
+- Checkpoint: `docs/checkpoints/CP-GLOBAL-HISTORY-AND-WORLD-ARCHIVE-2026-12-23.md`.
+
 
 ## Current verified update — PR #143: full history diagnostics and shard prediction ordering (2026-12-17)
 
