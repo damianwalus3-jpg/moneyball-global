@@ -20,8 +20,38 @@ import {
   confirmD1StoredHighlightlyWithAlternates,
   confirmD1IndependentAlternatePair,
   buildD1ResultScopePlan,
+  runD1SequentialStages,
 } from "./d1-automatic-results-sync";
 import { confirmPublicResult, type PublicScoreFixture } from "./d1-results-public-feeds";
+
+describe("D1 result-sync read-stage scheduling", () => {
+  it("runs scope-heavy D1 stages sequentially and preserves their result order", async () => {
+    const order: string[] = [];
+    let active = 0;
+    let peak = 0;
+    const task = (name: string, value: number) => async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      order.push(name + ":start");
+      await Promise.resolve();
+      order.push(name + ":end");
+      active -= 1;
+      return value;
+    };
+    const [europe, global, pending] = await runD1SequentialStages([
+      task("europe", 1),
+      task("global", 2),
+      task("pending", 3),
+    ] as const);
+    expect([europe, global, pending]).toEqual([1, 2, 3]);
+    expect(peak).toBe(1);
+    expect(order).toEqual([
+      "europe:start", "europe:end",
+      "global:start", "global:end",
+      "pending:start", "pending:end",
+    ]);
+  });
+});
 
 describe("EUROPA/GLOBAL result scope planning", () => {
   const europe = {
