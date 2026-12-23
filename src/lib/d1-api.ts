@@ -987,6 +987,9 @@ export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
  scan_scope?:"europe"|"global";global_analysis_only?:boolean;
  global_analysis_markets?:number;
+ global_analysis_markets_without_fresh_quotes?:number;
+ global_analysis_markets_raw_ev_at_least_3pct?:number;
+ global_analysis_markets_raw_ev_below_3pct?:number;
  global_analysis_forecasts_created?:number;
  global_analysis_forecasts_updated?:number;
  global_analysis_fixtures_analyzed?:number;
