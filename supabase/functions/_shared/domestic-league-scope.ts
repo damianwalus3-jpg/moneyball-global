@@ -1,4 +1,4 @@
-import { isGeographicEuropeCountry } from "./geographic-europe.ts";
+import { isEuropeanFootballCountry } from "./geographic-europe.ts";
 
 const normalizeCompetition = (value: unknown) =>
   String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -99,7 +99,7 @@ const GLOBAL_EUROPE_SCOPE_LABELS = new Set([
 const GLOBAL_KNOWN_SENIOR_CLUB_COMPETITIONS = /\b(?:afc champions league(?: elite| two)?|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/;
 
 function isExcludedFromNonEuropeanGlobalScope(country: unknown, countryKey: string): boolean {
-  return isGeographicEuropeCountry(country) || GLOBAL_EUROPE_SCOPE_LABELS.has(countryKey);
+  return isEuropeanFootballCountry(country) || GLOBAL_EUROPE_SCOPE_LABELS.has(countryKey);
 }
 const GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION = /\b(?:friendly|friendlies|international|world cup|nations league|national team|qualifying|qualifier|champions league|europa league|conference league|continental|libertadores|sudamericana|champions cup|intercontinental|africa cup of nations|afcon|asian cup|gold cup|copa america|european championship|uefa euro|nations cup)\b/;
 const GLOBAL_EXCLUDED_SENIOR_COMPETITION = /\b(?:premier league 2|pl2|professional development league|summer series|women|womens|woman|female|frauen|feminine|femminile|femenina|femenino|ladies|girls|youth|academy|reserve|reserves|development|u(?:15|16|17|18|19|20|21|23)|under ?(?:15|16|17|18|19|20|21|23))\b/;
@@ -115,10 +115,11 @@ export function getGlobalCompetitionTypeFromName(competition: unknown): "Cup" | 
 
 
 /**
- * Approved product scope for the independent non-European GLOBAL mode.
- * Europe is intentionally excluded because it is handled by the separate
- * EUROPA mode. League tiers are admitted only by the reviewed top-two
- * catalogue; cup admission uses an explicit major-cup allowlist.
+ * Approved product scope for the independent non-EUROPA GLOBAL mode.
+ * Geographic Europe and UEFA-associated countries are intentionally excluded
+ * because the separate EUROPA mode handles them. League tiers are admitted
+ * only by the reviewed top-two catalogue; cup admission uses an explicit
+ * non-UEFA major-cup allowlist.
  */
 export function isEligibleApiFootballGlobalTargetCompetition(
   country: unknown,
@@ -157,9 +158,9 @@ export function isEligibleApiFootballGlobalTargetCompetition(
 
 /**
  * Global Beta scope: provider-classified domestic senior men's leagues and
- * cups outside geographic Europe, plus a small explicit allowlist of senior
- * non-European continental club tournaments. Europe is served by EUROPA and
- * is always rejected here.
+ * cups outside the EUROPA country scope (geographic Europe plus UEFA
+ * association countries), plus a small explicit allowlist of senior
+ * non-European continental club tournaments.
  *
  * This gate is analysis-only. It must not be used by the Europe coupon or
  * result-settlement policy.
