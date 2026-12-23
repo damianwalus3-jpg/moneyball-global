@@ -1035,8 +1035,9 @@ export function calculateTeamHistoryRequestBudget(availableRequests: number, mis
 
 /**
  * Global Beta history lookups are explicitly user-triggered, never automatic.
- * Require both provider quota counters to be known, and cap each run at ten
- * per-team requests. No odds quota is involved in this analysis-only mode.
+ * Require a confirmed daily quota and honor the live per-minute header. The
+ * 100-call batch is paced at <=2 requests/second (below Pro's documented
+ * 5 requests/second), keeping mobile-browser requests bounded.
  */
 /** Conservative GLOBAL pacing when browsers do not expose the minute header. */
 export function getGlobalTeamHistoryRequestIntervalMs(plan: string | null): number {
@@ -1060,10 +1061,12 @@ export function calculateGlobalTeamHistoryRequestBudget(
 ): number {
   if (dailyRemaining == null || !Number.isFinite(dailyRemaining)) return 0;
   const daily = Math.max(0, Math.floor(dailyRemaining));
+  const normalizedPlan = String(plan ?? "").trim().toLowerCase();
+  const paidPlan = ["pro", "ultra", "mega"].some((name) =>
+    normalizedPlan === name || normalizedPlan.startsWith(name + " "),
+  );
   const minute = perMinuteRemaining == null
-    ? (getGlobalTeamHistoryRequestIntervalMs(plan) === 1_000
-      ? MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN
-      : 8)
+    ? (paidPlan ? MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN : 8)
     : Number.isFinite(perMinuteRemaining) ? Math.max(0, Math.floor(perMinuteRemaining)) : 0;
   const missing = Number.isFinite(missingTeams) ? Math.max(0, Math.floor(missingTeams)) : 0;
   return Math.min(MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN, daily, minute, missing);
