@@ -1,7 +1,7 @@
 import { getGlobalCompetitionTypeFromName, isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geographic-europe";
 import { validateApiFootballPaginationPage } from "./api-football-pagination";
-import { GLOBAL_FIXTURE_WINDOW_DAYS } from "./time";
+
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
