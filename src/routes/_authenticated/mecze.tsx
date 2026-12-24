@@ -739,7 +739,7 @@ function Mecze(){
    </div>
    {globalValidationQuery.isPending&&!globalValidationQuery.data&&<p className="mt-3 text-xs text-muted-foreground">Pobieram właścicielski raport G3…</p>}
    {globalValidationQuery.isError&&<div className="mt-3 rounded-lg border border-warning/40 p-3 text-xs text-warning">Nie udało się odczytać raportu G3: {globalValidationQuery.error instanceof Error?globalValidationQuery.error.message:"nieznany błąd"}. Odśwież raport po zalogowaniu do panelu.</div>}
-   {globalG3&&<div className="mt-3 rounded-lg border border-border p-3">
+   {globalG3&&globalValidationQuery.data&&<div className="mt-3 rounded-lg border border-border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
      <div className="font-semibold text-sm">G3 · chronologiczna walidacja modelu</div>
      <Badge variant={globalG3.gate==="PASS"?"success":"warning"}>{globalG3GateLabel}</Badge>
