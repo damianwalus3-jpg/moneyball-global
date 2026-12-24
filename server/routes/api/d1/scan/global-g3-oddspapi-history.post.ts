@@ -409,12 +409,7 @@ async function writeHistoricalQuotes(
     const placeholders = chunk.map(() => "(" + columns.map(() => "?").join(",") + ")").join(",");
     statements.push(oddsDb.prepare(
       "INSERT INTO provider_odds (" + columns.join(",") + ") VALUES " + placeholders +
-      " ON CONFLICT(id) DO UPDATE SET " +
-      "odds=excluded.odds,price_timestamp=excluded.price_timestamp," +
-      "provider_polled_at=excluded.provider_polled_at,captured_at=excluded.captured_at," +
-      "raw_quote=excluded.raw_quote " +
-      "WHERE provider_odds.owner_id=excluded.owner_id " +
-      "AND datetime(excluded.price_timestamp)>datetime(provider_odds.price_timestamp)",
+      " ON CONFLICT(id) DO NOTHING",
     ).bind(...chunk.flat()));
   }
   await runD1StatementBatches(oddsDb, statements, { batchSize: 40, pauseMs: 50, operationName: "oddspapi_g3_history" });
@@ -556,7 +551,8 @@ export default defineHandler(async (event) => {
         await delay(PROVIDER_DELAY_MS);
         const fixturePayload = await fetchOddsPapi(
           "/fixtures?tournamentId=" + encodeURIComponent(String(tournament.tournamentId)) +
-          "&statusId=2&hasOdds=true&language=en",
+          "&statusId=2&hasOdds=true&bookmakers=" + encodeURIComponent(plan.bookmaker_slugs.join(",")) +
+          "&language=en",
           apiKey,
         );
         const fixtures = providerList(fixturePayload);
