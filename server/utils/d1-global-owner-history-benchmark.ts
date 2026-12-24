@@ -4,7 +4,8 @@ import {
   type HistoricalMatchRow,
 } from "./d1-prediction-engine";
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "./d1-global-beta-analysis";
-import { mergeEuropeanArchiveHistory } from "./d1-european-archive-history";
+import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistory, type EuropeanArchiveHistoryTarget } from "./d1-european-archive-history";
+import type { D1DatabaseBinding } from "./d1-auth";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
@@ -170,6 +171,29 @@ export function buildGlobalOwnerHistoryQuery(
 
 export interface GlobalOwnerHistoryInput extends HistoricalMatchRow {
   gender?: string | null;
+}
+
+/**
+ * Load the shared GLOBAL archive once for the complete bounded owner sample.
+ * The SQL scopes by the union of target countries and team search terms;
+ * target-specific country/competition/past-only filtering happens later in
+ * selectGlobalOwnerHistoryForTarget. Repeating this same archive scan for each
+ * 50-row slice multiplied D1 work without changing the model history.
+ */
+export async function readGlobalOwnerArchiveHistoryForBenchmark(
+  db: D1DatabaseBinding,
+  rows: GlobalOwnerHistoryInput[],
+): Promise<HistoricalMatchRow[]> {
+  if (!rows.length) return [];
+  const targets: EuropeanArchiveHistoryTarget[] = rows.map((row) => ({
+    country: row.country ?? null,
+    competition: row.competition ?? null,
+    home_team: String(row.home_team ?? ""),
+    away_team: String(row.away_team ?? ""),
+    kickoff_at: row.kickoff_at ?? null,
+  }));
+  const archive = await readD1EuropeanArchiveHistory(db, targets, "GLOBAL_ARCHIVE", 17);
+  return archive.rows;
 }
 
 export interface GlobalOwnerG3Metrics {
