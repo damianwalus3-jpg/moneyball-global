@@ -12,6 +12,7 @@ import {
   chunkD1ReusableStoredResultsQueries,
   D1_STORED_RESULT_READ_BATCH_STATEMENTS,
   buildD1OldestPendingCouponMatchesQuery,
+  buildD1PendingPredictionMatchIdsQueries,
   buildD1ReadyCouponReconciliationQuery,
   isReusableD1VerifiedResult,
   isD1TheSportsDbRateLimitError,
