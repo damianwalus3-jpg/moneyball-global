@@ -83,7 +83,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "), matched_quotes AS (" +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,0 AS matched_via_provider_fixture_id " +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,0 AS matched_via_canonical_fixture_id " +
         "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
         "INNER JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
         "WHERE o.owner_id=? AND o.match_id=t.target_match_id " +
@@ -95,7 +95,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,1 AS matched_via_provider_fixture_id " +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,1 AS matched_via_canonical_fixture_id " +
         "FROM target_matches t " +
         "CROSS JOIN matches canonical INDEXED BY matches_owner_source_external_id_idx " +
         "CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
