@@ -142,7 +142,7 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND lower(trim(COALESCE(m.source,''))) NOT IN ('api-football-global-history','api-football-history') " +
         "AND trim(COALESCE(m.country,''))<>'' AND trim(COALESCE(m.competition,''))<>'' " +
         "AND trim(COALESCE(m.home_team,''))<>'' AND trim(COALESCE(m.away_team,''))<>'' " +
-        "LIMIT 4000",
+        "LIMIT 4001",
       bindings: [JSON.stringify(chunk), safeOwner],
     });
   }
