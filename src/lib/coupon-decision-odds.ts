@@ -162,13 +162,24 @@ export function selectFreshDecisionQuoteForCoupon(
     }
   }
   if (!candidates.length) return null;
-  const selected = selectFreshCouponQuoteForExpectedValue(
-    candidates,
-    probabilityPercent,
-    nowMs,
-    minimumExpectedValue,
-    minimumOdds,
-  );
+  const selected = isGlobalLockedSnapshot
+    ? (() => {
+        const locked = validGlobalLockedPrimary;
+        if (!locked || !Number.isFinite(probabilityPercent) ||
+            probabilityPercent <= 0 || probabilityPercent > 100) return null;
+        const odds = Number(locked.odds);
+        const ev = (probabilityPercent / 100) * odds - 1;
+        if (!Number.isFinite(odds) || odds < minimumOdds ||
+            !Number.isFinite(ev) || ev + Number.EPSILON < minimumExpectedValue) return null;
+        return locked;
+      })()
+    : selectFreshCouponQuoteForExpectedValue(
+        candidates,
+        probabilityPercent,
+        nowMs,
+        minimumExpectedValue,
+        minimumOdds,
+      );
   if (!selected) return null;
 
   return {
