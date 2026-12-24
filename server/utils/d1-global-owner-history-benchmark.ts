@@ -149,12 +149,18 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
   return queries;
 }
 
+export interface GlobalOwnerOddsMatchCandidateReadResult {
+  rows: GlobalOwnerOddsMatchCandidateRow[];
+  truncated_batches: number;
+}
+
 /** Read the bounded owner-scoped ODDS match candidates using the kickoff index. */
 export async function readGlobalOwnerOddsMatchCandidates(
   db: D1DatabaseBinding,
   queries: Array<{ sql: string; bindings: string[] }>,
-): Promise<GlobalOwnerOddsMatchCandidateRow[]> {
+): Promise<GlobalOwnerOddsMatchCandidateReadResult> {
   const output: GlobalOwnerOddsMatchCandidateRow[] = [];
+  let truncatedBatches = 0;
   const statements = queries.map(query => db.prepare(query.sql).bind(...query.bindings));
   for (let offset = 0; offset < statements.length; offset += 20) {
     const batch = statements.slice(offset, offset + 20);
@@ -163,10 +169,12 @@ export async function readGlobalOwnerOddsMatchCandidates(
       throw new Error("GLOBAL_G3_ODDS_MATCH_CANDIDATE_BATCH_FAILED");
     }
     for (const result of results) {
-      output.push(...((result.results ?? []) as unknown as GlobalOwnerOddsMatchCandidateRow[]));
+      const rows = (result.results ?? []) as unknown as GlobalOwnerOddsMatchCandidateRow[];
+      if (rows.length >= 4001) truncatedBatches += 1;
+      output.push(...rows);
     }
   }
-  return output;
+  return { rows: output, truncated_batches: truncatedBatches };
 }
 
 export interface GlobalOwnerOddsMatchLinkResult {
@@ -186,13 +194,14 @@ export interface GlobalOwnerOddsMatchLinkResult {
 export function resolveGlobalOwnerOddsMatchLinks(
   targets: GlobalOwnerOddsMatchCandidateTarget[],
   candidates: GlobalOwnerOddsMatchCandidateRow[],
+  candidateRowsTruncated = false,
 ): GlobalOwnerOddsMatchLinkResult {
   const targetById = new Map(targets.map(target => [String(target.id), target]));
   const byTarget = new Map<string, Set<string>>();
   const ambiguous = new Set<string>();
   // The SQL reads one row beyond its hard cap. If the cap was reached, do not
   // resolve any partial candidate set because a second match may be hidden.
-  if (candidates.length >= 4001) {
+  if (candidateRowsTruncated) {
     return {
       oddsMatchIdsByTarget: new Map(),
       candidate_rows_read: candidates.length,
