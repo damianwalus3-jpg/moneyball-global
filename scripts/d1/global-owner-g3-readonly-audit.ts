@@ -325,8 +325,12 @@ async function main(): Promise<void> {
     : [];
   const oddsMatchCandidateQueries = buildGlobalOwnerOddsMatchCandidateQueries(ownerId, oddsMatchCandidateTargets);
   auditStage = "ODDS_MATCH_CANDIDATES";
-  const oddsMatchCandidates = await readGlobalOwnerOddsMatchCandidates(oddsDb, oddsMatchCandidateQueries);
-  const oddsMatchLinks = resolveGlobalOwnerOddsMatchLinks(oddsMatchCandidateTargets, oddsMatchCandidates);
+  const oddsMatchCandidateRead = await readGlobalOwnerOddsMatchCandidates(oddsDb, oddsMatchCandidateQueries);
+  const oddsMatchLinks = resolveGlobalOwnerOddsMatchLinks(
+    oddsMatchCandidateTargets,
+    oddsMatchCandidateRead.rows,
+    oddsMatchCandidateRead.truncated_batches > 0,
+  );
   const marketQueries = !sourceRowsTruncated && g3TargetRows.length
     ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => ({
       id: String(row.id ?? ""),
