@@ -357,7 +357,9 @@ jobs:
           for plan, index_name, expected_lookup, search_detail in required:
               if index_name not in plan or search_detail not in plan or expected_lookup not in plan:
                   raise SystemExit(f"FAIL: GLOBAL G3 lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
-          if "SCAN m" in candidate_plan or "SCAN o" in candidate_plan or "SCAN provider_odds" in match_plan + metadata_plan + fixture_plan:
+          import re
+          all_plans = "\\n".join((match_plan, candidate_plan, metadata_plan, fixture_plan))
+          if re.search(r"(?m)^SCAN (?:m|o|matches|provider_odds)(?:\\s|$)", all_plans):
               raise SystemExit("FAIL: GLOBAL G3 lookup unexpectedly scans matches/provider_odds instead of using owner indexes")
 
           print("PASS: G3 owner+match, ODDS match metadata link, owner+kickoff candidate reconciliation, and provider fixture fallback all use selective indexes")
