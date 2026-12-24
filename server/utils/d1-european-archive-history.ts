@@ -245,7 +245,7 @@ function archiveHistoryTargetsSql(maxMatchesPerTeam: number): string {
       "SELECT *,ROW_NUMBER() OVER (PARTITION BY target_id,country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
       "FROM appearances" +
     ") " +
-    "SELECT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
+    "SELECT DISTINCT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
       "home_team,away_team,fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
     "FROM ranked WHERE team_rank<=" + safeMaxMatches + " " +
     "ORDER BY target_id,kickoff_at DESC,fixture_id DESC"
