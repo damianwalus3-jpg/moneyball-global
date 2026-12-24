@@ -130,6 +130,7 @@ export default defineHandler(async (event) => {
       owner_market_odds_match_rejected_competition_candidates: oddsMatchLinks.rejected_competition_candidates,
       owner_market_odds_match_rejected_both_scope_candidates: oddsMatchLinks.rejected_both_scope_candidates,
       owner_market_odds_match_scope_mismatch_samples: oddsMatchLinks.scope_mismatch_samples,
+      owner_market_odds_match_team_name_mismatch_samples: oddsMatchLinks.team_name_mismatch_samples,
       owner_market_odds_match_rejected_home_team_candidates: oddsMatchLinks.rejected_home_team_candidates,
       owner_market_odds_match_rejected_away_team_candidates: oddsMatchLinks.rejected_away_team_candidates,
       owner_market_odds_match_rejected_kickoff_candidates: oddsMatchLinks.rejected_kickoff_candidates,
