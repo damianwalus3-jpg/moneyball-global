@@ -1,9 +1,6 @@
 name: Moneyball GLOBAL owner G3 read-only audit
 
 on:
-  workflow_run:
-    workflows: ["Deploy Moneyball Global to Cloudflare Workers"]
-    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -15,13 +12,12 @@ concurrency:
 
 jobs:
   audit:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout deployed source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
