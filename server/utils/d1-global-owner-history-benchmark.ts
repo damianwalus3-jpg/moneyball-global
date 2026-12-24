@@ -11,7 +11,12 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_sh
 export const GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES = 60;
 export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
 export const GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS = 730;
-export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 240;
+/**
+ * The authenticated GLOBAL history import can exceed the old 240-row diagnostic cap.
+ * Keep the G3 extraction bounded, but large enough to evaluate the recent 500+
+ * owner-verified results observed in production without falsely marking the sample truncated.
+ */
+export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 1000;
 
 export const GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
