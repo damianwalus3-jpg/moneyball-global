@@ -162,7 +162,8 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(t.target_kickoff_at,'-14 days') " +
         "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(t.target_kickoff_at) " +
-        "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker))" +
+        "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) " +
+        "HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3" +
         ") quote_triplet " +
         "WHERE timestamp_1 IS NOT NULL AND timestamp_x IS NOT NULL AND timestamp_2 IS NOT NULL " +
         "AND julianday(MAX(timestamp_1,timestamp_x,timestamp_2))-julianday(MIN(timestamp_1,timestamp_x,timestamp_2))<=1.0/24.0) " +
