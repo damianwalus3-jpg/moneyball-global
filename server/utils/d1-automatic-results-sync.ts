@@ -1032,7 +1032,7 @@ export function buildD1PendingPredictionMatchIdsQueries(
   const predictionScope = scope === "global"
     ? " AND " + globalPrediction
     : " AND NOT (" + globalPrediction + ")";
-  const from = " FROM predictions INDEXED BY predictions_pending_match_coverage_idx ";
+  const from = " FROM predictions INDEXED BY predictions_settlement_match_coverage_idx ";
   const where =
     "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') " +
     "AND match_id IS NOT NULL" + predictionScope;
