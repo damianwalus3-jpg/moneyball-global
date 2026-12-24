@@ -548,35 +548,43 @@ export default defineHandler(async (event) => {
     const baseTime = Date.now();
     for (const [couponIndex, ids] of input.coupons.entries()) {
       const selected = ids.map((id) => predictionById.get(id)!);
-      const selectedWithQuotes = selected.map((prediction) => ({
+      const selectedQuoteRows = selected.map((prediction) => ({
         prediction,
-        quote: currentQuoteByPredictionId.get(prediction.id)!,
+        quote: currentQuoteByPredictionId.get(prediction.id) ?? null,
+      }));
+      if (selectedQuoteRows.some((item) => !item.quote)) {
+        return jsonResponse({
+          ok: false,
+          error: "ODDS_SNAPSHOT_MISSING",
+          message: "Nie można utworzyć kuponu: przynajmniej jedna noga nie ma zapisanego, potwierdzonego snapshotu kursu.",
+        }, 409);
+      }
+      const selectedWithQuotes = selectedQuoteRows.map(({ prediction, quote }) => ({
+        prediction,
+        quote: quote!,
         oddsSnapshot: buildCouponLegOddsSnapshot({
-          ...currentQuoteByPredictionId.get(prediction.id)!,
-          sourceUrl: currentQuoteByPredictionId.get(prediction.id)!.sourceUrl,
+          ...quote!,
+          sourceUrl: quote!.sourceUrl,
           scanScope: input.options.scanScope,
         }),
         effectiveProbability: effectiveProbabilityByPredictionId.get(prediction.id) ?? Number(prediction.probability),
         calibration: calibrationDecisionByPredictionId.get(prediction.id) ?? null,
       }));
-      if (selectedWithQuotes.some((item) => !item.quote)) {
-        return jsonResponse({ ok: false, error: "ODDS_NOT_CURRENT" }, 409);
-      }
-      const odds = calculateCouponOdds(selectedWithQuotes.map((item) => item.quote.odds));
+      const odds = calculateCouponOdds(selectedWithQuotes.map((item) => item.oddsSnapshot.odds));
       if (input.options.couponType === "JACKPOT" && odds != null && odds < 2.8) {
         return jsonResponse({
           ok: false,
           error: "JACKPOT_ODDS_TOO_LOW",
-          message: "AKO JACKPOT jest poniżej 2,80. Generator musi dodać kolejne zdarzenie; nie odrzucaj żadnej z dotychczasowych nóg.",
+          message: "AKO JACKPOT z zapisanych kursów jest poniżej 2,80. Generator musi dodać kolejne zdarzenie; nie odrzucaj żadnej z dotychczasowych nóg.",
         }, 409);
       }
       if (input.options.couponType === "JACKPOT" && odds != null && odds > 3.0) {
-        const excluded = selectedWithQuotes.reduce((best, item) => item.quote.odds > best.quote.odds ? item : best);
+        const excluded = selectedWithQuotes.reduce((best, item) => item.oddsSnapshot.odds > best.oddsSnapshot.odds ? item : best);
         return jsonResponse({
           ok: false,
           error: "JACKPOT_ODDS_TOO_HIGH",
           prediction_id: excluded.prediction.id,
-          message: "AKO JACKPOT przekracza 3,00. Generator usuwa nogę z najwyższym kursem i ponawia dobór.",
+          message: "AKO JACKPOT z zapisanych kursów przekracza 3,00. Generator usuwa nogę z najwyższym kursem i ponawia dobór.",
         }, 409);
       }
       const potentialReturn = calculateCouponPotentialReturn(input.options.stake, odds);
