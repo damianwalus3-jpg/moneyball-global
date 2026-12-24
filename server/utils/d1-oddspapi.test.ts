@@ -159,6 +159,7 @@ describe("OddsPapi active subscription and quota validation", () => {
       {
         subscription_id: "sub-current",
         is_active: true,
+        price: null,
         request_limit: 500,
         request_count: 123,
         bookmakers: { "bwin.be": {}, "unibet.be": {} },
@@ -170,11 +171,47 @@ describe("OddsPapi active subscription and quota validation", () => {
   it("uses the explicitly current active subscription and its exact quota", () => {
     expect(resolveOddsPapiAccountAccess(account)).toEqual({
       subscription_id: "sub-current",
+      subscription_price: null,
+      is_free_plan: true,
       request_limit: 500,
       request_count: 123,
       bookmaker_slugs: ["bwin.be", "unibet.be"],
       sport_ids: [10, 11],
     });
+  });
+
+  it("accepts an explicitly free active soccer plan without a payment price", () => {
+    const current = account.subscriptions[1]!;
+    const resolved = resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, price: null }],
+    });
+    expect(resolved?.is_free_plan).toBe(true);
+    expect(resolved?.subscription_price).toBeNull();
+  });
+
+  it("identifies zero-price plans as free and positive-price plans as paid", () => {
+    const current = account.subscriptions[1]!;
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, price: 0 }],
+    })?.is_free_plan).toBe(true);
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, price: 19.99 }],
+    })?.is_free_plan).toBe(false);
+  });
+
+  it("rejects a missing or malformed plan price instead of assuming free access", () => {
+    const current = account.subscriptions[1]!;
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, price: undefined }],
+    })).toBeNull();
+    expect(resolveOddsPapiAccountAccess({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...current, price: "0" }],
+    })).toBeNull();
   });
 
   it("fails closed when the current subscription is missing or inactive", () => {

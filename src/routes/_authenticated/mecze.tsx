@@ -806,6 +806,9 @@ function Mecze(){
     {globalG3HistoryImportProgress&&!globalG3HistoryImportProgress.key_configured&&<p className="text-[11px] leading-5 text-warning">
      Wymagany jest sekret ODDSPAPI_API_KEY w ustawieniach produkcyjnego Cloudflare Worker. Nie wpisuj klucza do aplikacji ani do czatu.
     </p>}
+    {globalG3HistoryImportProgress?.provider_plan==="FREE"&&<p className="text-[11px] leading-5 text-success">
+     Darmowy plan potwierdzony · limit katalogu {globalG3HistoryImportProgress.provider_request_limit} zapytań · wykorzystano przy starcie {globalG3HistoryImportProgress.provider_request_count_at_init} · bukmacherzy: {globalG3HistoryImportProgress.provider_bookmakers.join(", ")}. Historia kursów nie zużywa limitu.
+    </p>}
     {globalG3HistoryImportProgress&&globalG3HistoryImportProgress.key_configured&&<p className="text-[11px] leading-5 text-muted-foreground">
      {globalG3HistoryImportProgress.note} · triplet-y kompletne: {globalG3HistoryImportProgress.fixtures_with_triplets} · niekompletne: {globalG3HistoryImportProgress.fixtures_without_triplets}.
     </p>}

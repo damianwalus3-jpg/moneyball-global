@@ -83,6 +83,10 @@ type HistoricalImportPlan = {
   fixtures: PlanFixture[];
   fixture_cursor: number;
   bookmaker_slugs: string[];
+  provider_plan?: "FREE";
+  provider_subscription_price?: number | null;
+  provider_request_limit?: number;
+  provider_request_count_at_init?: number;
   market: OddsPapiHistoricalMarketDefinition;
   stats: {
     tournaments_queried: number;
@@ -263,6 +267,11 @@ function publicProgress(
     fixtures_without_triplets: plan?.stats.fixtures_without_triplets ?? 0,
     quotes_saved: plan?.stats.quotes_saved ?? importedRows,
     provider_errors: plan?.stats.provider_errors ?? 0,
+    provider_plan: plan?.provider_plan ?? "not_checked",
+    provider_subscription_price: plan?.provider_subscription_price ?? null,
+    provider_request_limit: plan?.provider_request_limit ?? null,
+    provider_request_count_at_init: plan?.provider_request_count_at_init ?? null,
+    provider_bookmakers: plan?.bookmaker_slugs ?? [],
     updated_at: plan?.updated_at ?? null,
     note: !keyConfigured
       ? "Brak skonfigurowanego ODDSPAPI_API_KEY w sekretach Cloudflare Worker."
@@ -478,6 +487,9 @@ export default defineHandler(async (event) => {
       const accountPayload = await fetchOddsPapi("/account", apiKey);
       const account = resolveOddsPapiAccountAccess(accountPayload);
       if (!account) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
+      if (!account.is_free_plan) {
+        throw new Error("ODDSPAPI_PAID_PLAN_NOT_ALLOWED");
+      }
       const belgianAlternatives = new Set([
         "unibet.be",
         "betfirst.be",
@@ -531,6 +543,10 @@ export default defineHandler(async (event) => {
         fixtures: [],
         fixture_cursor: 0,
         bookmaker_slugs: bookmakerSlugs,
+        provider_plan: "FREE",
+        provider_subscription_price: account.subscription_price,
+        provider_request_limit: account.request_limit,
+        provider_request_count_at_init: account.request_count,
         market,
         stats: {
           tournaments_queried: 0,
@@ -687,7 +703,9 @@ export default defineHandler(async (event) => {
       ok: false,
       error: detail.includes("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED")
         ? "ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED"
-        : "ODDSPAPI_G3_IMPORT_FAILED",
+        : detail.includes("ODDSPAPI_PAID_PLAN_NOT_ALLOWED")
+          ? "ODDSPAPI_PAID_PLAN_NOT_ALLOWED"
+          : "ODDSPAPI_G3_IMPORT_FAILED",
       message: detail.slice(0, 220),
     }, 503);
   }

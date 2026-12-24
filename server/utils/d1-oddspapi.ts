@@ -6,6 +6,9 @@ export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
 
 export interface OddsPapiAccountAccess {
   subscription_id: string;
+  /** Null/zero is the explicit free plan; paid subscriptions are never used by Moneyball. */
+  subscription_price: number | null;
+  is_free_plan: boolean;
   request_limit: number;
   request_count: number;
   bookmaker_slugs: string[];
@@ -41,6 +44,10 @@ export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAcc
 
   const subscriptionId = String(selected["subscription_id"] ?? currentId).trim();
   if (!subscriptionId) return null;
+  const rawPrice = selected["price"];
+  if (rawPrice !== null &&
+      (typeof rawPrice !== "number" || !Number.isFinite(rawPrice) || rawPrice < 0)) return null;
+  const subscriptionPrice = rawPrice as number | null;
   const requestLimit = selected["request_limit"];
   const requestCount = selected["request_count"];
   if (typeof requestLimit !== "number" || !Number.isSafeInteger(requestLimit) || requestLimit <= 0 ||
@@ -60,6 +67,8 @@ export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAcc
 
   return {
     subscription_id: subscriptionId,
+    subscription_price: subscriptionPrice,
+    is_free_plan: subscriptionPrice === null || subscriptionPrice === 0,
     request_limit: requestLimit,
     request_count: requestCount,
     bookmaker_slugs: bookmakerSlugs,
