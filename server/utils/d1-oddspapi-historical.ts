@@ -105,7 +105,10 @@ export function parseOddsPapiHistoricalTriplets(
   if (!allowed.size || !market.marketId) return [];
 
   const catalogue = new Map(market.outcomes.map(outcome => {
-    const mapped = mapOddsPapiSelection(market, outcome.outcomeName);
+    const mapped = mapOddsPapiSelection(
+      { marketType: market.marketType, marketName: market.marketName, period: market.period },
+      outcome.outcomeName,
+    );
     return [outcome.outcomeId, { ...outcome, selection: mapped?.selection ?? "" }];
   }));
   const output: OddsPapiHistoricalQuote[] = [];
