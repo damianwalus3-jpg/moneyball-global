@@ -2,6 +2,12 @@ name: Moneyball GLOBAL owner G3 read-only audit
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "server/utils/d1-global-owner-history-benchmark.ts"
+      - "server/routes/api/d1/scan/global-model-validation.get.ts"
+      - "scripts/d1/global-owner-g3-readonly-audit.ts"
 
 permissions:
   contents: read
