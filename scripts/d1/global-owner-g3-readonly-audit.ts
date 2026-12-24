@@ -88,28 +88,36 @@ class CloudflareRestDatabase implements D1DatabaseBinding {
   }
 
   async batch(statements: D1Statement[]): Promise<D1Result[]> {
-    const batch = statements.map(statement => {
+    // The audit runs through Cloudflare's administrative REST API, not the
+    // Workers binding. Keep each REST call to one SQL statement and limit
+    // concurrency to five so result envelopes are unambiguous and API load stays low.
+    const normalized = statements.map(statement => {
       if (!(statement instanceof CloudflareRestStatement)) {
         throw new Error("D1_UNSUPPORTED_STATEMENT");
       }
       return statement.toQuery();
     });
-    const results = await callD1(this.databaseId, { batch });
-    if (results.length !== statements.length) {
-      throw new Error("D1_BATCH_RESULT_COUNT_MISMATCH");
+    const output: D1Result[] = [];
+    for (let offset = 0; offset < normalized.length; offset += 5) {
+      const group = normalized.slice(offset, offset + 5);
+      const groupResults = await Promise.all(group.map(async query => {
+        const response = await callD1(this.databaseId, query);
+        const item = response[0];
+        if (!item || item.success !== true) {
+          const detail = String(item?.error ?? "D1_QUERY_ITEM_FAILED")
+            .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, "[id]")
+            .slice(0, 180);
+          throw new Error("D1_SINGLE_QUERY_FAILED:" + detail);
+        }
+        return {
+          success: true,
+          results: item.results ?? [],
+          meta: item.meta,
+        };
+      }));
+      output.push(...groupResults);
     }
-    const failedIndex = results.findIndex(item => item.success !== true);
-    if (failedIndex >= 0) {
-      const detail = String(results[failedIndex]?.error ?? "NO_ITEM_ERROR_DETAIL")
-        .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, "[id]")
-        .slice(0, 180);
-      throw new Error("D1_BATCH_ITEM_FAILED_" + failedIndex + ":" + detail);
-    }
-    return results.map(item => ({
-      success: true,
-      results: item.results ?? [],
-      meta: item.meta,
-    }));
+    return output;
   }
 }
 
