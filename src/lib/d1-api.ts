@@ -249,13 +249,12 @@ export interface D1GlobalModelValidationResponse {
   owner_market_quote_rows_read: number;
   owner_market_quote_rows_linked_by_odds_match_metadata: number;
   owner_market_quote_rows_linked_by_provider_fixture_id: number;
-  owner_market_odds_match_candidate_rows_read: number;
-  owner_market_odds_match_targets_linked: number;
-  owner_market_odds_match_targets_ambiguous: number;
-  owner_market_odds_match_rejected_scope_candidates: number;
+  owner_market_odds_archive_match_rows_read: number;
+  owner_market_odds_match_team_pair_candidates: number;
+  owner_market_odds_match_scope_match_candidates: number;
+  owner_market_odds_match_scope_mismatch_candidates: number;
   owner_market_odds_match_rejected_country_candidates: number;
   owner_market_odds_match_rejected_competition_candidates: number;
-  owner_market_odds_match_rejected_both_scope_candidates: number;
   owner_market_odds_match_scope_mismatch_samples: Array<{
     target_country: string;
     odds_country: string;
@@ -278,12 +277,22 @@ export interface D1GlobalModelValidationResponse {
     away_shared_tokens: string[];
     count: number;
   }>;
-  owner_market_odds_match_rejected_home_team_candidates: number;
-  owner_market_odds_match_rejected_away_team_candidates: number;
-  owner_market_odds_match_home_team_match_candidates: number;
-  owner_market_odds_match_away_team_match_candidates: number;
-  owner_market_odds_match_both_team_name_match_candidates: number;
   owner_market_odds_match_rejected_kickoff_candidates: number;
+  owner_market_odds_match_kickoff_mismatch_samples: Array<{
+    target_home_team: string;
+    target_away_team: string;
+    odds_home_team: string;
+    odds_away_team: string;
+    target_country: string;
+    odds_country: string;
+    target_competition: string;
+    odds_competition: string;
+    kickoff_delta_hours: number;
+    odds_kickoff_at: string;
+    count: number;
+  }>;
+  owner_market_odds_match_targets_linked: number;
+  owner_market_odds_match_targets_ambiguous: number;
   owner_market_odds_match_candidates_truncated: boolean;
   owner_has_any_saved_market_quotes: boolean;
   owner_market_complete_bookmaker_triplets: number;
