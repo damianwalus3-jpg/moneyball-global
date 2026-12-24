@@ -33,7 +33,7 @@ export interface GlobalOwnerMarketQuoteRow {
   price_timestamp?: string | null;
   provider_polled_at?: string | null;
   captured_at?: string | null;
-  /** 1 when the quote was safely linked through the API-Football provider fixture ID. */
+  /** 1 when the quote was safely linked through its original provider fixture ID. */
   matched_via_provider_fixture_id?: number | boolean | null;
 }
 
@@ -83,7 +83,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "), matched_quotes AS (" +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,0 AS matched_via_canonical_fixture_id " +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,0 AS matched_via_provider_fixture_id " +
         "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
         "INNER JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
         "WHERE o.owner_id=? AND o.match_id=t.target_match_id " +
@@ -95,7 +95,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,1 AS matched_via_canonical_fixture_id " +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,1 AS matched_via_provider_fixture_id " +
         "FROM target_matches t " +
         "CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx " +
         "WHERE t.target_source='API-Football-Global-History' " +
