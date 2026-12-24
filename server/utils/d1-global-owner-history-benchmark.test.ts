@@ -141,7 +141,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
     expect(queries[0]?.sql).not.toContain("o.provider IN ('MoviOdds','API-Football')");
-    expect(queries[0]?.sql).not.toContain("o.provider_fixture_id=t.target_external_id");
+    expect(queries[0]?.sql).toContain("o.provider='API-Football'");
+    expect(queries[0]?.sql).toContain("json_array_length(t.target_odds_match_ids)=0");
+    expect(queries[0]?.sql).not.toContain("o.provider='MoviOdds' AND o.provider_fixture_id=t.target_external_id");
     const targets = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;odds_match_ids:string[]}>;
     expect(targets).toEqual([expect.objectContaining({
       id:"history-import-internal-id",
@@ -319,7 +321,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
     expect(queries[0]?.sql).not.toContain("o.provider IN ('MoviOdds','API-Football')");
-    expect(queries[0]?.sql).not.toContain("o.provider_fixture_id=t.target_external_id");
+    expect(queries[0]?.sql).toContain("o.provider='API-Football'");
+    expect(queries[0]?.sql).toContain("json_array_length(t.target_odds_match_ids)=0");
+    expect(queries[0]?.sql).not.toContain("o.provider='MoviOdds' AND o.provider_fixture_id=t.target_external_id");
     const targets = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;odds_match_ids:string[]}>;
     expect(targets).toEqual([expect.objectContaining({
       id:"history-import-internal-id",
