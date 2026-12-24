@@ -480,7 +480,7 @@ describe("shared European archive history integration", () => {
     ]);
   });
 
-  it("surfaces a rejected target batch without multiplying D1 subrequests", async () => {
+  it("classifies D1 resource-window overloads without exposing target fixture IDs or retrying", async () => {
     let batchCalls = 0;
     const db = {
       prepare(sql: string) {
@@ -493,18 +493,25 @@ describe("shared European archive history integration", () => {
           },
         };
       },
-      async batch(input: Array<{ sql: string; values: unknown[] }>) {
+      async batch(_input: Array<{ sql: string; values: unknown[] }>) {
         batchCalls += 1;
-        throw new Error("D1_ERROR: simulated batch resource limit");
+        throw new Error("D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window");
       },
     } as unknown as D1DatabaseBinding;
 
-    await expect(readD1EuropeanArchiveHistoryPerTarget(db, [
-      { fixture_id: 201, country: "England", home_team: "Arsenal", away_team: "Chelsea", kickoff_at: "2026-12-10T20:00:00.000Z" },
-      { fixture_id: 202, country: "England", home_team: "Arsenal", away_team: "Liverpool", kickoff_at: "2026-12-12T20:00:00.000Z" },
-    ])).rejects.toThrow("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:201,202:D1_ERROR: simulated batch resource limit");
+    let failure = "";
+    try {
+      await readD1EuropeanArchiveHistoryPerTarget(db, [
+        { fixture_id: 201, country: "England", home_team: "Arsenal", away_team: "Chelsea", kickoff_at: "2026-12-10T20:00:00.000Z" },
+        { fixture_id: 202, country: "England", home_team: "Arsenal", away_team: "Liverpool", kickoff_at: "2026-12-12T20:00:00.000Z" },
+      ]);
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
 
+    expect(failure).toBe("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:D1_RESOURCE_LIMIT");
+    expect(failure).not.toContain("201");
+    expect(failure).not.toContain("202");
     expect(batchCalls).toBe(1);
   });
-
 });
