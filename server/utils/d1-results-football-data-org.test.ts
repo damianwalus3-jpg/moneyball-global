@@ -76,6 +76,9 @@ describe("football-data.org independent result feed", () => {
     expect(parseFootballDataOrgMatches({ matches: [fixture] }, [
       match, { ...match, id: "canonical-2" },
     ])).toEqual([]);
+    expect(parseFootballDataOrgMatches({ matches: [fixture] }, [
+      match, { ...match, id: "other-owner-match", owner_id: "owner-2" },
+    ])).toHaveLength(1);
   });
 
   it("maps postponed and cancelled games to void only after exact unique matching", () => {
