@@ -148,6 +148,7 @@ export interface CouponLeg {
   odds_captured_at?: string | null;
   odds_provider_polled_at?: string | null;
   odds_price_timestamp?: string | null;
+  odds_source_url?: string | null;
   odds_snapshot_policy?: string | null;
 }
 
