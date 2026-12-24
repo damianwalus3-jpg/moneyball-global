@@ -121,6 +121,7 @@ export default defineHandler(async (event) => {
       owner_market_odds_match_candidate_rows_read: oddsMatchLinks.candidate_rows_read,
       owner_market_odds_match_targets_linked: oddsMatchLinks.target_matches_linked,
       owner_market_odds_match_targets_ambiguous: oddsMatchLinks.ambiguous_targets,
+      owner_market_odds_match_candidates_truncated: oddsMatchLinks.candidate_rows_truncated,
       owner_has_any_saved_market_quotes: Boolean(ownerHasAnySavedQuotes),
       owner_market_complete_bookmaker_triplets: marketEvidence.complete_bookmaker_triplets,
       owner_market_rejected_quote_rows: marketEvidence.rejected_quote_rows,
