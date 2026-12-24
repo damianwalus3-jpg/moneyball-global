@@ -470,16 +470,19 @@ function Mecze(){
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
+ const [globalValidationRequested,setGlobalValidationRequested]=useState(false);
  const globalValidationQuery=useQuery({
   queryKey:["d1-global-model-validation"],
   queryFn:fetchD1GlobalModelValidation,
-  enabled:scanScope==="global",
+  enabled:scanScope==="global"&&globalValidationRequested,
   staleTime:5*60_000,
   gcTime:10*60_000,
-  // This owner-scoped report can read many bounded history batches.
-  // Refresh after a scan or when the user returns, not on a background timer.
-  refetchOnWindowFocus:true,
-  refetchOnReconnect:true, });
+  // This owner-scoped report reads bounded archive and odds batches.
+  // Do not run it just by entering GLOBAL or on focus/reconnect; the user
+  // explicitly requests it with the G3 button. Active reports still refresh
+  // after a completed scan through the existing query invalidation.
+  refetchOnWindowFocus:false,
+  refetchOnReconnect:false, });
  const globalG3=globalValidationQuery.data?.report??null;
  const globalG3GateLabel=globalG3?.gate==="PASS"
   ?"ZALICZONA"
@@ -731,18 +734,18 @@ function Mecze(){
     <div className="min-w-0">
      <div className="eyebrow text-primary">Kontrola dopuszczenia · tryb GLOBAL</div>
      <h2 className="mt-1 font-bold">Bramki jakości kuponów GLOBAL</h2>
-     <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">To jest bieżący, tylko do odczytu raport G3 dla zalogowanego konta. Nie wysyła zapytań do dostawców. Samo zaliczenie G3 nie uruchamia kuponów — G4 i G6 są niezależnymi kontrolami.</p>
+     <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Raport G3 jest wykonywany na żądanie: odczytuje historię i zapisane kursy konta, ale nie wysyła zapytań do dostawców. Samo zaliczenie G3 nie uruchamia kuponów — G4 i G6 są niezależnymi kontrolami.</p>
     </div>
     <div className="flex flex-wrap items-center gap-2">
      <Badge variant={GLOBAL_COUPON_GENERATION_ENABLED?"success":"warning"}>{GLOBAL_COUPON_GENERATION_ENABLED?"ZAPIS GLOBAL DOPUSZCZONY":"ZAPIS GLOBAL WYŁĄCZONY"}</Badge>
-     <Button size="sm" variant="outline" onClick={()=>void globalValidationQuery.refetch()} disabled={globalValidationQuery.isFetching}>
+     <Button size="sm" variant="outline" onClick={()=>{if(!globalValidationRequested){setGlobalValidationRequested(true);return;}void globalValidationQuery.refetch();}} disabled={globalValidationQuery.isFetching}>
       <RefreshCw className={globalValidationQuery.isFetching?"animate-spin":""}/>
-      {globalValidationQuery.isFetching?"Odświeżam…":"Odśwież G3"}
+      {globalValidationQuery.isFetching?"Sprawdzam…":globalValidationRequested?"Odśwież G3":"Sprawdź G3"}
      </Button>
     </div>
    </div>
-   {globalValidationQuery.isPending&&!globalValidationQuery.data&&<p className="mt-3 text-xs text-muted-foreground">Pobieram właścicielski raport G3…</p>}
-   {globalValidationQuery.isError&&<div className="mt-3 rounded-lg border border-warning/40 p-3 text-xs text-warning">Nie udało się odczytać raportu G3: {globalValidationQuery.error instanceof Error?globalValidationQuery.error.message:"nieznany błąd"}. Odśwież raport po zalogowaniu do panelu.</div>}
+   {globalValidationRequested&&globalValidationQuery.isPending&&!globalValidationQuery.data&&<p className="mt-3 text-xs text-muted-foreground">Pobieram właścicielski raport G3…</p>}
+   {globalValidationRequested&&globalValidationQuery.isError&&<div className="mt-3 rounded-lg border border-warning/40 p-3 text-xs text-warning">Nie udało się odczytać raportu G3: {globalValidationQuery.error instanceof Error?globalValidationQuery.error.message:"nieznany błąd"}. Odśwież raport po zalogowaniu do panelu.</div>}
    {globalG3&&globalValidationQuery.data&&<div className="mt-3 rounded-lg border border-border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
      <div className="font-semibold text-sm">G3 · chronologiczna walidacja modelu</div>
