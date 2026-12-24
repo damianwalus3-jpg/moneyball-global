@@ -596,6 +596,24 @@ export function resolveGlobalOwnerOddsArchiveLinks(
   const scopeSamples = new Map<string, GlobalOwnerOddsScopeMismatchSample>();
   const teamSamples = new Map<string, GlobalOwnerOddsTeamNameMismatchSample>();
   const kickoffSamples = new Map<string, GlobalOwnerOddsKickoffMismatchSample>();
+  const teamMatchCache = new Map<string, boolean>();
+  const sharedTokensCache = new Map<string, string[]>();
+  const cachedTeamMatch = (left: unknown, right: unknown): boolean => {
+    const key = JSON.stringify([String(left ?? ""), String(right ?? "")]);
+    const cached = teamMatchCache.get(key);
+    if (cached !== undefined) return cached;
+    const matched = teamNamesMatch(left, right);
+    teamMatchCache.set(key, matched);
+    return matched;
+  };
+  const cachedSharedTokens = (left: unknown, right: unknown): string[] => {
+    const key = JSON.stringify([String(left ?? ""), String(right ?? "")]);
+    const cached = sharedTokensCache.get(key);
+    if (cached) return cached;
+    const tokens = sharedMeaningfulTeamTokens(left, right);
+    sharedTokensCache.set(key, tokens);
+    return tokens;
+  };
   let teamPairCandidates = 0;
   let scopeMatchCandidates = 0;
   let scopeMismatchCandidates = 0;
@@ -631,11 +649,11 @@ export function resolveGlobalOwnerOddsArchiveLinks(
 
     const matchingIds = new Set<string>();
     for (const candidate of archiveMatches) {
-      const homeTeamMatches = teamNamesMatch(target.home_team, candidate.odds_home_team);
-      const awayTeamMatches = teamNamesMatch(target.away_team, candidate.odds_away_team);
+      const homeTeamMatches = cachedTeamMatch(target.home_team, candidate.odds_home_team);
+      const awayTeamMatches = cachedTeamMatch(target.away_team, candidate.odds_away_team);
       if (!homeTeamMatches || !awayTeamMatches) {
-        const homeShared = sharedMeaningfulTeamTokens(target.home_team, candidate.odds_home_team);
-        const awayShared = sharedMeaningfulTeamTokens(target.away_team, candidate.odds_away_team);
+        const homeShared = cachedSharedTokens(target.home_team, candidate.odds_home_team);
+        const awayShared = cachedSharedTokens(target.away_team, candidate.odds_away_team);
         if (homeTeamMatches || awayTeamMatches || homeShared.length || awayShared.length) {
           const sample: GlobalOwnerOddsTeamNameMismatchSample = {
             target_home_team: String(target.home_team ?? "").trim(),
