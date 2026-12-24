@@ -8,6 +8,7 @@ import {
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
 import {
+  buildCouponLegOddsSnapshot,
   calculateCouponOdds,
   calculateCouponPotentialReturn,
   parseMoneyballCouponCreateRequest,
@@ -147,6 +148,11 @@ interface AcceptedCouponQuote {
   provider: string;
   bookmaker: string;
   capturedAt: string;
+  providerPolledAt: string | null;
+  priceTimestamp: string | null;
+  sourceUrl: string | null;
+  phase: string;
+  suspended: boolean;
   quoteId: string;
   decidedAt: string;
 }
@@ -454,6 +460,11 @@ export default defineHandler(async (event) => {
             bookmaker: String(coverage["odds_bookmaker"] ?? ""),
             capturedAt: String(coverage["odds_captured_at"] ?? ""),
             quoteId: String(coverage["odds_quote_id"] ?? ("manual:" + prediction.id)),
+            providerPolledAt: coverage["odds_provider_polled_at"] == null ? null : String(coverage["odds_provider_polled_at"]),
+            priceTimestamp: coverage["odds_price_timestamp"] == null ? null : String(coverage["odds_price_timestamp"]),
+            sourceUrl: coverage["odds_source_url"] == null ? null : String(coverage["odds_source_url"]),
+            phase: String(coverage["odds_phase"] ?? "prematch"),
+            suspended: coverage["odds_suspended"] === true || Number(coverage["odds_suspended"]) === 1,
             decidedAt: String(coverage["odds_captured_at"] ?? ""),
           }
         : decisionQuote
@@ -463,6 +474,11 @@ export default defineHandler(async (event) => {
               bookmaker: decisionQuote.bookmaker,
               capturedAt: decisionQuote.capturedAt,
               quoteId: decisionQuote.id,
+              providerPolledAt: decisionQuote.providerPolledAt || null,
+              priceTimestamp: decisionQuote.priceTimestamp || null,
+              sourceUrl: null,
+              phase: decisionQuote.phase,
+              suspended: decisionQuote.suspended,
               decidedAt: decisionQuote.decidedAt,
             }
           : null;
@@ -471,7 +487,7 @@ export default defineHandler(async (event) => {
           ok: false,
           error: "ODDS_NOT_CURRENT",
           prediction_id: predictionId,
-          message: "Brak świeżego snapshotu kursu z decyzji skanu dla dokładnego rynku i selekcji. Uruchom kompletny skan " + (input.options.scanScope === "global" ? "GLOBAL" : "EUROPA") + "; kupon nie będzie szukał ani podmieniał kursu po skanie.",
+          message: "Brak potwierdzonego snapshotu kursu dla dokładnego rynku i selekcji w kompletnym skanie " + (input.options.scanScope === "global" ? "GLOBAL" : "EUROPA") + "; kupon nie będzie szukał ani podmieniał kursu po skanie.",
         }, 409);
       }
       if (input.options.couponType === "JACKPOT" && !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
@@ -535,6 +551,11 @@ export default defineHandler(async (event) => {
       const selectedWithQuotes = selected.map((prediction) => ({
         prediction,
         quote: currentQuoteByPredictionId.get(prediction.id)!,
+        oddsSnapshot: buildCouponLegOddsSnapshot({
+          ...currentQuoteByPredictionId.get(prediction.id)!,
+          sourceUrl: currentQuoteByPredictionId.get(prediction.id)!.sourceUrl,
+          scanScope: input.options.scanScope,
+        }),
         effectiveProbability: effectiveProbabilityByPredictionId.get(prediction.id) ?? Number(prediction.probability),
         calibration: calibrationDecisionByPredictionId.get(prediction.id) ?? null,
       }));
@@ -572,16 +593,19 @@ export default defineHandler(async (event) => {
         return fixture + ": " + quote.odds.toFixed(2) + " (" + quote.provider + " / " +
           quote.bookmaker + "; " + quote.capturedAt + ")";
       }).join(" | ");
-      const quoteEvidenceSnapshot = selectedWithQuotes.map(({ prediction, quote }) => ({
+      const quoteEvidenceSnapshot = selectedWithQuotes.map(({ prediction, quote, oddsSnapshot }) => ({
         match_id: prediction.match_id,
         prediction_id: prediction.id,
-        odds: quote.odds,
-        provider: quote.provider,
-        bookmaker: quote.bookmaker,
-        captured_at: quote.capturedAt,
-        decision_quote_id: quote.quoteId,
+        odds: oddsSnapshot.odds,
+        provider: oddsSnapshot.odds_source,
+        bookmaker: oddsSnapshot.odds_bookmaker,
+        captured_at: oddsSnapshot.odds_captured_at,
+        provider_polled_at: oddsSnapshot.odds_provider_polled_at,
+        price_timestamp: oddsSnapshot.odds_price_timestamp,
+        source_url: oddsSnapshot.odds_source_url,
+        decision_quote_id: oddsSnapshot.odds_quote_id,
         decision_at: quote.decidedAt,
-        quote_policy: "SAME_SCAN_DECISION_SNAPSHOT",
+        quote_policy: oddsSnapshot.odds_snapshot_policy,
       }));
       const calibrationEvidence = selectedWithQuotes
         .filter((item) => (item.calibration?.haircut_percentage_points ?? 0) > 0)
@@ -593,6 +617,9 @@ export default defineHandler(async (event) => {
         ).join(" | ");
       const couponNotes = [
         input.options.scanScope === "global" ? "GLOBAL_COUPON_SCOPE_V1" : "",
+        input.options.scanScope === "global"
+          ? "GLOBAL_PRICE_LOCK_V1: first confirmed pre-match odds snapshot is immutable after capture; later scans do not reprice saved predictions or coupon legs."
+          : "EUROPA_PRICE_SNAPSHOT_V1: the saved coupon leg uses the exact bookmaker price selected by its scan.",
         input.options.notes?.trim() ?? "",
         "EV i łączne P kuponu liczone po korekcie historycznej wiarygodności rynku; źródłowe P prognozy pozostaje niezmienione.",
         calibrationEvidence ? "COUPON_MARKET_CALIBRATION_V1: " + calibrationEvidence : "",
@@ -632,15 +659,23 @@ export default defineHandler(async (event) => {
         const { prediction, quote } = item;
         statements.push(db.prepare(
           "INSERT INTO coupon_legs " +
-            "(id, owner_id, coupon_id, prediction_id, leg_number, odds, status, created_at, match_id, prediction_type, pick, probability, result_status) " +
-            "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'pending')",
+            "(id, owner_id, coupon_id, prediction_id, leg_number, odds, odds_source, odds_bookmaker, odds_quote_id, odds_captured_at, odds_provider_polled_at, odds_price_timestamp, odds_source_url, odds_snapshot_policy, status, created_at, match_id, prediction_type, pick, probability, result_status) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'pending')",
         ).bind(
           crypto.randomUUID(),
           user.id,
           couponId,
           prediction.id,
           legIndex + 1,
-          quote.odds,
+          item.oddsSnapshot.odds,
+          item.oddsSnapshot.odds_source,
+          item.oddsSnapshot.odds_bookmaker,
+          item.oddsSnapshot.odds_quote_id,
+          item.oddsSnapshot.odds_captured_at,
+          item.oddsSnapshot.odds_provider_polled_at,
+          item.oddsSnapshot.odds_price_timestamp,
+          item.oddsSnapshot.odds_source_url,
+          item.oddsSnapshot.odds_snapshot_policy,
           createdAt,
           prediction.match_id,
           prediction.market,
