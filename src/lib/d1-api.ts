@@ -177,6 +177,7 @@ export interface D1HealthResponse {
   auth_crypto_ready: boolean;
   api_football_key_configured: boolean;
   highlightly_api_key_configured?: boolean;
+  football_data_org_token_configured?: boolean;
   oddspapi_key_configured?: boolean;
   production_cutover: boolean;
   user_data_migrated: boolean;
