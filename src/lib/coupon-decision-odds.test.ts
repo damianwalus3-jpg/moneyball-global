@@ -99,6 +99,40 @@ describe("calibrated coupon EV preflight", () => {
     expect(assessFreshCouponDecisionCandidate(europe,80,"MEGA",now).reason).toBe("NO_FRESH_DECISION_QUOTE");
   });
 
+  it("never reprices a GLOBAL pick from later-scan alternatives after its first quote is locked", () => {
+    const global = prediction(2.1, [
+      quote("primary", 2.1),
+      quote("pinnacle-later-scan", 3.4),
+    ]);
+    Object.assign(global.data_coverage, {
+      global_analysis_only: true,
+      decision_quote_id: "primary",
+      decision_quote_odds: 2.1,
+      decision_quote_bookmaker: "Unibet",
+      decision_quote_source: "API-Football",
+    });
+    const result = assessFreshCouponDecisionCandidate(global, 80, "MEGA", now);
+    expect(result.eligible).toBe(true);
+    expect(result.quote?.id).toBe("primary");
+    expect(result.quote?.odds).toBe(2.1);
+    expect(result.ev_percent).toBeCloseTo(68, 8);
+  });
+
+  it("fails closed when the original GLOBAL locked price is invalid instead of switching to a later quote", () => {
+    const global = prediction(2.1, [
+      quote("primary", 2.1),
+      quote("pinnacle-later-scan", 3.4),
+    ]);
+    Object.assign(global.data_coverage, {
+      global_analysis_only: true,
+      decision_quote_id: "primary",
+      decision_quote_provider_polled_at: "invalid-timestamp",
+    });
+    const result = assessFreshCouponDecisionCandidate(global, 80, "MEGA", now);
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe("NO_FRESH_DECISION_QUOTE");
+  });
+
   it("rejects stale scan snapshots instead of switching to arbitrary stored prices", () => {
     const stale = prediction(2.1);
     stale.data_coverage.decision_quote_decided_at = "2026-12-22T03:59:00.000Z";
