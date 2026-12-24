@@ -2,6 +2,7 @@ export const D1_RESULT_PROVIDERS = [
   "API-Football",
   "FootyNomad",
   "ESPN",
+  "FootballDataOrg",
   "Highlightly",
   "OpenLigaDB",
   "OpenMatchday",

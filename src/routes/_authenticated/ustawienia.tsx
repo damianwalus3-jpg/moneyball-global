@@ -250,6 +250,16 @@ function Ustawienia() {
                 <span className={report.ok ? "text-success" : "text-warning"}>HTTP {report.http_status ?? "—"}</span>
               </div>
               <div className="mt-1 text-xs text-muted-foreground">API-Football fallback w Workerze: {report.api_football_key_configured ? "skonfigurowany" : "brak (skan z przeglądarki używa klucza lokalnego)"} · Kryptografia sesji: {report.auth_crypto_ready ? "OK" : "błąd"}</div>
+              <div className="mt-2 rounded-md border border-border p-2 text-xs">
+                <b>Rezerwowe źródło wyników: football-data.org</b>
+                <div className="mt-1 text-muted-foreground">Token: {report.football_data_org_token_configured ? "skonfigurowany" : "brak"} · Darmowy plan obejmuje 12 rozgrywek, a wyniki mogą być opóźnione.</div>
+                {!report.football_data_org_token_configured&&(
+                  <div className="mt-1 flex flex-wrap gap-3">
+                    <a className="text-primary underline underline-offset-2" href="https://www.football-data.org/client/register" target="_blank" rel="noreferrer">Załóż darmowe konto i pobierz token</a>
+                    <a className="text-primary underline underline-offset-2" href="https://github.com/damianwalus3-jpg/moneyball-global/blob/main/docs/FOOTBALL_DATA_ORG_FREE_RESULT_FALLBACK.md" target="_blank" rel="noreferrer">Instrukcja dodania sekretu</a>
+                  </div>
+                )}
+              </div>
               <div className="mt-1 text-xs text-muted-foreground">Dane właściciela: {report.user_data_migrated ? "zweryfikowane" : "niezweryfikowane"} · Archiwum kursów: {report.provider_odds_migrated ? "zweryfikowane" : "niezweryfikowane"} · Production cutover: {report.production_cutover ? "zakończony" : "niezatwierdzony"}</div>
               {report.migration_markers && (
                 <div className="mt-1 text-xs text-muted-foreground">

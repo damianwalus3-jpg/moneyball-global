@@ -7,6 +7,7 @@ describe("shared D1 result provider registry", () => {
       "API-Football",
       "FootyNomad",
       "ESPN",
+      "FootballDataOrg",
       "Highlightly",
       "OpenLigaDB",
       "OpenMatchday",

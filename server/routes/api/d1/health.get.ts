@@ -363,6 +363,7 @@ export default defineHandler(async (event) => {
     result_providers: [...D1_RESULT_PROVIDERS],
     paused_result_providers: [...D1_PAUSED_RESULT_PROVIDERS],
     highlightly_api_key_configured: Boolean(env.HIGHLIGHTLY_API_KEY),
+    football_data_org_token_configured: Boolean(env.FOOTBALL_DATA_ORG_TOKEN?.trim()),
     result_provider_policy: "dual-source-agreement-required",
     oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
     auth_crypto_error: authCryptoError,

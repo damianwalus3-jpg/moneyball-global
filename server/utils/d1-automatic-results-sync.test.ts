@@ -508,6 +508,21 @@ describe("independent alternate pair confirmation when both primary feeds are mi
     });
   });
 
+  it("uses FootballDataOrg as a distinct non-API-Football confirmation source", () => {
+    expect(confirmD1IndependentAlternatePair(match, [
+      { fixtures: [fixture("FootballDataOrg")] },
+      { fixtures: [fixture("OpenLigaDB")] },
+    ])).toMatchObject({
+      result: { home: 2, away: 1, status: "finished" },
+      confirmedBy: "FootballDataOrg+OpenLigaDB",
+      failure: null,
+    });
+    expect(confirmD1IndependentAlternatePair(match, [
+      { fixtures: [fixture("FootballDataOrg")] },
+      { fixtures: [fixture("SportScore", 3, 1)] },
+    ]).failure).toBe("INDEPENDENT_ALTERNATE_SCORE_OR_STATUS_MISMATCH");
+  });
+
   it("allows an exact TheSportsDB daily observation to confirm another distinct provider", () => {
     expect(confirmD1IndependentAlternatePair(match, [
       { fixtures: [fixture("OpenLigaDB")] },

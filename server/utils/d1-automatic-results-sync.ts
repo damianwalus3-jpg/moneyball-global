@@ -26,6 +26,7 @@ import { checkPublicResultConfirmation, classifyPublicFixtureStatus, getExactPub
 import { confirmPublicResult } from "./d1-results-public-feeds";
 import { fetchOpenLigaDbResults, fetchTheSportsDbResult } from "./d1-results-additional-feeds";
 import { fetchSportScoreResults } from "./d1-results-sportscore";
+import { fetchFootballDataOrgResults } from "./d1-results-football-data-org";
 import { D1_RESULT_PROVIDERS } from "./d1-result-provider-list";
 import { fetchOpenMatchdayResults, selectOpenMatchdayObservation } from "./d1-results-open-matchday";
 import type { D1DatabaseBinding, D1Result, D1WorkerEnv } from "./d1-auth";
@@ -192,6 +193,7 @@ function rotateWindow<T>(items: T[], rotationSlot: number, limit: number): T[] {
 }
 
 async function fetchPublicFeedsForDate(
+  env: D1WorkerEnv,
   date: string,
   matches: DueMatch[],
   rotationSlot: number,
@@ -260,7 +262,11 @@ async function fetchPublicFeedsForDate(
       (globalRequest.reason instanceof Error ? globalRequest.reason.message : "request_failed"));
   }
   const combinedEspn = mergeD1EspnFixtureObservations(espn, espnGlobalFixtures);
-  const openLigaDb = await fetchOpenLigaDbResults(date, matches);
+  const [openLigaDb, footballDataOrg] = await Promise.all([
+    fetchOpenLigaDbResults(date, matches),
+    fetchFootballDataOrgResults(env, date, matches),
+  ]);
+  if (footballDataOrg.error) errors.push(footballDataOrg.error);
   const sportScoreUtcDates = new Set(matches.flatMap((match) => {
     const timestamp = Date.parse(match.kickoff_at);
     return Number.isFinite(timestamp) ? [new Date(timestamp).toISOString().slice(0, 10)] : [];
@@ -281,6 +287,7 @@ async function fetchPublicFeedsForDate(
     espnGlobalFixturesReceived: espnGlobalFixtures.length,
     espnGlobalScoreboardQueried: true,
     openLigaDb,
+    footballDataOrg,
     sportScore,
     errors,
     espnLeaguesQueried: leagues.length,
@@ -1469,6 +1476,10 @@ export interface D1ResultSyncSummary {
   global_out_of_scope_matches?: number;
   result_sources?: string[];
   public_feed_dates_requested?: number;
+  football_data_org_configured?: boolean;
+  football_data_org_requests?: number;
+  football_data_org_fixtures_received?: number;
+  football_data_org_confirmations?: number;
   api_football_configured?: boolean;
   api_football_transport?: "direct" | "dedicated_egress" | "not_configured" | "misconfigured";
   api_football_http_status?: number | null;
@@ -1681,6 +1692,10 @@ export async function runD1AutomaticResultSync(
     provider_dates_requested: 0,
     result_sources: [...D1_RESULT_PROVIDERS],
     public_feed_dates_requested: 0,
+    football_data_org_configured: Boolean(env.FOOTBALL_DATA_ORG_TOKEN?.trim()),
+    football_data_org_requests: 0,
+    football_data_org_fixtures_received: 0,
+    football_data_org_confirmations: 0,
     api_football_configured: Boolean((env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim() || "") || (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim())),
     api_football_transport: (env.API_FOOTBALL_PROXY_URL?.trim() && env.API_FOOTBALL_PROXY_TOKEN?.trim()) ? "dedicated_egress" : ((env.API_FOOTBALL_API_KEY?.trim() || env.API_FOOTBALL_KEY?.trim()) ? "direct" : "not_configured"),
     api_football_http_status: null,
@@ -1930,10 +1945,14 @@ export async function runD1AutomaticResultSync(
     } else {
       summary.api_football_requests_skipped = Number(summary.api_football_requests_skipped ?? 0) + 1;
     }
-    const publicFeeds = await fetchPublicFeedsForDate(date, matches, rotationSlot, sportScoreSnapshot);
+    const publicFeeds = await fetchPublicFeedsForDate(env, date, matches, rotationSlot, sportScoreSnapshot);
     summary.public_feed_dates_requested = Number(summary.public_feed_dates_requested) + 1;
     summary.provider_dates_requested = Number(summary.provider_dates_requested) + 1;
     summary.provider_errors!.push(...publicFeeds.errors);
+    if (publicFeeds.footballDataOrg.configured) {
+      summary.football_data_org_requests = Number(summary.football_data_org_requests ?? 0) + 1;
+    }
+    summary.football_data_org_fixtures_received = Number(summary.football_data_org_fixtures_received ?? 0) + publicFeeds.footballDataOrg.fixtures.length;
     summary.footynomad_fixture_candidates = Number(summary.footynomad_fixture_candidates) + publicFeeds.footyNomad.length;
     summary.espn_leagues_queried = Number(summary.espn_leagues_queried) + publicFeeds.espnLeaguesQueried;
     summary.espn_fixtures_received = Number(summary.espn_fixtures_received) + publicFeeds.espn.length;
@@ -1993,6 +2012,7 @@ export async function runD1AutomaticResultSync(
         const independentFeeds = [
           publicFeeds.footyNomad,
           publicFeeds.espn,
+          publicFeeds.footballDataOrg.fixtures,
           publicFeeds.openLigaDb.fixtures,
           openMatchday.fixtures,
           publicFeeds.sportScore.fixtures,
@@ -2021,6 +2041,9 @@ export async function runD1AutomaticResultSync(
             summary.api_football_confirmations = Number(summary.api_football_confirmations ?? 0) + 1;
             if (independentFixture.source === "Highlightly") {
               summary.stored_highlightly_confirmations = Number(summary.stored_highlightly_confirmations ?? 0) + 1;
+            }
+            if (independentFixture.source === "FootballDataOrg") {
+              summary.football_data_org_confirmations = Number(summary.football_data_org_confirmations ?? 0) + 1;
             }
             if (independentFixture.source === "SportScore") {
               summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
@@ -2054,7 +2077,21 @@ export async function runD1AutomaticResultSync(
       ) {
         const primary = primaryFallbackFeed;
         const primaryMatches = getExactPublicFixtures(match, primary);
+          const footballDataMatches = getExactPublicFixtures(match, publicFeeds.footballDataOrg.fixtures);
+          if (footballDataMatches.length > 0) {
+            const footballDataConfirmation = confirmPublicResult(match, primaryMatches, footballDataMatches);
+            if (footballDataConfirmation) {
+              confirmed = footballDataConfirmation;
+              confirmedBy = primaryMatches[0]!.source + "+FootballDataOrg";
+              summary.football_data_org_confirmations = Number(summary.football_data_org_confirmations ?? 0) + 1;
+            } else {
+              additionalFailure = footballDataMatches.length > 1
+                ? "FOOTBALL_DATA_ORG_MATCH_NOT_UNIQUE"
+                : "FOOTBALL_DATA_ORG_NOT_CONFIRMED";
+            }
+          }
           const openLigaMatches = getExactPublicFixtures(match, publicFeeds.openLigaDb.fixtures);
+          if (!confirmed && !additionalFailure) {
           if (openLigaMatches.length > 0) {
             const openLigaConfirmation = confirmPublicResult(match, primaryMatches, openLigaMatches);
             if (openLigaConfirmation) {
@@ -2181,6 +2218,7 @@ export async function runD1AutomaticResultSync(
             }
             }
           }
+          }
         } else if (
           check.failure === "FOOTYNOMAD_MATCH_MISSING" &&
           getExactPublicFixtures(match, publicFeeds.espn).length === 0 &&
@@ -2189,6 +2227,7 @@ export async function runD1AutomaticResultSync(
           // Both primary public feeds are missing. Confirm only by a pair of
           // distinct, exact alternate providers; one free feed alone is never enough.
           const alternatePair = confirmD1IndependentAlternatePair(match, [
+            { fixtures: publicFeeds.footballDataOrg.fixtures },
             { fixtures: publicFeeds.openLigaDb.fixtures },
             { fixtures: openMatchday.fixtures, allowOpenMatchdayConsensus: true },
             { fixtures: publicFeeds.sportScore.fixtures },
@@ -2196,6 +2235,9 @@ export async function runD1AutomaticResultSync(
           if (alternatePair.result) {
             confirmed = alternatePair.result;
             confirmedBy = alternatePair.confirmedBy ?? "independent-alternates";
+            if (confirmedBy.includes("FootballDataOrg")) {
+              summary.football_data_org_confirmations = Number(summary.football_data_org_confirmations ?? 0) + 1;
+            }
             if (confirmedBy.includes("OpenLigaDB")) {
               summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
             }
@@ -2219,6 +2261,7 @@ export async function runD1AutomaticResultSync(
               match,
               storedHighlightly,
               [
+                { fixtures: publicFeeds.footballDataOrg.fixtures },
                 { fixtures: publicFeeds.openLigaDb.fixtures },
                 { fixtures: openMatchday.fixtures, allowOpenMatchdayConsensus: true },
                 { fixtures: publicFeeds.sportScore.fixtures },
@@ -2229,7 +2272,9 @@ export async function runD1AutomaticResultSync(
               confirmedBy = alternateConfirmation.confirmedBy ?? "Highlightly+independent";
               summary.stored_highlightly_confirmations =
                 Number(summary.stored_highlightly_confirmations ?? 0) + 1;
-              if (confirmedBy.startsWith("OpenLigaDB+")) {
+              if (confirmedBy.startsWith("FootballDataOrg+")) {
+                summary.football_data_org_confirmations = Number(summary.football_data_org_confirmations ?? 0) + 1;
+              } else if (confirmedBy.startsWith("OpenLigaDB+")) {
                 summary.openligadb_confirmations = Number(summary.openligadb_confirmations ?? 0) + 1;
               } else if (confirmedBy.startsWith("SportScore+")) {
                 summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;

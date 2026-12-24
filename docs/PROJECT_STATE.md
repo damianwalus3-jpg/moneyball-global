@@ -1983,3 +1983,9 @@ The new `moneyball_manual_prediction_scan_page` RPC uses the strict helper. The 
 - The first post-release authenticated Android `/mecze` scan remains required to validate the actual daily response, final odds page count, complete history status, fresh bookmaker quotes and generated coupon report. The API key remains on the user's device; this deployment did not trigger a user scan or additional paid API calls.
 - `production_cutover=false` remains. Supabase is still preserved as rollback; this release does not claim decommission/cutover.
 - No changes to Poisson parameters, model probabilities, market calibration, P/EV thresholds, odds freshness, bookmaker locking, coupon structures, stakes, bankroll or historical records. No hit-rate or profitability improvement is claimed until future coupons settle and are measured.
+
+## Result provider fallback — football-data.org
+- Added an optional free-tier football-data.org final-result feed (12 competitions, delayed scores, 10 calls/minute).
+- It is used only as an independent confirmation source and never settles a match by itself.
+- Configure the Cloudflare Worker production secret `FOOTBALL_DATA_ORG_TOKEN`; setup instructions: `docs/FOOTBALL_DATA_ORG_FREE_RESULT_FALLBACK.md`.
+- The integration does not replace API-Football fixture/odds data and does not change the dual-source agreement rule.
