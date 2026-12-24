@@ -7,7 +7,6 @@ import {
   validOrigin,
   type D1DatabaseBinding,
 } from "../../../../utils/d1-auth";
-import { runD1StatementBatches } from "../../../../utils/d1-write-batches";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import {
@@ -379,7 +378,7 @@ async function writeHistoricalQuotes(
   for (const quote of quotes) {
     const id = await stableOddsQuoteId({
       provider: "OddsPapi-Historical",
-      fixtureId: fixture.fixtureId,
+      fixtureId: target.owner_id + ":" + fixture.fixtureId,
       bookmaker: quote.bookmakerSlug,
       marketGroupId: quote.marketId,
       marketId: quote.marketId,
@@ -412,8 +411,17 @@ async function writeHistoricalQuotes(
       " ON CONFLICT(id) DO NOTHING",
     ).bind(...chunk.flat()));
   }
-  await runD1StatementBatches(oddsDb, statements, { batchSize: 40, pauseMs: 50, operationName: "oddspapi_g3_history" });
-  return values.length;
+  let insertedRows = 0;
+  for (let offset = 0; offset < statements.length; offset += 20) {
+    const batch = statements.slice(offset, offset + 20);
+    const results = await oddsDb.batch(batch);
+    if (results.length !== batch.length || results.some(result => result.success !== true)) {
+      throw new Error("ODDSPAPI_G3_QUOTE_BATCH_FAILED");
+    }
+    insertedRows += results.reduce((sum, result) =>
+      sum + Math.max(0, Number(result.meta?.changes ?? 0)), 0);
+  }
+  return insertedRows;
 }
 
 export default defineHandler(async (event) => {
@@ -554,7 +562,8 @@ export default defineHandler(async (event) => {
 
     if (plan.phase === "discover") {
       if (!access) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
-      const batch = plan.tournaments.slice(plan.tournament_cursor, plan.tournament_cursor + TOURNAMENTS_PER_STEP);
+      const batchStartCursor = plan.tournament_cursor;
+      const batch = plan.tournaments.slice(batchStartCursor, batchStartCursor + TOURNAMENTS_PER_STEP);
       for (let index = 0; index < batch.length; index++) {
         const tournament = batch[index]!;
         await reserveOddsPapiMonthlyRequest(db, access);
@@ -589,8 +598,9 @@ export default defineHandler(async (event) => {
             plan.candidates_by_target[candidate.target_id] = values;
           }
         }
+        plan.tournament_cursor = batchStartCursor + index + 1;
+        await savePlan(db, dataset, plan, "active");
       }
-      plan.tournament_cursor += batch.length;
       if (plan.tournament_cursor >= plan.tournaments.length) {
         const fixtureOwner = new Map<string, string[]>();
         for (const target of plan.targets) {
@@ -622,12 +632,13 @@ export default defineHandler(async (event) => {
     }
 
     if (plan.phase === "import") {
-      const batch = plan.fixtures.slice(plan.fixture_cursor, plan.fixture_cursor + FIXTURES_PER_STEP);
+      const batchStartCursor = plan.fixture_cursor;
+      const batch = plan.fixtures.slice(batchStartCursor, batchStartCursor + FIXTURES_PER_STEP);
       for (let index = 0; index < batch.length; index++) {
         const fixture = batch[index]!;
         const target = plan.targets.find(item => item.id === fixture.target_id);
         if (!target) throw new Error("ODDSPAPI_G3_TARGET_NOT_FOUND_IN_PLAN");
-        if (plan.stats.historical_fixtures_queried > 0 || index > 0) {
+        if (plan.stats.historical_fixtures_queried > 0) {
           await delay(HISTORICAL_ODDS_DELAY_MS);
         }
         const payload = await fetchOddsPapiHistorical(
@@ -638,25 +649,26 @@ export default defineHandler(async (event) => {
         plan.stats.historical_fixtures_queried++;
         if (payload == null) {
           plan.stats.fixtures_without_triplets++;
-          continue;
+        } else {
+          const quotes = parseOddsPapiHistoricalTriplets(
+            payload,
+            fixture.fixtureId,
+            target.kickoff_at,
+            plan.market,
+            plan.bookmaker_slugs,
+          );
+          if (!quotes.length) {
+            plan.stats.fixtures_without_triplets++;
+          } else {
+            const capturedAt = new Date().toISOString();
+            const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
+            if (saved > 0) plan.stats.fixtures_with_triplets++;
+            plan.stats.quotes_saved += saved;
+          }
         }
-        const quotes = parseOddsPapiHistoricalTriplets(
-          payload,
-          fixture.fixtureId,
-          target.kickoff_at,
-          plan.market,
-          plan.bookmaker_slugs,
-        );
-        if (!quotes.length) {
-          plan.stats.fixtures_without_triplets++;
-          continue;
-        }
-        const capturedAt = new Date().toISOString();
-        const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
-        plan.stats.fixtures_with_triplets++;
-        plan.stats.quotes_saved += saved;
+        plan.fixture_cursor = batchStartCursor + index + 1;
+        await savePlan(db, dataset, plan, "active");
       }
-      plan.fixture_cursor += batch.length;
       if (plan.fixture_cursor >= plan.fixtures.length) plan.phase = "complete";
       await savePlan(db, dataset, plan, plan.phase === "complete" ? "complete" : "active");
       return jsonResponse({ ok: true, ...publicProgress(plan, plan.phase === "complete" ? "complete" : "active", true) });
