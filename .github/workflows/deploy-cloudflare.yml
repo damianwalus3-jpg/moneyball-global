@@ -210,8 +210,8 @@ jobs:
           print("PASS: archive smoke verifies both composite indexes with EXPLAIN only; no history rows scanned")
           PY
         env:
-          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Verify stored dual-source result replay uses a selective owner/match lookup
         shell: bash
