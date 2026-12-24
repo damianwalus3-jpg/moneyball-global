@@ -348,15 +348,18 @@ jobs:
           metadata_plan = details(os.environ["D1_G3_METADATA_PLAN"])
           fixture_plan = details(os.environ["D1_G3_FIXTURE_PLAN"])
           required = (
-              (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "provider_odds"),
-              (candidate_plan, "matches_owner_kickoff_idx", "owner_id=? AND kickoff_at>? AND kickoff_at<?", "matches"),
-              (candidate_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "provider_odds"),
-              (metadata_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "provider_odds"),
-              (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?", "provider_odds"),
+              (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "SEARCH provider_odds"),
+              (candidate_plan, "matches_owner_kickoff_idx", "owner_id=? AND kickoff_at>? AND kickoff_at<?", "SEARCH m"),
+              (candidate_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "SEARCH o EXISTS"),
+              (metadata_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "SEARCH o"),
+              (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?", "SEARCH provider_odds"),
           )
-          for plan, index_name, expected_lookup, table_name in required:
-              if index_name not in plan or f"SEARCH {table_name}" not in plan or f"SCAN {table_name}" in plan or expected_lookup not in plan:
+          for plan, index_name, expected_lookup, search_detail in required:
+              if index_name not in plan or search_detail not in plan or expected_lookup not in plan:
                   raise SystemExit(f"FAIL: GLOBAL G3 lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
+          if "SCAN m" in candidate_plan or "SCAN o" in candidate_plan or "SCAN provider_odds" in match_plan + metadata_plan + fixture_plan:
+              raise SystemExit("FAIL: GLOBAL G3 lookup unexpectedly scans matches/provider_odds instead of using owner indexes")
+
           print("PASS: G3 owner+match, ODDS match metadata link, owner+kickoff candidate reconciliation, and provider fixture fallback all use selective indexes")
           PY
         env:
