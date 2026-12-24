@@ -142,6 +142,9 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND lower(trim(COALESCE(m.source,''))) NOT IN ('api-football-global-history','api-football-history') " +
         "AND trim(COALESCE(m.country,''))<>'' AND trim(COALESCE(m.competition,''))<>'' " +
         "AND trim(COALESCE(m.home_team,''))<>'' AND trim(COALESCE(m.away_team,''))<>'' " +
+        "AND EXISTS (SELECT 1 FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+        "WHERE o.owner_id=m.owner_id AND o.match_id=m.id " +
+        "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1) " +
         "LIMIT 4001",
       bindings: [JSON.stringify(chunk), safeOwner],
     });
