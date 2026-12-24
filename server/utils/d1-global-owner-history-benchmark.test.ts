@@ -244,7 +244,7 @@ describe("owner-scoped historical prematch market evidence", () => {
 });
 
 describe("authenticated owner GLOBAL G3 benchmark", () => {
-  it("keeps a separate past-only archive cutoff per fixture while batching D1 reads", async () => {
+  it("keeps separate past-only cutoffs while reading the owner history in target batches", async () => {
     const batchSizes: number[] = [];
     const statements: Array<{ sql: string; bindings: unknown[] }> = [];
     const cutoffs = new Set<string>();
@@ -260,7 +260,8 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
         batchSizes.push(batch.length);
         for (const statement of batch) {
           statements.push(statement);
-          cutoffs.add(String(statement.bindings[2]));
+          const targets = JSON.parse(String(statement.bindings[0])) as Array<{ kickoff_at:string }>;
+          for (const target of targets) cutoffs.add(target.kickoff_at);
         }
         return batch.map(() => ({ success: true, results: [] }));
       },
@@ -274,10 +275,10 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       )
     );
     const history = await readGlobalOwnerArchiveHistoryForBenchmark(db, ownerRows);
-    expect(batchSizes).toEqual([20, 20, 20, 20, 20, 20]);
-    expect(statements).toHaveLength(120);
+    expect(batchSizes).toEqual([6]);
+    expect(statements).toHaveLength(6);
     expect(cutoffs).toHaveLength(120);
-    expect(statements[0]?.sql).toContain("f.kickoff_at<?");
+    expect(statements.every(statement => statement.sql.includes("f.kickoff_at<t.target_kickoff_at"))).toBe(true);
     expect(String(statements[0]?.bindings[1])).toBe("2024-01-01T00:00:00.000Z");
     expect(history).toEqual([]);
   });

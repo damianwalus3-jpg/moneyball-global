@@ -421,63 +421,13 @@ describe("shared European archive history integration", () => {
     expect(europe.max_matches_per_team).toBe(80);
   });
 
-  it("uses a separate kickoff cutoff for each target in the batched chronological fallback", async () => {
+  it("preserves each target cutoff while batching multiple fixtures into one indexed SQL read", async () => {
     const rows = [
       { fixture_id: 1, league_id: 39, season: 2026, competition: "Premier League", country: "England", kickoff_at: "2026-12-09T18:00:00.000Z", status_short: "FT", home_team: "Arsenal", away_team: "Everton", fulltime_home: 2, fulltime_away: 0 },
       { fixture_id: 2, league_id: 39, season: 2026, competition: "Premier League", country: "England", kickoff_at: "2026-12-08T18:00:00.000Z", status_short: "FT", home_team: "Chelsea", away_team: "Newcastle", fulltime_home: 1, fulltime_away: 0 },
       { fixture_id: 3, league_id: 39, season: 2026, competition: "Premier League", country: "England", kickoff_at: "2026-12-11T18:00:00.000Z", status_short: "FT", home_team: "Arsenal", away_team: "Manchester City", fulltime_home: 0, fulltime_away: 1 },
     ];
-    const statements: Array<{ sql: string; values: unknown[] }> = [];
-    let batchCalls = 0;
-    const db = {
-      prepare(sql: string) {
-        const statement = {
-          sql,
-          values: [] as unknown[],
-          bind(...values: unknown[]) {
-            this.values = values;
-            statements.push({ sql, values });
-            return this;
-          },
-        };
-        return statement;
-      },
-      async batch(input: Array<{ sql: string; values: unknown[] }>) {
-        batchCalls += 1;
-        return input.map((statement) => ({
-          success: true,
-          results: rows.filter((row) =>
-            row.country === statement.values[0] &&
-            Date.parse(row.kickoff_at) < Date.parse(String(statement.values[2]))
-          ).sort((left, right) => Date.parse(right.kickoff_at) - Date.parse(left.kickoff_at)),
-        }));
-      },
-    } as unknown as D1DatabaseBinding;
-
-    const history = await readD1EuropeanArchiveHistoryPerTarget(db, [
-      { fixture_id: 101, country: "England", home_team: "Arsenal", away_team: "Chelsea", kickoff_at: "2026-12-10T20:00:00.000Z" },
-      { fixture_id: 102, country: "England", home_team: "Arsenal", away_team: "Liverpool", kickoff_at: "2026-12-12T20:00:00.000Z" },
-    ]);
-
-    expect(batchCalls).toBe(1);
-    expect(statements).toHaveLength(2);
-    expect(statements.every((statement) => statement.sql.includes("ROW_NUMBER() OVER (PARTITION BY country,tracked_team"))).toBe(true);
-    expect(statements.map((statement) => statement.values[2])).toEqual([
-      "2026-12-10T20:00:00.000Z",
-      "2026-12-12T20:00:00.000Z",
-    ]);
-    expect(history.get(101)?.map((row) => row.id)).toEqual([
-      "EUROPEAN_ARCHIVE:1",
-      "EUROPEAN_ARCHIVE:2",
-    ]);
-    expect(history.get(102)?.map((row) => row.id)).toEqual([
-      "EUROPEAN_ARCHIVE:3",
-      "EUROPEAN_ARCHIVE:1",
-      "EUROPEAN_ARCHIVE:2",
-    ]);
-  });
-
-  it("surfaces a rejected per-target batch without multiplying D1 subrequests", async () => {
+    const submitted: Array<{ sql: string; values: unknown[] }> = [];
     let batchCalls = 0;
     const db = {
       prepare(sql: string) {
@@ -492,8 +442,60 @@ describe("shared European archive history integration", () => {
       },
       async batch(input: Array<{ sql: string; values: unknown[] }>) {
         batchCalls += 1;
-        if (input.length > 1) throw new Error("D1_ERROR: simulated batch resource limit");
-        return input.map(() => ({ success: true, results: [] }));
+        for (const statement of input) submitted.push(statement);
+        return input.map(statement => {
+          const targets = JSON.parse(String(statement.values[0])) as Array<{ fixture_id:number; kickoff_at:string; country:string }>;
+          const resultRows = targets.flatMap(target => rows
+            .filter(row => row.country === target.country && Date.parse(row.kickoff_at) < Date.parse(target.kickoff_at))
+            .sort((left, right) => Date.parse(right.kickoff_at) - Date.parse(left.kickoff_at))
+            .map(row => ({ ...row, target_id: target.fixture_id })));
+          return { success: true, results: resultRows };
+        });
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const history = await readD1EuropeanArchiveHistoryPerTarget(db, [
+      { fixture_id: 101, country: "England", home_team: "Arsenal", away_team: "Chelsea", kickoff_at: "2026-12-10T20:00:00.000Z" },
+      { fixture_id: 102, country: "England", home_team: "Arsenal", away_team: "Liverpool", kickoff_at: "2026-12-12T20:00:00.000Z" },
+    ]);
+
+    expect(batchCalls).toBe(1);
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]?.sql).toContain("ROW_NUMBER() OVER (PARTITION BY target_id,country,tracked_team");
+    expect(submitted[0]?.sql).toContain("f.kickoff_at<t.target_kickoff_at");
+    const payload = JSON.parse(String(submitted[0]?.values[0])) as Array<{ fixture_id:number; kickoff_at:string }>;
+    expect(payload.map(target => target.kickoff_at)).toEqual([
+      "2026-12-10T20:00:00.000Z",
+      "2026-12-12T20:00:00.000Z",
+    ]);
+    expect(String(submitted[0]?.values[1])).toBe("2025-01-01T00:00:00.000Z");
+    expect(history.get(101)?.map(row => row.id)).toEqual([
+      "EUROPEAN_ARCHIVE:1",
+      "EUROPEAN_ARCHIVE:2",
+    ]);
+    expect(history.get(102)?.map(row => row.id)).toEqual([
+      "EUROPEAN_ARCHIVE:3",
+      "EUROPEAN_ARCHIVE:1",
+      "EUROPEAN_ARCHIVE:2",
+    ]);
+  });
+
+  it("surfaces a rejected target batch without multiplying D1 subrequests", async () => {
+    let batchCalls = 0;
+    const db = {
+      prepare(sql: string) {
+        return {
+          sql,
+          values: [] as unknown[],
+          bind(...values: unknown[]) {
+            this.values = values;
+            return this;
+          },
+        };
+      },
+      async batch(input: Array<{ sql: string; values: unknown[] }>) {
+        batchCalls += 1;
+        throw new Error("D1_ERROR: simulated batch resource limit");
       },
     } as unknown as D1DatabaseBinding;
 
