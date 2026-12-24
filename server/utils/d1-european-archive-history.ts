@@ -257,9 +257,13 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
   targets: EuropeanArchiveHistoryTargetWithFixtureId[],
   batchSize = 10,
   maxMatchesPerTeam = DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
+  sourceType: SharedArchiveSourceType = "EUROPEAN_ARCHIVE",
 ): Promise<Map<number, HistoricalMatchRow[]>> {
   const output = new Map<number, HistoricalMatchRow[]>();
   const safeBatchSize = Number.isSafeInteger(batchSize) ? Math.max(1, Math.min(20, batchSize)) : 10;
+  const historyStartAt = sourceType === "GLOBAL_ARCHIVE"
+    ? GLOBAL_ARCHIVE_HISTORY_START_AT
+    : EUROPEAN_ARCHIVE_HISTORY_START_AT;
   const prepared: Array<{ fixture_id: number; statement: D1Statement }> = [];
 
   for (const target of targets) {
@@ -269,7 +273,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
     if (!plan.countries.length || !plan.search_entries.length || !Number.isFinite(cutoff)) continue;
     const statement = db.prepare(archiveHistorySql(1, maxMatchesPerTeam)).bind(
       plan.countries[0] ?? "",
-      EUROPEAN_ARCHIVE_HISTORY_START_AT,
+      historyStartAt,
       new Date(cutoff).toISOString(),
       JSON.stringify(plan.search_entries),
     );
@@ -304,7 +308,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
       const result = results[index];
       if (!item || !result) continue;
       const rows = (result.results ?? [])
-        .map((row) => parseArchiveHistoryRow(row, "EUROPEAN_ARCHIVE"))
+        .map((row) => parseArchiveHistoryRow(row, sourceType))
         .filter((row): row is HistoricalMatchRow => row !== null);
       output.set(item.fixture_id, rows);
     }
