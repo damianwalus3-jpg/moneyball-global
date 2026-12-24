@@ -11,6 +11,10 @@ export interface CouponDecisionQuote {
   provider: string;
   bookmaker: string;
   capturedAt: string;
+  providerPolledAt: string;
+  priceTimestamp: string;
+  phase: string;
+  suspended: boolean;
   decidedAt: string;
 }
 
