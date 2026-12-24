@@ -85,6 +85,17 @@ export interface GlobalOwnerOddsScopeMismatchSample {
   odds_competition: string;
   count: number;
 }
+export interface GlobalOwnerOddsTeamNameMismatchSample {
+  target_home_team: string;
+  odds_home_team: string;
+  target_away_team: string;
+  odds_away_team: string;
+  target_country: string;
+  odds_country: string;
+  target_competition: string;
+  odds_competition: string;
+  count: number;
+}
 
 function normalizeGlobalOwnerOddsScopeLabel(value: unknown): string {
   return String(value ?? "")
@@ -230,6 +241,7 @@ export interface GlobalOwnerOddsMatchLinkResult {
   rejected_competition_candidates: number;
   rejected_both_scope_candidates: number;
   scope_mismatch_samples: GlobalOwnerOddsScopeMismatchSample[];
+  team_name_mismatch_samples: GlobalOwnerOddsTeamNameMismatchSample[];
   rejected_home_team_candidates: number;
   rejected_away_team_candidates: number;
   rejected_kickoff_candidates: number;
@@ -255,6 +267,7 @@ export function resolveGlobalOwnerOddsMatchLinks(
   let rejectedCompetition = 0;
   let rejectedBothScope = 0;
   const scopeMismatchCounts = new Map<string, GlobalOwnerOddsScopeMismatchSample>();
+  const teamNameMismatchCounts = new Map<string, GlobalOwnerOddsTeamNameMismatchSample>();
   let rejectedHome = 0;
   let rejectedAway = 0;
   let rejectedKickoff = 0;
@@ -271,6 +284,7 @@ export function resolveGlobalOwnerOddsMatchLinks(
       rejected_competition_candidates: 0,
       rejected_both_scope_candidates: 0,
       scope_mismatch_samples: [],
+      team_name_mismatch_samples: [],
       rejected_home_team_candidates: 0,
       rejected_away_team_candidates: 0,
       rejected_kickoff_candidates: 0,
@@ -287,12 +301,35 @@ export function resolveGlobalOwnerOddsMatchLinks(
     // prove ordered home/away teams and precise kickoff; only then compare
     // country/competition. Otherwise unrelated matches at the same hour are
     // misleadingly counted as scope mismatches.
-    if (!teamNamesMatch(target.home_team, candidate.odds_home_team)) {
-      rejectedHome += 1;
-      continue;
-    }
-    if (!teamNamesMatch(target.away_team, candidate.odds_away_team)) {
-      rejectedAway += 1;
+    const homeTeamMatches = teamNamesMatch(target.home_team, candidate.odds_home_team);
+    const awayTeamMatches = teamNamesMatch(target.away_team, candidate.odds_away_team);
+    if (!homeTeamMatches) rejectedHome += 1;
+    if (!awayTeamMatches) rejectedAway += 1;
+    if (!homeTeamMatches || !awayTeamMatches) {
+      const sample: GlobalOwnerOddsTeamNameMismatchSample = {
+        target_home_team: String(target.home_team ?? "").trim(),
+        odds_home_team: String(candidate.odds_home_team ?? "").trim(),
+        target_away_team: String(target.away_team ?? "").trim(),
+        odds_away_team: String(candidate.odds_away_team ?? "").trim(),
+        target_country: String(target.country ?? "").trim(),
+        odds_country: String(candidate.odds_country ?? "").trim(),
+        target_competition: String(target.competition ?? "").trim(),
+        odds_competition: String(candidate.odds_competition ?? "").trim(),
+        count: 0,
+      };
+      const sampleKey = JSON.stringify([
+        sample.target_home_team,
+        sample.odds_home_team,
+        sample.target_away_team,
+        sample.odds_away_team,
+        sample.target_country,
+        sample.odds_country,
+        sample.target_competition,
+        sample.odds_competition,
+      ]);
+      const existing = teamNameMismatchCounts.get(sampleKey);
+      if (existing) existing.count += 1;
+      else teamNameMismatchCounts.set(sampleKey, { ...sample, count: 1 });
       continue;
     }
     const targetKickoff = Date.parse(target.kickoff_at);
@@ -369,6 +406,9 @@ export function resolveGlobalOwnerOddsMatchLinks(
     rejected_competition_candidates: rejectedCompetition,
     rejected_both_scope_candidates: rejectedBothScope,
     scope_mismatch_samples: [...scopeMismatchCounts.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 12),
+    team_name_mismatch_samples: [...teamNameMismatchCounts.values()]
       .sort((a, b) => b.count - a.count)
       .slice(0, 12),
     rejected_home_team_candidates: rejectedHome,

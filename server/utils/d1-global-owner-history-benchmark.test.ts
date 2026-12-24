@@ -439,6 +439,22 @@ describe("owner-scoped historical prematch market evidence", () => {
     ]);
     expect(linked.rejected_home_team_candidates).toBe(1);
     expect(linked.rejected_away_team_candidates).toBe(1);
+    expect(linked.team_name_mismatch_samples).toEqual([
+      expect.objectContaining({
+        target_home_team:"Arsenal",
+        odds_home_team:"Manchester City",
+        target_away_team:"Chelsea",
+        odds_away_team:"Chelsea FC",
+        count:1,
+      }),
+      expect.objectContaining({
+        target_home_team:"Arsenal",
+        odds_home_team:"Arsenal FC",
+        target_away_team:"Chelsea",
+        odds_away_team:"Manchester City",
+        count:1,
+      }),
+    ]);
     // The unrelated rows above carry country/competition mismatches too, but
     // are not included in scope mismatch counts because the teams fail first.
     expect(linked.rejected_kickoff_candidates).toBe(1);
@@ -527,6 +543,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(read.truncated_batches).toBe(1);
     expect(resolved.candidate_rows_truncated).toBe(true);
     expect(resolved.oddsMatchIdsByTarget.size).toBe(0);
+    expect(resolved.team_name_mismatch_samples).toEqual([]);
     expect(resolved.rejected_scope_candidates).toBe(0);
     expect(resolved.rejected_home_team_candidates).toBe(0);
     expect(resolved.rejected_away_team_candidates).toBe(0);
