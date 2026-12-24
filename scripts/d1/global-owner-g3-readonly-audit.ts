@@ -315,7 +315,7 @@ async function main(): Promise<void> {
   auditStage = "GLOBAL_ARCHIVE_HISTORY";
   const archiveRows: HistoricalMatchRow[] = sourceRowsTruncated
     ? []
-    : await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, g3TargetRows, ownerRows);
+    : await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, g3TargetRows);
   const marketQueries = !sourceRowsTruncated && g3TargetRows.length
     ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => String(row.id ?? "")))
     : [];
