@@ -12,6 +12,7 @@ import {
   readGlobalOwnerOddsMatchCandidates,
   resolveGlobalOwnerOddsMatchLinks,
   buildGlobalOwnerMarketProbabilities,
+  type GlobalOwnerOddsMatchCandidateRow,
   isEligibleGlobalOwnerHistoryRow,
   selectGlobalOwnerHistoryForTarget,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
@@ -375,23 +376,32 @@ describe("owner-scoped historical prematch market evidence", () => {
       odds_home_team?:string;
       odds_away_team?:string;
       odds_kickoff_at?:string;
-    }={}) => ({
-      target_match_id:"history-1",
-      target_kickoff_at:target.kickoff_at,
-      target_country:target.country,
-      target_competition:target.competition,
-      target_home_team:target.home_team,
-      target_away_team:target.away_team,
-      odds_match_id:id,
-      odds_match_source:"FootyNomad",
-      odds_match_external_id:"fixture-abc",
-      odds_country:"England",
-      odds_competition:"Premier League",
-      odds_home_team:"Arsenal FC",
-      odds_away_team:"Chelsea FC",
-      odds_kickoff_at:"2026-10-10T13:00:00.000Z",
-      ...overrides,
-    });
+    }={}):GlobalOwnerOddsMatchCandidateRow => {
+      const base:GlobalOwnerOddsMatchCandidateRow = {
+        target_match_id:"history-1",
+        target_kickoff_at:target.kickoff_at,
+        target_country:target.country,
+        target_competition:target.competition,
+        target_home_team:target.home_team,
+        target_away_team:target.away_team,
+        odds_match_id:id,
+        odds_match_source:"FootyNomad",
+        odds_match_external_id:"fixture-abc",
+        odds_country:"England",
+        odds_competition:"Premier League",
+        odds_home_team:"Arsenal FC",
+        odds_away_team:"Chelsea FC",
+        odds_kickoff_at:"2026-10-10T13:00:00.000Z",
+      };
+      return {
+        ...base,
+        odds_country:overrides.odds_country ?? base.odds_country,
+        odds_competition:overrides.odds_competition ?? base.odds_competition,
+        odds_home_team:overrides.odds_home_team ?? base.odds_home_team,
+        odds_away_team:overrides.odds_away_team ?? base.odds_away_team,
+        odds_kickoff_at:overrides.odds_kickoff_at ?? base.odds_kickoff_at,
+      };
+    };
     const linked = resolveGlobalOwnerOddsMatchLinks([target],[ 
       candidate("odds-1"),
       candidate("wrong-country",{odds_country:"Scotland"}),
