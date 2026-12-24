@@ -281,7 +281,7 @@ export function resolveGlobalOwnerOddsMatchLinks(
   candidateRowsTruncated = false,
 ): GlobalOwnerOddsMatchLinkResult {
   const targetById = new Map(targets.map(target => [String(target.id), target]));
-  const byTarget = new Map<string, string[]>();
+  const byTarget = new Map<string, Set<string>>();
   const ambiguous = new Set<string>();
   let rejectedScope = 0;
   let rejectedCountry = 0;
@@ -591,7 +591,7 @@ export function resolveGlobalOwnerOddsArchiveLinks(
     const id = String(target.id ?? "").trim();
     if (id) targetRows.set(id, target);
   }
-  const byTarget = new Map<string, Set<string>>();
+  const byTarget = new Map<string, string[]>();
   const ambiguous = new Set<string>();
   const scopeSamples = new Map<string, GlobalOwnerOddsScopeMismatchSample>();
   const teamSamples = new Map<string, GlobalOwnerOddsTeamNameMismatchSample>();
