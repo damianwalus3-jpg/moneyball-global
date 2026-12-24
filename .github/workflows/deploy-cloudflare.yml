@@ -101,7 +101,38 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify all four production D1 databases and twenty migrations
+      - name: Verify stored dual-source result replay uses the owner/verified/match index
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT owner_id, match_id, home_score, away_score, source FROM match_results WHERE owner_id='__moneyball_result_index_probe__' AND verified=1 AND match_id IN ('__moneyball_result_index_probe__')" --json)"
+          printf '%s\\n' "$plan"
+          D1_RESULT_INDEX_PLAN="$plan" python - <<'PY'
+          import json, os
+
+          payload = json.loads(os.environ["D1_RESULT_INDEX_PLAN"])
+          details = []
+          def collect(value):
+              if isinstance(value, dict):
+                  if "detail" in value:
+                      details.append(str(value.get("detail") or ""))
+                  for child in value.values():
+                      collect(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      collect(child)
+          collect(payload)
+          plan = "\\n".join(details)
+          required = "match_results_owner_verified_match_idx"
+          if required not in plan:
+              raise SystemExit(f"FAIL: stored result replay does not use {required}: {plan}")
+          print(f"PASS: production stored result replay uses {required}")
+          PY
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Verify all four production D1 databases and twenty-one migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -151,10 +182,10 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 20 or db.get("migrations_required") != 20:
-                  raise SystemExit(f"FAIL {key}: expected migration count 20/20, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 21 or db.get("migrations_required") != 21:
+                  raise SystemExit(f"FAIL {key}: expected migration count 21/21, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 20/20 migrations, no missing tables")
+              print(f"PASS {key}: ready, 21/21 migrations, no missing tables")
           PY
 
