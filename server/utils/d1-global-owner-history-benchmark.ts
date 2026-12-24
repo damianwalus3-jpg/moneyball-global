@@ -4,7 +4,8 @@ import {
   type HistoricalMatchRow,
 } from "./d1-prediction-engine";
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "./d1-global-beta-analysis";
-import { mergeEuropeanArchiveHistory } from "./d1-european-archive-history";
+import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistoryPerTarget, type EuropeanArchiveHistoryTargetWithFixtureId } from "./d1-european-archive-history";
+import type { D1DatabaseBinding } from "./d1-auth";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
@@ -61,6 +62,29 @@ export function buildGlobalOwnerMarketQuoteQueries(
     });
   }
   return queries;
+}
+
+/**
+ * Read the bounded owner quote query list through D1 batches instead of
+ * issuing one network round-trip per 40 fixture IDs.
+ */
+export async function readGlobalOwnerMarketQuoteRows(
+  db: D1DatabaseBinding,
+  queries: Array<{ sql: string; bindings: string[] }>,
+): Promise<GlobalOwnerMarketQuoteRow[]> {
+  const output: GlobalOwnerMarketQuoteRow[] = [];
+  const statements = queries.map((query) => db.prepare(query.sql).bind(...query.bindings));
+  for (let offset = 0; offset < statements.length; offset += 20) {
+    const batch = statements.slice(offset, offset + 20);
+    const results = await db.batch(batch);
+    if (results.length !== batch.length || results.some((result) => result.success !== true)) {
+      throw new Error("GLOBAL_G3_MARKET_QUOTE_BATCH_FAILED");
+    }
+    for (const result of results) {
+      output.push(...((result.results ?? []) as unknown as GlobalOwnerMarketQuoteRow[]));
+    }
+  }
+  return output;
 }
 
 export interface GlobalOwnerMarketProbabilityResult {
@@ -170,6 +194,42 @@ export function buildGlobalOwnerHistoryQuery(
 
 export interface GlobalOwnerHistoryInput extends HistoricalMatchRow {
   gender?: string | null;
+}
+
+/**
+ * Load only relevant shared GLOBAL archive history for the complete bounded
+ * owner sample. Each target has its own kickoff cutoff; statements are batched
+ * in groups of twenty. This preserves the production past-only time window
+ * while avoiding one network round-trip per historical fixture.
+ */
+export async function readGlobalOwnerArchiveHistoryForBenchmark(
+  db: D1DatabaseBinding,
+  rows: GlobalOwnerHistoryInput[],
+): Promise<HistoricalMatchRow[]> {
+  if (!rows.length) return [];
+  const targets: EuropeanArchiveHistoryTargetWithFixtureId[] = rows.map((row, index) => ({
+    fixture_id: index + 1,
+    country: row.country ?? null,
+    competition: row.competition ?? null,
+    home_team: String(row.home_team ?? ""),
+    away_team: String(row.away_team ?? ""),
+    kickoff_at: row.kickoff_at ?? null,
+  }));
+  // Every statement gets its own target kickoff cutoff. Batch statements in
+  // groups of 20 so no later fixture can displace earlier history before the
+  // evaluator applies the same-country/exact-competition past-only filter.
+  const byTarget = await readD1EuropeanArchiveHistoryPerTarget(
+    db,
+    targets,
+    20,
+    17,
+    "GLOBAL_ARCHIVE",
+  );
+  const unique = new Map<string, HistoricalMatchRow>();
+  for (const historyRows of byTarget.values()) {
+    for (const history of historyRows) unique.set(String(history.id), history);
+  }
+  return [...unique.values()];
 }
 
 export interface GlobalOwnerG3Metrics {

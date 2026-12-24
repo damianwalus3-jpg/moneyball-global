@@ -1,12 +1,12 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../utils/d1-auth";
-import { readD1EuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
-import type { EuropeanArchiveHistoryTarget } from "../../../../utils/d1-european-archive-history";
 import type { HistoricalMatchRow } from "../../../../utils/d1-prediction-engine";
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerHistoryQuery,
+  readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
+  readGlobalOwnerMarketQuoteRows,
   buildGlobalOwnerMarketProbabilities,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
@@ -40,44 +40,21 @@ export default defineHandler(async (event) => {
       .all<GlobalOwnerHistoryInput>();
     const rows = result.results ?? [];
     const sourceRowsTruncated = rows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
-    // The deployed GLOBAL model merges owner-verified results with the shared
-    // GLOBAL archive, then filters each target to its exact competition and
-    // strict past-only cutoff. Keep this archive read bounded and sequential.
-    const archiveHistoryRows: HistoricalMatchRow[] = [];
-    const archiveTargets: EuropeanArchiveHistoryTarget[] = rows.map((row) => ({
-      country: row.country ?? null,
-      competition: row.competition ?? null,
-      home_team: String(row.home_team ?? ""),
-      away_team: String(row.away_team ?? ""),
-      kickoff_at: row.kickoff_at ?? null,
-    }));
-    for (let offset = 0; offset < archiveTargets.length; offset += 50) {
-      const batch = archiveTargets.slice(offset, offset + 50);
-      const archive = await readD1EuropeanArchiveHistory(
-        db,
-        batch,
-        "GLOBAL_ARCHIVE",
-        17,
-      );
-      archiveHistoryRows.push(...archive.rows);
-    }
+    // Read target-specific archive history in bounded D1 batches. Each target
+    // retains its own kickoff cutoff; later archive fixtures cannot displace
+    // earlier matches from the 17-game history window.
+    const archiveHistoryRows: HistoricalMatchRow[] =
+      await readGlobalOwnerArchiveHistoryForBenchmark(db, rows);
     // Historical prematch market benchmark is read only from quote snapshots
     // actually persisted for this owner in the separate ODDS D1 database.
     // API-Football's remote odds endpoint retains only a short rolling history,
     // so the diagnostic never pretends that missing historical prices exist.
-    const marketQuoteRows: GlobalOwnerMarketQuoteRow[] = [];
-    if (oddsDb && rows.length) {
-      const marketQueries = buildGlobalOwnerMarketQuoteQueries(
-        user.id,
-        rows.map(row => String(row.id ?? "")),
-      );
-      for (const marketQuery of marketQueries) {
-        const marketResult = await oddsDb.prepare(marketQuery.sql)
-          .bind(...marketQuery.bindings)
-          .all<GlobalOwnerMarketQuoteRow>();
-        marketQuoteRows.push(...(marketResult.results ?? []));
-      }
-    }
+    const marketQuoteQueries = oddsDb && rows.length
+      ? buildGlobalOwnerMarketQuoteQueries(user.id, rows.map(row => String(row.id ?? "")))
+      : [];
+    const marketQuoteRows: GlobalOwnerMarketQuoteRow[] = oddsDb
+      ? await readGlobalOwnerMarketQuoteRows(oddsDb, marketQuoteQueries)
+      : [];
     const marketEvidence = buildGlobalOwnerMarketProbabilities(marketQuoteRows);
     const report = buildGlobalOwnerG3Report(rows, {
       sourceRowsTruncated,
