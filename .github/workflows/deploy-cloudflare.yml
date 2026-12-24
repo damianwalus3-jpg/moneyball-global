@@ -352,7 +352,6 @@ jobs:
                   raise SystemExit(f"FAIL: GLOBAL G3 fixture lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
           print("PASS: G3 canonical API fixture and owner quote rows both use selective owner indexes; no provider_odds table scan")
           PY
-          PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
