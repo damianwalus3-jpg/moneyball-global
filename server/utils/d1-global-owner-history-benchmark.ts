@@ -8,7 +8,7 @@ import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistoryPerTarget, typ
 import type { D1DatabaseBinding } from "./d1-auth";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
-import { teamNamesMatch } from "./api-football-team-matching";
+import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 
 export const GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES = 60;
 export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
@@ -94,7 +94,25 @@ export interface GlobalOwnerOddsTeamNameMismatchSample {
   odds_country: string;
   target_competition: string;
   odds_competition: string;
+  home_team_match: boolean;
+  away_team_match: boolean;
+  home_shared_tokens: string[];
+  away_shared_tokens: string[];
   count: number;
+}
+
+const GLOBAL_TEAM_NAME_GENERIC_TOKENS = new Set([
+  "the", "team", "football", "club", "city", "united", "town", "athletic", "sporting",
+]);
+
+function sharedMeaningfulTeamTokens(left: unknown, right: unknown): string[] {
+  const leftTokens = new Set(normalizeTeamName(left).split(/\\s+/).filter(token =>
+    token.length >= 3 && !GLOBAL_TEAM_NAME_GENERIC_TOKENS.has(token)
+  ));
+  const rightTokens = new Set(normalizeTeamName(right).split(/\\s+/).filter(token =>
+    token.length >= 3 && !GLOBAL_TEAM_NAME_GENERIC_TOKENS.has(token)
+  ));
+  return [...leftTokens].filter(token => rightTokens.has(token)).sort();
 }
 
 function normalizeGlobalOwnerOddsScopeLabel(value: unknown): string {
@@ -270,6 +288,9 @@ export function resolveGlobalOwnerOddsMatchLinks(
   const teamNameMismatchCounts = new Map<string, GlobalOwnerOddsTeamNameMismatchSample>();
   let rejectedHome = 0;
   let rejectedAway = 0;
+  let homeTeamMatchCandidates = 0;
+  let awayTeamMatchCandidates = 0;
+  let bothTeamNameMatchCandidates = 0;
   let rejectedKickoff = 0;
   // The SQL reads one row beyond its hard cap. If the cap was reached, do not
   // resolve any partial candidate set because a second match may be hidden.
@@ -287,6 +308,9 @@ export function resolveGlobalOwnerOddsMatchLinks(
       team_name_mismatch_samples: [],
       rejected_home_team_candidates: 0,
       rejected_away_team_candidates: 0,
+      home_team_match_candidates: 0,
+      away_team_match_candidates: 0,
+      both_team_name_match_candidates: 0,
       rejected_kickoff_candidates: 0,
       candidate_rows_truncated: true,
     };
@@ -303,8 +327,11 @@ export function resolveGlobalOwnerOddsMatchLinks(
     // misleadingly counted as scope mismatches.
     const homeTeamMatches = teamNamesMatch(target.home_team, candidate.odds_home_team);
     const awayTeamMatches = teamNamesMatch(target.away_team, candidate.odds_away_team);
-    if (!homeTeamMatches) rejectedHome += 1;
-    if (!awayTeamMatches) rejectedAway += 1;
+    if (homeTeamMatches) homeTeamMatchCandidates += 1;
+    else rejectedHome += 1;
+    if (awayTeamMatches) awayTeamMatchCandidates += 1;
+    else rejectedAway += 1;
+    if (homeTeamMatches && awayTeamMatches) bothTeamNameMatchCandidates += 1;
     if (!homeTeamMatches || !awayTeamMatches) {
       const sample: GlobalOwnerOddsTeamNameMismatchSample = {
         target_home_team: String(target.home_team ?? "").trim(),
@@ -315,6 +342,10 @@ export function resolveGlobalOwnerOddsMatchLinks(
         odds_country: String(candidate.odds_country ?? "").trim(),
         target_competition: String(target.competition ?? "").trim(),
         odds_competition: String(candidate.odds_competition ?? "").trim(),
+        home_team_match: homeTeamMatches,
+        away_team_match: awayTeamMatches,
+        home_shared_tokens: sharedMeaningfulTeamTokens(target.home_team, candidate.odds_home_team),
+        away_shared_tokens: sharedMeaningfulTeamTokens(target.away_team, candidate.odds_away_team),
         count: 0,
       };
       const sampleKey = JSON.stringify([
@@ -409,10 +440,19 @@ export function resolveGlobalOwnerOddsMatchLinks(
       .sort((a, b) => b.count - a.count)
       .slice(0, 12),
     team_name_mismatch_samples: [...teamNameMismatchCounts.values()]
-      .sort((a, b) => b.count - a.count)
+      .sort((a, b) =>
+        (Number(b.home_team_match) + Number(b.away_team_match)) -
+          (Number(a.home_team_match) + Number(a.away_team_match)) ||
+        (b.home_shared_tokens.length + b.away_shared_tokens.length) -
+          (a.home_shared_tokens.length + a.away_shared_tokens.length) ||
+        b.count - a.count
+      )
       .slice(0, 12),
     rejected_home_team_candidates: rejectedHome,
     rejected_away_team_candidates: rejectedAway,
+    home_team_match_candidates: homeTeamMatchCandidates,
+    away_team_match_candidates: awayTeamMatchCandidates,
+    both_team_name_match_candidates: bothTeamNameMatchCandidates,
     rejected_kickoff_candidates: rejectedKickoff,
     candidate_rows_truncated: false,
   };
