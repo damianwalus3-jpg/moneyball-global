@@ -302,14 +302,14 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
   });
 
   it("keeps the authenticated G3 history extraction bounded but large enough for a 523-result scan", () => {
-    expect(GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT).toBe(1000);
+    expect(GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT).toBe(2500);
     const query = buildGlobalOwnerHistoryQuery(
       "authenticated-owner",
       "2024-01-01T00:00:00.000Z",
       "2026-12-24T00:00:00.000Z",
       5_000,
     );
-    expect(query.bindings.at(-1)).toBe(1000);
+    expect(query.bindings.at(-1)).toBe(2500);
   });
   it("fails closed for women and excluded reserve/youth competitions", () => {
     expect(isEligibleGlobalOwnerHistoryRow(row("men", "2025-01-01T00:00:00.000Z"))).toBe(true);
