@@ -245,7 +245,39 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four production D1 databases and twenty-two migrations
+      - name: Verify scheduled result due queue uses its selective API-Football index
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender FROM matches WHERE source='API-Football' AND external_id GLOB '[0-9]*' AND kickoff_at <= '2026-12-24T12:00:00.000Z' AND kickoff_at >= '2026-12-17T00:00:00.000Z' AND lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (SELECT 1 FROM match_results mr WHERE mr.owner_id=matches.owner_id AND mr.match_id=matches.id AND mr.verified=1) ORDER BY kickoff_at ASC,id ASC LIMIT 120 OFFSET 0" --json)"
+          printf '%s\n' "$plan"
+          D1_DUE_QUEUE_INDEX_PLAN="$plan" python - <<'PY'
+          import json, os
+
+          payload = json.loads(os.environ["D1_DUE_QUEUE_INDEX_PLAN"])
+          details = []
+          def collect(value):
+              if isinstance(value, dict):
+                  if "detail" in value:
+                      details.append(str(value.get("detail") or ""))
+                  for child in value.values():
+                      collect(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      collect(child)
+          collect(payload)
+          plan = "\n".join(details)
+          if "SEARCH matches USING INDEX matches_api_football_due_kickoff_idx" not in plan:
+              raise SystemExit(f"FAIL: due-result queue is not using the partial source/kickoff index: {plan}")
+          if "SCAN matches" in plan:
+              raise SystemExit(f"FAIL: due-result queue still scans the matches table: {plan}")
+          print("PASS: scheduled result due queue uses the selective partial source/kickoff index")
+          PY
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Verify all four production D1 databases and twenty-three migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -295,10 +327,10 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 22 or db.get("migrations_required") != 22:
+              if db.get("migrations_applied") != 23 or db.get("migrations_required") != 23:
                   raise SystemExit(f"FAIL {key}: expected migration count 21/21, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 22/22 migrations, no missing tables")
+              print(f"PASS {key}: ready, 23/23 migrations, no missing tables")
           PY
 

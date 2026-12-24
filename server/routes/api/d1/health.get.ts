@@ -55,6 +55,7 @@ const REQUIRED_MIGRATIONS = [
   "0020_coupon_odds_source_url_and_immutable_trigger.sql",
   "0021_match_results_owner_verified_match_idx.sql",
   "0022_drop_redundant_result_replay_index.sql",
+  "0023_api_football_due_queue_index.sql",
 ] as const;
 
 async function inspectDatabase(
