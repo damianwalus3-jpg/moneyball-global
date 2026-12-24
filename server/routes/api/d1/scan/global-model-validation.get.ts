@@ -124,7 +124,7 @@ export default defineHandler(async (event) => {
       owner_market_quote_rows_read: marketQuoteRows.length,
       owner_market_quote_rows_linked_by_odds_match_metadata: marketQuoteRowsLinkedByOddsMatchMetadata,
       owner_market_quote_rows_linked_by_provider_fixture_id: marketQuoteRowsLinkedByProviderFixtureId,
-      owner_market_odds_match_candidate_rows_read: oddsMatchLinks.archive_match_rows_read,
+      owner_market_odds_archive_match_rows_read: oddsMatchLinks.archive_match_rows_read,
       owner_market_odds_match_team_pair_candidates: oddsMatchLinks.team_pair_candidates,
       owner_market_odds_match_scope_match_candidates: oddsMatchLinks.scope_match_candidates,
       owner_market_odds_match_scope_mismatch_candidates: oddsMatchLinks.scope_mismatch_candidates,
