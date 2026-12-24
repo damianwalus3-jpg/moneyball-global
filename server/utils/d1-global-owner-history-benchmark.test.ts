@@ -205,20 +205,25 @@ describe("owner-scoped historical prematch market evidence", () => {
 });
 
 describe("authenticated owner GLOBAL G3 benchmark", () => {
-  it("reads shared GLOBAL archive history once for the full bounded owner target sample", async () => {
-    const statements: string[] = [];
+  it("keeps a separate past-only archive cutoff per fixture while batching D1 reads", async () => {
+    const batchSizes: number[] = [];
+    const statements: Array<{ sql: string; bindings: unknown[] }> = [];
+    const cutoffs = new Set<string>();
     const db = {
       prepare(sql: string) {
-        statements.push(sql);
         return {
-          bind() {
-            return {
-              async all() {
-                return { results: [] };
-              },
-            };
+          bind(...bindings: unknown[]) {
+            return { sql, bindings };
           },
         };
+      },
+      async batch(batch: Array<{ sql: string; bindings: unknown[] }>) {
+        batchSizes.push(batch.length);
+        for (const statement of batch) {
+          statements.push(statement);
+          cutoffs.add(String(statement.bindings[2]));
+        }
+        return batch.map(() => ({ success: true, results: [] }));
       },
     } as unknown as D1DatabaseBinding;
     const ownerRows = Array.from({ length: 120 }, (_, index) =>
@@ -230,8 +235,11 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       )
     );
     const history = await readGlobalOwnerArchiveHistoryForBenchmark(db, ownerRows);
-    expect(statements).toHaveLength(1);
-    expect(statements[0]).toContain("mb_european_archive_seasons_country_league_idx");
+    expect(batchSizes).toEqual([20, 20, 20, 20, 20, 20]);
+    expect(statements).toHaveLength(120);
+    expect(cutoffs).toHaveLength(120);
+    expect(statements[0]?.sql).toContain("f.kickoff_at<?");
+    expect(String(statements[0]?.bindings[1])).toBe("2024-01-01T00:00:00.000Z");
     expect(history).toEqual([]);
   });
 
