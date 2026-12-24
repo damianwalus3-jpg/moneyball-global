@@ -93,7 +93,7 @@ jobs:
           PY
           done
 
-      - name: Confirm the production Worker sees all four D1 databases with twenty migrations
+      - name: Confirm the production Worker sees all four D1 databases with twenty-one migrations
         shell: bash
         run: |
           set -euo pipefail
