@@ -1295,7 +1295,13 @@ function Mecze(){
      <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold">Dodatkowe źródło kursów: OddsPapi · wielu bukmacherów</div>
       <div className="mt-1 text-xs text-muted-foreground">Status: {({imported:"zaimportowano",no_quotes:"brak świeżych kursów dla brakujących rynków",no_key:"brak klucza API OddsPapi",provider_error:"błąd dostawcy",not_configured:"nie skonfigurowano"} as Record<string,string>)[String(result.odds_provider_status??"not_configured")]??"nieznany"} · sekret: {result.odds_provider_key_configured===true?"skonfigurowany":result.odds_provider_key_configured===false?"brak":"nieznany"} · zapisane świeże kursy: {result.odds_provider_quotes_imported??0}</div>
-      {result.odds_provider_key_configured===false&&<p className="mt-1 text-xs text-warning">Aby włączyć dodatkowe źródło wielu bukmacherów, dodaj sekret ODDSPAPI_API_KEY w ustawieniach sekretów Cloudflare Worker.</p>}
+      {result.odds_provider_key_configured===false&&(
+       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        <p className="text-warning">Aby włączyć dodatkowe źródło wielu bukmacherów, dodaj sekret ODDSPAPI_API_KEY w ustawieniach sekretów Cloudflare Worker.</p>
+        <a className="text-primary underline underline-offset-2" href="https://oddspapi.io/en/pricing" target="_blank" rel="noreferrer">Załóż darmowe konto OddsPapi (250 żądań/mies.)</a>
+        <a className="text-primary underline underline-offset-2" href="https://github.com/damianwalus3-jpg/moneyball-global/blob/main/docs/ODDSPAPI_BWIN_BE_CLOUDFLARE_2026-12-17.md" target="_blank" rel="noreferrer">Instrukcja dodania klucza do Cloudflare</a>
+       </div>
+      )}
       {result.odds_provider_diagnostic&&<p className="mt-1 text-xs text-muted-foreground">{result.odds_provider_diagnostic.code} · {result.odds_provider_diagnostic.message}</p>}
       {result.odds_provider_import_diagnostics&&(
        <div className="mt-1 text-xs text-muted-foreground">
@@ -1309,6 +1315,7 @@ function Mecze(){
      <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold">{result.api_football_diagnostic.code}</div>
       <p className="mt-1 text-muted-foreground">{result.api_football_diagnostic.message}</p>
+      <a className="mt-2 inline-block text-xs text-primary underline underline-offset-2" href="https://github.com/damianwalus3-jpg/moneyball-global/blob/main/services/api-football-egress/README.md" target="_blank" rel="noreferrer">Instrukcja bezpłatnego dedykowanego wyjścia API-Football (OCI Always Free)</a>
       {result.api_football_account && (
        <div className="mt-2 text-xs text-muted-foreground">
         Pakiet: {result.api_football_account.plan??"nieznany"} · Subskrypcja aktywna: {result.api_football_account.subscription_active==null?"brak danych":result.api_football_account.subscription_active?"tak":"nie"} · Dziennie: {result.api_football_account.requests_current??"n/d"}/{result.api_football_account.requests_limit_day??"n/d"} · Pozostało: {result.api_football_account.requests_remaining??"n/d"} · Limit/min pozostało: {result.api_football_account.requests_per_minute_remaining??"n/d"}
