@@ -64,6 +64,29 @@ export function buildGlobalOwnerMarketQuoteQueries(
   return queries;
 }
 
+/**
+ * Read the bounded owner quote query list through D1 batches instead of
+ * issuing one network round-trip per 40 fixture IDs.
+ */
+export async function readGlobalOwnerMarketQuoteRows(
+  db: D1DatabaseBinding,
+  queries: Array<{ sql: string; bindings: string[] }>,
+): Promise<GlobalOwnerMarketQuoteRow[]> {
+  const output: GlobalOwnerMarketQuoteRow[] = [];
+  const statements = queries.map((query) => db.prepare(query.sql).bind(...query.bindings));
+  for (let offset = 0; offset < statements.length; offset += 20) {
+    const batch = statements.slice(offset, offset + 20);
+    const results = await db.batch(batch);
+    if (results.length !== batch.length || results.some((result) => result.success !== true)) {
+      throw new Error("GLOBAL_G3_MARKET_QUOTE_BATCH_FAILED");
+    }
+    for (const result of results) {
+      output.push(...((result.results ?? []) as unknown as GlobalOwnerMarketQuoteRow[]));
+    }
+  }
+  return output;
+}
+
 export interface GlobalOwnerMarketProbabilityResult {
   probabilitiesByFixture: Map<string, [number, number, number]>;
   complete_bookmaker_triplets: number;
