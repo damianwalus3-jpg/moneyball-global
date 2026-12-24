@@ -321,9 +321,9 @@ jobs:
         run: |
           set -euo pipefail
           match_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND match_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          fixture_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_provider_fixture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND provider='API-Football' AND provider_fixture_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          printf '%s\n%s\n' "$match_plan" "$fixture_plan"
-          D1_G3_MATCH_PLAN="$match_plan" D1_G3_FIXTURE_PLAN="$fixture_plan" python - <<'PY'
+          canonical_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM matches INDEXED BY matches_owner_source_external_id_idx WHERE owner_id='__moneyball_g3_index_probe__' AND source='API-Football' AND external_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
+          printf '%s\n%s\n' "$match_plan" "$canonical_plan"
+          D1_G3_MATCH_PLAN="$match_plan" D1_G3_CANONICAL_PLAN="$canonical_plan" python - <<'PY'
           import json, os
 
           def details(raw):
@@ -342,15 +342,16 @@ jobs:
               return "\n".join(result)
 
           match_plan = details(os.environ["D1_G3_MATCH_PLAN"])
-          fixture_plan = details(os.environ["D1_G3_FIXTURE_PLAN"])
+          canonical_plan = details(os.environ["D1_G3_CANONICAL_PLAN"])
           required = (
               (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?"),
-              (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?"),
+              (canonical_plan, "matches_owner_source_external_id_idx", "owner_id=? AND source=? AND external_id=?"),
           )
           for plan, index_name, expected_lookup in required:
-              if index_name not in plan or "SEARCH provider_odds" not in plan or "SCAN provider_odds" in plan or expected_lookup not in plan:
-                  raise SystemExit(f"FAIL: GLOBAL G3 quote lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
-          print("PASS: G3 exact match_id and provider_fixture_id lookups both use selective owner indexes; no provider_odds table scan")
+              if index_name not in plan or "SEARCH" not in plan or "SCAN " in plan or expected_lookup not in plan:
+                  raise SystemExit(f"FAIL: GLOBAL G3 fixture lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
+          print("PASS: G3 canonical API fixture and owner quote rows both use selective owner indexes; no provider_odds table scan")
+          PY
           PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
