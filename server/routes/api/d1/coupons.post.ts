@@ -8,6 +8,7 @@ import {
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
 import {
+  buildCouponLegOddsSnapshot,
   calculateCouponOdds,
   calculateCouponPotentialReturn,
   parseMoneyballCouponCreateRequest,
@@ -147,6 +148,10 @@ interface AcceptedCouponQuote {
   provider: string;
   bookmaker: string;
   capturedAt: string;
+  providerPolledAt: string | null;
+  priceTimestamp: string | null;
+  phase: string;
+  suspended: boolean;
   quoteId: string;
   decidedAt: string;
 }
@@ -535,6 +540,10 @@ export default defineHandler(async (event) => {
       const selectedWithQuotes = selected.map((prediction) => ({
         prediction,
         quote: currentQuoteByPredictionId.get(prediction.id)!,
+        oddsSnapshot: buildCouponLegOddsSnapshot({
+          ...currentQuoteByPredictionId.get(prediction.id)!,
+          scanScope: input.options.scanScope,
+        }),
         effectiveProbability: effectiveProbabilityByPredictionId.get(prediction.id) ?? Number(prediction.probability),
         calibration: calibrationDecisionByPredictionId.get(prediction.id) ?? null,
       }));
@@ -572,16 +581,18 @@ export default defineHandler(async (event) => {
         return fixture + ": " + quote.odds.toFixed(2) + " (" + quote.provider + " / " +
           quote.bookmaker + "; " + quote.capturedAt + ")";
       }).join(" | ");
-      const quoteEvidenceSnapshot = selectedWithQuotes.map(({ prediction, quote }) => ({
+      const quoteEvidenceSnapshot = selectedWithQuotes.map(({ prediction, quote, oddsSnapshot }) => ({
         match_id: prediction.match_id,
         prediction_id: prediction.id,
-        odds: quote.odds,
-        provider: quote.provider,
-        bookmaker: quote.bookmaker,
-        captured_at: quote.capturedAt,
-        decision_quote_id: quote.quoteId,
+        odds: oddsSnapshot.odds,
+        provider: oddsSnapshot.odds_source,
+        bookmaker: oddsSnapshot.odds_bookmaker,
+        captured_at: oddsSnapshot.odds_captured_at,
+        provider_polled_at: oddsSnapshot.odds_provider_polled_at,
+        price_timestamp: oddsSnapshot.odds_price_timestamp,
+        decision_quote_id: oddsSnapshot.odds_quote_id,
         decision_at: quote.decidedAt,
-        quote_policy: "SAME_SCAN_DECISION_SNAPSHOT",
+        quote_policy: oddsSnapshot.odds_snapshot_policy,
       }));
       const calibrationEvidence = selectedWithQuotes
         .filter((item) => (item.calibration?.haircut_percentage_points ?? 0) > 0)
@@ -632,15 +643,22 @@ export default defineHandler(async (event) => {
         const { prediction, quote } = item;
         statements.push(db.prepare(
           "INSERT INTO coupon_legs " +
-            "(id, owner_id, coupon_id, prediction_id, leg_number, odds, status, created_at, match_id, prediction_type, pick, probability, result_status) " +
-            "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'pending')",
+            "(id, owner_id, coupon_id, prediction_id, leg_number, odds, odds_source, odds_bookmaker, odds_quote_id, odds_captured_at, odds_provider_polled_at, odds_price_timestamp, odds_snapshot_policy, status, created_at, match_id, prediction_type, pick, probability, result_status) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'pending')",
         ).bind(
           crypto.randomUUID(),
           user.id,
           couponId,
           prediction.id,
           legIndex + 1,
-          quote.odds,
+          item.oddsSnapshot.odds,
+          item.oddsSnapshot.odds_source,
+          item.oddsSnapshot.odds_bookmaker,
+          item.oddsSnapshot.odds_quote_id,
+          item.oddsSnapshot.odds_captured_at,
+          item.oddsSnapshot.odds_provider_polled_at,
+          item.oddsSnapshot.odds_price_timestamp,
+          item.oddsSnapshot.odds_snapshot_policy,
           createdAt,
           prediction.match_id,
           prediction.market,
