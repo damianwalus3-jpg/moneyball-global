@@ -419,6 +419,7 @@ describe("owner-scoped historical prematch market evidence", () => {
       candidate("odds-1"),
       candidate("wrong-country",{odds_country:"Scotland"}),
       candidate("wrong-competition",{odds_competition:"Championship"}),
+      candidate("wrong-both",{odds_country:"Scotland",odds_competition:"Championship"}),
       candidate("wrong-home",{odds_home_team:"Manchester City"}),
       candidate("wrong-away",{odds_away_team:"Manchester City"}),
       candidate("wrong-time",{odds_kickoff_at:"2026-10-10T17:00:01.000Z"}),
@@ -426,7 +427,15 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(linked.oddsMatchIdsByTarget.get("history-1")).toEqual(["odds-1"]);
     expect(linked.target_matches_linked).toBe(1);
     expect(linked.ambiguous_targets).toBe(0);
-    expect(linked.rejected_scope_candidates).toBe(2);
+    expect(linked.rejected_scope_candidates).toBe(3);
+    expect(linked.rejected_country_candidates).toBe(1);
+    expect(linked.rejected_competition_candidates).toBe(1);
+    expect(linked.rejected_both_scope_candidates).toBe(1);
+    expect(linked.scope_mismatch_samples).toEqual([
+      expect.objectContaining({target_country:"England",odds_country:"Scotland",target_competition:"Premier League",odds_competition:"Championship",count:1}),
+      expect.objectContaining({target_country:"England",odds_country:"England",target_competition:"Premier League",odds_competition:"Championship",count:1}),
+      expect.objectContaining({target_country:"England",odds_country:"Scotland",target_competition:"Premier League",odds_competition:"Premier League",count:1}),
+    ]);
     expect(linked.rejected_home_team_candidates).toBe(1);
     expect(linked.rejected_away_team_candidates).toBe(1);
     expect(linked.rejected_kickoff_candidates).toBe(1);
