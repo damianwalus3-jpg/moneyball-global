@@ -257,7 +257,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(buildGlobalOwnerMarketQuoteQueries("", ["fixture-1"])).toEqual([]);
   });
 
-  it("links imported API-Football history to the already-scanned ODDS fixture by canonical API fixture ID", () => {
+  it("links imported API-Football history to previously saved MoviOdds quotes by exact provider fixture ID", () => {
     const queries = buildGlobalOwnerMarketQuoteQueries("owner-a", [{
       id: "history-import-internal-id",
       external_id: "987654",
@@ -268,9 +268,10 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("t.target_source='API-Football-Global-History'");
     expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx");
     expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
-    expect(queries[0]?.sql).toContain("canonical.source");
-    expect(queries[0]?.sql).toContain("canonical.external_id=t.target_external_id");
-    expect(queries[0]?.sql).toContain("o.match_id=canonical.id");
+    expect(queries[0]?.sql).toContain("o.provider IN ('MoviOdds','API-Football')");
+    expect(queries[0]?.sql).toContain("o.provider_fixture_id=t.target_external_id");
+    expect(queries[0]?.sql).toContain("o.owner_id=?");
+    expect(queries[0]?.sql).toContain("o.match_id IS NOT t.target_match_id");
     expect(queries[0]?.sql).toContain("UNION ALL");
     expect(queries[0]?.sql).toContain("1 AS matched_via_provider_fixture_id");
     const targets = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;external_id:string}>;
