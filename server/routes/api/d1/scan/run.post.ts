@@ -581,6 +581,11 @@ async function importOddsPapi(
     if (!accountAccess) {
       throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_QUOTA_OR_BOOKMAKERS_UNVERIFIED");
     }
+    if (!accountAccess.is_free_plan) {
+      // The user explicitly requested a zero-cost source. Never spend a paid
+      // OddsPapi subscription accidentally from the automated scan.
+      throw new Error("ODDSPAPI_PAID_PLAN_NOT_ALLOWED");
+    }
     const allowedBookmakers = new Set(accountAccess.bookmaker_slugs);
     const monthlyRequestLimit = accountAccess.request_limit;
     const monthlyRequestCount = accountAccess.request_count;
