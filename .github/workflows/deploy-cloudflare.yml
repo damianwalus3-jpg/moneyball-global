@@ -24,6 +24,120 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Capture read-only D1 query insights before production deploy
+        id: d1-query-insights
+        continue-on-error: true
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+          from pathlib import Path
+
+          account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+          token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+          output = Path("/tmp/moneyball-d1-query-insights.json")
+          if not account_id or not token:
+              output.write_text(json.dumps({"available": False, "reason": "Cloudflare analytics credentials are not configured"}), encoding="utf-8")
+              print("WARNING: D1 query insights skipped; credentials unavailable")
+              sys.exit(0)
+
+          endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/analytics/sql"
+          database_id = "8447edd3-df6e-45b6-b8b6-0dba21e6ed14"
+          queries = {
+              "resource_window_errors_24h": f"""
+                  SELECT query, error, COUNT(*) AS run_count,
+                         SUM(rowsRead) AS total_rows_read,
+                         AVG(queryDurationMs) AS avg_duration_ms
+                  FROM events.d1Queries
+                  WHERE timestamp >= NOW() - INTERVAL '1' DAY
+                    AND databaseId = '{database_id}'
+                    AND error != ''
+                  GROUP BY query, error
+                  ORDER BY run_count DESC
+                  LIMIT 100
+              """,
+              "most_expensive_successful_queries_24h": f"""
+                  SELECT query, COUNT(*) AS run_count,
+                         SUM(rowsRead) AS total_rows_read,
+                         AVG(rowsRead) AS avg_rows_read,
+                         AVG(queryDurationMs) AS avg_duration_ms,
+                         quantileWeighted(0.95, queryDurationMs, sampleInterval) AS p95_duration_ms,
+                         if(SUM(rowsRead) = 0, 0.0, SUM(rowsReturned) / SUM(rowsRead)) AS query_efficiency
+                  FROM events.d1Queries
+                  WHERE timestamp >= NOW() - INTERVAL '1' DAY
+                    AND databaseId = '{database_id}'
+                    AND error = ''
+                  GROUP BY query
+                  ORDER BY total_rows_read DESC
+                  LIMIT 100
+              """,
+              "most_frequent_successful_queries_24h": f"""
+                  SELECT query, COUNT(*) AS run_count,
+                         SUM(rowsRead) AS total_rows_read,
+                         AVG(rowsRead) AS avg_rows_read,
+                         AVG(queryDurationMs) AS avg_duration_ms
+                  FROM events.d1Queries
+                  WHERE timestamp >= NOW() - INTERVAL '1' DAY
+                    AND databaseId = '{database_id}'
+                    AND error = ''
+                  GROUP BY query
+                  ORDER BY run_count DESC
+                  LIMIT 100
+              """,
+          }
+
+          report = {"available": True, "database_id": database_id, "window": "24h", "queries": {}}
+          for name, sql in queries.items():
+              body = json.dumps({"query": sql}).encode("utf-8")
+              request = urllib.request.Request(
+                  endpoint,
+                  data=body,
+                  headers={
+                      "Authorization": "Bearer " + token,
+                      "Content-Type": "application/json",
+                  },
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      payload = json.loads(response.read().decode("utf-8"))
+                  report["queries"][name] = {
+                      "success": payload.get("success", True),
+                      "data": payload.get("data", []),
+                      "statistics": payload.get("statistics", {}),
+                      "errors": payload.get("errors", []),
+                  }
+              except urllib.error.HTTPError as error:
+                  report["queries"][name] = {
+                      "success": False,
+                      "http_status": error.code,
+                      "detail": error.read().decode("utf-8", "replace")[:2000],
+                  }
+              except Exception as error:
+                  report["queries"][name] = {"success": False, "detail": str(error)[:2000]}
+
+          output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+          for name, result in report["queries"].items():
+              rows = result.get("data") or []
+              print(f"D1_INSIGHTS {name}: success={result.get('success')} rows={len(rows)} statistics={result.get('statistics', {})}")
+              for row in rows[:15]:
+                  print("D1_INSIGHTS_ROW " + json.dumps(row, ensure_ascii=False))
+              if not result.get("success"):
+                  print("WARNING: D1 insights query failed: " + json.dumps(result, ensure_ascii=False)[:2000])
+          PY
+
+      - name: Upload read-only D1 query insights
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: moneyball-d1-query-insights-${{ github.run_id }}
+          path: /tmp/moneyball-d1-query-insights.json
+          if-no-files-found: warn
+          retention-days: 1
+
       - name: Apply additive D1 migrations to all four production databases
         run: |
           bunx wrangler d1 migrations apply moneyball-global-db --remote
