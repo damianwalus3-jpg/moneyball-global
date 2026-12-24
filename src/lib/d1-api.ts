@@ -252,6 +252,10 @@ export interface D1GlobalModelValidationResponse {
   owner_market_odds_match_candidate_rows_read: number;
   owner_market_odds_match_targets_linked: number;
   owner_market_odds_match_targets_ambiguous: number;
+  owner_market_odds_match_rejected_scope_candidates: number;
+  owner_market_odds_match_rejected_home_team_candidates: number;
+  owner_market_odds_match_rejected_away_team_candidates: number;
+  owner_market_odds_match_rejected_kickoff_candidates: number;
   owner_market_odds_match_candidates_truncated: boolean;
   owner_has_any_saved_market_quotes: boolean;
   owner_market_complete_bookmaker_triplets: number;
