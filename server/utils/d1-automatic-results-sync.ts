@@ -1032,7 +1032,9 @@ export function buildD1PendingPredictionMatchIdsQueries(
   const predictionScope = scope === "global"
     ? " AND " + globalPrediction
     : " AND NOT (" + globalPrediction + ")";
-  const from = " FROM predictions INDEXED BY predictions_settlement_match_coverage_idx ";
+  // Let D1 choose the best compatible index. INDEXED BY can turn a valid
+  // pending-queue query into SQLITE_ERROR when a shard has a different plan.
+  const from = " FROM predictions ";
   const where =
     "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') " +
     "AND match_id IS NOT NULL" + predictionScope;
