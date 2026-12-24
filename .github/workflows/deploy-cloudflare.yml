@@ -321,9 +321,10 @@ jobs:
         run: |
           set -euo pipefail
           match_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND match_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          fixture_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_provider_fixture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND provider='MoviOdds' AND provider_fixture_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          printf '%s\n%s\n' "$match_plan" "$fixture_plan"
-          D1_G3_MATCH_PLAN="$match_plan" D1_G3_FIXTURE_PLAN="$fixture_plan" python - <<'PY'
+          candidate_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN WITH target_matches AS (SELECT 'target' AS target_match_id,'2026-12-24T12:00:00.000Z' AS target_kickoff_from,'2026-12-24T20:00:00.000Z' AS target_kickoff_to) SELECT m.id FROM target_matches t CROSS JOIN matches m INDEXED BY matches_owner_kickoff_idx WHERE m.owner_id='__moneyball_g3_index_probe__' AND m.kickoff_at>=t.target_kickoff_from AND m.kickoff_at<=t.target_kickoff_to LIMIT 1" --json)"
+          fixture_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_provider_fixture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND provider='API-Football' AND provider_fixture_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
+          printf '%s\n%s\n%s\n' "$match_plan" "$candidate_plan" "$fixture_plan"
+          D1_G3_MATCH_PLAN="$match_plan" D1_G3_CANDIDATE_PLAN="$candidate_plan" D1_G3_FIXTURE_PLAN="$fixture_plan" python - <<'PY'
           import json, os
 
           def details(raw):
@@ -342,15 +343,17 @@ jobs:
               return "\n".join(result)
 
           match_plan = details(os.environ["D1_G3_MATCH_PLAN"])
+          candidate_plan = details(os.environ["D1_G3_CANDIDATE_PLAN"])
           fixture_plan = details(os.environ["D1_G3_FIXTURE_PLAN"])
           required = (
-              (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?"),
-              (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?"),
+              (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "provider_odds"),
+              (candidate_plan, "matches_owner_kickoff_idx", "owner_id=? AND kickoff_at>? AND kickoff_at<?", "matches"),
+              (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?", "provider_odds"),
           )
-          for plan, index_name, expected_lookup in required:
-              if index_name not in plan or "SEARCH" not in plan or "SCAN " in plan or expected_lookup not in plan:
-                  raise SystemExit(f"FAIL: GLOBAL G3 fixture lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
-          print("PASS: G3 exact match_id and original provider_fixture_id both use selective owner indexes; no provider_odds table scan")
+          for plan, index_name, expected_lookup, table_name in required:
+              if index_name not in plan or f"SEARCH {table_name}" not in plan or f"SCAN {table_name}" in plan or expected_lookup not in plan:
+                  raise SystemExit(f"FAIL: GLOBAL G3 lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
+          print("PASS: G3 owner+match, owner+kickoff candidate reconciliation, and provider fixture fallback all use selective indexes")
           PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
