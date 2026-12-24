@@ -432,9 +432,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(linked.rejected_competition_candidates).toBe(1);
     expect(linked.rejected_both_scope_candidates).toBe(1);
     expect(linked.scope_mismatch_samples).toEqual([
-      expect.objectContaining({target_country:"England",odds_country:"Scotland",target_competition:"Premier League",odds_competition:"Championship",count:1}),
-      expect.objectContaining({target_country:"England",odds_country:"England",target_competition:"Premier League",odds_competition:"Championship",count:1}),
       expect.objectContaining({target_country:"England",odds_country:"Scotland",target_competition:"Premier League",odds_competition:"Premier League",count:1}),
+      expect.objectContaining({target_country:"England",odds_country:"England",target_competition:"Premier League",odds_competition:"Championship",count:1}),
+      expect.objectContaining({target_country:"England",odds_country:"Scotland",target_competition:"Premier League",odds_competition:"Championship",count:1}),
     ]);
     expect(linked.rejected_home_team_candidates).toBe(1);
     expect(linked.rejected_away_team_candidates).toBe(1);
