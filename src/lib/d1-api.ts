@@ -326,6 +326,11 @@ export interface D1GlobalG3HistoricalOddsImportResponse {
   fixtures_without_triplets: number;
   quotes_saved: number;
   provider_errors: number;
+  provider_plan: "FREE" | "not_checked";
+  provider_subscription_price: number | null;
+  provider_request_limit: number | null;
+  provider_request_count_at_init: number | null;
+  provider_bookmakers: string[];
   updated_at: string | null;
   note: string;
   error?: string;
