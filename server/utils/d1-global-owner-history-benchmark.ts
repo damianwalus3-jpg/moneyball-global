@@ -205,32 +205,9 @@ export interface GlobalOwnerHistoryInput extends HistoricalMatchRow {
 export async function readGlobalOwnerArchiveHistoryForBenchmark(
   db: D1DatabaseBinding,
   rows: GlobalOwnerHistoryInput[],
-  ownerHistoryRows: GlobalOwnerHistoryInput[] = rows,
 ): Promise<HistoricalMatchRow[]> {
   if (!rows.length) return [];
-
-  // The shared archive is a fallback, not an unconditional second copy of
-  // every owner fixture. If both teams already have the full production
-  // 17-match window from owner history before this kickoff, archive history
-  // cannot change the model input and the D1 query is skipped for this target.
-  const targetsNeedingArchive = rows.filter(target => {
-    const priorOwnerHistory = selectGlobalOwnerHistoryForTarget(target, ownerHistoryRows);
-    const country = target.country ?? null;
-    const competition = target.competition ?? null;
-    const home = summarizeTeamForm(
-      priorOwnerHistory, target.home_team, target.kickoff_at ?? undefined,
-      undefined, country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, competition,
-    );
-    const away = summarizeTeamForm(
-      priorOwnerHistory, target.away_team, target.kickoff_at ?? undefined,
-      undefined, country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, competition,
-    );
-    return home.matches < GLOBAL_BETA_MAX_MATCHES_PER_TEAM ||
-      away.matches < GLOBAL_BETA_MAX_MATCHES_PER_TEAM;
-  });
-  if (!targetsNeedingArchive.length) return [];
-
-  const targets: EuropeanArchiveHistoryTargetWithFixtureId[] = targetsNeedingArchive.map((row, index) => ({
+  const targets: EuropeanArchiveHistoryTargetWithFixtureId[] = rows.map((row, index) => ({
     fixture_id: index + 1,
     country: row.country ?? null,
     competition: row.competition ?? null,
@@ -238,9 +215,8 @@ export async function readGlobalOwnerArchiveHistoryForBenchmark(
     away_team: String(row.away_team ?? ""),
     kickoff_at: row.kickoff_at ?? null,
   }));
-  // Every statement gets its own target kickoff cutoff. Batch statements in
-  // groups of twenty targets; the archive reader then submits at most five
-  // statements per paced D1 transaction.
+  // Preserve the full shared-archive merge for every eligible target. The
+  // reader keeps each target's kickoff cutoff and limits history to 17 rows.
   const byTarget = await readD1EuropeanArchiveHistoryPerTarget(
     db,
     targets,
