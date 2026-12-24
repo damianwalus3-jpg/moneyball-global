@@ -510,7 +510,7 @@ function Mecze(){
     progress=await runD1GlobalG3HistoricalOddsImport("initialize");
     setGlobalG3HistoryImportProgress(progress);
    }
-   for(let step=0;step<200&&progress.phase!=="complete";step++){
+   for(let step=0;step<10&&progress.phase!=="complete";step++){
     progress=await runD1GlobalG3HistoricalOddsImport("step");
     setGlobalG3HistoryImportProgress(progress);
    }
