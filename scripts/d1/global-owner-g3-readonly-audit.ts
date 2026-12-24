@@ -19,6 +19,7 @@ const OUTPUT_PATH = resolve(process.env.G3_REPORT_PATH ?? "artifacts/global-owne
 
 interface D1ApiResult {
   success?: boolean;
+  error?: string;
   results?: Record<string, unknown>[];
   meta?: {
     changes?: number;
@@ -94,8 +95,15 @@ class CloudflareRestDatabase implements D1DatabaseBinding {
       return statement.toQuery();
     });
     const results = await callD1(this.databaseId, { batch });
-    if (results.length !== statements.length || results.some(item => item.success !== true)) {
-      throw new Error("D1_BATCH_FAILED");
+    if (results.length !== statements.length) {
+      throw new Error("D1_BATCH_RESULT_COUNT_MISMATCH");
+    }
+    const failedIndex = results.findIndex(item => item.success !== true);
+    if (failedIndex >= 0) {
+      const detail = String(results[failedIndex]?.error ?? "NO_ITEM_ERROR_DETAIL")
+        .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, "[id]")
+        .slice(0, 180);
+      throw new Error("D1_BATCH_ITEM_FAILED_" + failedIndex + ":" + detail);
     }
     return results.map(item => ({
       success: true,
@@ -236,14 +244,26 @@ async function main(): Promise<void> {
   });
 }
 
+function classifySafeD1Failure(message: string): string {
+  if (/CLOUDFLARE_D1_HTTP_\\d+/.test(message)) return "CLOUDFLARE_D1_HTTP_ERROR";
+  if (/CLOUDFLARE_D1_API_ERROR/.test(message)) return "CLOUDFLARE_D1_API_ERROR";
+  if (/D1_BATCH_RESULT_COUNT_MISMATCH/.test(message)) return "D1_BATCH_RESULT_COUNT_MISMATCH";
+  if (/D1_BATCH_ITEM_FAILED/.test(message)) {
+    if (/D1_ERROR.*7429|DB overloaded|overloaded/i.test(message)) return "D1_OVERLOADED";
+    if (/syntax error|near \"|no such (table|column|index)/i.test(message)) return "D1_SQL_SCHEMA_OR_SYNTAX_ERROR";
+    if (/too many SQL variables|too many variables/i.test(message)) return "D1_BIND_LIMIT";
+    if (/timeout|timed out|interrupted/i.test(message)) return "D1_QUERY_TIMEOUT";
+    return "D1_BATCH_ITEM_FAILED";
+  }
+  if (/EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED/.test(message)) return "GLOBAL_ARCHIVE_HISTORY_BATCH_FAILED";
+  return message.split(":")[0].slice(0, 80);
+}
+
 main().catch(async error => {
   const message = error instanceof Error ? error.message : "UNKNOWN_ERROR";
-  const safeCode = message.startsWith("CLOUDFLARE_D1_HTTP_")
-    ? message
-    : message.split(":")[0].slice(0, 80);
   await writeReport({
     status: "ERROR",
-    error_code: safeCode,
+    error_code: classifySafeD1Failure(message),
     diagnostic_only: true,
     production_coupon_gate: "NOT_APPROVED_REQUIRES_G3_AND_G4_AND_G6",
   });
