@@ -113,6 +113,8 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
     expect(queries[0]?.sql).toContain("o.provider IN ('MoviOdds','API-Football')");
     expect(queries[0]?.sql).toContain("o.provider_fixture_id=t.target_external_id");
+    expect(queries[0]?.sql).toContain("o.provider IN ('MoviOdds','API-Football')");
+    expect(queries[0]?.sql).not.toContain("matches canonical");
     expect(queries[0]?.sql).toContain("1 AS matched_via_provider_fixture_id");
     expect(queries[0]?.sql).toContain("UNION ALL");
     const targets = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;external_id:string}>;
@@ -127,7 +129,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     const base = {
       match_id: "fixture-1",
       kickoff_at: kickoff,
-      provider: "API-Football",
+      provider: "MoviOdds",
       bookmaker: "Pinnacle",
       phase: "prematch",
       suspended: 0,
