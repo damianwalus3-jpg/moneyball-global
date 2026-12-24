@@ -142,6 +142,14 @@ export interface CouponLeg {
   pick?: Selection | "—";
   probability?: number | null;
   result_status?: Settlement;
+  odds_source?: string | null;
+  odds_bookmaker?: string | null;
+  odds_quote_id?: string | null;
+  odds_captured_at?: string | null;
+  odds_provider_polled_at?: string | null;
+  odds_price_timestamp?: string | null;
+  odds_source_url?: string | null;
+  odds_snapshot_policy?: string | null;
 }
 
 export interface MatchResult {
