@@ -12,7 +12,7 @@ describe("D1 stored dual-source result replay index", () => {
       "CREATE INDEX IF NOT EXISTS match_results_owner_verified_match_idx",
     );
     expect(migration).toMatch(
-      /ON\\s+match_results\\s*\\(\\s*owner_id\\s*,\\s*verified\\s*,\\s*match_id\\s*\\)/i,
+      /ON\s+match_results\s*\(\s*owner_id\s*,\s*verified\s*,\s*match_id\s*\)/i,
     );
     expect(migration).not.toContain("DROP INDEX");
     expect(migration).not.toContain("DROP TABLE");
