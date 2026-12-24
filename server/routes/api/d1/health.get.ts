@@ -58,7 +58,7 @@ const REQUIRED_MIGRATIONS = [
   "0023_api_football_due_queue_index.sql",
   "0024_predictions_pending_match_coverage_idx.sql",
   "0025_predictions_settlement_match_coverage_idx.sql",
-  "0026_provider_odds_owner_fixture_lookup_idx.sql",
+  "0026_matches_owner_source_external_id_idx.sql",
 ] as const;
 
 async function inspectDatabase(
