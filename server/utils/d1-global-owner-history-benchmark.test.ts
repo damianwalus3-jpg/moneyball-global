@@ -340,6 +340,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("m.owner_id=?");
     expect(queries[0]?.sql).toContain("m.kickoff_at>=t.target_kickoff_from");
     expect(queries[0]?.sql).toContain("m.kickoff_at<=t.target_kickoff_to");
+    expect(queries[0]?.sql).toContain("LIMIT 4001");
     const firstChunk = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{kickoff_from:string;kickoff_to:string}>;
     expect(firstChunk).toHaveLength(40);
     expect(Date.parse(firstChunk[0]!.kickoff_from)).toBe(Date.parse("2026-10-10T12:00:00.000Z")-4*60*60*1000);
@@ -358,7 +359,13 @@ describe("owner-scoped historical prematch market evidence", () => {
       home_team:"Arsenal",
       away_team:"Chelsea",
     };
-    const candidate = (id:string,overrides:Record<string,unknown>={}) => ({
+    const candidate = (id:string,overrides:{
+      odds_country?:string;
+      odds_competition?:string;
+      odds_home_team?:string;
+      odds_away_team?:string;
+      odds_kickoff_at?:string;
+    }={}) => ({
       target_match_id:"history-1",
       target_kickoff_at:target.kickoff_at,
       target_country:target.country,
