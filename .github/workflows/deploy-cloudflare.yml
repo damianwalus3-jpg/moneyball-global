@@ -306,7 +306,7 @@ jobs:
                       collect(child)
           collect(payload)
           plan = "\n".join(details)
-          if not re.search(r"\\bSEARCH predictions USING (?:COVERING )?INDEX\\b", plan):
+          if not re.search(r"\bSEARCH predictions USING (?:COVERING )?INDEX\b", plan):
               raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue did not use a selective indexed search: {plan}")
           print(f"PASS {sys.argv[1]} {sys.argv[2]}: pending result queue uses a selective indexed search: {plan}")
           PY
