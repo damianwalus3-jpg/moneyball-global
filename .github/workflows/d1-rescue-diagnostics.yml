@@ -121,7 +121,7 @@ jobs:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
               applied = db.get("migrations_applied")
               required = db.get("migrations_required")
-              if applied not in (16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26) or required not in (16, 17, 18, 19, 20, 21, 22, 23, 24, 25) or applied != required:
+              if applied not in (16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27) or required not in (16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27) or applied != required:
                   raise SystemExit(f"FAIL {key}: Worker schema readiness is inconsistent: {db}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
