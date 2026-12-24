@@ -40,9 +40,9 @@ export default defineHandler(async (event) => {
       .all<GlobalOwnerHistoryInput>();
     const rows = result.results ?? [];
     const sourceRowsTruncated = rows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
-    // The shared archive query accepts the full bounded target union and applies
-    // exact country/team search at SQL level. One read avoids rescanning the same
-    // archive independently for every 50-owner-fixture batch.
+    // Read target-specific archive history in bounded D1 batches. Each target
+    // retains its own kickoff cutoff; later archive fixtures cannot displace
+    // earlier matches from the 17-game history window.
     const archiveHistoryRows: HistoricalMatchRow[] =
       await readGlobalOwnerArchiveHistoryForBenchmark(db, rows);
     // Historical prematch market benchmark is read only from quote snapshots
