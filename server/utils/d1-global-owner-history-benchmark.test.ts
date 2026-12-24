@@ -317,12 +317,47 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       )
     );
     const history = await readGlobalOwnerArchiveHistoryForBenchmark(db, ownerRows);
-    expect(batchSizes).toEqual([6]);
+    expect(batchSizes).toEqual([5, 1]);
     expect(statements).toHaveLength(6);
     expect(cutoffs).toHaveLength(120);
     expect(statements.every(statement => statement.sql.includes("f.kickoff_at<t.target_kickoff_at"))).toBe(true);
     expect(String(statements[0]?.bindings[1])).toBe("2024-01-01T00:00:00.000Z");
     expect(history).toEqual([]);
+  });
+
+  it("skips shared archive reads when both teams already have seventeen past owner matches", async () => {
+    let batchCalls = 0;
+    const submitted: Array<{ bindings: unknown[] }> = [];
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...bindings: unknown[]) {
+            return { sql, bindings };
+          },
+        };
+      },
+      async batch(batch: Array<{ bindings: unknown[] }>) {
+        batchCalls += 1;
+        submitted.push(...batch);
+        return batch.map(() => ({ success: true, results: [] }));
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const ownerRows = Array.from({ length: 20 }, (_, index) =>
+      row(
+        "repeated-team-" + index,
+        new Date(Date.UTC(2025, 0, index + 1)).toISOString(),
+        "Alpha United",
+        "Beta Town",
+      )
+    );
+    const history = await readGlobalOwnerArchiveHistoryForBenchmark(db, ownerRows);
+
+    expect(history).toEqual([]);
+    expect(batchCalls).toBe(1);
+    const requestedTargets = JSON.parse(String(submitted[0]?.bindings[0])) as Array<{ fixture_id:number }>;
+    // Only the first 17 targets lack a complete past-only 17-match window.
+    expect(requestedTargets).toHaveLength(17);
   });
 
   it("builds a parameterized owner-scoped query with verified GLOBAL history only", () => {
