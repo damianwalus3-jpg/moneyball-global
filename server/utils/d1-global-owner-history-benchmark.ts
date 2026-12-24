@@ -34,7 +34,7 @@ export interface GlobalOwnerMarketQuoteRow {
   provider_polled_at?: string | null;
   captured_at?: string | null;
   /** 1 when the quote was safely linked through the API-Football provider fixture ID. */
-  matched_via_provider_fixture_id?: number | boolean | null;
+  matched_via_canonical_fixture_id?: number | boolean | null;
 }
 
 export interface GlobalOwnerMarketQuoteTarget {
@@ -48,7 +48,7 @@ export interface GlobalOwnerMarketQuoteTarget {
  * Read exact owner match IDs, and recover the same API-Football fixture when
  * the history importer created a separate internal match row. The fallback is
  * allowed only for API-Football-Global-History targets and requires the same
- * owner, API-Football provider, ODDS mirror source and external fixture ID.
+ * owner, API-Football canonical ODDS mirror source and external fixture ID.
  */
 export function buildGlobalOwnerMarketQuoteQueries(
   ownerId: string,
