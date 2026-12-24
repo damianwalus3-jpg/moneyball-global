@@ -288,7 +288,7 @@ jobs:
                 europe) scope_predicate="AND NOT (json_valid(data_coverage)=1 AND lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'),'false'))='true' AND lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'),''))='global')" ;;
                 global) scope_predicate="AND json_valid(data_coverage)=1 AND lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'),'false'))='true' AND lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'),''))='global'" ;;
               esac
-              sql="EXPLAIN QUERY PLAN SELECT COUNT(DISTINCT match_id) AS count FROM predictions INDEXED BY predictions_pending_match_coverage_idx WHERE lower(COALESCE(settlement_status,'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL $scope_predicate"
+              sql="EXPLAIN QUERY PLAN SELECT COUNT(DISTINCT match_id) AS count FROM predictions INDEXED BY predictions_settlement_match_coverage_idx WHERE lower(COALESCE(settlement_status,'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL $scope_predicate"
               plan="$(bunx wrangler d1 execute "$database" --remote --command "$sql" --json)"
               printf '%s\n' "$plan"
               D1_PENDING_PREDICTION_PLAN="$plan" python - "$database" "$scope" <<'PY'
@@ -306,7 +306,7 @@ jobs:
                       collect(child)
           collect(payload)
           plan = "\n".join(details)
-          if "predictions_pending_match_coverage_idx" not in plan:
+          if "predictions_settlement_match_coverage_idx" not in plan:
               raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue is not using the partial match index: {plan}")
           if "SCAN predictions" in plan:
               raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue scans predictions: {plan}")
@@ -318,7 +318,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four production D1 databases and twenty-four migrations
+      - name: Verify all four production D1 databases and twenty-five migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -368,10 +368,10 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 24 or db.get("migrations_required") != 24:
+              if db.get("migrations_applied") != 25 or db.get("migrations_required") != 25:
                   raise SystemExit(f"FAIL {key}: expected migration count 21/21, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 24/24 migrations, no missing tables")
+              print(f"PASS {key}: ready, 25/25 migrations, no missing tables")
           PY
 
