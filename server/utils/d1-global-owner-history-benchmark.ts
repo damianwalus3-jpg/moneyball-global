@@ -197,11 +197,10 @@ export interface GlobalOwnerHistoryInput extends HistoricalMatchRow {
 }
 
 /**
- * Load the shared GLOBAL archive once for the complete bounded owner sample.
- * The SQL scopes by the union of target countries and team search terms;
- * target-specific country/competition/past-only filtering happens later in
- * selectGlobalOwnerHistoryForTarget. Repeating this same archive scan for each
- * 50-row slice multiplied D1 work without changing the model history.
+ * Load only relevant shared GLOBAL archive history for the complete bounded
+ * owner sample. Each target has its own kickoff cutoff; statements are batched
+ * in groups of twenty. This preserves the production past-only time window
+ * while avoiding one network round-trip per historical fixture.
  */
 export async function readGlobalOwnerArchiveHistoryForBenchmark(
   db: D1DatabaseBinding,
