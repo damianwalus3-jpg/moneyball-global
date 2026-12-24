@@ -343,6 +343,10 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("m.kickoff_at<=t.target_kickoff_to");
     expect(queries[0]?.sql).toContain("EXISTS (SELECT 1 FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
     expect(queries[0]?.sql).toContain("o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1");
+    expect(queries[0]?.sql).toContain("datetime(COALESCE(o.price_timestamp,o.provider_polled_at,o.captured_at))>=datetime(t.target_kickoff_at,'-14 days')");
+    expect(queries[0]?.sql).toContain("datetime(COALESCE(o.price_timestamp,o.provider_polled_at,o.captured_at))<=datetime(t.target_kickoff_at)");
+    expect(queries[0]?.sql).toContain("LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null')");
+    expect(queries[0]?.sql).toContain("LOWER(o.provider) NOT LIKE '%tipsaudit%'");
     expect(queries[0]?.sql).toContain("LIMIT 4001");
     const firstChunk = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{kickoff_from:string;kickoff_to:string}>;
     expect(firstChunk).toHaveLength(40);
