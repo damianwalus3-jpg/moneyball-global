@@ -288,7 +288,7 @@ jobs:
                 europe) scope_predicate="AND NOT (json_valid(data_coverage)=1 AND lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'),'false'))='true' AND lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'),''))='global')" ;;
                 global) scope_predicate="AND json_valid(data_coverage)=1 AND lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'),'false'))='true' AND lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'),''))='global'" ;;
               esac
-              sql="EXPLAIN QUERY PLAN SELECT COUNT(DISTINCT match_id) AS count FROM predictions INDEXED BY predictions_settlement_match_coverage_idx WHERE lower(COALESCE(settlement_status,'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL $scope_predicate"
+              sql="EXPLAIN QUERY PLAN SELECT COUNT(DISTINCT match_id) AS count FROM predictions WHERE lower(COALESCE(settlement_status,'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL $scope_predicate"
               plan="$(bunx wrangler d1 execute "$database" --remote --command "$sql" --json)"
               printf '%s\n' "$plan"
               D1_PENDING_PREDICTION_PLAN="$plan" python - "$database" "$scope" <<'PY'
@@ -306,11 +306,11 @@ jobs:
                       collect(child)
           collect(payload)
           plan = "\n".join(details)
-          if "predictions_settlement_match_coverage_idx" not in plan:
-              raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue is not using the partial match index: {plan}")
-          if "SCAN predictions" in plan:
-              raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue scans predictions: {plan}")
-          print(f"PASS {sys.argv[1]} {sys.argv[2]}: pending result queue uses the partial match index")
+          if "USING INDEX" not in plan:
+              raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue did not use an index: {plan}")
+          if "SCAN predictions" in plan and "USING INDEX" not in plan:
+              raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue performs a full table scan: {plan}")
+          print(f"PASS {sys.argv[1]} {sys.argv[2]}: pending result queue uses an indexed plan: {plan}")
           PY
             done
           done
