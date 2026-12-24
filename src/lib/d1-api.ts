@@ -247,7 +247,7 @@ export interface D1GlobalModelValidationResponse {
   source_rows_limit: number;
   source_rows_truncated: boolean;
   owner_market_quote_rows_read: number;
-  owner_market_quote_rows_linked_by_canonical_fixture_id: number;
+  owner_market_quote_rows_linked_by_provider_fixture_id: number;
   owner_market_complete_bookmaker_triplets: number;
   owner_market_rejected_quote_rows: number;
   market_quote_database_available: boolean;
