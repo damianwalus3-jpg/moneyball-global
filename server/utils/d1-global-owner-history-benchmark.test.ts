@@ -6,6 +6,7 @@ import {
   buildGlobalOwnerHistoryQuery,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
+  readGlobalOwnerMarketQuoteRows,
   buildGlobalOwnerMarketProbabilities,
   isEligibleGlobalOwnerHistoryRow,
   selectGlobalOwnerHistoryForTarget,
@@ -37,6 +38,44 @@ function row(
 }
 
 describe("owner-scoped historical prematch market evidence", () => {
+  it("batches historical owner odds reads in groups of at most 20 D1 statements", async () => {
+    const batchSizes: number[] = [];
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...bindings: unknown[]) {
+            return { sql, bindings };
+          },
+        };
+      },
+      async batch(statements: Array<{ sql: string; bindings: unknown[] }>) {
+        batchSizes.push(statements.length);
+        return statements.map((_, index) => ({
+          success: true,
+          results: [{
+            match_id: "fixture-" + index,
+            kickoff_at: "2026-01-01T12:00:00.000Z",
+            provider: "API-Football",
+            bookmaker: "Pinnacle",
+            mapped_selection: "1",
+            odds: 2,
+            phase: "prematch",
+            suspended: 0,
+            price_timestamp: "2026-01-01T10:00:00.000Z",
+          }],
+        }));
+      },
+    } as unknown as D1DatabaseBinding;
+    const queries = buildGlobalOwnerMarketQuoteQueries(
+      "owner-a",
+      Array.from({ length: 841 }, (_, index) => "fixture-" + index),
+    );
+    const rows = await readGlobalOwnerMarketQuoteRows(db, queries);
+    expect(queries).toHaveLength(22);
+    expect(batchSizes).toEqual([20, 2]);
+    expect(rows).toHaveLength(22);
+  });
+
   it("uses only the authenticated owner's match IDs and bounded 40-fixture query batches", () => {
     const queries = buildGlobalOwnerMarketQuoteQueries(
       "owner-a",
