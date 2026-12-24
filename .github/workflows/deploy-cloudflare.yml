@@ -321,11 +321,11 @@ jobs:
         run: |
           set -euo pipefail
           match_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND match_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          candidate_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN WITH target_matches AS (SELECT 'target' AS target_match_id,'2026-12-24T12:00:00.000Z' AS target_kickoff_from,'2026-12-24T20:00:00.000Z' AS target_kickoff_to) SELECT m.id FROM target_matches t CROSS JOIN matches m INDEXED BY matches_owner_kickoff_idx WHERE m.owner_id='__moneyball_g3_index_probe__' AND m.kickoff_at>=t.target_kickoff_from AND m.kickoff_at<=t.target_kickoff_to AND EXISTS (SELECT 1 FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx WHERE o.owner_id=m.owner_id AND o.match_id=m.id AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1) LIMIT 1" --json)"
+          archive_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT m.id FROM matches m INDEXED BY matches_owner_kickoff_idx WHERE m.owner_id='__moneyball_g3_index_probe__' AND m.kickoff_at IS NOT NULL AND EXISTS (SELECT 1 FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx WHERE o.owner_id=m.owner_id AND o.match_id=m.id AND o.mapped_market='1X2' AND LOWER(TRIM(o.phase))='prematch' AND o.suspended=0 AND o.odds>1 AND o.odds<=1000 AND UPPER(TRIM(o.mapped_selection)) IN ('1','X','2') AND TRIM(COALESCE(o.bookmaker,''))<>'' AND TRIM(COALESCE(o.provider,''))<>'' AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(m.kickoff_at,'-14 days') AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(m.kickoff_at) GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3) LIMIT 1" --json)"
           metadata_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN WITH target_matches AS (SELECT 'target' AS target_match_id,json('[123]') AS target_odds_match_ids) SELECT o.id FROM target_matches t CROSS JOIN json_each(t.target_odds_match_ids) odds_match CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx WHERE o.owner_id='__moneyball_g3_index_probe__' AND o.match_id=odds_match.value LIMIT 1" --json)"
           fixture_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_provider_fixture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND provider='API-Football' AND provider_fixture_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          printf '%s\n%s\n%s\n%s\n' "$match_plan" "$candidate_plan" "$metadata_plan" "$fixture_plan"
-          D1_G3_MATCH_PLAN="$match_plan" D1_G3_CANDIDATE_PLAN="$candidate_plan" D1_G3_METADATA_PLAN="$metadata_plan" D1_G3_FIXTURE_PLAN="$fixture_plan" python - <<'PY'
+          printf '%s\n%s\n%s\n%s\n' "$match_plan" "$archive_plan" "$metadata_plan" "$fixture_plan"
+          D1_G3_MATCH_PLAN="$match_plan" D1_G3_ARCHIVE_PLAN="$archive_plan" D1_G3_METADATA_PLAN="$metadata_plan" D1_G3_FIXTURE_PLAN="$fixture_plan" python - <<'PY'
           import json, os
 
           def details(raw):
@@ -344,13 +344,13 @@ jobs:
               return "\n".join(result)
 
           match_plan = details(os.environ["D1_G3_MATCH_PLAN"])
-          candidate_plan = details(os.environ["D1_G3_CANDIDATE_PLAN"])
+          archive_plan = details(os.environ["D1_G3_ARCHIVE_PLAN"])
           metadata_plan = details(os.environ["D1_G3_METADATA_PLAN"])
           fixture_plan = details(os.environ["D1_G3_FIXTURE_PLAN"])
           required = (
               (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "SEARCH provider_odds"),
-              (candidate_plan, "matches_owner_kickoff_idx", "owner_id=? AND kickoff_at>? AND kickoff_at<?", "SEARCH m"),
-              (candidate_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "SEARCH o EXISTS"),
+              (archive_plan, "matches_owner_kickoff_idx", "owner_id=?", "SEARCH m"),
+              (archive_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "SEARCH o"),
               (metadata_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "SEARCH o"),
               (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?", "SEARCH provider_odds"),
           )
@@ -358,11 +358,11 @@ jobs:
               if index_name not in plan or search_detail not in plan or expected_lookup not in plan:
                   raise SystemExit(f"FAIL: GLOBAL G3 lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
           import re
-          all_plans = "\n".join((match_plan, candidate_plan, metadata_plan, fixture_plan))
+          all_plans = "\n".join((match_plan, archive_plan, metadata_plan, fixture_plan))
           if re.search(r"(?m)^SCAN (?:m|o|matches|provider_odds)(?:\s|$)", all_plans):
               raise SystemExit("FAIL: GLOBAL G3 lookup unexpectedly scans matches/provider_odds instead of using owner indexes")
 
-          print("PASS: G3 owner+match, ODDS match metadata link, owner+kickoff candidate reconciliation, and provider fixture fallback all use selective indexes")
+          print("PASS: G3 full archive team-first discovery, owner+match quote reads, and API-Football fixture fallback use selective indexes")
           PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
