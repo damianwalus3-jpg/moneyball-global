@@ -94,14 +94,19 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
     const id = String(target.id ?? "").trim();
     const kickoff = String(target.kickoff_at ?? "").trim();
     const kickoffMs = Date.parse(kickoff);
-    if (!id || !Number.isFinite(kickoffMs)) continue;
+    const country = String(target.country ?? "").trim();
+    const competition = String(target.competition ?? "").trim();
+    const homeTeam = String(target.home_team ?? "").trim();
+    const awayTeam = String(target.away_team ?? "").trim();
+    // Incomplete target metadata must not trigger a broad kickoff-only lookup.
+    if (!id || !Number.isFinite(kickoffMs) || !country || !competition || !homeTeam || !awayTeam) continue;
     unique.set(id, {
       id,
       kickoff_at: new Date(kickoffMs).toISOString(),
-      country: String(target.country ?? "").trim(),
-      competition: String(target.competition ?? "").trim(),
-      home_team: String(target.home_team ?? "").trim(),
-      away_team: String(target.away_team ?? "").trim(),
+      country,
+      competition,
+      home_team: homeTeam,
+      away_team: awayTeam,
     });
   }
   const rows = [...unique.values()];
