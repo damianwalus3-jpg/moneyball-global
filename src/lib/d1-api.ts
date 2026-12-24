@@ -272,10 +272,17 @@ export interface D1GlobalModelValidationResponse {
     odds_country: string;
     target_competition: string;
     odds_competition: string;
+    home_team_match: boolean;
+    away_team_match: boolean;
+    home_shared_tokens: string[];
+    away_shared_tokens: string[];
     count: number;
   }>;
   owner_market_odds_match_rejected_home_team_candidates: number;
   owner_market_odds_match_rejected_away_team_candidates: number;
+  owner_market_odds_match_home_team_match_candidates: number;
+  owner_market_odds_match_away_team_match_candidates: number;
+  owner_market_odds_match_both_team_name_match_candidates: number;
   owner_market_odds_match_rejected_kickoff_candidates: number;
   owner_market_odds_match_candidates_truncated: boolean;
   owner_has_any_saved_market_quotes: boolean;
