@@ -565,6 +565,7 @@ export default defineHandler(async (event) => {
         oddsSnapshot: buildCouponLegOddsSnapshot({
           ...quote!,
           sourceUrl: quote!.sourceUrl,
+          kickoffAt: String(matchById.get(prediction.match_id)?.kickoff_at ?? ""),
           scanScope: input.options.scanScope,
         }),
         effectiveProbability: effectiveProbabilityByPredictionId.get(prediction.id) ?? Number(prediction.probability),
