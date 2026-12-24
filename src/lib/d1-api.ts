@@ -200,6 +200,65 @@ export async function fetchD1Health(): Promise<D1HealthResponse> {
   return { ...(payload as D1HealthResponse), http_status: response.status };
 }
 
+export interface D1GlobalG3Metrics {
+  sample: number;
+  accuracy_percent: number | null;
+  brier_score: number | null;
+  log_loss: number | null;
+  top_label_ece: number | null;
+}
+
+export interface D1GlobalG3Report {
+  gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
+  owner_verified_history_fixtures: number;
+  validation: { targets: number; evaluated: number; model: D1GlobalG3Metrics; baseline: D1GlobalG3Metrics };
+  untouched_holdout: { targets: number; evaluated: number; model: D1GlobalG3Metrics; baseline: D1GlobalG3Metrics };
+  market_implied_comparison: {
+    status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
+    sample: number;
+    validation_sample: number;
+    holdout_sample: number;
+    complete_bookmaker_triplets: number;
+    validation: D1GlobalG3Metrics;
+    untouched_holdout: D1GlobalG3Metrics;
+  };
+  policy: {
+    team_history_max: number;
+    team_history_min: number;
+    recency_half_life_days: number;
+    exact_competition_scope: true;
+    past_only: true;
+    validation_min: number;
+    holdout_min: number;
+  };
+  source_rows_truncated: boolean;
+  shared_archive_history_rows_read: number;
+  shared_archive_history_duplicates_ignored: number;
+  production_coupon_gate: "NOT_APPROVED_REQUIRES_G4_AND_G6";
+}
+
+export interface D1GlobalModelValidationResponse {
+  ok: true;
+  diagnostic_only: true;
+  no_provider_requests_made: true;
+  generated_at: string;
+  source_rows_fetched: number;
+  source_rows_limit: number;
+  source_rows_truncated: boolean;
+  owner_market_quote_rows_read: number;
+  owner_market_complete_bookmaker_triplets: number;
+  owner_market_rejected_quote_rows: number;
+  market_quote_database_available: boolean;
+  report: D1GlobalG3Report;
+}
+
+/** Owner-scoped, read-only GLOBAL G3 diagnostic. It makes no provider/API requests. */
+export async function fetchD1GlobalModelValidation(): Promise<D1GlobalModelValidationResponse> {
+  return await d1Request<D1ApiEnvelope & D1GlobalModelValidationResponse>(
+    "/api/d1/scan/global-model-validation",
+  );
+}
+
 export interface D1TableDataPage {
   table: TableName;
   rows: Record<string, unknown>[];
