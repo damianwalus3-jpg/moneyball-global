@@ -198,6 +198,60 @@ function archiveHistorySql(countryCount: number, maxMatchesPerTeam: number): str
   );
 }
 
+/**
+ * Target-batched archive query. Each target retains its own kickoff cutoff,
+ * while one SQL statement handles up to twenty targets. This avoids hundreds
+ * of per-target D1 statements without letting later matches displace earlier
+ * target history in the 17/80-match team window.
+ */
+function archiveHistoryTargetsSql(maxMatchesPerTeam: number): string {
+  const safeMaxMatches = Number.isSafeInteger(maxMatchesPerTeam)
+    ? Math.max(1, Math.min(80, maxMatchesPerTeam))
+    : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM;
+  return (
+    "WITH targets AS (" +
+      "SELECT CAST(json_extract(t.value,'$.fixture_id') AS INTEGER) AS target_id," +
+      "json_extract(t.value,'$.country') AS target_country," +
+      "json_extract(t.value,'$.kickoff_at') AS target_kickoff_at," +
+      "json_extract(t.value,'$.search_entries') AS search_entries " +
+      "FROM json_each(?) AS t" +
+    "), eligible AS (" +
+      "SELECT t.target_id,f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
+      "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
+      "xg.home_expected_goals,xg.away_expected_goals " +
+      "FROM targets t " +
+      "CROSS JOIN mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_league_idx " +
+      "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
+      "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
+      "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
+      "WHERE s.season>=2024 AND s.country=t.target_country " +
+      "AND f.league_id=s.league_id AND f.season=s.season " +
+      "AND f.kickoff_at>=? AND f.kickoff_at<t.target_kickoff_at " +
+      "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+      "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
+      "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
+        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
+        "AND (instr(lower(f.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(f.home_team,json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(f.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+    "), appearances AS (" +
+      "SELECT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
+      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
+      "UNION ALL " +
+      "SELECT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
+      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
+    "), ranked AS (" +
+      "SELECT *,ROW_NUMBER() OVER (PARTITION BY target_id,country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
+      "FROM appearances" +
+    ") " +
+    "SELECT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
+      "home_team,away_team,fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
+    "FROM ranked WHERE team_rank<=" + safeMaxMatches + " " +
+    "ORDER BY target_id,kickoff_at DESC,fixture_id DESC"
+  );
+}
+
 function parseArchiveHistoryRow(
   value: Record<string, unknown>,
   sourceType: SharedArchiveSourceType = "EUROPEAN_ARCHIVE",
@@ -255,62 +309,79 @@ export interface EuropeanArchiveHistoryTargetWithFixtureId extends EuropeanArchi
 export async function readD1EuropeanArchiveHistoryPerTarget(
   db: D1DatabaseBinding,
   targets: EuropeanArchiveHistoryTargetWithFixtureId[],
-  batchSize = 10,
+  batchSize = 20,
   maxMatchesPerTeam = DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
   sourceType: SharedArchiveSourceType = "EUROPEAN_ARCHIVE",
 ): Promise<Map<number, HistoricalMatchRow[]>> {
   const output = new Map<number, HistoricalMatchRow[]>();
-  const safeBatchSize = Number.isSafeInteger(batchSize) ? Math.max(1, Math.min(20, batchSize)) : 10;
+  for (const target of targets) output.set(target.fixture_id, []);
+
+  const safeTargetBatchSize = Number.isSafeInteger(batchSize)
+    ? Math.max(1, Math.min(20, batchSize))
+    : 20;
   const historyStartAt = sourceType === "GLOBAL_ARCHIVE"
     ? GLOBAL_ARCHIVE_HISTORY_START_AT
     : EUROPEAN_ARCHIVE_HISTORY_START_AT;
-  const prepared: Array<{ fixture_id: number; statement: D1Statement }> = [];
+  const prepared: Array<{ fixture_ids: number[]; statement: D1Statement }> = [];
 
-  for (const target of targets) {
-    output.set(target.fixture_id, []);
-    const plan = buildEuropeanArchiveHistorySearchPlan([target]);
-    const cutoff = Date.parse(String(target.kickoff_at ?? ""));
-    if (!plan.countries.length || !plan.search_entries.length || !Number.isFinite(cutoff)) continue;
-    const statement = db.prepare(archiveHistorySql(1, maxMatchesPerTeam)).bind(
-      plan.countries[0] ?? "",
-      historyStartAt,
-      new Date(cutoff).toISOString(),
-      JSON.stringify(plan.search_entries),
-    );
-    prepared.push({ fixture_id: target.fixture_id, statement });
+  for (let offset = 0; offset < targets.length; offset += safeTargetBatchSize) {
+    const targetBatch = targets.slice(offset, offset + safeTargetBatchSize);
+    const payload: Array<{
+      fixture_id: number;
+      country: string;
+      kickoff_at: string;
+      search_entries: Array<{ country: string; term: string }>;
+    }> = [];
+
+    for (const target of targetBatch) {
+      const plan = buildEuropeanArchiveHistorySearchPlan([target]);
+      const cutoff = Date.parse(String(target.kickoff_at ?? ""));
+      if (!plan.countries.length || !plan.search_entries.length || !Number.isFinite(cutoff)) continue;
+      payload.push({
+        fixture_id: target.fixture_id,
+        country: plan.countries[0]!,
+        kickoff_at: new Date(cutoff).toISOString(),
+        search_entries: plan.search_entries,
+      });
+    }
+    if (!payload.length) continue;
+
+    const statement = db.prepare(archiveHistoryTargetsSql(maxMatchesPerTeam))
+      .bind(JSON.stringify(payload), historyStartAt);
+    prepared.push({
+      fixture_ids: payload.map(target => target.fixture_id),
+      statement,
+    });
   }
 
-  const execute = async (
-    items: Array<{ fixture_id: number; statement: D1Statement }>,
-  ) => {
+  // Cloudflare D1 accepts bounded statement batches. A batch has at most
+  // twenty statements, and every statement covers up to twenty target matches.
+  // With the 1,000-row G3 cap this is at most 50 SQL statements / 3 D1 batches.
+  for (let offset = 0; offset < prepared.length; offset += 20) {
+    const batch = prepared.slice(offset, offset + 20);
+    const fixtureIds = batch.flatMap(item => item.fixture_ids);
+    let results: D1Result[];
     try {
-      const results = await db.batch(items.map((item) => item.statement));
-      if (results.length !== items.length || results.some((result) => result.success !== true)) {
-        throw new Error("D1_BATCH_RETURNED_INCOMPLETE_RESULTS");
-      }
-      return results;
+      results = await db.batch(batch.map(item => item.statement));
     } catch (error) {
-      const fixtureIds = items.map((item) => item.fixture_id).join(",");
       const detail = error instanceof Error ? error.message : String(error);
-      // The statements in this fallback batch are already target-scoped and
-      // use the same small SQL shape as the live scan. Splitting a rejected
-      // batch into individual D1 calls can exhaust the Free Worker 50-query
-      // budget; fail explicitly instead of multiplying subrequests.
-      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + fixtureIds + ":" + detail);
+      throw new Error(
+        "EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + fixtureIds.join(",") + ":" + detail.slice(0, 250),
+      );
     }
-  };
+    if (results.length !== batch.length || results.some(result => result.success !== true)) {
+      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + fixtureIds.join(",") + ":D1_BATCH_INCOMPLETE");
+    }
 
-  for (let offset = 0; offset < prepared.length; offset += safeBatchSize) {
-    const batch = prepared.slice(offset, offset + safeBatchSize);
-    const results = await execute(batch);
-    for (let index = 0; index < batch.length; index += 1) {
-      const item = batch[index];
-      const result = results[index];
-      if (!item || !result) continue;
-      const rows = (result.results ?? [])
-        .map((row) => parseArchiveHistoryRow(row, sourceType))
-        .filter((row): row is HistoricalMatchRow => row !== null);
-      output.set(item.fixture_id, rows);
+    for (let resultIndex = 0; resultIndex < results.length; resultIndex += 1) {
+      const result = results[resultIndex]!;
+      for (const rawRow of result.results ?? []) {
+        const targetId = Number(rawRow["target_id"]);
+        const parsed = parseArchiveHistoryRow(rawRow, sourceType);
+        if (!Number.isSafeInteger(targetId) || !parsed) continue;
+        const rows = output.get(targetId);
+        if (rows) rows.push(parsed);
+      }
     }
   }
 
