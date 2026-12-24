@@ -313,9 +313,10 @@ async function main(): Promise<void> {
   }
 
   auditStage = "GLOBAL_ARCHIVE_HISTORY";
-  const archiveRows: HistoricalMatchRow[] =
-    await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, ownerRows);
-  const marketQueries = g3TargetRows.length
+  const archiveRows: HistoricalMatchRow[] = sourceRowsTruncated
+    ? []
+    : await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, g3TargetRows, ownerRows);
+  const marketQueries = !sourceRowsTruncated && g3TargetRows.length
     ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => String(row.id ?? "")))
     : [];
   auditStage = "OWNER_MARKET_QUOTES";
