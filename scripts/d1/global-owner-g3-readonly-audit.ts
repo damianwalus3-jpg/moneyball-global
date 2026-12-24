@@ -366,11 +366,14 @@ async function main(): Promise<void> {
       competition,
       targets: 0,
       seasons: new Map<string, number>(),
+      kickoff_months: new Map<string, number>(),
     };
     entry.targets += 1;
     const kickoff = String(row.kickoff_at ?? "");
     const year = /^\d{4}/.test(kickoff) ? kickoff.slice(0,4) : "UNKNOWN";
+    const month = /^\d{4}-\d{2}/.test(kickoff) ? kickoff.slice(0,7) : "UNKNOWN";
     entry.seasons.set(year, (entry.seasons.get(year) ?? 0) + 1);
+    entry.kickoff_months.set(month, (entry.kickoff_months.get(month) ?? 0) + 1);
     targetCompetitionCounts.set(key, entry);
   }
   const g3TargetCompetitionCoverage = [...targetCompetitionCounts.values()]
@@ -379,6 +382,7 @@ async function main(): Promise<void> {
       competition: entry.competition,
       targets: entry.targets,
       kickoff_years: Object.fromEntries([...entry.seasons.entries()].sort(([a],[b])=>a.localeCompare(b))),
+      kickoff_months: Object.fromEntries([...entry.kickoff_months.entries()].sort(([a],[b])=>a.localeCompare(b))),
     }))
     .sort((a,b)=>b.targets-a.targets || a.country.localeCompare(b.country) || a.competition.localeCompare(b.competition));
 
