@@ -176,45 +176,43 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Run read-only production SQL smoke tests for archive backtest
+      - name: Verify production archive indexes without scanning history
         shell: bash
         run: |
           set -euo pipefail
-          sql="$(sed '/^[[:space:]]*--/d' scripts/d1/archive-backtest-readonly-diagnostics.sql)"
-          diagnostics="$(bunx wrangler d1 execute moneyball-global-db --remote --command="$sql" --json)"
-          printf '%s\n' "$diagnostics"
-          D1_BACKTEST_DIAGNOSTICS="$diagnostics" python - <<'PY'
+          plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT f.fixture_id FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx WHERE ls.season >= 2024 AND ls.country = 'Belgium' AND f.league_id = ls.league_id AND f.season = ls.season AND f.kickoff_at >= '2025-01-01T00:00:00.000Z' AND f.kickoff_at < '2027-01-01T00:00:00.000Z' LIMIT 1" --json)"
+          printf '%s\n' "$plan"
+          D1_ARCHIVE_PLAN="$plan" python - <<'PY'
           import json, os
 
-          payload = json.loads(os.environ["D1_BACKTEST_DIAGNOSTICS"])
-          plan_rows = []
-          candidate = None
-          candidate_meta = None
-          for item in payload if isinstance(payload, list) else [payload]:
-              if not isinstance(item, dict):
-                  continue
-              for row in item.get("results") or []:
-                  if isinstance(row, dict) and "detail" in row:
-                      plan_rows.append(str(row.get("detail") or ""))
-                  if isinstance(row, dict) and row.get("check_name") == "archive_indexed_candidate_query_smoke":
-                      candidate = row
-                      candidate_meta = item.get("meta") or {}
-          plan = "\n".join(plan_rows)
+          payload = json.loads(os.environ["D1_ARCHIVE_PLAN"])
+          details = []
+          def collect(value):
+              if isinstance(value, dict):
+                  if "detail" in value:
+                      details.append(str(value.get("detail") or ""))
+                  for child in value.values():
+                      collect(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      collect(child)
+          collect(payload)
+          plan = "\n".join(details)
           required_indexes = (
               "mb_european_archive_seasons_country_league_idx",
               "mb_european_archive_fixtures_league_season_idx",
           )
-          for index_name in required_indexes:
-              if index_name not in plan:
-                  raise SystemExit(f"FAIL: production EXPLAIN plan did not use {index_name}: {plan}")
-          if not candidate or int(candidate.get("candidate_matches") or 0) <= 0:
-              raise SystemExit(f"FAIL: indexed archive candidate query returned no matches: {candidate}")
-          print("PASS: production EXPLAIN uses both country and fixture composite indexes")
-          print(f"PASS: indexed candidate query found {candidate.get('candidate_matches')} matches; rows_read={candidate_meta.get('rows_read')}")
+          missing = [index_name for index_name in required_indexes if index_name not in plan]
+          if missing:
+              raise SystemExit(f"FAIL: production EXPLAIN plan is missing archive indexes {missing}: {plan}")
+          if "SEARCH ls" not in plan or "SEARCH f" not in plan:
+              raise SystemExit(f"FAIL: expected indexed archive SEARCH operations, got: {plan}")
+          print("PASS: archive smoke verifies both composite indexes with EXPLAIN only; no history rows scanned")
           PY
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Verify stored dual-source result replay uses a selective owner/match lookup
         shell: bash
         run: |
