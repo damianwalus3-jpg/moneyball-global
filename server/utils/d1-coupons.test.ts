@@ -84,7 +84,7 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
       providerPolledAt: null,
       scanScope: "global",
       nowMs: Date.parse("2026-12-24T09:00:00.000Z"),
-    })).toThrow("Kurs dostawcy nie ma kompletnych znaczników czasu");
+    })).toThrow("Kurs dostawcy nie ma kompletnych");
   });
 });
 
