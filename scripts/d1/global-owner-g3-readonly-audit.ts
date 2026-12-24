@@ -388,6 +388,7 @@ async function main(): Promise<void> {
     owner_market_odds_match_rejected_home_team_candidates: oddsMatchLinks.rejected_home_team_candidates,
     owner_market_odds_match_rejected_away_team_candidates: oddsMatchLinks.rejected_away_team_candidates,
     owner_market_odds_match_rejected_kickoff_candidates: oddsMatchLinks.rejected_kickoff_candidates,
+    owner_market_odds_match_team_name_mismatch_samples: oddsMatchLinks.team_name_mismatch_samples,
     owner_market_odds_match_candidates_truncated: oddsMatchLinks.candidate_rows_truncated,
     owner_has_any_saved_market_quotes: oddsCoverage.owner_has_any_quotes,
     owner_market_quote_coverage: {
