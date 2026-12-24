@@ -10,6 +10,7 @@ import {
   readGlobalOwnerArchiveHistoryForBenchmark,
   readGlobalOwnerMarketQuoteRows,
   isEligibleGlobalOwnerHistoryRow,
+  deduplicateGlobalOwnerG3Targets,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
@@ -263,7 +264,7 @@ async function main(): Promise<void> {
   const ownerRows = sourceResult.results ?? [];
   const sourceRowsTruncated = ownerRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
   auditStage = "OWNER_ODDS_COVERAGE_DIAGNOSTIC";
-  const g3TargetRows = ownerRows.filter(isEligibleGlobalOwnerHistoryRow);
+  const g3TargetRows = deduplicateGlobalOwnerG3Targets(ownerRows.filter(isEligibleGlobalOwnerHistoryRow));
   const targetMatchIds = sourceRowsTruncated
     ? []
     : [...new Set(g3TargetRows.map(row => String(row.id ?? "").trim()).filter(Boolean))];
@@ -322,7 +323,12 @@ async function main(): Promise<void> {
     ? []
     : await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, g3TargetRows);
   const marketQueries = !sourceRowsTruncated && g3TargetRows.length
-    ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => String(row.id ?? "")))
+    ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => ({
+      id: String(row.id ?? ""),
+      external_id: row.external_id ?? null,
+      source: row.source ?? null,
+      kickoff_at: row.kickoff_at ?? null,
+    })))
     : [];
   auditStage = "OWNER_MARKET_QUOTES";
   const quoteRows: GlobalOwnerMarketQuoteRow[] =
