@@ -779,6 +779,10 @@ function Mecze(){
      <span>Odrzucone: gospodarz {globalValidationQuery.data.owner_market_odds_match_rejected_home_team_candidates}</span>
      <span>Odrzucone: gość {globalValidationQuery.data.owner_market_odds_match_rejected_away_team_candidates}</span>
      <span>Odrzucone: kickoff {globalValidationQuery.data.owner_market_odds_match_rejected_kickoff_candidates}</span>
+     <span>Przykłady różnic nazw drużyn: {globalValidationQuery.data.owner_market_odds_match_team_name_mismatch_samples.length}</span>
+     {globalValidationQuery.data.owner_market_odds_match_team_name_mismatch_samples.length>0&&<div className="basis-full text-[11px] leading-5">
+      <strong>Gospodarz / gość — historia → ODDS:</strong> {globalValidationQuery.data.owner_market_odds_match_team_name_mismatch_samples.slice(0,5).map((sample)=>sample.target_home_team+" / "+sample.target_away_team+" → "+sample.odds_home_team+" / "+sample.odds_away_team+" ("+sample.count+")").join("; ")}
+     </div>}
      <span>Odczyt kandydatów ucięty: {globalValidationQuery.data.owner_market_odds_match_candidates_truncated?"TAK":"nie"}</span>
      <span>Kursy po match_id meczu ODDS: {globalValidationQuery.data.owner_market_quote_rows_linked_by_odds_match_metadata}</span>
      <span>Bezpośrednio po ID fixture dostawcy: {globalValidationQuery.data.owner_market_quote_rows_linked_by_provider_fixture_id}</span>
