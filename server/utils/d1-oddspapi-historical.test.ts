@@ -121,11 +121,11 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(quotes).toHaveLength(3);
   });
 
-  it("rejects a latest inactive price rather than resurrecting an older active quote", () => {
+  it("uses the last pre-kickoff price even when its current active flag is false", () => {
     const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
       home: [historyPrice(2.0, 48), historyPrice(2.1, 24, false)],
     }), "id-fixture-1", kickoff, market, ["bwin.be"]);
-    expect(quotes).toHaveLength(0);
+    expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.1);
   });
 
   it("rejects prices older than 14 days, future prices, invalid odds and incomplete triplets", () => {
