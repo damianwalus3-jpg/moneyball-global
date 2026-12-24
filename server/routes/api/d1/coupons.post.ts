@@ -617,6 +617,9 @@ export default defineHandler(async (event) => {
         ).join(" | ");
       const couponNotes = [
         input.options.scanScope === "global" ? "GLOBAL_COUPON_SCOPE_V1" : "",
+        input.options.scanScope === "global"
+          ? "GLOBAL_PRICE_LOCK_V1: first confirmed pre-match odds snapshot is immutable after capture; later scans do not reprice saved predictions or coupon legs."
+          : "EUROPA_PRICE_SNAPSHOT_V1: the saved coupon leg uses the exact bookmaker price selected by its scan.",
         input.options.notes?.trim() ?? "",
         "EV i łączne P kuponu liczone po korekcie historycznej wiarygodności rynku; źródłowe P prognozy pozostaje niezmienione.",
         calibrationEvidence ? "COUPON_MARKET_CALIBRATION_V1: " + calibrationEvidence : "",
