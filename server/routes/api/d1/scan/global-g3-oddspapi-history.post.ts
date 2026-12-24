@@ -37,7 +37,7 @@ const ODDS_HISTORY_START_AT = "2026-01-01T00:00:00.000Z";
 const PLAN_VERSION = 1;
 const PLAN_PREFIX = "oddspapi_g3_history_v1:";
 const MONTHLY_QUOTA_PREFIX = "oddspapi_bwin_be_monthly_";
-const TOURNAMENTS_PER_STEP = 3;
+const TOURNAMENTS_PER_STEP = 2;
 const FIXTURES_PER_STEP = 2;
 const PROVIDER_DELAY_MS = 550;
 const HISTORICAL_ODDS_DELAY_MS = 4_600;
@@ -122,7 +122,7 @@ function providerList(value: unknown): Array<Record<string, unknown>> {
 async function fetchOddsPapi(path: string, apiKey: string): Promise<unknown> {
   const response = await fetch(oddsPapiRequestUrl(path, apiKey), {
     headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(12_000),
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok || payload == null) {
@@ -132,6 +132,30 @@ async function fetchOddsPapi(path: string, apiKey: string): Promise<unknown> {
       apiKey,
     );
     throw new Error("ODDSPAPI_HTTP_" + response.status + ": " + detail.slice(0, 180));
+  }
+  return payload;
+}
+
+async function fetchOddsPapiHistorical(
+  fixtureId: string,
+  bookmakerSlugs: string[],
+  apiKey: string,
+): Promise<unknown | null> {
+  const path = "/historical-odds?fixtureId=" + encodeURIComponent(fixtureId) +
+    "&bookmakers=" + encodeURIComponent(bookmakerSlugs.join(","));
+  const response = await fetch(oddsPapiRequestUrl(path, apiKey), {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (response.status === 404) return null;
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok || payload == null) {
+    const raw = asObject(payload);
+    const detail = redactOddsPapiSecret(
+      raw?.["message"] ?? raw?.["error"] ?? "ODDSPAPI_INVALID_HISTORICAL_RESPONSE",
+      apiKey,
+    );
+    throw new Error("ODDSPAPI_HISTORICAL_HTTP_" + response.status + ": " + detail.slice(0, 180));
   }
   return payload;
 }
@@ -600,12 +624,16 @@ export default defineHandler(async (event) => {
         if (plan.stats.historical_fixtures_queried > 0 || index > 0) {
           await delay(HISTORICAL_ODDS_DELAY_MS);
         }
-        const payload = await fetchOddsPapi(
-          "/historical-odds?fixtureId=" + encodeURIComponent(fixture.fixtureId) +
-          "&bookmakers=" + encodeURIComponent(plan.bookmaker_slugs.join(",")),
+        const payload = await fetchOddsPapiHistorical(
+          fixture.fixtureId,
+          plan.bookmaker_slugs,
           apiKey,
         );
         plan.stats.historical_fixtures_queried++;
+        if (payload == null) {
+          plan.stats.fixtures_without_triplets++;
+          continue;
+        }
         const quotes = parseOddsPapiHistoricalTriplets(
           payload,
           fixture.fixtureId,
