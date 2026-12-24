@@ -3,6 +3,7 @@ import type { HistoricalMatchRow } from "./d1-prediction-engine";
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerHistoryQuery,
+  readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
   buildGlobalOwnerMarketProbabilities,
   isEligibleGlobalOwnerHistoryRow,
@@ -203,6 +204,36 @@ describe("owner-scoped historical prematch market evidence", () => {
 });
 
 describe("authenticated owner GLOBAL G3 benchmark", () => {
+  it("reads shared GLOBAL archive history once for the full bounded owner target sample", async () => {
+    const statements: string[] = [];
+    const db = {
+      prepare(sql: string) {
+        statements.push(sql);
+        return {
+          bind() {
+            return {
+              async all() {
+                return { results: [] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+    const ownerRows = Array.from({ length: 120 }, (_, index) =>
+      row(
+        "archive-target-" + index,
+        new Date(Date.UTC(2025, 0, index + 1)).toISOString(),
+        "Home Club " + index,
+        "Away Club " + index,
+      )
+    );
+    const history = await readGlobalOwnerArchiveHistoryForBenchmark(db, ownerRows);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toContain("mb_european_archive_seasons_country_league_idx");
+    expect(history).toEqual([]);
+  });
+
   it("builds a parameterized owner-scoped query with verified GLOBAL history only", () => {
     const query = buildGlobalOwnerHistoryQuery("authenticated-owner", "2024-01-01T00:00:00.000Z", "2026-12-23T00:00:00.000Z");
     expect(query.sql).toContain("m.owner_id=? AND mr.owner_id=?");
