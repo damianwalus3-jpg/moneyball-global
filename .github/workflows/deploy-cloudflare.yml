@@ -321,7 +321,7 @@ jobs:
         run: |
           set -euo pipefail
           match_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND match_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          candidate_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN WITH target_matches AS (SELECT 'target' AS target_match_id,'2026-12-24T12:00:00.000Z' AS target_kickoff_from,'2026-12-24T20:00:00.000Z' AS target_kickoff_to) SELECT m.id FROM target_matches t CROSS JOIN matches m INDEXED BY matches_owner_kickoff_idx WHERE m.owner_id='__moneyball_g3_index_probe__' AND m.kickoff_at>=t.target_kickoff_from AND m.kickoff_at<=t.target_kickoff_to LIMIT 1" --json)"
+          candidate_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN WITH target_matches AS (SELECT 'target' AS target_match_id,'2026-12-24T12:00:00.000Z' AS target_kickoff_from,'2026-12-24T20:00:00.000Z' AS target_kickoff_to) SELECT m.id FROM target_matches t CROSS JOIN matches m INDEXED BY matches_owner_kickoff_idx WHERE m.owner_id='__moneyball_g3_index_probe__' AND m.kickoff_at>=t.target_kickoff_from AND m.kickoff_at<=t.target_kickoff_to AND EXISTS (SELECT 1 FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx WHERE o.owner_id=m.owner_id AND o.match_id=m.id AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1) LIMIT 1" --json)"
           metadata_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN WITH target_matches AS (SELECT 'target' AS target_match_id,json('[123]') AS target_odds_match_ids) SELECT o.id FROM target_matches t CROSS JOIN json_each(t.target_odds_match_ids) odds_match CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx WHERE o.owner_id='__moneyball_g3_index_probe__' AND o.match_id=odds_match.value LIMIT 1" --json)"
           fixture_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_provider_fixture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND provider='API-Football' AND provider_fixture_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
           printf '%s\n%s\n%s\n%s\n' "$match_plan" "$candidate_plan" "$metadata_plan" "$fixture_plan"
@@ -350,6 +350,7 @@ jobs:
           required = (
               (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "provider_odds"),
               (candidate_plan, "matches_owner_kickoff_idx", "owner_id=? AND kickoff_at>? AND kickoff_at<?", "matches"),
+              (candidate_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "provider_odds"),
               (metadata_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "provider_odds"),
               (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?", "provider_odds"),
           )
