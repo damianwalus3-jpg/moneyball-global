@@ -66,6 +66,7 @@ export default defineHandler(async (event) => {
       ? await readGlobalOwnerMarketQuoteRows(oddsDb, marketQuoteQueries)
       : [];
     const marketEvidence = buildGlobalOwnerMarketProbabilities(marketQuoteRows);
+    const marketQuoteRowsLinkedByProviderFixtureId = marketQuoteRows.filter(row => Number(row.matched_via_provider_fixture_id ?? 0) === 1).length;
     const report = buildGlobalOwnerG3Report(rows, {
       sourceRowsTruncated,
       archiveHistoryRows,
@@ -88,6 +89,7 @@ export default defineHandler(async (event) => {
       shared_archive_history_rows_loaded: report.shared_archive_history_rows_read,
       shared_archive_history_duplicates_ignored: report.shared_archive_history_duplicates_ignored,
       owner_market_quote_rows_read: marketQuoteRows.length,
+      owner_market_quote_rows_linked_by_fixture_id: marketQuoteRowsLinkedByProviderFixtureId,
       owner_market_complete_bookmaker_triplets: marketEvidence.complete_bookmaker_triplets,
       owner_market_rejected_quote_rows: marketEvidence.rejected_quote_rows,
       market_quote_database_available: Boolean(oddsDb),
