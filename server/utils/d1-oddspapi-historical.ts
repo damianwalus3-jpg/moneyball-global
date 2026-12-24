@@ -84,8 +84,9 @@ export function selectOddsPapiFullTime1X2Market(value: unknown): OddsPapiHistori
 /**
  * Reconstruct only a complete pre-kickoff 1/X/2 board for one bookmaker.
  * Each outcome uses its latest price-change record no later than kickoff and
- * no earlier than 14 days before kickoff. A latest inactive record invalidates
- * that selection; older active prices are not resurrected across a suspension. Null active flags remain admissible.
+ * no earlier than 14 days before kickoff. The provider's active flag describes
+ * current availability, not historical availability at createdAt, so it is
+ * retained as source metadata and never used to rewrite the historical price.
  */
 export function parseOddsPapiHistoricalTriplets(
   payload: unknown,
@@ -141,7 +142,7 @@ export function parseOddsPapiHistoricalTriplets(
         item.timestamp <= kickoff,
       ).sort((a, b) => a.timestamp - b.timestamp);
       const latest = eligible[eligible.length - 1];
-      if (!latest || latest.item["active"] === false) continue;
+      if (!latest) continue;
       const odds = Number(latest.item["price"]);
       if (!Number.isFinite(odds) || odds <= 1 || odds > 1000) continue;
       const priceTimestamp = new Date(latest.timestamp).toISOString();
