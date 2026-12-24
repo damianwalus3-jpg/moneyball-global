@@ -182,13 +182,17 @@ async function writeReport(value: Record<string, unknown>): Promise<void> {
   process.stdout.write(JSON.stringify(value, null, 2) + "\n");
 }
 
+let auditStage = "START";
+
 async function main(): Promise<void> {
+  auditStage = "READ_WRANGLER_CONFIG";
   const wranglerConfig = await readFile(resolve("wrangler.jsonc"), "utf8");
   const mainDb = new CloudflareRestDatabase(productionDatabaseId(wranglerConfig, "DB"));
   const oddsDb = new CloudflareRestDatabase(productionDatabaseId(wranglerConfig, "ODDS"));
 
   // Never mix accounts. The workflow is useful only when one active D1 account
   // is present; otherwise it stops without exposing any owner identifiers.
+  auditStage = "ACTIVE_ACCOUNT_LOOKUP";
   const activeUsers = await mainDb.prepare(
     "SELECT id FROM app_users WHERE disabled=0 ORDER BY created_at ASC,id ASC LIMIT 2",
   ).all<{ id: string }>();
@@ -207,6 +211,7 @@ async function main(): Promise<void> {
 
   const ownerId = userRows[0].id;
   const generatedAt = new Date().toISOString();
+  auditStage = "OWNER_VERIFIED_HISTORY_QUERY";
   const historyQuery = buildGlobalOwnerHistoryQuery(
     ownerId,
     HISTORY_START_AT,
@@ -219,15 +224,18 @@ async function main(): Promise<void> {
   const ownerRows = sourceResult.results ?? [];
   const sourceRowsTruncated = ownerRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
 
+  auditStage = "GLOBAL_ARCHIVE_HISTORY";
   const archiveRows: HistoricalMatchRow[] =
     await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, ownerRows);
   const marketQueries = ownerRows.length
     ? buildGlobalOwnerMarketQuoteQueries(ownerId, ownerRows.map(row => String(row.id ?? "")))
     : [];
+  auditStage = "OWNER_MARKET_QUOTES";
   const quoteRows: GlobalOwnerMarketQuoteRow[] =
     await readGlobalOwnerMarketQuoteRows(oddsDb, marketQueries);
   const marketEvidence = buildGlobalOwnerMarketProbabilities(quoteRows);
 
+  auditStage = "G3_METRICS";
   const report = buildGlobalOwnerG3Report(ownerRows, {
     sourceRowsTruncated,
     archiveHistoryRows: archiveRows,
@@ -253,7 +261,10 @@ async function main(): Promise<void> {
 }
 
 function classifySafeD1Failure(message: string): string {
-  if (/CLOUDFLARE_D1_HTTP_[0-9]+/.test(message)) return "CLOUDFLARE_D1_HTTP_ERROR";
+  const httpStatus = message.match(/CLOUDFLARE_D1_HTTP_([0-9]+)/)?.[1];
+  if (httpStatus) return "CLOUDFLARE_D1_HTTP_" + httpStatus;
+  const apiCode = message.match(/CLOUDFLARE_D1_API_ERROR_([0-9]+)/)?.[1];
+  if (apiCode) return "CLOUDFLARE_D1_API_ERROR_" + apiCode;
   if (/CLOUDFLARE_D1_API_ERROR/.test(message)) return "CLOUDFLARE_D1_API_ERROR";
   if (/D1_BATCH_RESULT_COUNT_MISMATCH/.test(message)) return "D1_BATCH_RESULT_COUNT_MISMATCH";
   if (/D1_SINGLE_QUERY_FAILED|D1_BATCH_ITEM_FAILED/.test(message)) {
@@ -271,6 +282,7 @@ main().catch(async error => {
   const message = error instanceof Error ? error.message : "UNKNOWN_ERROR";
   await writeReport({
     status: "ERROR",
+    stage: auditStage,
     error_code: classifySafeD1Failure(message),
     diagnostic_only: true,
     production_coupon_gate: "NOT_APPROVED_REQUIRES_G3_AND_G4_AND_G6",
