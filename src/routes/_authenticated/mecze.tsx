@@ -745,7 +745,7 @@ function Mecze(){
     </div>
    </div>
    {globalValidationRequested&&globalValidationQuery.isPending&&!globalValidationQuery.data&&<p className="mt-3 text-xs text-muted-foreground">Pobieram właścicielski raport G3…</p>}
-   {globalValidationRequested&&globalValidationQuery.isError&&<div className="mt-3 rounded-lg border border-warning/40 p-3 text-xs text-warning">Nie udało się odczytać raportu G3: {globalValidationQuery.error instanceof Error?globalValidationQuery.error.message:"nieznany błąd"}. Odśwież raport po zalogowaniu do panelu.</div>}
+   {globalValidationRequested&&globalValidationQuery.isError&&<div className="mt-3 rounded-lg border border-warning/40 p-3 text-xs text-warning">Nie udało się odczytać raportu G3: {globalValidationQuery.error instanceof Error?globalValidationQuery.error.message:"nieznany błąd"}. Odśwież raport po chwili; ponowne logowanie jest potrzebne tylko przy błędzie UNAUTHENTICATED.</div>}
    {globalG3&&globalValidationQuery.data&&<div className="mt-3 rounded-lg border border-border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
      <div className="font-semibold text-sm">G3 · chronologiczna walidacja modelu</div>
