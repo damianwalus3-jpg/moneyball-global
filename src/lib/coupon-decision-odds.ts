@@ -11,6 +11,10 @@ export interface CouponDecisionQuote {
   provider: string;
   bookmaker: string;
   capturedAt: string;
+  providerPolledAt: string;
+  priceTimestamp: string;
+  phase: string;
+  suspended: boolean;
   decidedAt: string;
 }
 
@@ -143,18 +147,39 @@ export function selectFreshDecisionQuoteForCoupon(
           [option.captured_at,option.provider_polled_at,option.price_timestamp]
             .every(value=>Number.isFinite(Date.parse(String(value??""))) && Date.parse(String(value??""))<=nowMs)
         : isFreshConfirmedProviderQuote(option, nowMs)));
-  const candidates = [...options];
-  if (freshPrimary && !candidates.some((option) => option.id === freshPrimary.id)) {
-    candidates.push(freshPrimary);
+  // GLOBAL's first confirmed primary snapshot is the permanent decision price.
+  // Never let an option list refreshed by a later scan reprice the same fixture,
+  // market and selection. If that original locked quote is missing or malformed,
+  // fail closed instead of silently substituting another bookmaker/price.
+  let candidates: Array<ProviderOddsQuote & { id: string }>;
+  if (isGlobalLockedSnapshot) {
+    if (!validGlobalLockedPrimary) return null;
+    candidates = [validGlobalLockedPrimary];
+  } else {
+    candidates = [...options];
+    if (freshPrimary && !candidates.some((option) => option.id === freshPrimary.id)) {
+      candidates.push(freshPrimary);
+    }
   }
   if (!candidates.length) return null;
-  const selected = selectFreshCouponQuoteForExpectedValue(
-    candidates,
-    probabilityPercent,
-    nowMs,
-    minimumExpectedValue,
-    minimumOdds,
-  );
+  const selected = isGlobalLockedSnapshot
+    ? (() => {
+        const locked = validGlobalLockedPrimary;
+        if (!locked || !Number.isFinite(probabilityPercent) ||
+            probabilityPercent <= 0 || probabilityPercent > 100) return null;
+        const odds = Number(locked.odds);
+        const ev = (probabilityPercent / 100) * odds - 1;
+        if (!Number.isFinite(odds) || odds < minimumOdds ||
+            !Number.isFinite(ev) || ev + Number.EPSILON < minimumExpectedValue) return null;
+        return locked;
+      })()
+    : selectFreshCouponQuoteForExpectedValue(
+        candidates,
+        probabilityPercent,
+        nowMs,
+        minimumExpectedValue,
+        minimumOdds,
+      );
   if (!selected) return null;
 
   return {
@@ -163,6 +188,10 @@ export function selectFreshDecisionQuoteForCoupon(
     provider: String(selected.provider ?? ""),
     bookmaker: String(selected.bookmaker ?? ""),
     capturedAt: String(selected.captured_at ?? ""),
+    providerPolledAt: String(selected.provider_polled_at ?? ""),
+    priceTimestamp: String(selected.price_timestamp ?? ""),
+    phase: String(selected.phase ?? ""),
+    suspended: selected.suspended === true,
     decidedAt,
   };
 }

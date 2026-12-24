@@ -57,6 +57,10 @@ describe("selectFreshDecisionQuoteForCoupon", () => {
       provider: "API-Football",
       bookmaker: "Bwin Belgium",
       capturedAt: "2026-12-18T09:55:00.000Z",
+      providerPolledAt: "2026-12-18T09:55:00.000Z",
+      priceTimestamp: "2026-12-18T09:54:00.000Z",
+      phase: "prematch",
+      suspended: false,
       decidedAt: "2026-12-18T09:55:01.000Z",
     });
   });

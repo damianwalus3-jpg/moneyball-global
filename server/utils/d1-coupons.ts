@@ -15,6 +15,86 @@ export interface MoneyballCouponCreateRequest {
   };
 }
 
+export interface CouponLegOddsSnapshotInput {
+  odds: number;
+  provider: string;
+  bookmaker: string;
+  quoteId: string;
+  capturedAt: string;
+  providerPolledAt?: string | null;
+  priceTimestamp?: string | null;
+  sourceUrl?: string | null;
+  kickoffAt: string;
+  phase: string;
+  suspended: boolean;
+  scanScope: "europe" | "global";
+  nowMs?: number;
+}
+
+export interface CouponLegOddsSnapshot {
+  odds: number;
+  odds_source: string;
+  odds_bookmaker: string;
+  odds_quote_id: string;
+  odds_captured_at: string;
+  odds_provider_polled_at: string | null;
+  odds_price_timestamp: string | null;
+  odds_source_url: string | null;
+  odds_snapshot_policy: "GLOBAL_FIRST_CONFIRMED_IMMUTABLE" | "SAME_SCAN_DECISION_SNAPSHOT";
+}
+
+/** Copy one accepted scan quote into the coupon leg's permanent decision record.
+ * The observation may be old; it must never be future-dated, unconfirmed or suspended.
+ */
+export function buildCouponLegOddsSnapshot(input: CouponLegOddsSnapshotInput): CouponLegOddsSnapshot {
+  const nowMs = input.nowMs ?? Date.now();
+  const odds = Number(input.odds);
+  const provider = String(input.provider ?? "").trim();
+  const bookmaker = String(input.bookmaker ?? "").trim();
+  const quoteId = String(input.quoteId ?? "").trim();
+  const capturedAt = String(input.capturedAt ?? "").trim();
+  const phase = String(input.phase ?? "").trim().toLowerCase();
+  const providerPolledAt = String(input.providerPolledAt ?? "").trim();
+  const priceTimestamp = String(input.priceTimestamp ?? "").trim();
+  const sourceUrl = String(input.sourceUrl ?? "").trim();
+  const kickoffAt = String(input.kickoffAt ?? "").trim();
+  const kickoffMs = Date.parse(kickoffAt);
+  const manual = provider.toLowerCase() === "manual";
+  const capturedMs = Date.parse(capturedAt);
+  const polledMs = Date.parse(providerPolledAt);
+  const priceMs = Date.parse(priceTimestamp);
+  if (!Number.isFinite(odds) || odds <= 1 || !provider || /tipsaudit|fair.?market|strikerapi/i.test(provider) ||
+      !bookmaker || /^(unknown|n\/a|none|null)$/i.test(bookmaker) || !quoteId ||
+      !Number.isFinite(capturedMs) || capturedMs > nowMs ||
+      !Number.isFinite(kickoffMs) || capturedMs >= kickoffMs ||
+      phase !== "prematch" || input.suspended) {
+    throw new Error("Nie można zamrozić niepotwierdzonego lub nieprawidłowego kursu kuponu.");
+  }
+  if (manual) {
+    if (!/^https?:\/\/[^\s]+$/i.test(sourceUrl)) {
+      throw new Error("Ręczny kurs wymaga zapisania źródłowego adresu URL.");
+    }
+  } else if (
+    !Number.isFinite(polledMs) || polledMs > nowMs || polledMs >= kickoffMs ||
+    !Number.isFinite(priceMs) || priceMs > nowMs || priceMs >= kickoffMs
+  ) {
+    throw new Error("Kurs dostawcy nie ma kompletnych, nieprzyszłych znaczników czasu; snapshot nie został zapisany.");
+  }
+  return {
+    odds,
+    odds_source: provider,
+    odds_bookmaker: bookmaker,
+    odds_quote_id: quoteId,
+    odds_captured_at: capturedAt,
+    odds_provider_polled_at: providerPolledAt || null,
+    odds_price_timestamp: priceTimestamp || null,
+    odds_source_url: sourceUrl || null,
+    odds_snapshot_policy: input.scanScope === "global"
+      ? "GLOBAL_FIRST_CONFIRMED_IMMUTABLE"
+      : "SAME_SCAN_DECISION_SNAPSHOT",
+  };
+}
+
 export const D1_COUPON_MATCH_VALIDATION_COLUMNS = [
   "id", "owner_id", "home_team", "away_team", "kickoff_at", "status",
   "competition", "country", "gender", "league", "kickoff_date", "source", "external_id",
