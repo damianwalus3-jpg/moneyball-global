@@ -159,8 +159,9 @@ export function buildGlobalOwnerHistoryQuery(
       "FROM matches m INNER JOIN match_results mr " +
       "ON mr.owner_id=m.owner_id AND mr.match_id=m.id " +
       "WHERE m.owner_id=? AND mr.owner_id=? " +
-      "AND m.source='API-Football-Global-History' " +
-      "AND mr.source='API-Football-Global-History' AND mr.verified=1 " +
+      "AND mr.verified=1 AND mr.home_score IS NOT NULL AND mr.away_score IS NOT NULL " +
+      "AND ((m.source='API-Football-Global-History' AND mr.source='API-Football-Global-History') " +
+      "OR (lower(m.source) IN ('api-football','footynomad') AND instr(mr.source,'+')>0)) " +
       "AND m.kickoff_at>=? AND m.kickoff_at<? " +
       "ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?",
     bindings: [ownerId, ownerId, fromIso, toIso, safeLimit],
