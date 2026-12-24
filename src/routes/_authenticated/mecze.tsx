@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, COUPON_MARKET_CALIBRATION_POLICY } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
@@ -466,6 +466,28 @@ function Mecze(){
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
+ const globalValidationQuery=useQuery({
+  queryKey:["d1-global-model-validation"],
+  queryFn:fetchD1GlobalModelValidation,
+  enabled:scanScope==="global",
+  staleTime:2*60_000,
+  gcTime:10*60_000,
+  refetchInterval:5*60_000,
+  refetchIntervalInBackground:false,
+  refetchOnWindowFocus:true,
+  refetchOnReconnect:true,
+ });
+ const globalG3=globalValidationQuery.data?.report??null;
+ const globalG3GateLabel=globalG3?.gate==="PASS"
+  ?"ZALICZONA"
+  :globalG3?.gate==="BLOCKED_INSUFFICIENT_OWNER_HISTORY"
+   ?"ZA MAŁO HISTORII / PRÓBEK"
+   :globalG3?.gate==="BLOCKED_MARKET_COMPARISON_UNAVAILABLE"
+    ?"BRAK PRÓBY HISTORYCZNYCH KURSÓW"
+    :globalG3
+     ?"MODEL / METRYKI WYMAGAJĄ POPRAWY"
+     :"BRAK RAPORTU";
+
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe")=>{
   const attemptKey=scope+":"+(scanRunId??brusselsDateKey());
@@ -561,6 +583,7 @@ function Mecze(){
    void Promise.all([
     client.invalidateQueries({queryKey:["live-d1-match-page"]}),
     client.invalidateQueries({queryKey:["d1-latest-scan-run"]}),
+    client.invalidateQueries({queryKey:["d1-global-model-validation"]}),
     client.invalidateQueries({queryKey:["d1-dashboard"]}),
     client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
     client.invalidateQueries({queryKey:["live-d1-statistics"]}),
@@ -700,6 +723,56 @@ function Mecze(){
     <Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":scanScope==="global"?(oddsContinuation.pending?"Kontynuuj kursy GLOBAL":globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
     {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{(scanScope==="global"?"GLOBAL · ":"EUROPA · ")+(oddsContinuation.blockedReason==="DAILY_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API":"następna strona kursów "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal)}</span>}
    </div>}/>
+  {scanScope==="global"&&<section className="surface-card mb-4 p-3 sm:p-4" aria-live="polite">
+   <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="min-w-0">
+     <div className="eyebrow text-primary">Kontrola dopuszczenia · tryb GLOBAL</div>
+     <h2 className="mt-1 font-bold">Bramki jakości kuponów GLOBAL</h2>
+     <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">To jest bieżący, tylko do odczytu raport G3 dla zalogowanego konta. Nie wysyła zapytań do dostawców. Samo zaliczenie G3 nie uruchamia kuponów — G4 i G6 są niezależnymi kontrolami.</p>
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+     <Badge variant={GLOBAL_COUPON_GENERATION_ENABLED?"success":"warning"}>{GLOBAL_COUPON_GENERATION_ENABLED?"ZAPIS GLOBAL DOPUSZCZONY":"ZAPIS GLOBAL WYŁĄCZONY"}</Badge>
+     <Button size="sm" variant="outline" onClick={()=>void globalValidationQuery.refetch()} disabled={globalValidationQuery.isFetching}>
+      <RefreshCw className={globalValidationQuery.isFetching?"animate-spin":""}/>
+      {globalValidationQuery.isFetching?"Odświeżam…":"Odśwież G3"}
+     </Button>
+    </div>
+   </div>
+   {globalValidationQuery.isPending&&!globalValidationQuery.data&&<p className="mt-3 text-xs text-muted-foreground">Pobieram właścicielski raport G3…</p>}
+   {globalValidationQuery.isError&&<div className="mt-3 rounded-lg border border-warning/40 p-3 text-xs text-warning">Nie udało się odczytać raportu G3: {globalValidationQuery.error instanceof Error?globalValidationQuery.error.message:"nieznany błąd"}. Odśwież raport po zalogowaniu do panelu.</div>}
+   {globalG3&&<div className="mt-3 rounded-lg border border-border p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <div className="font-semibold text-sm">G3 · chronologiczna walidacja modelu</div>
+     <Badge variant={globalG3.gate==="PASS"?"success":"warning"}>{globalG3GateLabel}</Badge>
+    </div>
+    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+     <div className="rounded-lg bg-muted/40 p-2"><div className="eyebrow">Historia właściciela</div><div className="num mt-1 text-lg font-bold">{globalG3.owner_verified_history_fixtures} / 60</div></div>
+     <div className="rounded-lg bg-muted/40 p-2"><div className="eyebrow">Walidacja modelu</div><div className="num mt-1 text-lg font-bold">{globalG3.validation.evaluated} / {globalG3.policy.validation_min}</div></div>
+     <div className="rounded-lg bg-muted/40 p-2"><div className="eyebrow">Nietykany holdout</div><div className="num mt-1 text-lg font-bold">{globalG3.untouched_holdout.evaluated} / {globalG3.policy.holdout_min}</div></div>
+     <div className="rounded-lg bg-muted/40 p-2"><div className="eyebrow">Kursy · walidacja</div><div className="num mt-1 text-lg font-bold">{globalG3.market_implied_comparison.validation_sample} / {globalG3.policy.validation_min}</div></div>
+     <div className="rounded-lg bg-muted/40 p-2"><div className="eyebrow">Kursy · holdout</div><div className="num mt-1 text-lg font-bold">{globalG3.market_implied_comparison.holdout_sample} / {globalG3.policy.holdout_min}</div></div>
+    </div>
+    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+     <span>Kompletne triplet-y 1X2: {globalG3.market_implied_comparison.complete_bookmaker_triplets}</span>
+     <span>Wiersze właściciela pobrane: {globalValidationQuery.data.source_rows_fetched}/{globalValidationQuery.data.source_rows_limit}</span>
+     <span>Archiwum użyte wyłącznie jako historia modelu: {globalG3.shared_archive_history_rows_read}</span>
+     <span>Próba ucięta: {globalG3.source_rows_truncated?"TAK":"nie"}</span>
+    </div>
+    <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Warunki modelu: minimum 4 wcześniejsze mecze każdej drużyny, ten sam kraj i dokładne rozgrywki, wyłącznie historia sprzed kickoffu, maksymalnie {globalG3.policy.team_history_max} ostatnich spotkań na drużynę. Publiczne archiwum nie zwiększa liczby właścicielskich celów ani nie zastępuje wyników do rozliczenia.</p>
+    <p className="mt-1 text-[11px] text-muted-foreground">Raport odświeżony: {when(globalValidationQuery.data.generated_at)} · źródła kursów historycznych: tylko zapisane wcześniej kursy właściciela.</p>
+   </div>}
+   <div className="mt-3 grid gap-2 sm:grid-cols-2">
+    <div className="rounded-lg border border-border p-3">
+     <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">G4 · kursy przedmeczowe</strong><Badge variant="warning">ODRĘBNY AUDYT</Badge></div>
+     <p className="mt-1 text-xs text-muted-foreground">Wymaga osobnego sprawdzenia aktualnych, świeżych kursów dla właściwego meczu, rynku, selekcji i bukmachera. Raport G3 nie oznacza zaliczenia G4.</p>
+    </div>
+    <div className="rounded-lg border border-border p-3">
+     <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">G6 · wyniki i rozliczenia</strong><Badge variant="warning">TEST E2E WYMAGANY</Badge></div>
+     <p className="mt-1 text-xs text-muted-foreground">Wymaga rzeczywistego potwierdzenia wyniku z dwóch niezależnych źródeł, rozliczenia nogi GLOBAL oraz dokładnie jednego poprawnego wpisu finansowego.</p>
+    </div>
+   </div>
+   <p className="mt-2 text-[11px] text-muted-foreground">Dopóki G3, G4 i G6 nie przejdą niezależnie, Moneyball pozostawia zapis kuponów GLOBAL wyłączony. Nie obniżamy progów i nie zastępujemy brakujących danych szacunkami.</p>
+  </section>}
   <details className="settings-disclosure mb-4" open={!apiKeySaved}>
    <summary>
     <span className="min-w-0">
