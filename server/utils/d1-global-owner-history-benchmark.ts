@@ -174,6 +174,7 @@ export interface GlobalOwnerOddsMatchLinkResult {
   candidate_rows_read: number;
   target_matches_linked: number;
   ambiguous_targets: number;
+  candidate_rows_truncated: boolean;
 }
 
 /**
@@ -189,6 +190,17 @@ export function resolveGlobalOwnerOddsMatchLinks(
   const targetById = new Map(targets.map(target => [String(target.id), target]));
   const byTarget = new Map<string, Set<string>>();
   const ambiguous = new Set<string>();
+  // The SQL reads one row beyond its hard cap. If the cap was reached, do not
+  // resolve any partial candidate set because a second match may be hidden.
+  if (candidates.length >= 4001) {
+    return {
+      oddsMatchIdsByTarget: new Map(),
+      candidate_rows_read: candidates.length,
+      target_matches_linked: 0,
+      ambiguous_targets: 0,
+      candidate_rows_truncated: true,
+    };
+  }
 
   for (const candidate of candidates) {
     const targetId = String(candidate.target_match_id ?? "").trim();
@@ -234,6 +246,7 @@ export function resolveGlobalOwnerOddsMatchLinks(
     candidate_rows_read: candidates.length,
     target_matches_linked: links.size,
     ambiguous_targets: ambiguous.size,
+    candidate_rows_truncated: false,
   };
 }
 
