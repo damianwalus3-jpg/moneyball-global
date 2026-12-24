@@ -4,7 +4,7 @@ import {
   type HistoricalMatchRow,
 } from "./d1-prediction-engine";
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "./d1-global-beta-analysis";
-import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistory, type EuropeanArchiveHistoryTarget } from "./d1-european-archive-history";
+import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistoryPerTarget, type EuropeanArchiveHistoryTargetWithFixtureId } from "./d1-european-archive-history";
 import type { D1DatabaseBinding } from "./d1-auth";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
@@ -185,15 +185,29 @@ export async function readGlobalOwnerArchiveHistoryForBenchmark(
   rows: GlobalOwnerHistoryInput[],
 ): Promise<HistoricalMatchRow[]> {
   if (!rows.length) return [];
-  const targets: EuropeanArchiveHistoryTarget[] = rows.map((row) => ({
+  const targets: EuropeanArchiveHistoryTargetWithFixtureId[] = rows.map((row, index) => ({
+    fixture_id: index + 1,
     country: row.country ?? null,
     competition: row.competition ?? null,
     home_team: String(row.home_team ?? ""),
     away_team: String(row.away_team ?? ""),
     kickoff_at: row.kickoff_at ?? null,
   }));
-  const archive = await readD1EuropeanArchiveHistory(db, targets, "GLOBAL_ARCHIVE", 17);
-  return archive.rows;
+  // Every statement gets its own target kickoff cutoff. Batch statements in
+  // groups of 20 so no later fixture can displace earlier history before the
+  // evaluator applies the same-country/exact-competition past-only filter.
+  const byTarget = await readD1EuropeanArchiveHistoryPerTarget(
+    db,
+    targets,
+    20,
+    17,
+    "GLOBAL_ARCHIVE",
+  );
+  const unique = new Map<string, HistoricalMatchRow>();
+  for (const historyRows of byTarget.values()) {
+    for (const history of historyRows) unique.set(String(history.id), history);
+  }
+  return [...unique.values()];
 }
 
 export interface GlobalOwnerG3Metrics {
