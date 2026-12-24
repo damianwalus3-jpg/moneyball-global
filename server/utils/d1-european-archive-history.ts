@@ -1,4 +1,4 @@
-import type { D1DatabaseBinding, D1Statement } from "./d1-auth";
+import type { D1DatabaseBinding, D1Result, D1Statement } from "./d1-auth";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
