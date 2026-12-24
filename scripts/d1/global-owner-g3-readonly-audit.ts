@@ -293,31 +293,14 @@ async function main(): Promise<void> {
       const ownerHasQuotes = await oddsDb.prepare(
         "SELECT 1 AS found FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id=? LIMIT 1",
       ).bind(ownerId).first<{ found: number }>();
-      const targetCoverage = await oddsDb.prepare(
-        "WITH target_matches AS (" +
-        "SELECT json_extract(value,'$.id') AS target_match_id," +
-        "json_extract(value,'$.external_id') AS target_external_id," +
-        "json_extract(value,'$.source') AS target_source FROM json_each(?)) " +
-        "SELECT COUNT(o.id) AS target_quote_rows,COUNT(DISTINCT t.target_match_id) AS target_matches_with_quotes," +
-        "SUM(CASE WHEN o.mapped_market='1X2' AND lower(o.phase)='prematch' AND o.suspended=0 THEN 1 ELSE 0 END) AS target_prematch_1x2_rows " +
-        "FROM target_matches t LEFT JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
-        "ON o.owner_id=? AND (o.match_id=t.target_match_id OR (" +
-        "t.target_source='API-Football-Global-History' AND o.provider='API-Football' AND " +
-        "TRIM(CAST(o.provider_fixture_id AS TEXT))=TRIM(COALESCE(t.target_external_id,'')) AND " +
-        "EXISTS (SELECT 1 FROM matches canonical WHERE canonical.id=o.match_id AND canonical.owner_id=o.owner_id " +
-        "AND lower(trim(canonical.source))='api-football' " +
-        "AND TRIM(CAST(canonical.external_id AS TEXT))=TRIM(COALESCE(t.target_external_id,'')))))",
-      ).bind(JSON.stringify(targetMatchTargets), ownerId).first<{
-        target_quote_rows: number;
-        target_matches_with_quotes: number;
-        target_prematch_1x2_rows: number;
-      }>();
       oddsCoverage = {
         status: "COMPLETE",
         owner_has_any_quotes: Boolean(ownerHasQuotes),
-        target_quote_rows: Number(targetCoverage?.target_quote_rows ?? 0),
-        target_matches_with_quotes: Number(targetCoverage?.target_matches_with_quotes ?? 0),
-        target_prematch_1x2_rows: Number(targetCoverage?.target_prematch_1x2_rows ?? 0),
+        // Target-specific coverage is filled from the same indexed quote rows
+        // used by G3 below, avoiding a second broad ODDS query.
+        target_quote_rows: 0,
+        target_matches_with_quotes: 0,
+        target_prematch_1x2_rows: 0,
       };
     } catch (error) {
       oddsCoverage = {
@@ -347,6 +330,15 @@ async function main(): Promise<void> {
   const quoteRows: GlobalOwnerMarketQuoteRow[] =
     await readGlobalOwnerMarketQuoteRows(oddsDb, marketQueries);
   const marketEvidence = buildGlobalOwnerMarketProbabilities(quoteRows);
+  if (oddsCoverage.status === "COMPLETE") {
+    const matchesWithQuotes = new Set(quoteRows.map(row => String(row.match_id ?? "").trim()).filter(Boolean));
+    oddsCoverage = {
+      ...oddsCoverage,
+      target_quote_rows: quoteRows.length,
+      target_matches_with_quotes: matchesWithQuotes.size,
+      target_prematch_1x2_rows: quoteRows.length,
+    };
+  }
 
   auditStage = "G3_METRICS";
   const report = buildGlobalOwnerG3Report(ownerRows, {
