@@ -84,11 +84,10 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
         "o.price_timestamp,o.provider_polled_at,o.captured_at,0 AS matched_via_provider_fixture_id " +
-        "FROM target_matches t " +
-        "INNER JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
-        "ON o.owner_id=? AND o.match_id=t.target_match_id " +
+        "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
         "INNER JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
-        "WHERE o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
+        "WHERE o.owner_id=? AND o.match_id=t.target_match_id " +
+        "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
@@ -97,13 +96,11 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
         "o.price_timestamp,o.provider_polled_at,o.captured_at,1 AS matched_via_provider_fixture_id " +
-        "FROM target_matches t " +
-        "INNER JOIN provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx " +
-        "ON o.owner_id=? AND o.provider='API-Football' " +
-        "AND o.provider_fixture_id=t.target_external_id " +
+        "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx " +
         "INNER JOIN matches canonical ON canonical.id=o.match_id AND canonical.owner_id=o.owner_id " +
         "AND lower(trim(canonical.source))='api-football' AND canonical.external_id=t.target_external_id " +
-        "WHERE t.target_source='API-Football-Global-History' AND o.match_id IS NOT t.target_match_id " +
+        "WHERE o.owner_id=? AND o.provider='API-Football' AND o.provider_fixture_id=t.target_external_id " +
+        "AND t.target_source='API-Football-Global-History' AND o.match_id IS NOT t.target_match_id " +
         "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
