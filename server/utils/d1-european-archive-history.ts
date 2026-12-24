@@ -34,6 +34,26 @@ export const GLOBAL_ARCHIVE_HISTORY_START_DATE = "2024-01-01";
 export const GLOBAL_ARCHIVE_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 export const EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM = 80;
 const DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
+
+// Keep archive reads below the largest D1 transaction burst. A smaller
+// statement batch plus a short pause reduces pressure on D1's rolling
+// resource window while preserving the exact same target rows and cutoffs.
+const ARCHIVE_HISTORY_D1_BATCH_SIZE = 5;
+const ARCHIVE_HISTORY_D1_BATCH_PAUSE_MS = 200;
+
+function archiveHistoryReadFailureCode(error: unknown): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  if (/too many resources consumed|database is overloaded|resource.{0,30}10 second|SQLITE_BUSY|database is locked/i.test(detail)) {
+    return "D1_RESOURCE_LIMIT";
+  }
+  if (/timeout|timed out|deadline exceeded/i.test(detail)) return "D1_TIMEOUT";
+  if (/no such table|no such index|syntax error|no query solution/i.test(detail)) return "D1_SCHEMA_OR_SQL";
+  return "D1_QUERY_FAILED";
+}
+
+function pauseArchiveHistoryBatch(): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ARCHIVE_HISTORY_D1_BATCH_PAUSE_MS));
+}
 type SharedArchiveSourceType = "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
 
 function canonicalArchiveCountry(value: string): string {
@@ -302,9 +322,9 @@ export interface EuropeanArchiveHistoryTargetWithFixtureId extends EuropeanArchi
  * Chronological fallback reader used by the backtest when the broad indexed
  * candidate query fails. Every target gets its own kickoff cutoff and a
  * country/team-scoped query, so later fixtures can never leak into an earlier
- * target. Statements are sent in small D1 batches to stay within Worker
- * subrequest limits. If a batch fails, it is bisected until the failing
- * statement can be isolated; no target is silently skipped.
+ * target. Read-only statements are sent in small, paced D1 batches. A failed
+ * batch fails closed with a safe category; the report never treats partial
+ * history as a complete G3 sample.
  */
 export async function readD1EuropeanArchiveHistoryPerTarget(
   db: D1DatabaseBinding,
@@ -354,23 +374,23 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
     });
   }
 
-  // Cloudflare D1 accepts bounded statement batches. A batch has at most
-  // twenty statements, and every statement covers up to twenty target matches.
-  // With the 1,000-row G3 cap this is at most 50 SQL statements / 3 D1 batches.
-  for (let offset = 0; offset < prepared.length; offset += 20) {
-    const batch = prepared.slice(offset, offset + 20);
-    const fixtureIds = batch.flatMap(item => item.fixture_ids);
+  // D1 permits larger batches, but GLOBAL G3 is a read-heavy diagnostic.
+  // Five statements per transaction and a 200 ms pause limit the resource burst
+  // without changing target coverage, result ordering or per-target cutoffs.
+  for (let offset = 0; offset < prepared.length; offset += ARCHIVE_HISTORY_D1_BATCH_SIZE) {
+    const batch = prepared.slice(offset, offset + ARCHIVE_HISTORY_D1_BATCH_SIZE);
     let results: D1Result[];
     try {
       results = await db.batch(batch.map(item => item.statement));
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(
-        "EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + fixtureIds.join(",") + ":" + detail.slice(0, 250),
-      );
+      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + archiveHistoryReadFailureCode(error));
     }
-    if (results.length !== batch.length || results.some(result => result.success !== true)) {
-      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + fixtureIds.join(",") + ":D1_BATCH_INCOMPLETE");
+    const failedResult = results.find(result => result.success !== true);
+    if (results.length !== batch.length || failedResult) {
+      const detail = results.length !== batch.length
+        ? "D1_BATCH_INCOMPLETE"
+        : archiveHistoryReadFailureCode(new Error(String(failedResult?.error ?? "D1 statement failed")));
+      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + detail);
     }
 
     for (let resultIndex = 0; resultIndex < results.length; resultIndex += 1) {
@@ -383,6 +403,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
         if (rows) rows.push(parsed);
       }
     }
+    if (offset + batch.length < prepared.length) await pauseArchiveHistoryBatch();
   }
 
   return output;
