@@ -479,6 +479,7 @@ export default defineHandler(async (event) => {
       const account = resolveOddsPapiAccountAccess(accountPayload);
       if (!account) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
       const belgianAlternatives = new Set([
+        "unibet.be",
         "betfirst.be",
         "bingoal.be",
         "betcenter.be",
