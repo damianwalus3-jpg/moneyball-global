@@ -33,32 +33,87 @@ export interface GlobalOwnerMarketQuoteRow {
   price_timestamp?: string | null;
   provider_polled_at?: string | null;
   captured_at?: string | null;
+  /** 1 when the quote was safely linked through the API-Football provider fixture ID. */
+  matched_via_canonical_fixture_id?: number | boolean | null;
 }
 
+export interface GlobalOwnerMarketQuoteTarget {
+  id: string;
+  external_id?: string | null;
+  source?: string | null;
+  kickoff_at?: string | null;
+}
+
+/**
+ * Read exact owner match IDs, and recover the same API-Football fixture when
+ * the history importer created a separate internal match row. The fallback is
+ * allowed only for API-Football-Global-History targets and requires the same
+ * owner, API-Football canonical ODDS mirror source and external fixture ID.
+ */
 export function buildGlobalOwnerMarketQuoteQueries(
   ownerId: string,
-  matchIds: string[],
+  targetsOrMatchIds: Array<string | GlobalOwnerMarketQuoteTarget>,
 ): Array<{ sql: string; bindings: string[] }> {
   const safeOwner = String(ownerId ?? "").trim();
-  const ids = [...new Set(matchIds.map(value => String(value ?? "").trim()).filter(Boolean))];
-  if (!safeOwner || !ids.length) return [];
+  const unique = new Map<string, GlobalOwnerMarketQuoteTarget>();
+  for (const value of targetsOrMatchIds) {
+    const target = typeof value === "string" ? { id: value } : value;
+    const id = String(target.id ?? "").trim();
+    if (!id) continue;
+    unique.set(id, {
+      id,
+      external_id: String(target.external_id ?? "").trim() || null,
+      source: String(target.source ?? "").trim() || null,
+      kickoff_at: String(target.kickoff_at ?? "").trim() || null,
+    });
+  }
+  const targets = [...unique.values()];
+  if (!safeOwner || !targets.length) return [];
   const queries: Array<{ sql: string; bindings: string[] }> = [];
-  for (let offset = 0; offset < ids.length; offset += 40) {
-    const chunk = ids.slice(offset, offset + 40);
+  for (let offset = 0; offset < targets.length; offset += 40) {
+    const chunk = targets.slice(offset, offset + 40);
     queries.push({
       sql:
-        "SELECT o.match_id,m.kickoff_at,o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at " +
-        "FROM provider_odds o INNER JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
-        "WHERE o.owner_id=? AND o.match_id IN (" + chunk.map(() => "?").join(",") + ") " +
+        "WITH target_matches AS (" +
+        "SELECT json_extract(value,'$.id') AS target_match_id," +
+        "json_extract(value,'$.external_id') AS target_external_id," +
+        "json_extract(value,'$.source') AS target_source," +
+        "json_extract(value,'$.kickoff_at') AS target_kickoff_at " +
+        "FROM json_each(?)" +
+        "), matched_quotes AS (" +
+        "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
+        "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,0 AS matched_via_canonical_fixture_id " +
+        "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+        "INNER JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
+        "WHERE o.owner_id=? AND o.match_id=t.target_match_id " +
         "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
-        "ORDER BY o.match_id,o.provider,o.bookmaker,COALESCE(o.price_timestamp,o.provider_polled_at,o.captured_at) DESC " +
+        "UNION ALL " +
+        "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
+        "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,1 AS matched_via_canonical_fixture_id " +
+        "FROM target_matches t " +
+        "CROSS JOIN matches canonical INDEXED BY matches_owner_source_external_id_idx " +
+        "CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+        "WHERE t.target_source='API-Football-Global-History' " +
+        "AND canonical.owner_id=? AND canonical.source='API-Football' " +
+        "AND canonical.external_id=t.target_external_id " +
+        "AND o.owner_id=canonical.owner_id AND o.match_id=canonical.id " +
+        "AND o.match_id IS NOT t.target_match_id " +
+        "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
+        "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
+        "AND TRIM(COALESCE(o.provider,''))<>'' " +
+        "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+        "AND LOWER(o.provider) NOT LIKE '%strikerapi%'" +
+        ") " +
+        "SELECT * FROM matched_quotes " +
+        "ORDER BY match_id,provider,bookmaker,COALESCE(price_timestamp,provider_polled_at,captured_at) DESC " +
         "LIMIT 4000",
-      bindings: [safeOwner, ...chunk],
+      bindings: [JSON.stringify(chunk), safeOwner, safeOwner],
     });
   }
   return queries;
@@ -178,7 +233,7 @@ export function buildGlobalOwnerHistoryQuery(
     : GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
   return {
     sql:
-      "SELECT m.id,m.country,m.competition,m.home_team,m.away_team,m.kickoff_at,m.gender," +
+      "SELECT m.id,m.source,m.external_id,m.country,m.competition,m.home_team,m.away_team,m.kickoff_at,m.gender," +
       "mr.home_score,mr.away_score " +
       "FROM matches m INNER JOIN match_results mr " +
       "ON mr.owner_id=m.owner_id AND mr.match_id=m.id " +
@@ -194,6 +249,8 @@ export function buildGlobalOwnerHistoryQuery(
 
 export interface GlobalOwnerHistoryInput extends HistoricalMatchRow {
   gender?: string | null;
+  source?: string | null;
+  external_id?: string | null;
 }
 
 /**
@@ -447,6 +504,69 @@ export interface GlobalOwnerG3Report {
   production_coupon_gate: "NOT_APPROVED_REQUIRES_G4_AND_G6";
 }
 
+/**
+ * Deduplicate the same API-Football event when it exists both as a normal
+ * scanned fixture and as a separate API-Football-Global-History row. Prefer
+ * the normal scanned row because it retains the exact ODDS D1 match ID and
+ * its already-captured prices. Conflicting scores/teams are excluded.
+ */
+export function deduplicateGlobalOwnerG3Targets(
+  rows: GlobalOwnerHistoryInput[],
+): GlobalOwnerHistoryInput[] {
+  const byId = new Map<string, GlobalOwnerHistoryInput>();
+  const byProviderFixture = new Map<string, string>();
+  const conflicts = new Set<string>();
+  const conflictedProviderKeys = new Set<string>();
+  const priority = (row: GlobalOwnerHistoryInput) =>
+    String(row.source ?? "").trim().toLowerCase() === "api-football" ? 2 : 1;
+  const sameFixture = (left: GlobalOwnerHistoryInput, right: GlobalOwnerHistoryInput) =>
+    normalized(left.country) === normalized(right.country) &&
+    normalized(left.competition) === normalized(right.competition) &&
+    normalized(left.home_team) === normalized(right.home_team) &&
+    normalized(left.away_team) === normalized(right.away_team) &&
+    Number(left.home_score) === Number(right.home_score) &&
+    Number(left.away_score) === Number(right.away_score);
+  for (const row of rows) {
+    const id = String(row.id ?? "").trim();
+    if (!id || !isEligibleGlobalOwnerHistoryRow(row)) continue;
+    const existingId = byId.get(id);
+    if (existingId && !sameFixture(existingId, row)) {
+      conflicts.add(id);
+      continue;
+    }
+    const source = String(row.source ?? "").trim().toLowerCase();
+    const externalId = String(row.external_id ?? "").trim();
+    const providerKey = externalId && ["api-football", "api-football-global-history"].includes(source)
+      ? "api-football:" + externalId
+      : "";
+    if (providerKey) {
+      if (conflictedProviderKeys.has(providerKey)) {
+        conflicts.add(id);
+        continue;
+      }
+      const previousId = byProviderFixture.get(providerKey);
+      const previous = previousId ? byId.get(previousId) : undefined;
+      if (previousId && previous) {
+        if (!sameFixture(previous, row)) {
+          conflicts.add(previousId);
+          conflicts.add(id);
+          byProviderFixture.delete(providerKey);
+          conflictedProviderKeys.add(providerKey);
+        } else if (priority(row) > priority(previous)) {
+          byId.delete(previousId);
+          byId.set(id, row);
+          byProviderFixture.set(providerKey, id);
+        }
+        continue;
+      }
+      byProviderFixture.set(providerKey, id);
+    }
+    if (!existingId) byId.set(id, row);
+  }
+  for (const id of conflicts) byId.delete(id);
+  return [...byId.values()].filter(row => !conflicts.has(String(row.id ?? "")));
+}
+
 export function buildGlobalOwnerG3Report(
   rows: GlobalOwnerHistoryInput[],
   options: {
@@ -456,12 +576,12 @@ export function buildGlobalOwnerG3Report(
     marketCompleteTriplets?: number;
   } = {},
 ): GlobalOwnerG3Report {
+  const canonicalTargets = deduplicateGlobalOwnerG3Targets(rows);
   const byId = new Map<string, HistoricalMatchRow>();
-  const conflicts = new Set<string>();
-  for (const row of rows) {
+  for (const row of canonicalTargets) {
     const id = String(row.id ?? "").trim();
-    if (!id || !isEligibleGlobalOwnerHistoryRow(row)) continue;
-    const mapped: HistoricalMatchRow = {
+    if (!id) continue;
+    byId.set(id, {
       id,
       home_team: String(row.home_team),
       away_team: String(row.away_team),
@@ -471,17 +591,8 @@ export function buildGlobalOwnerG3Report(
       home_score: Number(row.home_score),
       away_score: Number(row.away_score),
       source_type: "OWNER_VERIFIED",
-    };
-    const previous = byId.get(id);
-    if (previous && (
-      previous.home_score !== mapped.home_score ||
-      previous.away_score !== mapped.away_score ||
-      normalized(previous.competition) !== normalized(mapped.competition) ||
-      normalized(previous.country) !== normalized(mapped.country)
-    )) conflicts.add(id);
-    else if (!previous) byId.set(id, mapped);
+    });
   }
-  for (const id of conflicts) byId.delete(id);
   const ownerHistory = [...byId.values()].sort((a, b) =>
     Date.parse(String(a.kickoff_at)) - Date.parse(String(b.kickoff_at)) ||
     a.id.localeCompare(b.id)
@@ -555,7 +666,7 @@ export function buildGlobalOwnerG3Report(
       : !marketComparisonAvailable ? "BLOCKED_MARKET_COMPARISON_UNAVAILABLE"
       : modelNotMateriallyWorse ? "PASS" : "BLOCKED_MODEL_OR_SAMPLE",
     owner_verified_history_fixtures: ownerHistory.length,
-    duplicate_fixture_ids_removed: conflicts.size,
+    duplicate_fixture_ids_removed: rows.filter(isEligibleGlobalOwnerHistoryRow).length - canonicalTargets.length,
     development: {
       targets: chronological.development.length,
       evaluated: development.length,

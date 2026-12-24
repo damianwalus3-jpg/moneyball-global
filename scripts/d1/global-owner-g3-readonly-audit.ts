@@ -10,6 +10,7 @@ import {
   readGlobalOwnerArchiveHistoryForBenchmark,
   readGlobalOwnerMarketQuoteRows,
   isEligibleGlobalOwnerHistoryRow,
+  deduplicateGlobalOwnerG3Targets,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
@@ -263,10 +264,7 @@ async function main(): Promise<void> {
   const ownerRows = sourceResult.results ?? [];
   const sourceRowsTruncated = ownerRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
   auditStage = "OWNER_ODDS_COVERAGE_DIAGNOSTIC";
-  const g3TargetRows = ownerRows.filter(isEligibleGlobalOwnerHistoryRow);
-  const targetMatchIds = sourceRowsTruncated
-    ? []
-    : [...new Set(g3TargetRows.map(row => String(row.id ?? "").trim()).filter(Boolean))];
+  const g3TargetRows = deduplicateGlobalOwnerG3Targets(ownerRows.filter(isEligibleGlobalOwnerHistoryRow));
   let oddsCoverage: {
     status: "COMPLETE" | "UNAVAILABLE";
     owner_has_any_quotes: boolean | null;
@@ -287,23 +285,14 @@ async function main(): Promise<void> {
       const ownerHasQuotes = await oddsDb.prepare(
         "SELECT 1 AS found FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id=? LIMIT 1",
       ).bind(ownerId).first<{ found: number }>();
-      const targetCoverage = await oddsDb.prepare(
-        "WITH target_matches AS (SELECT value AS match_id FROM json_each(?)) " +
-        "SELECT COUNT(o.id) AS target_quote_rows,COUNT(DISTINCT o.match_id) AS target_matches_with_quotes," +
-        "SUM(CASE WHEN o.mapped_market='1X2' AND lower(o.phase)='prematch' AND o.suspended=0 THEN 1 ELSE 0 END) AS target_prematch_1x2_rows " +
-        "FROM target_matches t LEFT JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
-        "ON o.owner_id=? AND o.match_id=t.match_id",
-      ).bind(JSON.stringify(targetMatchIds), ownerId).first<{
-        target_quote_rows: number;
-        target_matches_with_quotes: number;
-        target_prematch_1x2_rows: number;
-      }>();
       oddsCoverage = {
         status: "COMPLETE",
         owner_has_any_quotes: Boolean(ownerHasQuotes),
-        target_quote_rows: Number(targetCoverage?.target_quote_rows ?? 0),
-        target_matches_with_quotes: Number(targetCoverage?.target_matches_with_quotes ?? 0),
-        target_prematch_1x2_rows: Number(targetCoverage?.target_prematch_1x2_rows ?? 0),
+        // Target-specific coverage is filled from the same indexed quote rows
+        // used by G3 below, avoiding a second broad ODDS query.
+        target_quote_rows: 0,
+        target_matches_with_quotes: 0,
+        target_prematch_1x2_rows: 0,
       };
     } catch (error) {
       oddsCoverage = {
@@ -322,12 +311,26 @@ async function main(): Promise<void> {
     ? []
     : await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, g3TargetRows);
   const marketQueries = !sourceRowsTruncated && g3TargetRows.length
-    ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => String(row.id ?? "")))
+    ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => ({
+      id: String(row.id ?? ""),
+      external_id: row.external_id ?? null,
+      source: row.source ?? null,
+      kickoff_at: row.kickoff_at ?? null,
+    })))
     : [];
   auditStage = "OWNER_MARKET_QUOTES";
   const quoteRows: GlobalOwnerMarketQuoteRow[] =
     await readGlobalOwnerMarketQuoteRows(oddsDb, marketQueries);
   const marketEvidence = buildGlobalOwnerMarketProbabilities(quoteRows);
+  if (oddsCoverage.status === "COMPLETE") {
+    const matchesWithQuotes = new Set(quoteRows.map(row => String(row.match_id ?? "").trim()).filter(Boolean));
+    oddsCoverage = {
+      ...oddsCoverage,
+      target_quote_rows: quoteRows.length,
+      target_matches_with_quotes: matchesWithQuotes.size,
+      target_prematch_1x2_rows: quoteRows.length,
+    };
+  }
 
   auditStage = "G3_METRICS";
   const report = buildGlobalOwnerG3Report(ownerRows, {
@@ -349,6 +352,7 @@ async function main(): Promise<void> {
     shared_archive_history_rows_loaded: archiveRows.length,
     g3_eligible_owner_targets_for_market: g3TargetRows.length,
     owner_market_quote_rows_read: quoteRows.length,
+    owner_market_quote_rows_linked_by_canonical_fixture_id: quoteRows.filter(row => Number(row.matched_via_canonical_fixture_id ?? 0) === 1).length,
     owner_market_quote_coverage: {
       status: oddsCoverage.status,
       owner_has_any_quotes: oddsCoverage.owner_has_any_quotes,

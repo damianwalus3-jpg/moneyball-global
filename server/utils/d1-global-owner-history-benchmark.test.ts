@@ -6,6 +6,7 @@ import {
   buildGlobalOwnerHistoryQuery,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
+  deduplicateGlobalOwnerG3Targets,
   readGlobalOwnerMarketQuoteRows,
   buildGlobalOwnerMarketProbabilities,
   isEligibleGlobalOwnerHistoryRow,
@@ -76,19 +77,49 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(rows).toHaveLength(22);
   });
 
-  it("uses only the authenticated owner's match IDs and bounded 40-fixture query batches", () => {
+  it("uses only the authenticated owner's target rows and bounded 40-fixture query batches", () => {
     const queries = buildGlobalOwnerMarketQuoteQueries(
       "owner-a",
-      Array.from({ length: 41 }, (_, index) => "fixture-" + index).concat(["fixture-0"]),
+      Array.from({ length: 41 }, (_, index) => ({ id: "fixture-" + index, source: "API-Football" }))
+        .concat([{ id: "fixture-0", source: "API-Football" }]),
     );
     expect(queries).toHaveLength(2);
-    expect(queries[0]?.sql).toContain("o.owner_id=? AND o.match_id IN (");
+    expect(queries[0]?.sql).toContain("FROM json_each(?)");
+    expect(queries[0]?.sql).toContain("o.owner_id=?");
+    expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
+    expect(queries[0]?.sql).toContain("FROM target_matches t CROSS JOIN provider_odds");
+    expect(queries[0]?.sql).toContain("matches canonical INDEXED BY matches_owner_source_external_id_idx");
+    expect(queries[0]?.sql).toContain("o.match_id=t.target_match_id");
     expect(queries[0]?.sql).toContain("o.mapped_market='1X2'");
     expect(queries[0]?.sql).toContain("o.phase='prematch' AND o.suspended=0 AND o.odds>1");
-    expect(queries[0]?.bindings).toHaveLength(41);
-    expect(queries[0]?.bindings[0]).toBe("owner-a");
-    expect(queries[1]?.bindings).toEqual(["owner-a", "fixture-40"]);
+    expect((JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string}>)).toHaveLength(40);
+    expect(queries[0]?.bindings[1]).toBe("owner-a");
+    expect(queries[0]?.bindings[2]).toBe("owner-a");
+    expect(queries[1]?.bindings[1]).toBe("owner-a");
+    expect(queries[1]?.bindings[2]).toBe("owner-a");
     expect(buildGlobalOwnerMarketQuoteQueries("", ["fixture-1"])).toEqual([]);
+  });
+
+  it("links imported API-Football history to the already-scanned ODDS fixture by stable provider fixture ID", () => {
+    const queries = buildGlobalOwnerMarketQuoteQueries("owner-a", [{
+      id: "history-import-internal-id",
+      external_id: "987654",
+      source: "API-Football-Global-History",
+      kickoff_at: "2026-10-10T12:00:00.000Z",
+    }]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.sql).toContain("t.target_source='API-Football-Global-History'");
+    expect(queries[0]?.sql).toContain("matches canonical INDEXED BY matches_owner_source_external_id_idx");
+    expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
+    expect(queries[0]?.sql).toContain("canonical.source");
+    expect(queries[0]?.sql).toContain("canonical.external_id=t.target_external_id");
+    expect(queries[0]?.sql).toContain("1 AS matched_via_canonical_fixture_id");
+    expect(queries[0]?.sql).toContain("o.match_id=canonical.id");
+    expect(queries[0]?.sql).toContain("UNION ALL");
+    const targets = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;external_id:string}>;
+    expect(targets).toEqual([expect.objectContaining({id:"history-import-internal-id",external_id:"987654"})]);
+    expect(queries[0]?.bindings[1]).toBe("owner-a");
+    expect(queries[0]?.bindings[2]).toBe("owner-a");
   });
 
   it("de-vigs a complete same-bookmaker prematch 1X2 triplet before kickoff", () => {
@@ -202,19 +233,49 @@ describe("owner-scoped historical prematch market evidence", () => {
 });
 
 describe("owner-scoped historical prematch market evidence", () => {
-  it("uses only the authenticated owner's match IDs and bounded 40-fixture query batches", () => {
+  it("uses only the authenticated owner's target rows and bounded 40-fixture query batches", () => {
     const queries = buildGlobalOwnerMarketQuoteQueries(
       "owner-a",
-      Array.from({ length: 41 }, (_, index) => "fixture-" + index).concat(["fixture-0"]),
+      Array.from({ length: 41 }, (_, index) => ({ id: "fixture-" + index, source: "API-Football" }))
+        .concat([{ id: "fixture-0", source: "API-Football" }]),
     );
     expect(queries).toHaveLength(2);
-    expect(queries[0]?.sql).toContain("o.owner_id=? AND o.match_id IN (");
+    expect(queries[0]?.sql).toContain("FROM json_each(?)");
+    expect(queries[0]?.sql).toContain("o.owner_id=?");
+    expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
+    expect(queries[0]?.sql).toContain("matches canonical INDEXED BY matches_owner_source_external_id_idx");
+    expect(queries[0]?.sql).toContain("FROM target_matches t CROSS JOIN provider_odds");
+    expect(queries[0]?.sql).toContain("o.match_id=t.target_match_id");
     expect(queries[0]?.sql).toContain("o.mapped_market='1X2'");
     expect(queries[0]?.sql).toContain("o.phase='prematch' AND o.suspended=0 AND o.odds>1");
-    expect(queries[0]?.bindings).toHaveLength(41);
-    expect(queries[0]?.bindings[0]).toBe("owner-a");
-    expect(queries[1]?.bindings).toEqual(["owner-a", "fixture-40"]);
+    expect((JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string}>)).toHaveLength(40);
+    expect(queries[0]?.bindings[1]).toBe("owner-a");
+    expect(queries[0]?.bindings[2]).toBe("owner-a");
+    expect(queries[1]?.bindings[1]).toBe("owner-a");
+    expect(queries[1]?.bindings[2]).toBe("owner-a");
     expect(buildGlobalOwnerMarketQuoteQueries("", ["fixture-1"])).toEqual([]);
+  });
+
+  it("links imported API-Football history to the already-scanned ODDS fixture by canonical API fixture ID", () => {
+    const queries = buildGlobalOwnerMarketQuoteQueries("owner-a", [{
+      id: "history-import-internal-id",
+      external_id: "987654",
+      source: "API-Football-Global-History",
+      kickoff_at: "2026-10-10T12:00:00.000Z",
+    }]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.sql).toContain("t.target_source='API-Football-Global-History'");
+    expect(queries[0]?.sql).toContain("matches canonical INDEXED BY matches_owner_source_external_id_idx");
+    expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
+    expect(queries[0]?.sql).toContain("canonical.source");
+    expect(queries[0]?.sql).toContain("canonical.external_id=t.target_external_id");
+    expect(queries[0]?.sql).toContain("o.match_id=canonical.id");
+    expect(queries[0]?.sql).toContain("UNION ALL");
+    expect(queries[0]?.sql).toContain("1 AS matched_via_canonical_fixture_id");
+    const targets = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;external_id:string}>;
+    expect(targets).toEqual([expect.objectContaining({id:"history-import-internal-id",external_id:"987654"})]);
+    expect(queries[0]?.bindings[1]).toBe("owner-a");
+    expect(queries[0]?.bindings[2]).toBe("owner-a");
   });
 
   it("de-vigs a complete same-bookmaker prematch 1X2 triplet before kickoff", () => {
@@ -331,6 +392,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(query.sql).toContain("m.owner_id=? AND mr.owner_id=?");
     expect(query.sql).toContain("mr.verified=1 AND mr.home_score IS NOT NULL AND mr.away_score IS NOT NULL");
     expect(query.sql).toContain("m.source='API-Football-Global-History' AND mr.source='API-Football-Global-History'");
+    expect(query.sql).toContain("SELECT m.id,m.source,m.external_id,m.country");
     expect(query.sql).toContain("lower(m.source) IN ('api-football','footynomad') AND instr(mr.source,'+')>0");
     expect(query.sql).toContain("m.kickoff_at>=? AND m.kickoff_at<?");
     expect(query.sql).toContain("ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?");
@@ -354,6 +416,19 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     );
     expect(query.bindings.at(-1)).toBe(2500);
   });
+  it("deduplicates history-import fixture copies against scanned API-Football rows and keeps the odds-linked ID", () => {
+    const rows = [
+      { ...row("history-copy", "2025-01-01T12:00:00.000Z"), source: "API-Football-Global-History", external_id: "fixture-42" },
+      { ...row("scanned-copy", "2025-01-01T12:00:00.000Z"), source: "API-Football", external_id: "fixture-42" },
+      { ...row("other-fixture", "2025-01-02T12:00:00.000Z"), source: "API-Football-Global-History", external_id: "fixture-43" },
+    ];
+    const unique = deduplicateGlobalOwnerG3Targets(rows);
+    expect(unique.map(item => item.id)).toEqual(["scanned-copy", "other-fixture"]);
+    const report = buildGlobalOwnerG3Report(rows);
+    expect(report.owner_verified_history_fixtures).toBe(2);
+    expect(report.duplicate_fixture_ids_removed).toBe(1);
+  });
+
   it("fails closed for women and excluded reserve/youth competitions", () => {
     expect(isEligibleGlobalOwnerHistoryRow(row("men", "2025-01-01T00:00:00.000Z"))).toBe(true);
     expect(isEligibleGlobalOwnerHistoryRow(row("women", "2025-01-01T00:00:00.000Z", "Team A", "Team B", "Women's League", "United States", 1, 0, "women"))).toBe(false);

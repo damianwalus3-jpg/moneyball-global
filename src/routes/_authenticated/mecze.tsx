@@ -761,6 +761,7 @@ function Mecze(){
     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
      <span>Kompletne triplet-y 1X2: {globalG3.market_implied_comparison.complete_bookmaker_triplets}</span>
      <span>Wiersze kursów właściciela odczytane: {globalValidationQuery.data.owner_market_quote_rows_read}</span>
+     <span>Powiązane przez kanoniczne ID API-Football: {globalValidationQuery.data.owner_market_quote_rows_linked_by_canonical_fixture_id}</span>
      <span>Odrzucone przy kontroli czasu: {globalValidationQuery.data.owner_market_rejected_quote_rows}</span>
      <span>Baza ODDS: {globalValidationQuery.data.market_quote_database_available?"dostępna":"niedostępna"}</span>
      <span>Wiersze właściciela pobrane: {globalValidationQuery.data.source_rows_fetched}/{globalValidationQuery.data.source_rows_limit}</span>

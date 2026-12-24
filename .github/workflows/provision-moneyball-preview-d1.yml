@@ -210,13 +210,13 @@ jobs:
           PY
               )"
             fi
-            if (( applied > 25 )); then
-              echo "FAIL: $database has $applied migrations; expected exactly 25."
+            if (( applied > 26 )); then
+              echo "FAIL: $database has $applied migrations; expected exactly 26."
               exit 1
-            elif (( applied == 25 )); then
-              echo "PASS: $database already has 25/25 migrations; skipping DDL."
+            elif (( applied == 26 )); then
+              echo "PASS: $database already has 26/26 migrations; skipping DDL."
             else
-              echo "Applying missing migrations to $database (currently $applied/25)."
+              echo "Applying missing migrations to $database (currently $applied/26)."
               bunx wrangler d1 migrations apply "$database" --remote --config wrangler.preview-migrations.jsonc
             fi
           done
@@ -224,7 +224,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four staging databases have twenty-five migrations
+      - name: Verify all four staging databases have twenty-six migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -255,9 +255,9 @@ jobs:
               return None
 
           count = find_value(payload, "migrations_applied")
-          if int(count or 0) != 25:
-              raise SystemExit(f"FAIL {sys.argv[2]}: expected 25 migrations, got {count}")
-          print(f"PASS {sys.argv[2]}: 25/25 migrations")
+          if int(count or 0) != 26:
+              raise SystemExit(f"FAIL {sys.argv[2]}: expected 26 migrations, got {count}")
+          print(f"PASS {sys.argv[2]}: 26/26 migrations")
           PY
             tables_json="$(bunx wrangler d1 execute "$database" --remote --config wrangler.preview-migrations.jsonc --command "SELECT COUNT(*) AS required_tables_present FROM sqlite_master WHERE type='table' AND name IN ('mb_european_archive_catalog','mb_european_archive_seasons','mb_european_archive_fixtures','mb_european_archive_standings','mb_european_archive_fixture_stats','moneyball_import_state')" --json)"
             python3 - "$tables_json" "$database" <<'PY'
