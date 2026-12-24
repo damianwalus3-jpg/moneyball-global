@@ -112,6 +112,15 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(48));
   });
 
+  it("accepts a null active flag because the provider documents it as a valid price state", () => {
+    const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
+      home: [{ ...historyPrice(2.0, 24), active: null }],
+      draw: [{ ...historyPrice(3.0, 23.8), active: null }],
+      away: [{ ...historyPrice(4.0, 23.6), active: null }],
+    }), "id-fixture-1", kickoff, market, ["bwin.be"]);
+    expect(quotes).toHaveLength(3);
+  });
+
   it("rejects a latest inactive price rather than resurrecting an older active quote", () => {
     const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
       home: [historyPrice(2.0, 48), historyPrice(2.1, 24, false)],
