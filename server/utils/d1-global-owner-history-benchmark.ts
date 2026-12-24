@@ -506,7 +506,7 @@ export function deduplicateGlobalOwnerG3Targets(
   const byId = new Map<string, GlobalOwnerHistoryInput>();
   const byProviderFixture = new Map<string, string>();
   const conflicts = new Set<string>();
-  const duplicateIds = new Set<string>();
+  const conflictedProviderKeys = new Set<string>();
   const priority = (row: GlobalOwnerHistoryInput) =>
     String(row.source ?? "").trim().toLowerCase() === "api-football" ? 2 : 1;
   const sameFixture = (left: GlobalOwnerHistoryInput, right: GlobalOwnerHistoryInput) =>
@@ -530,6 +530,10 @@ export function deduplicateGlobalOwnerG3Targets(
       ? "api-football:" + externalId
       : "";
     if (providerKey) {
+      if (conflictedProviderKeys.has(providerKey)) {
+        conflicts.add(id);
+        continue;
+      }
       const previousId = byProviderFixture.get(providerKey);
       const previous = previousId ? byId.get(previousId) : undefined;
       if (previousId && previous) {
@@ -537,13 +541,11 @@ export function deduplicateGlobalOwnerG3Targets(
           conflicts.add(previousId);
           conflicts.add(id);
           byProviderFixture.delete(providerKey);
+          conflictedProviderKeys.add(providerKey);
         } else if (priority(row) > priority(previous)) {
           byId.delete(previousId);
-          duplicateIds.add(previousId);
           byId.set(id, row);
           byProviderFixture.set(providerKey, id);
-        } else {
-          duplicateIds.add(id);
         }
         continue;
       }
