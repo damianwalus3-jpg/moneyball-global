@@ -149,7 +149,13 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND trim(COALESCE(m.home_team,''))<>'' AND trim(COALESCE(m.away_team,''))<>'' " +
         "AND EXISTS (SELECT 1 FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
         "WHERE o.owner_id=m.owner_id AND o.match_id=m.id " +
-        "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1) " +
+        "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
+        "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
+        "AND TRIM(COALESCE(o.provider,''))<>'' " +
+        "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+        "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
+        "AND datetime(COALESCE(o.price_timestamp,o.provider_polled_at,o.captured_at))>=datetime(t.target_kickoff_at,'-14 days') " +
+        "AND datetime(COALESCE(o.price_timestamp,o.provider_polled_at,o.captured_at))<=datetime(t.target_kickoff_at)) " +
         "LIMIT 4001",
       bindings: [JSON.stringify(chunk), safeOwner],
     });
