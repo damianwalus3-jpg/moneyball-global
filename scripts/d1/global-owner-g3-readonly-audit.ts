@@ -265,14 +265,6 @@ async function main(): Promise<void> {
   const sourceRowsTruncated = ownerRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
   auditStage = "OWNER_ODDS_COVERAGE_DIAGNOSTIC";
   const g3TargetRows = deduplicateGlobalOwnerG3Targets(ownerRows.filter(isEligibleGlobalOwnerHistoryRow));
-  const targetMatchTargets = sourceRowsTruncated
-    ? []
-    : g3TargetRows.map(row => ({
-      id: String(row.id ?? ""),
-      external_id: row.external_id ?? null,
-      source: row.source ?? null,
-      kickoff_at: row.kickoff_at ?? null,
-    }));
   let oddsCoverage: {
     status: "COMPLETE" | "UNAVAILABLE";
     owner_has_any_quotes: boolean | null;
