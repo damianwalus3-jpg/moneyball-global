@@ -147,15 +147,25 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND lower(trim(COALESCE(m.source,''))) NOT IN ('api-football-global-history','api-football-history') " +
         "AND trim(COALESCE(m.country,''))<>'' AND trim(COALESCE(m.competition,''))<>'' " +
         "AND trim(COALESCE(m.home_team,''))<>'' AND trim(COALESCE(m.away_team,''))<>'' " +
-        "AND EXISTS (SELECT 1 FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+        "AND EXISTS (SELECT 1 FROM (" +
+        "SELECT LOWER(TRIM(o.provider)) AS provider_key,LOWER(TRIM(o.bookmaker)) AS bookmaker_key," +
+        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='1' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_1," +
+        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='X' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_x," +
+        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='2' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_2 " +
+        "FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
         "WHERE o.owner_id=m.owner_id AND o.match_id=m.id " +
-        "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
+        "AND o.mapped_market='1X2' AND LOWER(TRIM(o.phase))='prematch' AND o.suspended=0 AND o.odds>1 AND o.odds<=1000 " +
+        "AND UPPER(TRIM(o.mapped_selection)) IN ('1','X','2') " +
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
-        "AND datetime(COALESCE(o.price_timestamp,o.provider_polled_at,o.captured_at))>=datetime(t.target_kickoff_at,'-14 days') " +
-        "AND datetime(COALESCE(o.price_timestamp,o.provider_polled_at,o.captured_at))<=datetime(t.target_kickoff_at)) " +
+        "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(t.target_kickoff_at,'-14 days') " +
+        "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(t.target_kickoff_at) " +
+        "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker))" +
+        ") quote_triplet " +
+        "WHERE timestamp_1 IS NOT NULL AND timestamp_x IS NOT NULL AND timestamp_2 IS NOT NULL " +
+        "AND julianday(MAX(timestamp_1,timestamp_x,timestamp_2))-julianday(MIN(timestamp_1,timestamp_x,timestamp_2))<=1.0/24.0) " +
         "LIMIT 4001",
       bindings: [JSON.stringify(chunk), safeOwner],
     });
