@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
+import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerHistoryQuery,
