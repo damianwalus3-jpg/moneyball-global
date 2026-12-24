@@ -765,6 +765,7 @@ function Mecze(){
      <span>Kandydaci meczów w ODDS: {globalValidationQuery.data.owner_market_odds_match_candidate_rows_read}</span>
      <span>Cele G3 połączone z ODDS po danych meczu: {globalValidationQuery.data.owner_market_odds_match_targets_linked}</span>
      <span>Niejednoznaczne dopasowania pominięte: {globalValidationQuery.data.owner_market_odds_match_targets_ambiguous}</span>
+     <span>Odczyt kandydatów ucięty: {globalValidationQuery.data.owner_market_odds_match_candidates_truncated?"TAK":"nie"}</span>
      <span>Kursy po match_id meczu ODDS: {globalValidationQuery.data.owner_market_quote_rows_linked_by_odds_match_metadata}</span>
      <span>Bezpośrednio po ID fixture dostawcy: {globalValidationQuery.data.owner_market_quote_rows_linked_by_provider_fixture_id}</span>
      <span>Odrzucone przy kontroli czasu: {globalValidationQuery.data.owner_market_rejected_quote_rows}</span>
