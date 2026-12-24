@@ -264,7 +264,9 @@ async function main(): Promise<void> {
   const sourceRowsTruncated = ownerRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
   auditStage = "OWNER_ODDS_COVERAGE_DIAGNOSTIC";
   const g3TargetRows = ownerRows.filter(isEligibleGlobalOwnerHistoryRow);
-  const targetMatchIds = [...new Set(g3TargetRows.map(row => String(row.id ?? "").trim()).filter(Boolean))];
+  const targetMatchIds = sourceRowsTruncated
+    ? []
+    : [...new Set(g3TargetRows.map(row => String(row.id ?? "").trim()).filter(Boolean))];
   let oddsCoverage: {
     status: "COMPLETE" | "UNAVAILABLE";
     owner_has_any_quotes: boolean | null;
@@ -278,44 +280,48 @@ async function main(): Promise<void> {
     target_quote_rows: null,
     target_matches_with_quotes: null,
     target_prematch_1x2_rows: null,
+    ...(sourceRowsTruncated ? { error_code: "SOURCE_SAMPLE_TRUNCATED" } : {}),
   };
-  try {
-    const ownerHasQuotes = await oddsDb.prepare(
-      "SELECT 1 AS found FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id=? LIMIT 1",
-    ).bind(ownerId).first<{ found: number }>();
-    const targetCoverage = await oddsDb.prepare(
-      "WITH target_matches AS (SELECT value AS match_id FROM json_each(?)) " +
-      "SELECT COUNT(o.id) AS target_quote_rows,COUNT(DISTINCT o.match_id) AS target_matches_with_quotes," +
-      "SUM(CASE WHEN o.mapped_market='1X2' AND lower(o.phase)='prematch' AND o.suspended=0 THEN 1 ELSE 0 END) AS target_prematch_1x2_rows " +
-      "FROM target_matches t LEFT JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
-      "ON o.owner_id=? AND o.match_id=t.match_id",
-    ).bind(JSON.stringify(targetMatchIds), ownerId).first<{
-      target_quote_rows: number;
-      target_matches_with_quotes: number;
-      target_prematch_1x2_rows: number;
-    }>();
-    oddsCoverage = {
-      status: "COMPLETE",
-      owner_has_any_quotes: Boolean(ownerHasQuotes),
-      target_quote_rows: Number(targetCoverage?.target_quote_rows ?? 0),
-      target_matches_with_quotes: Number(targetCoverage?.target_matches_with_quotes ?? 0),
-      target_prematch_1x2_rows: Number(targetCoverage?.target_prematch_1x2_rows ?? 0),
-    };
-  } catch (error) {
-    oddsCoverage = {
-      status: "UNAVAILABLE",
-      owner_has_any_quotes: null,
-      target_quote_rows: null,
-      target_matches_with_quotes: null,
-      target_prematch_1x2_rows: null,
-      error_code: classifySafeD1Failure(error instanceof Error ? error.message : "UNKNOWN_ODDS_COVERAGE_ERROR"),
-    };
+  if (!sourceRowsTruncated) {
+    try {
+      const ownerHasQuotes = await oddsDb.prepare(
+        "SELECT 1 AS found FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id=? LIMIT 1",
+      ).bind(ownerId).first<{ found: number }>();
+      const targetCoverage = await oddsDb.prepare(
+        "WITH target_matches AS (SELECT value AS match_id FROM json_each(?)) " +
+        "SELECT COUNT(o.id) AS target_quote_rows,COUNT(DISTINCT o.match_id) AS target_matches_with_quotes," +
+        "SUM(CASE WHEN o.mapped_market='1X2' AND lower(o.phase)='prematch' AND o.suspended=0 THEN 1 ELSE 0 END) AS target_prematch_1x2_rows " +
+        "FROM target_matches t LEFT JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+        "ON o.owner_id=? AND o.match_id=t.match_id",
+      ).bind(JSON.stringify(targetMatchIds), ownerId).first<{
+        target_quote_rows: number;
+        target_matches_with_quotes: number;
+        target_prematch_1x2_rows: number;
+      }>();
+      oddsCoverage = {
+        status: "COMPLETE",
+        owner_has_any_quotes: Boolean(ownerHasQuotes),
+        target_quote_rows: Number(targetCoverage?.target_quote_rows ?? 0),
+        target_matches_with_quotes: Number(targetCoverage?.target_matches_with_quotes ?? 0),
+        target_prematch_1x2_rows: Number(targetCoverage?.target_prematch_1x2_rows ?? 0),
+      };
+    } catch (error) {
+      oddsCoverage = {
+        status: "UNAVAILABLE",
+        owner_has_any_quotes: null,
+        target_quote_rows: null,
+        target_matches_with_quotes: null,
+        target_prematch_1x2_rows: null,
+        error_code: classifySafeD1Failure(error instanceof Error ? error.message : "UNKNOWN_ODDS_COVERAGE_ERROR"),
+      };
+    }
   }
 
   auditStage = "GLOBAL_ARCHIVE_HISTORY";
-  const archiveRows: HistoricalMatchRow[] =
-    await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, ownerRows);
-  const marketQueries = g3TargetRows.length
+  const archiveRows: HistoricalMatchRow[] = sourceRowsTruncated
+    ? []
+    : await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, g3TargetRows);
+  const marketQueries = !sourceRowsTruncated && g3TargetRows.length
     ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => String(row.id ?? "")))
     : [];
   auditStage = "OWNER_MARKET_QUOTES";

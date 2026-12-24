@@ -215,14 +215,13 @@ export async function readGlobalOwnerArchiveHistoryForBenchmark(
     away_team: String(row.away_team ?? ""),
     kickoff_at: row.kickoff_at ?? null,
   }));
-  // Every statement gets its own target kickoff cutoff. Batch statements in
-  // groups of 20 so no later fixture can displace earlier history before the
-  // evaluator applies the same-country/exact-competition past-only filter.
+  // Preserve the full shared-archive merge for every eligible target. The
+  // reader keeps each target's kickoff cutoff and limits history to 17 rows.
   const byTarget = await readD1EuropeanArchiveHistoryPerTarget(
     db,
     targets,
     20,
-    17,
+    GLOBAL_BETA_MAX_MATCHES_PER_TEAM,
     "GLOBAL_ARCHIVE",
   );
   const unique = new Map<string, HistoricalMatchRow>();
