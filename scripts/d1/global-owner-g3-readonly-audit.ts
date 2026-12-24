@@ -263,22 +263,52 @@ async function main(): Promise<void> {
   const sourceRowsTruncated = ownerRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
   auditStage = "OWNER_ODDS_COVERAGE_DIAGNOSTIC";
   const targetMatchIds = [...new Set(ownerRows.map(row => String(row.id ?? "").trim()).filter(Boolean))];
-  const oddsCoverage = await oddsDb.prepare(
-    "WITH target_matches AS (SELECT value AS match_id FROM json_each(?)) " +
-    "SELECT COUNT(*) AS owner_quote_rows,COUNT(DISTINCT match_id) AS owner_matches_with_quotes," +
-    "SUM(CASE WHEN EXISTS (SELECT 1 FROM target_matches t WHERE t.match_id=provider_odds.match_id) THEN 1 ELSE 0 END) AS target_quote_rows," +
-    "COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM target_matches t WHERE t.match_id=provider_odds.match_id) THEN match_id END) AS target_matches_with_quotes," +
-    "SUM(CASE WHEN mapped_market='1X2' AND lower(phase)='prematch' AND suspended=0 THEN 1 ELSE 0 END) AS owner_prematch_1x2_rows," +
-    "SUM(CASE WHEN mapped_market='1X2' AND lower(phase)='prematch' AND suspended=0 AND EXISTS (SELECT 1 FROM target_matches t WHERE t.match_id=provider_odds.match_id) THEN 1 ELSE 0 END) AS target_prematch_1x2_rows " +
-    "FROM provider_odds WHERE owner_id=?",
-  ).bind(JSON.stringify(targetMatchIds), ownerId).first<{
-    owner_quote_rows: number;
-    owner_matches_with_quotes: number;
-    target_quote_rows: number;
-    target_matches_with_quotes: number;
-    owner_prematch_1x2_rows: number;
-    target_prematch_1x2_rows: number;
-  }>();
+  let oddsCoverage: {
+    status: "COMPLETE" | "UNAVAILABLE";
+    owner_has_any_quotes: boolean | null;
+    target_quote_rows: number | null;
+    target_matches_with_quotes: number | null;
+    target_prematch_1x2_rows: number | null;
+    error_code?: string;
+  } = {
+    status: "UNAVAILABLE",
+    owner_has_any_quotes: null,
+    target_quote_rows: null,
+    target_matches_with_quotes: null,
+    target_prematch_1x2_rows: null,
+  };
+  try {
+    const ownerHasQuotes = await oddsDb.prepare(
+      "SELECT 1 AS found FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id=? LIMIT 1",
+    ).bind(ownerId).first<{ found: number }>();
+    const targetCoverage = await oddsDb.prepare(
+      "WITH target_matches AS (SELECT value AS match_id FROM json_each(?)) " +
+      "SELECT COUNT(o.id) AS target_quote_rows,COUNT(DISTINCT o.match_id) AS target_matches_with_quotes," +
+      "SUM(CASE WHEN o.mapped_market='1X2' AND lower(o.phase)='prematch' AND o.suspended=0 THEN 1 ELSE 0 END) AS target_prematch_1x2_rows " +
+      "FROM target_matches t LEFT JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+      "ON o.owner_id=? AND o.match_id=t.match_id",
+    ).bind(JSON.stringify(targetMatchIds), ownerId).first<{
+      target_quote_rows: number;
+      target_matches_with_quotes: number;
+      target_prematch_1x2_rows: number;
+    }>();
+    oddsCoverage = {
+      status: "COMPLETE",
+      owner_has_any_quotes: Boolean(ownerHasQuotes),
+      target_quote_rows: Number(targetCoverage?.target_quote_rows ?? 0),
+      target_matches_with_quotes: Number(targetCoverage?.target_matches_with_quotes ?? 0),
+      target_prematch_1x2_rows: Number(targetCoverage?.target_prematch_1x2_rows ?? 0),
+    };
+  } catch (error) {
+    oddsCoverage = {
+      status: "UNAVAILABLE",
+      owner_has_any_quotes: null,
+      target_quote_rows: null,
+      target_matches_with_quotes: null,
+      target_prematch_1x2_rows: null,
+      error_code: classifySafeD1Failure(error instanceof Error ? error.message : "UNKNOWN_ODDS_COVERAGE_ERROR"),
+    };
+  }
 
   auditStage = "GLOBAL_ARCHIVE_HISTORY";
   const archiveRows: HistoricalMatchRow[] =
@@ -311,12 +341,12 @@ async function main(): Promise<void> {
     shared_archive_history_rows_loaded: archiveRows.length,
     owner_market_quote_rows_read: quoteRows.length,
     owner_market_quote_coverage: {
-      owner_quote_rows: Number(oddsCoverage?.owner_quote_rows ?? 0),
-      owner_matches_with_quotes: Number(oddsCoverage?.owner_matches_with_quotes ?? 0),
-      owner_prematch_1x2_rows: Number(oddsCoverage?.owner_prematch_1x2_rows ?? 0),
-      g3_target_quote_rows: Number(oddsCoverage?.target_quote_rows ?? 0),
-      g3_target_matches_with_quotes: Number(oddsCoverage?.target_matches_with_quotes ?? 0),
-      g3_target_prematch_1x2_rows: Number(oddsCoverage?.target_prematch_1x2_rows ?? 0),
+      status: oddsCoverage.status,
+      owner_has_any_quotes: oddsCoverage.owner_has_any_quotes,
+      g3_target_quote_rows: oddsCoverage.target_quote_rows,
+      g3_target_matches_with_quotes: oddsCoverage.target_matches_with_quotes,
+      g3_target_prematch_1x2_rows: oddsCoverage.target_prematch_1x2_rows,
+      error_code: oddsCoverage.error_code,
     },
     owner_market_complete_bookmaker_triplets: marketEvidence.complete_bookmaker_triplets,
     owner_market_rejected_quote_rows: marketEvidence.rejected_quote_rows,
