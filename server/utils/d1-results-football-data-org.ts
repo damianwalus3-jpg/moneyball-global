@@ -52,7 +52,7 @@ export function parseFootballDataOrgMatches(
     if (!/^\d+$/.test(id) || Number(id) <= 0 || seen.has(id) || !home || !away || !Number.isFinite(Date.parse(kickoff))) continue;
 
     const terminalStatus = status === "FINISHED" ? "FT"
-      : status === "POSTPONED" || status === "SUSPENDED" ? "PST"
+      : status === "POSTPONED" ? "PST"
       : status === "CANCELLED" ? "CANC"
       : null;
     if (!terminalStatus) continue;
@@ -73,7 +73,7 @@ export function parseFootballDataOrgMatches(
       away_score: awayScore,
     };
     const exactMatches = matches.filter(candidate => getExactPublicFixtures(candidate, [fixture]).length === 1);
-    if (exactMatches.length !== 1) continue;
+    if (exactMatches.length === 0) continue;
     seen.add(id);
     output.push(fixture);
   }
