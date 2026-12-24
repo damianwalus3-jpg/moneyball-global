@@ -6,10 +6,13 @@ import {
   buildGlobalOwnerHistoryQuery,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
+  buildGlobalOwnerOddsArchiveMatchQueries,
   buildGlobalOwnerOddsMatchCandidateQueries,
   deduplicateGlobalOwnerG3Targets,
   readGlobalOwnerMarketQuoteRows,
+  readGlobalOwnerOddsArchiveMatches,
   readGlobalOwnerOddsMatchCandidates,
+  resolveGlobalOwnerOddsArchiveLinks,
   resolveGlobalOwnerOddsMatchLinks,
   buildGlobalOwnerMarketProbabilities,
   type GlobalOwnerOddsMatchCandidateRow,
@@ -562,6 +565,156 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(resolved.rejected_home_team_candidates).toBe(0);
     expect(resolved.rejected_away_team_candidates).toBe(0);
     expect(resolved.rejected_kickoff_candidates).toBe(0);
+  });
+
+  it("reads the full owner ODDS archive by canonical match rows before comparing target kickoff", () => {
+    const queries = buildGlobalOwnerOddsArchiveMatchQueries("owner-a");
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.bindings).toEqual(["owner-a"]);
+    expect(queries[0]?.sql).toContain("FROM matches m INDEXED BY matches_owner_kickoff_idx");
+    expect(queries[0]?.sql).toContain("m.owner_id=?");
+    expect(queries[0]?.sql).toContain("FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
+    expect(queries[0]?.sql).toContain("o.owner_id=m.owner_id AND o.match_id=m.id");
+    expect(queries[0]?.sql).toContain("o.mapped_market='1X2'");
+    expect(queries[0]?.sql).toContain("HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3");
+    expect(queries[0]?.sql).toContain("datetime(m.kickoff_at,'-14 days')");
+    expect(queries[0]?.sql).toContain("LIMIT 20001");
+    expect(buildGlobalOwnerOddsArchiveMatchQueries("")).toEqual([]);
+  });
+
+  it("links a real ordered team pair found elsewhere in the archive only after country, competition and kickoff validation", () => {
+    const target = {
+      id: "history-1",
+      kickoff_at: "2026-10-10T12:00:00.000Z",
+      country: "England",
+      competition: "Premier League",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+    };
+    const archiveRow = (id:string,overrides:Record<string,string>={}) => ({
+      odds_match_id:id,
+      odds_match_source:"FootyNomad",
+      odds_match_external_id:"fixture-"+id,
+      odds_country:"England",
+      odds_competition:"Premier League",
+      odds_home_team:"Arsenal",
+      odds_away_team:"Chelsea",
+      odds_kickoff_at:"2026-10-10T13:00:00.000Z",
+      ...overrides,
+    });
+    const result = resolveGlobalOwnerOddsArchiveLinks(
+      [target],
+      [
+        archiveRow("exact"),
+        archiveRow("wrong-country",{odds_country:"Scotland"}),
+        archiveRow("wrong-competition",{odds_competition:"Championship"}),
+        archiveRow("wrong-kickoff",{odds_kickoff_at:"2026-10-10T17:00:01.000Z"}),
+      ],
+    );
+    expect(result.oddsMatchIdsByTarget.get("history-1")).toEqual(["exact"]);
+    expect(result.archive_match_rows_read).toBe(4);
+    expect(result.team_pair_candidates).toBe(4);
+    expect(result.scope_match_candidates).toBe(2);
+    expect(result.scope_mismatch_candidates).toBe(2);
+    expect(result.kickoff_mismatch_candidates).toBe(1);
+    expect(result.target_matches_linked).toBe(1);
+  });
+
+  it("rejects date-only and partial-team coincidences even when they are in the same country and league", () => {
+    const target = {
+      id:"history-2",
+      kickoff_at:"2026-10-10T12:00:00.000Z",
+      country:"England",
+      competition:"Premier League",
+      home_team:"Arsenal",
+      away_team:"Chelsea",
+    };
+    const near = {
+      odds_match_id:"near",
+      odds_match_source:"FootyNomad",
+      odds_match_external_id:"near-id",
+      odds_country:"England",
+      odds_competition:"Premier League",
+      odds_home_team:"Arsenal",
+      odds_away_team:"Manchester City",
+      odds_kickoff_at:"2026-10-10T12:05:00.000Z",
+    };
+    const result=resolveGlobalOwnerOddsArchiveLinks([target],[near]);
+    expect(result.oddsMatchIdsByTarget.has("history-2")).toBe(false);
+    expect(result.team_pair_candidates).toBe(0);
+    expect(result.team_name_mismatch_samples.length).toBe(1);
+    expect(result.team_name_mismatch_samples[0]?.home_team_match).toBe(true);
+    expect(result.team_name_mismatch_samples[0]?.away_team_match).toBe(false);
+  });
+
+  it("fails closed on multiple exact archive matches and on reusing one ODDS match for two targets", () => {
+    const target = {
+      id:"history-a",
+      kickoff_at:"2026-10-10T12:00:00.000Z",
+      country:"England",
+      competition:"Premier League",
+      home_team:"Arsenal",
+      away_team:"Chelsea",
+    };
+    const match = (id:string,targetId="history-a") => ({
+      target_match_id:targetId,
+      odds_match_id:id,
+      odds_match_source:"FootyNomad",
+      odds_match_external_id:id,
+      odds_country:"England",
+      odds_competition:"Premier League",
+      odds_home_team:"Arsenal",
+      odds_away_team:"Chelsea",
+      odds_kickoff_at:"2026-10-10T12:00:00.000Z",
+    });
+    const ambiguous=resolveGlobalOwnerOddsArchiveLinks([target],[match("odds-1"),match("odds-2")]);
+    expect(ambiguous.oddsMatchIdsByTarget.size).toBe(0);
+    expect(ambiguous.ambiguous_targets).toBe(1);
+
+    const otherTarget={...target,id:"history-b"};
+    const reused=resolveGlobalOwnerOddsArchiveLinks([target,otherTarget],[match("same-odds","history-a"),match("same-odds","history-b")]);
+    expect(reused.oddsMatchIdsByTarget.size).toBe(0);
+    expect(reused.ambiguous_targets).toBe(2);
+  });
+
+  it("fails closed when the owner ODDS archive reaches its sentinel cap", () => {
+    const target = {
+      id:"history-1",
+      kickoff_at:"2026-10-10T12:00:00.000Z",
+      country:"England",
+      competition:"Premier League",
+      home_team:"Arsenal",
+      away_team:"Chelsea",
+    };
+    const row = {
+      odds_match_id:"odds-1",
+      odds_match_source:"FootyNomad",
+      odds_match_external_id:"fixture-1",
+      odds_country:"England",
+      odds_competition:"Premier League",
+      odds_home_team:"Arsenal",
+      odds_away_team:"Chelsea",
+      odds_kickoff_at:"2026-10-10T12:00:00.000Z",
+    };
+    const result=resolveGlobalOwnerOddsArchiveLinks([target],Array.from({length:20001},()=>row),true);
+    expect(result.archive_matches_truncated).toBe(true);
+    expect(result.target_matches_linked).toBe(0);
+    expect(result.oddsMatchIdsByTarget.size).toBe(0);
+  });
+
+  it("detects whether the archive-wide ODDS read was truncated at its per-query sentinel", async () => {
+    const db = {
+      prepare(sql:string) {
+        return { bind(...bindings:unknown[]) { return {sql,bindings}; } };
+      },
+      async batch(statements:Array<{sql:string;bindings:unknown[]}>) {
+        return statements.map(()=>({success:true,results:Array.from({length:20001},(_,index)=>({odds_match_id:"odds-"+index}))}));
+      },
+    } as unknown as D1DatabaseBinding;
+    const queries=buildGlobalOwnerOddsArchiveMatchQueries("owner-a");
+    const read=await readGlobalOwnerOddsArchiveMatches(db,queries);
+    expect(read.rows).toHaveLength(20001);
+    expect(read.truncated).toBe(true);
   });
 
   it("de-vigs a complete same-bookmaker prematch 1X2 triplet before kickoff", () => {
