@@ -57,6 +57,7 @@ const REQUIRED_MIGRATIONS = [
   "0022_drop_redundant_result_replay_index.sql",
   "0023_api_football_due_queue_index.sql",
   "0024_predictions_pending_match_coverage_idx.sql",
+  "0025_predictions_settlement_match_coverage_idx.sql",
 ] as const;
 
 async function inspectDatabase(
