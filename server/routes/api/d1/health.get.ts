@@ -53,6 +53,7 @@ const REQUIRED_MIGRATIONS = [
   "0018_global_worldwide_xg_catalog_requeue.sql",
   "0019_immutable_coupon_odds_snapshots.sql",
   "0020_coupon_odds_source_url_and_immutable_trigger.sql",
+  "0021_match_results_owner_verified_match_idx.sql",
 ] as const;
 
 async function inspectDatabase(
