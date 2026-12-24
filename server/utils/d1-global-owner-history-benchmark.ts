@@ -14,10 +14,10 @@ export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
 export const GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS = 730;
 /**
  * The authenticated GLOBAL history import can exceed the old 240-row diagnostic cap.
- * Keep the G3 extraction bounded, but large enough to evaluate the recent 500+
- * owner-verified results observed in production without falsely marking the sample truncated.
+ * Keep the owner-scoped extraction bounded while leaving enough headroom for
+ * the complete 2024+ GLOBAL sample. The report still fails closed at this cap.
  */
-export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 1000;
+export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 2500;
 
 export const GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
