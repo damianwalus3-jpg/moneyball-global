@@ -1,5 +1,5 @@
 -- Preserve the exact bookmaker price evidence copied into each D1 coupon leg.
--- Existing coupon odds are not rewritten; new metadata is populated only on new coupon legs.
+-- The coupon's saved price must not follow later prediction/provider refreshes.
 
 ALTER TABLE coupon_legs ADD COLUMN odds_source TEXT;
 ALTER TABLE coupon_legs ADD COLUMN odds_bookmaker TEXT;
@@ -7,32 +7,26 @@ ALTER TABLE coupon_legs ADD COLUMN odds_quote_id TEXT;
 ALTER TABLE coupon_legs ADD COLUMN odds_captured_at TEXT;
 ALTER TABLE coupon_legs ADD COLUMN odds_provider_polled_at TEXT;
 ALTER TABLE coupon_legs ADD COLUMN odds_price_timestamp TEXT;
-ALTER TABLE coupon_legs ADD COLUMN odds_source_url TEXT;
 ALTER TABLE coupon_legs ADD COLUMN odds_snapshot_policy TEXT;
 
--- Once a leg has a price, its price and evidence are permanent.
--- A legacy leg with NULL odds may receive its first valid quote once.
--- Settlement is still allowed to change status/result_status.
+-- Leg status/result fields remain mutable for settlement; quote/price evidence does not.
 CREATE TRIGGER IF NOT EXISTS coupon_legs_odds_snapshot_immutable
 BEFORE UPDATE OF odds, odds_source, odds_bookmaker, odds_quote_id, odds_captured_at,
-  odds_provider_polled_at, odds_price_timestamp, odds_source_url, odds_snapshot_policy
+  odds_provider_polled_at, odds_price_timestamp, odds_snapshot_policy
 ON coupon_legs
-WHEN OLD.odds IS NOT NULL AND (
-  NEW.odds IS NOT OLD.odds
+WHEN NEW.odds IS NOT OLD.odds
   OR NEW.odds_source IS NOT OLD.odds_source
   OR NEW.odds_bookmaker IS NOT OLD.odds_bookmaker
   OR NEW.odds_quote_id IS NOT OLD.odds_quote_id
   OR NEW.odds_captured_at IS NOT OLD.odds_captured_at
   OR NEW.odds_provider_polled_at IS NOT OLD.odds_provider_polled_at
   OR NEW.odds_price_timestamp IS NOT OLD.odds_price_timestamp
-  OR NEW.odds_source_url IS NOT OLD.odds_source_url
   OR NEW.odds_snapshot_policy IS NOT OLD.odds_snapshot_policy
-)
 BEGIN
   SELECT RAISE(ABORT, 'COUPON_ODDS_SNAPSHOT_IMMUTABLE');
 END;
 
--- Once a prediction has a first locked bookmaker price, its legacy odds column is immutable.
+-- Once a prediction has a first locked bookmaker price, its odds column is immutable.
 CREATE TRIGGER IF NOT EXISTS predictions_locked_odds_immutable
 BEFORE UPDATE OF odds ON predictions
 WHEN CASE WHEN json_valid(OLD.data_coverage)
@@ -44,7 +38,7 @@ BEGIN
   SELECT RAISE(ABORT, 'PREDICTION_ODDS_LOCK_IMMUTABLE');
 END;
 
--- For GLOBAL, the first confirmed exact-market quote is the immutable decision price.
+-- For GLOBAL, the first confirmed exact-market quote is the immutable coupon price.
 -- Later scans may add analysis metadata/options, but may not replace its identity or price.
 CREATE TRIGGER IF NOT EXISTS predictions_global_decision_quote_immutable
 BEFORE UPDATE OF data_coverage ON predictions
