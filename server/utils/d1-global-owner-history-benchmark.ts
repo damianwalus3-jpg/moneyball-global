@@ -19,7 +19,7 @@ export const GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS = 730;
  */
 export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 2500;
 
-export const GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+export const GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
 export interface GlobalOwnerMarketQuoteRow {
   match_id: string;
@@ -427,6 +427,9 @@ export interface GlobalOwnerG3Report {
     validation_sample: number;
     holdout_sample: number;
     complete_bookmaker_triplets: number;
+    development_targets_with_quotes: number;
+    validation_targets_with_quotes: number;
+    holdout_targets_with_quotes: number;
     validation: GlobalOwnerG3Metrics;
     untouched_holdout: GlobalOwnerG3Metrics;
   };
@@ -495,6 +498,14 @@ export function buildGlobalOwnerG3Report(
   // rows are allowed solely as strictly pre-kickoff model history, matching
   // the production GLOBAL scan's verified + GLOBAL_ARCHIVE input merge.
   const marketProbabilitiesByFixture = options.marketProbabilitiesByFixture ?? new Map();
+  const marketQuoteTargetCoverage = {
+    development: chronological.development.filter(row =>
+      marketProbabilitiesByFixture.has(String(row.id ?? ""))).length,
+    validation: chronological.validation.filter(row =>
+      marketProbabilitiesByFixture.has(String(row.id ?? ""))).length,
+    untouched_holdout: chronological.holdout.filter(row =>
+      marketProbabilitiesByFixture.has(String(row.id ?? ""))).length,
+  };
   const development = evaluate(chronological.development, modelHistory, marketProbabilitiesByFixture);
   const validation = evaluate(chronological.validation, modelHistory, marketProbabilitiesByFixture);
   const holdout = evaluate(chronological.holdout, modelHistory, marketProbabilitiesByFixture);
@@ -570,6 +581,9 @@ export function buildGlobalOwnerG3Report(
       validation_sample: validationMarket.sample,
       holdout_sample: holdoutMarket.sample,
       complete_bookmaker_triplets: Number(options.marketCompleteTriplets ?? 0),
+      development_targets_with_quotes: marketQuoteTargetCoverage.development,
+      validation_targets_with_quotes: marketQuoteTargetCoverage.validation,
+      holdout_targets_with_quotes: marketQuoteTargetCoverage.untouched_holdout,
       validation: validationMarket,
       untouched_holdout: holdoutMarket,
     },

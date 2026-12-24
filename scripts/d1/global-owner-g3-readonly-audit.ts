@@ -9,6 +9,7 @@ import {
   buildGlobalOwnerMarketProbabilities,
   readGlobalOwnerArchiveHistoryForBenchmark,
   readGlobalOwnerMarketQuoteRows,
+  isEligibleGlobalOwnerHistoryRow,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
@@ -262,7 +263,8 @@ async function main(): Promise<void> {
   const ownerRows = sourceResult.results ?? [];
   const sourceRowsTruncated = ownerRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
   auditStage = "OWNER_ODDS_COVERAGE_DIAGNOSTIC";
-  const targetMatchIds = [...new Set(ownerRows.map(row => String(row.id ?? "").trim()).filter(Boolean))];
+  const g3TargetRows = ownerRows.filter(isEligibleGlobalOwnerHistoryRow);
+  const targetMatchIds = [...new Set(g3TargetRows.map(row => String(row.id ?? "").trim()).filter(Boolean))];
   let oddsCoverage: {
     status: "COMPLETE" | "UNAVAILABLE";
     owner_has_any_quotes: boolean | null;
@@ -313,8 +315,8 @@ async function main(): Promise<void> {
   auditStage = "GLOBAL_ARCHIVE_HISTORY";
   const archiveRows: HistoricalMatchRow[] =
     await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, ownerRows);
-  const marketQueries = ownerRows.length
-    ? buildGlobalOwnerMarketQuoteQueries(ownerId, ownerRows.map(row => String(row.id ?? "")))
+  const marketQueries = g3TargetRows.length
+    ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => String(row.id ?? "")))
     : [];
   auditStage = "OWNER_MARKET_QUOTES";
   const quoteRows: GlobalOwnerMarketQuoteRow[] =
@@ -339,6 +341,7 @@ async function main(): Promise<void> {
     source_rows_limit: GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
     source_rows_truncated: sourceRowsTruncated,
     shared_archive_history_rows_loaded: archiveRows.length,
+    g3_eligible_owner_targets_for_market: g3TargetRows.length,
     owner_market_quote_rows_read: quoteRows.length,
     owner_market_quote_coverage: {
       status: oddsCoverage.status,
