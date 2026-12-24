@@ -447,6 +447,7 @@ describe("shared European archive history integration", () => {
           const targets = JSON.parse(String(statement.values[0])) as Array<{ fixture_id:number; kickoff_at:string; country:string }>;
           const resultRows = targets.flatMap(target => rows
             .filter(row => row.country === target.country && Date.parse(row.kickoff_at) < Date.parse(target.kickoff_at))
+            .sort((left, right) => Date.parse(right.kickoff_at) - Date.parse(left.kickoff_at))
             .map(row => ({ ...row, target_id: target.fixture_id })));
           return { success: true, results: resultRows };
         });
