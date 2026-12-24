@@ -106,10 +106,10 @@ const GLOBAL_TEAM_NAME_GENERIC_TOKENS = new Set([
 ]);
 
 function sharedMeaningfulTeamTokens(left: unknown, right: unknown): string[] {
-  const leftTokens = new Set(normalizeTeamName(left).split(/\\s+/).filter(token =>
+  const leftTokens = new Set(normalizeTeamName(left).split(/\s+/).filter(token =>
     token.length >= 3 && !GLOBAL_TEAM_NAME_GENERIC_TOKENS.has(token)
   ));
-  const rightTokens = new Set(normalizeTeamName(right).split(/\\s+/).filter(token =>
+  const rightTokens = new Set(normalizeTeamName(right).split(/\s+/).filter(token =>
     token.length >= 3 && !GLOBAL_TEAM_NAME_GENERIC_TOKENS.has(token)
   ));
   return [...leftTokens].filter(token => rightTokens.has(token)).sort();
@@ -118,11 +118,11 @@ function sharedMeaningfulTeamTokens(left: unknown, right: unknown): string[] {
 function normalizeGlobalOwnerOddsScopeLabel(value: unknown): string {
   return String(value ?? "")
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
-    .replace(/\\s+/g, " ");
+    .replace(/\s+/g, " ");
 }
 
 /**
@@ -262,6 +262,9 @@ export interface GlobalOwnerOddsMatchLinkResult {
   team_name_mismatch_samples: GlobalOwnerOddsTeamNameMismatchSample[];
   rejected_home_team_candidates: number;
   rejected_away_team_candidates: number;
+  home_team_match_candidates: number;
+  away_team_match_candidates: number;
+  both_team_name_match_candidates: number;
   rejected_kickoff_candidates: number;
   candidate_rows_truncated: boolean;
 }
