@@ -439,12 +439,19 @@ describe("owner-scoped historical prematch market evidence", () => {
     ]);
     expect(linked.rejected_home_team_candidates).toBe(1);
     expect(linked.rejected_away_team_candidates).toBe(1);
+    expect(linked.home_team_match_candidates).toBe(6);
+    expect(linked.away_team_match_candidates).toBe(6);
+    expect(linked.both_team_name_match_candidates).toBe(5);
     expect(linked.team_name_mismatch_samples).toEqual([
       expect.objectContaining({
         target_home_team:"Arsenal",
         odds_home_team:"Manchester City",
         target_away_team:"Chelsea",
         odds_away_team:"Chelsea FC",
+        home_team_match:false,
+        away_team_match:true,
+        home_shared_tokens:[],
+        away_shared_tokens:["chelsea"],
         count:1,
       }),
       expect.objectContaining({
@@ -452,6 +459,10 @@ describe("owner-scoped historical prematch market evidence", () => {
         odds_home_team:"Arsenal FC",
         target_away_team:"Chelsea",
         odds_away_team:"Manchester City",
+        home_team_match:true,
+        away_team_match:false,
+        home_shared_tokens:["arsenal"],
+        away_shared_tokens:[],
         count:1,
       }),
     ]);
@@ -543,6 +554,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(read.truncated_batches).toBe(1);
     expect(resolved.candidate_rows_truncated).toBe(true);
     expect(resolved.oddsMatchIdsByTarget.size).toBe(0);
+    expect(resolved.home_team_match_candidates).toBe(0);
+    expect(resolved.away_team_match_candidates).toBe(0);
+    expect(resolved.both_team_name_match_candidates).toBe(0);
     expect(resolved.team_name_mismatch_samples).toEqual([]);
     expect(resolved.rejected_scope_candidates).toBe(0);
     expect(resolved.rejected_home_team_candidates).toBe(0);
