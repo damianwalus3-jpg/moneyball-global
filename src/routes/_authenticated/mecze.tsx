@@ -760,10 +760,18 @@ function Mecze(){
     </div>
     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
      <span>Kompletne triplet-y 1X2: {globalG3.market_implied_comparison.complete_bookmaker_triplets}</span>
+     <span>Wiersze kursów właściciela odczytane: {globalValidationQuery.data.owner_market_quote_rows_read}</span>
+     <span>Odrzucone przy kontroli czasu: {globalValidationQuery.data.owner_market_rejected_quote_rows}</span>
+     <span>Baza ODDS: {globalValidationQuery.data.market_quote_database_available?"dostępna":"niedostępna"}</span>
      <span>Wiersze właściciela pobrane: {globalValidationQuery.data.source_rows_fetched}/{globalValidationQuery.data.source_rows_limit}</span>
      <span>Archiwum użyte wyłącznie jako historia modelu: {globalG3.shared_archive_history_rows_read}</span>
      <span>Próba ucięta: {globalG3.source_rows_truncated?"TAK":"nie"}</span>
     </div>
+    {globalG3.market_implied_comparison.sample===0&&<p className="mt-2 rounded-lg border border-warning/30 bg-warning/5 p-2 text-[11px] leading-5 text-warning">
+     {globalValidationQuery.data.owner_market_quote_rows_read===0
+      ?"Brak zapisanych wcześniej kursów 1X2 dla historycznych celów G3. Kursów sprzed kickoffu nie można odtworzyć z bieżącego API-Football; nowe skany mogą zasilać dopiero przyszłe zakończone mecze."
+      :"Znaleziono "+globalValidationQuery.data.owner_market_quote_rows_read+" wierszy kursów, ale nie utworzyły kompletnych tripletów 1/X/2 z jednego bukmachera i dostawcy dla wymaganych bloków walidacji i holdoutu. Sprawdź liczbę odrzuconych wierszy oraz kompletność selekcji."}
+    </p>}
      <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold text-sm">Jakość prognoz · model kontra baseline i rynek</div>
       <p className="mt-1 text-[11px] text-muted-foreground">Brier, log loss i ECE są lepsze, gdy są niższe. Trafność jest lepsza, gdy jest wyższa. Brak danych rynkowych pozostaje oznaczony jako „—”, a nie jest uzupełniany estymacją.</p>
