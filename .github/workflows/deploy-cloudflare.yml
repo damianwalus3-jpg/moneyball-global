@@ -321,9 +321,9 @@ jobs:
         run: |
           set -euo pipefail
           match_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND match_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          canonical_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM matches INDEXED BY matches_owner_source_external_id_idx WHERE owner_id='__moneyball_g3_index_probe__' AND source='API-Football' AND external_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          printf '%s\n%s\n' "$match_plan" "$canonical_plan"
-          D1_G3_MATCH_PLAN="$match_plan" D1_G3_CANONICAL_PLAN="$canonical_plan" python - <<'PY'
+          fixture_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_provider_fixture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND provider='MoviOdds' AND provider_fixture_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
+          printf '%s\n%s\n' "$match_plan" "$fixture_plan"
+          D1_G3_MATCH_PLAN="$match_plan" D1_G3_FIXTURE_PLAN="$fixture_plan" python - <<'PY'
           import json, os
 
           def details(raw):
@@ -342,21 +342,21 @@ jobs:
               return "\n".join(result)
 
           match_plan = details(os.environ["D1_G3_MATCH_PLAN"])
-          canonical_plan = details(os.environ["D1_G3_CANONICAL_PLAN"])
+          fixture_plan = details(os.environ["D1_G3_FIXTURE_PLAN"])
           required = (
               (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?"),
-              (canonical_plan, "matches_owner_source_external_id_idx", "owner_id=? AND source=? AND external_id=?"),
+              (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?"),
           )
           for plan, index_name, expected_lookup in required:
               if index_name not in plan or "SEARCH" not in plan or "SCAN " in plan or expected_lookup not in plan:
                   raise SystemExit(f"FAIL: GLOBAL G3 fixture lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
-          print("PASS: G3 canonical API fixture and owner quote rows both use selective owner indexes; no provider_odds table scan")
+          print("PASS: G3 exact match_id and original provider_fixture_id both use selective owner indexes; no provider_odds table scan")
           PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four production D1 databases and twenty-six migrations
+      - name: Verify all four production D1 databases and twenty-seven migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -406,10 +406,10 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 26 or db.get("migrations_required") != 26:
-                  raise SystemExit(f"FAIL {key}: expected migration count 26/26, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 27 or db.get("migrations_required") != 27:
+                  raise SystemExit(f"FAIL {key}: expected migration count 27/27, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 26/26 migrations, no missing tables")
+              print(f"PASS {key}: ready, 27/27 migrations, no missing tables")
           PY
 

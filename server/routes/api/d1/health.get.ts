@@ -59,6 +59,7 @@ const REQUIRED_MIGRATIONS = [
   "0024_predictions_pending_match_coverage_idx.sql",
   "0025_predictions_settlement_match_coverage_idx.sql",
   "0026_matches_owner_source_external_id_idx.sql",
+  "0027_provider_odds_owner_fixture_idx.sql",
 ] as const;
 
 async function inspectDatabase(
