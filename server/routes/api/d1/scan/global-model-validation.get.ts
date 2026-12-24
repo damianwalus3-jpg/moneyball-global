@@ -88,10 +88,24 @@ export default defineHandler(async (event) => {
       report,
     });
   } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    const archiveReadFailed = detail.startsWith("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:");
+    const archiveFailureCode = archiveReadFailed
+      ? detail.slice("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:".length).split(":")[0] || "D1_QUERY_FAILED"
+      : "";
+    const safeMessage = archiveReadFailed
+      ? archiveFailureCode === "D1_RESOURCE_LIMIT"
+        ? "Odczyt archiwum G3 został wstrzymany przez chwilowy limit zasobów D1. Nie zmieniono prognoz, kuponów ani salda. Ponów raport po krótkiej przerwie."
+        : "Nie udało się odczytać archiwum G3 (" + archiveFailureCode + "). Raport nie jest kompletny i nie zmienia danych finansowych."
+      : detail.slice(0, 300);
     return jsonResponse({
       ok: false,
       error: "GLOBAL_MODEL_VALIDATION_FAILED",
-      message: error instanceof Error ? error.message.slice(0, 300) : "UNKNOWN_G3_ERROR",
+      message: safeMessage,
+      ...(archiveReadFailed ? {
+        diagnostic_stage: "archive_history",
+        diagnostic_code: archiveFailureCode,
+      } : {}),
     }, 503);
   }
 });
