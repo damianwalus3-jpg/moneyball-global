@@ -150,6 +150,7 @@ interface AcceptedCouponQuote {
   capturedAt: string;
   providerPolledAt: string | null;
   priceTimestamp: string | null;
+  sourceUrl: string | null;
   phase: string;
   suspended: boolean;
   quoteId: string;
@@ -461,6 +462,7 @@ export default defineHandler(async (event) => {
             quoteId: String(coverage["odds_quote_id"] ?? ("manual:" + prediction.id)),
             providerPolledAt: coverage["odds_provider_polled_at"] == null ? null : String(coverage["odds_provider_polled_at"]),
             priceTimestamp: coverage["odds_price_timestamp"] == null ? null : String(coverage["odds_price_timestamp"]),
+            sourceUrl: coverage["odds_source_url"] == null ? null : String(coverage["odds_source_url"]),
             phase: String(coverage["odds_phase"] ?? "prematch"),
             suspended: coverage["odds_suspended"] === true || Number(coverage["odds_suspended"]) === 1,
             decidedAt: String(coverage["odds_captured_at"] ?? ""),
@@ -474,6 +476,7 @@ export default defineHandler(async (event) => {
               quoteId: decisionQuote.id,
               providerPolledAt: decisionQuote.providerPolledAt || null,
               priceTimestamp: decisionQuote.priceTimestamp || null,
+              sourceUrl: null,
               phase: decisionQuote.phase,
               suspended: decisionQuote.suspended,
               decidedAt: decisionQuote.decidedAt,
@@ -550,6 +553,7 @@ export default defineHandler(async (event) => {
         quote: currentQuoteByPredictionId.get(prediction.id)!,
         oddsSnapshot: buildCouponLegOddsSnapshot({
           ...currentQuoteByPredictionId.get(prediction.id)!,
+          sourceUrl: currentQuoteByPredictionId.get(prediction.id)!.sourceUrl,
           scanScope: input.options.scanScope,
         }),
         effectiveProbability: effectiveProbabilityByPredictionId.get(prediction.id) ?? Number(prediction.probability),
@@ -598,6 +602,7 @@ export default defineHandler(async (event) => {
         captured_at: oddsSnapshot.odds_captured_at,
         provider_polled_at: oddsSnapshot.odds_provider_polled_at,
         price_timestamp: oddsSnapshot.odds_price_timestamp,
+        source_url: oddsSnapshot.odds_source_url,
         decision_quote_id: oddsSnapshot.odds_quote_id,
         decision_at: quote.decidedAt,
         quote_policy: oddsSnapshot.odds_snapshot_policy,
@@ -651,8 +656,8 @@ export default defineHandler(async (event) => {
         const { prediction, quote } = item;
         statements.push(db.prepare(
           "INSERT INTO coupon_legs " +
-            "(id, owner_id, coupon_id, prediction_id, leg_number, odds, odds_source, odds_bookmaker, odds_quote_id, odds_captured_at, odds_provider_polled_at, odds_price_timestamp, odds_snapshot_policy, status, created_at, match_id, prediction_type, pick, probability, result_status) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'pending')",
+            "(id, owner_id, coupon_id, prediction_id, leg_number, odds, odds_source, odds_bookmaker, odds_quote_id, odds_captured_at, odds_provider_polled_at, odds_price_timestamp, odds_source_url, odds_snapshot_policy, status, created_at, match_id, prediction_type, pick, probability, result_status) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'pending')",
         ).bind(
           crypto.randomUUID(),
           user.id,
@@ -666,6 +671,7 @@ export default defineHandler(async (event) => {
           item.oddsSnapshot.odds_captured_at,
           item.oddsSnapshot.odds_provider_polled_at,
           item.oddsSnapshot.odds_price_timestamp,
+          item.oddsSnapshot.odds_source_url,
           item.oddsSnapshot.odds_snapshot_policy,
           createdAt,
           prediction.match_id,
