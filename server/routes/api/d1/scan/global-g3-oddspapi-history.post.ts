@@ -379,7 +379,7 @@ async function writeHistoricalQuotes(
       "1X2", quote.selection,
     ]);
   }
-  const statements = [];
+  const statements: ReturnType<D1DatabaseBinding["prepare"]>[] = [];
   for (let offset = 0; offset < values.length; offset += 4) {
     const chunk = values.slice(offset, offset + 4);
     const placeholders = chunk.map(() => "(" + columns.map(() => "?").join(",") + ")").join(",");
@@ -389,7 +389,8 @@ async function writeHistoricalQuotes(
       "odds=excluded.odds,price_timestamp=excluded.price_timestamp," +
       "provider_polled_at=excluded.provider_polled_at,captured_at=excluded.captured_at," +
       "raw_quote=excluded.raw_quote " +
-      "WHERE datetime(excluded.price_timestamp)>datetime(provider_odds.price_timestamp)",
+      "WHERE provider_odds.owner_id=excluded.owner_id " +
+      "AND datetime(excluded.price_timestamp)>datetime(provider_odds.price_timestamp)",
     ).bind(...chunk.flat()));
   }
   await runD1StatementBatches(oddsDb, statements, { batchSize: 40, pauseMs: 50, operationName: "oddspapi_g3_history" });
@@ -514,11 +515,16 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "ODDSPAPI_G3_IMPORT_NOT_INITIALIZED" }, 409);
     }
 
-    const accountPayload = await fetchOddsPapi("/account", apiKey);
-    const access = resolveOddsPapiAccountAccess(accountPayload);
-    if (!access) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
+    // The historical-odds endpoint is free; only discovery calls need quota access.
+    let access: ReturnType<typeof resolveOddsPapiAccountAccess> = null;
+    if (plan.phase === "discover") {
+      const accountPayload = await fetchOddsPapi("/account", apiKey);
+      access = resolveOddsPapiAccountAccess(accountPayload);
+      if (!access) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
+    }
 
     if (plan.phase === "discover") {
+      if (!access) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
       const batch = plan.tournaments.slice(plan.tournament_cursor, plan.tournament_cursor + TOURNAMENTS_PER_STEP);
       for (let index = 0; index < batch.length; index++) {
         const tournament = batch[index]!;
