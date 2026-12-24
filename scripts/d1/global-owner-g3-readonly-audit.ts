@@ -238,7 +238,7 @@ async function main(): Promise<void> {
 
 main().catch(async error => {
   const message = error instanceof Error ? error.message : "UNKNOWN_ERROR";
-  const safeCode = /^CLOUDFLARE_D1_HTTP_\\d+$/.test(message)
+  const safeCode = message.startsWith("CLOUDFLARE_D1_HTTP_")
     ? message
     : message.split(":")[0].slice(0, 80);
   await writeReport({
