@@ -645,10 +645,9 @@ export function buildD1ReusableStoredResultsQueries(
   for (const [ownerId, ids] of matchIdsByOwner) {
     for (const chunk of chunkD1PendingResultMatchIds(ids)) {
       queries.push({
-        // Migration 0021 creates the exact (owner_id, verified, match_id)
-        // index used by this owner-scoped replay lookup. The older
-        // (owner_id, verified, finished_at, match_id) index serves date-ordered
-        // result queries but cannot seek by match_id after skipping finished_at.
+        // match_results has UNIQUE(owner_id, match_id), so SQLite can seek
+        // directly to at most one row per owner/match via its unique autoindex.
+        // verified=1 is then checked on that single row; do not force a second index.
         sql:
           "SELECT owner_id, match_id, home_score, away_score, source FROM match_results " +
           "WHERE owner_id = ? AND verified = 1 AND match_id IN (" +
