@@ -317,13 +317,14 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       )
     );
     const history = await readGlobalOwnerArchiveHistoryForBenchmark(db, ownerRows);
-    expect(batchSizes).toEqual([6]);
+    expect(batchSizes).toEqual([5, 1]);
     expect(statements).toHaveLength(6);
     expect(cutoffs).toHaveLength(120);
     expect(statements.every(statement => statement.sql.includes("f.kickoff_at<t.target_kickoff_at"))).toBe(true);
     expect(String(statements[0]?.bindings[1])).toBe("2024-01-01T00:00:00.000Z");
     expect(history).toEqual([]);
   });
+
 
   it("builds a parameterized owner-scoped query with verified GLOBAL history only", () => {
     const query = buildGlobalOwnerHistoryQuery("authenticated-owner", "2024-01-01T00:00:00.000Z", "2026-12-23T00:00:00.000Z");
