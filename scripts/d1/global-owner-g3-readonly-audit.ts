@@ -88,9 +88,10 @@ class CloudflareRestDatabase implements D1DatabaseBinding {
   }
 
   async batch(statements: D1Statement[]): Promise<D1Result[]> {
-    // The audit runs through Cloudflare's administrative REST API, not the
-    // Workers binding. Keep each REST call to one SQL statement and limit
-    // concurrency to five so result envelopes are unambiguous and API load stays low.
+    // Cloudflare's REST control plane has its own global API rate limit.
+    // Execute one single-query request at a time; callD1 retries 429/5xx using
+    // Retry-After or bounded exponential backoff. The SQL itself still covers
+    // up to twenty owner targets per query.
     const normalized = statements.map(statement => {
       if (!(statement instanceof CloudflareRestStatement)) {
         throw new Error("D1_UNSUPPORTED_STATEMENT");
@@ -98,27 +99,37 @@ class CloudflareRestDatabase implements D1DatabaseBinding {
       return statement.toQuery();
     });
     const output: D1Result[] = [];
-    for (let offset = 0; offset < normalized.length; offset += 5) {
-      const group = normalized.slice(offset, offset + 5);
-      const groupResults = await Promise.all(group.map(async query => {
-        const response = await callD1(this.databaseId, query);
-        const item = response[0];
-        if (!item || item.success !== true) {
-          const detail = String(item?.error ?? "D1_QUERY_ITEM_FAILED")
-            .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, "[id]")
-            .slice(0, 180);
-          throw new Error("D1_SINGLE_QUERY_FAILED:" + detail);
-        }
-        return {
-          success: true,
-          results: item.results ?? [],
-          meta: item.meta,
-        };
-      }));
-      output.push(...groupResults);
+    for (const query of normalized) {
+      const response = await callD1(this.databaseId, query);
+      const item = response[0];
+      if (!item || item.success !== true) {
+        const detail = String(item?.error ?? "D1_QUERY_ITEM_FAILED")
+          .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, "[id]")
+          .slice(0, 180);
+        throw new Error("D1_SINGLE_QUERY_FAILED:" + detail);
+      }
+      output.push({
+        success: true,
+        results: item.results ?? [],
+        meta: item.meta,
+      });
     }
     return output;
   }
+}
+
+function retryDelayMs(header: string | null, attempt: number): number {
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(60_000, Math.max(1_000, seconds * 1_000));
+    }
+    const date = Date.parse(header);
+    if (Number.isFinite(date)) {
+      return Math.min(60_000, Math.max(1_000, date - Date.now()));
+    }
+  }
+  return Math.min(8_000, 1_000 * (2 ** attempt));
 }
 
 async function callD1(
@@ -129,25 +140,52 @@ async function callD1(
   const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
   if (!accountId || !token) throw new Error("CLOUDFLARE_D1_CREDENTIALS_MISSING");
 
-  const response = await fetch(
-    "https://api.cloudflare.com/client/v4/accounts/" + accountId + "/d1/database/" + databaseId + "/query",
-    {
+  const endpoint =
+    "https://api.cloudflare.com/client/v4/accounts/" + accountId + "/d1/database/" + databaseId + "/query";
+  const maximumAttempts = 4;
+  for (let attempt = 0; attempt < maximumAttempts; attempt += 1) {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: {
         Authorization: "Bearer " + token,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
-    },
-  );
-  if (!response.ok) throw new Error("CLOUDFLARE_D1_HTTP_" + response.status);
+      signal: AbortSignal.timeout(30_000),
+    });
 
-  const payload = await response.json() as D1ApiResponse;
-  if (payload.success !== true || !Array.isArray(payload.result)) {
-    const code = payload.errors?.[0]?.code;
-    throw new Error("CLOUDFLARE_D1_API_ERROR" + (code ? "_" + code : ""));
+    if (response.status === 429 || response.status >= 500) {
+      if (attempt + 1 >= maximumAttempts) {
+        throw new Error("CLOUDFLARE_D1_HTTP_" + response.status);
+      }
+      await new Promise(resolve =>
+        setTimeout(resolve, retryDelayMs(response.headers.get("retry-after"), attempt))
+      );
+      continue;
+    }
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "");
+      let apiCode = "";
+      try {
+        const errorPayload = JSON.parse(errorText) as { errors?: Array<{ code?: number }> };
+        apiCode = String(errorPayload.errors?.[0]?.code ?? "");
+      } catch {
+        // Keep only the HTTP status when the platform does not return JSON.
+      }
+      throw new Error(
+        "CLOUDFLARE_D1_HTTP_" + response.status + (apiCode ? "_CODE_" + apiCode : ""),
+      );
+    }
+
+    const payload = await response.json() as D1ApiResponse;
+    if (payload.success !== true || !Array.isArray(payload.result)) {
+      const code = payload.errors?.[0]?.code;
+      throw new Error("CLOUDFLARE_D1_API_ERROR" + (code ? "_" + code : ""));
+    }
+    return payload.result;
   }
-  return payload.result;
+  throw new Error("CLOUDFLARE_D1_RETRY_EXHAUSTED");
 }
 
 function productionDatabaseId(config: string, binding: "DB" | "ODDS"): string {
