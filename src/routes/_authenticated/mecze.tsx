@@ -770,7 +770,7 @@ function Mecze(){
      <span>Odrzucone: kraj i rozgrywki jednocześnie {globalValidationQuery.data.owner_market_odds_match_rejected_both_scope_candidates}</span>
      <span>Łącznie odrzucone przy zakresie {globalValidationQuery.data.owner_market_odds_match_rejected_scope_candidates}</span>
      {globalValidationQuery.data.owner_market_odds_match_scope_mismatch_samples.length>0&&<div className="basis-full text-[11px] leading-5">
-      **Przykłady etykiet ODDS vs historia:** {globalValidationQuery.data.owner_market_odds_match_scope_mismatch_samples.slice(0,5).map((sample)=>sample.target_country+" / "+sample.target_competition+" → "+sample.odds_country+" / "+sample.odds_competition+" ("+sample.count+")").join("; ")}
+      <strong>Przykłady etykiet ODDS vs historia:</strong> {globalValidationQuery.data.owner_market_odds_match_scope_mismatch_samples.slice(0,5).map((sample)=>sample.target_country+" / "+sample.target_competition+" → "+sample.odds_country+" / "+sample.odds_competition+" ("+sample.count+")").join("; ")}
      </div>}
      <span>Odrzucone: gospodarz {globalValidationQuery.data.owner_market_odds_match_rejected_home_team_candidates}</span>
      <span>Odrzucone: gość {globalValidationQuery.data.owner_market_odds_match_rejected_away_team_candidates}</span>
