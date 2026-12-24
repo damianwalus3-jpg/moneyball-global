@@ -220,6 +220,16 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(query.sql).not.toContain("SELECT owner_id");
   });
 
+  it("keeps the authenticated G3 history extraction bounded but large enough for a 523-result scan", () => {
+    expect(GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT).toBe(1000);
+    const query = buildGlobalOwnerHistoryQuery(
+      "authenticated-owner",
+      "2024-01-01T00:00:00.000Z",
+      "2026-12-24T00:00:00.000Z",
+      5_000,
+    );
+    expect(query.bindings.at(-1)).toBe(1000);
+  });
   it("fails closed for women and excluded reserve/youth competitions", () => {
     expect(isEligibleGlobalOwnerHistoryRow(row("men", "2025-01-01T00:00:00.000Z"))).toBe(true);
     expect(isEligibleGlobalOwnerHistoryRow(row("women", "2025-01-01T00:00:00.000Z", "Team A", "Team B", "Women's League", "United States", 1, 0, "women"))).toBe(false);
