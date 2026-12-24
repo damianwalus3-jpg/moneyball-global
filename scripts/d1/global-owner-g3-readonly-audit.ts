@@ -375,6 +375,7 @@ async function main(): Promise<void> {
     owner_market_odds_match_candidate_rows_read: oddsMatchLinks.candidate_rows_read,
     owner_market_odds_match_targets_linked: oddsMatchLinks.target_matches_linked,
     owner_market_odds_match_targets_ambiguous: oddsMatchLinks.ambiguous_targets,
+    owner_market_odds_match_candidates_truncated: oddsMatchLinks.candidate_rows_truncated,
     owner_has_any_saved_market_quotes: Boolean(oddsCoverage.owner_has_any_quotes),
     owner_market_quote_coverage: {
       status: oddsCoverage.status,
