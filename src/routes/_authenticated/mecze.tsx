@@ -775,13 +775,17 @@ function Mecze(){
      <span>Próba ucięta: {globalG3.source_rows_truncated?"TAK":"nie"}</span>
     </div>
     {globalG3.market_implied_comparison.sample===0&&<p className="mt-2 rounded-lg border border-warning/30 bg-warning/5 p-2 text-[11px] leading-5 text-warning">
-     {!globalValidationQuery.data.owner_has_any_saved_market_quotes
-      ?"W bazie ODDS nie ma zapisanych kursów dla tego właściciela. G3 nie może pobrać historycznych cen z bieżącego API-Football."
-      :globalValidationQuery.data.owner_market_odds_match_targets_linked===0
-       ?"Archiwum ODDS zawiera zapisane kursy, ale nie udało się jednoznacznie połączyć historycznych celów G3 z rekordami meczów w ODDS. Dopasowania niejednoznaczne są celowo pomijane."
-       :globalValidationQuery.data.owner_market_quote_rows_read===0
-        ?"Mecze zostały połączone z ODDS, ale dla nich nie znaleziono zapisanych, kwalifikujących się kursów przedmeczowych 1X2."
-        :"Znaleziono "+globalValidationQuery.data.owner_market_quote_rows_read+" wierszy kursów, ale nie utworzyły kompletnych tripletów 1/X/2 z jednego bukmachera i dostawcy w wymaganych blokach walidacji i holdoutu. Sprawdź odrzucenia czasu i kompletność selekcji."}
+     {!globalValidationQuery.data.market_quote_database_available
+      ?"Baza ODDS jest niedostępna. Raport G3 nie mógł zweryfikować zapisanych kursów."
+      :globalValidationQuery.data.owner_market_odds_match_candidates_truncated
+       ?"Odczyt kandydatów ODDS osiągnął limit bezpieczeństwa. G3 pominął częściowe dopasowania i nie przypisał kursów."
+       :!globalValidationQuery.data.owner_has_any_saved_market_quotes
+        ?"W bazie ODDS nie ma zapisanych kursów dla tego właściciela. G3 nie może pobrać historycznych cen z bieżącego API-Football."
+        :globalValidationQuery.data.owner_market_odds_match_targets_linked===0
+         ?"Archiwum ODDS zawiera zapisane kursy, ale nie znaleziono jednoznacznego rekordu meczu z kwalifikującym się przedmeczowym 1X2 dla celów G3. Dopasowania niejednoznaczne są celowo pomijane."
+         :globalValidationQuery.data.owner_market_quote_rows_read===0
+          ?"Mecze zostały połączone z ODDS, ale dla nich nie znaleziono zapisanych, kwalifikujących się kursów przedmeczowych 1X2."
+          :"Znaleziono "+globalValidationQuery.data.owner_market_quote_rows_read+" wierszy kursów, ale nie utworzyły kompletnych tripletów 1/X/2 z jednego bukmachera i dostawcy w wymaganych blokach walidacji i holdoucie. Sprawdź odrzucenia czasu i kompletność selekcji."}
     </p>}
      <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold text-sm">Jakość prognoz · model kontra baseline i rynek</div>
