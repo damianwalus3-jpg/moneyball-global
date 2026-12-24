@@ -9,6 +9,7 @@ import {
   readGlobalOwnerMarketQuoteRows,
   buildGlobalOwnerMarketProbabilities,
   isEligibleGlobalOwnerHistoryRow,
+  deduplicateGlobalOwnerG3Targets,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
@@ -45,7 +46,7 @@ export default defineHandler(async (event) => {
     // Keep the full owner rows as possible past history, but do not spend D1
     // archive queries on ineligible records. A capped sample is already blocked
     // by policy, so no additional archive/odds reads can change its gate result.
-    const g3TargetRows = rows.filter(isEligibleGlobalOwnerHistoryRow);
+    const g3TargetRows = deduplicateGlobalOwnerG3Targets(rows.filter(isEligibleGlobalOwnerHistoryRow));
     const archiveHistoryRows: HistoricalMatchRow[] = sourceRowsTruncated
       ? []
       : await readGlobalOwnerArchiveHistoryForBenchmark(db, g3TargetRows);
@@ -54,7 +55,12 @@ export default defineHandler(async (event) => {
     // API-Football's remote odds endpoint retains only a short rolling history,
     // so the diagnostic never pretends that missing historical prices exist.
     const marketQuoteQueries = !sourceRowsTruncated && oddsDb && g3TargetRows.length
-      ? buildGlobalOwnerMarketQuoteQueries(user.id, g3TargetRows.map(row => String(row.id ?? "")))
+      ? buildGlobalOwnerMarketQuoteQueries(user.id, g3TargetRows.map(row => ({
+          id: String(row.id ?? ""),
+          external_id: row.external_id ?? null,
+          source: row.source ?? null,
+          kickoff_at: row.kickoff_at ?? null,
+        })))
       : [];
     const marketQuoteRows: GlobalOwnerMarketQuoteRow[] = oddsDb
       ? await readGlobalOwnerMarketQuoteRows(oddsDb, marketQuoteQueries)
