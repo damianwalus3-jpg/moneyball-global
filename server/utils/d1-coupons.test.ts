@@ -35,7 +35,7 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
   };
 
   it("persists the exact GLOBAL price and its provider evidence as an immutable snapshot", () => {
-    expect(buildCouponLegOddsSnapshot({ ...quote, scanScope: "global" })).toEqual({
+    expect(buildCouponLegOddsSnapshot({ ...quote, scanScope: "global", nowMs: Date.parse("2026-12-24T09:00:00.000Z") })).toEqual({
       odds: 2.15,
       odds_source: "API-Football",
       odds_bookmaker: "Bwin",
@@ -43,12 +43,13 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
       odds_captured_at: "2026-12-24T08:30:00.000Z",
       odds_provider_polled_at: "2026-12-24T08:30:00.000Z",
       odds_price_timestamp: "2026-12-24T08:29:00.000Z",
+      odds_source_url: null,
       odds_snapshot_policy: "GLOBAL_FIRST_CONFIRMED_IMMUTABLE",
     });
   });
 
   it("keeps the EUROPA same-scan policy separately labelled", () => {
-    expect(buildCouponLegOddsSnapshot({ ...quote, scanScope: "europe" }).odds_snapshot_policy)
+    expect(buildCouponLegOddsSnapshot({ ...quote, scanScope: "europe", nowMs: Date.parse("2026-12-24T09:00:00.000Z") }).odds_snapshot_policy)
       .toBe("SAME_SCAN_DECISION_SNAPSHOT");
   });
 
@@ -59,26 +60,30 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
       bookmaker: "Bwin",
       quoteId: "manual:prediction-1",
       capturedAt: "2026-12-24T08:30:00.000Z",
+      sourceUrl: "https://bookmaker.example/markets/123",
       phase: "prematch",
       suspended: false,
       scanScope: "global",
+      nowMs: Date.parse("2026-12-24T09:00:00.000Z"),
     });
     expect(snapshot.odds_provider_polled_at).toBeNull();
     expect(snapshot.odds_price_timestamp).toBeNull();
+    expect(snapshot.odds_source_url).toBe("https://bookmaker.example/markets/123");
     expect(snapshot.odds_snapshot_policy).toBe("GLOBAL_FIRST_CONFIRMED_IMMUTABLE");
   });
 
   it("rejects suspended, live, unnamed or incomplete provider prices", () => {
-    expect(() => buildCouponLegOddsSnapshot({ ...quote, suspended: true, scanScope: "global" }))
+    expect(() => buildCouponLegOddsSnapshot({ ...quote, suspended: true, scanScope: "global", nowMs: Date.parse("2026-12-24T09:00:00.000Z") }))
       .toThrow("Nie można zamrozić niepotwierdzonego");
-    expect(() => buildCouponLegOddsSnapshot({ ...quote, phase: "live", scanScope: "global" }))
+    expect(() => buildCouponLegOddsSnapshot({ ...quote, phase: "live", scanScope: "global", nowMs: Date.parse("2026-12-24T09:00:00.000Z") }))
       .toThrow("Nie można zamrozić niepotwierdzonego");
-    expect(() => buildCouponLegOddsSnapshot({ ...quote, bookmaker: "", scanScope: "global" }))
+    expect(() => buildCouponLegOddsSnapshot({ ...quote, bookmaker: "", scanScope: "global", nowMs: Date.parse("2026-12-24T09:00:00.000Z") }))
       .toThrow("Nie można zamrozić niepotwierdzonego");
     expect(() => buildCouponLegOddsSnapshot({
       ...quote,
       providerPolledAt: null,
       scanScope: "global",
+      nowMs: Date.parse("2026-12-24T09:00:00.000Z"),
     })).toThrow("Kurs dostawcy nie ma kompletnych znaczników czasu");
   });
 });
