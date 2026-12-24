@@ -30,6 +30,7 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
     capturedAt: "2026-12-24T08:30:00.000Z",
     providerPolledAt: "2026-12-24T08:30:00.000Z",
     priceTimestamp: "2026-12-24T08:29:00.000Z",
+    kickoffAt: "2026-12-24T12:00:00.000Z",
     phase: "prematch",
     suspended: false,
   };
@@ -61,6 +62,7 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
       quoteId: "manual:prediction-1",
       capturedAt: "2026-12-24T08:30:00.000Z",
       sourceUrl: "https://bookmaker.example/markets/123",
+      kickoffAt: "2026-12-24T12:00:00.000Z",
       phase: "prematch",
       suspended: false,
       scanScope: "global",
@@ -70,6 +72,31 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
     expect(snapshot.odds_price_timestamp).toBeNull();
     expect(snapshot.odds_source_url).toBe("https://bookmaker.example/markets/123");
     expect(snapshot.odds_snapshot_policy).toBe("GLOBAL_FIRST_CONFIRMED_IMMUTABLE");
+  });
+
+  it("rejects quote observations captured or polled at/after kickoff", () => {
+    const kickoff = "2026-12-24T12:00:00.000Z";
+    expect(() => buildCouponLegOddsSnapshot({
+      ...quote,
+      kickoffAt: kickoff,
+      capturedAt: "2026-12-24T12:00:00.000Z",
+      nowMs: Date.parse("2026-12-24T13:00:00.000Z"),
+      scanScope: "global",
+    })).toThrow("Nie można zamrozić niepotwierdzonego");
+    expect(() => buildCouponLegOddsSnapshot({
+      ...quote,
+      kickoffAt: kickoff,
+      providerPolledAt: "2026-12-24T12:01:00.000Z",
+      nowMs: Date.parse("2026-12-24T13:00:00.000Z"),
+      scanScope: "global",
+    })).toThrow("Kurs dostawcy nie ma kompletnych");
+    expect(() => buildCouponLegOddsSnapshot({
+      ...quote,
+      kickoffAt: kickoff,
+      priceTimestamp: "2026-12-24T12:01:00.000Z",
+      nowMs: Date.parse("2026-12-24T13:00:00.000Z"),
+      scanScope: "global",
+    })).toThrow("Kurs dostawcy nie ma kompletnych");
   });
 
   it("rejects suspended, live, unnamed or incomplete provider prices", () => {
