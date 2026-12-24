@@ -350,6 +350,14 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.bindings[1]).toBe("owner-a");
     expect(queries[1]?.bindings[1]).toBe("owner-a");
     expect(buildGlobalOwnerOddsMatchCandidateQueries("",targets)).toEqual([]);
+    expect(buildGlobalOwnerOddsMatchCandidateQueries("owner-a",[{
+      id:"incomplete",
+      kickoff_at:"2026-10-10T12:00:00.000Z",
+      country:"",
+      competition:"Premier League",
+      home_team:"Arsenal",
+      away_team:"Chelsea",
+    }])).toEqual([]);
   });
 
   it("links only one exact country/competition/team/kickoff ODDS match and rejects ambiguous candidates", () => {
@@ -389,11 +397,16 @@ describe("owner-scoped historical prematch market evidence", () => {
       candidate("wrong-country",{odds_country:"Scotland"}),
       candidate("wrong-competition",{odds_competition:"Championship"}),
       candidate("wrong-home",{odds_home_team:"Manchester City"}),
+      candidate("wrong-away",{odds_away_team:"Manchester City"}),
       candidate("wrong-time",{odds_kickoff_at:"2026-10-10T17:00:01.000Z"}),
     ]);
     expect(linked.oddsMatchIdsByTarget.get("history-1")).toEqual(["odds-1"]);
     expect(linked.target_matches_linked).toBe(1);
     expect(linked.ambiguous_targets).toBe(0);
+    expect(linked.rejected_scope_candidates).toBe(2);
+    expect(linked.rejected_home_team_candidates).toBe(1);
+    expect(linked.rejected_away_team_candidates).toBe(1);
+    expect(linked.rejected_kickoff_candidates).toBe(1);
 
     const ambiguous = resolveGlobalOwnerOddsMatchLinks([target],[candidate("odds-1"),candidate("odds-2")]);
     expect(ambiguous.oddsMatchIdsByTarget.has("history-1")).toBe(false);
@@ -479,6 +492,10 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(read.truncated_batches).toBe(1);
     expect(resolved.candidate_rows_truncated).toBe(true);
     expect(resolved.oddsMatchIdsByTarget.size).toBe(0);
+    expect(resolved.rejected_scope_candidates).toBe(0);
+    expect(resolved.rejected_home_team_candidates).toBe(0);
+    expect(resolved.rejected_away_team_candidates).toBe(0);
+    expect(resolved.rejected_kickoff_candidates).toBe(0);
   });
 
   it("de-vigs a complete same-bookmaker prematch 1X2 triplet before kickoff", () => {
