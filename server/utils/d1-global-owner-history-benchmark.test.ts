@@ -113,6 +113,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("provider_odds INDEXED BY provider_odds_owner_match_capture_idx");
     expect(queries[0]?.sql).toContain("canonical.source");
     expect(queries[0]?.sql).toContain("canonical.external_id=t.target_external_id");
+    expect(queries[0]?.sql).toContain("1 AS matched_via_canonical_fixture_id");
     expect(queries[0]?.sql).toContain("o.match_id=canonical.id");
     expect(queries[0]?.sql).toContain("UNION ALL");
     const targets = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;external_id:string}>;
