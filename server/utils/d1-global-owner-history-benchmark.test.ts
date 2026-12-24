@@ -345,7 +345,8 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("m.owner_id=?");
     expect(queries[0]?.sql).toContain("m.kickoff_at>=t.target_kickoff_from");
     expect(queries[0]?.sql).toContain("m.kickoff_at<=t.target_kickoff_to");
-    expect(queries[0]?.sql).toContain("EXISTS (SELECT 1 FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
+    expect(queries[0]?.sql).toContain("EXISTS (SELECT 1 FROM (SELECT LOWER(TRIM(o.provider)) AS provider_key");
+    expect(queries[0]?.sql).toContain("FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
     expect(queries[0]?.sql).toContain("o.mapped_market='1X2' AND LOWER(TRIM(o.phase))='prematch' AND o.suspended=0 AND o.odds>1 AND o.odds<=1000");
     expect(queries[0]?.sql).toContain("UPPER(TRIM(o.mapped_selection)) IN ('1','X','2')");
     expect(queries[0]?.sql).toContain("GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker))");
