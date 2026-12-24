@@ -440,10 +440,36 @@ describe("owner-scoped historical prematch market evidence", () => {
       home_team:"Arsenal",
       away_team:"Chelsea",
     })));
-    const candidates = await readGlobalOwnerOddsMatchCandidates(db,queries);
+    const candidateRead = await readGlobalOwnerOddsMatchCandidates(db,queries);
     expect(queries).toHaveLength(22);
     expect(batchSizes).toEqual([20,2]);
-    expect(candidates).toEqual([]);
+    expect(candidateRead.rows).toEqual([]);
+    expect(candidateRead.truncated_batches).toBe(0);
+  });
+
+  it("fails closed when any ODDS candidate batch reaches its hard row cap", async () => {
+    const db = {
+      prepare(sql:string) {
+        return { bind(...bindings:unknown[]) { return {sql,bindings}; } };
+      },
+      async batch(statements:Array<{sql:string;bindings:unknown[]}>) {
+        return statements.map(()=>({success:true,results:Array.from({length:4001},(_,index)=>({id:"candidate-"+index}))}));
+      },
+    } as unknown as D1DatabaseBinding;
+    const queries = buildGlobalOwnerOddsMatchCandidateQueries("owner-a",[{
+      id:"history-1",
+      kickoff_at:"2026-10-10T12:00:00.000Z",
+      country:"England",
+      competition:"Premier League",
+      home_team:"Arsenal",
+      away_team:"Chelsea",
+    }]);
+    const read = await readGlobalOwnerOddsMatchCandidates(db,queries);
+    const resolved = resolveGlobalOwnerOddsMatchLinks([],read.rows,read.truncated_batches>0);
+    expect(read.rows).toHaveLength(4001);
+    expect(read.truncated_batches).toBe(1);
+    expect(resolved.candidate_rows_truncated).toBe(true);
+    expect(resolved.oddsMatchIdsByTarget.size).toBe(0);
   });
 
   it("de-vigs a complete same-bookmaker prematch 1X2 triplet before kickoff", () => {
