@@ -470,13 +470,12 @@ function Mecze(){
   queryKey:["d1-global-model-validation"],
   queryFn:fetchD1GlobalModelValidation,
   enabled:scanScope==="global",
-  staleTime:2*60_000,
+  staleTime:5*60_000,
   gcTime:10*60_000,
-  refetchInterval:5*60_000,
-  refetchIntervalInBackground:false,
+  // This owner-scoped report can read many bounded history batches.
+  // Refresh after a scan or when the user returns, not on a background timer.
   refetchOnWindowFocus:true,
-  refetchOnReconnect:true,
- });
+  refetchOnReconnect:true, });
  const globalG3=globalValidationQuery.data?.report??null;
  const globalG3GateLabel=globalG3?.gate==="PASS"
   ?"ZALICZONA"
