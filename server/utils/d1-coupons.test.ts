@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseMoneyballCouponCreateRequest } from "./d1-coupons";
+import { buildCouponLegOddsSnapshot, parseMoneyballCouponCreateRequest } from "./d1-coupons";
 
 const request = (
   couponType: "MAIN" | "MEGA" | "JACKPOT" | "TADZIA",
@@ -19,6 +19,68 @@ const request = (
     targetLegs,
     scanScope: "europe" as string,
   },
+});
+
+describe("immutable coupon-leg bookmaker price snapshot", () => {
+  const quote = {
+    odds: 2.15,
+    provider: "API-Football",
+    bookmaker: "Bwin",
+    quoteId: "provider-quote-123",
+    capturedAt: "2026-12-24T08:30:00.000Z",
+    providerPolledAt: "2026-12-24T08:30:00.000Z",
+    priceTimestamp: "2026-12-24T08:29:00.000Z",
+    phase: "prematch",
+    suspended: false,
+  };
+
+  it("persists the exact GLOBAL price and its provider evidence as an immutable snapshot", () => {
+    expect(buildCouponLegOddsSnapshot({ ...quote, scanScope: "global" })).toEqual({
+      odds: 2.15,
+      odds_source: "API-Football",
+      odds_bookmaker: "Bwin",
+      odds_quote_id: "provider-quote-123",
+      odds_captured_at: "2026-12-24T08:30:00.000Z",
+      odds_provider_polled_at: "2026-12-24T08:30:00.000Z",
+      odds_price_timestamp: "2026-12-24T08:29:00.000Z",
+      odds_snapshot_policy: "GLOBAL_FIRST_CONFIRMED_IMMUTABLE",
+    });
+  });
+
+  it("keeps the EUROPA same-scan policy separately labelled", () => {
+    expect(buildCouponLegOddsSnapshot({ ...quote, scanScope: "europe" }).odds_snapshot_policy)
+      .toBe("SAME_SCAN_DECISION_SNAPSHOT");
+  });
+
+  it("allows a manual source only with a real capture time, named bookmaker and valid prematch price", () => {
+    const snapshot = buildCouponLegOddsSnapshot({
+      odds: 1.91,
+      provider: "manual",
+      bookmaker: "Bwin",
+      quoteId: "manual:prediction-1",
+      capturedAt: "2026-12-24T08:30:00.000Z",
+      phase: "prematch",
+      suspended: false,
+      scanScope: "global",
+    });
+    expect(snapshot.odds_provider_polled_at).toBeNull();
+    expect(snapshot.odds_price_timestamp).toBeNull();
+    expect(snapshot.odds_snapshot_policy).toBe("GLOBAL_FIRST_CONFIRMED_IMMUTABLE");
+  });
+
+  it("rejects suspended, live, unnamed or incomplete provider prices", () => {
+    expect(() => buildCouponLegOddsSnapshot({ ...quote, suspended: true, scanScope: "global" }))
+      .toThrow("Nie można zamrozić niepotwierdzonego");
+    expect(() => buildCouponLegOddsSnapshot({ ...quote, phase: "live", scanScope: "global" }))
+      .toThrow("Nie można zamrozić niepotwierdzonego");
+    expect(() => buildCouponLegOddsSnapshot({ ...quote, bookmaker: "", scanScope: "global" }))
+      .toThrow("Nie można zamrozić niepotwierdzonego");
+    expect(() => buildCouponLegOddsSnapshot({
+      ...quote,
+      providerPolledAt: null,
+      scanScope: "global",
+    })).toThrow("Kurs dostawcy nie ma kompletnych znaczników czasu");
+  });
 });
 
 describe("D1 coupon scope parser", () => {
