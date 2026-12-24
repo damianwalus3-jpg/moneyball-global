@@ -645,9 +645,10 @@ export function buildD1ReusableStoredResultsQueries(
   for (const [ownerId, ids] of matchIdsByOwner) {
     for (const chunk of chunkD1PendingResultMatchIds(ids)) {
       queries.push({
-        // The composite index is (owner_id, verified, match_id). Supplying
-        // all three leading predicates avoids a broad scan of other owners'
-        // historical result rows during every scheduled reconciliation.
+        // Migration 0021 creates the exact (owner_id, verified, match_id)
+        // index used by this owner-scoped replay lookup. The older
+        // (owner_id, verified, finished_at, match_id) index serves date-ordered
+        // result queries but cannot seek by match_id after skipping finished_at.
         sql:
           "SELECT owner_id, match_id, home_score, away_score, source FROM match_results " +
           "WHERE owner_id = ? AND verified = 1 AND match_id IN (" +
