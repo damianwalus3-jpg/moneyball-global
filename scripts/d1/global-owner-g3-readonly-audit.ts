@@ -6,12 +6,12 @@ import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerMarketQuoteQueries,
-  buildGlobalOwnerOddsMatchCandidateQueries,
+  buildGlobalOwnerOddsArchiveMatchQueries,
   buildGlobalOwnerMarketProbabilities,
   readGlobalOwnerArchiveHistoryForBenchmark,
   readGlobalOwnerMarketQuoteRows,
-  readGlobalOwnerOddsMatchCandidates,
-  resolveGlobalOwnerOddsMatchLinks,
+  readGlobalOwnerOddsArchiveMatches,
+  resolveGlobalOwnerOddsArchiveLinks,
   isEligibleGlobalOwnerHistoryRow,
   deduplicateGlobalOwnerG3Targets,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
@@ -323,13 +323,15 @@ async function main(): Promise<void> {
       away_team: String(row.away_team ?? ""),
     }))
     : [];
-  const oddsMatchCandidateQueries = buildGlobalOwnerOddsMatchCandidateQueries(ownerId, oddsMatchCandidateTargets);
-  auditStage = "ODDS_MATCH_CANDIDATES";
-  const oddsMatchCandidateRead = await readGlobalOwnerOddsMatchCandidates(oddsDb, oddsMatchCandidateQueries);
-  const oddsMatchLinks = resolveGlobalOwnerOddsMatchLinks(
+  const oddsArchiveQueries = !sourceRowsTruncated
+    ? buildGlobalOwnerOddsArchiveMatchQueries(ownerId)
+    : [];
+  auditStage = "ODDS_ARCHIVE_MATCHES";
+  const oddsArchiveRead = await readGlobalOwnerOddsArchiveMatches(oddsDb, oddsArchiveQueries);
+  const oddsMatchLinks = resolveGlobalOwnerOddsArchiveLinks(
     oddsMatchCandidateTargets,
-    oddsMatchCandidateRead.rows,
-    oddsMatchCandidateRead.truncated_batches > 0,
+    oddsArchiveRead.rows,
+    oddsArchiveRead.truncated,
   );
   const marketQueries = !sourceRowsTruncated && g3TargetRows.length
     ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => ({
@@ -376,22 +378,19 @@ async function main(): Promise<void> {
     owner_market_quote_rows_read: quoteRows.length,
     owner_market_quote_rows_linked_by_odds_match_metadata: quoteRows.filter(row => Number(row.matched_via_odds_match_metadata ?? 0) === 1).length,
     owner_market_quote_rows_linked_by_provider_fixture_id: quoteRows.filter(row => Number(row.matched_via_provider_fixture_id ?? 0) === 1).length,
-    owner_market_odds_match_candidate_rows_read: oddsMatchLinks.candidate_rows_read,
-    owner_market_odds_match_targets_linked: oddsMatchLinks.target_matches_linked,
-    owner_market_odds_match_targets_ambiguous: oddsMatchLinks.ambiguous_targets,
-    owner_market_odds_match_rejected_scope_candidates: oddsMatchLinks.rejected_scope_candidates,
-    owner_market_odds_match_rejected_country_candidates: oddsMatchLinks.rejected_country_candidates,
-    owner_market_odds_match_rejected_competition_candidates: oddsMatchLinks.rejected_competition_candidates,
-    owner_market_odds_match_rejected_both_scope_candidates: oddsMatchLinks.rejected_both_scope_candidates,
+    owner_market_odds_archive_match_rows_read: oddsMatchLinks.archive_match_rows_read,
+    owner_market_odds_match_team_pair_candidates: oddsMatchLinks.team_pair_candidates,
+    owner_market_odds_match_scope_match_candidates: oddsMatchLinks.scope_match_candidates,
+    owner_market_odds_match_scope_mismatch_candidates: oddsMatchLinks.scope_mismatch_candidates,
+    owner_market_odds_match_rejected_country_candidates: oddsMatchLinks.country_mismatch_candidates,
+    owner_market_odds_match_rejected_competition_candidates: oddsMatchLinks.competition_mismatch_candidates,
     owner_market_odds_match_scope_mismatch_samples: oddsMatchLinks.scope_mismatch_samples,
     owner_market_odds_match_team_name_mismatch_samples: oddsMatchLinks.team_name_mismatch_samples,
-    owner_market_odds_match_rejected_home_team_candidates: oddsMatchLinks.rejected_home_team_candidates,
-    owner_market_odds_match_rejected_away_team_candidates: oddsMatchLinks.rejected_away_team_candidates,
-    owner_market_odds_match_home_team_match_candidates: oddsMatchLinks.home_team_match_candidates,
-    owner_market_odds_match_away_team_match_candidates: oddsMatchLinks.away_team_match_candidates,
-    owner_market_odds_match_both_team_name_match_candidates: oddsMatchLinks.both_team_name_match_candidates,
-    owner_market_odds_match_rejected_kickoff_candidates: oddsMatchLinks.rejected_kickoff_candidates,
-    owner_market_odds_match_candidates_truncated: oddsMatchLinks.candidate_rows_truncated,
+    owner_market_odds_match_rejected_kickoff_candidates: oddsMatchLinks.kickoff_mismatch_candidates,
+    owner_market_odds_match_kickoff_mismatch_samples: oddsMatchLinks.kickoff_mismatch_samples,
+    owner_market_odds_match_targets_linked: oddsMatchLinks.target_matches_linked,
+    owner_market_odds_match_targets_ambiguous: oddsMatchLinks.ambiguous_targets,
+    owner_market_odds_match_candidates_truncated: oddsMatchLinks.archive_matches_truncated,
     owner_has_any_saved_market_quotes: oddsCoverage.owner_has_any_quotes,
     owner_market_quote_coverage: {
       status: oddsCoverage.status,

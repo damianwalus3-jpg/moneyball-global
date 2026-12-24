@@ -762,27 +762,26 @@ function Mecze(){
      <span>Kompletne triplet-y 1X2: {globalG3.market_implied_comparison.complete_bookmaker_triplets}</span>
      <span>Wiersze kursów właściciela odczytane: {globalValidationQuery.data.owner_market_quote_rows_read}</span>
      <span>Właściciel ma archiwalne kursy w ODDS: {globalValidationQuery.data.owner_has_any_saved_market_quotes?"tak":"nie"}</span>
-     <span>Kandydaci meczów w ODDS: {globalValidationQuery.data.owner_market_odds_match_candidate_rows_read}</span>
-     <span>Cele G3 połączone z ODDS po danych meczu: {globalValidationQuery.data.owner_market_odds_match_targets_linked}</span>
-     <span>Niejednoznaczne dopasowania pominięte: {globalValidationQuery.data.owner_market_odds_match_targets_ambiguous}</span>
+     <span>Kompletne mecze archiwum ODDS odczytane: {globalValidationQuery.data.owner_market_odds_archive_match_rows_read}</span>
+     <span>Dokładne pary gospodarzy/gości znalezione w całym archiwum: {globalValidationQuery.data.owner_market_odds_match_team_pair_candidates}</span>
+     <span>Pary z tym samym krajem i rozgrywkami: {globalValidationQuery.data.owner_market_odds_match_scope_match_candidates}</span>
+     <span>Niezgodność kraju/rozgrywek: {globalValidationQuery.data.owner_market_odds_match_scope_mismatch_candidates}</span>
      <span>Odrzucone: kraj {globalValidationQuery.data.owner_market_odds_match_rejected_country_candidates}</span>
      <span>Odrzucone: rozgrywki {globalValidationQuery.data.owner_market_odds_match_rejected_competition_candidates}</span>
-     <span>Odrzucone: kraj i rozgrywki jednocześnie {globalValidationQuery.data.owner_market_odds_match_rejected_both_scope_candidates}</span>
-     <span>Łącznie odrzucone przy zakresie {globalValidationQuery.data.owner_market_odds_match_rejected_scope_candidates}</span>
      {globalValidationQuery.data.owner_market_odds_match_scope_mismatch_samples.length>0&&<div className="basis-full text-[11px] leading-5">
-      <strong>Przykłady etykiet ODDS vs historia:</strong> {globalValidationQuery.data.owner_market_odds_match_scope_mismatch_samples.slice(0,5).map((sample)=>sample.target_country+" / "+sample.target_competition+" → "+sample.odds_country+" / "+sample.odds_competition+" ("+sample.count+")").join("; ")}
+      <strong>Ten sam duet, ale inny kraj/rozgrywki:</strong> {globalValidationQuery.data.owner_market_odds_match_scope_mismatch_samples.slice(0,5).map((sample)=>sample.target_country+" / "+sample.target_competition+" → "+sample.odds_country+" / "+sample.odds_competition+" ("+sample.count+")").join("; ")}
      </div>}
      <span>Przykłady różnic nazw drużyn: {globalValidationQuery.data.owner_market_odds_match_team_name_mismatch_samples.length}</span>
      {globalValidationQuery.data.owner_market_odds_match_team_name_mismatch_samples.length>0&&<div className="basis-full text-[11px] leading-5">
       <strong>Gospodarz / gość — historia → ODDS:</strong> {globalValidationQuery.data.owner_market_odds_match_team_name_mismatch_samples.slice(0,5).map((sample)=>sample.target_home_team+" / "+sample.target_away_team+" → "+sample.odds_home_team+" / "+sample.odds_away_team+" [H:"+sample.home_team_match+", A:"+sample.away_team_match+", wspólne:"+[...sample.home_shared_tokens,...sample.away_shared_tokens].join(",")+"] ("+sample.count+")").join("; ")}
      </div>}
-     <span>Gospodarz dopasowany: {globalValidationQuery.data.owner_market_odds_match_home_team_match_candidates}</span>
-     <span>Gość dopasowany: {globalValidationQuery.data.owner_market_odds_match_away_team_match_candidates}</span>
-     <span>Obie drużyny dopasowane: {globalValidationQuery.data.owner_market_odds_match_both_team_name_match_candidates}</span>
-     <span>Odrzucone: gospodarz {globalValidationQuery.data.owner_market_odds_match_rejected_home_team_candidates}</span>
-     <span>Odrzucone: gość {globalValidationQuery.data.owner_market_odds_match_rejected_away_team_candidates}</span>
-     <span>Odrzucone: kickoff {globalValidationQuery.data.owner_market_odds_match_rejected_kickoff_candidates}</span>
-     <span>Odczyt kandydatów ucięty: {globalValidationQuery.data.owner_market_odds_match_candidates_truncated?"TAK":"nie"}</span>
+     <span>Te same drużyny i kraj/rozgrywki, ale inny kickoff: {globalValidationQuery.data.owner_market_odds_match_rejected_kickoff_candidates}</span>
+     {globalValidationQuery.data.owner_market_odds_match_kickoff_mismatch_samples.length>0&&<div className="basis-full text-[11px] leading-5">
+      <strong>Różnice kickoff:</strong> {globalValidationQuery.data.owner_market_odds_match_kickoff_mismatch_samples.slice(0,5).map((sample)=>sample.target_home_team+" / "+sample.target_away_team+" → "+sample.odds_home_team+" / "+sample.odds_away_team+" ("+sample.kickoff_delta_hours+" h; ODDS "+sample.odds_kickoff_at+")").join("; ")}
+     </div>}
+     <span>Jednoznacznie połączone cele G3: {globalValidationQuery.data.owner_market_odds_match_targets_linked}</span>
+     <span>Niejednoznaczne dopasowania pominięte: {globalValidationQuery.data.owner_market_odds_match_targets_ambiguous}</span>
+     <span>Odczyt archiwum ucięty: {globalValidationQuery.data.owner_market_odds_match_candidates_truncated?"TAK":"nie"}</span>
      <span>Kursy po match_id meczu ODDS: {globalValidationQuery.data.owner_market_quote_rows_linked_by_odds_match_metadata}</span>
      <span>Bezpośrednio po ID fixture dostawcy: {globalValidationQuery.data.owner_market_quote_rows_linked_by_provider_fixture_id}</span>
      <span>Odrzucone przy kontroli czasu: {globalValidationQuery.data.owner_market_rejected_quote_rows}</span>
@@ -795,16 +794,18 @@ function Mecze(){
      {!globalValidationQuery.data.market_quote_database_available
       ?"Baza ODDS jest niedostępna. Raport G3 nie mógł zweryfikować zapisanych kursów."
       :globalValidationQuery.data.owner_market_odds_match_candidates_truncated
-       ?"Odczyt kandydatów ODDS osiągnął limit bezpieczeństwa. G3 pominął częściowe dopasowania i nie przypisał kursów."
+       ?"Pełne archiwum ODDS przekroczyło limit bezpiecznego odczytu. G3 nie przypisał częściowych wyników."
        :!globalValidationQuery.data.owner_has_any_saved_market_quotes
-        ?"W bazie ODDS nie ma zapisanych kursów dla tego właściciela. G3 nie może pobrać historycznych cen z bieżącego API-Football."
-        :globalValidationQuery.data.owner_market_odds_match_targets_linked===0
-         ?"Archiwum ODDS zawiera zapisane kursy, ale nie znaleziono jednoznacznego rekordu meczu z kwalifikującym się przedmeczowym 1X2 dla celów G3. Dopasowania niejednoznaczne są celowo pomijane."
-         :globalValidationQuery.data.owner_market_quote_rows_read===0
-          ?"Mecze zostały połączone z ODDS, ale dla nich nie znaleziono zapisanych, kwalifikujących się kursów przedmeczowych 1X2."
-          :"Znaleziono "+globalValidationQuery.data.owner_market_quote_rows_read+" wierszy kursów, ale nie utworzyły kompletnych tripletów 1/X/2 z jednego bukmachera i dostawcy w wymaganych blokach walidacji i holdoucie. Sprawdź odrzucenia czasu i kompletność selekcji."}
+        ?"W bazie ODDS nie ma zapisanych kursów dla tego właściciela."
+        :globalValidationQuery.data.owner_market_odds_match_team_pair_candidates===0
+         ?"W całym archiwum ODDS nie znaleziono nawet tej samej uporządkowanej pary drużyn. To wskazuje na brak pokrycia archiwum albo różne nazwy zespołów."
+         :globalValidationQuery.data.owner_market_odds_match_targets_linked===0
+          ?"Znaleziono pary drużyn w archiwum, ale nie potwierdzono jednocześnie kraju, dokładnych rozgrywek i kickoff. Niedopasowane spotkania są pominięte."
+          :globalValidationQuery.data.owner_market_quote_rows_read===0
+           ?"Spotkania połączono z ODDS, ale ich zapisane kursy nie spełniają warunków historycznego 1X2."
+           :"Są odczytane kursy, ale nie ma wymaganych kompletnych tripletów 1/X/2 z jednego bukmachera i dostawcy."}
     </p>}
-     <div className="mt-3 rounded-lg border border-border p-3">
+    <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold text-sm">Jakość prognoz · model kontra baseline i rynek</div>
       <p className="mt-1 text-[11px] text-muted-foreground">Brier, log loss i ECE są lepsze, gdy są niższe. Trafność jest lepsza, gdy jest wyższa. Brak danych rynkowych pozostaje oznaczony jako „—”, a nie jest uzupełniany estymacją.</p>
       <div className="mt-3 grid grid-cols-4 gap-2 border-b border-border pb-2 text-[10px] font-semibold text-muted-foreground">
