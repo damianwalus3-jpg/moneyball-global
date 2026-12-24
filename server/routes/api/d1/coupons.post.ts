@@ -459,6 +459,10 @@ export default defineHandler(async (event) => {
             bookmaker: String(coverage["odds_bookmaker"] ?? ""),
             capturedAt: String(coverage["odds_captured_at"] ?? ""),
             quoteId: String(coverage["odds_quote_id"] ?? ("manual:" + prediction.id)),
+            providerPolledAt: coverage["odds_provider_polled_at"] == null ? null : String(coverage["odds_provider_polled_at"]),
+            priceTimestamp: coverage["odds_price_timestamp"] == null ? null : String(coverage["odds_price_timestamp"]),
+            phase: String(coverage["odds_phase"] ?? "prematch"),
+            suspended: coverage["odds_suspended"] === true || Number(coverage["odds_suspended"]) === 1,
             decidedAt: String(coverage["odds_captured_at"] ?? ""),
           }
         : decisionQuote
@@ -468,6 +472,10 @@ export default defineHandler(async (event) => {
               bookmaker: decisionQuote.bookmaker,
               capturedAt: decisionQuote.capturedAt,
               quoteId: decisionQuote.id,
+              providerPolledAt: decisionQuote.providerPolledAt || null,
+              priceTimestamp: decisionQuote.priceTimestamp || null,
+              phase: decisionQuote.phase,
+              suspended: decisionQuote.suspended,
               decidedAt: decisionQuote.decidedAt,
             }
           : null;
@@ -476,7 +484,7 @@ export default defineHandler(async (event) => {
           ok: false,
           error: "ODDS_NOT_CURRENT",
           prediction_id: predictionId,
-          message: "Brak świeżego snapshotu kursu z decyzji skanu dla dokładnego rynku i selekcji. Uruchom kompletny skan " + (input.options.scanScope === "global" ? "GLOBAL" : "EUROPA") + "; kupon nie będzie szukał ani podmieniał kursu po skanie.",
+          message: "Brak potwierdzonego snapshotu kursu dla dokładnego rynku i selekcji w kompletnym skanie " + (input.options.scanScope === "global" ? "GLOBAL" : "EUROPA") + "; kupon nie będzie szukał ani podmieniał kursu po skanie.",
         }, 409);
       }
       if (input.options.couponType === "JACKPOT" && !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
