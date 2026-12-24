@@ -1023,6 +1023,25 @@ export function selectFairD1ResultDates(
   return selected;
 }
 
+export function buildD1PendingPredictionMatchIdsQueries(
+  scope: "europe" | "global",
+): { countSql: string; pageSql: string } {
+  const globalPrediction = "json_valid(data_coverage) = 1 AND " +
+    "lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'), 'false')) = 'true' AND " +
+    "lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'), '')) = 'global'";
+  const predictionScope = scope === "global"
+    ? " AND " + globalPrediction
+    : " AND NOT (" + globalPrediction + ")";
+  const from = " FROM predictions INDEXED BY predictions_pending_match_coverage_idx ";
+  const where =
+    "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') " +
+    "AND match_id IS NOT NULL" + predictionScope;
+  return {
+    countSql: "SELECT COUNT(DISTINCT match_id) AS count" + from + where,
+    pageSql: "SELECT DISTINCT match_id" + from + where + " ORDER BY match_id LIMIT ? OFFSET ?",
+  };
+}
+
 export async function getD1PendingResultMatchIds(
   db: D1DatabaseBinding,
   stores: Array<{ name: string; db: D1DatabaseBinding }>,
@@ -1031,27 +1050,15 @@ export async function getD1PendingResultMatchIds(
   scope: "europe" | "global" = "europe",
 ): Promise<string[]> {
   const ids = new Set<string>();
-  const globalPrediction = "json_valid(data_coverage) = 1 AND " +
-    "lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'), 'false')) = 'true' AND " +
-    "lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'), '')) = 'global'";
-  const predictionScope = scope === "global"
-    ? " AND " + globalPrediction
-    : " AND NOT (" + globalPrediction + ")";
+  const queries = buildD1PendingPredictionMatchIdsQueries(scope);
   for (const store of stores) {
-    const count = await store.db.prepare(
-      "SELECT COUNT(DISTINCT match_id) AS count FROM predictions " +
-      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL" +
-      predictionScope,
-    ).first<{ count: number }>();
+    const count = await store.db.prepare(queries.countSql)
+      .first<{ count: number }>();
     const total = Number(count?.count ?? 0);
     if (total <= 0) continue;
     const offset = getRotatingBatchOffset(total, rotationSlot, pageSize);
-    const rows = await store.db.prepare(
-      "SELECT DISTINCT match_id FROM predictions " +
-      "WHERE lower(COALESCE(settlement_status, 'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL" +
-      predictionScope +
-      " ORDER BY match_id LIMIT ? OFFSET ?",
-    ).bind(pageSize, offset).all<{ match_id: string }>();
+    const rows = await store.db.prepare(queries.pageSql)
+      .bind(pageSize, offset).all<{ match_id: string }>();
     for (const row of rows.results ?? []) if (row.match_id) ids.add(row.match_id);
   }
 

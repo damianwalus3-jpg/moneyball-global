@@ -12,6 +12,7 @@ import {
   chunkD1ReusableStoredResultsQueries,
   D1_STORED_RESULT_READ_BATCH_STATEMENTS,
   buildD1OldestPendingCouponMatchesQuery,
+  buildD1PendingPredictionMatchIdsQueries,
   buildD1ReadyCouponReconciliationQuery,
   isReusableD1VerifiedResult,
   isD1TheSportsDbRateLimitError,
@@ -37,6 +38,21 @@ describe("D1 result-sync failure stage diagnostics", () => {
     const error = createD1ResultSyncStageError("DUE_MATCH_COUNT", "x".repeat(500));
     expect(error.message.startsWith("D1_RESULT_SYNC_STAGE:DUE_MATCH_COUNT; UNKNOWN_D1_RESULT_SYNC_ERROR")).toBe(true);
     expect(error.message.length).toBeLessThan(150);
+  });
+});
+
+describe("indexed pending prediction settlement queues", () => {
+  it("forces the covering partial index for all, EUROPA and GLOBAL pending queues", () => {
+    const all = buildD1PendingPredictionMatchIdsQueries("europe");
+    const global = buildD1PendingPredictionMatchIdsQueries("global");
+    expect(all.countSql).toContain("FROM predictions INDEXED BY predictions_pending_match_coverage_idx");
+    expect(all.pageSql).toContain("FROM predictions INDEXED BY predictions_pending_match_coverage_idx");
+    expect(all.countSql).toContain("match_id IS NOT NULL");
+    expect(all.countSql).toContain("NOT (json_valid(data_coverage) = 1");
+    expect(global.countSql).toContain("FROM predictions INDEXED BY predictions_pending_match_coverage_idx");
+    expect(global.pageSql).toContain("FROM predictions INDEXED BY predictions_pending_match_coverage_idx");
+    expect(global.countSql).toContain("json_valid(data_coverage) = 1");
+    expect(global.countSql).not.toContain("NOT (json_valid(data_coverage) = 1");
   });
 });
 

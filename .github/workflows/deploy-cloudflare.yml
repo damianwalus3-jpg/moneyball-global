@@ -288,7 +288,7 @@ jobs:
                 europe) scope_predicate="AND NOT (json_valid(data_coverage)=1 AND lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'),'false'))='true' AND lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'),''))='global')" ;;
                 global) scope_predicate="AND json_valid(data_coverage)=1 AND lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'),'false'))='true' AND lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'),''))='global'" ;;
               esac
-              sql="EXPLAIN QUERY PLAN SELECT COUNT(DISTINCT match_id) AS count FROM predictions WHERE lower(COALESCE(settlement_status,'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL $scope_predicate"
+              sql="EXPLAIN QUERY PLAN SELECT COUNT(DISTINCT match_id) AS count FROM predictions INDEXED BY predictions_pending_match_coverage_idx WHERE lower(COALESCE(settlement_status,'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL $scope_predicate"
               plan="$(bunx wrangler d1 execute "$database" --remote --command "$sql" --json)"
               printf '%s\n' "$plan"
               D1_PENDING_PREDICTION_PLAN="$plan" python - "$database" "$scope" <<'PY'
