@@ -119,6 +119,48 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(market?.[2]).toBeCloseTo((1 / 4) / (1 / 2 + 1 / 3 + 1 / 4), 10);
   });
 
+  it("accepts historical prematch triplets up to fourteen days before kickoff", () => {
+    const kickoff = "2026-10-10T12:00:00.000Z";
+    const base = {
+      match_id: "fixture-13d",
+      kickoff_at: kickoff,
+      provider: "API-Football",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+    };
+    const acceptedTimestamp = "2026-09-27T12:00:00.000Z";
+    const rejectedTimestamp = "2026-09-25T12:00:00.000Z";
+    const result = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2, price_timestamp: acceptedTimestamp },
+      { ...base, mapped_selection: "X", odds: 3, price_timestamp: acceptedTimestamp },
+      { ...base, mapped_selection: "2", odds: 4, price_timestamp: acceptedTimestamp },
+      { ...base, match_id: "fixture-15d", mapped_selection: "1", odds: 2, price_timestamp: rejectedTimestamp },
+      { ...base, match_id: "fixture-15d", mapped_selection: "X", odds: 3, price_timestamp: rejectedTimestamp },
+      { ...base, match_id: "fixture-15d", mapped_selection: "2", odds: 4, price_timestamp: rejectedTimestamp },
+    ]);
+    expect(result.probabilitiesByFixture.has("fixture-13d")).toBe(true);
+    expect(result.probabilitiesByFixture.has("fixture-15d")).toBe(false);
+    expect(result.complete_bookmaker_triplets).toBe(1);
+  });
+
+  it("reports historical quote coverage separately by chronological G3 split", () => {
+    const rows = Array.from({ length: 150 }, (_, index) =>
+      row(
+        "fixture-" + index,
+        new Date(Date.parse("2024-01-01T12:00:00.000Z") + index * 24 * 60 * 60 * 1000).toISOString(),
+      )
+    );
+    const market = new Map<string, [number, number, number]>();
+    for (let index = 0; index < 90; index += 1) {
+      market.set("fixture-" + index, [0.45, 0.27, 0.28]);
+    }
+    const report = buildGlobalOwnerG3Report(rows, { marketProbabilitiesByFixture: market });
+    expect(report.market_implied_comparison.development_targets_with_quotes).toBe(90);
+    expect(report.market_implied_comparison.validation_targets_with_quotes).toBe(0);
+    expect(report.market_implied_comparison.holdout_targets_with_quotes).toBe(0);
+  });
+
   it("rejects incomplete, suspended, in-play, stale, future and mixed-time quote sets", () => {
     const kickoff = "2026-10-10T12:00:00.000Z";
     const fresh = "2026-10-10T10:00:00.000Z";
@@ -137,9 +179,9 @@ describe("owner-scoped historical prematch market evidence", () => {
       { ...base, mapped_selection: "1", odds: 2 },
       { ...base, mapped_selection: "X", odds: 3 },
       { ...base, mapped_selection: "2", odds: 4, price_timestamp: "2026-10-10T11:30:00.000Z" },
-      { ...base, match_id: "stale", mapped_selection: "1", odds: 2, price_timestamp: "2026-10-10T01:00:00.000Z" },
-      { ...base, match_id: "stale", mapped_selection: "X", odds: 3, price_timestamp: "2026-10-10T01:00:00.000Z" },
-      { ...base, match_id: "stale", mapped_selection: "2", odds: 4, price_timestamp: "2026-10-10T01:00:00.000Z" },
+      { ...base, match_id: "stale", mapped_selection: "1", odds: 2, price_timestamp: "2026-09-20T01:00:00.000Z" },
+      { ...base, match_id: "stale", mapped_selection: "X", odds: 3, price_timestamp: "2026-09-20T01:00:00.000Z" },
+      { ...base, match_id: "stale", mapped_selection: "2", odds: 4, price_timestamp: "2026-09-20T01:00:00.000Z" },
       { ...base, match_id: "live", mapped_selection: "1", odds: 2, phase: "live" },
       { ...base, match_id: "live", mapped_selection: "X", odds: 3, phase: "live" },
       { ...base, match_id: "live", mapped_selection: "2", odds: 4, phase: "live" },
@@ -221,9 +263,9 @@ describe("owner-scoped historical prematch market evidence", () => {
       { ...base, mapped_selection: "1", odds: 2 },
       { ...base, mapped_selection: "X", odds: 3 },
       { ...base, mapped_selection: "2", odds: 4, price_timestamp: "2026-10-10T11:30:00.000Z" },
-      { ...base, match_id: "stale", mapped_selection: "1", odds: 2, price_timestamp: "2026-10-10T01:00:00.000Z" },
-      { ...base, match_id: "stale", mapped_selection: "X", odds: 3, price_timestamp: "2026-10-10T01:00:00.000Z" },
-      { ...base, match_id: "stale", mapped_selection: "2", odds: 4, price_timestamp: "2026-10-10T01:00:00.000Z" },
+      { ...base, match_id: "stale", mapped_selection: "1", odds: 2, price_timestamp: "2026-09-20T01:00:00.000Z" },
+      { ...base, match_id: "stale", mapped_selection: "X", odds: 3, price_timestamp: "2026-09-20T01:00:00.000Z" },
+      { ...base, match_id: "stale", mapped_selection: "2", odds: 4, price_timestamp: "2026-09-20T01:00:00.000Z" },
       { ...base, match_id: "live", mapped_selection: "1", odds: 2, phase: "live" },
       { ...base, match_id: "live", mapped_selection: "X", odds: 3, phase: "live" },
       { ...base, match_id: "live", mapped_selection: "2", odds: 4, phase: "live" },
