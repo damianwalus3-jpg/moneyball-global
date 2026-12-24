@@ -2042,6 +2042,9 @@ export async function runD1AutomaticResultSync(
             if (independentFixture.source === "Highlightly") {
               summary.stored_highlightly_confirmations = Number(summary.stored_highlightly_confirmations ?? 0) + 1;
             }
+            if (independentFixture.source === "FootballDataOrg") {
+              summary.football_data_org_confirmations = Number(summary.football_data_org_confirmations ?? 0) + 1;
+            }
             if (independentFixture.source === "SportScore") {
               summary.sportscore_confirmations = Number(summary.sportscore_confirmations ?? 0) + 1;
             }

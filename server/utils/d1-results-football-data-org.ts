@@ -74,6 +74,14 @@ export function parseFootballDataOrgMatches(
     };
     const exactMatches = matches.filter(candidate => getExactPublicFixtures(candidate, [fixture]).length === 1);
     if (exactMatches.length === 0) continue;
+    // The same public fixture may belong to several Moneyball owners, but a
+    // single owner must never have two indistinguishable canonical match rows.
+    const countsByOwner = new Map<string, number>();
+    for (const candidate of exactMatches) {
+      const ownerId = String(candidate.owner_id ?? "");
+      countsByOwner.set(ownerId, (countsByOwner.get(ownerId) ?? 0) + 1);
+    }
+    if ([...countsByOwner.values()].some(count => count > 1)) continue;
     seen.add(id);
     output.push(fixture);
   }
