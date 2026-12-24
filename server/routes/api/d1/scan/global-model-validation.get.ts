@@ -70,10 +70,14 @@ export default defineHandler(async (event) => {
     const oddsMatchCandidateQueries = oddsDb
       ? buildGlobalOwnerOddsMatchCandidateQueries(user.id, oddsMatchCandidateTargets)
       : [];
-    const oddsMatchCandidates = oddsDb
+    const oddsMatchCandidateRead = oddsDb
       ? await readGlobalOwnerOddsMatchCandidates(oddsDb, oddsMatchCandidateQueries)
-      : [];
-    const oddsMatchLinks = resolveGlobalOwnerOddsMatchLinks(oddsMatchCandidateTargets, oddsMatchCandidates);
+      : { rows: [], truncated_batches: 0 };
+    const oddsMatchLinks = resolveGlobalOwnerOddsMatchLinks(
+      oddsMatchCandidateTargets,
+      oddsMatchCandidateRead.rows,
+      oddsMatchCandidateRead.truncated_batches > 0,
+    );
     const ownerHasAnySavedQuotes = oddsDb
       ? await oddsDb.prepare(
           "SELECT 1 AS found FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id=? LIMIT 1",
