@@ -210,13 +210,13 @@ jobs:
           PY
               )"
             fi
-            if (( applied > 26 )); then
+            if (( applied > 27 )); then
               echo "FAIL: $database has $applied migrations; expected exactly 27."
               exit 1
             elif (( applied == 27 )); then
               echo "PASS: $database already has 27/27 migrations; skipping DDL."
             else
-              echo "Applying missing migrations to $database (currently $applied/26)."
+              echo "Applying missing migrations to $database (currently $applied/27)."
               bunx wrangler d1 migrations apply "$database" --remote --config wrangler.preview-migrations.jsonc
             fi
           done
