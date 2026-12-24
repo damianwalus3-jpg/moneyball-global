@@ -106,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT owner_id, match_id, home_score, away_score, source FROM match_results WHERE owner_id='__moneyball_result_index_probe__' AND verified=1 AND match_id IN ('__moneyball_result_index_probe__')" --json)"
-          printf '%s\\n' "$plan"
+          printf '%s\n' "$plan"
           D1_RESULT_INDEX_PLAN="$plan" python - <<'PY'
           import json, os
 
@@ -122,7 +122,7 @@ jobs:
                   for child in value:
                       collect(child)
           collect(payload)
-          plan = "\\n".join(details)
+          plan = "\n".join(details)
           required = "match_results_owner_verified_match_idx"
           if required not in plan:
               raise SystemExit(f"FAIL: stored result replay does not use {required}: {plan}")
