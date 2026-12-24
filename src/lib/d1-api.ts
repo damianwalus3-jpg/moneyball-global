@@ -308,6 +308,43 @@ export async function fetchD1GlobalModelValidation(): Promise<D1GlobalModelValid
   );
 }
 
+export interface D1GlobalG3HistoricalOddsImportResponse {
+  ok: boolean;
+  key_configured: boolean;
+  status: string;
+  phase: string;
+  targets: number;
+  tournaments_total: number;
+  tournaments_queried: number;
+  provider_fixtures_seen: number;
+  target_fixtures_matched: number;
+  ambiguous_targets: number;
+  unmatched_targets: number;
+  historical_fixtures_total: number;
+  historical_fixtures_queried: number;
+  fixtures_with_triplets: number;
+  fixtures_without_triplets: number;
+  quotes_saved: number;
+  provider_errors: number;
+  updated_at: string | null;
+  note: string;
+  error?: string;
+  message?: string;
+}
+
+/** Start, resume or inspect the owner-scoped OddsPapi historical G3 import. */
+export async function runD1GlobalG3HistoricalOddsImport(
+  action: "status" | "initialize" | "step",
+): Promise<D1GlobalG3HistoricalOddsImportResponse> {
+  return await d1Request<D1ApiEnvelope & D1GlobalG3HistoricalOddsImportResponse>(
+    "/api/d1/scan/global-g3-oddspapi-history",
+    {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    },
+  );
+}
+
 export interface D1TableDataPage {
   table: TableName;
   rows: Record<string, unknown>[];
