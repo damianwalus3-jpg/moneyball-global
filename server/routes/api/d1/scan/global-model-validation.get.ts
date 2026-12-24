@@ -6,6 +6,7 @@ import {
   buildGlobalOwnerHistoryQuery,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
+  readGlobalOwnerMarketQuoteRows,
   buildGlobalOwnerMarketProbabilities,
   GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
@@ -48,19 +49,12 @@ export default defineHandler(async (event) => {
     // actually persisted for this owner in the separate ODDS D1 database.
     // API-Football's remote odds endpoint retains only a short rolling history,
     // so the diagnostic never pretends that missing historical prices exist.
-    const marketQuoteRows: GlobalOwnerMarketQuoteRow[] = [];
-    if (oddsDb && rows.length) {
-      const marketQueries = buildGlobalOwnerMarketQuoteQueries(
-        user.id,
-        rows.map(row => String(row.id ?? "")),
-      );
-      for (const marketQuery of marketQueries) {
-        const marketResult = await oddsDb.prepare(marketQuery.sql)
-          .bind(...marketQuery.bindings)
-          .all<GlobalOwnerMarketQuoteRow>();
-        marketQuoteRows.push(...(marketResult.results ?? []));
-      }
-    }
+    const marketQuoteQueries = oddsDb && rows.length
+      ? buildGlobalOwnerMarketQuoteQueries(user.id, rows.map(row => String(row.id ?? "")))
+      : [];
+    const marketQuoteRows: GlobalOwnerMarketQuoteRow[] = oddsDb
+      ? await readGlobalOwnerMarketQuoteRows(oddsDb, marketQuoteQueries)
+      : [];
     const marketEvidence = buildGlobalOwnerMarketProbabilities(marketQuoteRows);
     const report = buildGlobalOwnerG3Report(rows, {
       sourceRowsTruncated,
