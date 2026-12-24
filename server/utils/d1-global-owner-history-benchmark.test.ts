@@ -87,6 +87,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("FROM json_each(?)");
     expect(queries[0]?.sql).toContain("o.owner_id=?");
     expect(queries[0]?.sql).toContain("provider_odds INDEXED BY provider_odds_owner_match_capture_idx");
+    expect(queries[0]?.sql).toContain("FROM target_matches t CROSS JOIN provider_odds");
     expect(queries[0]?.sql).toContain("provider_odds INDEXED BY provider_odds_owner_provider_fixture_idx");
     expect(queries[0]?.sql).toContain("o.match_id=t.target_match_id");
     expect(queries[0]?.sql).toContain("o.mapped_market='1X2'");
