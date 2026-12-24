@@ -352,7 +352,7 @@ async function main(): Promise<void> {
     shared_archive_history_rows_loaded: archiveRows.length,
     g3_eligible_owner_targets_for_market: g3TargetRows.length,
     owner_market_quote_rows_read: quoteRows.length,
-    owner_market_quote_rows_linked_by_canonical_fixture_id: quoteRows.filter(row => Number(row.matched_via_canonical_fixture_id ?? 0) === 1).length,
+    owner_market_quote_rows_linked_by_provider_fixture_id: quoteRows.filter(row => Number(row.matched_via_provider_fixture_id ?? 0) === 1).length,
     owner_market_quote_coverage: {
       status: oddsCoverage.status,
       owner_has_any_quotes: oddsCoverage.owner_has_any_quotes,
