@@ -470,10 +470,20 @@ export default defineHandler(async (event) => {
       const accountPayload = await fetchOddsPapi("/account", apiKey);
       const account = resolveOddsPapiAccountAccess(accountPayload);
       if (!account) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
+      const belgianAlternatives = new Set([
+        "betfirst.be",
+        "bingoal.be",
+        "betcenter.be",
+        "goldenpalacesports.be",
+        "napoleonsports.be",
+      ]);
       const priority = (slug: string) => {
         const value = slug.toLowerCase();
-        return value.includes("bwin.be") ? 0 : value.includes("pinnacle") ? 1 :
-          value.includes("bet365") ? 2 : 3;
+        if (value === "bwin.be") return 0;
+        if (belgianAlternatives.has(value)) return 1;
+        if (value === "pinnacle") return 2;
+        if (value === "bet365") return 3;
+        return 4;
       };
       const bookmakerSlugs = account.bookmaker_slugs.slice().sort((a,b) =>
         priority(a)-priority(b) || a.localeCompare(b)
