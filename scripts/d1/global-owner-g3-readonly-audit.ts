@@ -356,6 +356,32 @@ async function main(): Promise<void> {
     };
   }
 
+  const targetCompetitionCounts = new Map<string, { country: string; competition: string; targets: number; seasons: Map<string, number> }>();
+  for (const row of g3TargetRows) {
+    const country = String(row.country ?? "").trim() || "UNKNOWN";
+    const competition = String(row.competition ?? "").trim() || "UNKNOWN";
+    const key = JSON.stringify([country, competition]);
+    const entry = targetCompetitionCounts.get(key) ?? {
+      country,
+      competition,
+      targets: 0,
+      seasons: new Map<string, number>(),
+    };
+    entry.targets += 1;
+    const kickoff = String(row.kickoff_at ?? "");
+    const year = /^\d{4}/.test(kickoff) ? kickoff.slice(0,4) : "UNKNOWN";
+    entry.seasons.set(year, (entry.seasons.get(year) ?? 0) + 1);
+    targetCompetitionCounts.set(key, entry);
+  }
+  const g3TargetCompetitionCoverage = [...targetCompetitionCounts.values()]
+    .map(entry => ({
+      country: entry.country,
+      competition: entry.competition,
+      targets: entry.targets,
+      kickoff_years: Object.fromEntries([...entry.seasons.entries()].sort(([a],[b])=>a.localeCompare(b))),
+    }))
+    .sort((a,b)=>b.targets-a.targets || a.country.localeCompare(b.country) || a.competition.localeCompare(b.competition));
+
   auditStage = "G3_METRICS";
   const report = buildGlobalOwnerG3Report(ownerRows, {
     sourceRowsTruncated,
@@ -375,6 +401,7 @@ async function main(): Promise<void> {
     source_rows_truncated: sourceRowsTruncated,
     shared_archive_history_rows_loaded: archiveRows.length,
     g3_eligible_owner_targets_for_market: g3TargetRows.length,
+    g3_target_competition_coverage: g3TargetCompetitionCoverage,
     owner_market_quote_rows_read: quoteRows.length,
     owner_market_quote_rows_linked_by_odds_match_metadata: quoteRows.filter(row => Number(row.matched_via_odds_match_metadata ?? 0) === 1).length,
     owner_market_quote_rows_linked_by_provider_fixture_id: quoteRows.filter(row => Number(row.matched_via_provider_fixture_id ?? 0) === 1).length,
