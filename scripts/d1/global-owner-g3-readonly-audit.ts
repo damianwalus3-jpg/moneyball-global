@@ -253,10 +253,10 @@ async function main(): Promise<void> {
 }
 
 function classifySafeD1Failure(message: string): string {
-  if (/CLOUDFLARE_D1_HTTP_\\d+/.test(message)) return "CLOUDFLARE_D1_HTTP_ERROR";
+  if (/CLOUDFLARE_D1_HTTP_[0-9]+/.test(message)) return "CLOUDFLARE_D1_HTTP_ERROR";
   if (/CLOUDFLARE_D1_API_ERROR/.test(message)) return "CLOUDFLARE_D1_API_ERROR";
   if (/D1_BATCH_RESULT_COUNT_MISMATCH/.test(message)) return "D1_BATCH_RESULT_COUNT_MISMATCH";
-  if (/D1_BATCH_ITEM_FAILED/.test(message)) {
+  if (/D1_SINGLE_QUERY_FAILED|D1_BATCH_ITEM_FAILED/.test(message)) {
     if (/D1_ERROR.*7429|DB overloaded|overloaded/i.test(message)) return "D1_OVERLOADED";
     if (/syntax error|near \"|no such (table|column|index)/i.test(message)) return "D1_SQL_SCHEMA_OR_SYNTAX_ERROR";
     if (/too many SQL variables|too many variables/i.test(message)) return "D1_BIND_LIMIT";
