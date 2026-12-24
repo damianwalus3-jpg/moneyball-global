@@ -292,7 +292,7 @@ jobs:
               plan="$(bunx wrangler d1 execute "$database" --remote --command "$sql" --json)"
               printf '%s\n' "$plan"
               D1_PENDING_PREDICTION_PLAN="$plan" python - "$database" "$scope" <<'PY'
-          import json, os, sys
+          import json, os, re, sys
           payload = json.loads(os.environ["D1_PENDING_PREDICTION_PLAN"])
           details = []
           def collect(value):
@@ -306,11 +306,9 @@ jobs:
                       collect(child)
           collect(payload)
           plan = "\n".join(details)
-          if "USING INDEX" not in plan:
-              raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue did not use an index: {plan}")
-          if "SCAN predictions" in plan and "USING INDEX" not in plan:
-              raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue performs a full table scan: {plan}")
-          print(f"PASS {sys.argv[1]} {sys.argv[2]}: pending result queue uses an indexed plan: {plan}")
+          if not re.search(r"\bSEARCH predictions USING (?:COVERING )?INDEX\b", plan):
+              raise SystemExit(f"FAIL {sys.argv[1]} {sys.argv[2]}: pending result queue did not use a selective indexed search: {plan}")
+          print(f"PASS {sys.argv[1]} {sys.argv[2]}: pending result queue uses a selective indexed search: {plan}")
           PY
             done
           done
