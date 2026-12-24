@@ -34,7 +34,7 @@ export interface GlobalOwnerMarketQuoteRow {
   provider_polled_at?: string | null;
   captured_at?: string | null;
   /** 1 when the quote was safely linked through the API-Football provider fixture ID. */
-  matched_via_canonical_fixture_id?: number | boolean | null;
+  matched_via_provider_fixture_id?: number | boolean | null;
 }
 
 export interface GlobalOwnerMarketQuoteTarget {
@@ -46,9 +46,9 @@ export interface GlobalOwnerMarketQuoteTarget {
 
 /**
  * Read exact owner match IDs, and recover the same API-Football fixture when
- * the history importer created a separate internal match row. The fallback is
- * allowed only for API-Football-Global-History targets and requires the same
- * owner, API-Football canonical ODDS mirror source and external fixture ID.
+ * the history importer created a separate internal match row. The fallback is allowed only for API-Football-Global-History targets and
+ * matches the exact API-Football provider fixture ID stored with the quote.
+ * MoviOdds and API-Football both preserve this original fixture ID.
  */
 export function buildGlobalOwnerMarketQuoteQueries(
   ownerId: string,
@@ -97,12 +97,10 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
         "o.price_timestamp,o.provider_polled_at,o.captured_at,1 AS matched_via_canonical_fixture_id " +
         "FROM target_matches t " +
-        "CROSS JOIN matches canonical INDEXED BY matches_owner_source_external_id_idx " +
-        "CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+        "CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx " +
         "WHERE t.target_source='API-Football-Global-History' " +
-        "AND canonical.owner_id=? AND canonical.source='API-Football' " +
-        "AND canonical.external_id=t.target_external_id " +
-        "AND o.owner_id=canonical.owner_id AND o.match_id=canonical.id " +
+        "AND o.owner_id=? AND o.provider IN ('MoviOdds','API-Football') " +
+        "AND o.provider_fixture_id=t.target_external_id " +
         "AND o.match_id IS NOT t.target_match_id " +
         "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
