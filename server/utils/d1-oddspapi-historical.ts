@@ -1,6 +1,7 @@
 import { mapOddsPapiSelection } from "./d1-oddspapi";
 
 export interface OddsPapiHistoricalMarketDefinition {
+  [key: string]: unknown;
   marketId: string;
   marketName: string;
   period: string;
