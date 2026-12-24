@@ -38,9 +38,9 @@ const PLAN_VERSION = 1;
 const PLAN_PREFIX = "oddspapi_g3_history_v1:";
 const MONTHLY_QUOTA_PREFIX = "oddspapi_bwin_be_monthly_";
 const TOURNAMENTS_PER_STEP = 3;
-const FIXTURES_PER_STEP = 3;
+const FIXTURES_PER_STEP = 2;
 const PROVIDER_DELAY_MS = 550;
-const HISTORICAL_ODDS_DELAY_MS = 3_050;
+const HISTORICAL_ODDS_DELAY_MS = 4_600;
 
 type G3Target = {
   id: string;
