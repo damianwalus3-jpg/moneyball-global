@@ -206,8 +206,9 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
   it("builds a parameterized owner-scoped query with verified GLOBAL history only", () => {
     const query = buildGlobalOwnerHistoryQuery("authenticated-owner", "2024-01-01T00:00:00.000Z", "2026-12-23T00:00:00.000Z");
     expect(query.sql).toContain("m.owner_id=? AND mr.owner_id=?");
-    expect(query.sql).toContain("m.source='API-Football-Global-History'");
-    expect(query.sql).toContain("mr.source='API-Football-Global-History' AND mr.verified=1");
+    expect(query.sql).toContain("mr.verified=1 AND mr.home_score IS NOT NULL AND mr.away_score IS NOT NULL");
+    expect(query.sql).toContain("m.source='API-Football-Global-History' AND mr.source='API-Football-Global-History'");
+    expect(query.sql).toContain("lower(m.source) IN ('api-football','footynomad') AND instr(mr.source,'+')>0");
     expect(query.sql).toContain("m.kickoff_at>=? AND m.kickoff_at<?");
     expect(query.sql).toContain("ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?");
     expect(query.bindings).toEqual([
