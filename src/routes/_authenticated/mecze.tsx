@@ -761,7 +761,17 @@ function Mecze(){
     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
      <span>Kompletne triplet-y 1X2: {globalG3.market_implied_comparison.complete_bookmaker_triplets}</span>
      <span>Wiersze kursów właściciela odczytane: {globalValidationQuery.data.owner_market_quote_rows_read}</span>
-     <span>Powiązane po ID fixture dostawcy: {globalValidationQuery.data.owner_market_quote_rows_linked_by_provider_fixture_id}</span>
+     <span>Właściciel ma archiwalne kursy w ODDS: {globalValidationQuery.data.owner_has_any_saved_market_quotes?"tak":"nie"}</span>
+     <span>Kandydaci meczów w ODDS: {globalValidationQuery.data.owner_market_odds_match_candidate_rows_read}</span>
+     <span>Cele G3 połączone z ODDS po danych meczu: {globalValidationQuery.data.owner_market_odds_match_targets_linked}</span>
+     <span>Niejednoznaczne dopasowania pominięte: {globalValidationQuery.data.owner_market_odds_match_targets_ambiguous}</span>
+     <span>Odrzucone: kraj/rozgrywki {globalValidationQuery.data.owner_market_odds_match_rejected_scope_candidates}</span>
+     <span>Odrzucone: gospodarz {globalValidationQuery.data.owner_market_odds_match_rejected_home_team_candidates}</span>
+     <span>Odrzucone: gość {globalValidationQuery.data.owner_market_odds_match_rejected_away_team_candidates}</span>
+     <span>Odrzucone: kickoff {globalValidationQuery.data.owner_market_odds_match_rejected_kickoff_candidates}</span>
+     <span>Odczyt kandydatów ucięty: {globalValidationQuery.data.owner_market_odds_match_candidates_truncated?"TAK":"nie"}</span>
+     <span>Kursy po match_id meczu ODDS: {globalValidationQuery.data.owner_market_quote_rows_linked_by_odds_match_metadata}</span>
+     <span>Bezpośrednio po ID fixture dostawcy: {globalValidationQuery.data.owner_market_quote_rows_linked_by_provider_fixture_id}</span>
      <span>Odrzucone przy kontroli czasu: {globalValidationQuery.data.owner_market_rejected_quote_rows}</span>
      <span>Baza ODDS: {globalValidationQuery.data.market_quote_database_available?"dostępna":"niedostępna"}</span>
      <span>Wiersze właściciela pobrane: {globalValidationQuery.data.source_rows_fetched}/{globalValidationQuery.data.source_rows_limit}</span>
@@ -769,9 +779,17 @@ function Mecze(){
      <span>Próba ucięta: {globalG3.source_rows_truncated?"TAK":"nie"}</span>
     </div>
     {globalG3.market_implied_comparison.sample===0&&<p className="mt-2 rounded-lg border border-warning/30 bg-warning/5 p-2 text-[11px] leading-5 text-warning">
-     {globalValidationQuery.data.owner_market_quote_rows_read===0
-      ?"Brak zapisanych wcześniej kursów 1X2 dla historycznych celów G3. Kursów sprzed kickoffu nie można odtworzyć z bieżącego API-Football; nowe skany mogą zasilać dopiero przyszłe zakończone mecze."
-      :"Znaleziono "+globalValidationQuery.data.owner_market_quote_rows_read+" wierszy kursów, ale nie utworzyły kompletnych tripletów 1/X/2 z jednego bukmachera i dostawcy dla wymaganych bloków walidacji i holdoutu. Sprawdź liczbę odrzuconych wierszy oraz kompletność selekcji."}
+     {!globalValidationQuery.data.market_quote_database_available
+      ?"Baza ODDS jest niedostępna. Raport G3 nie mógł zweryfikować zapisanych kursów."
+      :globalValidationQuery.data.owner_market_odds_match_candidates_truncated
+       ?"Odczyt kandydatów ODDS osiągnął limit bezpieczeństwa. G3 pominął częściowe dopasowania i nie przypisał kursów."
+       :!globalValidationQuery.data.owner_has_any_saved_market_quotes
+        ?"W bazie ODDS nie ma zapisanych kursów dla tego właściciela. G3 nie może pobrać historycznych cen z bieżącego API-Football."
+        :globalValidationQuery.data.owner_market_odds_match_targets_linked===0
+         ?"Archiwum ODDS zawiera zapisane kursy, ale nie znaleziono jednoznacznego rekordu meczu z kwalifikującym się przedmeczowym 1X2 dla celów G3. Dopasowania niejednoznaczne są celowo pomijane."
+         :globalValidationQuery.data.owner_market_quote_rows_read===0
+          ?"Mecze zostały połączone z ODDS, ale dla nich nie znaleziono zapisanych, kwalifikujących się kursów przedmeczowych 1X2."
+          :"Znaleziono "+globalValidationQuery.data.owner_market_quote_rows_read+" wierszy kursów, ale nie utworzyły kompletnych tripletów 1/X/2 z jednego bukmachera i dostawcy w wymaganych blokach walidacji i holdoucie. Sprawdź odrzucenia czasu i kompletność selekcji."}
     </p>}
      <div className="mt-3 rounded-lg border border-border p-3">
       <div className="font-semibold text-sm">Jakość prognoz · model kontra baseline i rynek</div>

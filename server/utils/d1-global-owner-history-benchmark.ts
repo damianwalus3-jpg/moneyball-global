@@ -8,6 +8,7 @@ import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistoryPerTarget, typ
 import type { D1DatabaseBinding } from "./d1-auth";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
+import { sameFixtureCompetitionScope, teamNamesMatch } from "./api-football-team-matching";
 
 export const GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES = 60;
 export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
@@ -33,7 +34,9 @@ export interface GlobalOwnerMarketQuoteRow {
   price_timestamp?: string | null;
   provider_polled_at?: string | null;
   captured_at?: string | null;
-  /** 1 when the quote was safely linked through its original provider fixture ID. */
+  /** 1 when the quote was recovered through the exact owner-scoped ODDS match row. */
+  matched_via_odds_match_metadata?: number | boolean | null;
+  /** 1 when the quote was linked by an exact API-Football provider fixture ID. */
   matched_via_provider_fixture_id?: number | boolean | null;
 }
 
@@ -42,14 +45,273 @@ export interface GlobalOwnerMarketQuoteTarget {
   external_id?: string | null;
   source?: string | null;
   kickoff_at?: string | null;
+  country?: string | null;
+  competition?: string | null;
+  home_team?: string | null;
+  away_team?: string | null;
+  odds_match_ids?: string[];
+}
+
+export interface GlobalOwnerOddsMatchCandidateTarget {
+  id: string;
+  kickoff_at: string;
+  country: string;
+  competition: string;
+  home_team: string;
+  away_team: string;
+}
+
+export interface GlobalOwnerOddsMatchCandidateRow {
+  target_match_id: string;
+  target_kickoff_at: string;
+  target_country: string;
+  target_competition: string;
+  target_home_team: string;
+  target_away_team: string;
+  odds_match_id: string;
+  odds_match_source: string;
+  odds_match_external_id: string;
+  odds_country: string;
+  odds_competition: string;
+  odds_home_team: string;
+  odds_away_team: string;
+  odds_kickoff_at: string;
 }
 
 /**
- * Read exact owner match IDs, and recover the same API-Football fixture when
- * the history importer created a separate internal match row. The fallback is allowed only for API-Football-Global-History targets and
- * matches the exact API-Football provider fixture ID stored with the quote.
- * MoviOdds and API-Football both preserve this original fixture ID.
+ * The old ODDS D1 archive was written against the canonical scanned match ID.
+ * GLOBAL history imports intentionally create a separate ID. Reconcile those
+ * records only when owner, exact country/competition scope, ordered teams and
+ * kickoff (within four hours) identify one unique ODDS match.
  */
+export function buildGlobalOwnerOddsMatchCandidateQueries(
+  ownerId: string,
+  targets: GlobalOwnerOddsMatchCandidateTarget[],
+): Array<{ sql: string; bindings: string[] }> {
+  const safeOwner = String(ownerId ?? "").trim();
+  const unique = new Map<string, GlobalOwnerOddsMatchCandidateTarget>();
+  for (const target of targets) {
+    const id = String(target.id ?? "").trim();
+    const kickoff = String(target.kickoff_at ?? "").trim();
+    const kickoffMs = Date.parse(kickoff);
+    const country = String(target.country ?? "").trim();
+    const competition = String(target.competition ?? "").trim();
+    const homeTeam = String(target.home_team ?? "").trim();
+    const awayTeam = String(target.away_team ?? "").trim();
+    // Incomplete target metadata must not trigger a broad kickoff-only lookup.
+    if (!id || !Number.isFinite(kickoffMs) || !country || !competition || !homeTeam || !awayTeam) continue;
+    unique.set(id, {
+      id,
+      kickoff_at: new Date(kickoffMs).toISOString(),
+      country,
+      competition,
+      home_team: homeTeam,
+      away_team: awayTeam,
+    });
+  }
+  const rows = [...unique.values()];
+  if (!safeOwner || !rows.length) return [];
+
+  const queries: Array<{ sql: string; bindings: string[] }> = [];
+  for (let offset = 0; offset < rows.length; offset += 40) {
+    const chunk = rows.slice(offset, offset + 40).map(target => {
+      const kickoffMs = Date.parse(target.kickoff_at);
+      return {
+        ...target,
+        kickoff_from: new Date(kickoffMs - 4 * 60 * 60 * 1000).toISOString(),
+        kickoff_to: new Date(kickoffMs + 4 * 60 * 60 * 1000).toISOString(),
+      };
+    });
+    queries.push({
+      sql:
+        "WITH target_matches AS (" +
+        "SELECT json_extract(value,'$.id') AS target_match_id," +
+        "json_extract(value,'$.kickoff_at') AS target_kickoff_at," +
+        "json_extract(value,'$.country') AS target_country," +
+        "json_extract(value,'$.competition') AS target_competition," +
+        "json_extract(value,'$.home_team') AS target_home_team," +
+        "json_extract(value,'$.away_team') AS target_away_team," +
+        "json_extract(value,'$.kickoff_from') AS target_kickoff_from," +
+        "json_extract(value,'$.kickoff_to') AS target_kickoff_to " +
+        "FROM json_each(?)" +
+        ") " +
+        "SELECT t.target_match_id,t.target_kickoff_at,t.target_country,t.target_competition," +
+        "t.target_home_team,t.target_away_team," +
+        "m.id AS odds_match_id,m.source AS odds_match_source,m.external_id AS odds_match_external_id," +
+        "m.country AS odds_country,m.competition AS odds_competition," +
+        "m.home_team AS odds_home_team,m.away_team AS odds_away_team,m.kickoff_at AS odds_kickoff_at " +
+        "FROM target_matches t " +
+        "CROSS JOIN matches m INDEXED BY matches_owner_kickoff_idx " +
+        "WHERE m.owner_id=? AND m.kickoff_at>=t.target_kickoff_from AND m.kickoff_at<=t.target_kickoff_to " +
+        "AND m.id IS NOT t.target_match_id " +
+        "AND lower(trim(COALESCE(m.source,''))) NOT IN ('api-football-global-history','api-football-history') " +
+        "AND trim(COALESCE(m.country,''))<>'' AND trim(COALESCE(m.competition,''))<>'' " +
+        "AND trim(COALESCE(m.home_team,''))<>'' AND trim(COALESCE(m.away_team,''))<>'' " +
+        "AND EXISTS (SELECT 1 FROM (" +
+        "SELECT LOWER(TRIM(o.provider)) AS provider_key,LOWER(TRIM(o.bookmaker)) AS bookmaker_key," +
+        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='1' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_1," +
+        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='X' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_x," +
+        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='2' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_2 " +
+        "FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+        "WHERE o.owner_id=m.owner_id AND o.match_id=m.id " +
+        "AND o.mapped_market='1X2' AND LOWER(TRIM(o.phase))='prematch' AND o.suspended=0 AND o.odds>1 AND o.odds<=1000 " +
+        "AND UPPER(TRIM(o.mapped_selection)) IN ('1','X','2') " +
+        "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
+        "AND TRIM(COALESCE(o.provider,''))<>'' " +
+        "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+        "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
+        "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(t.target_kickoff_at,'-14 days') " +
+        "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(t.target_kickoff_at) " +
+        "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) " +
+        "HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3" +
+        ") quote_triplet " +
+        "WHERE timestamp_1 IS NOT NULL AND timestamp_x IS NOT NULL AND timestamp_2 IS NOT NULL " +
+        "AND julianday(MAX(timestamp_1,timestamp_x,timestamp_2))-julianday(MIN(timestamp_1,timestamp_x,timestamp_2))<=1.0/24.0) " +
+        "LIMIT 4001",
+      bindings: [JSON.stringify(chunk), safeOwner],
+    });
+  }
+  return queries;
+}
+
+export interface GlobalOwnerOddsMatchCandidateReadResult {
+  rows: GlobalOwnerOddsMatchCandidateRow[];
+  truncated_batches: number;
+}
+
+/** Read the bounded owner-scoped ODDS match candidates using the kickoff index. */
+export async function readGlobalOwnerOddsMatchCandidates(
+  db: D1DatabaseBinding,
+  queries: Array<{ sql: string; bindings: string[] }>,
+): Promise<GlobalOwnerOddsMatchCandidateReadResult> {
+  const output: GlobalOwnerOddsMatchCandidateRow[] = [];
+  let truncatedBatches = 0;
+  const statements = queries.map(query => db.prepare(query.sql).bind(...query.bindings));
+  for (let offset = 0; offset < statements.length; offset += 20) {
+    const batch = statements.slice(offset, offset + 20);
+    const results = await db.batch(batch);
+    if (results.length !== batch.length || results.some(result => result.success !== true)) {
+      throw new Error("GLOBAL_G3_ODDS_MATCH_CANDIDATE_BATCH_FAILED");
+    }
+    for (const result of results) {
+      const rows = (result.results ?? []) as unknown as GlobalOwnerOddsMatchCandidateRow[];
+      if (rows.length >= 4001) truncatedBatches += 1;
+      output.push(...rows);
+    }
+  }
+  return { rows: output, truncated_batches: truncatedBatches };
+}
+
+export interface GlobalOwnerOddsMatchLinkResult {
+  oddsMatchIdsByTarget: Map<string, string[]>;
+  candidate_rows_read: number;
+  target_matches_linked: number;
+  ambiguous_targets: number;
+  rejected_scope_candidates: number;
+  rejected_home_team_candidates: number;
+  rejected_away_team_candidates: number;
+  rejected_kickoff_candidates: number;
+  candidate_rows_truncated: boolean;
+}
+
+/**
+ * Resolve candidates with the same conservative scope/team/time matching used
+ * by the D1 cross-provider fixture importer. A target with zero or multiple
+ * canonical ODDS matches is not linked. A canonical ODDS match cannot be
+ * reused for two different history targets.
+ */
+export function resolveGlobalOwnerOddsMatchLinks(
+  targets: GlobalOwnerOddsMatchCandidateTarget[],
+  candidates: GlobalOwnerOddsMatchCandidateRow[],
+  candidateRowsTruncated = false,
+): GlobalOwnerOddsMatchLinkResult {
+  const targetById = new Map(targets.map(target => [String(target.id), target]));
+  const byTarget = new Map<string, Set<string>>();
+  const ambiguous = new Set<string>();
+  let rejectedScope = 0;
+  let rejectedHome = 0;
+  let rejectedAway = 0;
+  let rejectedKickoff = 0;
+  // The SQL reads one row beyond its hard cap. If the cap was reached, do not
+  // resolve any partial candidate set because a second match may be hidden.
+  if (candidateRowsTruncated) {
+    return {
+      oddsMatchIdsByTarget: new Map(),
+      candidate_rows_read: candidates.length,
+      target_matches_linked: 0,
+      ambiguous_targets: 0,
+      rejected_scope_candidates: 0,
+      rejected_home_team_candidates: 0,
+      rejected_away_team_candidates: 0,
+      rejected_kickoff_candidates: 0,
+      candidate_rows_truncated: true,
+    };
+  }
+
+  for (const candidate of candidates) {
+    const targetId = String(candidate.target_match_id ?? "").trim();
+    const target = targetById.get(targetId);
+    const oddsMatchId = String(candidate.odds_match_id ?? "").trim();
+    if (!target || !oddsMatchId) continue;
+    if (!sameFixtureCompetitionScope(target, candidate.odds_country, candidate.odds_competition)) {
+      rejectedScope += 1;
+      continue;
+    }
+    if (!teamNamesMatch(target.home_team, candidate.odds_home_team)) {
+      rejectedHome += 1;
+      continue;
+    }
+    if (!teamNamesMatch(target.away_team, candidate.odds_away_team)) {
+      rejectedAway += 1;
+      continue;
+    }
+    const targetKickoff = Date.parse(target.kickoff_at);
+    const oddsKickoff = Date.parse(candidate.odds_kickoff_at);
+    if (!Number.isFinite(targetKickoff) || !Number.isFinite(oddsKickoff) ||
+        Math.abs(targetKickoff - oddsKickoff) > 4 * 60 * 60 * 1000) {
+      rejectedKickoff += 1;
+      continue;
+    }
+    const ids = byTarget.get(targetId) ?? new Set<string>();
+    ids.add(oddsMatchId);
+    byTarget.set(targetId, ids);
+  }
+
+  const links = new Map<string, string[]>();
+  for (const [targetId, ids] of byTarget) {
+    if (ids.size === 1) links.set(targetId, [...ids]);
+    else if (ids.size > 1) ambiguous.add(targetId);
+  }
+
+  const targetsByOddsMatch = new Map<string, string[]>();
+  for (const [targetId, ids] of links) {
+    for (const oddsMatchId of ids) {
+      const matchedTargets = targetsByOddsMatch.get(oddsMatchId) ?? [];
+      matchedTargets.push(targetId);
+      targetsByOddsMatch.set(oddsMatchId, matchedTargets);
+    }
+  }
+  for (const [oddsMatchId, matchedTargets] of targetsByOddsMatch) {
+    if (matchedTargets.length <= 1) continue;
+    for (const targetId of matchedTargets) {
+      links.delete(targetId);
+      ambiguous.add(targetId);
+    }
+  }
+
+  return {
+    oddsMatchIdsByTarget: links,
+    candidate_rows_read: candidates.length,
+    target_matches_linked: links.size,
+    ambiguous_targets: ambiguous.size,
+    rejected_scope_candidates: rejectedScope,
+    rejected_home_team_candidates: rejectedHome,
+    rejected_away_team_candidates: rejectedAway,
+    rejected_kickoff_candidates: rejectedKickoff,
+    candidate_rows_truncated: false,
+  };
+}
+
 export function buildGlobalOwnerMarketQuoteQueries(
   ownerId: string,
   targetsOrMatchIds: Array<string | GlobalOwnerMarketQuoteTarget>,
@@ -60,11 +322,15 @@ export function buildGlobalOwnerMarketQuoteQueries(
     const target = typeof value === "string" ? { id: value } : value;
     const id = String(target.id ?? "").trim();
     if (!id) continue;
+    const oddsMatchIds = [...new Set((target.odds_match_ids ?? [])
+      .map(value => String(value ?? "").trim())
+      .filter(value => value && value !== id))];
     unique.set(id, {
       id,
       external_id: String(target.external_id ?? "").trim() || null,
       source: String(target.source ?? "").trim() || null,
       kickoff_at: String(target.kickoff_at ?? "").trim() || null,
+      odds_match_ids: oddsMatchIds,
     });
   }
   const targets = [...unique.values()];
@@ -78,12 +344,14 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "SELECT json_extract(value,'$.id') AS target_match_id," +
         "json_extract(value,'$.external_id') AS target_external_id," +
         "json_extract(value,'$.source') AS target_source," +
-        "json_extract(value,'$.kickoff_at') AS target_kickoff_at " +
+        "json_extract(value,'$.kickoff_at') AS target_kickoff_at," +
+        "json_extract(value,'$.odds_match_ids') AS target_odds_match_ids " +
         "FROM json_each(?)" +
         "), matched_quotes AS (" +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,0 AS matched_via_provider_fixture_id " +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at," +
+        "0 AS matched_via_odds_match_metadata,0 AS matched_via_provider_fixture_id " +
         "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
         "INNER JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
         "WHERE o.owner_id=? AND o.match_id=t.target_match_id " +
@@ -95,11 +363,27 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,1 AS matched_via_provider_fixture_id " +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at," +
+        "1 AS matched_via_odds_match_metadata,0 AS matched_via_provider_fixture_id " +
         "FROM target_matches t " +
-        "CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx " +
+        "CROSS JOIN json_each(t.target_odds_match_ids) odds_match " +
+        "CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+        "WHERE o.owner_id=? AND o.match_id=odds_match.value " +
+        "AND o.match_id IS NOT t.target_match_id " +
+        "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
+        "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
+        "AND TRIM(COALESCE(o.provider,''))<>'' " +
+        "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+        "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
+        "UNION ALL " +
+        "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
+        "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at," +
+        "0 AS matched_via_odds_match_metadata,1 AS matched_via_provider_fixture_id " +
+        "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx " +
         "WHERE t.target_source='API-Football-Global-History' " +
-        "AND o.owner_id=? AND o.provider IN ('MoviOdds','API-Football') " +
+        "AND json_array_length(t.target_odds_match_ids)=0 " +
+        "AND o.owner_id=? AND o.provider='API-Football' " +
         "AND o.provider_fixture_id=t.target_external_id " +
         "AND o.match_id IS NOT t.target_match_id " +
         "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
@@ -111,7 +395,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "SELECT * FROM matched_quotes " +
         "ORDER BY match_id,provider,bookmaker,COALESCE(price_timestamp,provider_polled_at,captured_at) DESC " +
         "LIMIT 4000",
-      bindings: [JSON.stringify(chunk), safeOwner, safeOwner],
+      bindings: [JSON.stringify(chunk), safeOwner, safeOwner, safeOwner],
     });
   }
   return queries;
