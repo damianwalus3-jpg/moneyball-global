@@ -105,6 +105,8 @@ describe("OddsPapi historical G3 1X2", () => {
         historyPrice(2.0, 48),
         { createdAt: new Date(Date.parse(kickoff) + 60_000).toISOString(), price: 2.2, active: false },
       ],
+      draw: [historyPrice(3.2, 47.5)],
+      away: [historyPrice(3.7, 47)],
     }), "id-fixture-1", kickoff, market, ["bwin.be"]);
     expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.0);
     expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(48));
