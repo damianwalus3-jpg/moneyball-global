@@ -23,9 +23,11 @@ export interface CouponLegOddsSnapshotInput {
   capturedAt: string;
   providerPolledAt?: string | null;
   priceTimestamp?: string | null;
+  sourceUrl?: string | null;
   phase: string;
   suspended: boolean;
   scanScope: "europe" | "global";
+  nowMs?: number;
 }
 
 export interface CouponLegOddsSnapshot {
@@ -36,11 +38,15 @@ export interface CouponLegOddsSnapshot {
   odds_captured_at: string;
   odds_provider_polled_at: string | null;
   odds_price_timestamp: string | null;
+  odds_source_url: string | null;
   odds_snapshot_policy: "GLOBAL_FIRST_CONFIRMED_IMMUTABLE" | "SAME_SCAN_DECISION_SNAPSHOT";
 }
 
-/** Copy one accepted scan quote into the coupon leg's permanent decision record. */
+/** Copy one accepted scan quote into the coupon leg's permanent decision record.
+ * The observation may be old; it must never be future-dated, unconfirmed or suspended.
+ */
 export function buildCouponLegOddsSnapshot(input: CouponLegOddsSnapshotInput): CouponLegOddsSnapshot {
+  const nowMs = input.nowMs ?? Date.now();
   const odds = Number(input.odds);
   const provider = String(input.provider ?? "").trim();
   const bookmaker = String(input.bookmaker ?? "").trim();
@@ -49,16 +55,25 @@ export function buildCouponLegOddsSnapshot(input: CouponLegOddsSnapshotInput): C
   const phase = String(input.phase ?? "").trim().toLowerCase();
   const providerPolledAt = String(input.providerPolledAt ?? "").trim();
   const priceTimestamp = String(input.priceTimestamp ?? "").trim();
+  const sourceUrl = String(input.sourceUrl ?? "").trim();
   const manual = provider.toLowerCase() === "manual";
-  if (!Number.isFinite(odds) || odds <= 1 || !provider || !bookmaker || !quoteId ||
-      !Number.isFinite(Date.parse(capturedAt)) || phase !== "prematch" || input.suspended) {
+  const capturedMs = Date.parse(capturedAt);
+  const polledMs = Date.parse(providerPolledAt);
+  const priceMs = Date.parse(priceTimestamp);
+  if (!Number.isFinite(odds) || odds <= 1 || !provider || /tipsaudit|fair.?market|strikerapi/i.test(provider) ||
+      !bookmaker || /^(unknown|n\/a|none|null)$/i.test(bookmaker) || !quoteId ||
+      !Number.isFinite(capturedMs) || capturedMs > nowMs || phase !== "prematch" || input.suspended) {
     throw new Error("Nie można zamrozić niepotwierdzonego lub nieprawidłowego kursu kuponu.");
   }
-  if (!manual && (
-      !Number.isFinite(Date.parse(providerPolledAt)) ||
-      !Number.isFinite(Date.parse(priceTimestamp))
-  )) {
-    throw new Error("Kurs dostawcy nie ma kompletnych znaczników czasu; snapshot nie został zapisany.");
+  if (manual) {
+    if (!/^https?:\/\/[^\s]+$/i.test(sourceUrl)) {
+      throw new Error("Ręczny kurs wymaga zapisania źródłowego adresu URL.");
+    }
+  } else if (
+    !Number.isFinite(polledMs) || polledMs > nowMs ||
+    !Number.isFinite(priceMs) || priceMs > nowMs
+  ) {
+    throw new Error("Kurs dostawcy nie ma kompletnych, nieprzyszłych znaczników czasu; snapshot nie został zapisany.");
   }
   return {
     odds,
@@ -68,6 +83,7 @@ export function buildCouponLegOddsSnapshot(input: CouponLegOddsSnapshotInput): C
     odds_captured_at: capturedAt,
     odds_provider_polled_at: providerPolledAt || null,
     odds_price_timestamp: priceTimestamp || null,
+    odds_source_url: sourceUrl || null,
     odds_snapshot_policy: input.scanScope === "global"
       ? "GLOBAL_FIRST_CONFIRMED_IMMUTABLE"
       : "SAME_SCAN_DECISION_SNAPSHOT",
