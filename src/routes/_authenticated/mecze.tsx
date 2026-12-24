@@ -30,6 +30,10 @@ export const Route=createFileRoute("/_authenticated/mecze")({
 });
 type R=Record<string,unknown>;
 function val(v:unknown,fallback="—"){return v==null||v===""?fallback:String(v);}
+function formatG3Metric(value:number|null|undefined,asPercent=false){
+ if(value==null||!Number.isFinite(value))return "—";
+ return asPercent?value.toFixed(1)+"%":value.toFixed(4);
+}
 function archiveErrorLabel(code:string|null|undefined){
  const labels:Record<string,string>={
   AUTHENTICATION_ERROR:"API-Football odrzuciło klucz serwera.",
@@ -757,6 +761,29 @@ function Mecze(){
      <span>Archiwum użyte wyłącznie jako historia modelu: {globalG3.shared_archive_history_rows_read}</span>
      <span>Próba ucięta: {globalG3.source_rows_truncated?"TAK":"nie"}</span>
     </div>
+     <div className="mt-3 rounded-lg border border-border p-3">
+      <div className="font-semibold text-sm">Jakość prognoz · model kontra baseline i rynek</div>
+      <p className="mt-1 text-[11px] text-muted-foreground">Brier, log loss i ECE są lepsze, gdy są niższe. Trafność jest lepsza, gdy jest wyższa. Brak danych rynkowych pozostaje oznaczony jako „—”, a nie jest uzupełniany estymacją.</p>
+      <div className="mt-3 grid grid-cols-4 gap-2 border-b border-border pb-2 text-[10px] font-semibold text-muted-foreground">
+       <span>Walidacja</span><span>Model</span><span>Baseline</span><span>Rynek</span>
+      </div>
+      {([
+       ["Trafność",formatG3Metric(globalG3.validation.model.accuracy_percent,true),formatG3Metric(globalG3.validation.baseline.accuracy_percent,true),formatG3Metric(globalG3.market_implied_comparison.validation.accuracy_percent,true)],
+       ["Brier",formatG3Metric(globalG3.validation.model.brier_score),formatG3Metric(globalG3.validation.baseline.brier_score),formatG3Metric(globalG3.market_implied_comparison.validation.brier_score)],
+       ["Log loss",formatG3Metric(globalG3.validation.model.log_loss),formatG3Metric(globalG3.validation.baseline.log_loss),formatG3Metric(globalG3.market_implied_comparison.validation.log_loss)],
+       ["ECE",formatG3Metric(globalG3.validation.model.top_label_ece),formatG3Metric(globalG3.validation.baseline.top_label_ece),formatG3Metric(globalG3.market_implied_comparison.validation.top_label_ece)],
+      ] as const).map(row=><div key={"validation-"+row[0]} className="grid grid-cols-4 gap-2 border-b border-border/60 py-1.5 text-xs last:border-0"><span className="text-muted-foreground">{row[0]}</span><strong className="num">{row[1]}</strong><span className="num">{row[2]}</span><span className="num">{row[3]}</span></div>)}
+      <div className="mt-3 grid grid-cols-4 gap-2 border-b border-border pb-2 text-[10px] font-semibold text-muted-foreground">
+       <span>Nietykany holdout</span><span>Model</span><span>Baseline</span><span>Rynek</span>
+      </div>
+      {([
+       ["Trafność",formatG3Metric(globalG3.untouched_holdout.model.accuracy_percent,true),formatG3Metric(globalG3.untouched_holdout.baseline.accuracy_percent,true),formatG3Metric(globalG3.market_implied_comparison.untouched_holdout.accuracy_percent,true)],
+       ["Brier",formatG3Metric(globalG3.untouched_holdout.model.brier_score),formatG3Metric(globalG3.untouched_holdout.baseline.brier_score),formatG3Metric(globalG3.market_implied_comparison.untouched_holdout.brier_score)],
+       ["Log loss",formatG3Metric(globalG3.untouched_holdout.model.log_loss),formatG3Metric(globalG3.untouched_holdout.baseline.log_loss),formatG3Metric(globalG3.market_implied_comparison.untouched_holdout.log_loss)],
+       ["ECE",formatG3Metric(globalG3.untouched_holdout.model.top_label_ece),formatG3Metric(globalG3.untouched_holdout.baseline.top_label_ece),formatG3Metric(globalG3.market_implied_comparison.untouched_holdout.top_label_ece)],
+      ] as const).map(row=><div key={"holdout-"+row[0]} className="grid grid-cols-4 gap-2 border-b border-border/60 py-1.5 text-xs last:border-0"><span className="text-muted-foreground">{row[0]}</span><strong className="num">{row[1]}</strong><span className="num">{row[2]}</span><span className="num">{row[3]}</span></div>)}
+      <div className="mt-2 text-[10px] text-muted-foreground">Próba rynkowa: walidacja {globalG3.market_implied_comparison.validation.sample} · holdout {globalG3.market_implied_comparison.untouched_holdout.sample} · źródło: zapisany wcześniej konsensus kompletnych kursów 1X2 tego właściciela.</div>
+     </div>
     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Warunki modelu: minimum 4 wcześniejsze mecze każdej drużyny, ten sam kraj i dokładne rozgrywki, wyłącznie historia sprzed kickoffu, maksymalnie {globalG3.policy.team_history_max} ostatnich spotkań na drużynę. Publiczne archiwum nie zwiększa liczby właścicielskich celów ani nie zastępuje wyników do rozliczenia.</p>
     <p className="mt-1 text-[11px] text-muted-foreground">Raport odświeżony: {when(globalValidationQuery.data.generated_at)} · źródła kursów historycznych: tylko zapisane wcześniej kursy właściciela.</p>
    </div>}
