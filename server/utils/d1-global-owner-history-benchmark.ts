@@ -190,6 +190,10 @@ export interface GlobalOwnerOddsMatchLinkResult {
   candidate_rows_read: number;
   target_matches_linked: number;
   ambiguous_targets: number;
+  rejected_scope_candidates: number;
+  rejected_home_team_candidates: number;
+  rejected_away_team_candidates: number;
+  rejected_kickoff_candidates: number;
   candidate_rows_truncated: boolean;
 }
 
@@ -207,6 +211,10 @@ export function resolveGlobalOwnerOddsMatchLinks(
   const targetById = new Map(targets.map(target => [String(target.id), target]));
   const byTarget = new Map<string, Set<string>>();
   const ambiguous = new Set<string>();
+  let rejectedScope = 0;
+  let rejectedHome = 0;
+  let rejectedAway = 0;
+  let rejectedKickoff = 0;
   // The SQL reads one row beyond its hard cap. If the cap was reached, do not
   // resolve any partial candidate set because a second match may be hidden.
   if (candidateRowsTruncated) {
@@ -215,6 +223,10 @@ export function resolveGlobalOwnerOddsMatchLinks(
       candidate_rows_read: candidates.length,
       target_matches_linked: 0,
       ambiguous_targets: 0,
+      rejected_scope_candidates: 0,
+      rejected_home_team_candidates: 0,
+      rejected_away_team_candidates: 0,
+      rejected_kickoff_candidates: 0,
       candidate_rows_truncated: true,
     };
   }
@@ -224,13 +236,25 @@ export function resolveGlobalOwnerOddsMatchLinks(
     const target = targetById.get(targetId);
     const oddsMatchId = String(candidate.odds_match_id ?? "").trim();
     if (!target || !oddsMatchId) continue;
-    if (!sameFixtureCompetitionScope(target, candidate.odds_country, candidate.odds_competition)) continue;
-    if (!teamNamesMatch(target.home_team, candidate.odds_home_team) ||
-        !teamNamesMatch(target.away_team, candidate.odds_away_team)) continue;
+    if (!sameFixtureCompetitionScope(target, candidate.odds_country, candidate.odds_competition)) {
+      rejectedScope += 1;
+      continue;
+    }
+    if (!teamNamesMatch(target.home_team, candidate.odds_home_team)) {
+      rejectedHome += 1;
+      continue;
+    }
+    if (!teamNamesMatch(target.away_team, candidate.odds_away_team)) {
+      rejectedAway += 1;
+      continue;
+    }
     const targetKickoff = Date.parse(target.kickoff_at);
     const oddsKickoff = Date.parse(candidate.odds_kickoff_at);
     if (!Number.isFinite(targetKickoff) || !Number.isFinite(oddsKickoff) ||
-        Math.abs(targetKickoff - oddsKickoff) > 4 * 60 * 60 * 1000) continue;
+        Math.abs(targetKickoff - oddsKickoff) > 4 * 60 * 60 * 1000) {
+      rejectedKickoff += 1;
+      continue;
+    }
     const ids = byTarget.get(targetId) ?? new Set<string>();
     ids.add(oddsMatchId);
     byTarget.set(targetId, ids);
@@ -263,6 +287,10 @@ export function resolveGlobalOwnerOddsMatchLinks(
     candidate_rows_read: candidates.length,
     target_matches_linked: links.size,
     ambiguous_targets: ambiguous.size,
+    rejected_scope_candidates: rejectedScope,
+    rejected_home_team_candidates: rejectedHome,
+    rejected_away_team_candidates: rejectedAway,
+    rejected_kickoff_candidates: rejectedKickoff,
     candidate_rows_truncated: false,
   };
 }
