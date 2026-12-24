@@ -344,12 +344,12 @@ jobs:
           match_plan = details(os.environ["D1_G3_MATCH_PLAN"])
           fixture_plan = details(os.environ["D1_G3_FIXTURE_PLAN"])
           required = (
-              (match_plan, "provider_odds_owner_match_capture_idx"),
-              (fixture_plan, "provider_odds_owner_provider_fixture_idx"),
+              (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?"),
+              (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?"),
           )
-          for plan, index_name in required:
-              if index_name not in plan or "SEARCH provider_odds" not in plan or "SCAN provider_odds" in plan:
-                  raise SystemExit(f"FAIL: GLOBAL G3 quote lookup lacks selective index {index_name}: {plan}")
+          for plan, index_name, expected_lookup in required:
+              if index_name not in plan or "SEARCH provider_odds" not in plan or "SCAN provider_odds" in plan or expected_lookup not in plan:
+                  raise SystemExit(f"FAIL: GLOBAL G3 quote lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
           print("PASS: G3 exact match_id and provider_fixture_id lookups both use selective owner indexes; no provider_odds table scan")
           PY
         env:
