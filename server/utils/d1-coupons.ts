@@ -24,6 +24,7 @@ export interface CouponLegOddsSnapshotInput {
   providerPolledAt?: string | null;
   priceTimestamp?: string | null;
   sourceUrl?: string | null;
+  kickoffAt: string;
   phase: string;
   suspended: boolean;
   scanScope: "europe" | "global";
@@ -56,13 +57,17 @@ export function buildCouponLegOddsSnapshot(input: CouponLegOddsSnapshotInput): C
   const providerPolledAt = String(input.providerPolledAt ?? "").trim();
   const priceTimestamp = String(input.priceTimestamp ?? "").trim();
   const sourceUrl = String(input.sourceUrl ?? "").trim();
+  const kickoffAt = String(input.kickoffAt ?? "").trim();
+  const kickoffMs = Date.parse(kickoffAt);
   const manual = provider.toLowerCase() === "manual";
   const capturedMs = Date.parse(capturedAt);
   const polledMs = Date.parse(providerPolledAt);
   const priceMs = Date.parse(priceTimestamp);
   if (!Number.isFinite(odds) || odds <= 1 || !provider || /tipsaudit|fair.?market|strikerapi/i.test(provider) ||
       !bookmaker || /^(unknown|n\/a|none|null)$/i.test(bookmaker) || !quoteId ||
-      !Number.isFinite(capturedMs) || capturedMs > nowMs || phase !== "prematch" || input.suspended) {
+      !Number.isFinite(capturedMs) || capturedMs > nowMs ||
+      !Number.isFinite(kickoffMs) || capturedMs >= kickoffMs ||
+      phase !== "prematch" || input.suspended) {
     throw new Error("Nie można zamrozić niepotwierdzonego lub nieprawidłowego kursu kuponu.");
   }
   if (manual) {
@@ -70,8 +75,8 @@ export function buildCouponLegOddsSnapshot(input: CouponLegOddsSnapshotInput): C
       throw new Error("Ręczny kurs wymaga zapisania źródłowego adresu URL.");
     }
   } else if (
-    !Number.isFinite(polledMs) || polledMs > nowMs ||
-    !Number.isFinite(priceMs) || priceMs > nowMs
+    !Number.isFinite(polledMs) || polledMs > nowMs || polledMs >= kickoffMs ||
+    !Number.isFinite(priceMs) || priceMs > nowMs || priceMs >= kickoffMs
   ) {
     throw new Error("Kurs dostawcy nie ma kompletnych, nieprzyszłych znaczników czasu; snapshot nie został zapisany.");
   }
