@@ -420,8 +420,9 @@ describe("owner-scoped historical prematch market evidence", () => {
       candidate("wrong-country",{odds_country:"Scotland"}),
       candidate("wrong-competition",{odds_competition:"Championship"}),
       candidate("wrong-both",{odds_country:"Scotland",odds_competition:"Championship"}),
-      candidate("wrong-home",{odds_home_team:"Manchester City"}),
-      candidate("wrong-away",{odds_away_team:"Manchester City"}),
+      // Unrelated same-time matches must be classified by teams first, not as scope mismatches.
+      candidate("wrong-home",{odds_country:"World",odds_competition:"UEFA Nations League",odds_home_team:"Manchester City"}),
+      candidate("wrong-away",{odds_country:"Scotland",odds_competition:"Championship",odds_away_team:"Manchester City"}),
       candidate("wrong-time",{odds_kickoff_at:"2026-10-10T17:00:01.000Z"}),
     ]);
     expect(linked.oddsMatchIdsByTarget.get("history-1")).toEqual(["odds-1"]);
@@ -438,6 +439,8 @@ describe("owner-scoped historical prematch market evidence", () => {
     ]);
     expect(linked.rejected_home_team_candidates).toBe(1);
     expect(linked.rejected_away_team_candidates).toBe(1);
+    // The unrelated rows above carry country/competition mismatches too, but
+    // are not included in scope mismatch counts because the teams fail first.
     expect(linked.rejected_kickoff_candidates).toBe(1);
 
     const ambiguous = resolveGlobalOwnerOddsMatchLinks([target],[candidate("odds-1"),candidate("odds-2")]);

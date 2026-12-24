@@ -283,6 +283,26 @@ export function resolveGlobalOwnerOddsMatchLinks(
     const target = targetById.get(targetId);
     const oddsMatchId = String(candidate.odds_match_id ?? "").trim();
     if (!target || !oddsMatchId) continue;
+    // Candidate rows share only an owner and a broad kickoff window. First
+    // prove ordered home/away teams and precise kickoff; only then compare
+    // country/competition. Otherwise unrelated matches at the same hour are
+    // misleadingly counted as scope mismatches.
+    if (!teamNamesMatch(target.home_team, candidate.odds_home_team)) {
+      rejectedHome += 1;
+      continue;
+    }
+    if (!teamNamesMatch(target.away_team, candidate.odds_away_team)) {
+      rejectedAway += 1;
+      continue;
+    }
+    const targetKickoff = Date.parse(target.kickoff_at);
+    const oddsKickoff = Date.parse(candidate.odds_kickoff_at);
+    if (!Number.isFinite(targetKickoff) || !Number.isFinite(oddsKickoff) ||
+        Math.abs(targetKickoff - oddsKickoff) > 4 * 60 * 60 * 1000) {
+      rejectedKickoff += 1;
+      continue;
+    }
+
     const targetCountryKey = normalizeGlobalOwnerOddsScopeLabel(target.country);
     const oddsCountryKey = normalizeGlobalOwnerOddsScopeLabel(candidate.odds_country);
     const targetCompetitionKey = normalizeGlobalOwnerOddsScopeLabel(target.competition);
@@ -310,21 +330,6 @@ export function resolveGlobalOwnerOddsMatchLinks(
       const existing = scopeMismatchCounts.get(sampleKey);
       if (existing) existing.count += 1;
       else scopeMismatchCounts.set(sampleKey, { ...sample, count: 1 });
-      continue;
-    }
-    if (!teamNamesMatch(target.home_team, candidate.odds_home_team)) {
-      rejectedHome += 1;
-      continue;
-    }
-    if (!teamNamesMatch(target.away_team, candidate.odds_away_team)) {
-      rejectedAway += 1;
-      continue;
-    }
-    const targetKickoff = Date.parse(target.kickoff_at);
-    const oddsKickoff = Date.parse(candidate.odds_kickoff_at);
-    if (!Number.isFinite(targetKickoff) || !Number.isFinite(oddsKickoff) ||
-        Math.abs(targetKickoff - oddsKickoff) > 4 * 60 * 60 * 1000) {
-      rejectedKickoff += 1;
       continue;
     }
     const ids = byTarget.get(targetId) ?? new Set<string>();
