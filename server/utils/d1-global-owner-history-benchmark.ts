@@ -461,6 +461,301 @@ export function resolveGlobalOwnerOddsMatchLinks(
   };
 }
 
+export interface GlobalOwnerOddsArchiveMatchRow {
+  odds_match_id: string;
+  odds_match_source: string;
+  odds_match_external_id: string;
+  odds_country: string;
+  odds_competition: string;
+  odds_home_team: string;
+  odds_away_team: string;
+  odds_kickoff_at: string;
+}
+
+export interface GlobalOwnerOddsArchiveReadResult {
+  rows: GlobalOwnerOddsArchiveMatchRow[];
+  truncated: boolean;
+}
+
+/**
+ * Read the complete owner-scoped ODDS match universe that has at least one
+ * valid same-provider/bookmaker prematch 1X2 triplet. Do not limit the search
+ * to matches near a target kickoff: first find the actual ordered team pair,
+ * then verify country, competition and kickoff in the resolver.
+ */
+export function buildGlobalOwnerOddsArchiveMatchQueries(
+  ownerId: string,
+): Array<{ sql: string; bindings: string[] }> {
+  const safeOwner = String(ownerId ?? "").trim();
+  if (!safeOwner) return [];
+  return [{
+    sql:
+      "SELECT m.id AS odds_match_id,m.source AS odds_match_source,m.external_id AS odds_match_external_id," +
+      "m.country AS odds_country,m.competition AS odds_competition," +
+      "m.home_team AS odds_home_team,m.away_team AS odds_away_team,m.kickoff_at AS odds_kickoff_at " +
+      "FROM matches m INDEXED BY matches_owner_kickoff_idx " +
+      "WHERE m.owner_id=? AND m.kickoff_at IS NOT NULL " +
+      "AND lower(trim(COALESCE(m.source,''))) NOT IN ('api-football-global-history','api-football-history') " +
+      "AND trim(COALESCE(m.country,''))<>'' AND trim(COALESCE(m.competition,''))<>'' " +
+      "AND trim(COALESCE(m.home_team,''))<>'' AND trim(COALESCE(m.away_team,''))<>'' " +
+      "AND EXISTS (SELECT 1 FROM (" +
+      "SELECT LOWER(TRIM(o.provider)) AS provider_key,LOWER(TRIM(o.bookmaker)) AS bookmaker_key," +
+      "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='1' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_1," +
+      "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='X' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_x," +
+      "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='2' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_2 " +
+      "FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
+      "WHERE o.owner_id=m.owner_id AND o.match_id=m.id " +
+      "AND o.mapped_market='1X2' AND LOWER(TRIM(o.phase))='prematch' AND o.suspended=0 AND o.odds>1 AND o.odds<=1000 " +
+      "AND UPPER(TRIM(o.mapped_selection)) IN ('1','X','2') " +
+      "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
+      "AND TRIM(COALESCE(o.provider,''))<>'' " +
+      "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+      "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
+      "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(m.kickoff_at,'-14 days') " +
+      "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(m.kickoff_at) " +
+      "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) " +
+      "HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3" +
+      ") quote_triplet " +
+      "WHERE timestamp_1 IS NOT NULL AND timestamp_x IS NOT NULL AND timestamp_2 IS NOT NULL " +
+      "AND julianday(MAX(timestamp_1,timestamp_x,timestamp_2))-julianday(MIN(timestamp_1,timestamp_x,timestamp_2))<=1.0/24.0) " +
+      "ORDER BY m.kickoff_at ASC,m.id ASC LIMIT 20001",
+    bindings: [safeOwner],
+  }];
+}
+
+/** Execute the archive-wide read once, with a sentinel row to fail closed. */
+export async function readGlobalOwnerOddsArchiveMatches(
+  db: D1DatabaseBinding,
+  queries: Array<{ sql: string; bindings: string[] }>,
+): Promise<GlobalOwnerOddsArchiveReadResult> {
+  const output: GlobalOwnerOddsArchiveMatchRow[] = [];
+  if (!queries.length) return { rows: output, truncated: false };
+  const statements = queries.map(query => db.prepare(query.sql).bind(...query.bindings));
+  for (let offset = 0; offset < statements.length; offset += 20) {
+    const batch = statements.slice(offset, offset + 20);
+    const results = await db.batch(batch);
+    if (results.length !== batch.length || results.some(result => result.success !== true)) {
+      throw new Error("GLOBAL_G3_ODDS_ARCHIVE_MATCH_READ_FAILED");
+    }
+    for (const result of results) {
+      output.push(...((result.results ?? []) as unknown as GlobalOwnerOddsArchiveMatchRow[]));
+    }
+  }
+  return { rows: output, truncated: output.length >= 20001 };
+}
+
+export interface GlobalOwnerOddsKickoffMismatchSample {
+  target_home_team: string;
+  target_away_team: string;
+  odds_home_team: string;
+  odds_away_team: string;
+  target_country: string;
+  odds_country: string;
+  target_competition: string;
+  odds_competition: string;
+  kickoff_delta_hours: number;
+  odds_kickoff_at: string;
+  count: number;
+}
+
+export interface GlobalOwnerOddsArchiveLinkResult {
+  oddsMatchIdsByTarget: Map<string, string[]>;
+  archive_match_rows_read: number;
+  team_pair_candidates: number;
+  scope_match_candidates: number;
+  scope_mismatch_candidates: number;
+  country_mismatch_candidates: number;
+  competition_mismatch_candidates: number;
+  kickoff_mismatch_candidates: number;
+  target_matches_linked: number;
+  ambiguous_targets: number;
+  team_name_mismatch_samples: GlobalOwnerOddsTeamNameMismatchSample[];
+  scope_mismatch_samples: GlobalOwnerOddsScopeMismatchSample[];
+  kickoff_mismatch_samples: GlobalOwnerOddsKickoffMismatchSample[];
+  archive_matches_truncated: boolean;
+}
+
+/**
+ * Reconcile the entire owner-scoped odds archive by ordered home/away team
+ * identity first. Only then validate country/competition and kickoff (±4h).
+ * Each target must map to exactly one ODDS match and each ODDS match may be
+ * used by only one target. No date-only or partial-team links are accepted.
+ */
+export function resolveGlobalOwnerOddsArchiveLinks(
+  targets: GlobalOwnerOddsMatchCandidateTarget[],
+  archiveMatches: GlobalOwnerOddsArchiveMatchRow[],
+  archiveMatchesTruncated = false,
+): GlobalOwnerOddsArchiveLinkResult {
+  const targetRows = new Map<string, GlobalOwnerOddsMatchCandidateTarget>();
+  for (const target of targets) {
+    const id = String(target.id ?? "").trim();
+    if (id) targetRows.set(id, target);
+  }
+  const byTarget = new Map<string, Set<string>>();
+  const ambiguous = new Set<string>();
+  const scopeSamples = new Map<string, GlobalOwnerOddsScopeMismatchSample>();
+  const teamSamples = new Map<string, GlobalOwnerOddsTeamNameMismatchSample>();
+  const kickoffSamples = new Map<string, GlobalOwnerOddsKickoffMismatchSample>();
+  let teamPairCandidates = 0;
+  let scopeMatchCandidates = 0;
+  let scopeMismatchCandidates = 0;
+  let countryMismatchCandidates = 0;
+  let competitionMismatchCandidates = 0;
+  let kickoffMismatchCandidates = 0;
+
+  if (archiveMatchesTruncated) {
+    return {
+      oddsMatchIdsByTarget: new Map(),
+      archive_match_rows_read: archiveMatches.length,
+      team_pair_candidates: 0,
+      scope_match_candidates: 0,
+      scope_mismatch_candidates: 0,
+      country_mismatch_candidates: 0,
+      competition_mismatch_candidates: 0,
+      kickoff_mismatch_candidates: 0,
+      target_matches_linked: 0,
+      ambiguous_targets: 0,
+      team_name_mismatch_samples: [],
+      scope_mismatch_samples: [],
+      kickoff_mismatch_samples: [],
+      archive_matches_truncated: true,
+    };
+  }
+
+  for (const [targetId, target] of targetRows) {
+    const targetKickoff = Date.parse(target.kickoff_at);
+    if (!Number.isFinite(targetKickoff)) continue;
+    const targetCountryKey = normalizeGlobalOwnerOddsScopeLabel(target.country);
+    const targetCompetitionKey = normalizeGlobalOwnerOddsScopeLabel(target.competition);
+    if (!targetCountryKey || !targetCompetitionKey) continue;
+
+    const matchingIds = new Set<string>();
+    for (const candidate of archiveMatches) {
+      const homeTeamMatches = teamNamesMatch(target.home_team, candidate.odds_home_team);
+      const awayTeamMatches = teamNamesMatch(target.away_team, candidate.odds_away_team);
+      if (!homeTeamMatches || !awayTeamMatches) {
+        const homeShared = sharedMeaningfulTeamTokens(target.home_team, candidate.odds_home_team);
+        const awayShared = sharedMeaningfulTeamTokens(target.away_team, candidate.odds_away_team);
+        if (homeTeamMatches || awayTeamMatches || homeShared.length || awayShared.length) {
+          const sample: GlobalOwnerOddsTeamNameMismatchSample = {
+            target_home_team: String(target.home_team ?? "").trim(),
+            odds_home_team: String(candidate.odds_home_team ?? "").trim(),
+            target_away_team: String(target.away_team ?? "").trim(),
+            odds_away_team: String(candidate.odds_away_team ?? "").trim(),
+            target_country: String(target.country ?? "").trim(),
+            odds_country: String(candidate.odds_country ?? "").trim(),
+            target_competition: String(target.competition ?? "").trim(),
+            odds_competition: String(candidate.odds_competition ?? "").trim(),
+            home_team_match: homeTeamMatches,
+            away_team_match: awayTeamMatches,
+            home_shared_tokens: homeShared,
+            away_shared_tokens: awayShared,
+            count: 0,
+          };
+          const key = JSON.stringify([
+            sample.target_home_team,sample.odds_home_team,sample.target_away_team,sample.odds_away_team,
+            sample.target_country,sample.odds_country,sample.target_competition,sample.odds_competition,
+          ]);
+          const existing = teamSamples.get(key);
+          if (existing) existing.count += 1;
+          else if (teamSamples.size < 500) teamSamples.set(key, { ...sample, count: 1 });
+        }
+        continue;
+      }
+
+      teamPairCandidates += 1;
+      const oddsCountryKey = normalizeGlobalOwnerOddsScopeLabel(candidate.odds_country);
+      const oddsCompetitionKey = normalizeGlobalOwnerOddsScopeLabel(candidate.odds_competition);
+      const countryMatches = Boolean(oddsCountryKey && oddsCountryKey === targetCountryKey);
+      const competitionMatches = Boolean(oddsCompetitionKey && oddsCompetitionKey === targetCompetitionKey);
+      if (!countryMatches || !competitionMatches) {
+        scopeMismatchCandidates += 1;
+        if (!countryMatches) countryMismatchCandidates += 1;
+        if (!competitionMatches) competitionMismatchCandidates += 1;
+        const sample: GlobalOwnerOddsScopeMismatchSample = {
+          target_country: String(target.country ?? "").trim(),
+          odds_country: String(candidate.odds_country ?? "").trim(),
+          target_competition: String(target.competition ?? "").trim(),
+          odds_competition: String(candidate.odds_competition ?? "").trim(),
+          count: 0,
+        };
+        const key = JSON.stringify([sample.target_country,sample.odds_country,sample.target_competition,sample.odds_competition]);
+        const existing = scopeSamples.get(key);
+        if (existing) existing.count += 1;
+        else if (scopeSamples.size < 500) scopeSamples.set(key, { ...sample, count: 1 });
+        continue;
+      }
+
+      scopeMatchCandidates += 1;
+      const oddsKickoff = Date.parse(candidate.odds_kickoff_at);
+      const deltaMs = Math.abs(targetKickoff - oddsKickoff);
+      if (!Number.isFinite(oddsKickoff) || deltaMs > 4 * 60 * 60 * 1000) {
+        kickoffMismatchCandidates += 1;
+        if (Number.isFinite(deltaMs)) {
+          const sample: GlobalOwnerOddsKickoffMismatchSample = {
+            target_home_team: String(target.home_team ?? "").trim(),
+            target_away_team: String(target.away_team ?? "").trim(),
+            odds_home_team: String(candidate.odds_home_team ?? "").trim(),
+            odds_away_team: String(candidate.odds_away_team ?? "").trim(),
+            target_country: String(target.country ?? "").trim(),
+            odds_country: String(candidate.odds_country ?? "").trim(),
+            target_competition: String(target.competition ?? "").trim(),
+            odds_competition: String(candidate.odds_competition ?? "").trim(),
+            kickoff_delta_hours: Math.round(deltaMs / 3600000 * 100) / 100,
+            odds_kickoff_at: String(candidate.odds_kickoff_at ?? ""),
+            count: 0,
+          };
+          const key = JSON.stringify([targetId,candidate.odds_match_id]);
+          const existing = kickoffSamples.get(key);
+          if (existing) existing.count += 1;
+          else if (kickoffSamples.size < 500) kickoffSamples.set(key, { ...sample, count: 1 });
+        }
+        continue;
+      }
+      matchingIds.add(String(candidate.odds_match_id));
+    }
+    if (matchingIds.size === 1) byTarget.set(targetId, [...matchingIds]);
+    else if (matchingIds.size > 1) ambiguous.add(targetId);
+  }
+
+  const targetsByOddsMatch = new Map<string, string[]>();
+  for (const [targetId, ids] of byTarget) {
+    for (const oddsMatchId of ids) {
+      const linkedTargets = targetsByOddsMatch.get(oddsMatchId) ?? [];
+      linkedTargets.push(targetId);
+      targetsByOddsMatch.set(oddsMatchId, linkedTargets);
+    }
+  }
+  for (const linkedTargets of targetsByOddsMatch.values()) {
+    if (linkedTargets.length <= 1) continue;
+    for (const targetId of linkedTargets) {
+      byTarget.delete(targetId);
+      ambiguous.add(targetId);
+    }
+  }
+
+  return {
+    oddsMatchIdsByTarget: byTarget,
+    archive_match_rows_read: archiveMatches.length,
+    team_pair_candidates: teamPairCandidates,
+    scope_match_candidates: scopeMatchCandidates,
+    scope_mismatch_candidates: scopeMismatchCandidates,
+    country_mismatch_candidates: countryMismatchCandidates,
+    competition_mismatch_candidates: competitionMismatchCandidates,
+    kickoff_mismatch_candidates: kickoffMismatchCandidates,
+    target_matches_linked: byTarget.size,
+    ambiguous_targets: ambiguous.size,
+    team_name_mismatch_samples: [...teamSamples.values()].sort((a,b) =>
+      (Number(b.home_team_match)+Number(b.away_team_match))-(Number(a.home_team_match)+Number(a.away_team_match)) ||
+      (b.home_shared_tokens.length+b.away_shared_tokens.length)-(a.home_shared_tokens.length+a.away_shared_tokens.length) ||
+      b.count-a.count
+    ).slice(0,12),
+    scope_mismatch_samples: [...scopeSamples.values()].sort((a,b)=>b.count-a.count).slice(0,12),
+    kickoff_mismatch_samples: [...kickoffSamples.values()].sort((a,b)=>a.kickoff_delta_hours-b.kickoff_delta_hours).slice(0,12),
+    archive_matches_truncated: false,
+  };
+}
+
 export function buildGlobalOwnerMarketQuoteQueries(
   ownerId: string,
   targetsOrMatchIds: Array<string | GlobalOwnerMarketQuoteTarget>,
