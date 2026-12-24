@@ -765,7 +765,13 @@ function Mecze(){
      <span>Kandydaci meczów w ODDS: {globalValidationQuery.data.owner_market_odds_match_candidate_rows_read}</span>
      <span>Cele G3 połączone z ODDS po danych meczu: {globalValidationQuery.data.owner_market_odds_match_targets_linked}</span>
      <span>Niejednoznaczne dopasowania pominięte: {globalValidationQuery.data.owner_market_odds_match_targets_ambiguous}</span>
-     <span>Odrzucone: kraj/rozgrywki {globalValidationQuery.data.owner_market_odds_match_rejected_scope_candidates}</span>
+     <span>Odrzucone: kraj {globalValidationQuery.data.owner_market_odds_match_rejected_country_candidates}</span>
+     <span>Odrzucone: rozgrywki {globalValidationQuery.data.owner_market_odds_match_rejected_competition_candidates}</span>
+     <span>Odrzucone: kraj i rozgrywki jednocześnie {globalValidationQuery.data.owner_market_odds_match_rejected_both_scope_candidates}</span>
+     <span>Łącznie odrzucone przy zakresie {globalValidationQuery.data.owner_market_odds_match_rejected_scope_candidates}</span>
+     {globalValidationQuery.data.owner_market_odds_match_scope_mismatch_samples.length>0&&<div className="basis-full text-[11px] leading-5">
+      <strong>Przykłady etykiet ODDS vs historia:</strong> {globalValidationQuery.data.owner_market_odds_match_scope_mismatch_samples.slice(0,5).map((sample)=>sample.target_country+" / "+sample.target_competition+" → "+sample.odds_country+" / "+sample.odds_competition+" ("+sample.count+")").join("; ")}
+     </div>}
      <span>Odrzucone: gospodarz {globalValidationQuery.data.owner_market_odds_match_rejected_home_team_candidates}</span>
      <span>Odrzucone: gość {globalValidationQuery.data.owner_market_odds_match_rejected_away_team_candidates}</span>
      <span>Odrzucone: kickoff {globalValidationQuery.data.owner_market_odds_match_rejected_kickoff_candidates}</span>

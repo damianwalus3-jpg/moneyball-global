@@ -253,6 +253,16 @@ export interface D1GlobalModelValidationResponse {
   owner_market_odds_match_targets_linked: number;
   owner_market_odds_match_targets_ambiguous: number;
   owner_market_odds_match_rejected_scope_candidates: number;
+  owner_market_odds_match_rejected_country_candidates: number;
+  owner_market_odds_match_rejected_competition_candidates: number;
+  owner_market_odds_match_rejected_both_scope_candidates: number;
+  owner_market_odds_match_scope_mismatch_samples: Array<{
+    target_country: string;
+    odds_country: string;
+    target_competition: string;
+    odds_competition: string;
+    count: number;
+  }>;
   owner_market_odds_match_rejected_home_team_candidates: number;
   owner_market_odds_match_rejected_away_team_candidates: number;
   owner_market_odds_match_rejected_kickoff_candidates: number;

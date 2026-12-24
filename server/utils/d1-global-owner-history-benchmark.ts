@@ -8,7 +8,7 @@ import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistoryPerTarget, typ
 import type { D1DatabaseBinding } from "./d1-auth";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
-import { sameFixtureCompetitionScope, teamNamesMatch } from "./api-football-team-matching";
+import { teamNamesMatch } from "./api-football-team-matching";
 
 export const GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES = 60;
 export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
@@ -76,6 +76,24 @@ export interface GlobalOwnerOddsMatchCandidateRow {
   odds_home_team: string;
   odds_away_team: string;
   odds_kickoff_at: string;
+}
+
+export interface GlobalOwnerOddsScopeMismatchSample {
+  target_country: string;
+  odds_country: string;
+  target_competition: string;
+  odds_competition: string;
+  count: number;
+}
+
+function normalizeGlobalOwnerOddsScopeLabel(value: unknown): string {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\\s+/g, " ");
 }
 
 /**
@@ -208,6 +226,10 @@ export interface GlobalOwnerOddsMatchLinkResult {
   target_matches_linked: number;
   ambiguous_targets: number;
   rejected_scope_candidates: number;
+  rejected_country_candidates: number;
+  rejected_competition_candidates: number;
+  rejected_both_scope_candidates: number;
+  scope_mismatch_samples: GlobalOwnerOddsScopeMismatchSample[];
   rejected_home_team_candidates: number;
   rejected_away_team_candidates: number;
   rejected_kickoff_candidates: number;
@@ -229,6 +251,10 @@ export function resolveGlobalOwnerOddsMatchLinks(
   const byTarget = new Map<string, Set<string>>();
   const ambiguous = new Set<string>();
   let rejectedScope = 0;
+  let rejectedCountry = 0;
+  let rejectedCompetition = 0;
+  let rejectedBothScope = 0;
+  const scopeMismatchCounts = new Map<string, GlobalOwnerOddsScopeMismatchSample>();
   let rejectedHome = 0;
   let rejectedAway = 0;
   let rejectedKickoff = 0;
@@ -241,6 +267,10 @@ export function resolveGlobalOwnerOddsMatchLinks(
       target_matches_linked: 0,
       ambiguous_targets: 0,
       rejected_scope_candidates: 0,
+      rejected_country_candidates: 0,
+      rejected_competition_candidates: 0,
+      rejected_both_scope_candidates: 0,
+      scope_mismatch_samples: [],
       rejected_home_team_candidates: 0,
       rejected_away_team_candidates: 0,
       rejected_kickoff_candidates: 0,
@@ -253,8 +283,33 @@ export function resolveGlobalOwnerOddsMatchLinks(
     const target = targetById.get(targetId);
     const oddsMatchId = String(candidate.odds_match_id ?? "").trim();
     if (!target || !oddsMatchId) continue;
-    if (!sameFixtureCompetitionScope(target, candidate.odds_country, candidate.odds_competition)) {
+    const targetCountryKey = normalizeGlobalOwnerOddsScopeLabel(target.country);
+    const oddsCountryKey = normalizeGlobalOwnerOddsScopeLabel(candidate.odds_country);
+    const targetCompetitionKey = normalizeGlobalOwnerOddsScopeLabel(target.competition);
+    const oddsCompetitionKey = normalizeGlobalOwnerOddsScopeLabel(candidate.odds_competition);
+    const countryMatches = Boolean(targetCountryKey && oddsCountryKey && targetCountryKey === oddsCountryKey);
+    const competitionMatches = Boolean(targetCompetitionKey && oddsCompetitionKey && targetCompetitionKey === oddsCompetitionKey);
+    if (!countryMatches || !competitionMatches) {
       rejectedScope += 1;
+      if (!countryMatches && !competitionMatches) rejectedBothScope += 1;
+      else if (!countryMatches) rejectedCountry += 1;
+      else rejectedCompetition += 1;
+      const sample: GlobalOwnerOddsScopeMismatchSample = {
+        target_country: String(target.country ?? "").trim(),
+        odds_country: String(candidate.odds_country ?? "").trim(),
+        target_competition: String(target.competition ?? "").trim(),
+        odds_competition: String(candidate.odds_competition ?? "").trim(),
+        count: 0,
+      };
+      const sampleKey = JSON.stringify([
+        sample.target_country,
+        sample.odds_country,
+        sample.target_competition,
+        sample.odds_competition,
+      ]);
+      const existing = scopeMismatchCounts.get(sampleKey);
+      if (existing) existing.count += 1;
+      else scopeMismatchCounts.set(sampleKey, { ...sample, count: 1 });
       continue;
     }
     if (!teamNamesMatch(target.home_team, candidate.odds_home_team)) {
@@ -305,6 +360,12 @@ export function resolveGlobalOwnerOddsMatchLinks(
     target_matches_linked: links.size,
     ambiguous_targets: ambiguous.size,
     rejected_scope_candidates: rejectedScope,
+    rejected_country_candidates: rejectedCountry,
+    rejected_competition_candidates: rejectedCompetition,
+    rejected_both_scope_candidates: rejectedBothScope,
+    scope_mismatch_samples: [...scopeMismatchCounts.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 12),
     rejected_home_team_candidates: rejectedHome,
     rejected_away_team_candidates: rejectedAway,
     rejected_kickoff_candidates: rejectedKickoff,
