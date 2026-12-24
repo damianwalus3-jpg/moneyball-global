@@ -48,7 +48,7 @@ export default defineHandler(async (event) => {
     const g3TargetRows = rows.filter(isEligibleGlobalOwnerHistoryRow);
     const archiveHistoryRows: HistoricalMatchRow[] = sourceRowsTruncated
       ? []
-      : await readGlobalOwnerArchiveHistoryForBenchmark(db, g3TargetRows, rows);
+      : await readGlobalOwnerArchiveHistoryForBenchmark(db, g3TargetRows);
     // Historical prematch market benchmark is read only from quote snapshots
     // actually persisted for this owner in the separate ODDS D1 database.
     // API-Football's remote odds endpoint retains only a short rolling history,
