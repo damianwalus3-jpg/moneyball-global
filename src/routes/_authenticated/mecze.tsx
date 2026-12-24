@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, type D1GlobalG3HistoricalOddsImportResponse, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, COUPON_MARKET_CALIBRATION_POLICY } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
@@ -471,6 +471,8 @@ function Mecze(){
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
  const [globalValidationRequested,setGlobalValidationRequested]=useState(false);
+ const [globalG3HistoryImportProgress,setGlobalG3HistoryImportProgress]=useState<D1GlobalG3HistoricalOddsImportResponse|null>(null);
+ const [globalG3HistoryImportBusy,setGlobalG3HistoryImportBusy]=useState(false);
  const globalValidationQuery=useQuery({
   queryKey:["d1-global-model-validation"],
   queryFn:fetchD1GlobalModelValidation,
@@ -493,6 +495,41 @@ function Mecze(){
     :globalG3
      ?"MODEL / METRYKI WYMAGAJĄ POPRAWY"
      :"BRAK RAPORTU";
+
+ async function runGlobalG3HistoricalOddsImport(){
+  if(globalG3HistoryImportBusy)return;
+  setGlobalG3HistoryImportBusy(true);
+  try{
+   let progress=await runD1GlobalG3HistoricalOddsImport("status");
+   setGlobalG3HistoryImportProgress(progress);
+   if(!progress.key_configured){
+    toast.error("Brakuje sekretu ODDSPAPI_API_KEY w Cloudflare Worker. Dodaj go w Workers → moneyball-global → Settings → Variables and Secrets → Add Secret.");
+    return;
+   }
+   if(progress.phase==="not_started"||progress.status==="invalid_state"||progress.status==="failed"){
+    progress=await runD1GlobalG3HistoricalOddsImport("initialize");
+    setGlobalG3HistoryImportProgress(progress);
+   }
+   for(let step=0;step<200&&progress.phase!=="complete";step++){
+    progress=await runD1GlobalG3HistoricalOddsImport("step");
+    setGlobalG3HistoryImportProgress(progress);
+   }
+   if(progress.phase==="complete"){
+    await globalValidationQuery.refetch();
+    if(progress.quotes_saved>0){
+     toast.success("Import archiwalny zakończony: "+progress.quotes_saved+" historycznych cen 1/X/2 zapisanych do ODDS. Raport G3 odświeżony.");
+    }else{
+     toast.info("Importer zakończył przeszukiwanie, ale nie znalazł kompletnych tripletów 1/X/2 dla celów walidacji/holdoutu. G3 pozostaje zablokowane.");
+    }
+   }else{
+    toast.info("Import jest zapisany i można go wznowić. Postęp: "+progress.historical_fixtures_queried+"/"+progress.historical_fixtures_total+" meczów.");
+   }
+  }catch(error){
+   toast.error("Import historycznych kursów nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera")+". Postęp został zachowany; uruchom wznowienie.");
+  }finally{
+   setGlobalG3HistoryImportBusy(false);
+  }
+ }
 
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
  const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe")=>{
@@ -751,6 +788,27 @@ function Mecze(){
      <div className="font-semibold text-sm">G3 · chronologiczna walidacja modelu</div>
      <Badge variant={globalG3.gate==="PASS"?"success":"warning"}>{globalG3GateLabel}</Badge>
     </div>
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+     <Button size="sm" variant="outline" onClick={()=>void runGlobalG3HistoricalOddsImport()} disabled={globalG3HistoryImportBusy}>
+      <Database className={globalG3HistoryImportBusy?"animate-pulse":""}/>
+      {globalG3HistoryImportBusy?"Pobieram archiwum…":"Uzupełnij historyczne 1/X/2"}
+     </Button>
+     {globalG3HistoryImportProgress&&<span className="text-[11px] text-muted-foreground">
+      {globalG3HistoryImportProgress.phase==="discover"
+       ?"Rozgrywki "+globalG3HistoryImportProgress.tournaments_queried+"/"+globalG3HistoryImportProgress.tournaments_total
+       :globalG3HistoryImportProgress.phase==="import"
+        ?"Mecze "+globalG3HistoryImportProgress.historical_fixtures_queried+"/"+globalG3HistoryImportProgress.historical_fixtures_total+" · kursy "+globalG3HistoryImportProgress.quotes_saved
+        :globalG3HistoryImportProgress.phase==="complete"
+         ?"Gotowe · "+globalG3HistoryImportProgress.quotes_saved+" kursów"
+         :globalG3HistoryImportProgress.note}
+     </span>}
+    </div>
+    {globalG3HistoryImportProgress&&!globalG3HistoryImportProgress.key_configured&&<p className="text-[11px] leading-5 text-warning">
+     Wymagany jest sekret ODDSPAPI_API_KEY w ustawieniach produkcyjnego Cloudflare Worker. Nie wpisuj klucza do aplikacji ani do czatu.
+    </p>}
+    {globalG3HistoryImportProgress&&globalG3HistoryImportProgress.key_configured&&<p className="text-[11px] leading-5 text-muted-foreground">
+     {globalG3HistoryImportProgress.note} · triplet-y kompletne: {globalG3HistoryImportProgress.fixtures_with_triplets} · niekompletne: {globalG3HistoryImportProgress.fixtures_without_triplets}.
+    </p>}
     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
      <div className="rounded-lg bg-muted/40 p-2"><div className="eyebrow">Historia właściciela</div><div className="num mt-1 text-lg font-bold">{globalG3.owner_verified_history_fixtures} / 60</div></div>
      <div className="rounded-lg bg-muted/40 p-2"><div className="eyebrow">Walidacja modelu</div><div className="num mt-1 text-lg font-bold">{globalG3.validation.evaluated} / {globalG3.policy.validation_min}</div></div>
