@@ -32,6 +32,36 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     });
   });
 
+  it("parses the public Footiqo Egypt Premier League 1X2 closing export columns", () => {
+    const csv = [
+      "id;matchDate;Country;League;Season;homeTeam;awayTeam;H;D;A;O25;U25",
+      "157146;10-12-26 19:00;Egypt;Premier League;2026/2027;Ghazl El Mahallah;Al Ahly;7.04;3.80;1.50;2.21;1.67",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Footiqo CSV export",
+      bookmaker: "1xBet",
+      sourceUrl: "https://footiqo.com/database/leagues/egypt-premier-league/",
+      fileName: "egypt-premier-league-2026-27.csv",
+      timeKind: "closing_before_kickoff",
+    });
+    expect(result.delimiter).toBe(";");
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      source_match_id: "157146",
+      source_match_day: "2026-12-10",
+      country: "Egypt",
+      competition: "Premier League",
+      home_team: "Ghazl El Mahallah",
+      away_team: "Al Ahly",
+      provider: "Footiqo CSV export",
+      bookmaker: "1xBet",
+      price_timestamp: null,
+      odds_1: 7.04,
+      odds_x: 3.8,
+      odds_2: 1.5,
+    });
+  });
+
   it("preserves true price timestamps and supports quoted commas and escaped quotes", () => {
     const csv = [
       "match_date,home_team,away_team,odds_1,odds_x,odds_2,price_timestamp,bookmaker",
@@ -49,6 +79,60 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     expect(result.quotes[0]?.away_team).toBe('United "B"');
     expect(result.quotes[0]?.price_timestamp).toBe("2025-02-01T08:30:00.000Z");
     expect(result.quotes[0]?.bookmaker).toBe("Pinnacle");
+  });
+
+  it("parses Bet-Done semicolon CSV with a combined match cell and decimal commas", () => {
+    const csv = [
+      "Date;Match;Score;1;X;2",
+      "29.12.2025;Havadar Tehran — Shenavar Sazi Qeshm;2:0;1,57;3,30;5,75",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Bet-Done CSV",
+      bookmaker: "Bet-Done closing line",
+      sourceUrl: "https://bet-done.com/en/knowledge/databases/football/iran-azadegan-league",
+      fileName: "iran-azadegan-2025.csv",
+      timeKind: "closing_before_kickoff",
+      sourceCountry: "Iran",
+      sourceCompetition: "Azadegan League",
+    });
+    expect(result.delimiter).toBe(";");
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      source_match_date: "29.12.2025",
+      source_match_day: "2025-12-29",
+      country: "Iran",
+      competition: "Azadegan League",
+      home_team: "Havadar Tehran",
+      away_team: "Shenavar Sazi Qeshm",
+      provider: "Bet-Done CSV",
+      bookmaker: "Bet-Done closing line",
+      price_timestamp: null,
+      odds_1: 1.57,
+      odds_x: 3.3,
+      odds_2: 5.75,
+    });
+  });
+
+  it("prefers named closing odds over opening odds when both sets are present", () => {
+    const csv = [
+      "Date;Match;Open_1;Open_X;Open_2;Close_1;Close_X;Close_2",
+      "29.12.2025;Home FC — Away FC;2,00;3,20;3,80;1,85;3,40;4,20",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Bet-Done CSV",
+      bookmaker: "Bet-Done closing line",
+      sourceUrl: "https://bet-done.com/en/knowledge/databases/football/iran-azadegan-league",
+      fileName: "iran-azadegan-2025.csv",
+      timeKind: "closing_before_kickoff",
+      sourceCountry: "Iran",
+      sourceCompetition: "Azadegan League",
+    });
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      odds_1: 1.85,
+      odds_x: 3.4,
+      odds_2: 4.2,
+    });
   });
 
   it("selects only the requested bookmaker triplet from Football-Data-style closing columns", () => {

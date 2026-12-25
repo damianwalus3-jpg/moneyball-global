@@ -427,6 +427,8 @@ export async function importD1GlobalG3ManualArchiveCsv(input: {
   bookmaker: string;
   source_url: string;
   time_kind: "timestamped" | "closing_before_kickoff";
+  source_country?: string;
+  source_competition?: string;
   confirmed_closing_semantics: boolean;
 }): Promise<D1G3ManualArchiveImportResponse> {
   return await d1Request<D1ApiEnvelope & D1G3ManualArchiveImportResponse>(

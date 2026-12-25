@@ -477,7 +477,9 @@ function Mecze(){
  const [g3CsvFile,setG3CsvFile]=useState<File|null>(null);
  const [g3CsvProvider,setG3CsvProvider]=useState("Footiqo CSV export");
  const [g3CsvBookmaker,setG3CsvBookmaker]=useState("1xBet");
- const [g3CsvSourceUrl,setG3CsvSourceUrl]=useState("");
+ const [g3CsvSourceUrl,setG3CsvSourceUrl]=useState("https://footiqo.com/database/leagues/egypt-premier-league/");
+ const [g3CsvSourceCountry,setG3CsvSourceCountry]=useState("Egypt");
+ const [g3CsvSourceCompetition,setG3CsvSourceCompetition]=useState("Premier League");
  const [g3CsvTimeKind,setG3CsvTimeKind]=useState<"timestamped"|"closing_before_kickoff">("closing_before_kickoff");
  const [g3CsvClosingConfirmed,setG3CsvClosingConfirmed]=useState(false);
  const [g3CsvImportBusy,setG3CsvImportBusy]=useState(false);
@@ -560,6 +562,12 @@ function Mecze(){
     bookmaker:g3CsvBookmaker.trim(),
     source_url:g3CsvSourceUrl.trim(),
     time_kind:g3CsvTimeKind,
+    ...(g3CsvSourceCountry.trim()
+     ?{source_country:g3CsvSourceCountry.trim()}
+     :{}),
+    ...(g3CsvSourceCompetition.trim()
+     ?{source_competition:g3CsvSourceCompetition.trim()}
+     :{}),
     confirmed_closing_semantics:g3CsvClosingConfirmed,
    });
    setG3CsvImportResult(result);
@@ -882,7 +890,9 @@ function Mecze(){
     </p>}
     <div className="mt-3 rounded-lg border border-border p-3">
      <div className="font-semibold text-sm">Import ręcznie pobranego archiwum CSV · dowolne źródło</div>
-     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Pobierz plik z legalnej funkcji eksportu źródła, a następnie załaduj go tutaj. Obsługiwane są kolumny mecz/data/gospodarze/goście oraz kursy 1/X/2. Import nie wykonuje zewnętrznych zapytań i nie zmienia już zapisanych kursów.</p>
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Szybki start dla G3: <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/egypt-premier-league/" target="_blank" rel="noreferrer">Footiqo · Egypt Premier League</a>. Ostatni audyt wykazał 102 cele G3 dla tej ligi. W zakładce Odds wybierz wszystkie dostępne sezony i użyj zwykłego przycisku Export → CSV. Format H/D/A (1X2) jest obsługiwany. Dostawca: Footiqo, bukmacher: 1xBet, rodzaj kursu: zamknięcia.</p>
+     <p className="mt-1 text-[11px] leading-5 text-warning">Eksport musi wykonać użytkownik ręcznie przez normalny przycisk strony. Regulamin Footiqo zabrania automatycznego scrapowania i automatycznych pobrań CSV. Ta aplikacja nie pobiera plików z Footiqo.</p>
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Importer obsługuje kolumny id, matchDate, Country, League, homeTeam, awayTeam, H, D, A. Sprawdza kolejność gospodarzy/gości, kraj, ligę, datę i jednoznaczność meczu. Nie tworzy timestampów, nie nadpisuje zapisanych kursów i nie wykonuje zapytań do zewnętrznych providerów.</p>
      <div className="mt-3 grid gap-2 sm:grid-cols-2">
       <label className="text-xs">Dostawca / archiwum
        <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvProvider} onChange={event=>setG3CsvProvider(event.target.value)} placeholder="np. Footiqo CSV export"/>
@@ -892,6 +902,12 @@ function Mecze(){
       </label>
       <label className="text-xs sm:col-span-2">Adres strony źródłowej (https)
        <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvSourceUrl} onChange={event=>setG3CsvSourceUrl(event.target.value)} placeholder="https://..."/>
+      </label>
+      <label className="text-xs">Kraj (jeśli nie ma go w CSV)
+       <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvSourceCountry} onChange={event=>setG3CsvSourceCountry(event.target.value)} placeholder="np. Egypt"/>
+      </label>
+      <label className="text-xs">Rozgrywki (jeśli nie ma ich w CSV)
+       <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvSourceCompetition} onChange={event=>setG3CsvSourceCompetition(event.target.value)} placeholder="np. Premier League"/>
       </label>
       <label className="text-xs sm:col-span-2">Plik CSV
        <input className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm" type="file" accept=".csv,text/csv" onChange={event=>{setG3CsvFile(event.target.files?.[0]??null);setG3CsvImportResult(null);}}/>
