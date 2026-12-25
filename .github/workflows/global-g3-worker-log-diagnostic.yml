@@ -6,6 +6,9 @@ on:
     paths:
       - "scripts/d1/query-global-g3-scheduler-logs.py"
       - ".github/workflows/global-g3-worker-log-diagnostic.yml"
+  schedule:
+    # Query Cloudflare after the Worker’s :00/:30 G3 scheduled step.
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:
