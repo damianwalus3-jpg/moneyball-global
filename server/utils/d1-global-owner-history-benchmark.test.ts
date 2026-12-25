@@ -215,6 +215,50 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(result.probabilitiesByFixture.has("closing-fixture")).toBe(true);
   });
 
+  it("accepts only the named CC-BY Odds-API.io public closing dataset without fabricating a timestamp", () => {
+    const raw = JSON.stringify({
+      import_method: "public_dataset_viewer",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "oddsapiio-closing-batch-123",
+      source_url: "https://huggingface.co/datasets/odds-api-io/historical-closing-odds-sample",
+      source_license: "CC-BY-4.0",
+      source_dataset_version: "1.1.0",
+      source_sport: "Football",
+      source_market: "ML",
+      source_competition: "England Premier League",
+    });
+    const base = {
+      match_id: "oddsapiio-closing-fixture",
+      kickoff_at: "2026-03-15T16:30:00.000Z",
+      provider: "Odds-API.io",
+      bookmaker: "Bet365",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: null,
+      provider_polled_at: null,
+      captured_at: null,
+      raw_quote: raw,
+    };
+    const accepted = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1 },
+      { ...base, mapped_selection: "X", odds: 3.2 },
+      { ...base, mapped_selection: "2", odds: 3.8 },
+    ]);
+    expect(accepted.complete_bookmaker_triplets).toBe(1);
+    expect(accepted.triplets_accepted_as_verified_closing).toBe(1);
+    expect(accepted.rejected_quote_rows).toBe(0);
+    expect(accepted.probabilitiesByFixture.has("oddsapiio-closing-fixture")).toBe(true);
+
+    const unverified = buildGlobalOwnerMarketProbabilities([
+      { ...base, provider: "SomeOtherProvider", mapped_selection: "1", odds: 2.1 },
+      { ...base, provider: "SomeOtherProvider", mapped_selection: "X", odds: 3.2 },
+      { ...base, provider: "SomeOtherProvider", mapped_selection: "2", odds: 3.8 },
+    ]);
+    expect(unverified.complete_bookmaker_triplets).toBe(0);
+    expect(unverified.rejected_quote_rows).toBe(3);
+  });
+
   it("does not accept an untimestamped 1X2 group without explicit closing proof", () => {
     const raw = JSON.stringify({
       import_method: "manual_user_csv",
