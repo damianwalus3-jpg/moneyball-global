@@ -81,6 +81,60 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     expect(result.quotes[0]?.bookmaker).toBe("Pinnacle");
   });
 
+  it("parses Bet-Done semicolon CSV with a combined match cell and decimal commas", () => {
+    const csv = [
+      "Date;Match;Score;1;X;2",
+      "29.12.2025;Havadar Tehran — Shenavar Sazi Qeshm;2:0;1,57;3,30;5,75",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Bet-Done CSV",
+      bookmaker: "Bet-Done closing line",
+      sourceUrl: "https://bet-done.com/en/knowledge/databases/football/iran-azadegan-league",
+      fileName: "iran-azadegan-2025.csv",
+      timeKind: "closing_before_kickoff",
+      sourceCountry: "Iran",
+      sourceCompetition: "Azadegan League",
+    });
+    expect(result.delimiter).toBe(";");
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      source_match_date: "29.12.2025",
+      source_match_day: "2025-12-29",
+      country: "Iran",
+      competition: "Azadegan League",
+      home_team: "Havadar Tehran",
+      away_team: "Shenavar Sazi Qeshm",
+      provider: "Bet-Done CSV",
+      bookmaker: "Bet-Done closing line",
+      price_timestamp: null,
+      odds_1: 1.57,
+      odds_x: 3.3,
+      odds_2: 5.75,
+    });
+  });
+
+  it("prefers named closing odds over opening odds when both sets are present", () => {
+    const csv = [
+      "Date;Match;Open_1;Open_X;Open_2;Close_1;Close_X;Close_2",
+      "29.12.2025;Home FC — Away FC;2,00;3,20;3,80;1,85;3,40;4,20",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Bet-Done CSV",
+      bookmaker: "Bet-Done closing line",
+      sourceUrl: "https://bet-done.com/en/knowledge/databases/football/iran-azadegan-league",
+      fileName: "iran-azadegan-2025.csv",
+      timeKind: "closing_before_kickoff",
+      sourceCountry: "Iran",
+      sourceCompetition: "Azadegan League",
+    });
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      odds_1: 1.85,
+      odds_x: 3.4,
+      odds_2: 4.2,
+    });
+  });
+
   it("selects only the requested bookmaker triplet from Football-Data-style closing columns", () => {
     const csv = [
       "Date,HomeTeam,AwayTeam,B365H,B365D,B365A,PSCH,PSCD,PSCA",
