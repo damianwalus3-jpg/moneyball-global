@@ -71,18 +71,51 @@ describe("TipsAudit CC-BY public historical 1X2 source", () => {
   it("matches full ordered fixture identity and kickoff, not just the date", () => {
     const targets = [
       target("exact", "2026-10-10T18:46:00.000Z"),
-      target("wrong-time", "2026-10-10T23:00:00.000Z"),
+      target("wrong-time", "2026-10-11T01:00:00.000Z"),
       target("wrong-teams", "2026-10-10T18:45:00.000Z", "Another Club", "United B"),
       { ...target("wrong-country", "2026-10-10T18:45:00.000Z"), country: "France" },
     ];
     const result = matchTipsAuditRowsToGlobalTargets([source()], targets);
     expect(result.exact_fixture_candidates).toBe(1);
     expect(result.accepted_unique_candidates).toBe(1);
+    expect(result.near_match_diagnostics).toMatchObject({
+      source_rows_with_ordered_team_pair: 1,
+      ordered_team_pair_candidates: 2,
+      ordered_team_pair_within_six_hours: 1,
+      exact_scope_ordered_team_candidates: 2,
+      exact_scope_outside_six_hours: 1,
+    });
     expect(result.candidates[0]).toMatchObject({
       target_id: "exact",
       source_id: "tips-1",
       split: "development",
       pin_open: [2.1, 3.2, 3.8],
+    });
+  });
+
+  it("reports country/competition near-misses without relaxing exact fixture matching", () => {
+    const aliasedCompetition = {
+      ...target("alias", "2026-10-10T18:45:00.000Z"),
+      competition: "Belgian Pro League",
+    };
+    const result = matchTipsAuditRowsToGlobalTargets([source()], [aliasedCompetition]);
+    expect(result.exact_fixture_candidates).toBe(0);
+    expect(result.accepted_unique_candidates).toBe(0);
+    expect(result.near_match_diagnostics).toMatchObject({
+      source_rows_with_ordered_team_pair: 1,
+      ordered_team_pair_candidates: 1,
+      ordered_team_pair_within_six_hours: 1,
+      same_country_ordered_team_candidates: 1,
+      same_competition_ordered_team_candidates: 0,
+      exact_scope_ordered_team_candidates: 0,
+      exact_scope_outside_six_hours: 0,
+      scope_mismatch_samples: [{
+        source_country: "Belgium",
+        source_league: "Pro League",
+        target_country: "Belgium",
+        target_competition: "Belgian Pro League",
+        matches: 1,
+      }],
     });
   });
 
@@ -92,6 +125,7 @@ describe("TipsAudit CC-BY public historical 1X2 source", () => {
       target("fixture", "2026-10-10T18:45:00.000Z"),
     ]);
     expect(reverseResult.accepted_unique_candidates).toBe(0);
+    expect(reverseResult.near_match_diagnostics.reversed_team_pair_within_six_hours).toBe(1);
 
     const ambiguous = matchTipsAuditRowsToGlobalTargets([source()], [
       target("fixture-a", "2026-10-10T18:44:00.000Z"),
