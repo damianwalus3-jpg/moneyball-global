@@ -49,6 +49,23 @@ export interface TipsAuditMarketCoverage {
   holdout_candidates: number;
   development_candidates: number;
   snapshot_days_required: number;
+  near_match_diagnostics: {
+    source_rows_with_ordered_team_pair: number;
+    ordered_team_pair_candidates: number;
+    ordered_team_pair_within_six_hours: number;
+    same_country_ordered_team_candidates: number;
+    same_competition_ordered_team_candidates: number;
+    exact_scope_ordered_team_candidates: number;
+    exact_scope_outside_six_hours: number;
+    reversed_team_pair_within_six_hours: number;
+    scope_mismatch_samples: Array<{
+      source_country: string;
+      source_league: string;
+      target_country: string;
+      target_competition: string;
+      matches: number;
+    }>;
+  };
   candidates: TipsAuditMarketCandidate[];
 }
 
@@ -203,6 +220,10 @@ export function matchTipsAuditRowsToGlobalTargets(
   targets: TipsAuditTarget[],
 ): TipsAuditMarketCoverage {
   const byScopeAndTeams = new Map<string, TipsAuditTarget[]>();
+  const byOrderedTeams = new Map<string, TipsAuditTarget[]>();
+  const byReversedTeams = new Map<string, TipsAuditTarget[]>();
+  const teamPairKey = (home: unknown, away: unknown) =>
+    JSON.stringify([normalize(home), normalize(away)]);
   for (const target of targets) {
     const key = JSON.stringify([
       normalize(target.country),
@@ -213,20 +234,91 @@ export function matchTipsAuditRowsToGlobalTargets(
     const values = byScopeAndTeams.get(key) ?? [];
     values.push(target);
     byScopeAndTeams.set(key, values);
+
+    const orderedKey = teamPairKey(target.home_team, target.away_team);
+    const orderedValues = byOrderedTeams.get(orderedKey) ?? [];
+    orderedValues.push(target);
+    byOrderedTeams.set(orderedKey, orderedValues);
+
+    const reversedKey = teamPairKey(target.away_team, target.home_team);
+    const reversedValues = byReversedTeams.get(reversedKey) ?? [];
+    reversedValues.push(target);
+    byReversedTeams.set(reversedKey, reversedValues);
   }
+
   const splitByTarget = classifySplits(targets);
   const candidateRows: Array<{ source: TipsAuditPublicMarketRow; target: TipsAuditTarget }> = [];
+  const near = {
+    source_rows_with_ordered_team_pair: 0,
+    ordered_team_pair_candidates: 0,
+    ordered_team_pair_within_six_hours: 0,
+    same_country_ordered_team_candidates: 0,
+    same_competition_ordered_team_candidates: 0,
+    exact_scope_ordered_team_candidates: 0,
+    exact_scope_outside_six_hours: 0,
+    reversed_team_pair_within_six_hours: 0,
+  };
+  const scopeMismatchCounts = new Map<string, {
+    source_country: string;
+    source_league: string;
+    target_country: string;
+    target_competition: string;
+    matches: number;
+  }>();
+
   let exactFixtureCandidates = 0;
   let ambiguousSourceRows = 0;
   for (const source of sourceRows) {
+    const sourceKickoff = Date.parse(source.kickoff_utc);
+    const orderedTargets = byOrderedTeams.get(teamPairKey(source.home, source.away)) ?? [];
+    if (orderedTargets.length) near.source_rows_with_ordered_team_pair += 1;
+
+    for (const target of orderedTargets) {
+      near.ordered_team_pair_candidates += 1;
+      const targetKickoff = Date.parse(target.kickoff_at);
+      const withinSixHours = Number.isFinite(sourceKickoff) && Number.isFinite(targetKickoff) &&
+        Math.abs(targetKickoff - sourceKickoff) <= 6 * 60 * 60 * 1000;
+      const sameCountry = normalize(target.country) === normalize(source.country);
+      const sameCompetition = normalize(target.competition) === normalize(source.league);
+      if (withinSixHours) near.ordered_team_pair_within_six_hours += 1;
+      if (sameCountry) near.same_country_ordered_team_candidates += 1;
+      if (sameCompetition) near.same_competition_ordered_team_candidates += 1;
+      if (sameCountry && sameCompetition) {
+        near.exact_scope_ordered_team_candidates += 1;
+        if (!withinSixHours) near.exact_scope_outside_six_hours += 1;
+      } else if (withinSixHours) {
+        const sampleKey = JSON.stringify([
+          source.country, source.league, target.country, target.competition,
+        ]);
+        const existing = scopeMismatchCounts.get(sampleKey) ?? {
+          source_country: source.country,
+          source_league: source.league,
+          target_country: target.country,
+          target_competition: target.competition,
+          matches: 0,
+        };
+        existing.matches += 1;
+        scopeMismatchCounts.set(sampleKey, existing);
+      }
+    }
+
+    const reversedTargets = byReversedTeams.get(teamPairKey(source.home, source.away)) ?? [];
+    for (const target of reversedTargets) {
+      const targetKickoff = Date.parse(target.kickoff_at);
+      if (Number.isFinite(sourceKickoff) && Number.isFinite(targetKickoff) &&
+          Math.abs(targetKickoff - sourceKickoff) <= 6 * 60 * 60 * 1000) {
+        near.reversed_team_pair_within_six_hours += 1;
+      }
+    }
+
     const key = JSON.stringify([
       normalize(source.country),
       normalize(source.league),
       normalize(source.home),
       normalize(source.away),
     ]);
-    const sourceKickoff = Date.parse(source.kickoff_utc);
     const candidates = (byScopeAndTeams.get(key) ?? []).filter(target =>
+      Number.isFinite(sourceKickoff) &&
       Math.abs(Date.parse(target.kickoff_at) - sourceKickoff) <= 6 * 60 * 60 * 1000
     );
     if (candidates.length > 1) {
@@ -264,6 +356,14 @@ export function matchTipsAuditRowsToGlobalTargets(
 
   const count = (split: TipsAuditMarketCandidate["split"]) =>
     candidates.filter(candidate => candidate.split === split).length;
+  const scopeMismatchSamples = [...scopeMismatchCounts.values()]
+    .sort((a, b) => b.matches - a.matches ||
+      a.source_country.localeCompare(b.source_country) ||
+      a.source_league.localeCompare(b.source_league) ||
+      a.target_country.localeCompare(b.target_country) ||
+      a.target_competition.localeCompare(b.target_competition))
+    .slice(0, 20);
+
   return {
     source_rows: sourceRows.length,
     valid_rows: sourceRows.length,
@@ -276,6 +376,10 @@ export function matchTipsAuditRowsToGlobalTargets(
     holdout_candidates: count("untouched_holdout"),
     development_candidates: count("development"),
     snapshot_days_required: new Set(candidates.map(candidate => candidate.snapshot_day)).size,
+    near_match_diagnostics: {
+      ...near,
+      scope_mismatch_samples: scopeMismatchSamples,
+    },
     candidates,
   };
 }
