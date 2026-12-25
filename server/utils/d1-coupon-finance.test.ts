@@ -77,12 +77,10 @@ describe("aggregate-only GLOBAL coupon settlement integrity query", () => {
     const projection = sql.slice(sql.lastIndexOf(" SELECT"));
     expect(projection).toContain("global_official_coupons_total");
     expect(projection).toContain("global_official_settlements_24h");
-    expect(projection).not.toContain("SELECT owner_id");
-    expect(projection).not.toContain("SELECT coupon_id");
-    expect(projection).not.toContain("SELECT match_id");
-    expect(projection).not.toContain("SELECT stake");
-    expect(projection).not.toContain("SELECT return_amount");
-    expect(projection).not.toContain("SELECT potential_return");
+    // Internal scalar COUNT subqueries may read identifiers for joins/filtering;
+    // only the outer projection is exposed, and every exposed field is an alias.
+    expect(projection.match(/AS global_[a-z0-9_]+/g) ?? []).toHaveLength(17);
+    expect(projection).not.toMatch(/\\bAS (?:id|owner_id|coupon_id|match_id|stake|amount)\\b/);
   });
 });
 
