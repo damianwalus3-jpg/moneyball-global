@@ -421,6 +421,7 @@ async function main(): Promise<void> {
         rejected_rows: parsedTipsAudit.rejected_rows,
         exact_fixture_candidates: coverage.exact_fixture_candidates,
         accepted_unique_candidates: coverage.accepted_unique_candidates,
+        near_match_diagnostics: coverage.near_match_diagnostics,
         ambiguous_source_rows: coverage.ambiguous_source_rows,
         ambiguous_target_matches: coverage.ambiguous_target_matches,
         development_candidates: coverage.development_candidates,
