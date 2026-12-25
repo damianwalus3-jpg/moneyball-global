@@ -37,6 +37,18 @@ export interface TipsAuditMarketCandidate {
   split: "development" | "validation" | "untouched_holdout";
 }
 
+export interface TipsAuditMatchDiagnostics {
+  source_rows_with_ordered_team_pair_match: number;
+  source_rows_with_reversed_team_pair_match: number;
+  source_rows_with_country_and_ordered_team_pair_match: number;
+  source_rows_with_competition_and_ordered_team_pair_match: number;
+  source_rows_with_exact_scope_and_ordered_team_pair_match: number;
+  source_rows_with_exact_scope_and_ordered_pair_within_6h: number;
+  source_rows_with_exact_scope_and_ordered_pair_within_24h: number;
+  source_rows_with_exact_scope_and_reversed_team_pair_match: number;
+  nearest_exact_scope_ordered_pair_kickoff_delta_minutes: number | null;
+}
+
 export interface TipsAuditMarketCoverage {
   source_rows: number;
   valid_rows: number;
@@ -49,6 +61,7 @@ export interface TipsAuditMarketCoverage {
   holdout_candidates: number;
   development_candidates: number;
   snapshot_days_required: number;
+  match_diagnostics: TipsAuditMatchDiagnostics;
   candidates: TipsAuditMarketCandidate[];
 }
 
@@ -194,6 +207,88 @@ function classifySplits(targets: TipsAuditTarget[]): Map<string, TipsAuditMarket
 }
 
 /**
+ * Aggregate-only diagnostics explain why public source rows do not map to
+ * owner fixtures. These counters never expose fixture names or owner IDs and
+ * are intentionally not used to relax the exact-match acceptance rule.
+ */
+function buildTipsAuditMatchDiagnostics(
+  sourceRows: TipsAuditPublicMarketRow[],
+  targets: TipsAuditTarget[],
+): TipsAuditMatchDiagnostics {
+  const targetsByOrderedPair = new Map<string, TipsAuditTarget[]>();
+  for (const target of targets) {
+    const key = JSON.stringify([normalize(target.home_team), normalize(target.away_team)]);
+    const values = targetsByOrderedPair.get(key) ?? [];
+    values.push(target);
+    targetsByOrderedPair.set(key, values);
+  }
+
+  const diagnostics: TipsAuditMatchDiagnostics = {
+    source_rows_with_ordered_team_pair_match: 0,
+    source_rows_with_reversed_team_pair_match: 0,
+    source_rows_with_country_and_ordered_team_pair_match: 0,
+    source_rows_with_competition_and_ordered_team_pair_match: 0,
+    source_rows_with_exact_scope_and_ordered_team_pair_match: 0,
+    source_rows_with_exact_scope_and_ordered_pair_within_6h: 0,
+    source_rows_with_exact_scope_and_ordered_pair_within_24h: 0,
+    source_rows_with_exact_scope_and_reversed_team_pair_match: 0,
+    nearest_exact_scope_ordered_pair_kickoff_delta_minutes: null,
+  };
+  let nearestDeltaMinutes = Number.POSITIVE_INFINITY;
+
+  for (const source of sourceRows) {
+    const ordered = targetsByOrderedPair.get(JSON.stringify([
+      normalize(source.home), normalize(source.away),
+    ])) ?? [];
+    const reversed = targetsByOrderedPair.get(JSON.stringify([
+      normalize(source.away), normalize(source.home),
+    ])) ?? [];
+    if (ordered.length) diagnostics.source_rows_with_ordered_team_pair_match += 1;
+    if (reversed.length) diagnostics.source_rows_with_reversed_team_pair_match += 1;
+
+    const sourceCountry = normalize(source.country);
+    const sourceCompetition = normalize(source.league);
+    const sourceKickoff = Date.parse(source.kickoff_utc);
+    let countryMatch = false;
+    let competitionMatch = false;
+    let exactScopeMatch = false;
+    let withinSixHours = false;
+    let withinTwentyFourHours = false;
+
+    for (const target of ordered) {
+      const sameCountry = normalize(target.country) === sourceCountry;
+      const sameCompetition = normalize(target.competition) === sourceCompetition;
+      countryMatch ||= sameCountry;
+      competitionMatch ||= sameCompetition;
+      if (!sameCountry || !sameCompetition) continue;
+      exactScopeMatch = true;
+      const deltaMinutes = Math.abs(Date.parse(target.kickoff_at) - sourceKickoff) / 60_000;
+      if (Number.isFinite(deltaMinutes)) {
+        nearestDeltaMinutes = Math.min(nearestDeltaMinutes, deltaMinutes);
+        withinSixHours ||= deltaMinutes <= 6 * 60;
+        withinTwentyFourHours ||= deltaMinutes <= 24 * 60;
+      }
+    }
+
+    if (countryMatch) diagnostics.source_rows_with_country_and_ordered_team_pair_match += 1;
+    if (competitionMatch) diagnostics.source_rows_with_competition_and_ordered_team_pair_match += 1;
+    if (exactScopeMatch) diagnostics.source_rows_with_exact_scope_and_ordered_team_pair_match += 1;
+    if (withinSixHours) diagnostics.source_rows_with_exact_scope_and_ordered_pair_within_6h += 1;
+    if (withinTwentyFourHours) diagnostics.source_rows_with_exact_scope_and_ordered_pair_within_24h += 1;
+
+    const exactScopeReversed = reversed.some(target =>
+      normalize(target.country) === sourceCountry &&
+      normalize(target.competition) === sourceCompetition
+    );
+    if (exactScopeReversed) diagnostics.source_rows_with_exact_scope_and_reversed_team_pair_match += 1;
+  }
+
+  diagnostics.nearest_exact_scope_ordered_pair_kickoff_delta_minutes =
+    Number.isFinite(nearestDeltaMinutes) ? Math.round(nearestDeltaMinutes * 10) / 10 : null;
+  return diagnostics;
+}
+
+/**
  * Require a full exact fixture identity: normalized country, exact competition,
  * ordered home/away names and kickoff within six hours. Date-only matches are
  * explicitly rejected. Every source row and target may link at most once.
@@ -276,6 +371,7 @@ export function matchTipsAuditRowsToGlobalTargets(
     holdout_candidates: count("untouched_holdout"),
     development_candidates: count("development"),
     snapshot_days_required: new Set(candidates.map(candidate => candidate.snapshot_day)).size,
+    match_diagnostics: buildTipsAuditMatchDiagnostics(sourceRows, targets),
     candidates,
   };
 }
