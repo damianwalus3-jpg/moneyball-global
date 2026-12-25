@@ -41,6 +41,9 @@ describe("aggregate-only GLOBAL coupon settlement integrity query", () => {
     expect(sql).toContain("upper(trim(COALESCE(c.source_class,'UNCLASSIFIED'))) <> 'PAPER'");
     expect(sql).toContain("gc.id=cl.coupon_id AND gc.owner_id=cl.owner_id");
     expect(sql).toContain("gc.id=bt.coupon_id AND gc.owner_id=bt.owner_id");
+    expect(sql).toContain("FROM bankroll_transactions WHERE owner_id IN (SELECT DISTINCT owner_id FROM global_coupons)");
+    expect(sql).toContain("global_wallet_balance_mismatches_24h");
+    expect(sql).toContain("global_wallet_balance_missing_24h");
     expect(sql).not.toContain("MONEYBALL AUTO EUROPA");
   });
 
