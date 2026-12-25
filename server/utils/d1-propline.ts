@@ -5,7 +5,7 @@ type Row = Record<string, unknown>;
 export interface PropLineTarget {
   id: string;
   country: string;
-  competition: string;
+  competition: string | null;
   home_team: string;
   away_team: string;
   kickoff_at: string;
