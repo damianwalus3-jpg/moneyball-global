@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding, D1Statement, D1WorkerEnv } from "./d1-auth";
 import {
+  getGlobalG3SchedulerStateDataset,
   runD1ScheduledGlobalG3OddsPapiStep,
+  saveGlobalG3SchedulerState,
   selectGlobalG3ScheduledImportAction,
 } from "./d1-global-g3-oddspapi-scheduler";
 
@@ -17,6 +19,48 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
     [{ ok: false, key_configured: true, status: "failed", phase: "discover" }, null],
   ] as const)("selects only the next bounded action for progress %j", (progress, expected) => {
     expect(selectGlobalG3ScheduledImportAction(progress)).toBe(expected);
+  });
+
+
+  it("persists only sanitized scheduler progress under the owner-scoped state key", async () => {
+    let sql = "";
+    let bindings: (string | number | null)[] = [];
+    const db = {
+      prepare(query: string) {
+        sql = query;
+        const statement = {
+          bind(...values: (string | number | null)[]) {
+            bindings = values;
+            return statement;
+          },
+          async run() {
+            return { success: true, meta: { changes: 1 } };
+          },
+        };
+        return statement;
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const ownerId = "owner-private-test";
+    await saveGlobalG3SchedulerState(db, ownerId, {
+      status: "blocked",
+      phase: "discover",
+      reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
+      targets: 1207,
+      quotes_saved: 0,
+    });
+    expect(getGlobalG3SchedulerStateDataset(ownerId)).toBe("oddspapi_g3_scheduler_v1:owner-private-test");
+    expect(sql).toContain("INSERT INTO moneyball_import_state");
+    expect(bindings[0]).toBe("oddspapi_g3_scheduler_v1:owner-private-test");
+    expect(JSON.parse(String(bindings[1]))).toMatchObject({
+      status: "blocked",
+      phase: "discover",
+      reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
+      targets: 1207,
+      quotes_saved: 0,
+    });
+    expect(JSON.stringify(bindings)).not.toContain("ODDSPAPI_API_KEY");
+    expect(bindings[4]).toBe("blocked");
   });
 
   it("does not touch D1 or make provider calls when the API key is absent", async () => {
