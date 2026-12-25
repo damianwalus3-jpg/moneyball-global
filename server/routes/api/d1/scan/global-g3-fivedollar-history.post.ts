@@ -32,7 +32,7 @@ const PLAN_PREFIX = "fivedollar_community_g3_history_v1:";
 const PROVIDER = "5DollarFootballAPI";
 const PROVIDER_BASE = "https://api.5dollarfootballapi.com/v1";
 const DISCOVERY_PAGES_PER_STEP = 3;
-const FIXTURE_ODDS_PER_STEP = 4;
+const FIXTURE_ODDS_PER_STEP = 3;
 const PROVIDER_REQUEST_DELAY_MS = 3_200;
 
 type PlanFixture = {
@@ -60,6 +60,7 @@ type ImportPlan = {
   fixture_cursor: number;
   stats: {
     pages_queried: number;
+    provider_requests_made: number;
     provider_fixtures_seen: number;
     matched_targets: number;
     ambiguous_targets: number;
@@ -155,6 +156,7 @@ function publicProgress(
     league_id: plan?.league_id ?? null,
     league_name: plan?.league_name ?? null,
     pages_queried: plan?.stats.pages_queried ?? 0,
+    provider_requests_made: plan?.stats.provider_requests_made ?? 0,
     pages_total: plan?.pages_total ?? 0,
     provider_fixtures_seen: plan?.stats.provider_fixtures_seen ?? 0,
     matched_targets: plan?.stats.matched_targets ?? 0,
@@ -391,6 +393,7 @@ export async function runGlobalG3FiveDollarHistoryAction(
         fixture_cursor: 0,
         stats: {
           pages_queried: 0,
+          provider_requests_made: 1,
           provider_fixtures_seen: 0,
           matched_targets: 0,
           ambiguous_targets: 0,
@@ -416,12 +419,13 @@ export async function runGlobalG3FiveDollarHistoryAction(
       const startPage = plan.page_cursor;
       const pagesToRead = DISCOVERY_PAGES_PER_STEP;
       for (let offset = 0; offset < pagesToRead && plan.page_cursor <= plan.pages_total; offset++) {
-        if (plan.stats.pages_queried > 0) await delay(PROVIDER_REQUEST_DELAY_MS);
+        if (plan.stats.provider_requests_made > 0) await delay(PROVIDER_REQUEST_DELAY_MS);
         const path = "/leagues/" + encodeURIComponent(plan.league_id) +
           "/fixtures?start_time=" + fromSeconds +
           "&end_time=" + nowSeconds +
           "&status=finished&per_page=100&page=" + plan.page_cursor;
         const payload = await fetchProvider(path, apiKey);
+        plan.stats.provider_requests_made++;
         const root = object(payload);
         const pageFixtures = parseFiveDollarG3Fixtures(payload, plan.league_id);
         plan.provider_fixtures.push(...pageFixtures);
@@ -466,8 +470,9 @@ export async function runGlobalG3FiveDollarHistoryAction(
         const fixture = batch[index]!;
         const target = plan.targets.find(item => item.id === fixture.target_id);
         if (!target) throw new Error("FIVEDOLLAR_G3_TARGET_NOT_FOUND_IN_PLAN");
-        if (plan.stats.historical_fixtures_queried > 0) await delay(PROVIDER_REQUEST_DELAY_MS);
+        if (plan.stats.provider_requests_made > 0) await delay(PROVIDER_REQUEST_DELAY_MS);
         const payload = await fetchProvider("/fixtures/" + encodeURIComponent(fixture.fixture_id) + "/odds?market=1x2", apiKey);
+        plan.stats.provider_requests_made++;
         plan.stats.historical_fixtures_queried++;
         const quotes = parseFiveDollarOpening1X2(payload, fixture.fixture_id, target.kickoff_at);
         if (!quotes.length) {
