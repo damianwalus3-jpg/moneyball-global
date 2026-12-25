@@ -433,21 +433,23 @@ async function writeHistoricalQuotes(
   return insertedRows;
 }
 
-export default defineHandler(async (event) => {
-  const request = event.req as unknown as Request;
-  if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
-  const env = getD1Environment(request);
-  const db = env?.DB;
-  const oddsDb = env?.ODDS;
-  if (!db || !oddsDb) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
-  const user = await getSessionUser(db, request);
-  if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
-  const input = await parseJson<{ action?: string }>(request);
-  const action = String(input?.action ?? "status");
+/**
+ * Shared authenticated/cron implementation. The scheduled caller derives the
+ * sole active owner from D1 and invokes the same free-plan/quota guarded flow;
+ * no public unauthenticated route is introduced.
+ */
+export async function runGlobalG3HistoryAction(
+  db: D1DatabaseBinding,
+  oddsDb: D1DatabaseBinding,
+  ownerId: string,
+  apiKey: string,
+  action: "status" | "initialize" | "step",
+): Promise<Response> {
+  const keyConfigured = isOddsPapiKeyConfigured(apiKey);
   if (!["status", "initialize", "step"].includes(action)) {
     return jsonResponse({ ok: false, error: "INVALID_ACTION" }, 400);
   }
-  const dataset = planDataset(user.id);
+  const dataset = planDataset(ownerId);
   const apiKey = env.ODDSPAPI_API_KEY ?? "";
   const keyConfigured = isOddsPapiKeyConfigured(apiKey);
   try {
@@ -473,13 +475,13 @@ export default defineHandler(async (event) => {
       }
 
       const now = new Date().toISOString();
-      const query = buildGlobalOwnerHistoryQuery(user.id, HISTORY_START_AT, now, GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT);
+      const query = buildGlobalOwnerHistoryQuery(ownerId, HISTORY_START_AT, now, GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT);
       const result = await db.prepare(query.sql).bind(...query.bindings).all<GlobalOwnerHistoryInput>();
       const sourceRows = result.results ?? [];
       if (sourceRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT) {
         return jsonResponse({ ok: false, error: "GLOBAL_G3_OWNER_HISTORY_TRUNCATED", source_rows: sourceRows.length }, 409);
       }
-      const targets = buildG3Targets(sourceRows, user.id);
+      const targets = buildG3Targets(sourceRows, ownerId);
       if (!targets.length) {
         return jsonResponse({ ok: false, error: "GLOBAL_G3_NO_2026_VALIDATION_HOLDOUT_TARGETS" }, 409);
       }
@@ -532,7 +534,7 @@ export default defineHandler(async (event) => {
       );
       plan = {
         version: PLAN_VERSION,
-        owner_id: user.id,
+        owner_id: ownerId,
         phase: "discover",
         created_at: now,
         updated_at: now,
@@ -709,4 +711,28 @@ export default defineHandler(async (event) => {
       message: detail.slice(0, 220),
     }, 503);
   }
+
+}
+
+export default defineHandler(async (event) => {
+  const request = event.req as unknown as Request;
+  if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
+  const env = getD1Environment(request);
+  const db = env?.DB;
+  const oddsDb = env?.ODDS;
+  if (!db || !oddsDb) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
+  const user = await getSessionUser(db, request);
+  if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  const input = await parseJson<{ action?: string }>(request);
+  const action = String(input?.action ?? "status");
+  if (!["status", "initialize", "step"].includes(action)) {
+    return jsonResponse({ ok: false, error: "INVALID_ACTION" }, 400);
+  }
+  return runGlobalG3HistoryAction(
+    db,
+    oddsDb,
+    user.id,
+    env.ODDSPAPI_API_KEY ?? "",
+    action as "status" | "initialize" | "step",
+  );
 });
