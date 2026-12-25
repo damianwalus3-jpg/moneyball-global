@@ -8,7 +8,7 @@ const valid: GlobalG6SettlementCounts = {
   global_active_structurally_complete_coupons: 0,
   global_active_coupons_ready_for_reconciliation: 0,
   global_coupons_with_all_terminal_legs: 1,
-  global_coupon_legs_with_verified_dual_source_result: 1,
+  global_coupon_matches_with_verified_dual_source_result: 1,
   global_official_settlements_24h: 1,
   global_won_coupons_with_one_correct_return_24h: 1,
   global_void_coupons_with_correct_refund_24h: 0,
@@ -17,6 +17,8 @@ const valid: GlobalG6SettlementCounts = {
   global_lost_coupons_with_return_24h: 0,
   global_return_finance_mismatches_24h: 0,
   global_stake_finance_mismatches_24h: 0,
+  global_wallet_balance_mismatches_24h: 0,
+  global_wallet_balance_missing_24h: 0,
 };
 
 describe("GLOBAL G6 live settlement gate", () => {
@@ -35,7 +37,7 @@ describe("GLOBAL G6 live settlement gate", () => {
       ...valid,
       global_official_coupons_total: 0,
       global_official_settlements_24h: 0,
-      global_coupon_legs_with_verified_dual_source_result: 0,
+      global_coupon_matches_with_verified_dual_source_result: 0,
       global_coupons_with_all_terminal_legs: 0,
       global_won_coupons_with_one_correct_return_24h: 0,
     });
@@ -48,7 +50,7 @@ describe("GLOBAL G6 live settlement gate", () => {
   it("blocks single-source or missing dual-source result evidence", () => {
     const result = evaluateGlobalG6SettlementGate({
       ...valid,
-      global_coupon_legs_with_verified_dual_source_result: 0,
+      global_coupon_matches_with_verified_dual_source_result: 0,
     });
     expect(result.reasons).toContain("NO_VERIFIED_DUAL_SOURCE_GLOBAL_RESULT");
   });
@@ -68,6 +70,7 @@ describe("GLOBAL G6 live settlement gate", () => {
       ...valid,
       global_return_finance_mismatches_24h: 1,
       global_stake_finance_mismatches_24h: 1,
+      global_wallet_balance_mismatches_24h: 1,
     });
     expect(result.reasons).toContain("GLOBAL_FINANCE_INTEGRITY_MISMATCH");
   });
