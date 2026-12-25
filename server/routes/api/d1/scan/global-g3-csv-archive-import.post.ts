@@ -219,6 +219,8 @@ export default defineHandler(async (event) => {
       source_url?: string;
       file_name?: string;
       time_kind?: string;
+      source_country?: string;
+      source_competition?: string;
       confirmed_closing_semantics?: boolean;
     }>(request);
     if (!input || typeof input.csv !== "string") {
@@ -241,6 +243,8 @@ export default defineHandler(async (event) => {
       sourceUrl,
       fileName,
       timeKind,
+      sourceCountry: String(input.source_country ?? "").trim() || undefined,
+      sourceCompetition: String(input.source_competition ?? "").trim() || undefined,
     });
     if (!parsed.quotes.length) {
       return jsonResponse({
