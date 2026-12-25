@@ -524,6 +524,61 @@ export default defineHandler(async (event) => {
     globalCouponSettlementIntegrity = null;
   }
 
+  let globalG3FiveDollarScheduler: Record<string, unknown> = {
+    status: "not_run",
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        globalG3FiveDollarScheduler = {
+          status: "skipped",
+          reason: owners.length === 0 ? "NO_ACTIVE_OWNER" : "SINGLE_OWNER_SAFETY_GUARD",
+          active_owners_seen: owners.length,
+        };
+      } else {
+        const dataset = "fivedollar_community_g3_scheduler_v1:" + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string | null;
+          updated_at: string | null;
+        }>();
+        let diagnostic: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            diagnostic = parsed as Record<string, unknown>;
+          }
+        } catch {
+          diagnostic = {};
+        }
+        globalG3FiveDollarScheduler = {
+          status: String(row?.status ?? diagnostic["status"] ?? "not_run"),
+          action: diagnostic["action"] ?? null,
+          phase: diagnostic["phase"] ?? null,
+          reason: diagnostic["reason"] ?? null,
+          targets: Number(diagnostic["targets"] ?? 0),
+          pages_queried: Number(diagnostic["pages_queried"] ?? 0),
+          pages_total: Number(diagnostic["pages_total"] ?? 0),
+          provider_fixtures_seen: Number(diagnostic["provider_fixtures_seen"] ?? 0),
+          matched_targets: Number(diagnostic["matched_targets"] ?? 0),
+          historical_fixtures_queried: Number(diagnostic["historical_fixtures_queried"] ?? 0),
+          historical_fixtures_total: Number(diagnostic["historical_fixtures_total"] ?? 0),
+          quotes_saved: Number(diagnostic["quotes_saved"] ?? 0),
+          updated_at: row?.updated_at ?? diagnostic["updated_at"] ?? null,
+          active_owners_seen: 1,
+        };
+      }
+    } catch {
+      globalG3FiveDollarScheduler = { status: "unavailable" };
+    }
+  }
+
   const schemaReady = Object.values(databases).every((database) => database.ready === true);
 
   // Exercise the SHA-256 and random-token primitives used by login throttling and sessions.
@@ -571,6 +626,7 @@ export default defineHandler(async (event) => {
     openfootball_archive: openFootballArchive,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
     global_g3_fivedollar_community_history_import: globalG3FiveDollarHistoryImport,
+    global_g3_fivedollar_community_scheduler: globalG3FiveDollarScheduler,
     global_g3_oddspapi_scheduler: globalG3OddsHistoryScheduler,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,
