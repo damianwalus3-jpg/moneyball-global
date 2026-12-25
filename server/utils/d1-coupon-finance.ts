@@ -253,7 +253,7 @@ export function buildD1GlobalCouponSettlementIntegrityQuery(): string {
     " ROUND(SUM(CASE WHEN lower(COALESCE(transaction_type,'')) IN ('deposit','return') THEN ABS(amount)" +
     " WHEN lower(COALESCE(transaction_type,''))='adjustment' THEN amount ELSE -ABS(amount) END)" +
     " OVER (PARTITION BY owner_id ORDER BY occurred_at,id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),2) AS expected_balance" +
-    " FROM bankroll_transactions" +
+    " FROM bankroll_transactions WHERE owner_id IN (SELECT DISTINCT owner_id FROM global_coupons)" +
     "), recent_global_wallet_entries AS (" +
     " SELECT lb.* FROM ledger_balances lb INNER JOIN recent_global_settlements rgs" +
     " ON rgs.owner_id=lb.owner_id AND rgs.id=lb.coupon_id" +
