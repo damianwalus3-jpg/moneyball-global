@@ -32,6 +32,36 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     });
   });
 
+  it("parses the public Footiqo Egypt Premier League 1X2 closing export columns", () => {
+    const csv = [
+      "id;matchDate;Country;League;Season;homeTeam;awayTeam;H;D;A;O25;U25",
+      "157146;10-12-26 19:00;Egypt;Premier League;2026/2027;Ghazl El Mahallah;Al Ahly;7.04;3.80;1.50;2.21;1.67",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Footiqo CSV export",
+      bookmaker: "1xBet",
+      sourceUrl: "https://footiqo.com/database/leagues/egypt-premier-league/",
+      fileName: "egypt-premier-league-2026-27.csv",
+      timeKind: "closing_before_kickoff",
+    });
+    expect(result.delimiter).toBe(";");
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      source_match_id: "157146",
+      source_match_day: "2026-12-10",
+      country: "Egypt",
+      competition: "Premier League",
+      home_team: "Ghazl El Mahallah",
+      away_team: "Al Ahly",
+      provider: "Footiqo CSV export",
+      bookmaker: "1xBet",
+      price_timestamp: null,
+      odds_1: 7.04,
+      odds_x: 3.8,
+      odds_2: 1.5,
+    });
+  });
+
   it("preserves true price timestamps and supports quoted commas and escaped quotes", () => {
     const csv = [
       "match_date,home_team,away_team,odds_1,odds_x,odds_2,price_timestamp,bookmaker",
