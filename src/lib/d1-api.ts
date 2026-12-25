@@ -305,6 +305,7 @@ export interface D1GlobalModelValidationResponse {
   owner_market_incomplete_groups_missing_x: number;
   owner_market_incomplete_groups_missing_2: number;
   owner_market_triplets_rejected_timestamp_spread: number;
+  owner_market_triplets_accepted_as_verified_closing: number;
   market_quote_database_available: boolean;
   report: D1GlobalG3Report;
 }
@@ -357,6 +358,48 @@ export async function runD1GlobalG3HistoricalOddsImport(
     },
   );
 }
+
+export interface D1G3ManualArchiveImportResponse {
+  ok: boolean;
+  diagnostic_only?: boolean;
+  provider_requests_made?: number;
+  owner_targets_checked?: number;
+  csv_rows_parsed?: number;
+  csv_rows_matched?: number;
+  unique_matches_linked?: number;
+  unmatched_rows?: number;
+  ambiguous_rows?: number;
+  invalid_timestamp_rows?: number;
+  parser_rejected_rows?: number;
+  parser_rejected_samples?: Array<{ row_number: number; reason: string }>;
+  quotes_inserted?: number;
+  quotes_not_inserted_as_already_present?: number;
+  provider?: string;
+  bookmaker?: string;
+  source_url?: string;
+  time_kind?: "timestamped" | "closing_before_kickoff";
+  note?: string;
+  error?: string;
+}
+
+export async function importD1GlobalG3ManualArchiveCsv(input: {
+  csv: string;
+  file_name: string;
+  provider: string;
+  bookmaker: string;
+  source_url: string;
+  time_kind: "timestamped" | "closing_before_kickoff";
+  confirmed_closing_semantics: boolean;
+}): Promise<D1G3ManualArchiveImportResponse> {
+  return await d1Request<D1ApiEnvelope & D1G3ManualArchiveImportResponse>(
+    "/api/d1/scan/global-g3-csv-archive-import",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
 
 export interface D1TableDataPage {
   table: TableName;
