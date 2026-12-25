@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   americanToDecimalOdds,
+  diagnosePropLineSportCoverage,
   parsePropLineBulkOdds,
   propLineSportAliasesForTarget,
   selectPropLineSportKeys,
@@ -51,6 +52,51 @@ describe("PropLine free-tier GLOBAL scope mapping", () => {
     expect(propLineSportAliasesForTarget("Jamaica", "Premier League")).toContain("soccer_jamaica_premier_league");
     expect(propLineSportAliasesForTarget("Morocco", "Botola Pro")).toContain("soccer_morocco_botola_pro");
     expect(propLineSportAliasesForTarget("Bahrain", "Premier League")).toContain("soccer_bahrain_premier_league");
+  });
+
+  it("explains unsupported free-tier country/competition coverage without guessing sport keys", () => {
+    const diagnostics = diagnosePropLineSportCoverage(
+      [
+        { key: "soccer_mls", title: "MLS", active: true },
+        { key: "soccer_egypt_premier_league", title: "Egyptian Premier League", active: true },
+      ],
+      [
+        target,
+        { ...target, id: "mauritania-1", country: "Mauritania", competition: "Premier League" },
+        { ...target, id: "iran-1", country: "Iran", competition: "Persian Gulf Pro League" },
+        { ...target, id: "eg-1", country: "Egypt", competition: "Premier League" },
+      ],
+    );
+    expect(diagnostics).toEqual([
+      {
+        country: "Iran",
+        competition: "Persian Gulf Pro League",
+        fixture_count: 1,
+        reason: "competition_not_mapped",
+        candidate_sport_keys: [],
+      },
+      {
+        country: "Mauritania",
+        competition: "Premier League",
+        fixture_count: 1,
+        reason: "competition_not_mapped",
+        candidate_sport_keys: [],
+      },
+    ]);
+  });
+
+  it("distinguishes known aliases that are absent from the provider's active catalogue", () => {
+    const diagnostics = diagnosePropLineSportCoverage(
+      [{ key: "soccer_mls", title: "MLS", active: true }],
+      [{ ...target, id: "egypt-1", country: "Egypt", competition: "Premier League" }],
+    );
+    expect(diagnostics).toEqual([{
+      country: "Egypt",
+      competition: "Premier League",
+      fixture_count: 1,
+      reason: "sport_not_active",
+      candidate_sport_keys: ["soccer_egypt_premier_league", "soccer_egyptian_premier_league"],
+    }]);
   });
 
   it("selects only aliases confirmed active in the provider sports catalogue", () => {
