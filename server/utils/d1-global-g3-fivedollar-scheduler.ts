@@ -25,7 +25,7 @@ async function readProgress(response: Response): Promise<ImportProgress> {
 }
 
 /**
- * One bounded Egypt Community import step every :00/:30 slot.
+ * One bounded Egypt Community import step on the GLOBAL 15-minute slots.
  * Uses only the owner's configured Worker secret and never writes model results,
  * coupons, settlements, wallet entries or EUROPA data.
  */
