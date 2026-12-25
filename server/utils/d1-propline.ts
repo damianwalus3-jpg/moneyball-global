@@ -357,7 +357,7 @@ export function parsePropLineBulkOdds(
     "lottomatica", "lowvig", "lvbet", "marcaapuestas", "maxbet", "merkurbets",
     "meridianbet", "merkurxbet", "miseojeu", "mozzart", "napoleon", "netbet_ro",
     "norsktipping", "novibet", "olybet", "onexbet", "paddypower", "palmerbet",
-    "pamestoixima", "placard", "playalberta", "playnow", "playup", "pmu",
+    "pamestoixima", "pinnacle", "placard", "playalberta", "playnow", "playup", "pmu",
     "psk", "sazka", "sbobet", "snai", "soccerbet", "solverde", "sportium",
     "sportna", "sportpesa", "sportybet_ng", "starsports", "sts", "stoiximan",
     "strendus", "superbet_pl", "superbet_ro", "supabets", "supersport", "synot",
