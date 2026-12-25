@@ -95,15 +95,32 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function scopesMatch(imported: string | null, target: string): boolean {
-  if (!imported) return true;
-  const left = normalizeG3ArchiveScope(imported);
-  const right = normalizeG3ArchiveScope(target);
-  return Boolean(left && right && (
-    left === right ||
-    (left.length >= 5 && right.includes(left)) ||
-    (right.length >= 5 && left.includes(right))
-  ));
+function normalizeCompetitionScope(value: string, country: string): string {
+  let competition = normalizeG3ArchiveScope(value);
+  const normalizedCountry = normalizeG3ArchiveScope(country);
+  if (!competition || !normalizedCountry) return "";
+  const prefixes = [normalizedCountry + " "];
+  for (const prefix of prefixes) {
+    if (competition.startsWith(prefix)) competition = competition.slice(prefix.length).trim();
+  }
+  const suffixes = [
+    " " + normalizedCountry,
+    " of " + normalizedCountry,
+    " (" + normalizedCountry + ")",
+  ];
+  for (const suffix of suffixes) {
+    if (competition.endsWith(suffix)) competition = competition.slice(0, -suffix.length).trim();
+  }
+  return competition;
+}
+
+function scopesMatch(importedCountry: string | null, target: GlobalHistoryTarget, importedCompetition: string | null): boolean {
+  if (!importedCountry || !importedCompetition) return false;
+  const quoteCountry = normalizeG3ArchiveScope(importedCountry);
+  const targetCountry = normalizeG3ArchiveScope(target.country);
+  if (!quoteCountry || quoteCountry !== targetCountry) return false;
+  return normalizeCompetitionScope(importedCompetition, importedCountry) ===
+    normalizeCompetitionScope(target.competition, target.country);
 }
 
 /**
@@ -126,8 +143,7 @@ export function findUniqueTipsAuditTarget(
     return normalizeG3ArchiveMatchName(target.home_team) === home &&
       normalizeG3ArchiveMatchName(target.away_team) === away &&
       Math.abs(targetKickoff - quoteKickoff) <= MAX_MATCH_KICKOFF_DELTA_MS &&
-      scopesMatch(quote.country, target.country) &&
-      scopesMatch(quote.competition, target.competition);
+      scopesMatch(quote.country, target, quote.competition);
   });
   return {
     target: candidates.length === 1 ? candidates[0]! : null,
