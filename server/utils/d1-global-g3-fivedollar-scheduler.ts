@@ -11,6 +11,7 @@ interface ImportProgress {
   targets?: number;
   pages_queried?: number;
   pages_total?: number;
+  provider_fixtures_seen?: number;
   matched_targets?: number;
   historical_fixtures_queried?: number;
   historical_fixtures_total?: number;
@@ -119,19 +120,19 @@ async function persistDiagnostic(
 ): Promise<Record<string, unknown>> {
   try {
     await saveFiveDollarSchedulerDiagnostic(db, ownerId, {
-      status: safeStatus(value.status),
-      ...(value.action === "initialize" || value.action === "step" ? { action: value.action } : {}),
-      ...(typeof value.phase === "string" ? { phase: value.phase } : {}),
-      ...(typeof value.reason === "string" && safeCode(value.reason) ? { reason: value.reason } : {}),
-      ...(typeof value.active_owners_seen === "number" ? { active_owners_seen: value.active_owners_seen } : {}),
-      ...(typeof value.targets === "number" ? { targets: value.targets } : {}),
-      ...(typeof value.pages_queried === "number" ? { pages_queried: value.pages_queried } : {}),
-      ...(typeof value.pages_total === "number" ? { pages_total: value.pages_total } : {}),
-      ...(typeof value.provider_fixtures_seen === "number" ? { provider_fixtures_seen: value.provider_fixtures_seen } : {}),
-      ...(typeof value.matched_targets === "number" ? { matched_targets: value.matched_targets } : {}),
-      ...(typeof value.historical_fixtures_queried === "number" ? { historical_fixtures_queried: value.historical_fixtures_queried } : {}),
-      ...(typeof value.historical_fixtures_total === "number" ? { historical_fixtures_total: value.historical_fixtures_total } : {}),
-      ...(typeof value.quotes_saved === "number" ? { quotes_saved: value.quotes_saved } : {}),
+      status: safeStatus(value["status"]),
+      ...(value["action"] === "initialize" || value["action"] === "step" ? { action: value["action"] } : {}),
+      ...(typeof value["phase"] === "string" ? { phase: value["phase"] } : {}),
+      ...(typeof value["reason"] === "string" && safeCode(value["reason"]) ? { reason: value["reason"] } : {}),
+      ...(typeof value["active_owners_seen"] === "number" ? { active_owners_seen: value["active_owners_seen"] } : {}),
+      ...(typeof value["targets"] === "number" ? { targets: value["targets"] } : {}),
+      ...(typeof value["pages_queried"] === "number" ? { pages_queried: value["pages_queried"] } : {}),
+      ...(typeof value["pages_total"] === "number" ? { pages_total: value["pages_total"] } : {}),
+      ...(typeof value["provider_fixtures_seen"] === "number" ? { provider_fixtures_seen: value["provider_fixtures_seen"] } : {}),
+      ...(typeof value["matched_targets"] === "number" ? { matched_targets: value["matched_targets"] } : {}),
+      ...(typeof value["historical_fixtures_queried"] === "number" ? { historical_fixtures_queried: value["historical_fixtures_queried"] } : {}),
+      ...(typeof value["historical_fixtures_total"] === "number" ? { historical_fixtures_total: value["historical_fixtures_total"] } : {}),
+      ...(typeof value["quotes_saved"] === "number" ? { quotes_saved: value["quotes_saved"] } : {}),
     });
   } catch {
     // Diagnostic persistence is best-effort; do not fail or repeat an odds-import step.
