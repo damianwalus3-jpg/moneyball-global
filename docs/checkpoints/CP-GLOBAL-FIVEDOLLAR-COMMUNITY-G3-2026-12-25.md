@@ -54,3 +54,44 @@ The 5Dollar Data Quality page currently reports Egypt Division 1 with 273 of 276
 `feat/global-g3-fivedollar-community-archive-20261225`
 
 Awaiting exact-head Moneyball CI, TypeScript, unit tests, Cloudflare build/deploy and G3/G4/G6 audit review. Do not merge if checks fail.
+
+
+## Final verification — 2026-12-25 18:28 UTC
+
+### Merged and deployed
+- PR #625 merged the Egypt Community G3 importer into `main`.
+- Post-merge commit: `fa76313d61a5da43bc5678c41d95c01d7be1ba6e`.
+- PR #628 merged a documentation-backed PropLine traditional-sportsbook allowlist, including the Belgian bookmaker keys `toto`, `ladbrokes_be` and `napoleon`; it excludes DFS, exchanges, prediction markets, sweepstakes-only and copy-book variants.
+- Latest post-merge commit: `0e9be8f7a81dcbbb109072d9c376ca5e21ed2348`.
+- Latest Moneyball CI: run `51828809674`, SUCCESS.
+- Latest Cloudflare deployment: run `51828809647`, SUCCESS.
+- Production health: `schema_ready=true`; main, predictions_a, predictions_b and odds each have 27/27 migrations and no missing tables.
+- The Vercel preview status is still failing with a build-rate-limit/upgrade notice; this is separate from the successful Cloudflare Worker production deployment.
+
+### Production dependencies still missing
+Health reports:
+- `propline_api_key_configured=false`.
+- `fivedollar_community_api_key_configured=false`.
+- FiveDollar Community import: `not_started`; zero pages queried, zero matched fixtures and zero saved quotes.
+
+No key is stored in this repository or conversation. The owner must create a free PropLine key and, if honestly eligible, activate 5DollarFootballAPI Community Access with Egypt selected, then add both as Cloudflare Worker secrets:
+- `PROPLINE_API_KEY`
+- `FIVEDOLLARFOOTBALL_API_KEY`
+
+PropLine Free documentation currently lists 1,000 requests/day, 5 requests/second sustained and a 10-request burst. The integration paces bulk sport requests at 250 ms and accepts only documented traditional sportsbook keys.
+5Dollar Community provides one chosen country pack, Bet365 odds, up to 12 months of history and 300 requests/hour (20/minute); the Egypt importer writes only actual Bet365 1/X/2 opening triplets with the real `opened_at` timestamp inside the existing G3 14-day window.
+
+### Gates — not passed
+- G3: importer not started because the Community key is absent. No new validation/holdout triplets are claimed. Existing requirements remain at least 30 validation and 30 untouched-holdout market triplets.
+- G4: latest available audit is still `PARTIAL_INSUFFICIENT_GLOBAL_FIXTURE_COVERAGE` (150 fresh rows, 2 fresh GLOBAL fixtures, 8 bookmakers); it is not PASS.
+- G6: latest available audit remains `G6_BLOCKED` because there is no official GLOBAL coupon, no dual-source verified coupon result and no official GLOBAL settlement in the 24-hour window.
+- `GLOBAL_COUPON_GENERATION_ENABLED=false`; production cutover remains false. EUROPA, wallet and ledger data are unchanged.
+
+### Next owner actions
+1. Add `PROPLINE_API_KEY` as a Cloudflare Worker Secret to enable the free current-odds fallback.
+2. Activate 5Dollar Community Access only under a truthful eligibility statement, choose Egypt, and add `FIVEDOLLARFOOTBALL_API_KEY` as a Worker Secret.
+3. In the authenticated Moneyball G3 panel, press **Uzupełnij historyczne G3 · Egypt/Bet365** once. Cloudflare resumes the bounded import automatically; then rerun the G3 report.
+4. Trigger a fresh GLOBAL scan and rerun the production G4 audit after PropLine is configured.
+5. Keep G6 closed until a controlled real virtual coupon E2E produces a dual-source verified result and exactly one correct wallet settlement.
+
+Do not raise any gate or enable coupon writes until each independent production audit reports PASS.
