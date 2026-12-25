@@ -58,10 +58,29 @@ export function getOddsPapiAccountAccessFailure(value: unknown): string | null {
 
   const requestLimit = selected["request_limit"];
   const requestCount = selected["request_count"];
-  if (typeof requestLimit !== "number" || !Number.isSafeInteger(requestLimit) || requestLimit <= 0 ||
-      typeof requestCount !== "number" || !Number.isSafeInteger(requestCount) ||
-      requestCount < 0 || requestCount > requestLimit) {
-    return "ODDSPAPI_SUBSCRIPTION_QUOTA_INVALID";
+  // OddsPapi v4 documents both fields as JSON numbers. Keep the validation
+  // strict, but expose a safe reason code so the customer can tell which field
+  // is unavailable without logging the account response or quota values.
+  if (requestLimit === undefined || requestLimit === null) {
+    return "ODDSPAPI_REQUEST_LIMIT_MISSING";
+  }
+  if (typeof requestLimit !== "number") {
+    return "ODDSPAPI_REQUEST_LIMIT_NOT_NUMBER";
+  }
+  if (!Number.isSafeInteger(requestLimit) || requestLimit <= 0) {
+    return "ODDSPAPI_REQUEST_LIMIT_INVALID";
+  }
+  if (requestCount === undefined || requestCount === null) {
+    return "ODDSPAPI_REQUEST_COUNT_MISSING";
+  }
+  if (typeof requestCount !== "number") {
+    return "ODDSPAPI_REQUEST_COUNT_NOT_NUMBER";
+  }
+  if (!Number.isSafeInteger(requestCount) || requestCount < 0) {
+    return "ODDSPAPI_REQUEST_COUNT_INVALID";
+  }
+  if (requestCount > requestLimit) {
+    return "ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT";
   }
 
   const bookmakers = selected["bookmakers"];
