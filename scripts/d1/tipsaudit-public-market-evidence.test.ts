@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  latestTipsAuditSnapshotBeforeKickoff,
   matchTipsAuditRowsToGlobalTargets,
+  parseTipsAuditManifestCsv,
   parseTipsAuditPublicMarketCsv,
+  verifyTipsAuditPreKickoffSnapshot,
   type TipsAuditPublicMarketRow,
   type TipsAuditTarget,
 } from "./tipsaudit-public-market-evidence";
@@ -95,6 +99,102 @@ describe("TipsAudit CC-BY public historical 1X2 source", () => {
     ]);
     expect(ambiguous.accepted_unique_candidates).toBe(0);
     expect(ambiguous.ambiguous_source_rows).toBe(1);
+  });
+
+
+  it("parses the immutable snapshot manifest and selects only a snapshot before kickoff", () => {
+    const manifest = [
+      "snapshot_utc,sha256,predictions,ots",
+      "2026-10-10T05:40:01Z,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,100,data/track-2026-10-10T05-40-01Z.json.ots",
+      "2026-10-11T05:40:01Z,1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,110,data/track-2026-10-11T05-40-01Z.json.ots",
+    ].join("\n");
+    const rows = parseTipsAuditManifestCsv(manifest);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.json_path).toBe("data/track-2026-10-10T05-40-01Z.json");
+    expect(latestTipsAuditSnapshotBeforeKickoff(rows, "2026-10-10T18:45:00Z")?.snapshot_at)
+      .toBe("2026-10-10T05:40:01Z");
+    expect(latestTipsAuditSnapshotBeforeKickoff(rows, "2026-10-10T05:00:00Z")).toBeNull();
+  });
+
+  it("accepts a source hash only when the exact immutable JSON snapshot predates kickoff", async () => {
+    const candidate = matchTipsAuditRowsToGlobalTargets(
+      [source()],
+      [target("exact", "2026-10-10T18:45:00.000Z")],
+    ).candidates[0]!;
+    const snapshotJson = JSON.stringify({
+      generated_at: "2026-10-10T05:40:14+00:00",
+      predictions: [{
+        id: "tips-1",
+        kickoff_utc: "2026-10-10T18:45:00.000Z",
+        league: "Pro League",
+        country: "Belgium",
+        home: "Club North",
+        away: "United B",
+        hash: "0123456789abcdef",
+        logged_before_kickoff: 1,
+        pin_filled_at_utc: null,
+        teams_reversed_after_logging: 0,
+      }],
+    });
+    const digest = createHash("sha256").update(snapshotJson).digest("hex");
+    const verified = await verifyTipsAuditPreKickoffSnapshot({
+      candidate,
+      manifest: {
+        snapshot_at: "2026-10-10T05:40:01Z",
+        sha256: digest,
+        predictions: 1,
+        json_path: "data/track-2026-10-10T05-40-01Z.json",
+        ots_path: "data/track-2026-10-10T05-40-01Z.json.ots",
+      },
+      snapshot_json: snapshotJson,
+    });
+    expect(verified).toMatchObject({
+      verified: true,
+      reason: "VERIFIED",
+      snapshot_at: "2026-10-10T05:40:14+00:00",
+      snapshot_sha256: digest,
+    });
+  });
+
+  it("rejects snapshots after kickoff, changed prices, reversed sides and late-filled prices", async () => {
+    const candidate = matchTipsAuditRowsToGlobalTargets(
+      [source()],
+      [target("exact", "2026-10-10T18:45:00.000Z")],
+    ).candidates[0]!;
+    const make = async (patch: Record<string, unknown> = {}, generatedAt = "2026-10-10T05:40:14Z") => {
+      const snapshotJson = JSON.stringify({
+        generated_at: generatedAt,
+        predictions: [{
+          id: "tips-1",
+          kickoff_utc: candidate.source_kickoff_at,
+          league: candidate.league,
+          country: candidate.country,
+          home: candidate.home,
+          away: candidate.away,
+          hash: candidate.record_hash,
+          logged_before_kickoff: 1,
+          pin_filled_at_utc: null,
+          teams_reversed_after_logging: 0,
+          ...patch,
+        }],
+      });
+      return verifyTipsAuditPreKickoffSnapshot({
+        candidate,
+        manifest: {
+          snapshot_at: generatedAt,
+          sha256: createHash("sha256").update(snapshotJson).digest("hex"),
+          predictions: 1,
+          json_path: "data/track.json",
+          ots_path: "data/track.json.ots",
+        },
+        snapshot_json: snapshotJson,
+      });
+    };
+    expect((await make({}, "2026-10-11T05:40:14Z")).reason).toBe("SNAPSHOT_NOT_PRE_KICKOFF");
+    expect((await make({ hash: "ffffffffffffffff" })).reason).toBe("SNAPSHOT_RECORD_HASH_MISMATCH");
+    expect((await make({ teams_reversed_after_logging: 1 })).reason).toBe("SNAPSHOT_TEAMS_REVERSED");
+    expect((await make({ pin_filled_at_utc: "2026-10-10T19:00:00Z" })).reason)
+      .toBe("SNAPSHOT_PRICE_FILLED_AFTER_KICKOFF");
   });
 
   it("computes the chronological development/validation/holdout split deterministically", () => {
