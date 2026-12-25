@@ -45,6 +45,7 @@ export interface FiveDollarG3LinkDiagnostics {
 }
 
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
+const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
 function object(value: unknown): Row | null {
   return value && typeof value === "object" && !Array.isArray(value)
