@@ -134,6 +134,69 @@ describe("PropLine bulk 1X2 matching", () => {
     expect(parsePropLineBulkOdds([noOutcomeTimestamp], [target], "soccer_mls", now)).toEqual([]);
   });
 
+  it("rejects unrecognized, exchange and DFS books even when they return a complete 1X2 row", () => {
+    for (const bookmakerKey of ["sleeper", "parlayplay", "betfair_ex", "polymarket", "unknown_book"]) {
+      const event = {
+        ...baseEvent,
+        bookmakers: [{
+          ...baseEvent.bookmakers[0],
+          key: bookmakerKey,
+          title: bookmakerKey,
+        }],
+      };
+      expect(parsePropLineBulkOdds([event], [target], "soccer_mls", now)).toEqual([]);
+    }
+  });
+
+  it("accepts documented Belgian books and recognized global sportsbooks", () => {
+    for (const bookmakerKey of ["ladbrokes_be", "napoleon", "toto", "bovada", "pinnacle", "bet365"]) {
+      const event = {
+        ...baseEvent,
+        bookmakers: [{
+          ...baseEvent.bookmakers[0],
+          key: bookmakerKey,
+          title: bookmakerKey,
+        }],
+      };
+      const result = parsePropLineBulkOdds([event], [target], "soccer_mls", now);
+      expect(result).toHaveLength(3);
+      expect(result.every(row => row.bookmakerKey === bookmakerKey)).toBe(true);
+    }
+  });
+
+  it("keeps all source-specific DFS, exchange and copy-book variants out", () => {
+    for (const bookmakerKey of [
+      "prizepicks", "underdog", "sleeper", "kalshi", "polymarket",
+      "betfair_ex", "betdaq", "matchbook", "smarkets", "novig", "prophetx",
+      "sxbet", "pred", "hyperliquid", "thrillzz", "sportzino",
+      "dk_predictions", "sportsbetting_ag", "betano_uk",
+    ]) {
+      const event = {
+        ...baseEvent,
+        bookmakers: [{
+          ...baseEvent.bookmakers[0],
+          key: bookmakerKey,
+          title: bookmakerKey,
+        }],
+      };
+      expect(parsePropLineBulkOdds([event], [target], "soccer_mls", now)).toEqual([]);
+    }
+  });
+
+  it("accepts a documented traditional sportsbook", () => {
+    const event = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseEvent.bookmakers[0],
+        key: "unibet",
+        title: "Unibet",
+      }],
+    };
+    const result = parsePropLineBulkOdds([event], [target], "soccer_mls", now);
+    expect(result).toHaveLength(3);
+    expect(result.every(row => row.bookmakerKey === "unibet")).toBe(true);
+  });
+
   it("excludes synthetic DFS and prediction-market prices", () => {
     const event = {
       ...baseEvent,
