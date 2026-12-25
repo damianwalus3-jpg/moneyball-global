@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EUROPE_DAILY_SCAN_SOURCE, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan } from "./daily-scan";
+import { EUROPE_DAILY_SCAN_SOURCE, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan } from "./daily-scan";
 
 describe("Europe and Global Beta fixture scope", () => {
   it("keeps M49 European fixtures in Europe after their shared row was last touched by Global Beta", () => {
@@ -134,5 +134,62 @@ describe("automatic coupon generation readiness", () => {
 
   it("keeps compatible behavior for scan sources without pagination/history fields", () => {
     expect(canGenerateAutomaticCouponsAfterScan({})).toBe(true);
+  });
+});
+
+
+describe("active GLOBAL odds refresh cadence", () => {
+  const now = Date.parse("2026-12-25T15:00:00.000Z");
+
+  it("starts a GLOBAL scan when none has completed for the current Brussels day", () => {
+    expect(shouldRunGlobalDailyScan(null, now)).toBe(true);
+    expect(shouldRunGlobalDailyScan({ global_scan_today: null }, now)).toBe(true);
+  });
+
+  it("does not repeat a completed GLOBAL scan before the three-hour provider refresh interval", () => {
+    expect(shouldRunGlobalDailyScan({
+      global_scan_today: {
+        started_at: new Date(now - 2 * 60 * 60 * 1000).toISOString(),
+        completed_at: new Date(now - 2 * 60 * 60 * 1000 + 30_000).toISOString(),
+        status: "completed",
+      },
+    }, now)).toBe(false);
+  });
+
+  it("refreshes a completed GLOBAL scan after three hours", () => {
+    expect(shouldRunGlobalDailyScan({
+      global_scan_today: {
+        started_at: new Date(now - GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS - 60_000).toISOString(),
+        completed_at: new Date(now - GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS).toISOString(),
+        status: "completed",
+      },
+    }, now)).toBe(true);
+  });
+
+  it("does not start a duplicate while an existing GLOBAL scan is still within its ten-minute lease", () => {
+    expect(shouldRunGlobalDailyScan({
+      global_scan_today: {
+        started_at: new Date(now - 5 * 60_000).toISOString(),
+        status: "started",
+      },
+    }, now)).toBe(false);
+  });
+
+  it("allows a stale in-progress GLOBAL scan to be resumed after ten minutes", () => {
+    expect(shouldRunGlobalDailyScan({
+      global_scan_today: {
+        started_at: new Date(now - 11 * 60_000).toISOString(),
+        status: "started",
+      },
+    }, now)).toBe(true);
+  });
+
+  it("uses the start timestamp if a terminal scan has no completion timestamp", () => {
+    expect(shouldRunGlobalDailyScan({
+      global_scan_today: {
+        started_at: new Date(now - GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS).toISOString(),
+        status: "failed",
+      },
+    }, now)).toBe(true);
   });
 });

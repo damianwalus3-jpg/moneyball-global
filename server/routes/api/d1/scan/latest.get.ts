@@ -19,13 +19,19 @@ export default defineHandler(async (event) => {
       month: "2-digit",
       day: "2-digit",
     }).format(new Date());
-    const [scan, europeScanToday] = await Promise.all([
+    const [scan, europeScanToday, globalScanToday] = await Promise.all([
       db.prepare(
         "SELECT * FROM scan_runs WHERE owner_id = ? ORDER BY started_at DESC, id DESC LIMIT 1",
       ).bind(user.id).first<Record<string, unknown>>(),
       db.prepare(
         "SELECT id,started_at,completed_at,status,notes FROM scan_runs WHERE owner_id = ? AND scan_date = ? AND source = ? AND status = 'completed' ORDER BY started_at DESC LIMIT 1",
       ).bind(user.id, today, "API-Football Europe + D1 Poisson").first<{
+        id: string; started_at: string; completed_at: string | null;
+        status: string; notes: string | null;
+      }>(),
+      db.prepare(
+        "SELECT id,started_at,completed_at,status,notes FROM scan_runs WHERE owner_id = ? AND scan_date = ? AND source = ? ORDER BY started_at DESC LIMIT 1",
+      ).bind(user.id, today, "API-Football Global Beta · analysis only").first<{
         id: string; started_at: string; completed_at: string | null;
         status: string; notes: string | null;
       }>(),
@@ -36,6 +42,9 @@ export default defineHandler(async (event) => {
       : null;
     const europeCompletion = europeScanToday
       ? readD1ScanCompletion(europeScanToday["notes"], europeScanToday["status"])
+      : null;
+    const globalCompletion = globalScanToday
+      ? readD1ScanCompletion(globalScanToday["notes"], globalScanToday["status"])
       : null;
     return jsonResponse({
       ok: true,
@@ -56,6 +65,14 @@ export default defineHandler(async (event) => {
           automatic_coupon_generation_ready: europeCompletion?.automaticCouponGenerationReady ?? false,
           api_football_odds_complete: europeCompletion?.oddsComplete ?? null,
           history_complete: europeCompletion?.historyComplete ?? null,
+        } : null,
+        global_scan_today: globalScanToday ? {
+          id: globalScanToday.id,
+          started_at: globalScanToday.started_at,
+          completed_at: globalScanToday.completed_at,
+          status: globalScanToday.status,
+          api_football_odds_complete: globalCompletion?.oddsComplete ?? null,
+          history_complete: globalCompletion?.historyComplete ?? null,
         } : null,
       } : null,
     });

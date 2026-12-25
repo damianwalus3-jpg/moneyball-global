@@ -67,3 +67,41 @@ export function canGenerateAutomaticCouponsAfterScan(input: {
   return !requiredHistoryIsIncomplete &&
     (input.oddsComplete !== false || hasFreshStoredQuotes);
 }
+
+
+/** API-Football pre-match odds are refreshed every three hours; keep the active GLOBAL view on that cadence. */
+export const GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS = 3 * 60 * 60 * 1000;
+export const GLOBAL_DAILY_SCAN_STALE_STARTED_MS = 10 * 60 * 1000;
+
+export interface GlobalDailyScanIdentity {
+  global_scan_today?: {
+    started_at?: unknown;
+    completed_at?: unknown;
+    status?: unknown;
+  } | null;
+}
+
+/**
+ * Refresh GLOBAL only while its scope is active in the signed-in browser.
+ * A missing same-day GLOBAL scan is due immediately. Running scans get a
+ * ten-minute lease before the browser may retry/resume; completed or failed
+ * scans are refreshed at the provider's three-hour odds cadence.
+ */
+export function shouldRunGlobalDailyScan(
+  latest: GlobalDailyScanIdentity | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  const scan = latest?.global_scan_today;
+  if (!scan) return true;
+
+  const status = String(scan.status ?? "").trim().toLowerCase();
+  const startedAt = Date.parse(String(scan.started_at ?? ""));
+  if (status === "started") {
+    return !Number.isFinite(startedAt) || nowMs - startedAt >= GLOBAL_DAILY_SCAN_STALE_STARTED_MS;
+  }
+
+  const completedAt = Date.parse(String(scan.completed_at ?? ""));
+  const lastRunAt = Number.isFinite(completedAt) ? completedAt : startedAt;
+  if (!Number.isFinite(lastRunAt)) return true;
+  return nowMs - lastRunAt >= GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS;
+}
