@@ -55,7 +55,7 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     const csv = [
       "Date,HomeTeam,AwayTeam,B365H,B365D,B365A,PSCH,PSCD,PSCA",
       "01/02/2025,Alpha,Beta,2.1,3.2,3.8,2.0,3.3,3.9",
-    ].join("\\n");
+    ].join("\n");
     const result = parseG3ArchiveOddsCsv(csv, {
       provider: "Football-Data CSV",
       bookmaker: "Pinnacle",
