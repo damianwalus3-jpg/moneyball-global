@@ -72,8 +72,8 @@ describe("PropLine free-tier GLOBAL scope mapping", () => {
         country: "Iran",
         competition: "Persian Gulf Pro League",
         fixture_count: 1,
-        reason: "competition_not_mapped",
-        candidate_sport_keys: [],
+        reason: "sport_not_active",
+        candidate_sport_keys: ["soccer_iran_pro_league", "soccer_iran_persian_gulf_pro_league"],
       },
       {
         country: "Mauritania",
