@@ -37,6 +37,12 @@ export interface FiveDollarTargetFixtureLink {
   fixture: FiveDollarG3Fixture;
 }
 
+export interface FiveDollarG3LinkDiagnostics {
+  links: FiveDollarTargetFixtureLink[];
+  ambiguousTargets: number;
+  unmatchedTargets: number;
+}
+
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -103,14 +109,14 @@ export function parseFiveDollarG3Fixtures(
  * Exact Egypt Premier League provider fixture matching. Team order and kickoff
  * must agree. Any target-to-many or fixture-to-many ambiguity is rejected.
  */
-export function linkFiveDollarG3Targets(
+export function analyzeFiveDollarG3TargetLinks(
   targets: FiveDollarG3Target[],
   fixtures: FiveDollarG3Fixture[],
-): FiveDollarTargetFixtureLink[] {
+): FiveDollarG3LinkDiagnostics {
   const eligible = targets.filter(isFiveDollarEgyptPremierLeagueTarget);
   const candidates: FiveDollarTargetFixtureLink[] = [];
   for (const fixture of fixtures) {
-    if (fixture.status && fixture.status !== "finished") continue;
+    if (fixture.status !== "finished") continue;
     const providerKickoff = Date.parse(fixture.kickoff_utc);
     if (!Number.isFinite(providerKickoff)) continue;
     for (const target of eligible) {
@@ -127,7 +133,6 @@ export function linkFiveDollarG3Targets(
     }
   }
 
-  const links: FiveDollarTargetFixtureLink[] = [];
   const byTarget = new Map<string, FiveDollarTargetFixtureLink[]>();
   const byFixture = new Map<string, FiveDollarTargetFixtureLink[]>();
   for (const candidate of candidates) {
@@ -138,19 +143,33 @@ export function linkFiveDollarG3Targets(
     fixturesForTarget.push(candidate);
     byTarget.set(candidate.targetId, fixturesForTarget);
   }
-  for (const candidate of candidates) {
-    if (byTarget.get(candidate.targetId)?.length !== 1 ||
-        byFixture.get(candidate.fixture.id)?.length !== 1) continue;
-    if (!links.some(link => link.targetId === candidate.targetId)) links.push(candidate);
+
+  const links: FiveDollarTargetFixtureLink[] = [];
+  let ambiguousTargets = 0;
+  let unmatchedTargets = 0;
+  for (const target of eligible) {
+    const targetCandidates = byTarget.get(target.id) ?? [];
+    if (!targetCandidates.length) {
+      unmatchedTargets++;
+      continue;
+    }
+    if (targetCandidates.length !== 1 ||
+        (byFixture.get(targetCandidates[0]!.fixture.id)?.length ?? 0) !== 1) {
+      ambiguousTargets++;
+      continue;
+    }
+    links.push(targetCandidates[0]!);
   }
-  return links;
+  return { links, ambiguousTargets, unmatchedTargets };
 }
 
-/**
- * Only the timestamped Bet365 opening 1/X/2 is eligible. Closing quotes do not
- * carry a source timestamp in this API response, so they are never imported
- * with a fabricated timestamp. G3 still enforces the existing 14-day window.
- */
+export function linkFiveDollarG3Targets(
+  targets: FiveDollarG3Target[],
+  fixtures: FiveDollarG3Fixture[],
+): FiveDollarTargetFixtureLink[] {
+  return analyzeFiveDollarG3TargetLinks(targets, fixtures).links;
+}
+
 export function parseFiveDollarOpening1X2(
   payload: unknown,
   fixtureId: string,
