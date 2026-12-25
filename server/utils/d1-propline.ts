@@ -344,10 +344,21 @@ export function parsePropLineBulkOdds(
     targetByEvent.set(event, candidate.target);
   }
 
-  const excludedBooks = new Set([
-    "prizepicks", "underdog", "pick6", "kalshi", "polymarket",
-    "polymarket_us", "novig", "sxbet", "betfair_ex", "betdaq",
-    "matchbook", "smarkets", "betdex", "pred", "hyperliquid", "prophetx",
+  const traditionalSportsbooks = new Set([
+    "admiralbet", "admiralbet_de", "ballybet", "bet105", "bet9ja", "bet99",
+    "betathome", "betclic", "betmgm", "betparx", "betr_au", "betrivers",
+    "betway_za", "betika", "betpoint", "bovada", "codere", "coderemx",
+    "draftkings", "eplay24", "eurobet", "fanduel", "fortuna_cz", "fortuna_pl",
+    "germania", "genybet", "heritage", "hollywoodbets", "jazzsports",
+    "jouezsport", "ladbrokes", "livescorebet", "lottomatica", "lvbet",
+    "maxbet", "meridianbet", "merkurxbet", "merkurbets", "miseojeu",
+    "mozzart", "netbet_ro", "novibet", "olybet", "onexbet", "palmerbet",
+    "paddypower", "playalberta", "playnow", "playup", "pmu", "psk",
+    "sbobet", "snai", "soccerbet", "sportna", "sportpesa", "sportybet_ng",
+    "starsports", "sts", "strendus", "stoiximan", "superbet_pl", "supabets",
+    "supersport", "synot", "tab_au", "teapuesto", "thescorebet", "tipico",
+    "tipp3", "tippmix", "tonybet", "totalbet", "unibet", "wplay",
+    "williamhill_it", "winamax", "winmasters", "youwager",
   ]);
   const output: PropLineQuote[] = [];
   for (const event of events) {
@@ -362,7 +373,9 @@ export function parsePropLineBulkOdds(
     for (const bookmaker of bookmakers) {
       const bookmakerKey = String(bookmaker["key"] ?? "").trim().toLowerCase();
       const bookmakerName = String(bookmaker["title"] ?? bookmaker["key"] ?? "").trim();
-      if (!bookmakerKey || !bookmakerName || excludedBooks.has(bookmakerKey)) continue;
+      // Fail closed: PropLine also serves exchanges, prediction markets and DFS.
+      // Only keys documented as traditional sportsbooks can supply coupon prices.
+      if (!bookmakerKey || !bookmakerName || !traditionalSportsbooks.has(bookmakerKey)) continue;
       const markets = list(bookmaker["markets"]).map(object)
         .filter((row): row is Row => row !== null)
         .filter(market => String(market["key"] ?? "").trim().toLowerCase() === "h2h");
