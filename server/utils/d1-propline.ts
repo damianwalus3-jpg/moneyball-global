@@ -344,23 +344,27 @@ export function parsePropLineBulkOdds(
     targetByEvent.set(event, candidate.target);
   }
 
+  // Keep this list aligned with PropLine's documented bookmaker keys (not its
+  // DFS, exchange, prediction-market, copy-book, or sweepstakes entries).
   const traditionalSportsbooks = new Set([
-    "admiralbet", "admiralbet_de", "ballybet", "bet105", "bet9ja", "bet99",
-    "betathome", "betclic", "betmgm", "betparx", "betr_au", "betrivers",
-    "betway_za", "betika", "betpoint", "bovada", "codere", "coderemx",
-    "draftkings", "eplay24", "eurobet", "fanduel", "fortuna_cz", "fortuna_pl",
-    "germania", "genybet", "heritage", "hollywoodbets", "jazzsports",
-    "jouezsport", "ladbrokes", "livescorebet", "lottomatica", "lvbet",
-    "maxbet", "meridianbet", "merkurxbet", "merkurbets", "miseojeu",
-    "mozzart", "netbet_ro", "novibet", "olybet", "onexbet", "palmerbet",
-    "paddypower", "pinnacle", "playalberta", "playnow", "playup", "pmu", "psk",
-    "sbobet", "snai", "soccerbet", "sportna", "sportpesa", "sportybet_ng",
-    "starsports", "sts", "strendus", "stoiximan", "superbet_pl", "supabets",
-    "supersport", "synot", "tab_au", "teapuesto", "thescorebet", "tipico",
-    "tipp3", "tippmix", "tonybet", "totalbet", "unibet", "wplay",
-    "williamhill_it", "winamax", "winmasters", "youwager",
-  ]);
-  const output: PropLineQuote[] = [];
+    "admiralbet", "admiralbet_de", "ballybet", "bet105", "bet365", "bet9ja",
+    "bet99", "betathome", "betclic", "betclic_pt", "betmgm", "betonlineag",
+    "betparx", "betr_au", "betrivers", "betus", "betway_za", "betika",
+    "betpoint", "bovada", "caesars", "codere", "coderemx", "danskespil",
+    "draftkings", "eplay24", "eurobet", "fanatics", "fanduel", "fortuna_cz",
+    "fortuna_pl", "genybet", "germania", "hardrock", "heritage", "hollywoodbets",
+    "jazzsports", "jouezsport", "ladbrokes", "ladbrokes_be", "livescorebet",
+    "lottomatica", "lowvig", "lvbet", "marcaapuestas", "maxbet", "merkurbets",
+    "meridianbet", "merkurxbet", "miseojeu", "mozzart", "napoleon", "netbet_ro",
+    "norsktipping", "novibet", "olybet", "onexbet", "paddypower", "palmerbet",
+    "pamestoixima", "pinnacle", "placard", "playalberta", "playnow", "playup", "pmu",
+    "psk", "sazka", "sbobet", "snai", "soccerbet", "solverde", "sportium",
+    "sportna", "sportpesa", "sportybet_ng", "starsports", "sts", "stoiximan",
+    "strendus", "superbet_pl", "superbet_ro", "supabets", "supersport", "synot",
+    "tab_au", "teapuesto", "thescorebet", "tipico", "tipp3", "tippmix",
+    "toto", "tonybet", "totalbet", "unibet", "veikkaus", "williamhill_it",
+    "winamax", "winmasters", "wplay", "youwager",
+  ]);  const output: PropLineQuote[] = [];
   for (const event of events) {
     const fixtureId = String(event["id"] ?? "").trim();
     const target = targetByEvent.get(event);
