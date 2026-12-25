@@ -215,6 +215,48 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(result.probabilitiesByFixture.has("closing-fixture")).toBe(true);
   });
 
+  it("accepts only the public CC-BY-4.0 TipsAudit Pinnacle closing triplet with file provenance", () => {
+    const raw = JSON.stringify({
+      import_method: "tipsaudit_cc_by_csv",
+      license: "CC-BY-4.0",
+      source_url: "https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv",
+      source_file_sha256: "a".repeat(64),
+      source_etag: '"tipsaudit-monthly-release"',
+      source_record_hash: "abcdef0123456789",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "tipsaudit-fixture-closing-batch",
+    });
+    const base = {
+      match_id: "tipsaudit-closing-fixture",
+      kickoff_at: "2026-07-01T17:00:00.000Z",
+      provider: "TipsAudit CC-BY-4.0",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: null,
+      provider_polled_at: null,
+      captured_at: null,
+      raw_quote: raw,
+    };
+    const accepted = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 1.85 },
+      { ...base, mapped_selection: "X", odds: 3.2 },
+      { ...base, mapped_selection: "2", odds: 4.1 },
+    ]);
+    expect(accepted.complete_bookmaker_triplets).toBe(1);
+    expect(accepted.triplets_accepted_as_verified_closing).toBe(1);
+    expect(accepted.probabilitiesByFixture.has("tipsaudit-closing-fixture")).toBe(true);
+
+    const untrusted = buildGlobalOwnerMarketProbabilities([
+      { ...base, raw_quote: raw.replace("track-record-public", "other-repository"), mapped_selection: "1", odds: 1.85 },
+      { ...base, raw_quote: raw.replace("track-record-public", "other-repository"), mapped_selection: "X", odds: 3.2 },
+      { ...base, raw_quote: raw.replace("track-record-public", "other-repository"), mapped_selection: "2", odds: 4.1 },
+    ]);
+    expect(untrusted.complete_bookmaker_triplets).toBe(0);
+    expect(untrusted.rejected_quote_rows).toBe(3);
+  });
+
   it("does not accept an untimestamped 1X2 group without explicit closing proof", () => {
     const raw = JSON.stringify({
       import_method: "manual_user_csv",
