@@ -11,6 +11,10 @@ on:
   schedule:
     # Run after the :00/:30 verified-result settlement slots.
     - cron: "20,50 * * * *"
+  workflow_run:
+    workflows: ["Deploy Moneyball Global to Cloudflare Workers"]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +26,7 @@ concurrency:
 
 jobs:
   audit:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
