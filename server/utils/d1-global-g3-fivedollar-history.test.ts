@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  analyzeFiveDollarG3TargetLinks,
   isFiveDollarEgyptPremierLeagueTarget,
   linkFiveDollarG3Targets,
   parseFiveDollarG3Fixtures,
@@ -47,6 +48,7 @@ describe("5Dollar Community G3 country and fixture mapping", () => {
   it("links ordered teams within the kickoff tolerance and rejects reversed or ambiguous fixtures", () => {
     const parsed = parseFiveDollarG3Fixtures({ data: [fixture] }, "8001");
     expect(linkFiveDollarG3Targets([target], parsed)).toHaveLength(1);
+    expect(analyzeFiveDollarG3TargetLinks([target], parsed).ambiguousTargets).toBe(0);
     const reversed = {
       ...parsed[0]!,
       id: "7002",
@@ -55,7 +57,9 @@ describe("5Dollar Community G3 country and fixture mapping", () => {
     };
     expect(linkFiveDollarG3Targets([target], [reversed])).toEqual([]);
     expect(linkFiveDollarG3Targets([target], [parsed[0]!, { ...parsed[0]!, id: "7003" }])).toEqual([]);
+    expect(analyzeFiveDollarG3TargetLinks([target], [parsed[0]!, { ...parsed[0]!, id: "7003" }]).ambiguousTargets).toBe(1);
     expect(linkFiveDollarG3Targets([target, { ...target, id: "owner-egypt-2" }], parsed)).toEqual([]);
+    expect(analyzeFiveDollarG3TargetLinks([target, { ...target, id: "owner-egypt-2" }], parsed).ambiguousTargets).toBe(2);
   });
 });
 
