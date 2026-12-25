@@ -365,6 +365,7 @@ export interface D1GlobalG3FiveDollarHistoryImportResponse {
   league_id: string | null;
   league_name: string | null;
   pages_queried: number;
+  provider_requests_made: number;
   pages_total: number;
   provider_fixtures_seen: number;
   matched_targets: number;
