@@ -206,7 +206,11 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND UPPER(TRIM(o.mapped_selection)) IN ('1','X','2') " +
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
-        "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+        "AND (LOWER(o.provider) NOT LIKE '%tipsaudit%' OR (LOWER(TRIM(o.provider))='tipsaudit cc-by-4.0' " +
+        "AND json_extract(o.raw_quote,'$.import_method')='tipsaudit_cc_by_csv' " +
+        "AND json_extract(o.raw_quote,'$.license')='CC-BY-4.0' " +
+        "AND json_extract(o.raw_quote,'$.source_url')='https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv')) " +
+        "AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(t.target_kickoff_at,'-14 days') " +
         "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(t.target_kickoff_at) " +
@@ -510,7 +514,11 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "AND UPPER(TRIM(o.mapped_selection)) IN ('1','X','2') " +
       "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
       "AND TRIM(COALESCE(o.provider,''))<>'' " +
-      "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+      "AND (LOWER(o.provider) NOT LIKE '%tipsaudit%' OR (LOWER(TRIM(o.provider))='tipsaudit cc-by-4.0' " +
+      "AND json_extract(o.raw_quote,'$.import_method')='tipsaudit_cc_by_csv' " +
+      "AND json_extract(o.raw_quote,'$.license')='CC-BY-4.0' " +
+      "AND json_extract(o.raw_quote,'$.source_url')='https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv')) " +
+      "AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
       "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
       "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(m.kickoff_at,'-14 days') " +
       "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(m.kickoff_at) " +
@@ -821,7 +829,11 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
-        "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+        "AND (LOWER(o.provider) NOT LIKE '%tipsaudit%' OR (LOWER(TRIM(o.provider))='tipsaudit cc-by-4.0' " +
+        "AND json_extract(o.raw_quote,'$.import_method')='tipsaudit_cc_by_csv' " +
+        "AND json_extract(o.raw_quote,'$.license')='CC-BY-4.0' " +
+        "AND json_extract(o.raw_quote,'$.source_url')='https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv')) " +
+        "AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
@@ -836,7 +848,11 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
-        "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+        "AND (LOWER(o.provider) NOT LIKE '%tipsaudit%' OR (LOWER(TRIM(o.provider))='tipsaudit cc-by-4.0' " +
+        "AND json_extract(o.raw_quote,'$.import_method')='tipsaudit_cc_by_csv' " +
+        "AND json_extract(o.raw_quote,'$.license')='CC-BY-4.0' " +
+        "AND json_extract(o.raw_quote,'$.source_url')='https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv')) " +
+        "AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
@@ -852,7 +868,11 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "AND o.mapped_market='1X2' AND o.phase='prematch' AND o.suspended=0 AND o.odds>1 " +
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
-        "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
+        "AND (LOWER(o.provider) NOT LIKE '%tipsaudit%' OR (LOWER(TRIM(o.provider))='tipsaudit cc-by-4.0' " +
+        "AND json_extract(o.raw_quote,'$.import_method')='tipsaudit_cc_by_csv' " +
+        "AND json_extract(o.raw_quote,'$.license')='CC-BY-4.0' " +
+        "AND json_extract(o.raw_quote,'$.source_url')='https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv')) " +
+        "AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%'" +
         ") " +
         "SELECT * FROM matched_quotes " +
@@ -940,9 +960,17 @@ export function buildGlobalOwnerMarketProbabilities(
     }
     const closingBatchId = String(rawQuote["closing_batch_id"] ?? "").trim() || null;
     const sourceUrl = String(rawQuote["source_url"] ?? "").trim();
+    const verifiedManualClosing = rawQuote["import_method"] === "manual_user_csv";
+    const verifiedTipsAuditClosing = rawQuote["import_method"] === "tipsaudit_cc_by_csv" &&
+      rawQuote["license"] === "CC-BY-4.0" &&
+      rawQuote["source_url"] === "https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv" &&
+      rawQuote["source_file_sha256"] != null &&
+      /^[a-f0-9]{64}$/i.test(String(rawQuote["source_file_sha256"])) &&
+      provider === "tipsaudit cc-by-4.0" &&
+      bookmaker === "pinnacle";
     const verifiedClosing = rawQuote["price_time_kind"] === "closing_before_kickoff" &&
       rawQuote["closing_before_kickoff_verified"] === true &&
-      rawQuote["import_method"] === "manual_user_csv" &&
+      (verifiedManualClosing || verifiedTipsAuditClosing) &&
       /^https:\/\//i.test(sourceUrl) && Boolean(closingBatchId);
     const age = timestamp == null ? null : kickoff - timestamp;
     const timestampValid = timestamp != null && age != null && age >= 0 &&
