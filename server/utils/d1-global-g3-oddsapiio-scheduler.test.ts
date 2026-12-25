@@ -25,7 +25,7 @@ describe("scheduled free Odds-API.io G3 import", () => {
   });
 
   it("does not query D1 if either required binding is missing", async () => {
-    const env: D1WorkerEnv = { DB: undefined, ODDS: undefined };
+    const env: D1WorkerEnv = {};
     expect(await runD1ScheduledGlobalG3OddsApiIoStep(env))
       .toEqual({ status: "skipped", reason: "D1_BINDING_UNAVAILABLE" });
   });
