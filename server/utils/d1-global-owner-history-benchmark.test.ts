@@ -810,6 +810,33 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(resolved.rejected_kickoff_candidates).toBe(0);
   });
 
+  it("admits documented 5Dollar Community closing triplets into the owner-scoped ODDS candidate lookup", () => {
+    const target = {
+      id: "history-five-dollar",
+      kickoff_at: "2026-10-25T18:00:00.000Z",
+      country: "Egypt",
+      competition: "Premier League",
+      home_team: "Al Ahly",
+      away_team: "Zamalek",
+    };
+    const queries = buildGlobalOwnerOddsMatchCandidateQueries("owner-a", [target]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.sql).toContain("json_extract(o.raw_quote,'$.import_method')='community_api_closing'");
+    expect(queries[0]?.sql).toContain("json_extract(o.raw_quote,'$.provider_fixture_status')='finished'");
+    expect(queries[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_country_pack')='EG'");
+    expect(queries[0]?.sql).toContain("THEN datetime(t.target_kickoff_at)");
+    expect(queries[0]?.sql).toContain("datetime(t.target_kickoff_at,'-14 days')");
+  });
+
+  it("admits the same documented closing evidence into the archive-wide owner ODDS lookup", () => {
+    const queries = buildGlobalOwnerOddsArchiveMatchQueries("owner-a");
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.sql).toContain("json_extract(o.raw_quote,'$.import_method')='community_api_closing'");
+    expect(queries[0]?.sql).toContain("json_extract(o.raw_quote,'$.odds_stage')='closing'");
+    expect(queries[0]?.sql).toContain("THEN datetime(m.kickoff_at)");
+    expect(queries[0]?.sql).toContain("datetime(m.kickoff_at,'-14 days')");
+  });
+
   it("reads the full owner ODDS archive by canonical match rows before comparing target kickoff", () => {
     const queries = buildGlobalOwnerOddsArchiveMatchQueries("owner-a");
     expect(queries).toHaveLength(1);
