@@ -1,4 +1,4 @@
-import type { D1WorkerEnv } from "./d1-auth";
+import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { isOddsPapiKeyConfigured } from "./d1-oddspapi";
 import { runGlobalG3HistoryAction } from "../routes/api/d1/scan/global-g3-oddspapi-history.post";
 
@@ -15,6 +15,7 @@ interface G3ImportProgress {
   quotes_saved?: number;
   provider_errors?: number;
   error?: string;
+  message?: string;
 }
 
 export type G3ScheduledImportAction = "initialize" | "step" | null;
@@ -32,19 +33,19 @@ export async function saveGlobalG3SchedulerState(
   state: Record<string, unknown>,
 ): Promise<void> {
   const updatedAt = new Date().toISOString();
-  const status = String(state.status ?? "unknown").slice(0, 40);
+  const status = String(state["status"] ?? "unknown").slice(0, 40);
   const payload = {
     status,
-    action: String(state.action ?? "").slice(0, 20) || null,
-    phase: String(state.phase ?? "").slice(0, 20) || null,
-    reason: String(state.reason ?? "").slice(0, 120) || null,
-    targets: Number(state.targets ?? 0),
-    tournaments_queried: Number(state.tournaments_queried ?? 0),
-    tournaments_total: Number(state.tournaments_total ?? 0),
-    historical_fixtures_queried: Number(state.historical_fixtures_queried ?? 0),
-    historical_fixtures_total: Number(state.historical_fixtures_total ?? 0),
-    quotes_saved: Number(state.quotes_saved ?? 0),
-    provider_errors: Number(state.provider_errors ?? 0),
+    action: String(state["action"] ?? "").slice(0, 20) || null,
+    phase: String(state["phase"] ?? "").slice(0, 20) || null,
+    reason: String(state["reason"] ?? "").slice(0, 120) || null,
+    targets: Number(state["targets"] ?? 0),
+    tournaments_queried: Number(state["tournaments_queried"] ?? 0),
+    tournaments_total: Number(state["tournaments_total"] ?? 0),
+    historical_fixtures_queried: Number(state["historical_fixtures_queried"] ?? 0),
+    historical_fixtures_total: Number(state["historical_fixtures_total"] ?? 0),
+    quotes_saved: Number(state["quotes_saved"] ?? 0),
+    provider_errors: Number(state["provider_errors"] ?? 0),
     updated_at: updatedAt,
   };
   const result = await db.prepare(
