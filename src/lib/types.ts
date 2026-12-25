@@ -46,6 +46,14 @@ export interface ScanRun {
     api_football_odds_complete: boolean | null;
     history_complete: boolean | null;
   } | null;
+  global_scan_today?: {
+    id: string;
+    started_at: string;
+    completed_at: string | null;
+    status: ScanRunStatus;
+    api_football_odds_complete: boolean | null;
+    history_complete: boolean | null;
+  } | null;
 }
 
 export interface Match {
