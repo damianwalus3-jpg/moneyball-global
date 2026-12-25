@@ -6,6 +6,8 @@ export interface G3ArchiveCsvOptions {
   sourceUrl: string;
   fileName: string;
   timeKind: G3ArchiveTimeKind;
+  sourceCountry?: string;
+  sourceCompetition?: string;
 }
 
 export interface G3ArchiveCsvQuote {
@@ -131,6 +133,22 @@ function normalizeTeam(value: string): string {
     .toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
+function splitCombinedMatch(value: string): { home: string; away: string } | null {
+  const raw = value.trim();
+  if (!raw) return null;
+  const delimiters = [" — ", " – ", " vs. ", " vs ", " v ", " - "];
+  for (const delimiter of delimiters) {
+    const first = raw.indexOf(delimiter);
+    if (first <= 0 || first !== raw.lastIndexOf(delimiter)) continue;
+    const home = raw.slice(0, first).trim();
+    const away = raw.slice(first + delimiter.length).trim();
+    if (normalizeTeam(home) && normalizeTeam(away) && normalizeTeam(home) !== normalizeTeam(away)) {
+      return { home, away };
+    }
+  }
+  return null;
+}
+
 export function parseG3ArchiveOddsCsv(
   csv: string,
   options: G3ArchiveCsvOptions,
@@ -155,6 +173,7 @@ export function parseG3ArchiveOddsCsv(
     date: ["matchdate", "match_date", "date", "datetime", "kickoff", "kickoff_at", "fixture_date", "start_time", "commence_time"],
     home: ["hometeam", "home_team", "home", "team1", "participant1", "home_name"],
     away: ["awayteam", "away_team", "away", "team2", "participant2", "away_name"],
+    match: ["match", "fixture", "event", "match_name", "fixture_name"],
     country: ["country", "region", "nation"],
     competition: ["league", "competition", "tournament", "division", "comp"],
     homeOdds: ["h", "homewin", "home_win", "odds1", "odds_1", "home_odds", "1", "1x2_1", "ft_1"],
@@ -215,8 +234,11 @@ export function parseG3ArchiveOddsCsv(
       columns.awayOdds = prefix + "a";
     }
   }
-  const required = ["date", "home", "away", "homeOdds", "drawOdds", "awayOdds"] as const;
+  const required = ["date", "homeOdds", "drawOdds", "awayOdds"] as const;
   const missing = required.filter(key => !columns[key]);
+  const hasSeparateTeams = Boolean(columns.home && columns.away);
+  const hasCombinedMatch = Boolean(columns.match);
+  if (!hasSeparateTeams && !hasCombinedMatch) missing.push("home/away-or-match");
   if (missing.length) throw new Error("CSV_REQUIRED_COLUMNS_MISSING:" + missing.join(","));
 
   const quotes: G3ArchiveCsvQuote[] = [];
@@ -226,8 +248,11 @@ export function parseG3ArchiveOddsCsv(
     const record = Object.fromEntries(headers.map((header, index) => [header, String(values[index] ?? "").trim()]));
     const get = (column: string | null) => column ? record[column] ?? "" : "";
     const sourceDate = parseSourceDate(get(columns.date));
-    const home = get(columns.home);
-    const away = get(columns.away);
+    const splitMatch = !columns.home || !columns.away
+      ? splitCombinedMatch(get(columns.match))
+      : null;
+    const home = get(columns.home) || splitMatch?.home || "";
+    const away = get(columns.away) || splitMatch?.away || "";
     const odds1 = parseOdds(get(columns.homeOdds));
     const oddsX = parseOdds(get(columns.drawOdds));
     const odds2 = parseOdds(get(columns.awayOdds));
@@ -258,8 +283,8 @@ export function parseG3ArchiveOddsCsv(
       source_match_id: get(columns.matchId) || null,
       source_match_date: get(columns.date),
       source_match_day: sourceDate.day,
-      country: get(columns.country) || null,
-      competition: get(columns.competition) || null,
+      country: get(columns.country) || options.sourceCountry?.trim() || null,
+      competition: get(columns.competition) || options.sourceCompetition?.trim() || null,
       home_team: home,
       away_team: away,
       provider: rowProvider,
