@@ -113,7 +113,7 @@ function scopesMatch(imported: string | null, target: string): boolean {
  * strict: exact ordered team names, same country/competition and <=12h kickoff
  * difference. Multiple candidates and team-reversed rows are never imported.
  */
-function findUniqueTarget(
+export function findUniqueTipsAuditTarget(
   quote: G3ArchiveCsvQuote,
   targets: GlobalHistoryTarget[],
 ): { target: GlobalHistoryTarget | null; ambiguous: boolean } {
@@ -396,7 +396,7 @@ export async function runD1ScheduledTipsAuditG3ArchiveImport(
     const acceptedRows: Array<{ target: GlobalHistoryTarget; quote: G3ArchiveCsvQuote }> = [];
     const linkedTargets = new Set<string>();
     for (const quote of parsed.quotes) {
-      const match = findUniqueTarget(quote, targets);
+      const match = findUniqueTipsAuditTarget(quote, targets);
       if (!match.target) {
         if (match.ambiguous) ambiguousRows += 1;
         else unmatchedRows += 1;
