@@ -3,7 +3,9 @@ import type { HistoricalMatchRow } from "./d1-prediction-engine";
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
+  buildGlobalOwnerG3TemperatureShadowReport,
   buildGlobalOwnerHistoryQuery,
+  type ForecastRow,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
   buildGlobalOwnerOddsArchiveMatchQueries,
@@ -1049,6 +1051,44 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.development.targets + report.validation.targets + report.untouched_holdout.targets).toBe(24);
   });
 
+  it("selects the G3 shadow temperature from development only, never from validation or holdout", () => {
+    const development: ForecastRow[] = Array.from({ length: 60 }, (_, index) => ({
+      actual: index < 36 ? "1" : index < 54 ? "X" : "2",
+      model: [0.68, 0.21, 0.11],
+      baseline: [0.40, 0.32, 0.28],
+      market: null,
+    }));
+    const validation: ForecastRow[] = Array.from({ length: 40 }, (_, index) => ({
+      actual: index < 20 ? "1" : index < 30 ? "X" : "2",
+      model: [0.62, 0.24, 0.14],
+      baseline: [0.40, 0.32, 0.28],
+      market: null,
+    }));
+    const holdout: ForecastRow[] = Array.from({ length: 40 }, (_, index) => ({
+      actual: index < 15 ? "1" : index < 26 ? "X" : "2",
+      model: [0.59, 0.26, 0.15],
+      baseline: [0.40, 0.32, 0.28],
+      market: null,
+    }));
+    const original = buildGlobalOwnerG3TemperatureShadowReport(development, validation, holdout);
+    const alteredFuturePartitions = buildGlobalOwnerG3TemperatureShadowReport(
+      development,
+      validation.map(row => ({ ...row, actual: row.actual === "1" ? "2" : "1" })),
+      holdout.map(row => ({ ...row, actual: row.actual === "X" ? "1" : "X" })),
+    );
+    expect(original.status).toBe("COMPLETE");
+    expect(original.candidate_count).toBe(10);
+    expect(original.selected_temperature).not.toBeNull();
+    expect(original.selection_method).toBe("MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER");
+    expect(original.selected_temperature).toBe(alteredFuturePartitions.selected_temperature);
+    expect(original.holdout_used_for_selection).toBe(false);
+    expect(original.validation_used_for_selection).toBe(false);
+    expect(original.applied_to_live_scan).toBe(false);
+    expect(original.validation.sample).toBe(40);
+    expect(original.untouched_holdout.sample).toBe(40);
+    expect(original.development_selection_metrics?.sample).toBe(60);
+  });
+
   it("uses the production history cap and blocks undersized owner samples", () => {
     const rows = Array.from({ length: 24 }, (_, index) =>
       row("fixture-" + index, new Date(Date.UTC(2025, 0, index + 1)).toISOString())
@@ -1083,6 +1123,10 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.untouched_holdout.evaluated).toBeGreaterThanOrEqual(30);
     expect(report.market_implied_comparison.sample).toBe(0);
     expect(report.gate).toBe("BLOCKED_MARKET_COMPARISON_UNAVAILABLE");
+    expect(report.temperature_calibration_shadow.status).toBe("COMPLETE");
+    expect(report.temperature_calibration_shadow.holdout_used_for_selection).toBe(false);
+    expect(report.temperature_calibration_shadow.validation_used_for_selection).toBe(false);
+    expect(report.temperature_calibration_shadow.applied_to_live_scan).toBe(false);
     expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
   });
 
