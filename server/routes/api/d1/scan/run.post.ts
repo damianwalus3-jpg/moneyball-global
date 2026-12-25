@@ -1953,6 +1953,15 @@ export default defineHandler(async(event)=>{
           +"; brak znaczników czasu: "+oddsProviderStats.missing_timestamps
           +"; zapytania dostawcy: "+oddsProviderStats.requests
           +(oddsProviderStats.error?"; błąd: "+oddsProviderStats.error:""):"")
+        +(propLineProviderStats?"; PropLine Free: "+propLineProviderStats.status
+          +"; ligi sprawdzone: "+propLineProviderStats.sports_checked
+          +"; mecze dostawcy: "+propLineProviderStats.provider_fixtures
+          +"; dopasowane mecze: "+propLineProviderStats.matched_fixtures
+          +"; mecze z kursami: "+propLineProviderStats.fixtures_with_quotes
+          +"; bukmacherzy: "+propLineProviderStats.bookmaker_names.join(", ")
+          +"; zapisane kursy: "+propLineProviderStats.quotes_saved
+          +"; zapytania: "+propLineProviderStats.requests
+          +(propLineProviderStats.error?"; błąd: "+propLineProviderStats.error:""):"")
         +(apiFootballPredictionStats
           ?"; niezależne prognozy API-Football Pro: dostępne="+apiFootballPredictionStats.forecasts_available
             +"; bez danych="+apiFootballPredictionStats.no_data
