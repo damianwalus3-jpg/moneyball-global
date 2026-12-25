@@ -181,6 +181,67 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(market?.[2]).toBeCloseTo((1 / 4) / (1 / 2 + 1 / 3 + 1 / 4), 10);
   });
 
+  it("accepts a source-verified closing 1X2 triplet without inventing a quote timestamp", () => {
+    const raw = JSON.stringify({
+      import_method: "manual_user_csv",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "closing-batch-123",
+      source_url: "https://footiqo.com/database/leagues/egypt-premier-league/",
+    });
+    const base = {
+      match_id: "closing-fixture",
+      kickoff_at: "2025-01-15T17:00:00.000Z",
+      provider: "Footiqo CSV export",
+      bookmaker: "1xBet",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: null,
+      provider_polled_at: null,
+      captured_at: null,
+      raw_quote: raw,
+    };
+    const result = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1 },
+      { ...base, mapped_selection: "X", odds: 3.2 },
+      { ...base, mapped_selection: "2", odds: 3.8 },
+    ]);
+    expect(result.complete_bookmaker_triplets).toBe(1);
+    expect(result.triplets_accepted_as_verified_closing).toBe(1);
+    expect(result.valid_quote_rows).toBe(3);
+    expect(result.rejected_quote_rows).toBe(0);
+    expect(result.probabilitiesByFixture.has("closing-fixture")).toBe(true);
+  });
+
+  it("does not accept an untimestamped 1X2 group without explicit closing proof", () => {
+    const raw = JSON.stringify({
+      import_method: "manual_user_csv",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: false,
+      closing_batch_id: "closing-batch-123",
+      source_url: "https://footiqo.com/database/",
+    });
+    const base = {
+      match_id: "unverified-closing-fixture",
+      kickoff_at: "2025-01-15T17:00:00.000Z",
+      provider: "Unverified CSV",
+      bookmaker: "1xBet",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: null,
+      captured_at: null,
+      raw_quote: raw,
+    };
+    const result = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1 },
+      { ...base, mapped_selection: "X", odds: 3.2 },
+      { ...base, mapped_selection: "2", odds: 3.8 },
+    ]);
+    expect(result.complete_bookmaker_triplets).toBe(0);
+    expect(result.valid_quote_rows).toBe(0);
+    expect(result.rejected_quote_rows).toBe(3);
+  });
+
   it("accepts complete G3 triplets from any named provider while keeping providers isolated", () => {
     const kickoff = "2026-10-10T12:00:00.000Z";
     const timestamp = "2026-10-10T10:00:00.000Z";

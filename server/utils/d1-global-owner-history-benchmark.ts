@@ -34,6 +34,7 @@ export interface GlobalOwnerMarketQuoteRow {
   price_timestamp?: string | null;
   provider_polled_at?: string | null;
   captured_at?: string | null;
+  raw_quote?: string | null;
   /** 1 when the quote was recovered through the exact owner-scoped ODDS match row. */
   matched_via_odds_match_metadata?: number | boolean | null;
   /** 1 when the quote was linked by an exact API-Football provider fixture ID. */
@@ -812,7 +813,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "), matched_quotes AS (" +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote," +
         "0 AS matched_via_odds_match_metadata,0 AS matched_via_provider_fixture_id " +
         "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
         "INNER JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
@@ -825,7 +826,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote," +
         "1 AS matched_via_odds_match_metadata,0 AS matched_via_provider_fixture_id " +
         "FROM target_matches t " +
         "CROSS JOIN json_each(t.target_odds_match_ids) odds_match " +
@@ -840,7 +841,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote," +
         "0 AS matched_via_odds_match_metadata,1 AS matched_via_provider_fixture_id " +
         "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx " +
         "WHERE t.target_source='API-Football-Global-History' " +
@@ -898,12 +899,19 @@ export interface GlobalOwnerMarketProbabilityResult {
   incomplete_groups_missing_x: number;
   incomplete_groups_missing_2: number;
   triplets_rejected_timestamp_spread: number;
+  triplets_accepted_as_verified_closing: number;
 }
 
 export function buildGlobalOwnerMarketProbabilities(
   rows: GlobalOwnerMarketQuoteRow[],
 ): GlobalOwnerMarketProbabilityResult {
-  type Quote = { selection: "1" | "X" | "2"; odds: number; timestamp: number; kickoff: number };
+  type Quote = {
+    selection: "1" | "X" | "2";
+    odds: number;
+    timestamp: number | null;
+    closingBatchId: string | null;
+    timeKind: "timestamped" | "closing_before_kickoff";
+  };
   const groups = new Map<string, Map<string, Quote>>();
   const validQuoteRowsByProvider = new Map<string, number>();
   let rejected = 0;
@@ -918,14 +926,31 @@ export function buildGlobalOwnerMarketProbabilities(
       String(row.suspended ?? "").trim().toLowerCase() === "true";
     const odds = Number(row.odds);
     const kickoff = Date.parse(String(row.kickoff_at ?? ""));
-    const timestamp = Date.parse(String(
-      row.price_timestamp || row.provider_polled_at || row.captured_at || "",
-    ));
-    const age = kickoff - timestamp;
+    const timestampRaw = String(row.price_timestamp || row.provider_polled_at || row.captured_at || "").trim();
+    const parsedTimestamp = timestampRaw ? Date.parse(timestampRaw) : Number.NaN;
+    const timestamp = Number.isFinite(parsedTimestamp) ? parsedTimestamp : null;
+    let rawQuote: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(String(row.raw_quote ?? ""));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        rawQuote = parsed as Record<string, unknown>;
+      }
+    } catch {
+      rawQuote = {};
+    }
+    const closingBatchId = String(rawQuote["closing_batch_id"] ?? "").trim() || null;
+    const sourceUrl = String(rawQuote["source_url"] ?? "").trim();
+    const verifiedClosing = rawQuote["price_time_kind"] === "closing_before_kickoff" &&
+      rawQuote["closing_before_kickoff_verified"] === true &&
+      rawQuote["import_method"] === "manual_user_csv" &&
+      /^https:\/\//i.test(sourceUrl) && Boolean(closingBatchId);
+    const age = timestamp == null ? null : kickoff - timestamp;
+    const timestampValid = timestamp != null && age != null && age >= 0 &&
+      age <= GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS;
+    const closingValid = verifiedClosing && timestamp == null;
     if (!matchId || !provider || !bookmaker || !["1", "X", "2"].includes(selection) ||
         phase !== "prematch" || suspended || !Number.isFinite(odds) || odds <= 1 || odds > 1000 ||
-        !Number.isFinite(kickoff) || !Number.isFinite(timestamp) || age < 0 ||
-        age > GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS) {
+        !Number.isFinite(kickoff) || (!timestampValid && !closingValid)) {
       rejected += 1;
       continue;
     }
@@ -934,9 +959,17 @@ export function buildGlobalOwnerMarketProbabilities(
     const normalizedSelection = selection as "1" | "X" | "2";
     const groupKey = JSON.stringify([matchId, provider, bookmaker]);
     const group = groups.get(groupKey) ?? new Map<string, Quote>();
+    const quote: Quote = {
+      selection: normalizedSelection,
+      odds,
+      timestamp,
+      closingBatchId: closingValid ? closingBatchId : null,
+      timeKind: closingValid ? "closing_before_kickoff" : "timestamped",
+    };
     const existing = group.get(normalizedSelection);
-    if (!existing || timestamp > existing.timestamp) {
-      group.set(normalizedSelection, { selection: normalizedSelection, odds, timestamp, kickoff });
+    if (!existing || (existing.timestamp == null && timestamp != null) ||
+        (existing.timestamp != null && timestamp != null && timestamp > existing.timestamp)) {
+      group.set(normalizedSelection, quote);
     }
     groups.set(groupKey, group);
   }
@@ -949,6 +982,7 @@ export function buildGlobalOwnerMarketProbabilities(
   let incompleteGroupsMissingX = 0;
   let incompleteGroupsMissing2 = 0;
   let tripletsRejectedTimestampSpread = 0;
+  let tripletsAcceptedAsVerifiedClosing = 0;
   for (const [groupKey, selections] of groups) {
     const one = selections.get("1");
     const draw = selections.get("X");
@@ -957,11 +991,22 @@ export function buildGlobalOwnerMarketProbabilities(
     if (!draw) incompleteGroupsMissingX += 1;
     if (!two) incompleteGroupsMissing2 += 1;
     if (!one || !draw || !two) continue;
-    const timestamps = [one.timestamp, draw.timestamp, two.timestamp];
-    const spread = Math.max(...timestamps) - Math.min(...timestamps);
-    if (spread > 60 * 60 * 1000) {
-      tripletsRejectedTimestampSpread += 1;
-      continue;
+    const quotes = [one, draw, two];
+    if (quotes.every(quote => quote.timestamp != null)) {
+      const timestamps = quotes.map(quote => quote.timestamp as number);
+      const spread = Math.max(...timestamps) - Math.min(...timestamps);
+      if (spread > 60 * 60 * 1000) {
+        tripletsRejectedTimestampSpread += 1;
+        continue;
+      }
+    } else {
+      const batchIds = new Set(quotes.map(quote => quote.closingBatchId));
+      if (!quotes.every(quote => quote.timestamp == null && quote.timeKind === "closing_before_kickoff") ||
+          batchIds.size !== 1 || !one.closingBatchId) {
+        tripletsRejectedTimestampSpread += 1;
+        continue;
+      }
+      tripletsAcceptedAsVerifiedClosing += 1;
     }
     const implied = [1 / one.odds, 1 / draw.odds, 1 / two.odds];
     const overround = implied.reduce((sum, value) => sum + value, 0);
@@ -999,6 +1044,7 @@ export function buildGlobalOwnerMarketProbabilities(
     incomplete_groups_missing_x: incompleteGroupsMissingX,
     incomplete_groups_missing_2: incompleteGroupsMissing2,
     triplets_rejected_timestamp_spread: tripletsRejectedTimestampSpread,
+    triplets_accepted_as_verified_closing: tripletsAcceptedAsVerifiedClosing,
   };
 }
 
