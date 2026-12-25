@@ -19,7 +19,7 @@ import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
-import { canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan } from "@/lib/daily-scan";
+import { GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -466,6 +466,7 @@ function Mecze(){
   return()=>window.clearInterval(interval);
  },[oddsContinuation.pending,oddsContinuation.blockedReason]);
  const autoScanAttemptedDate=useRef<string|null>(null);
+ const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedScan=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
@@ -755,6 +756,30 @@ function Mecze(){
    scan.mutate({scope:"europe",includeGlobalTeamHistory:false});
   }
  },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
+ useEffect(()=>{
+  if(scanScope!=="global"||!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
+  // A known daily/minute quota block is a hard stop. The existing cursor is
+  // preserved and the next interval can retry without burning another call.
+  if(oddsContinuation.blockedReason)return;
+  const resumePendingOdds=oddsContinuation.pending;
+  if(!resumePendingOdds&&!shouldRunGlobalDailyScan(latestScanQuery.data,quotaClock))return;
+  const refreshSlot=Math.floor(quotaClock/GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS);
+  const attemptKey=today+":"+refreshSlot;
+  if(autoGlobalScanAttemptedSlot.current===attemptKey)return;
+  autoGlobalScanAttemptedSlot.current=attemptKey;
+  toast.info(resumePendingOdds
+    ?"Automatycznie wznawiam pobieranie kursów GLOBAL."
+    :"Automatycznie uruchamiam / odświeżam skan GLOBAL (co 3 godziny).");
+  scan.mutate({
+   scope:"global",
+   includeGlobalTeamHistory:shouldRequestGlobalTeamHistory("global",true,globalHistoryEnabled),
+   forceIndependentGlobal:false,
+  });
+ },[
+  scanScope,apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,
+  scan.isPending,oddsContinuation.pending,oddsContinuation.blockedReason,
+  globalHistoryEnabled,quotaClock,today,
+ ]);
  if(query.isPending)return <PageLoader/>;
  if(query.isError||!query.data)return <div role="alert" className="surface-card p-5 text-sm text-destructive">
   <div className="font-semibold">Nie udało się pobrać meczów z D1.</div>
