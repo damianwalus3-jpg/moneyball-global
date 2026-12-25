@@ -9,7 +9,6 @@ import {
 } from "../../../../utils/d1-auth";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
-import { runD1StatementBatches } from "../../../../utils/d1-write-batches";
 import {
   buildGlobalOwnerHistoryQuery,
   deduplicateGlobalOwnerG3Targets,
@@ -33,7 +32,7 @@ const PLAN_PREFIX = "fivedollar_community_g3_history_v1:";
 const PROVIDER = "5DollarFootballAPI";
 const PROVIDER_BASE = "https://api.5dollarfootballapi.com/v1";
 const DISCOVERY_PAGES_PER_STEP = 3;
-const FIXTURE_ODDS_PER_STEP = 6;
+const FIXTURE_ODDS_PER_STEP = 4;
 const PROVIDER_REQUEST_DELAY_MS = 3_200;
 
 type PlanFixture = {
@@ -120,7 +119,7 @@ async function fetchProvider(path: string, apiKey: string): Promise<unknown> {
       Accept: "application/json",
       Authorization: "Bearer " + apiKey.trim(),
     },
-    signal: AbortSignal.timeout(12_000),
+    signal: AbortSignal.timeout(5_000),
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok || payload == null) {
@@ -295,15 +294,12 @@ async function writeOpeningQuotes(
         columns.map(() => "?").join(",") + ") ON CONFLICT(id) DO NOTHING",
     ).bind(...rowValues));
   }
-  const summary = await runD1StatementBatches(oddsDb, statements, {
-    batchSize: 20,
-    pauseMs: 100,
-    operationName: "fivedollar_g3_odds",
-  });
-  if (summary.failedStatements.length) {
+  const results = await oddsDb.batch(statements);
+  if (results.length !== statements.length || results.some(result => result.success !== true)) {
     throw new Error("FIVEDOLLAR_G3_QUOTE_BATCH_FAILED");
   }
-  return summary.persistedStatements;
+  return results.reduce((sum, result) =>
+    sum + Math.max(0, Number(result.meta?.changes ?? 0)), 0);
 }
 
 export async function runGlobalG3FiveDollarHistoryAction(
