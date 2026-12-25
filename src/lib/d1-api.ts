@@ -214,7 +214,26 @@ export interface D1GlobalG3Report {
   owner_verified_history_fixtures: number;
   temperature_calibration_shadow: {
     status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT";
-    selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER";
+    selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER" | "MIN_DEVELOPMENT_ECE_THEN_BRIER";
+    candidate_count: number;
+    selected_temperature: number | null;
+    development_selection_metrics: D1GlobalG3Metrics | null;
+    candidates: Array<{
+      temperature: number;
+      development_brier_score: number | null;
+      development_log_loss: number | null;
+      development_top_label_ece: number | null;
+    }>;
+    development: D1GlobalG3Metrics;
+    validation: D1GlobalG3Metrics;
+    untouched_holdout: D1GlobalG3Metrics;
+    holdout_used_for_selection: false;
+    validation_used_for_selection: false;
+    applied_to_live_scan: false;
+  };
+  temperature_ece_shadow: {
+    status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT";
+    selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER" | "MIN_DEVELOPMENT_ECE_THEN_BRIER";
     candidate_count: number;
     selected_temperature: number | null;
     development_selection_metrics: D1GlobalG3Metrics | null;
