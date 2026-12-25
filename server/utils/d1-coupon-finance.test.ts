@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildD1CouponFinanceIntegrityQuery,
+  buildD1GlobalCouponSettlementIntegrityQuery,
   buildD1CouponReturnAggregateSql,
   calculateD1CouponFinance,
   isOfficialD1CouponFinanceSource,
@@ -29,6 +30,56 @@ describe("coupon history return aggregation", () => {
     expect(sql).toContain("AS stake_transaction_count");
     expect(sql).toContain("AS recorded_stake");
     expect(sql).not.toContain("ABS(amount)");
+  });
+});
+
+describe("aggregate-only GLOBAL coupon settlement integrity query", () => {
+  it("isolates GLOBAL coupons by durable scope marker/name and excludes PAPER rows", () => {
+    const sql = buildD1GlobalCouponSettlementIntegrityQuery();
+    expect(sql).toContain("GLOBAL_COUPON_SCOPE_V1");
+    expect(sql).toContain("MONEYBALL AUTO GLOBAL %");
+    expect(sql).toContain("upper(trim(COALESCE(c.source_class,'UNCLASSIFIED'))) <> 'PAPER'");
+    expect(sql).toContain("gc.id=cl.coupon_id AND gc.owner_id=cl.owner_id");
+    expect(sql).toContain("gc.id=bt.coupon_id AND gc.owner_id=bt.owner_id");
+    expect(sql).not.toContain("MONEYBALL AUTO EUROPA");
+  });
+
+  it("requires a verified owner-linked result and a distinct-source delimiter", () => {
+    const sql = buildD1GlobalCouponSettlementIntegrityQuery();
+    expect(sql).toContain("mr.owner_id=cl.owner_id");
+    expect(sql).toContain("mr.verified=1");
+    expect(sql).toContain("instr(COALESCE(mr.source,''),'+')>0");
+    expect(sql).toContain("COALESCE(p.match_id,cl.match_id)");
+    expect(sql).not.toContain("instr(COALESCE(mr.source,''),'Highlightly') >= 0");
+  });
+
+  it("checks exactly-once stakes, returns, refunds and lost-coupon no-return rules", () => {
+    const sql = buildD1GlobalCouponSettlementIntegrityQuery();
+    expect(sql).toContain("global_won_coupons_with_one_correct_return_24h");
+    expect(sql).toContain("global_void_coupons_with_correct_refund_24h");
+    expect(sql).toContain("global_lost_coupons_without_return_24h");
+    expect(sql).toContain("global_duplicate_return_coupons_24h");
+    expect(sql).toContain("global_lost_coupons_with_return_24h");
+    expect(sql).toContain("global_return_finance_mismatches_24h");
+    expect(sql).toContain("global_stake_finance_mismatches_24h");
+    expect(sql).toContain("return_count=1");
+    expect(sql).toContain("stake_count<>1");
+    expect(sql).toContain("ABS(return_amount-potential_return)<=0.01");
+    expect(sql).toContain("stake=0 AND return_count=0 AND ABS(return_amount)<=0.01");
+    expect(sql).toContain("stake>0 AND return_count=1 AND ABS(return_amount-stake)<=0.01");
+  });
+
+  it("exposes only aggregate counts, never coupon, owner, match or money columns", () => {
+    const sql = buildD1GlobalCouponSettlementIntegrityQuery();
+    const projection = sql.slice(sql.lastIndexOf(" SELECT"));
+    expect(projection).toContain("global_official_coupons_total");
+    expect(projection).toContain("global_official_settlements_24h");
+    expect(projection).not.toContain("SELECT owner_id");
+    expect(projection).not.toContain("SELECT coupon_id");
+    expect(projection).not.toContain("SELECT match_id");
+    expect(projection).not.toContain("SELECT stake");
+    expect(projection).not.toContain("SELECT return_amount");
+    expect(projection).not.toContain("SELECT potential_return");
   });
 });
 
