@@ -1122,7 +1122,7 @@ export interface GlobalOwnerG3Metrics {
   top_label_ece: number | null;
 }
 
-interface ForecastRow {
+export interface ForecastRow {
   actual: "1" | "X" | "2";
   model: [number, number, number];
   baseline: [number, number, number];
@@ -1296,6 +1296,99 @@ function calculateMetrics(rows: ForecastRow[], key: "model" | "baseline" | "mark
   };
 }
 
+const GLOBAL_OWNER_G3_TEMPERATURE_CANDIDATES = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5, 1.75, 2.0] as const;
+
+export interface GlobalOwnerG3TemperatureShadowReport {
+  status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT";
+  selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER";
+  candidate_count: number;
+  selected_temperature: number | null;
+  development_selection_metrics: GlobalOwnerG3Metrics | null;
+  candidates: Array<{
+    temperature: number;
+    development_brier_score: number | null;
+    development_log_loss: number | null;
+    development_top_label_ece: number | null;
+  }>;
+  development: GlobalOwnerG3Metrics;
+  validation: GlobalOwnerG3Metrics;
+  untouched_holdout: GlobalOwnerG3Metrics;
+  holdout_used_for_selection: false;
+  validation_used_for_selection: false;
+  applied_to_live_scan: false;
+}
+
+/** Apply the same monotonic scalar temperature used by calculatePoissonPicks. */
+function scaleGlobalOwnerG3Probabilities(
+  probabilities: [number, number, number],
+  temperature: number,
+): [number, number, number] {
+  if (!Number.isFinite(temperature) || temperature < 0.5 || temperature > 2.5) {
+    return probabilities;
+  }
+  if (temperature === 1) return [...probabilities] as [number, number, number];
+  const scaled = probabilities.map(value => Math.pow(Math.max(0, value), 1 / temperature));
+  const total = scaled.reduce((sum, value) => sum + value, 0);
+  if (!Number.isFinite(total) || total <= 0) return probabilities;
+  return scaled.map(value => value / total) as [number, number, number];
+}
+
+/**
+ * Shadow-only calibration study. The temperature is selected exclusively on
+ * the chronological development partition using log-loss (Brier tie-break).
+ * Validation and untouched holdout are evaluated only after the parameter is
+ * frozen. This does not change the main G3 gate or live prediction engine.
+ */
+export function buildGlobalOwnerG3TemperatureShadowReport(
+  developmentRows: ForecastRow[],
+  validationRows: ForecastRow[],
+  holdoutRows: ForecastRow[],
+): GlobalOwnerG3TemperatureShadowReport {
+  const candidates = GLOBAL_OWNER_G3_TEMPERATURE_CANDIDATES.map(temperature => {
+    const rows = developmentRows.map(row => ({
+      ...row,
+      model: scaleGlobalOwnerG3Probabilities(row.model, temperature),
+    }));
+    return { temperature, rows, metrics: calculateMetrics(rows, "model") };
+  });
+  const comparable = candidates.filter(candidate =>
+    candidate.metrics.log_loss != null && candidate.metrics.brier_score != null
+  );
+  comparable.sort((left, right) =>
+    (left.metrics.log_loss! - right.metrics.log_loss!) ||
+    (left.metrics.brier_score! - right.metrics.brier_score!) ||
+    (Math.abs(left.temperature - 1) - Math.abs(right.temperature - 1)) ||
+    (left.temperature - right.temperature)
+  );
+  const selected = developmentRows.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
+    ? comparable[0]
+    : undefined;
+  const temperature = selected?.temperature ?? 1;
+  const apply = (rows: ForecastRow[]) => rows.map(row => ({
+    ...row,
+    model: scaleGlobalOwnerG3Probabilities(row.model, temperature),
+  }));
+  return {
+    status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT",
+    selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER",
+    candidate_count: candidates.length,
+    selected_temperature: selected?.temperature ?? null,
+    development_selection_metrics: selected?.metrics ?? null,
+    candidates: candidates.map(candidate => ({
+      temperature: candidate.temperature,
+      development_brier_score: candidate.metrics.brier_score,
+      development_log_loss: candidate.metrics.log_loss,
+      development_top_label_ece: candidate.metrics.top_label_ece,
+    })),
+    development: calculateMetrics(selected?.rows ?? developmentRows, "model"),
+    validation: calculateMetrics(apply(validationRows), "model"),
+    untouched_holdout: calculateMetrics(apply(holdoutRows), "model"),
+    holdout_used_for_selection: false,
+    validation_used_for_selection: false,
+    applied_to_live_scan: false,
+  };
+}
+
 export interface GlobalOwnerG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
@@ -1303,6 +1396,7 @@ export interface GlobalOwnerG3Report {
   development: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
   validation: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
   untouched_holdout: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
+  temperature_calibration_shadow: GlobalOwnerG3TemperatureShadowReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -1445,6 +1539,11 @@ export function buildGlobalOwnerG3Report(
   const development = evaluate(chronological.development, modelHistory, marketProbabilitiesByFixture);
   const validation = evaluate(chronological.validation, modelHistory, marketProbabilitiesByFixture);
   const holdout = evaluate(chronological.holdout, modelHistory, marketProbabilitiesByFixture);
+  const temperatureCalibrationShadow = buildGlobalOwnerG3TemperatureShadowReport(
+    development,
+    validation,
+    holdout,
+  );
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
   const validationModel = calculateMetrics(validation, "model");
@@ -1511,6 +1610,7 @@ export function buildGlobalOwnerG3Report(
       model: holdoutModel,
       baseline: holdoutBaseline,
     },
+    temperature_calibration_shadow: temperatureCalibrationShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,
