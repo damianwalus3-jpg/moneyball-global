@@ -28,7 +28,7 @@ import { getOwnerVerifiedHistorySources, getOwnerVerifiedHistoryStartAt, isEligi
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../../../src/lib/time";
-import { parsePropLineBulkOdds, selectPropLineSportKeys } from "../../../../utils/d1-propline";
+import { diagnosePropLineSportCoverage, parsePropLineBulkOdds, selectPropLineSportKeys } from "../../../../utils/d1-propline";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -845,6 +845,13 @@ type PropLineImportStats = {
   quotes_saved: number;
   bookmakers_with_quotes: number;
   bookmaker_names: string[];
+  unsupported_scopes: Array<{
+    country: string;
+    competition: string;
+    fixture_count: number;
+    reason: "competition_not_mapped" | "sport_not_active";
+    candidate_sport_keys: string[];
+  }>;
   error?: string;
 };
 
@@ -907,6 +914,7 @@ async function importPropLine(
     quotes_saved: 0,
     bookmakers_with_quotes: 0,
     bookmaker_names: [],
+    unsupported_scopes: [],
   };
   if (!apiKey.trim()) return { ...empty, status: "no_key" };
   const eligibleMatches = matches.filter(match => isUpcomingPreMatchFixture(match.status, match.kickoff_at));
@@ -921,8 +929,11 @@ async function importPropLine(
       ...(typeof row["title"] === "string" ? { title: row["title"] } : {}),
       active: row["active"] !== false,
     }));
+    const unsupportedScopes = diagnosePropLineSportCoverage(sports, eligibleMatches);
     const bySport = selectPropLineSportKeys(sports, eligibleMatches);
-    if (!bySport.size) return { ...empty, status: "no_supported_scope", requests };
+    if (!bySport.size) {
+      return { ...empty, status: "no_supported_scope", requests, unsupported_scopes: unsupportedScopes };
+    }
 
     const columns = [
       "id", "owner_id", "match_id", "provider", "provider_fixture_id", "bookmaker",
@@ -1013,6 +1024,7 @@ async function importPropLine(
       quotes_saved: quoteCount,
       bookmakers_with_quotes: bookmakerNames.size,
       bookmaker_names: [...bookmakerNames].sort(),
+      unsupported_scopes: unsupportedScopes,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "PROPLINE_PROVIDER_ERROR";
@@ -1444,7 +1456,7 @@ export default defineHandler(async(event)=>{
       ?{
         status:"no_key",requests:0,sports_checked:0,provider_fixtures:0,
         matched_fixtures:0,fixtures_with_quotes:0,quotes_saved:0,
-        bookmakers_with_quotes:0,bookmaker_names:[],
+        bookmakers_with_quotes:0,bookmaker_names:[],unsupported_scopes:[],
       }
       :null;
     const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
@@ -1973,7 +1985,14 @@ export default defineHandler(async(event)=>{
           +"; bukmacherzy: "+propLineProviderStats.bookmaker_names.join(", ")
           +"; zapisane kursy: "+propLineProviderStats.quotes_saved
           +"; zapytania: "+propLineProviderStats.requests
-          +(propLineProviderStats.error?"; błąd: "+propLineProviderStats.error:""):"")
+          +(propLineProviderStats.unsupported_scopes.length
+            ?"; poza katalogiem PropLine: "+propLineProviderStats.unsupported_scopes.map(scope=>
+              scope.country+" / "+scope.competition+" ("+
+              (scope.reason==="competition_not_mapped"?"liga nieobsługiwana":"brak aktywnego klucza ligi")+
+              ", mecze "+scope.fixture_count+")"
+            ).join(", ")
+            :"")
+          +(propLineProviderStats.error?"; błąd: "+propLineProviderStats.error:""): "")
         +(apiFootballPredictionStats
           ?"; niezależne prognozy API-Football Pro: dostępne="+apiFootballPredictionStats.forecasts_available
             +"; bez danych="+apiFootballPredictionStats.no_data

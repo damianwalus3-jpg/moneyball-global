@@ -203,6 +203,57 @@ export function propLineSportAliasesForTarget(
   return match ? [...match.sportKeys] : [];
 }
 
+export interface PropLineScopeDiagnostic {
+  country: string;
+  competition: string;
+  fixture_count: number;
+  reason: "competition_not_mapped" | "sport_not_active";
+  candidate_sport_keys: string[];
+}
+
+/**
+ * Explain why a target league cannot use PropLine without guessing provider keys.
+ * A scope is reported only when none of its exact allow-listed aliases is active
+ * in the live /sports catalogue returned by PropLine.
+ */
+export function diagnosePropLineSportCoverage(
+  sports: PropLineSport[],
+  targets: PropLineTarget[],
+): PropLineScopeDiagnostic[] {
+  const active = new Set(sports
+    .filter(sport => sport.active !== false && typeof sport.key === "string")
+    .map(sport => sport.key.trim().toLowerCase())
+    .filter(Boolean));
+  const groups = new Map<string, {
+    country: string;
+    competition: string;
+    fixture_count: number;
+  }>();
+  for (const target of targets) {
+    const country = String(target.country ?? "").trim();
+    const competition = String(target.competition ?? "").trim();
+    const key = countryKey(country) + "|" + normalized(competition);
+    if (!country || !competition) continue;
+    const existing = groups.get(key);
+    if (existing) existing.fixture_count++;
+    else groups.set(key, { country, competition, fixture_count: 1 });
+  }
+  const diagnostics: PropLineScopeDiagnostic[] = [];
+  for (const group of groups.values()) {
+    const aliases = propLineSportAliasesForTarget(group.country, group.competition);
+    const activeAliases = aliases.filter(key => active.has(key.toLowerCase()));
+    if (activeAliases.length) continue;
+    diagnostics.push({
+      ...group,
+      reason: aliases.length ? "sport_not_active" : "competition_not_mapped",
+      candidate_sport_keys: aliases,
+    });
+  }
+  return diagnostics.sort((left, right) =>
+    left.country.localeCompare(right.country) ||
+    left.competition.localeCompare(right.competition));
+}
+
 export function selectPropLineSportKeys(
   sports: PropLineSport[],
   targets: PropLineTarget[],
