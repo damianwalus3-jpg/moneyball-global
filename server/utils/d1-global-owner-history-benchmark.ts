@@ -940,9 +940,19 @@ export function buildGlobalOwnerMarketProbabilities(
     }
     const closingBatchId = String(rawQuote["closing_batch_id"] ?? "").trim() || null;
     const sourceUrl = String(rawQuote["source_url"] ?? "").trim();
+    const manualClosingVerified = rawQuote["import_method"] === "manual_user_csv" &&
+      /^https:\/\//i.test(sourceUrl);
+    const oddsApiIoPublicClosingVerified = provider.toLowerCase() === "odds-api.io" &&
+      rawQuote["import_method"] === "public_dataset_viewer" &&
+      rawQuote["source_license"] === "CC-BY-4.0" &&
+      rawQuote["source_dataset_version"] === "1.1.0" &&
+      sourceUrl === "https://huggingface.co/datasets/odds-api-io/historical-closing-odds-sample" &&
+      rawQuote["source_sport"] === "Football" &&
+      rawQuote["source_market"] === "ML" &&
+      rawQuote["source_competition"] === "England Premier League";
     const verifiedClosing = rawQuote["price_time_kind"] === "closing_before_kickoff" &&
       rawQuote["closing_before_kickoff_verified"] === true &&
-      rawQuote["import_method"] === "manual_user_csv" &&
+      (manualClosingVerified || oddsApiIoPublicClosingVerified) &&
       /^https:\/\//i.test(sourceUrl) && Boolean(closingBatchId);
     const age = timestamp == null ? null : kickoff - timestamp;
     const timestampValid = timestamp != null && age != null && age >= 0 &&
