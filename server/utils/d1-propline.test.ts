@@ -148,6 +148,41 @@ describe("PropLine bulk 1X2 matching", () => {
     }
   });
 
+  it("accepts documented Belgian books and recognized global sportsbooks", () => {
+    for (const bookmakerKey of ["ladbrokes_be", "napoleon", "toto", "bovada", "pinnacle", "bet365"]) {
+      const event = {
+        ...baseEvent,
+        bookmakers: [{
+          ...baseEvent.bookmakers[0],
+          key: bookmakerKey,
+          title: bookmakerKey,
+        }],
+      };
+      const result = parsePropLineBulkOdds([event], [target], "soccer_mls", now);
+      expect(result).toHaveLength(3);
+      expect(result.every(row => row.bookmakerKey === bookmakerKey)).toBe(true);
+    }
+  });
+
+  it("keeps all source-specific DFS, exchange and copy-book variants out", () => {
+    for (const bookmakerKey of [
+      "prizepicks", "underdog", "sleeper", "kalshi", "polymarket",
+      "betfair_ex", "betdaq", "matchbook", "smarkets", "novig", "prophetx",
+      "sxbet", "pred", "hyperliquid", "thrillzz", "sportzino",
+      "dk_predictions", "sportsbetting_ag", "betano_uk",
+    ]) {
+      const event = {
+        ...baseEvent,
+        bookmakers: [{
+          ...baseEvent.bookmakers[0],
+          key: bookmakerKey,
+          title: bookmakerKey,
+        }],
+      };
+      expect(parsePropLineBulkOdds([event], [target], "soccer_mls", now)).toEqual([]);
+    }
+  });
+
   it("accepts a documented traditional sportsbook", () => {
     const event = {
       ...baseEvent,
