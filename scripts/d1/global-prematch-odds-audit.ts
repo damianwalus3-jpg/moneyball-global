@@ -42,6 +42,28 @@ function brusselsDay(date: Date): string {
     year: "numeric", month: "2-digit", day: "2-digit",
   }).format(date);
 }
+type ProviderAgeDiagnostic = {
+  rows_considered: number;
+  accepted_rows: number;
+  rejected_by_reason: Record<string, number>;
+  capture_age_ms: number[];
+  provider_poll_age_ms: number[];
+  price_timestamp_age_ms: number[];
+};
+
+function ageSummary(values: number[]) {
+  if (!values.length) return { count: 0, min_ms: null, median_ms: null, p95_ms: null, max_ms: null };
+  const sorted = [...values].sort((a, b) => a - b);
+  const percentile = (fraction: number) => sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)]!;
+  return {
+    count: sorted.length,
+    min_ms: sorted[0]!,
+    median_ms: percentile(0.5),
+    p95_ms: percentile(0.95),
+    max_ms: sorted[sorted.length - 1]!,
+  };
+}
+
 function isMenSenior(row: Row): boolean {
   const gender = value(row, "gender").toLowerCase();
   const home = value(row, "home_team");
@@ -106,6 +128,7 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   }
 
   const freshRows: Row[] = [];
+  const providerDiagnostics = new Map<string, ProviderAgeDiagnostic>();
   const rejected = {
     missing_provider_fixture_id: 0,
     missing_provider: 0,
@@ -138,6 +161,23 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
       rejected.missing_provider_fixture_id += 1;
       continue;
     }
+    const providerKey = value(row, "provider") || "(missing)";
+    const providerDiagnostic = providerDiagnostics.get(providerKey) ?? {
+      rows_considered: 0,
+      accepted_rows: 0,
+      rejected_by_reason: {},
+      capture_age_ms: [],
+      provider_poll_age_ms: [],
+      price_timestamp_age_ms: [],
+    };
+    providerDiagnostic.rows_considered += 1;
+    const capturedTimestamp = Date.parse(value(row, "captured_at"));
+    const polledTimestamp = Date.parse(value(row, "provider_polled_at"));
+    const priceTimestamp = Date.parse(value(row, "price_timestamp"));
+    if (Number.isFinite(capturedTimestamp)) providerDiagnostic.capture_age_ms.push(nowMs - capturedTimestamp);
+    if (Number.isFinite(polledTimestamp)) providerDiagnostic.provider_poll_age_ms.push(nowMs - polledTimestamp);
+    if (Number.isFinite(priceTimestamp)) providerDiagnostic.price_timestamp_age_ms.push(nowMs - priceTimestamp);
+    providerDiagnostics.set(providerKey, providerDiagnostic);
     const quote = {
       odds: row["odds"],
       bookmaker: value(row, "bookmaker"),
@@ -151,7 +191,11 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
       price_timestamp: value(row, "price_timestamp"),
     };
     let rejectedRow = false;
-    const mark = (key: keyof typeof rejected) => { rejected[key] += 1; rejectedRow = true; };
+    const mark = (key: keyof typeof rejected) => {
+      rejected[key] += 1;
+      providerDiagnostic.rejected_by_reason[key] = (providerDiagnostic.rejected_by_reason[key] ?? 0) + 1;
+      rejectedRow = true;
+    };
     const ts = (v: string) => Date.parse(v);
     const ageCheck = (v: string, missing: keyof typeof rejected, stale: keyof typeof rejected, future: keyof typeof rejected) => {
       const t = ts(v);
@@ -173,11 +217,30 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
     else if (priceTime > nowMs) mark("future_price_timestamp");
     else if (quote.provider.toLowerCase() !== "oddspapi" && nowMs - priceTime > 6 * 60 * 60 * 1000) mark("stale_price_timestamp");
     if (rejectedRow || !isFreshConfirmedProviderQuote(quote, nowMs)) {
-      if (!rejectedRow) rejected.invalid_or_old_quote_other += 1;
+      if (!rejectedRow) {
+        rejected.invalid_or_old_quote_other += 1;
+        providerDiagnostic.rejected_by_reason.invalid_or_old_quote_other =
+          (providerDiagnostic.rejected_by_reason.invalid_or_old_quote_other ?? 0) + 1;
+      }
       continue;
     }
     freshRows.push(row);
+    providerDiagnostic.accepted_rows += 1;
   }
+
+  const providers = Object.fromEntries([...providerDiagnostics.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([provider, diagnostic]) => [provider, {
+      rows_considered: diagnostic.rows_considered,
+      accepted_rows: diagnostic.accepted_rows,
+      rejected_by_reason: Object.fromEntries(Object.entries(diagnostic.rejected_by_reason)
+        .sort(([left], [right]) => left.localeCompare(right))),
+      capture_age: ageSummary(diagnostic.capture_age_ms),
+      provider_poll_age: ageSummary(diagnostic.provider_poll_age_ms),
+      price_timestamp_age: ageSummary(diagnostic.price_timestamp_age_ms),
+      price_age_over_6h: diagnostic.price_timestamp_age_ms.filter(age => age > 6 * 60 * 60 * 1000).length,
+      price_age_over_24h: diagnostic.price_timestamp_age_ms.filter(age => age > 24 * 60 * 60 * 1000).length,
+    }]));
 
   const fixtures = new Set(freshRows.map(row => value(row, "match_id")));
   const books = new Set(freshRows.map(row => value(row, "bookmaker")));
@@ -239,6 +302,7 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
       fixtures_with_complete_1x2_triplet: completeTripletFixtures.size,
     },
     observed_fresh_bookmakers: [...books].sort(),
+    provider_diagnostics: providers,
     rejection_counts: rejected,
     gate,
     limitations: [

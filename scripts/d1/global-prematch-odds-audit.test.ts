@@ -107,6 +107,63 @@ describe("GLOBAL prematch odds audit", () => {
     expect(staleCapture.rejection_counts.stale_capture_timestamp).toBe(3);
   });
 
+  it("breaks stale quote prices down by provider without relaxing freshness", () => {
+    const rows = [
+      ...["1", "X", "2"].map((selection, index) => ({
+        ...base,
+        id: "api-football-stale-" + index,
+        provider: "API-Football",
+        mapped_selection: selection,
+        price_timestamp: "2026-12-22T00:00:00.000Z",
+        captured_at: "2026-12-23T11:50:00.000Z",
+        provider_polled_at: "2026-12-23T11:50:00.000Z",
+      })),
+      ...["1", "X", "2"].map((selection, index) => ({
+        ...base,
+        id: "oddspapi-current-" + index,
+        match_id: "match-2",
+        provider_fixture_id: "9002",
+        provider: "OddsPapi",
+        mapped_selection: selection,
+        price_timestamp: "2026-12-22T00:00:00.000Z",
+        captured_at: "2026-12-23T11:55:00.000Z",
+        provider_polled_at: "2026-12-23T11:55:00.000Z",
+      })),
+    ];
+    const result = auditGlobalPrematchQuotes(rows, now);
+    expect(result.counts.fresh_valid_quote_rows_in_window).toBe(3);
+    expect(result.provider_diagnostics["API-Football"]).toMatchObject({
+      rows_considered: 3,
+      accepted_rows: 0,
+      rejected_by_reason: { stale_price_timestamp: 3 },
+      price_age_over_24h: 3,
+    });
+    expect(result.provider_diagnostics["OddsPapi"]).toMatchObject({
+      rows_considered: 3,
+      accepted_rows: 3,
+      rejected_by_reason: {},
+      price_age_over_24h: 3,
+    });
+    expect(result.gate).toBe("PARTIAL_INSUFFICIENT_GLOBAL_FIXTURE_COVERAGE");
+  });
+
+  it("reports capture, provider-poll and price ages separately for each provider", () => {
+    const rows = [{
+      ...base,
+      id: "age-diagnostics",
+      mapped_selection: "1",
+      captured_at: "2026-12-22T10:00:00.000Z",
+      provider_polled_at: "2026-12-23T11:50:00.000Z",
+      price_timestamp: "2026-12-25T11:45:00.000Z",
+    }];
+    const result = auditGlobalPrematchQuotes(rows, now);
+    const diagnostic = result.provider_diagnostics["API-Football"];
+    expect(diagnostic.capture_age).toMatchObject({ count: 1, median_ms: 26 * 60 * 60 * 1000 });
+    expect(diagnostic.provider_poll_age).toMatchObject({ count: 1, median_ms: 10 * 60 * 1000 });
+    expect(diagnostic.price_timestamp_age).toMatchObject({ count: 1, median_ms: 15 * 60 * 1000 });
+    expect(diagnostic.rejected_by_reason.stale_capture_timestamp).toBe(1);
+  });
+
   it("fails closed for stale, suspended, missing-bookmaker, women, youth and unknown-country rows", () => {
     const rows = [
       { ...base, id:"stale", mapped_selection:"1", captured_at:"2026-12-23T05:00:00.000Z" },
