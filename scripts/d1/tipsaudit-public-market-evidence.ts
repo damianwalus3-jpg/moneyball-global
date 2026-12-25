@@ -318,7 +318,11 @@ export function parseTipsAuditManifestCsv(csv: string): TipsAuditManifestSnapsho
   for (let rowIndex = 1; rowIndex < parsed.length; rowIndex += 1) {
     const cells = parsed[rowIndex]!;
     const get = (name: string) => String(cells[index.get(name)!] ?? "").trim();
-    const snapshotAt = get("snapshot_utc");
+    const rawSnapshotAt = get("snapshot_utc");
+    const snapshotAt = rawSnapshotAt.replace(
+      /^(\\d{4}-\\d{2}-\\d{2})T(\\d{2})-(\\d{2})-(\\d{2})Z$/,
+      "$1T$2:$3:$4Z",
+    );
     const sha256 = get("sha256").toLowerCase();
     const predictions = Number(get("predictions"));
     const otsPath = get("ots");
