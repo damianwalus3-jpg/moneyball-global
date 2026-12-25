@@ -172,20 +172,40 @@ export function parseG3ArchiveOddsCsv(
   // Select only the requested bookmaker's triplet rather than mixing prices.
   if (!columns.homeOdds || !columns.drawOdds || !columns.awayOdds) {
     const requestedBookmaker = normalizeHeader(options.bookmaker);
-    const prefixes: Record<string, string[]> = {
+    const timestampedPrefixes: Record<string, string[]> = {
       bet365: ["b365"],
-      pinnacle: ["psc", "ps", "pin"],
+      pinnacle: ["ps", "pin"],
       william_hill: ["wh"],
       betfair: ["bf", "bfe"],
       betway: ["bw"],
       ladbrokes: ["lb"],
       unibet: ["ub"],
-      betvictor: ["bv"],
-      average_closing: ["avgc"],
-      closing_average: ["avgc"],
+      betvictor: ["vc", "bv"],
       average: ["avg"],
       avg: ["avg"],
     };
+    const closingPrefixes: Record<string, string[]> = {
+      bet365: ["b365c"],
+      pinnacle: ["psc"],
+      william_hill: ["whc"],
+      betfair: ["bfc", "bfec"],
+      betway: ["bwc"],
+      ladbrokes: ["lbc"],
+      unibet: ["ubc"],
+      betvictor: ["vcc", "bvc"],
+      average_closing: ["avgc"],
+      closing_average: ["avgc"],
+      average: ["avgc"],
+      avg: ["avgc"],
+      maximum_closing: ["maxc"],
+      max_closing: ["maxc"],
+    };
+    // Never label opening/current prices as closing prices. When the source
+    // provides closing columns, the closing mode only accepts those explicit
+    // columns; timestamped imports may select their corresponding live fields.
+    const prefixes = options.timeKind === "closing_before_kickoff"
+      ? closingPrefixes
+      : timestampedPrefixes;
     const prefix = prefixes[requestedBookmaker]?.find(candidate =>
       headerIndex.has(candidate + "h") && headerIndex.has(candidate + "d") && headerIndex.has(candidate + "a")
     );

@@ -71,6 +71,40 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     });
   });
 
+  it("prefers Bet365 closing columns and never labels opening prices as closing", () => {
+    const csv = [
+      "Date,HomeTeam,AwayTeam,B365H,B365D,B365A,B365CH,B365CD,B365CA",
+      "01/02/2025,Alpha,Beta,2.1,3.2,3.8,1.95,3.3,4.0",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Football-Data CSV",
+      bookmaker: "Bet365",
+      sourceUrl: "https://football-data.example/season.csv",
+      fileName: "season.csv",
+      timeKind: "closing_before_kickoff",
+    });
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      odds_1: 1.95,
+      odds_x: 3.3,
+      odds_2: 4.0,
+    });
+  });
+
+  it("rejects closing mode when the source provides only non-closing bookmaker columns", () => {
+    const csv = [
+      "Date,HomeTeam,AwayTeam,B365H,B365D,B365A",
+      "01/02/2025,Alpha,Beta,2.1,3.2,3.8",
+    ].join("\n");
+    expect(() => parseG3ArchiveOddsCsv(csv, {
+      provider: "Football-Data CSV",
+      bookmaker: "Bet365",
+      sourceUrl: "https://football-data.example/season.csv",
+      fileName: "season.csv",
+      timeKind: "closing_before_kickoff",
+    })).toThrow("CSV_REQUIRED_COLUMNS_MISSING:homeOdds,drawOdds,awayOdds");
+  });
+
   it("rejects incomplete triplets and timestamped rows without actual price timestamps", () => {
     const csv = [
       "matchDate,homeTeam,awayTeam,H,D,A,price_timestamp",
