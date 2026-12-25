@@ -1123,6 +1123,10 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.untouched_holdout.evaluated).toBeGreaterThanOrEqual(30);
     expect(report.market_implied_comparison.sample).toBe(0);
     expect(report.gate).toBe("BLOCKED_MARKET_COMPARISON_UNAVAILABLE");
+    expect(report.temperature_calibration_shadow.status).toBe("COMPLETE");
+    expect(report.temperature_calibration_shadow.holdout_used_for_selection).toBe(false);
+    expect(report.temperature_calibration_shadow.validation_used_for_selection).toBe(false);
+    expect(report.temperature_calibration_shadow.applied_to_live_scan).toBe(false);
     expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
   });
 
