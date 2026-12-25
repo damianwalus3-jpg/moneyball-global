@@ -248,6 +248,15 @@ export function buildD1GlobalCouponSettlementIntegrityQuery(): string {
     " LEFT JOIN predictions p ON p.owner_id=cl.owner_id AND p.id=cl.prediction_id" +
     " INNER JOIN match_results mr ON mr.owner_id=cl.owner_id AND mr.match_id=COALESCE(p.match_id,cl.match_id) AND mr.verified=1" +
     " WHERE COALESCE(p.match_id,cl.match_id) IS NOT NULL AND instr(COALESCE(mr.source,''),'+')>0" +
+    "), ledger_balances AS (" +
+    " SELECT owner_id,id,coupon_id,occurred_at,balance_after," +
+    " ROUND(SUM(CASE WHEN lower(COALESCE(transaction_type,'')) IN ('deposit','return') THEN ABS(amount)" +
+    " WHEN lower(COALESCE(transaction_type,''))='adjustment' THEN amount ELSE -ABS(amount) END)" +
+    " OVER (PARTITION BY owner_id ORDER BY occurred_at,id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),2) AS expected_balance" +
+    " FROM bankroll_transactions" +
+    "), recent_global_wallet_entries AS (" +
+    " SELECT lb.* FROM ledger_balances lb INNER JOIN recent_global_settlements rgs" +
+    " ON rgs.owner_id=lb.owner_id AND rgs.id=lb.coupon_id" +
     ") " +
     "SELECT " +
     " (SELECT COUNT(*) FROM global_coupons) AS global_official_coupons_total," +
@@ -259,7 +268,7 @@ export function buildD1GlobalCouponSettlementIntegrityQuery(): string {
     " (SELECT COUNT(*) FROM global_coupons WHERE status IN ('pending','open','in_play') AND id IN" +
     " (SELECT coupon_id FROM global_leg_rollup WHERE lost_legs>0 OR pending_legs=0)) AS global_active_coupons_ready_for_reconciliation," +
     " (SELECT COUNT(*) FROM global_leg_rollup WHERE actual_legs>0 AND terminal_legs=actual_legs) AS global_coupons_with_all_terminal_legs," +
-    " (SELECT COUNT(*) FROM dual_source_global_results) AS global_coupon_legs_with_verified_dual_source_result," +
+    " (SELECT COUNT(*) FROM dual_source_global_results) AS global_coupon_matches_with_verified_dual_source_result," +
     " (SELECT COUNT(*) FROM recent_global_settlements) AS global_official_settlements_24h," +
     " (SELECT COUNT(*) FROM recent_global_settlements WHERE status='won' AND return_count=1 AND potential_return IS NOT NULL AND stake IS NOT NULL AND return_amount>=0 AND (stake=0 OR return_amount>stake) AND ABS(return_amount-potential_return)<=0.01) AS global_won_coupons_with_one_correct_return_24h," +
     " (SELECT COUNT(*) FROM recent_global_settlements WHERE status IN ('void','cancelled','canceled') AND ((stake=0 AND return_count=0 AND ABS(return_amount)<=0.01) OR (stake>0 AND return_count=1 AND ABS(return_amount-stake)<=0.01))) AS global_void_coupons_with_correct_refund_24h," +
@@ -269,6 +278,8 @@ export function buildD1GlobalCouponSettlementIntegrityQuery(): string {
     " (SELECT COUNT(*) FROM recent_global_settlements WHERE" +
     " (status='won' AND (return_count<>1 OR potential_return IS NULL OR stake IS NULL OR return_amount<0 OR (stake>0 AND return_amount<=stake) OR ABS(return_amount-potential_return)>0.01)) OR" +
     " (status IN ('void','cancelled','canceled') AND (stake IS NULL OR NOT ((stake=0 AND return_count=0 AND ABS(return_amount)<=0.01) OR (stake>0 AND return_count=1 AND ABS(return_amount-stake)<=0.01))))) AS global_return_finance_mismatches_24h," +
-    " (SELECT COUNT(*) FROM recent_global_settlements WHERE stake IS NULL OR stake<0 OR (stake>0 AND (stake_count<>1 OR ABS(stake_amount-stake)>0.01)) OR (stake=0 AND (stake_count<>0 OR ABS(stake_amount)>0.01))) AS global_stake_finance_mismatches_24h"
+    " (SELECT COUNT(*) FROM recent_global_settlements WHERE stake IS NULL OR stake<0 OR (stake>0 AND (stake_count<>1 OR ABS(stake_amount-stake)>0.01)) OR (stake=0 AND (stake_count<>0 OR ABS(stake_amount)>0.01))) AS global_stake_finance_mismatches_24h," +
+    " (SELECT COUNT(*) FROM recent_global_wallet_entries WHERE balance_after IS NOT NULL AND ABS(balance_after-expected_balance)>0.01) AS global_wallet_balance_mismatches_24h," +
+    " (SELECT COUNT(*) FROM recent_global_wallet_entries WHERE balance_after IS NULL) AS global_wallet_balance_missing_24h"
   );
 }
