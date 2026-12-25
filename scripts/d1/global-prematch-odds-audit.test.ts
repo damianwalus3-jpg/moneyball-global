@@ -115,8 +115,8 @@ describe("GLOBAL prematch odds audit", () => {
         provider: "API-Football",
         mapped_selection: selection,
         price_timestamp: "2026-12-24T00:00:00.000Z",
-        captured_at: "2026-12-25T11:50:00.000Z",
-        provider_polled_at: "2026-12-25T11:50:00.000Z",
+        captured_at: "2026-12-23T11:50:00.000Z",
+        provider_polled_at: "2026-12-23T11:50:00.000Z",
       })),
       ...["1", "X", "2"].map((selection, index) => ({
         ...base,
@@ -126,8 +126,8 @@ describe("GLOBAL prematch odds audit", () => {
         provider: "OddsPapi",
         mapped_selection: selection,
         price_timestamp: "2026-12-22T00:00:00.000Z",
-        captured_at: "2026-12-25T11:55:00.000Z",
-        provider_polled_at: "2026-12-25T11:55:00.000Z",
+        captured_at: "2026-12-23T11:55:00.000Z",
+        provider_polled_at: "2026-12-23T11:55:00.000Z",
       })),
     ];
     const result = auditGlobalPrematchQuotes(rows, now);
@@ -152,8 +152,8 @@ describe("GLOBAL prematch odds audit", () => {
       ...base,
       id: "age-diagnostics",
       mapped_selection: "1",
-      captured_at: "2026-12-23T10:00:00.000Z",
-      provider_polled_at: "2026-12-25T11:50:00.000Z",
+      captured_at: "2026-12-22T10:00:00.000Z",
+      provider_polled_at: "2026-12-23T11:50:00.000Z",
       price_timestamp: "2026-12-25T11:45:00.000Z",
     }];
     const result = auditGlobalPrematchQuotes(rows, now);
