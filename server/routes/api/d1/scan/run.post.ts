@@ -918,7 +918,7 @@ async function importPropLine(
     requests++;
     const sports = proplineList(sportsPayload).map(row => ({
       key: String(row["key"] ?? ""),
-      title: typeof row["title"] === "string" ? row["title"] : undefined,
+      ...(typeof row["title"] === "string" ? { title: row["title"] } : {}),
       active: row["active"] !== false,
     }));
     const bySport = selectPropLineSportKeys(sports, eligibleMatches);
