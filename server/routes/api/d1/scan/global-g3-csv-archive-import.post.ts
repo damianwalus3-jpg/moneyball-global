@@ -83,8 +83,7 @@ function quoteIdentityTime(timeKind: G3ArchiveTimeKind, timestamp: string | null
 async function writeArchiveQuoteRows(
   oddsDb: D1DatabaseBinding,
   ownerId: string,
-  target: GlobalHistoryTarget,
-  quote: G3ArchiveCsvQuote,
+  acceptedRows: Array<{ target: GlobalHistoryTarget; quote: G3ArchiveCsvQuote }>,
   options: {
     timeKind: G3ArchiveTimeKind;
     sourceUrl: string;
@@ -92,26 +91,6 @@ async function writeArchiveQuoteRows(
     importedAt: string;
   },
 ): Promise<number> {
-  const timeIdentity = quoteIdentityTime(options.timeKind, quote.price_timestamp);
-  const fixtureId = target.id + ":" + timeIdentity;
-  const providerName = quote.provider.trim();
-  const bookmakerName = quote.bookmaker.trim();
-  const batchIdentity = options.timeKind === "closing_before_kickoff"
-    ? await stableOddsQuoteId({
-        provider: providerName,
-        fixtureId: target.id + ":" + quote.source_match_day,
-        bookmaker: bookmakerName,
-        marketGroupId: "manual-csv-closing-batch",
-        marketId: options.sourceUrl,
-        mappedMarket: "1X2",
-        mappedSelection: "BUNDLE",
-      })
-    : null;
-  const selections = [
-    { selection: "1", odds: quote.odds_1, label: "1" },
-    { selection: "X", odds: quote.odds_x, label: "X" },
-    { selection: "2", odds: quote.odds_2, label: "2" },
-  ] as const;
   const columns = [
     "id", "owner_id", "match_id", "provider", "provider_fixture_id", "bookmaker", "sport",
     "market_group_id", "market_id", "market_name", "selection_id", "selection_label",
@@ -119,62 +98,85 @@ async function writeArchiveQuoteRows(
     "price_timestamp", "provider_polled_at", "captured_at", "raw_quote", "mapped_market", "mapped_selection",
   ];
   const values: Array<Array<string | number | null>> = [];
-  for (const selection of selections) {
-    const id = await stableOddsQuoteId({
-      provider: providerName,
-      fixtureId,
-      bookmaker: bookmakerName,
-      marketGroupId: options.timeKind + ":" + options.sourceUrl,
-      marketId: "full-time-1x2",
-      mappedMarket: "1X2",
-      mappedSelection: selection.selection,
-    });
-    values.push([
-      id,
-      ownerId,
-      target.id,
-      providerName,
-      quote.source_match_id ?? target.external_id ?? target.id,
-      bookmakerName,
-      "soccer",
-      options.timeKind + ":" + options.sourceUrl,
-      "full-time-1x2",
-      options.timeKind === "closing_before_kickoff" ? "1X2 · closing archive" : "1X2 · timestamped archive",
-      selection.selection,
-      selection.label,
-      selection.label,
-      null,
-      null,
-      selection.odds,
-      0,
-      "prematch",
-      options.timeKind === "timestamped" ? quote.price_timestamp : null,
-      null,
-      null,
-      JSON.stringify({
-        import_method: "manual_user_csv",
+  for (const accepted of acceptedRows) {
+    const { target, quote } = accepted;
+    const timeIdentity = quoteIdentityTime(options.timeKind, quote.price_timestamp);
+    const fixtureId = target.id + ":" + timeIdentity;
+    const providerName = quote.provider.trim();
+    const bookmakerName = quote.bookmaker.trim();
+    const batchIdentity = options.timeKind === "closing_before_kickoff"
+      ? await stableOddsQuoteId({
+          provider: providerName,
+          fixtureId: target.id + ":" + quote.source_match_day,
+          bookmaker: bookmakerName,
+          marketGroupId: "manual-csv-closing-batch",
+          marketId: options.sourceUrl,
+          mappedMarket: "1X2",
+          mappedSelection: "BUNDLE",
+        })
+      : null;
+    const selections = [
+      { selection: "1", odds: quote.odds_1, label: "1" },
+      { selection: "X", odds: quote.odds_x, label: "X" },
+      { selection: "2", odds: quote.odds_2, label: "2" },
+    ] as const;
+    for (const selection of selections) {
+      const id = await stableOddsQuoteId({
         provider: providerName,
+        fixtureId,
         bookmaker: bookmakerName,
-        source_url: options.sourceUrl,
-        source_file_name: options.fileName,
-        source_row_number: quote.row_number,
-        source_match_id: quote.source_match_id,
-        source_match_date: quote.source_match_date,
-        source_country: quote.country,
-        source_competition: quote.competition,
-        source_home_team: quote.home_team,
-        source_away_team: quote.away_team,
-        price_time_kind: options.timeKind,
-        closing_before_kickoff_verified: options.timeKind === "closing_before_kickoff",
-        closing_batch_id: batchIdentity,
-        price_timestamp: quote.price_timestamp,
-        imported_at: options.importedAt,
-        odds_selection: selection.selection,
-        raw_row: quote.raw_row,
-      }),
-      "1X2",
-      selection.selection,
-    ]);
+        marketGroupId: options.timeKind + ":" + options.sourceUrl,
+        marketId: "full-time-1x2",
+        mappedMarket: "1X2",
+        mappedSelection: selection.selection,
+      });
+      values.push([
+        id,
+        ownerId,
+        target.id,
+        providerName,
+        quote.source_match_id ?? target.external_id ?? target.id,
+        bookmakerName,
+        "soccer",
+        options.timeKind + ":" + options.sourceUrl,
+        "full-time-1x2",
+        options.timeKind === "closing_before_kickoff" ? "1X2 · closing archive" : "1X2 · timestamped archive",
+        selection.selection,
+        selection.label,
+        selection.label,
+        null,
+        null,
+        selection.odds,
+        0,
+        "prematch",
+        options.timeKind === "timestamped" ? quote.price_timestamp : null,
+        null,
+        null,
+        JSON.stringify({
+          import_method: "manual_user_csv",
+          provider: providerName,
+          bookmaker: bookmakerName,
+          source_url: options.sourceUrl,
+          source_file_name: options.fileName,
+          source_row_number: quote.row_number,
+          source_match_id: quote.source_match_id,
+          source_match_date: quote.source_match_date,
+          source_country: quote.country,
+          source_competition: quote.competition,
+          source_home_team: quote.home_team,
+          source_away_team: quote.away_team,
+          price_time_kind: options.timeKind,
+          closing_before_kickoff_verified: options.timeKind === "closing_before_kickoff",
+          closing_batch_id: batchIdentity,
+          price_timestamp: quote.price_timestamp,
+          imported_at: options.importedAt,
+          odds_selection: selection.selection,
+          raw_row: quote.raw_row,
+        }),
+        "1X2",
+        selection.selection,
+      ]);
+    }
   }
 
   const statements: ReturnType<D1DatabaseBinding["prepare"]>[] = [];
@@ -327,15 +329,12 @@ export default defineHandler(async (event) => {
     }));
     await mirrorD1MatchesToOdds(oddsDb, mirrors, importedAt);
 
-    for (const accepted of acceptedRows) {
-      insertedQuotes += await writeArchiveQuoteRows(
-        oddsDb,
-        user.id,
-        accepted.target,
-        accepted.quote,
-        { timeKind, sourceUrl, fileName, importedAt },
-      );
-    }
+    insertedQuotes = await writeArchiveQuoteRows(
+      oddsDb,
+      user.id,
+      acceptedRows,
+      { timeKind, sourceUrl, fileName, importedAt },
+    );
 
     return jsonResponse({
       ok: true,
