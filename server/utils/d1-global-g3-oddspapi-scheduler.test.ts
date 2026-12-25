@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding, D1Statement, D1WorkerEnv } from "./d1-auth";
 import {
   getGlobalG3SchedulerStateDataset,
+  isGlobalG3ImportCronSlot,
   runD1ScheduledGlobalG3OddsPapiStep,
   saveGlobalG3SchedulerState,
   resolveGlobalG3ScheduledFailureReason,
@@ -9,6 +10,20 @@ import {
 } from "./d1-global-g3-oddspapi-scheduler";
 
 describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
+  it.each([
+    ["2026-12-25T12:00:00.000Z", true],
+    ["2026-12-25T12:30:00.000Z", true],
+    ["2026-12-25T12:15:00.000Z", false],
+    ["2026-12-25T12:45:00.000Z", false],
+  ] as const)("identifies G3 cron slots from scheduledTime %s", (timestamp, expected) => {
+    expect(isGlobalG3ImportCronSlot(Date.parse(timestamp))).toBe(expected);
+  });
+
+  it("fails closed for missing or invalid scheduled timestamps", () => {
+    expect(isGlobalG3ImportCronSlot(0)).toBe(false);
+    expect(isGlobalG3ImportCronSlot(Number.NaN)).toBe(false);
+  });
+
   it.each([
     [{ ok: true, key_configured: true, status: "not_started", phase: "not_started" }, "initialize"],
     [{ ok: true, key_configured: true, status: "invalid_state", phase: "not_started" }, "initialize"],
