@@ -925,6 +925,33 @@ function Mecze(){
      </Button>
     </div>
    </div>
+    <div className="mt-3 mb-3 rounded-lg border border-primary/30 bg-muted/20 p-3">
+     <div className="font-semibold text-sm">Oddzielny import historii G3 · 5DollarFootballAPI Community (Egipt)</div>
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+      Ten przycisk uruchamia osobny import historycznych kursów G3 — zwykły skan GLOBAL tego nie robi. Community Access jest darmowe dla osób spełniających jeden z warunków serwisu: student, badania akademickie/non-profit, początkujący developer lub gdy 5 USD miesięcznie jest istotnym wydatkiem. Bez karty i bez dokumentów. Wybierz kraj Egypt — jego top flight obejmuje Egypt Division 1. Źródło: <a className="text-primary underline underline-offset-2" href="https://5dollarfootballapi.com/community" target="_blank" rel="noreferrer">Community Access</a>. <a className="text-primary underline underline-offset-2" href="https://5dollarfootballapi.com/docs/data-quality" target="_blank" rel="noreferrer">Pokrycie Egypt Division 1</a>.
+     </p>
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+      Importer zapisuje wyłącznie timestampowane kursy otwarcia Bet365 1/X/2 (pole opened_at), w oryginalnym 14-dniowym oknie przed kickoffem. Kursy zamknięcia bez własnego timestampu są pomijane. Obejmuje tylko dokładnie dopasowane mecze Egypt Premier League; nie zmienia EUROPA ani progów G3.
+     </p>
+     <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="outline" onClick={()=>void runGlobalG3FiveDollarHistoryImport()} disabled={globalG3FiveDollarImportBusy}>
+       <Database className={globalG3FiveDollarImportBusy?"animate-pulse":""}/>
+       {globalG3FiveDollarImportBusy?"Pobieram Egypt/Bet365…":"Uzupełnij historyczne G3 · Egypt/Bet365"}
+      </Button>
+      {globalG3FiveDollarImportProgress&&<span className="text-[11px] text-muted-foreground">
+       Mecze {globalG3FiveDollarImportProgress.historical_fixtures_queried}/{globalG3FiveDollarImportProgress.historical_fixtures_total} · dopasowane {globalG3FiveDollarImportProgress.matched_targets} · kursy {globalG3FiveDollarImportProgress.quotes_saved}
+      </span>}
+     </div>
+     {globalG3FiveDollarImportProgress&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+      {globalG3FiveDollarImportProgress.note} · strony {globalG3FiveDollarImportProgress.pages_queried}/{globalG3FiveDollarImportProgress.pages_total} · bez tripletu {globalG3FiveDollarImportProgress.fixtures_without_triplets} · niejednoznaczne {globalG3FiveDollarImportProgress.ambiguous_targets}.
+     </p>}
+     {globalG3FiveDollarImportProgress&&!globalG3FiveDollarImportProgress.key_configured&&<p className="mt-1 text-[11px] leading-5 text-warning">
+      Wymagany sekret FIVEDOLLARFOOTBALL_API_KEY w Cloudflare Workers → moneyball-global → Settings → Variables and Secrets. Zapisz jako Secret, nigdy w aplikacji ani w GitHub.
+     </p>}
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+      Publiczna aplikacja musi podać atrybucję: <a className="text-primary underline underline-offset-2" href="https://5dollarfootballapi.com" target="_blank" rel="noreferrer">Football data by 5DollarFootballAPI</a>.
+     </p>
+    </div>
    {globalValidationRequested&&globalValidationQuery.isPending&&!globalValidationQuery.data&&<p className="mt-3 text-xs text-muted-foreground">Pobieram właścicielski raport G3…</p>}
    {globalValidationRequested&&globalValidationQuery.isError&&<div className="mt-3 rounded-lg border border-warning/40 p-3 text-xs text-warning">Nie udało się odczytać raportu G3: {globalValidationQuery.error instanceof Error?globalValidationQuery.error.message:"nieznany błąd"}. Odśwież raport po chwili; ponowne logowanie jest potrzebne tylko przy błędzie UNAUTHENTICATED.</div>}
    {globalG3&&globalValidationQuery.data&&<div className="mt-3 rounded-lg border border-border p-3">
@@ -973,33 +1000,6 @@ function Mecze(){
      {globalG3OddsApiIoImportProgress&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
       {globalG3OddsApiIoImportProgress.note} · pominięte: {globalG3OddsApiIoImportProgress.unmatched_rows} · niejednoznaczne: {globalG3OddsApiIoImportProgress.ambiguous_rows} · błędne: {globalG3OddsApiIoImportProgress.invalid_rows} · licencja: {globalG3OddsApiIoImportProgress.license}.
      </p>}
-    </div>
-    <div className="mt-3 rounded-lg border border-border p-3">
-     <div className="font-semibold text-sm">Darmowe archiwum GLOBAL · 5DollarFootballAPI Community (Egipt)</div>
-     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-      Community Access jest darmowe dla osób spełniających jeden z warunków serwisu: student, badania akademickie/non-profit, początkujący developer lub gdy 5 USD miesięcznie jest istotnym wydatkiem. Bez karty i bez dokumentów. Wybierz kraj Egypt — jego top flight obejmuje Egypt Division 1. Źródło: <a className="text-primary underline underline-offset-2" href="https://5dollarfootballapi.com/community" target="_blank" rel="noreferrer">Community Access</a>. <a className="text-primary underline underline-offset-2" href="https://5dollarfootballapi.com/docs/data-quality" target="_blank" rel="noreferrer">Pokrycie Egypt Division 1</a>.
-     </p>
-     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-      Importer zapisuje wyłącznie timestampowane kursy otwarcia Bet365 1/X/2 (pole opened_at), w oryginalnym 14-dniowym oknie przed kickoffem. Kursy zamknięcia bez własnego timestampu są pomijane. Obejmuje tylko dokładnie dopasowane mecze Egypt Premier League; nie zmienia EUROPA ani progów G3.
-     </p>
-     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="outline" onClick={()=>void runGlobalG3FiveDollarHistoryImport()} disabled={globalG3FiveDollarImportBusy}>
-       <Database className={globalG3FiveDollarImportBusy?"animate-pulse":""}/>
-       {globalG3FiveDollarImportBusy?"Pobieram Egypt/Bet365…":"Uzupełnij historyczne G3 · Egypt/Bet365"}
-      </Button>
-      {globalG3FiveDollarImportProgress&&<span className="text-[11px] text-muted-foreground">
-       Mecze {globalG3FiveDollarImportProgress.historical_fixtures_queried}/{globalG3FiveDollarImportProgress.historical_fixtures_total} · dopasowane {globalG3FiveDollarImportProgress.matched_targets} · kursy {globalG3FiveDollarImportProgress.quotes_saved}
-      </span>}
-     </div>
-     {globalG3FiveDollarImportProgress&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-      {globalG3FiveDollarImportProgress.note} · strony {globalG3FiveDollarImportProgress.pages_queried}/{globalG3FiveDollarImportProgress.pages_total} · bez tripletu {globalG3FiveDollarImportProgress.fixtures_without_triplets} · niejednoznaczne {globalG3FiveDollarImportProgress.ambiguous_targets}.
-     </p>}
-     {globalG3FiveDollarImportProgress&&!globalG3FiveDollarImportProgress.key_configured&&<p className="mt-1 text-[11px] leading-5 text-warning">
-      Wymagany sekret FIVEDOLLARFOOTBALL_API_KEY w Cloudflare Workers → moneyball-global → Settings → Variables and Secrets. Zapisz jako Secret, nigdy w aplikacji ani w GitHub.
-     </p>}
-     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-      Publiczna aplikacja musi podać atrybucję: <a className="text-primary underline underline-offset-2" href="https://5dollarfootballapi.com" target="_blank" rel="noreferrer">Football data by 5DollarFootballAPI</a>.
-     </p>
     </div>
     <div className="mt-3 rounded-lg border border-border p-3">
      <div className="font-semibold text-sm">Import ręcznie pobranego archiwum CSV · dowolne źródło</div>
