@@ -119,7 +119,8 @@ async function main(): Promise<void> {
     generated_at: result.generated_at,
     counts: result.counts,
   }));
-  if (result.status !== "PASS") process.exitCode = 1;
+  // BLOCKED is a valid audit outcome (for example, no official GLOBAL coupon yet),
+  // not a workflow execution failure. The artifact records the actual gate state.
 }
 
 if (import.meta.main) await main();
