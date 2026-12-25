@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding, D1Result, D1Statement } from "./d1-auth";
-import { processMatchResult, type D1DueMatch } from "./d1-automatic-results-sync";
+import { confirmD1IndependentAlternatePair, processMatchResult, type D1DueMatch } from "./d1-automatic-results-sync";
 import type { PublicScoreFixture } from "./d1-results-public-feeds";
 
 interface PredictionRecord {
@@ -469,6 +469,139 @@ describe("verified result → prediction → coupon leg → bankroll settlement 
     expect(state.transactions.filter((tx) => tx.transaction_type === "return")).toHaveLength(1);
     expect(state.transactions.find((tx) => tx.transaction_type === "return")?.amount).toBe(10);
     expect(lastBalance(state)).toBe(105);
+  });
+
+  it("confirms two independent GLOBAL result feeds before exactly-once wallet settlement and replay", async () => {
+    const { mainDb, predictionDb, state } = createScenario();
+    const globalMatch: D1DueMatch = {
+      ...match,
+      country: "United States",
+      competition: "Major League Soccer",
+      league: "Major League Soccer",
+    };
+    state.prediction.data_coverage = JSON.stringify({ global_analysis_only: true, fixture_scope: "global" });
+    state.coupon.name = "MONEYBALL AUTO GLOBAL MAIN #G6";
+    const footyNomad: PublicScoreFixture = {
+      ...confirmedFixture,
+      source: "FootyNomad",
+      external_match_id: "footynomad-global-1",
+      fixture_id: "footynomad-global-1",
+      home_score: 2,
+      away_score: 1,
+    };
+    const espn: PublicScoreFixture = {
+      ...confirmedFixture,
+      source: "ESPN",
+      external_match_id: "espn-global-1",
+      fixture_id: "espn-global-1",
+      home_score: 2,
+      away_score: 1,
+    };
+
+    const confirmation = confirmD1IndependentAlternatePair(globalMatch, [
+      { fixtures: [footyNomad] },
+      { fixtures: [espn] },
+    ]);
+    expect(confirmation).toMatchObject({
+      confirmedBy: "FootyNomad+ESPN",
+      failure: null,
+      result: { home: 2, away: 1, status: "finished" },
+    });
+    expect(confirmation.result).not.toBeNull();
+
+    const verifiedFixture: PublicScoreFixture = {
+      ...footyNomad,
+      source: confirmation.confirmedBy!,
+      home_score: confirmation.result!.home,
+      away_score: confirmation.result!.away,
+    };
+    const processed = await processMatchResult(
+      mainDb,
+      [{ name: "DB", db: predictionDb }],
+      globalMatch,
+      verifiedFixture,
+      now,
+      confirmation.confirmedBy!,
+      "global",
+    );
+    expect(state.matchResult).toEqual({
+      verified: true,
+      home_score: 2,
+      away_score: 1,
+      source: "FootyNomad+ESPN",
+    });
+    expect(processed).toMatchObject({
+      status: "finished",
+      predictions: 1,
+      coupons: 1,
+      predictionsFound: 1,
+      pendingPredictionsBefore: 1,
+      couponLegsFound: 1,
+      pendingCouponLegsBefore: 1,
+      couponsExamined: 1,
+    });
+    expect(state.prediction).toMatchObject({ settlement_status: "won", profit_loss: 5 });
+    expect(state.leg).toMatchObject({ status: "won", result_status: "won" });
+    expect(state.coupon).toMatchObject({
+      name: "MONEYBALL AUTO GLOBAL MAIN #G6",
+      status: "won",
+      potential_return: 10,
+    });
+    expect(state.transactions.filter(tx => tx.transaction_type === "stake")).toHaveLength(1);
+    expect(state.transactions.filter(tx => tx.transaction_type === "return")).toHaveLength(1);
+    expect(lastBalance(state)).toBe(105);
+
+    // Replaying the same independently confirmed terminal result must not
+    // duplicate the original stake or the single gross return.
+    await processMatchResult(
+      mainDb,
+      [{ name: "DB", db: predictionDb }],
+      globalMatch,
+      verifiedFixture,
+      now,
+      confirmation.confirmedBy!,
+      "global",
+    );
+    expect(state.transactions.filter(tx => tx.transaction_type === "stake")).toHaveLength(1);
+    expect(state.transactions.filter(tx => tx.transaction_type === "return")).toHaveLength(1);
+    expect(state.transactions.find(tx => tx.transaction_type === "return")?.amount).toBe(10);
+    expect(lastBalance(state)).toBe(105);
+  });
+
+  it("refuses GLOBAL settlement when two independent result sources disagree", async () => {
+    const { mainDb, predictionDb, state } = createScenario();
+    state.prediction.data_coverage = JSON.stringify({ global_analysis_only: true, fixture_scope: "global" });
+    state.coupon.name = "MONEYBALL AUTO GLOBAL MAIN #G6-MISMATCH";
+    const footyNomad: PublicScoreFixture = {
+      ...confirmedFixture,
+      source: "FootyNomad",
+      external_match_id: "footynomad-mismatch-1",
+      fixture_id: "footynomad-mismatch-1",
+      home_score: 2,
+      away_score: 1,
+    };
+    const espn: PublicScoreFixture = {
+      ...confirmedFixture,
+      source: "ESPN",
+      external_match_id: "espn-mismatch-1",
+      fixture_id: "espn-mismatch-1",
+      home_score: 1,
+      away_score: 1,
+    };
+    const confirmation = confirmD1IndependentAlternatePair(match, [
+      { fixtures: [footyNomad] },
+      { fixtures: [espn] },
+    ]);
+    expect(confirmation).toMatchObject({
+      result: null,
+      confirmedBy: null,
+      failure: "INDEPENDENT_ALTERNATE_SCORE_OR_STATUS_MISMATCH",
+    });
+    expect(state.prediction.settlement_status).toBe("pending");
+    expect(state.coupon.status).toBe("pending");
+    expect(state.transactions.filter(tx => tx.transaction_type === "stake")).toHaveLength(0);
+    expect(state.transactions.filter(tx => tx.transaction_type === "return")).toHaveLength(0);
+    expect(lastBalance(state)).toBe(100);
   });
 
   it("never settles a Global Beta analysis-only prediction, even when its fixture is otherwise a European match", async () => {
