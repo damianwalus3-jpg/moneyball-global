@@ -1089,6 +1089,50 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(original.development_selection_metrics?.sample).toBe(60);
   });
 
+  it("selects an ECE-focused G3 temperature on development only and evaluates later partitions without tuning", () => {
+    const development: ForecastRow[] = Array.from({ length: 60 }, (_, index) => ({
+      actual: index < 36 ? "1" : index < 54 ? "X" : "2",
+      model: [0.68, 0.21, 0.11],
+      baseline: [0.40, 0.32, 0.28],
+      market: null,
+    }));
+    const validation: ForecastRow[] = Array.from({ length: 40 }, (_, index) => ({
+      actual: index < 20 ? "1" : index < 30 ? "X" : "2",
+      model: [0.62, 0.24, 0.14],
+      baseline: [0.40, 0.32, 0.28],
+      market: null,
+    }));
+    const holdout: ForecastRow[] = Array.from({ length: 40 }, (_, index) => ({
+      actual: index < 15 ? "1" : index < 26 ? "X" : "2",
+      model: [0.59, 0.26, 0.15],
+      baseline: [0.40, 0.32, 0.28],
+      market: null,
+    }));
+    const original = buildGlobalOwnerG3TemperatureShadowReport(
+      development, validation, holdout, "MIN_DEVELOPMENT_ECE_THEN_BRIER",
+    );
+    const changedFuture = buildGlobalOwnerG3TemperatureShadowReport(
+      development,
+      validation.map(row => ({ ...row, actual: row.actual === "1" ? "2" : "1" })),
+      holdout.map(row => ({ ...row, actual: row.actual === "X" ? "1" : "X" })),
+      "MIN_DEVELOPMENT_ECE_THEN_BRIER",
+    );
+    const expectedTemperature = [...original.candidates].sort((left, right) =>
+      (left.development_top_label_ece! - right.development_top_label_ece!) ||
+      (left.development_brier_score! - right.development_brier_score!) ||
+      (Math.abs(left.temperature - 1) - Math.abs(right.temperature - 1)) ||
+      (left.temperature - right.temperature)
+    )[0]?.temperature;
+    expect(original.status).toBe("COMPLETE");
+    expect(original.selection_method).toBe("MIN_DEVELOPMENT_ECE_THEN_BRIER");
+    expect(original.selected_temperature).toBe(expectedTemperature);
+    expect(original.selected_temperature).toBe(changedFuture.selected_temperature);
+    expect(original.development_selection_metrics?.top_label_ece).toBeLessThan(0.06);
+    expect(original.holdout_used_for_selection).toBe(false);
+    expect(original.validation_used_for_selection).toBe(false);
+    expect(original.applied_to_live_scan).toBe(false);
+  });
+
   it("uses the production history cap and blocks undersized owner samples", () => {
     const rows = Array.from({ length: 24 }, (_, index) =>
       row("fixture-" + index, new Date(Date.UTC(2025, 0, index + 1)).toISOString())

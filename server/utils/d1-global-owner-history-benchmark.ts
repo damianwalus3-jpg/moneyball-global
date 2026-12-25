@@ -1300,7 +1300,7 @@ const GLOBAL_OWNER_G3_TEMPERATURE_CANDIDATES = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.
 
 export interface GlobalOwnerG3TemperatureShadowReport {
   status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT";
-  selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER";
+  selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER" | "MIN_DEVELOPMENT_ECE_THEN_BRIER";
   candidate_count: number;
   selected_temperature: number | null;
   development_selection_metrics: GlobalOwnerG3Metrics | null;
@@ -1343,6 +1343,7 @@ export function buildGlobalOwnerG3TemperatureShadowReport(
   developmentRows: ForecastRow[],
   validationRows: ForecastRow[],
   holdoutRows: ForecastRow[],
+  selectionMethod: GlobalOwnerG3TemperatureShadowReport["selection_method"] = "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER",
 ): GlobalOwnerG3TemperatureShadowReport {
   const candidates = GLOBAL_OWNER_G3_TEMPERATURE_CANDIDATES.map(temperature => {
     const rows = developmentRows.map(row => ({
@@ -1352,14 +1353,22 @@ export function buildGlobalOwnerG3TemperatureShadowReport(
     return { temperature, rows, metrics: calculateMetrics(rows, "model") };
   });
   const comparable = candidates.filter(candidate =>
-    candidate.metrics.log_loss != null && candidate.metrics.brier_score != null
+    candidate.metrics.log_loss != null &&
+    candidate.metrics.brier_score != null &&
+    candidate.metrics.top_label_ece != null
   );
-  comparable.sort((left, right) =>
-    (left.metrics.log_loss! - right.metrics.log_loss!) ||
-    (left.metrics.brier_score! - right.metrics.brier_score!) ||
-    (Math.abs(left.temperature - 1) - Math.abs(right.temperature - 1)) ||
-    (left.temperature - right.temperature)
-  );
+  comparable.sort((left, right) => {
+    const leftPrimary = selectionMethod === "MIN_DEVELOPMENT_ECE_THEN_BRIER"
+      ? left.metrics.top_label_ece!
+      : left.metrics.log_loss!;
+    const rightPrimary = selectionMethod === "MIN_DEVELOPMENT_ECE_THEN_BRIER"
+      ? right.metrics.top_label_ece!
+      : right.metrics.log_loss!;
+    return (leftPrimary - rightPrimary) ||
+      (left.metrics.brier_score! - right.metrics.brier_score!) ||
+      (Math.abs(left.temperature - 1) - Math.abs(right.temperature - 1)) ||
+      (left.temperature - right.temperature);
+  });
   const selected = developmentRows.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
     ? comparable[0]
     : undefined;
@@ -1370,7 +1379,7 @@ export function buildGlobalOwnerG3TemperatureShadowReport(
   }));
   return {
     status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT",
-    selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER",
+    selection_method: selectionMethod,
     candidate_count: candidates.length,
     selected_temperature: selected?.temperature ?? null,
     development_selection_metrics: selected?.metrics ?? null,
@@ -1397,6 +1406,7 @@ export interface GlobalOwnerG3Report {
   validation: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
   untouched_holdout: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
   temperature_calibration_shadow: GlobalOwnerG3TemperatureShadowReport;
+  temperature_ece_shadow: GlobalOwnerG3TemperatureShadowReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -1543,6 +1553,13 @@ export function buildGlobalOwnerG3Report(
     development,
     validation,
     holdout,
+    "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER",
+  );
+  const temperatureEceShadow = buildGlobalOwnerG3TemperatureShadowReport(
+    development,
+    validation,
+    holdout,
+    "MIN_DEVELOPMENT_ECE_THEN_BRIER",
   );
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
@@ -1611,6 +1628,7 @@ export function buildGlobalOwnerG3Report(
       baseline: holdoutBaseline,
     },
     temperature_calibration_shadow: temperatureCalibrationShadow,
+    temperature_ece_shadow: temperatureEceShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,
