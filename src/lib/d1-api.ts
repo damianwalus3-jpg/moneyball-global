@@ -355,6 +355,47 @@ export async function fetchD1GlobalModelValidation(): Promise<D1GlobalModelValid
   );
 }
 
+export interface D1GlobalG3FiveDollarHistoryImportResponse {
+  ok: boolean;
+  key_configured: boolean;
+  status: string;
+  phase: string;
+  country_pack: "EG";
+  targets: number;
+  league_id: string | null;
+  league_name: string | null;
+  pages_queried: number;
+  provider_requests_made: number;
+  pages_total: number;
+  provider_fixtures_seen: number;
+  matched_targets: number;
+  ambiguous_targets: number;
+  unmatched_targets: number;
+  historical_fixtures_total: number;
+  historical_fixtures_queried: number;
+  fixtures_with_triplets: number;
+  fixtures_without_triplets: number;
+  quotes_saved: number;
+  provider_errors: number;
+  updated_at: string | null;
+  note: string;
+  error?: string;
+  message?: string;
+}
+
+/** Start, continue or inspect the free 5Dollar Community Egypt G3 opening-odds import. */
+export async function runD1GlobalG3FiveDollarHistoryImport(
+  action: "status" | "initialize" | "step",
+): Promise<D1GlobalG3FiveDollarHistoryImportResponse> {
+  return await d1Request<D1ApiEnvelope & D1GlobalG3FiveDollarHistoryImportResponse>(
+    "/api/d1/scan/global-g3-fivedollar-history",
+    {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    },
+  );
+}
+
 export interface D1GlobalG3HistoricalOddsImportResponse {
   ok: boolean;
   key_configured: boolean;

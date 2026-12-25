@@ -214,6 +214,75 @@ export default defineHandler(async (event) => {
     }
   }
 
+  let globalG3FiveDollarHistoryImport: Record<string, unknown> = {
+    status: "not_started",
+    key_configured: Boolean(env.FIVEDOLLARFOOTBALL_API_KEY?.trim()),
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        globalG3FiveDollarHistoryImport = {
+          status: "skipped",
+          key_configured: Boolean(env.FIVEDOLLARFOOTBALL_API_KEY?.trim()),
+          reason: owners.length === 0 ? "no_active_owner" : "single_owner_safety_guard",
+          active_owners_seen: owners.length,
+        };
+      } else {
+        const dataset = "fivedollar_community_g3_history_v1:" + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,imported_rows,expected_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string;
+          imported_rows: number;
+          expected_rows: number;
+          updated_at: string | null;
+        }>();
+        let plan: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            plan = parsed as Record<string, unknown>;
+          }
+        } catch {
+          plan = {};
+        }
+        const stats = plan["stats"] && typeof plan["stats"] === "object" && !Array.isArray(plan["stats"])
+          ? plan["stats"] as Record<string, unknown>
+          : {};
+        globalG3FiveDollarHistoryImport = {
+          key_configured: Boolean(env.FIVEDOLLARFOOTBALL_API_KEY?.trim()),
+          status: String(row?.status ?? "not_started"),
+          phase: String(plan["phase"] ?? "not_started"),
+          country_pack: "EG",
+          targets: Array.isArray(plan["targets"]) ? plan["targets"].length : 0,
+          league_name: String(plan["league_name"] ?? ""),
+          pages_queried: Number(stats["pages_queried"] ?? 0),
+          provider_requests_made: Number(stats["provider_requests_made"] ?? 0),
+          pages_total: Number(plan["pages_total"] ?? 0),
+          provider_fixtures_seen: Number(stats["provider_fixtures_seen"] ?? 0),
+          matched_targets: Number(stats["matched_targets"] ?? 0),
+          ambiguous_targets: Number(stats["ambiguous_targets"] ?? 0),
+          unmatched_targets: Number(stats["unmatched_targets"] ?? 0),
+          historical_fixtures_queried: Number(stats["historical_fixtures_queried"] ?? 0),
+          fixtures_with_triplets: Number(stats["fixtures_with_triplets"] ?? 0),
+          fixtures_without_triplets: Number(stats["fixtures_without_triplets"] ?? 0),
+          quotes_saved: Number(stats["quotes_saved"] ?? row?.imported_rows ?? 0),
+          updated_at: row?.updated_at ?? null,
+        };
+      }
+    } catch {
+      globalG3FiveDollarHistoryImport = {
+        status: "unavailable",
+        key_configured: Boolean(env.FIVEDOLLARFOOTBALL_API_KEY?.trim()),
+      };
+    }
+  }
+
   let globalG3OddsHistoryScheduler: Record<string, unknown> = {
     status: "not_run",
   };
@@ -493,6 +562,7 @@ export default defineHandler(async (event) => {
     result_provider_policy: "dual-source-agreement-required",
     oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
     propline_api_key_configured: Boolean(env.PROPLINE_API_KEY?.trim()),
+    fivedollar_community_api_key_configured: Boolean(env.FIVEDOLLARFOOTBALL_API_KEY?.trim()),
     auth_crypto_error: authCryptoError,
     backend: "cloudflare-d1-free-shards",
     region: "WEUR",
@@ -500,6 +570,7 @@ export default defineHandler(async (event) => {
     databases,
     openfootball_archive: openFootballArchive,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
+    global_g3_fivedollar_community_history_import: globalG3FiveDollarHistoryImport,
     global_g3_oddspapi_scheduler: globalG3OddsHistoryScheduler,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,

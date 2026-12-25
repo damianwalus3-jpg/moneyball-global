@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3OddsApiIoHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3OddsApiIoHistoryImportResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3OddsApiIoHistoryImport, runD1GlobalG3FiveDollarHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3OddsApiIoHistoryImportResponse, type D1GlobalG3FiveDollarHistoryImportResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, COUPON_MARKET_CALIBRATION_POLICY } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
@@ -478,6 +478,8 @@ function Mecze(){
  const [globalG3HistoryImportBusy,setGlobalG3HistoryImportBusy]=useState(false);
  const [globalG3OddsApiIoImportProgress,setGlobalG3OddsApiIoImportProgress]=useState<D1GlobalG3OddsApiIoHistoryImportResponse|null>(null);
  const [globalG3OddsApiIoImportBusy,setGlobalG3OddsApiIoImportBusy]=useState(false);
+ const [globalG3FiveDollarImportProgress,setGlobalG3FiveDollarImportProgress]=useState<D1GlobalG3FiveDollarHistoryImportResponse|null>(null);
+ const [globalG3FiveDollarImportBusy,setGlobalG3FiveDollarImportBusy]=useState(false);
  const [g3CsvFile,setG3CsvFile]=useState<File|null>(null);
  const [g3CsvProvider,setG3CsvProvider]=useState("Footiqo CSV export");
  const [g3CsvBookmaker,setG3CsvBookmaker]=useState("1xBet");
@@ -574,6 +576,37 @@ function Mecze(){
    toast.error("Import Odds-API.io nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera")+". Postęp został zachowany; naciśnij ponownie, aby wznowić.");
   }finally{
    setGlobalG3OddsApiIoImportBusy(false);
+  }
+ }
+
+ async function runGlobalG3FiveDollarHistoryImport(){
+  if(globalG3FiveDollarImportBusy)return;
+  setGlobalG3FiveDollarImportBusy(true);
+  try{
+   let progress=await runD1GlobalG3FiveDollarHistoryImport("status");
+   setGlobalG3FiveDollarImportProgress(progress);
+   if(!progress.key_configured){
+    toast.error("Dodaj sekret FIVEDOLLARFOOTBALL_API_KEY w Cloudflare Workers. Nie wpisuj klucza do czatu ani repozytorium.");
+    return;
+   }
+   if(progress.phase==="not_started"||progress.status==="not_started"||progress.status==="invalid_state"){
+    progress=await runD1GlobalG3FiveDollarHistoryImport("initialize");
+    setGlobalG3FiveDollarImportProgress(progress);
+   }
+   if(progress.phase!=="complete"){
+    progress=await runD1GlobalG3FiveDollarHistoryImport("step");
+    setGlobalG3FiveDollarImportProgress(progress);
+   }
+   await globalValidationQuery.refetch();
+   if(progress.phase==="complete"){
+    toast.success("Import Egypt/Bet365 zakończony: "+progress.quotes_saved+" kursów historycznych zapisanych. Sprawdzam G3.");
+   }else{
+    toast.info("Import Egypt/Bet365: "+progress.historical_fixtures_queried+"/"+progress.historical_fixtures_total+" meczów · "+progress.quotes_saved+" kursów. Kolejny krok wykona harmonogram lub przycisk wznowienia.");
+   }
+  }catch(error){
+   toast.error("Import Community G3 nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera")+". Postęp został zachowany.");
+  }finally{
+   setGlobalG3FiveDollarImportBusy(false);
   }
  }
 
@@ -940,6 +973,33 @@ function Mecze(){
      {globalG3OddsApiIoImportProgress&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
       {globalG3OddsApiIoImportProgress.note} · pominięte: {globalG3OddsApiIoImportProgress.unmatched_rows} · niejednoznaczne: {globalG3OddsApiIoImportProgress.ambiguous_rows} · błędne: {globalG3OddsApiIoImportProgress.invalid_rows} · licencja: {globalG3OddsApiIoImportProgress.license}.
      </p>}
+    </div>
+    <div className="mt-3 rounded-lg border border-border p-3">
+     <div className="font-semibold text-sm">Darmowe archiwum GLOBAL · 5DollarFootballAPI Community (Egipt)</div>
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+      Community Access jest darmowe dla osób spełniających jeden z warunków serwisu: student, badania akademickie/non-profit, początkujący developer lub gdy 5 USD miesięcznie jest istotnym wydatkiem. Bez karty i bez dokumentów. Wybierz kraj Egypt — jego top flight obejmuje Egypt Division 1. Źródło: <a className="text-primary underline underline-offset-2" href="https://5dollarfootballapi.com/community" target="_blank" rel="noreferrer">Community Access</a>. <a className="text-primary underline underline-offset-2" href="https://5dollarfootballapi.com/docs/data-quality" target="_blank" rel="noreferrer">Pokrycie Egypt Division 1</a>.
+     </p>
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+      Importer zapisuje wyłącznie timestampowane kursy otwarcia Bet365 1/X/2 (pole opened_at), w oryginalnym 14-dniowym oknie przed kickoffem. Kursy zamknięcia bez własnego timestampu są pomijane. Obejmuje tylko dokładnie dopasowane mecze Egypt Premier League; nie zmienia EUROPA ani progów G3.
+     </p>
+     <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="outline" onClick={()=>void runGlobalG3FiveDollarHistoryImport()} disabled={globalG3FiveDollarImportBusy}>
+       <Database className={globalG3FiveDollarImportBusy?"animate-pulse":""}/>
+       {globalG3FiveDollarImportBusy?"Pobieram Egypt/Bet365…":"Uzupełnij historyczne G3 · Egypt/Bet365"}
+      </Button>
+      {globalG3FiveDollarImportProgress&&<span className="text-[11px] text-muted-foreground">
+       Mecze {globalG3FiveDollarImportProgress.historical_fixtures_queried}/{globalG3FiveDollarImportProgress.historical_fixtures_total} · dopasowane {globalG3FiveDollarImportProgress.matched_targets} · kursy {globalG3FiveDollarImportProgress.quotes_saved}
+      </span>}
+     </div>
+     {globalG3FiveDollarImportProgress&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+      {globalG3FiveDollarImportProgress.note} · strony {globalG3FiveDollarImportProgress.pages_queried}/{globalG3FiveDollarImportProgress.pages_total} · bez tripletu {globalG3FiveDollarImportProgress.fixtures_without_triplets} · niejednoznaczne {globalG3FiveDollarImportProgress.ambiguous_targets}.
+     </p>}
+     {globalG3FiveDollarImportProgress&&!globalG3FiveDollarImportProgress.key_configured&&<p className="mt-1 text-[11px] leading-5 text-warning">
+      Wymagany sekret FIVEDOLLARFOOTBALL_API_KEY w Cloudflare Workers → moneyball-global → Settings → Variables and Secrets. Zapisz jako Secret, nigdy w aplikacji ani w GitHub.
+     </p>}
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+      Publiczna aplikacja musi podać atrybucję: <a className="text-primary underline underline-offset-2" href="https://5dollarfootballapi.com" target="_blank" rel="noreferrer">Football data by 5DollarFootballAPI</a>.
+     </p>
     </div>
     <div className="mt-3 rounded-lg border border-border p-3">
      <div className="font-semibold text-sm">Import ręcznie pobranego archiwum CSV · dowolne źródło</div>
