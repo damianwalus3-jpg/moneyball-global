@@ -1,0 +1,39 @@
+name: Moneyball GLOBAL G3 Worker log diagnostic
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/d1/query-global-g3-scheduler-logs.py"
+      - ".github/workflows/global-g3-worker-log-diagnostic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moneyball-global-g3-worker-log-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Query sanitized Cloudflare G3 scheduled logs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          G3_DIAGNOSTIC_REPORT: artifacts/global-g3-scheduler-diagnostic.json
+        run: python3 scripts/d1/query-global-g3-scheduler-logs.py
+
+      - name: Upload sanitized diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: moneyball-global-g3-worker-log-diagnostic-${{ github.run_id }}
+          path: artifacts/global-g3-scheduler-diagnostic.json
+          if-no-files-found: warn
+          retention-days: 7
