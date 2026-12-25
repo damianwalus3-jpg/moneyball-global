@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, type D1GlobalG3HistoricalOddsImportResponse, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, COUPON_MARKET_CALIBRATION_POLICY } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
@@ -473,6 +473,14 @@ function Mecze(){
  const [globalValidationRequested,setGlobalValidationRequested]=useState(false);
  const [globalG3HistoryImportProgress,setGlobalG3HistoryImportProgress]=useState<D1GlobalG3HistoricalOddsImportResponse|null>(null);
  const [globalG3HistoryImportBusy,setGlobalG3HistoryImportBusy]=useState(false);
+ const [g3CsvFile,setG3CsvFile]=useState<File|null>(null);
+ const [g3CsvProvider,setG3CsvProvider]=useState("Footiqo CSV export");
+ const [g3CsvBookmaker,setG3CsvBookmaker]=useState("1xBet");
+ const [g3CsvSourceUrl,setG3CsvSourceUrl]=useState("");
+ const [g3CsvTimeKind,setG3CsvTimeKind]=useState<"timestamped"|"closing_before_kickoff">("closing_before_kickoff");
+ const [g3CsvClosingConfirmed,setG3CsvClosingConfirmed]=useState(false);
+ const [g3CsvImportBusy,setG3CsvImportBusy]=useState(false);
+ const [g3CsvImportResult,setG3CsvImportResult]=useState<D1G3ManualArchiveImportResponse|null>(null);
  const globalValidationQuery=useQuery({
   queryKey:["d1-global-model-validation"],
   queryFn:fetchD1GlobalModelValidation,
@@ -528,6 +536,38 @@ function Mecze(){
    toast.error("Import historycznych kursów nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera")+". Postęp został zachowany; uruchom wznowienie.");
   }finally{
    setGlobalG3HistoryImportBusy(false);
+  }
+ }
+
+ async function importGlobalG3ManualCsv(){
+  if(g3CsvImportBusy)return;
+  if(!g3CsvFile){toast.error("Wybierz ręcznie pobrany plik CSV.");return;}
+  if(g3CsvFile.size>4*1024*1024){toast.error("Plik CSV przekracza limit 4 MB.");return;}
+  if(!g3CsvProvider.trim()||!g3CsvBookmaker.trim()||!g3CsvSourceUrl.trim()){
+   toast.error("Podaj źródło danych, bukmachera i adres strony źródłowej.");return;
+  }
+  if(g3CsvTimeKind==="closing_before_kickoff"&&!g3CsvClosingConfirmed){
+   toast.error("Potwierdź, że źródło definiuje te kursy jako zamknięcie przed rozpoczęciem meczu.");return;
+  }
+  setG3CsvImportBusy(true);
+  try{
+   const csv=await g3CsvFile.text();
+   const result=await importD1GlobalG3ManualArchiveCsv({
+    csv,
+    file_name:g3CsvFile.name,
+    provider:g3CsvProvider.trim(),
+    bookmaker:g3CsvBookmaker.trim(),
+    source_url:g3CsvSourceUrl.trim(),
+    time_kind:g3CsvTimeKind,
+    confirmed_closing_semantics:g3CsvClosingConfirmed,
+   });
+   setG3CsvImportResult(result);
+   await globalValidationQuery.refetch();
+   toast.success("Import archiwum zakończony: "+(result.quotes_inserted??0)+" kursów 1/X/2 zapisanych · mecze dopasowane: "+(result.unique_matches_linked??0)+". Raport G3 odświeżony.");
+  }catch(error){
+   toast.error("Import CSV nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera"));
+  }finally{
+   setG3CsvImportBusy(false);
   }
  }
 
@@ -812,6 +852,45 @@ function Mecze(){
     {globalG3HistoryImportProgress&&globalG3HistoryImportProgress.key_configured&&<p className="text-[11px] leading-5 text-muted-foreground">
      {globalG3HistoryImportProgress.note} · triplet-y kompletne: {globalG3HistoryImportProgress.fixtures_with_triplets} · niekompletne: {globalG3HistoryImportProgress.fixtures_without_triplets}.
     </p>}
+    <div className="mt-3 rounded-lg border border-border p-3">
+     <div className="font-semibold text-sm">Import ręcznie pobranego archiwum CSV · dowolne źródło</div>
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Pobierz plik z legalnej funkcji eksportu źródła, a następnie załaduj go tutaj. Obsługiwane są kolumny mecz/data/gospodarze/goście oraz kursy 1/X/2. Import nie wykonuje zewnętrznych zapytań i nie zmienia już zapisanych kursów.</p>
+     <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      <label className="text-xs">Dostawca / archiwum
+       <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvProvider} onChange={event=>setG3CsvProvider(event.target.value)} placeholder="np. Footiqo CSV export"/>
+      </label>
+      <label className="text-xs">Bukmacher
+       <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvBookmaker} onChange={event=>setG3CsvBookmaker(event.target.value)} placeholder="np. 1xBet / Pinnacle"/>
+      </label>
+      <label className="text-xs sm:col-span-2">Adres strony źródłowej (https)
+       <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvSourceUrl} onChange={event=>setG3CsvSourceUrl(event.target.value)} placeholder="https://..."/>
+      </label>
+      <label className="text-xs sm:col-span-2">Plik CSV
+       <input className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm" type="file" accept=".csv,text/csv" onChange={event=>{setG3CsvFile(event.target.files?.[0]??null);setG3CsvImportResult(null);}}/>
+      </label>
+      <label className="text-xs sm:col-span-2">Rodzaj czasu kursu
+       <select className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvTimeKind} onChange={event=>{setG3CsvTimeKind(event.target.value as "timestamped"|"closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>
+        <option value="closing_before_kickoff">Kurs zamknięcia · ostatni przed rozpoczęciem</option>
+        <option value="timestamped">Każdy kurs ma własny timestamp</option>
+       </select>
+      </label>
+      {g3CsvTimeKind==="closing_before_kickoff"&&<label className="flex items-start gap-2 text-xs leading-5 sm:col-span-2">
+       <input className="mt-1" type="checkbox" checked={g3CsvClosingConfirmed} onChange={event=>setG3CsvClosingConfirmed(event.target.checked)}/>
+       <span>Potwierdzam, że dokumentacja wskazanego źródła definiuje te wartości jako kursy zamknięcia, czyli ostatnie ceny przed rozpoczęciem meczu. Nie wpisujemy fikcyjnego timestampu.</span>
+      </label>}
+     </div>
+     <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Button size="sm" onClick={()=>void importGlobalG3ManualCsv()} disabled={g3CsvImportBusy||!g3CsvFile}>
+       <Database className={g3CsvImportBusy?"animate-pulse":""}/>
+       {g3CsvImportBusy?"Importuję CSV…":"Importuj archiwum do G3"}
+      </Button>
+      <span className="text-[11px] text-muted-foreground">{g3CsvFile?g3CsvFile.name+" · "+Math.ceil(g3CsvFile.size/1024)+" KB":"Nie wybrano pliku"}</span>
+     </div>
+     {g3CsvImportResult&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+      Dopasowane mecze: {g3CsvImportResult.unique_matches_linked??0} · wiersze bez meczu: {g3CsvImportResult.unmatched_rows??0} · niejednoznaczne: {g3CsvImportResult.ambiguous_rows??0} · błędne timestampy: {g3CsvImportResult.invalid_timestamp_rows??0} · zapisane kursy: {g3CsvImportResult.quotes_inserted??0} · pominięte jako już zapisane: {g3CsvImportResult.quotes_not_inserted_as_already_present??0}.
+     </p>}
+     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Wymagane: 1/X/2 tego samego meczu i bukmachera, poprawne daty oraz jednoznaczne dopasowanie do historii GLOBAL. Kursy zapisujemy bez nadpisywania wcześniej zapisanych cen.</p>
+    </div>
     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
      <div className="rounded-lg bg-muted/40 p-2"><div className="eyebrow">Historia właściciela</div><div className="num mt-1 text-lg font-bold">{globalG3.owner_verified_history_fixtures} / 60</div></div>
      <div className="rounded-lg bg-muted/40 p-2"><div className="eyebrow">Walidacja modelu</div><div className="num mt-1 text-lg font-bold">{globalG3.validation.evaluated} / {globalG3.policy.validation_min}</div></div>
@@ -850,7 +929,8 @@ function Mecze(){
      <span>Kompletne 1/X/2 według bukmachera: {Object.entries(globalValidationQuery.data.owner_market_complete_triplets_by_bookmaker).map(([bookmaker,count])=>bookmaker+"="+count).join(" · ")||"brak"}</span>
      <span>Akceptowane wiersze według dostawcy: {Object.entries(globalValidationQuery.data.owner_market_valid_quote_rows_by_provider).map(([source,count])=>source+"="+count).join(" · ")||"brak"}</span>
      <span>Grupy bez kursu 1 / X / 2: {globalValidationQuery.data.owner_market_incomplete_groups_missing_1} / {globalValidationQuery.data.owner_market_incomplete_groups_missing_x} / {globalValidationQuery.data.owner_market_incomplete_groups_missing_2}</span>
-     <span>Kompletne triplet-y odrzucone przez rozrzut timestampów: {globalValidationQuery.data.owner_market_triplets_rejected_timestamp_spread}</span>
+     <span>Kompletne triplet-y odrzucone przez kontrolę czasu: {globalValidationQuery.data.owner_market_triplets_rejected_timestamp_spread}</span>
+     <span>Zaakceptowane kursy closing bez sztucznego timestampu: {globalValidationQuery.data.owner_market_triplets_accepted_as_verified_closing}</span>
      <span>Odrzucone wiersze przy kontroli czasu i formatu: {globalValidationQuery.data.owner_market_rejected_quote_rows}</span>
      <span>Baza ODDS: {globalValidationQuery.data.market_quote_database_available?"dostępna":"niedostępna"}</span>
      <span>Wiersze właściciela pobrane: {globalValidationQuery.data.source_rows_fetched}/{globalValidationQuery.data.source_rows_limit}</span>
