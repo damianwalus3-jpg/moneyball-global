@@ -1989,3 +1989,28 @@ The new `moneyball_manual_prediction_scan_page` RPC uses the strict helper. The 
 - It is used only as an independent confirmation source and never settles a match by itself.
 - Configure the Cloudflare Worker production secret `FOOTBALL_DATA_ORG_TOKEN`; setup instructions: `docs/FOOTBALL_DATA_ORG_FREE_RESULT_FALLBACK.md`.
 - The integration does not replace API-Football fixture/odds data and does not change the dual-source agreement rule.
+
+## MONEYBALL GLOBAL — G3/G4/G6 live status — 2026-12-25
+
+Last independently checked against production Cloudflare Worker health and GitHub Actions on 2026-12-25.
+
+### Verified deployments
+- PR #606 merged: field-specific, secret-safe OddsPapi quota diagnostics. Production G3 now reports `ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT`; this is the provider's account usage state, not a local code exception.
+- PR #605 merged: production aggregate-only G6 settlement and bankroll-integrity audit, scheduled every 30 minutes.
+- Both main-branch CI and Cloudflare Worker deployment succeeded after the merges.
+- All four production D1 databases were ready with 27/27 migrations at the last production health read.
+
+### Gate state — do not overstate
+- **G3: BLOCKED.** The active OddsPapi account has `request_count > request_limit`. The app stops before calling billable `/markets`, `/tournaments`, `/fixtures` or `/historical-odds` endpoints. The `/account` endpoint is documented as not consuming request quota. Wait for the provider's quota renewal or use an independently licensed archive; do not bypass their limit. History plan remains uninitialized: zero targets, zero historical fixtures queried, zero quotes saved.
+- **G4: PASS for the point-in-time audit, with partial coverage.** Latest inspected production G4 artifact reported 12 scheduled GLOBAL matches, 4 matches with fresh odds, and 25 complete 1/X/2 triplets. The remaining 8 scheduled matches did not have complete fresh triplets and must not be used as if quoted.
+- **G6: BLOCKED_NO_GLOBAL_COUPON.** Production aggregate audit runs successfully and returns 18 aggregate counters. No official GLOBAL coupon or settlement exists; all finance-mismatch counters are zero, but zero activity is not a successful settlement test.
+- `GLOBAL_COUPON_GENERATION_ENABLED` stays disabled until G3, G4 and G6 independently pass. Do not write synthetic coupons, import public fair prices as bookmaker odds, lower thresholds or create artificial settlement rows.
+
+### Public source assessment
+- TipsAudit's public data is CC-BY-4.0 and includes Pinnacle 1X2 prices, closing prices, other bookmaker best prices and 1X2 outcomes; it can support a separate attributed research benchmark. It is not a blanket replacement for complete Belgian live bookmaker odds. Only data with a verifiable pre-kickoff snapshot and unambiguous exact fixture mapping may be considered for historical market comparison; late-filled prices and fair probabilities are not bookmaker quotes.
+- No current no-key source has been verified that supplies a complete, reliable Belgian bookmaker market board for every eligible GLOBAL match. Keep missing markets missing; do not fabricate.
+
+### Operational changes
+- Added a scheduled, read-only G3 audit every 30 minutes at :15/:45, after the normal :00/:30 result-sync and bounded OddsPapi G3 importer slots. This makes owner-history sample and market-quote coverage visible without consuming the provider quota.
+- Next work: inspect the G3 report artifact; only add an independent public benchmark path if snapshot timestamps, source licence, fixture identity and raw Pinnacle prices are all validated separately from authenticated owner data.
+
