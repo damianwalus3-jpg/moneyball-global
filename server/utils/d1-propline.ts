@@ -353,7 +353,7 @@ export function parsePropLineBulkOdds(
     "jouezsport", "ladbrokes", "livescorebet", "lottomatica", "lvbet",
     "maxbet", "meridianbet", "merkurxbet", "merkurbets", "miseojeu",
     "mozzart", "netbet_ro", "novibet", "olybet", "onexbet", "palmerbet",
-    "paddypower", "playalberta", "playnow", "playup", "pmu", "psk",
+    "paddypower", "pinnacle", "playalberta", "playnow", "playup", "pmu", "psk",
     "sbobet", "snai", "soccerbet", "sportna", "sportpesa", "sportybet_ng",
     "starsports", "sts", "strendus", "stoiximan", "superbet_pl", "supabets",
     "supersport", "synot", "tab_au", "teapuesto", "thescorebet", "tipico",
