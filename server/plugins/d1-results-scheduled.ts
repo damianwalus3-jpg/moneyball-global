@@ -36,6 +36,8 @@ export default definePlugin((nitroApp) => {
     }
     if (event.controller.cron === "15,45 * * * *") {
       await handleD1HighlightlyScheduledResults(event.controller, event.env);
+      const fiveDollarProgress = await runD1ScheduledGlobalG3FiveDollarStep(event.env);
+      console.log("[moneyball-global-g3-fivedollar-scheduled]", JSON.stringify(fiveDollarProgress));
       return;
     }
     await handleD1ScheduledResults(event.controller, event.env);
