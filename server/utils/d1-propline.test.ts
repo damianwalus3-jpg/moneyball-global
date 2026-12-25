@@ -134,6 +134,34 @@ describe("PropLine bulk 1X2 matching", () => {
     expect(parsePropLineBulkOdds([noOutcomeTimestamp], [target], "soccer_mls", now)).toEqual([]);
   });
 
+  it("rejects unrecognized, exchange and DFS books even when they return a complete 1X2 row", () => {
+    for (const bookmakerKey of ["sleeper", "parlayplay", "betfair_ex", "polymarket", "unknown_book"]) {
+      const event = {
+        ...baseEvent,
+        bookmakers: [{
+          ...baseEvent.bookmakers[0],
+          key: bookmakerKey,
+          title: bookmakerKey,
+        }],
+      };
+      expect(parsePropLineBulkOdds([event], [target], "soccer_mls", now)).toEqual([]);
+    }
+  });
+
+  it("accepts a documented traditional sportsbook", () => {
+    const event = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseEvent.bookmakers[0],
+        key: "unibet",
+        title: "Unibet",
+      }],
+    };
+    const result = parsePropLineBulkOdds([event], [target], "soccer_mls", now);
+    expect(result).toHaveLength(3);
+    expect(result.every(row => row.bookmakerKey === "unibet")).toBe(true);
+  });
+
   it("excludes synthetic DFS and prediction-market prices", () => {
     const event = {
       ...baseEvent,
