@@ -460,11 +460,13 @@ function Mecze(){
  const today=brusselsDateKey(new Date(quotaClock));
  const oddsContinuation=getBrowserApiFootballOddsContinuationState(today,quotaClock,scanScope);
  useEffect(()=>{
-  if(!oddsContinuation.pending)return;
+  // Keep the cadence clock alive while GLOBAL is active, even after all
+  // odds pages have completed, so the three-hour refresh can fire.
+  if(!oddsContinuation.pending&&scanScope!=="global")return;
   const interval=window.setInterval(()=>setQuotaClock(Date.now()),
     oddsContinuation.blockedReason==="MINUTE_LIMIT"?5_000:60_000);
   return()=>window.clearInterval(interval);
- },[oddsContinuation.pending,oddsContinuation.blockedReason]);
+ },[oddsContinuation.pending,oddsContinuation.blockedReason,scanScope]);
  const autoScanAttemptedDate=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedScan=useRef<string|null>(null);
