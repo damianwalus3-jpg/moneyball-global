@@ -65,6 +65,16 @@ export async function saveGlobalG3SchedulerState(
 }
 
 /** Keep the scheduled importer bounded: exactly one persisted API step per 30-minute slot. */
+export function resolveGlobalG3ScheduledFailureReason(
+  progress: Pick<G3ImportProgress, "error" | "message">,
+): string {
+  return String(
+    progress.message && (!progress.error || progress.error === "ODDSPAPI_G3_IMPORT_FAILED")
+      ? progress.message
+      : progress.error ?? progress.message ?? "ODDSPAPI_G3_STEP_FAILED",
+  ).slice(0, 120);
+}
+
 export function selectGlobalG3ScheduledImportAction(
   progress: G3ImportProgress,
 ): G3ScheduledImportAction {
@@ -166,7 +176,7 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         status: "blocked",
         action,
         phase: step.phase ?? progress.phase ?? "unknown",
-        reason: String(step.error ?? step.message ?? "ODDSPAPI_G3_STEP_FAILED").slice(0, 100),
+        reason: resolveGlobalG3ScheduledFailureReason(step),
       };
       await record(blocked);
       return blocked;
