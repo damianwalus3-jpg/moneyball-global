@@ -166,7 +166,14 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         status: "blocked",
         action,
         phase: step.phase ?? progress.phase ?? "unknown",
-        reason: String(step.error ?? step.message ?? "ODDSPAPI_G3_STEP_FAILED").slice(0, 100),
+        // Prefer the provider/importer's redacted detail over the generic
+        // wrapper code (ODDSPAPI_G3_IMPORT_FAILED), otherwise operations
+        // cannot distinguish access, free-plan, quota or provider failures.
+        reason: String(
+          step.message && (!step.error || step.error === "ODDSPAPI_G3_IMPORT_FAILED")
+            ? step.message
+            : step.error ?? step.message ?? "ODDSPAPI_G3_STEP_FAILED",
+        ).slice(0, 120),
       };
       await record(blocked);
       return blocked;
