@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { D1DatabaseBinding, D1Statement, D1WorkerEnv } from "./d1-auth";
 import {
   getGlobalG3SchedulerStateDataset,
+  getNextGlobalG3FreeQuotaResetAt,
   isGlobalG3ImportCronSlot,
   runD1ScheduledGlobalG3OddsPapiStep,
+  shouldDeferGlobalG3UntilQuotaReset,
   saveGlobalG3SchedulerState,
   resolveGlobalG3ScheduledFailureReason,
   selectGlobalG3ScheduledImportAction,
@@ -17,6 +19,27 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
     ["2026-12-25T12:45:00.000Z", false],
   ] as const)("identifies G3 cron slots from scheduledTime %s", (timestamp, expected) => {
     expect(isGlobalG3ImportCronSlot(Date.parse(timestamp))).toBe(expected);
+  });
+
+  it("computes the first UTC monthly quota reset without local-time ambiguity", () => {
+    expect(getNextGlobalG3FreeQuotaResetAt(Date.parse("2026-12-25T13:00:00.000Z")))
+      .toBe("2027-01-01T00:00:00.000Z");
+    expect(getNextGlobalG3FreeQuotaResetAt(Date.parse("2027-01-15T00:00:00.000Z")))
+      .toBe("2027-02-01T00:00:00.000Z");
+  });
+
+  it("defers repeated G3 attempts only while the recorded free quota reset is still in the future", () => {
+    const state = {
+      status: "deferred",
+      reason: "ODDSPAPI_REQUEST_QUOTA_EXHAUSTED_WAITING_FOR_RESET",
+      resume_at: "2027-01-01T00:00:00.000Z",
+    };
+    expect(shouldDeferGlobalG3UntilQuotaReset(state, Date.parse("2026-12-31T23:59:59.000Z"))).toBe(true);
+    expect(shouldDeferGlobalG3UntilQuotaReset(state, Date.parse("2027-01-01T00:00:00.000Z"))).toBe(false);
+    expect(shouldDeferGlobalG3UntilQuotaReset({
+      ...state,
+      reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
+    }, Date.parse("2026-12-31T00:00:00.000Z"))).toBe(false);
   });
 
   it("fails closed for missing or invalid scheduled timestamps", () => {
@@ -64,6 +87,7 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
       reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
       targets: 1207,
       quotes_saved: 0,
+      resume_at: "2027-01-01T00:00:00.000Z",
     });
     expect(getGlobalG3SchedulerStateDataset(ownerId)).toBe("oddspapi_g3_scheduler_v1:owner-private-test");
     expect(sql).toContain("INSERT INTO moneyball_import_state");
@@ -74,6 +98,7 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
       reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
       targets: 1207,
       quotes_saved: 0,
+      resume_at: "2027-01-01T00:00:00.000Z",
     });
     expect(JSON.stringify(bindings)).not.toContain("ODDSPAPI_API_KEY");
     expect(bindings[4]).toBe("blocked");
@@ -114,6 +139,7 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
         const statement = {
           bind() { return statement; },
           async all() { return { results: rows, success: true }; },
+          async first() { return rows[0] ?? null; },
         };
         return statement as unknown as D1Statement;
       },

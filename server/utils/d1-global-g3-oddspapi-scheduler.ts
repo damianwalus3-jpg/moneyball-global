@@ -33,6 +33,23 @@ export function getGlobalG3SchedulerStateDataset(ownerId: string): string {
   return SCHEDULER_STATE_PREFIX + ownerId;
 }
 
+/** OddsPapi documents the free-plan quota reset at 00:00 UTC on day one. */
+export function getNextGlobalG3FreeQuotaResetAt(now: number | Date = Date.now()): string {
+  const date = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(date.getTime())) throw new Error("GLOBAL_G3_INVALID_QUOTA_RESET_DATE");
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1, 0, 0, 0, 0)).toISOString();
+}
+
+export function shouldDeferGlobalG3UntilQuotaReset(
+  state: Record<string, unknown> | null,
+  now = Date.now(),
+): boolean {
+  if (!state || state["status"] !== "deferred" ||
+      state["reason"] !== "ODDSPAPI_REQUEST_QUOTA_EXHAUSTED_WAITING_FOR_RESET") return false;
+  const resumeAt = Date.parse(String(state["resume_at"] ?? ""));
+  return Number.isFinite(resumeAt) && resumeAt > now;
+}
+
 /** Persist a secret-free execution trace separately from the resumable import plan. */
 export async function saveGlobalG3SchedulerState(
   db: D1DatabaseBinding,
@@ -53,6 +70,7 @@ export async function saveGlobalG3SchedulerState(
     historical_fixtures_total: Number(state["historical_fixtures_total"] ?? 0),
     quotes_saved: Number(state["quotes_saved"] ?? 0),
     provider_errors: Number(state["provider_errors"] ?? 0),
+    resume_at: String(state["resume_at"] ?? "").trim() || null,
     updated_at: updatedAt,
   };
   const result = await db.prepare(
@@ -146,6 +164,28 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
 
     const ownerId = activeOwners[0].id;
     activeOwnerId = ownerId;
+    const savedSchedulerState = await db.prepare(
+      "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+    ).bind(getGlobalG3SchedulerStateDataset(ownerId)).first<{ last_id: string | null }>();
+    let priorState: Record<string, unknown> | null = null;
+    try {
+      const parsed: unknown = JSON.parse(String(savedSchedulerState?.last_id ?? "null"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        priorState = parsed as Record<string, unknown>;
+      }
+    } catch {
+      priorState = null;
+    }
+    const now = Date.now();
+    if (shouldDeferGlobalG3UntilQuotaReset(priorState, now)) {
+      return {
+        status: "deferred",
+        action: "initialize",
+        phase: "not_started",
+        reason: "ODDSPAPI_REQUEST_QUOTA_EXHAUSTED_WAITING_FOR_RESET",
+        resume_at: priorState?.["resume_at"],
+      };
+    }
     await record({ status: "running", phase: "status_read" });
     const statusResponse = await runGlobalG3HistoryAction(db, oddsDb, ownerId, apiKey, "status");
     const progress = await readProgress(statusResponse);
@@ -179,11 +219,23 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
     const stepResponse = await runGlobalG3HistoryAction(db, oddsDb, ownerId, apiKey, action);
     const step = await readProgress(stepResponse);
     if (!stepResponse.ok || step.ok !== true) {
+      const failureReason = resolveGlobalG3ScheduledFailureReason(step);
+      if (failureReason === "ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT") {
+        const deferred = {
+          status: "deferred",
+          action,
+          phase: step.phase ?? progress.phase ?? "not_started",
+          reason: "ODDSPAPI_REQUEST_QUOTA_EXHAUSTED_WAITING_FOR_RESET",
+          resume_at: getNextGlobalG3FreeQuotaResetAt(),
+        };
+        await record(deferred);
+        return deferred;
+      }
       const blocked = {
         status: "blocked",
         action,
         phase: step.phase ?? progress.phase ?? "unknown",
-        reason: resolveGlobalG3ScheduledFailureReason(step),
+        reason: failureReason,
       };
       await record(blocked);
       return blocked;

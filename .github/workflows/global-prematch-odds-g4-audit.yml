@@ -17,6 +17,11 @@ on:
     # Production quote freshness audit once per hour; read-only D1 SELECT.
     - cron: "17 * * * *"
 
+  workflow_run:
+    workflows: ["Deploy Moneyball Global to Cloudflare Workers"]
+    branches: [main]
+    types: [completed]
+
   workflow_dispatch:
 
 permissions:
@@ -28,6 +33,7 @@ concurrency:
 
 jobs:
   audit:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

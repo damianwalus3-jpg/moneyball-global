@@ -252,6 +252,7 @@ export default defineHandler(async (event) => {
           action: state["action"] ?? null,
           phase: state["phase"] ?? null,
           reason: state["reason"] ?? null,
+          resume_at: state["resume_at"] ?? null,
           targets: Number(state["targets"] ?? 0),
           tournaments_queried: Number(state["tournaments_queried"] ?? 0),
           tournaments_total: Number(state["tournaments_total"] ?? 0),
