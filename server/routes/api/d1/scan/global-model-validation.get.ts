@@ -148,6 +148,7 @@ export default defineHandler(async (event) => {
       owner_market_incomplete_groups_missing_x: marketEvidence.incomplete_groups_missing_x,
       owner_market_incomplete_groups_missing_2: marketEvidence.incomplete_groups_missing_2,
       owner_market_triplets_rejected_timestamp_spread: marketEvidence.triplets_rejected_timestamp_spread,
+      owner_market_triplets_accepted_as_verified_closing: marketEvidence.triplets_accepted_as_verified_closing,
       market_quote_database_available: Boolean(oddsDb),
       report,
     });
