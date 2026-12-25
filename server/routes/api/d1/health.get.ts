@@ -262,6 +262,7 @@ export default defineHandler(async (event) => {
           targets: Array.isArray(plan["targets"]) ? plan["targets"].length : 0,
           league_name: String(plan["league_name"] ?? ""),
           pages_queried: Number(stats["pages_queried"] ?? 0),
+          provider_requests_made: Number(stats["provider_requests_made"] ?? 0),
           pages_total: Number(plan["pages_total"] ?? 0),
           provider_fixtures_seen: Number(stats["provider_fixtures_seen"] ?? 0),
           matched_targets: Number(stats["matched_targets"] ?? 0),
