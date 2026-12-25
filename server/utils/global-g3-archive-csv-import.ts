@@ -176,9 +176,10 @@ export function parseG3ArchiveOddsCsv(
     match: ["match", "fixture", "event", "match_name", "fixture_name"],
     country: ["country", "region", "nation"],
     competition: ["league", "competition", "tournament", "division", "comp"],
-    homeOdds: ["h", "homewin", "home_win", "odds1", "odds_1", "home_odds", "1", "1x2_1", "ft_1"],
-    drawOdds: ["d", "draw", "draw_odds", "oddsx", "odds_x", "x", "1x2_x", "ft_x"],
-    awayOdds: ["a", "awaywin", "away_win", "odds2", "odds_2", "away_odds", "2", "1x2_2", "ft_2"],
+    // Prefer explicitly named closing columns when a source exports both open and close.
+    homeOdds: ["close_1", "closing_1", "1_close", "1_closing", "close_home", "closing_home", "home_odds_close", "home_odds_closing", "h_close", "hc", "h", "homewin", "home_win", "odds1", "odds_1", "home_odds", "1", "1x2_1", "ft_1"],
+    drawOdds: ["close_x", "closing_x", "x_close", "x_closing", "close_draw", "closing_draw", "draw_odds_close", "draw_odds_closing", "d_close", "dc", "d", "draw", "draw_odds", "oddsx", "odds_x", "x", "1x2_x", "ft_x"],
+    awayOdds: ["close_2", "closing_2", "2_close", "2_closing", "close_away", "closing_away", "away_odds_close", "away_odds_closing", "a_close", "ac", "a", "awaywin", "away_win", "odds2", "odds_2", "away_odds", "2", "1x2_2", "ft_2"],
     timestamp: ["snapshotat", "snapshot_at", "price_timestamp", "timestamp", "odds_timestamp", "captured_at", "updated_at"],
     provider: ["provider", "source", "data_source", "archive"],
     bookmaker: ["bookmaker", "bookmaker_name", "operator"],
