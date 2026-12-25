@@ -45,8 +45,11 @@ describe("PropLine free-tier GLOBAL scope mapping", () => {
     expect(propLineSportAliasesForTarget("United States", "MLS")).toContain("soccer_mls");
     expect(propLineSportAliasesForTarget("Brazil", "Serie A")).toContain("soccer_brazil_campeonato");
     expect(propLineSportAliasesForTarget("Saudi Arabia", "Saudi Pro League")).toContain("soccer_saudi_professional_league");
-    expect(propLineSportAliasesForTarget("Egypt", "Premier League")).toEqual([]);
-    expect(propLineSportAliasesForTarget("Libya", "Premier League")).toEqual([]);
+    expect(propLineSportAliasesForTarget("Egypt", "Premier League")).toContain("soccer_egypt_premier_league");
+    expect(propLineSportAliasesForTarget("Libya", "Premier League")).toContain("soccer_libya_premier_league");
+    expect(propLineSportAliasesForTarget("Jamaica", "Premier League")).toContain("soccer_jamaica_premier_league");
+    expect(propLineSportAliasesForTarget("Morocco", "Botola Pro")).toContain("soccer_morocco_botola_pro");
+    expect(propLineSportAliasesForTarget("Bahrain", "Premier League")).toContain("soccer_bahrain_premier_league");
   });
 
   it("selects only aliases confirmed active in the provider sports catalogue", () => {
@@ -114,6 +117,20 @@ describe("PropLine bulk 1X2 matching", () => {
       }],
     };
     expect(parsePropLineBulkOdds([reversed, live, incomplete, stale], [target], "soccer_mls", now)).toEqual([]);
+  });
+
+  it("rejects a triplet when the provider omits outcome-level last-seen timestamps", () => {
+    const noOutcomeTimestamp = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseEvent.bookmakers[0],
+        markets: [{
+          ...baseEvent.bookmakers[0].markets[0],
+          outcomes: baseEvent.bookmakers[0].markets[0].outcomes.map(({ last_seen_at, ...outcome }) => outcome),
+        }],
+      }],
+    };
+    expect(parsePropLineBulkOdds([noOutcomeTimestamp], [target], "soccer_mls", now)).toEqual([]);
   });
 
   it("excludes synthetic DFS and prediction-market prices", () => {
