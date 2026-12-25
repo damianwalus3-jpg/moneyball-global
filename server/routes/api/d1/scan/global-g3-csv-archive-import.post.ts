@@ -243,8 +243,12 @@ export default defineHandler(async (event) => {
       sourceUrl,
       fileName,
       timeKind,
-      sourceCountry: String(input.source_country ?? "").trim() || undefined,
-      sourceCompetition: String(input.source_competition ?? "").trim() || undefined,
+      ...(String(input.source_country ?? "").trim()
+        ? { sourceCountry: String(input.source_country).trim() }
+        : {}),
+      ...(String(input.source_competition ?? "").trim()
+        ? { sourceCompetition: String(input.source_competition).trim() }
+        : {}),
     });
     if (!parsed.quotes.length) {
       return jsonResponse({
