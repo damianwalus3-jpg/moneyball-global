@@ -32,7 +32,7 @@ const PLAN_PREFIX = "fivedollar_community_g3_history_v1:";
 const PROVIDER = "5DollarFootballAPI";
 const PROVIDER_BASE = "https://api.5dollarfootballapi.com/v1";
 const DISCOVERY_PAGES_PER_STEP = 3;
-const FIXTURE_ODDS_PER_STEP = 3;
+const FIXTURE_ODDS_PER_STEP = 9;
 const PROVIDER_REQUEST_DELAY_MS = 3_200;
 
 type PlanFixture = {
