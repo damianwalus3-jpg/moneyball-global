@@ -31,16 +31,20 @@ import {
   type OddsPapiHistoricalMarketDefinition,
 } from "../../../../utils/d1-oddspapi-historical";
 import { sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
+import {
+  GLOBAL_G3_DISCOVERY_DELAY_MS,
+  GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS,
+  sliceGlobalG3FixtureBatch,
+  sliceGlobalG3TournamentBatch,
+} from "../../../../utils/d1-global-g3-import-policy";
 
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 const ODDS_HISTORY_START_AT = "2026-01-01T00:00:00.000Z";
 const PLAN_VERSION = 1;
 const PLAN_PREFIX = "oddspapi_g3_history_v1:";
 const MONTHLY_QUOTA_PREFIX = "oddspapi_bwin_be_monthly_";
-const TOURNAMENTS_PER_STEP = 2;
-const FIXTURES_PER_STEP = 2;
-const PROVIDER_DELAY_MS = 550;
-const HISTORICAL_ODDS_DELAY_MS = 4_600;
+// Bounded step sizes are centralised in d1-global-g3-import-policy.ts.
+const PROVIDER_DELAY_MS = GLOBAL_G3_DISCOVERY_DELAY_MS;
 
 type G3Target = {
   id: string;
@@ -584,7 +588,7 @@ export async function runGlobalG3HistoryAction(
     if (plan.phase === "discover") {
       if (!access) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
       const batchStartCursor = plan.tournament_cursor;
-      const batch = plan.tournaments.slice(batchStartCursor, batchStartCursor + TOURNAMENTS_PER_STEP);
+      const batch = sliceGlobalG3TournamentBatch(plan.tournaments, batchStartCursor);
       for (let index = 0; index < batch.length; index++) {
         const tournament = batch[index]!;
         await reserveOddsPapiMonthlyRequest(db, access);
@@ -654,13 +658,13 @@ export async function runGlobalG3HistoryAction(
 
     if (plan.phase === "import") {
       const batchStartCursor = plan.fixture_cursor;
-      const batch = plan.fixtures.slice(batchStartCursor, batchStartCursor + FIXTURES_PER_STEP);
+      const batch = sliceGlobalG3FixtureBatch(plan.fixtures, batchStartCursor);
       for (let index = 0; index < batch.length; index++) {
         const fixture = batch[index]!;
         const target = plan.targets.find(item => item.id === fixture.target_id);
         if (!target) throw new Error("ODDSPAPI_G3_TARGET_NOT_FOUND_IN_PLAN");
         if (plan.stats.historical_fixtures_queried > 0) {
-          await delay(HISTORICAL_ODDS_DELAY_MS);
+          await delay(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS);
         }
         const payload = await fetchOddsPapiHistorical(
           fixture.fixtureId,
