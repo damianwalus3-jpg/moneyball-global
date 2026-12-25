@@ -397,6 +397,44 @@ export async function runD1GlobalG3HistoricalOddsImport(
   );
 }
 
+export interface D1GlobalG3OddsApiIoHistoryImportResponse {
+  ok: boolean;
+  key_configured: boolean;
+  status: string;
+  phase: string;
+  targets: number;
+  source_rows_total: number | null;
+  source_rows_processed: number;
+  offset: number;
+  source_rows_matched: number;
+  unique_matches_linked: number;
+  unmatched_rows: number;
+  ambiguous_rows: number;
+  invalid_rows: number;
+  quotes_inserted: number;
+  rows_rejected_by_reason: Record<string, number>;
+  updated_at: string | null;
+  provider: string;
+  dataset_version: string;
+  license: string;
+  note: string;
+  error?: string;
+  message?: string;
+}
+
+/** Start, continue or inspect the free Odds-API.io Premier League closing archive import for G3. */
+export async function runD1GlobalG3OddsApiIoHistoryImport(
+  action: "status" | "initialize" | "step",
+): Promise<D1GlobalG3OddsApiIoHistoryImportResponse> {
+  return await d1Request<D1ApiEnvelope & D1GlobalG3OddsApiIoHistoryImportResponse>(
+    "/api/d1/scan/global-g3-oddsapiio-history",
+    {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    },
+  );
+}
+
 export interface D1G3ManualArchiveImportResponse {
   ok: boolean;
   diagnostic_only?: boolean;
