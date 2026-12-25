@@ -20,6 +20,13 @@ interface G3ImportProgress {
 
 export type G3ScheduledImportAction = "initialize" | "step" | null;
 
+/** Cloudflare may normalize a cron expression; scheduledTime is the canonical slot. */
+export function isGlobalG3ImportCronSlot(scheduledTime: number): boolean {
+  if (!Number.isSafeInteger(scheduledTime) || scheduledTime <= 0) return false;
+  const minute = new Date(scheduledTime).getUTCMinutes();
+  return minute === 0 || minute === 30;
+}
+
 const SCHEDULER_STATE_PREFIX = "oddspapi_g3_scheduler_v1:";
 
 export function getGlobalG3SchedulerStateDataset(ownerId: string): string {
