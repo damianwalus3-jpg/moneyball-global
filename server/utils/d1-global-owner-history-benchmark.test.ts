@@ -215,6 +215,81 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(result.probabilitiesByFixture.has("closing-fixture")).toBe(true);
   });
 
+  it("accepts FiveDollar Community's documented Bet365 closing triplet without using the later import time as a quote timestamp", () => {
+    const raw = JSON.stringify({
+      import_method: "community_api_closing",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "fivedollar-community-eg-7001-bet365-1x2",
+      source_url: "https://5dollarfootballapi.com/docs/odds",
+      source_endpoint: "GET /v1/fixtures/{id}/odds",
+      source_country_pack: "EG",
+      provider_fixture_status: "finished",
+      odds_stage: "closing",
+      bookmaker: "bet365",
+    });
+    const base = {
+      match_id: "fivedollar-closing-fixture",
+      kickoff_at: "2026-10-25T18:00:00.000Z",
+      provider: "5DollarFootballAPI",
+      bookmaker: "Bet365",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: null,
+      provider_polled_at: "2026-12-25T20:00:00.000Z",
+      captured_at: "2026-12-25T20:00:00.000Z",
+      raw_quote: raw,
+    };
+    const result = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 1.55 },
+      { ...base, mapped_selection: "X", odds: 4.0 },
+      { ...base, mapped_selection: "2", odds: 5.5 },
+    ]);
+    expect(result.complete_bookmaker_triplets).toBe(1);
+    expect(result.triplets_accepted_as_verified_closing).toBe(1);
+    expect(result.valid_quote_rows).toBe(3);
+    expect(result.rejected_quote_rows).toBe(0);
+    expect(result.probabilitiesByFixture.has("fivedollar-closing-fixture")).toBe(true);
+  });
+
+  it("rejects FiveDollar closing claims without the exact provider endpoint, country pack or finished status", () => {
+    const base = {
+      import_method: "community_api_closing",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "fivedollar-community-eg-7001-bet365-1x2",
+      source_url: "https://5dollarfootballapi.com/docs/odds",
+      source_endpoint: "GET /v1/fixtures/{id}/odds",
+      source_country_pack: "EG",
+      provider_fixture_status: "finished",
+      odds_stage: "closing",
+      bookmaker: "bet365",
+    };
+    for (const invalid of [
+      { ...base, source_endpoint: "GET /v1/fixtures" },
+      { ...base, source_country_pack: "LY" },
+      { ...base, provider_fixture_status: "scheduled" },
+      { ...base, odds_stage: "opening" },
+    ]) {
+      const raw = JSON.stringify(invalid);
+      const rows = ["1", "X", "2"].map((mapped_selection, index) => ({
+        match_id: "invalid-fivedollar-closing",
+        kickoff_at: "2026-10-25T18:00:00.000Z",
+        provider: "5DollarFootballAPI",
+        bookmaker: "Bet365",
+        mapped_selection,
+        odds: [1.55, 4.0, 5.5][index]!,
+        phase: "prematch",
+        suspended: 0,
+        price_timestamp: null,
+        provider_polled_at: "2026-12-25T20:00:00.000Z",
+        captured_at: "2026-12-25T20:00:00.000Z",
+        raw_quote: raw,
+      }));
+      expect(buildGlobalOwnerMarketProbabilities(rows).complete_bookmaker_triplets).toBe(0);
+    }
+  });
+
   it("accepts only the named CC-BY Odds-API.io public closing dataset without fabricating a timestamp", () => {
     const raw = JSON.stringify({
       import_method: "public_dataset_viewer",
