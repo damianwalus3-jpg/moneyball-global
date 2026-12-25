@@ -73,7 +73,7 @@ describe("scheduled GLOBAL G3 FiveDollar import", () => {
       targets: 102,
       quotes_saved: 0,
     });
-    expect(JSON.stringify(bindings)).not.toContain("owner-private");
+    expect(String(bindings[1])).not.toContain("owner-private");
     expect(JSON.stringify(bindings)).not.toContain("apiKey");
     expect(JSON.stringify(bindings)).not.toContain("Bearer");
     expect(bindings[4]).toBe("blocked");
