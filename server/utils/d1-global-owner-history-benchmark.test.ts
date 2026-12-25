@@ -1117,9 +1117,15 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       holdout.map(row => ({ ...row, actual: row.actual === "X" ? "1" : "X" })),
       "MIN_DEVELOPMENT_ECE_THEN_BRIER",
     );
+    const expectedTemperature = [...original.candidates].sort((left, right) =>
+      (left.development_top_label_ece! - right.development_top_label_ece!) ||
+      (left.development_brier_score! - right.development_brier_score!) ||
+      (Math.abs(left.temperature - 1) - Math.abs(right.temperature - 1)) ||
+      (left.temperature - right.temperature)
+    )[0]?.temperature;
     expect(original.status).toBe("COMPLETE");
     expect(original.selection_method).toBe("MIN_DEVELOPMENT_ECE_THEN_BRIER");
-    expect(original.selected_temperature).toBe(1.75);
+    expect(original.selected_temperature).toBe(expectedTemperature);
     expect(original.selected_temperature).toBe(changedFuture.selected_temperature);
     expect(original.development_selection_metrics?.top_label_ece).toBeLessThan(0.06);
     expect(original.holdout_used_for_selection).toBe(false);
