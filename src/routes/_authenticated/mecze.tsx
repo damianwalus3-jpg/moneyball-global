@@ -561,8 +561,12 @@ function Mecze(){
     bookmaker:g3CsvBookmaker.trim(),
     source_url:g3CsvSourceUrl.trim(),
     time_kind:g3CsvTimeKind,
-    source_country:g3CsvSourceCountry.trim()||undefined,
-    source_competition:g3CsvSourceCompetition.trim()||undefined,
+    ...(g3CsvSourceCountry.trim()
+     ?{source_country:g3CsvSourceCountry.trim()}
+     :{}),
+    ...(g3CsvSourceCompetition.trim()
+     ?{source_competition:g3CsvSourceCompetition.trim()}
+     :{}),
     confirmed_closing_semantics:g3CsvClosingConfirmed,
    });
    setG3CsvImportResult(result);
