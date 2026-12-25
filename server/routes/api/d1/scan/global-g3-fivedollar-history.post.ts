@@ -464,6 +464,7 @@ export async function runGlobalG3FiveDollarHistoryAction(
           kickoff_utc: link.fixture.kickoff_utc,
           home_team: link.fixture.home_team,
           away_team: link.fixture.away_team,
+          status: link.fixture.status,
         }));
         plan.stats.matched_targets = plan.fixtures.length;
         plan.stats.ambiguous_targets = diagnostics.ambiguousTargets;
