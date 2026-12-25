@@ -5,6 +5,7 @@ import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-eu
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3OddsApiIoStep } from "../utils/d1-global-g3-oddsapiio-scheduler";
+import { runD1ScheduledGlobalG3FiveDollarStep } from "../utils/d1-global-g3-fivedollar-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
 
 interface CloudflareScheduledHookPayload {
@@ -44,6 +45,8 @@ export default definePlugin((nitroApp) => {
     // The importer checks key configuration, one-owner scope, FREE plan and
     // monthly discovery quota before any restricted provider call.
     if (isGlobalG3ImportCronSlot(event.controller.scheduledTime)) {
+      const fiveDollarProgress = await runD1ScheduledGlobalG3FiveDollarStep(event.env);
+      console.log("[moneyball-global-g3-fivedollar-scheduled]", JSON.stringify(fiveDollarProgress));
       const oddsApiIoProgress = await runD1ScheduledGlobalG3OddsApiIoStep(event.env);
       console.log("[moneyball-global-g3-oddsapiio-scheduled]", JSON.stringify(oddsApiIoProgress));
       const oddsPapiProgress = await runD1ScheduledGlobalG3OddsPapiStep(event.env);
