@@ -81,11 +81,14 @@ export async function saveFiveDollarSchedulerDiagnostic(
   input: Omit<FiveDollarSchedulerDiagnostic, "updated_at">,
 ): Promise<void> {
   const updatedAt = new Date().toISOString();
+  const action = input.action;
+  const phase = input.phase ? String(input.phase).slice(0, 24) : undefined;
+  const reason = safeCode(input.reason);
   const payload: FiveDollarSchedulerDiagnostic = {
     status: safeStatus(input.status),
-    ...(input.action ? { action: input.action } : {}),
-    ...(input.phase ? { phase: String(input.phase).slice(0, 24) } : {}),
-    ...(input.reason && safeCode(input.reason) ? { reason: safeCode(input.reason) } : {}),
+    ...(action ? { action } : {}),
+    ...(phase ? { phase } : {}),
+    ...(reason ? { reason } : {}),
     ...(Number.isFinite(input.active_owners_seen) ? { active_owners_seen: Number(input.active_owners_seen) } : {}),
     ...(Number.isFinite(input.targets) ? { targets: Number(input.targets) } : {}),
     ...(Number.isFinite(input.pages_queried) ? { pages_queried: Number(input.pages_queried) } : {}),
