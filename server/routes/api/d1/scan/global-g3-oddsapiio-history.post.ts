@@ -60,6 +60,8 @@ interface OddsApiIoHistoryPlan {
   targets: G3Target[];
   offset: number;
   total_rows: number | null;
+  linked_target_ids: string[];
+  processed_source_keys: string[];
   stats: {
     source_rows_seen: number;
     source_rows_matched: number;
@@ -149,7 +151,7 @@ function publicProgress(plan: OddsApiIoHistoryPlan | null, status: string) {
       ? "Import archiwum Premier League nie został uruchomiony."
       : plan.phase === "complete"
         ? "Przeszukiwanie publicznego archiwum zakończone. Odśwież raport G3, aby sprawdzić próbę walidacyjną i untouched holdout."
-        : "Import historycznych kursów zamknięcia Premier League. Kursy nie są używane jako świeże ceny do kuponów.";
+        : "Import historycznych kursów zamknięcia Premier League. Kursy nie są używane jako świeże ceny do kuponów.",
   };
 }
 
@@ -354,6 +356,8 @@ export async function runGlobalG3OddsApiIoHistoryAction(
         targets,
         offset: 0,
         total_rows: null,
+        linked_target_ids: [],
+        processed_source_keys: [],
         stats: {
           source_rows_seen: 0,
           source_rows_matched: 0,
@@ -389,8 +393,13 @@ export async function runGlobalG3OddsApiIoHistoryAction(
 
     const acceptedRows: Array<{ target: G3Target; row: OddsApiIoHistoricalClosingRow }> = [];
     const linkedTargets = new Map<string, G3Target>();
+    const processedKeys = new Set(plan.processed_source_keys);
+    const linkedTargetIds = new Set(plan.linked_target_ids);
     for (const page of pages) {
       for (const row of page.rows) {
+        const sourceKey = [String(row.event_id ?? ""), String(row.bookmaker ?? "").trim(), String(row.market ?? "")].join(":");
+        if (processedKeys.has(sourceKey)) continue;
+        processedKeys.add(sourceKey);
         plan.stats.source_rows_seen++;
         const match = matchOddsApiIoPremierLeagueClosingRow(row, plan.targets);
         if (!match.matched) {
@@ -402,9 +411,13 @@ export async function runGlobalG3OddsApiIoHistoryAction(
           continue;
         }
         acceptedRows.push({ target: match.matched.target as G3Target, row });
-        linkedTargets.set(String(match.matched.target.id), match.matched.target as G3Target);
+        const targetId = String(match.matched.target.id);
+        linkedTargets.set(targetId, match.matched.target as G3Target);
+        linkedTargetIds.add(targetId);
       }
     }
+    plan.processed_source_keys = [...processedKeys];
+    plan.linked_target_ids = [...linkedTargetIds];
 
     if (acceptedRows.length) {
       const mirrors: D1OddsMirrorMatch[] = [...linkedTargets.values()].map(target => ({
@@ -424,7 +437,7 @@ export async function runGlobalG3OddsApiIoHistoryAction(
       await mirrorD1MatchesToOdds(oddsDb, mirrors, new Date().toISOString());
       const inserted = await writeClosingQuotes(oddsDb, ownerId, acceptedRows);
       plan.stats.source_rows_matched += acceptedRows.length;
-      plan.stats.unique_matches_linked += linkedTargets.size;
+      plan.stats.unique_matches_linked = plan.linked_target_ids.length;
       plan.stats.quotes_inserted += inserted;
     }
 
