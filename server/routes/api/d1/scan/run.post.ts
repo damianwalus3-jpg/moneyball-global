@@ -1434,7 +1434,9 @@ export default defineHandler(async(event)=>{
     let apiAccount:ApiFootballAccountStatus|null=browserApiAccount;
     let importDiagnostic:OddsImportStats|null=null;
     let oddsProviderStats:OddsPapiImportStats|null=null;
+    let propLineProviderStats:PropLineImportStats|null=null;
     const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
+    const propLineApiKeyConfigured=globalAnalysisOnly&&Boolean(env.PROPLINE_API_KEY?.trim());
     if(browserMode&&globalAnalysisOnly&&browserFixtureError){
       // A deliberately skipped odds feed must never hide a real fixture-provider
       // failure. Keep the fixture failure visible while the scan uses FootyNomad.
@@ -1528,9 +1530,9 @@ export default defineHandler(async(event)=>{
     // The fallback is fixture-scoped and is also triggered when a likely pick has
     // no exact market/selection price or no source clears the +3% EV requirement.
     let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
-    const matchesNeedingOddsFallback:MatchRow[]=[];
-    if(oddsPapiKeyConfigured){
-      for(const match of matches){
+    const findMatchesNeedingOddsFallback=(candidates:MatchRow[]):MatchRow[]=>{
+      const output:MatchRow[]=[];
+      for(const match of candidates){
         if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
         const available=quotes.get(match.id)??[];
         const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
@@ -1548,11 +1550,25 @@ export default defineHandler(async(event)=>{
             ((Number(pick.probability)/100)*Number(quote.odds)-1)*100+Number.EPSILON>=3
           );
         });
-        if(needsMarketPrice||!available.length)matchesNeedingOddsFallback.push(match);
+        if(needsMarketPrice||!available.length)output.push(match);
       }
+      return output;
+    };
+    let matchesNeedingOddsFallback=(oddsPapiKeyConfigured||propLineApiKeyConfigured)
+      ?findMatchesNeedingOddsFallback(matches)
+      :[];
+    // PropLine is an optional zero-cost GLOBAL source. It is queried first so
+    // an exhausted OddsPapi monthly quota cannot prevent a second provider from
+    // supplying a fresh exact 1X2 triplet.
+    if(propLineApiKeyConfigured&&matchesNeedingOddsFallback.length>0){
+      propLineProviderStats=await importPropLine(env.PROPLINE_API_KEY!,matchesNeedingOddsFallback,oddsDb);
+      quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     }
-    if(matchesNeedingOddsFallback.length>0){
-      oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY!,day,matchesNeedingOddsFallback,db,oddsDb);
+    const matchesStillNeedingOddsPapi=oddsPapiKeyConfigured
+      ?findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
+      :[];
+    if(matchesStillNeedingOddsPapi.length>0){
+      oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY!,day,matchesStillNeedingOddsPapi,db,oddsDb);
       quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     }else if(oddsPapiKeyConfigured){
       oddsProviderStats={
