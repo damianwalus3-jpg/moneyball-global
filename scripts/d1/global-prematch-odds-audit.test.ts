@@ -114,7 +114,7 @@ describe("GLOBAL prematch odds audit", () => {
         id: "api-football-stale-" + index,
         provider: "API-Football",
         mapped_selection: selection,
-        price_timestamp: "2026-12-24T00:00:00.000Z",
+        price_timestamp: "2026-12-22T00:00:00.000Z",
         captured_at: "2026-12-23T11:50:00.000Z",
         provider_polled_at: "2026-12-23T11:50:00.000Z",
       })),
