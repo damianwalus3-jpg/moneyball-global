@@ -285,10 +285,16 @@ function eventCandidates(
   if (!fixtureId || !home || !away || !Number.isFinite(kickoff) || kickoff <= nowMs) return [];
   return targets.filter(target => {
     const targetKickoff = Date.parse(target.kickoff_at);
-    return Number.isFinite(targetKickoff) &&
-      Math.abs(targetKickoff - kickoff) <= FOUR_HOURS_MS &&
+    if (!Number.isFinite(targetKickoff) ||
+        Math.abs(targetKickoff - kickoff) > FOUR_HOURS_MS) return false;
+    const orderedMatch =
       teamNamesMatch(target.home_team, home) &&
       teamNamesMatch(target.away_team, away);
+    const reversedMatch =
+      teamNamesMatch(target.home_team, away) &&
+      teamNamesMatch(target.away_team, home);
+    // Fuzzy names may occasionally match both orientations; ambiguity fails closed.
+    return orderedMatch && !reversedMatch;
   }).map(target => ({ target, fixtureId }));
 }
 
@@ -304,23 +310,37 @@ export function parsePropLineBulkOdds(
   nowMs = Date.now(),
 ): PropLineQuote[] {
   const events = responseEvents(payload);
-  const pairs = events.flatMap(event => eventCandidates(event, targets, sportKey, nowMs));
-  const targetsPerEvent = new Map<string, Set<string>>();
-  const eventsPerTarget = new Map<string, Set<string>>();
-  for (const pair of pairs) {
-    const byEvent = targetsPerEvent.get(pair.fixtureId) ?? new Set<string>();
-    byEvent.add(pair.target.id);
-    targetsPerEvent.set(pair.fixtureId, byEvent);
-    const byTarget = eventsPerTarget.get(pair.target.id) ?? new Set<string>();
-    byTarget.add(pair.fixtureId);
-    eventsPerTarget.set(pair.target.id, byTarget);
+  const candidatesByEvent = new Map<Row, Array<{ target: PropLineTarget; fixtureId: string }>>();
+  const targetsPerFixture = new Map<string, Set<string>>();
+  const providerEventsPerFixture = new Map<string, Set<Row>>();
+  const fixturesPerTarget = new Map<string, Set<string>>();
+  for (const event of events) {
+    const candidates = eventCandidates(event, targets, sportKey, nowMs);
+    candidatesByEvent.set(event, candidates);
+    for (const candidate of candidates) {
+      const byFixture = targetsPerFixture.get(candidate.fixtureId) ?? new Set<string>();
+      byFixture.add(candidate.target.id);
+      targetsPerFixture.set(candidate.fixtureId, byFixture);
+      const eventRows = providerEventsPerFixture.get(candidate.fixtureId) ?? new Set<Row>();
+      eventRows.add(event);
+      providerEventsPerFixture.set(candidate.fixtureId, eventRows);
+      const byTarget = fixturesPerTarget.get(candidate.target.id) ?? new Set<string>();
+      byTarget.add(candidate.fixtureId);
+      fixturesPerTarget.set(candidate.target.id, byTarget);
+    }
   }
 
-  const targetByFixture = new Map<string, PropLineTarget>();
-  for (const pair of pairs) {
-    if (targetsPerEvent.get(pair.fixtureId)?.size !== 1 ||
-        eventsPerTarget.get(pair.target.id)?.size !== 1) continue;
-    targetByFixture.set(pair.fixtureId, pair.target);
+  // Bind the owner target to the exact event object that passed matching.
+  // Never reuse a target lookup by fixture ID alone: duplicate/reversed event
+  // objects can otherwise inherit a valid sibling event's match assignment.
+  const targetByEvent = new Map<Row, PropLineTarget>();
+  for (const [event, candidates] of candidatesByEvent) {
+    if (candidates.length !== 1) continue;
+    const candidate = candidates[0]!;
+    if (targetsPerFixture.get(candidate.fixtureId)?.size !== 1 ||
+        providerEventsPerFixture.get(candidate.fixtureId)?.size !== 1 ||
+        fixturesPerTarget.get(candidate.target.id)?.size !== 1) continue;
+    targetByEvent.set(event, candidate.target);
   }
 
   const excludedBooks = new Set([
@@ -331,8 +351,8 @@ export function parsePropLineBulkOdds(
   const output: PropLineQuote[] = [];
   for (const event of events) {
     const fixtureId = String(event["id"] ?? "").trim();
-    const target = targetByFixture.get(fixtureId);
-    if (!target) continue;
+    const target = targetByEvent.get(event);
+    if (!fixtureId || !target) continue;
 
     const eventHome = String(event["home_team"] ?? "").trim();
     const eventAway = String(event["away_team"] ?? "").trim();
