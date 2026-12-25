@@ -174,7 +174,7 @@ export function parseG3ArchiveOddsCsv(
     const requestedBookmaker = normalizeHeader(options.bookmaker);
     const prefixes: Record<string, string[]> = {
       bet365: ["b365"],
-      pinnacle: ["ps", "pin"],
+      pinnacle: ["psc", "ps", "pin"],
       william_hill: ["wh"],
       betfair: ["bf", "bfe"],
       betway: ["bw"],
