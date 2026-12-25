@@ -78,7 +78,7 @@ Zero niezgodności przy zerowej aktywności nie oznacza PASS. Gate jest `G6_BLOC
 - `server/routes/api/d1/coupons.post.ts`: zapis GLOBAL zwraca HTTP 409 / `GLOBAL_MODEL_VALIDATION_GATE_CLOSED`, kiedy flaga pozostaje false.
 - Zasady bazowe pozostają niezmienione: probability >65%, EV minimum +3%, świeży potwierdzony kurs dla dokładnej selekcji, immutable first-confirmed quote, stake wirtualny €5, oddzielność GLOBAL i EUROPA.
 - Nie włączać generatora ręcznie przed niezależnym zaliczeniem G3 i G4 oraz bezpiecznym dowodem G6.
-- Obecne G6 ma zależność rozruchową: wymaga prawdziwego kuponu GLOBAL i rozliczenia, podczas gdy normalny zapis GLOBAL jest zamknięty do przejścia G6. Nie tworzyć sztucznych rekordów w produkcji. Rozwiązać przez osobny izolowany staging/E2E lub ściśle kontrolowany etap canary po przejściu G3 i G4, z realnym, wirtualnym cyklem kuponu i prawdziwym dw źródłowym potwierdzeniem wyniku.
+- Obecne G6 ma zależność rozruchową: wymaga prawdziwego kuponu GLOBAL i rozliczenia, podczas gdy normalny zapis GLOBAL jest zamknięty do przejścia G6. Nie tworzyć sztucznych rekordów w produkcji. Rozwiązać przez osobny izolowany staging/E2E lub ściśle kontrolowany etap canary po przejściu G3 i G4, z realnym, wirtualnym cyklem kuponu i prawdziwym potwierdzeniem wyniku przez dwa niezależne źródła.
 
 ## 5. Następne wymagane kroki
 
