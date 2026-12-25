@@ -1456,7 +1456,7 @@ export default defineHandler(async(event)=>{
       ?{
         status:"no_key",requests:0,sports_checked:0,provider_fixtures:0,
         matched_fixtures:0,fixtures_with_quotes:0,quotes_saved:0,
-        bookmakers_with_quotes:0,bookmaker_names:[],
+        bookmakers_with_quotes:0,bookmaker_names:[],unsupported_scopes:[],
       }
       :null;
     const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
