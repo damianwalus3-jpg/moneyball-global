@@ -1,5 +1,12 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import {
+  latestTipsAuditSnapshotBeforeKickoff,
+  matchTipsAuditRowsToGlobalTargets,
+  parseTipsAuditManifestCsv,
+  parseTipsAuditPublicMarketCsv,
+  verifyTipsAuditPreKickoffSnapshot,
+} from "./tipsaudit-public-market-evidence";
 import type { D1DatabaseBinding, D1Result, D1Statement } from "../../server/utils/d1-auth";
 import type { HistoricalMatchRow } from "../../server/utils/d1-prediction-engine";
 import {
@@ -270,6 +277,177 @@ async function main(): Promise<void> {
   const sourceRowsTruncated = ownerRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
   auditStage = "OWNER_ODDS_COVERAGE_DIAGNOSTIC";
   const g3TargetRows = deduplicateGlobalOwnerG3Targets(ownerRows.filter(isEligibleGlobalOwnerHistoryRow));
+
+  let tipsAuditCoverage: Record<string, unknown> = {
+    status: "NOT_REQUESTED",
+    source: "TipsAudit",
+    license: "CC-BY-4.0",
+    attribution: "Data: TipsAudit",
+    provider_requests_made: false,
+  };
+  if (process.env.G3_TIPSAUDIT_PUBLIC_AUDIT === "1") {
+    try {
+      const response = await fetch(
+        "https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv",
+        { headers: { Accept: "text/csv" }, signal: AbortSignal.timeout(30_000) },
+      );
+      if (!response.ok) throw new Error("TIPSAUDIT_PUBLIC_CSV_HTTP_" + response.status);
+      const parsedTipsAudit = parseTipsAuditPublicMarketCsv(await response.text());
+      const coverage = matchTipsAuditRowsToGlobalTargets(
+        parsedTipsAudit.rows,
+        g3TargetRows.map(row => ({
+          id: String(row.id ?? ""),
+          kickoff_at: String(row.kickoff_at ?? ""),
+          country: String(row.country ?? ""),
+          competition: String(row.competition ?? ""),
+          home_team: String(row.home_team ?? ""),
+          away_team: String(row.away_team ?? ""),
+        })),
+      );
+      const snapshotVerificationEnabled = process.env.G3_TIPSAUDIT_VERIFY_SNAPSHOTS === "1";
+      const snapshotCounts = {
+        attempted: 0,
+        verified: 0,
+        validation_verified: 0,
+        holdout_verified: 0,
+        validation_candidates_selected: 0,
+        holdout_candidates_selected: 0,
+        snapshots_read: 0,
+        snapshots_missing: 0,
+        snapshot_hash_mismatch: 0,
+        snapshot_record_hash_mismatch: 0,
+        snapshot_fixture_identity_mismatch: 0,
+        snapshot_not_pre_kickoff: 0,
+        snapshot_not_logged_pre_kickoff: 0,
+        snapshot_teams_reversed: 0,
+        snapshot_price_filled_after_kickoff: 0,
+        snapshot_row_not_found: 0,
+        snapshot_json_invalid: 0,
+        no_pre_kickoff_snapshot: 0,
+      };
+      let remainingCandidatesNotChecked = 0;
+      if (snapshotVerificationEnabled && coverage.accepted_unique_candidates > 0) {
+        const manifestResponse = await fetch(
+          "https://raw.githubusercontent.com/tipsaudit/track-record-public/main/manifest.csv",
+          { headers: { Accept: "text/csv" }, signal: AbortSignal.timeout(30_000) },
+        );
+        if (!manifestResponse.ok) throw new Error("TIPSAUDIT_MANIFEST_HTTP_" + manifestResponse.status);
+        const manifest = parseTipsAuditManifestCsv(await manifestResponse.text());
+        const validationCandidates = coverage.candidates
+          .filter(candidate => candidate.split === "validation")
+          .sort((a, b) => a.kickoff_at.localeCompare(b.kickoff_at) || a.target_id.localeCompare(b.target_id))
+          .slice(0, 40);
+        const holdoutCandidates = coverage.candidates
+          .filter(candidate => candidate.split === "untouched_holdout")
+          .sort((a, b) => a.kickoff_at.localeCompare(b.kickoff_at) || a.target_id.localeCompare(b.target_id))
+          .slice(0, 40);
+        const selected = [...validationCandidates, ...holdoutCandidates];
+        snapshotCounts.validation_candidates_selected = validationCandidates.length;
+        snapshotCounts.holdout_candidates_selected = holdoutCandidates.length;
+        remainingCandidatesNotChecked = Math.max(0,
+          coverage.validation_candidates - validationCandidates.length +
+          coverage.holdout_candidates - holdoutCandidates.length
+        );
+        const workByPath = new Map<string, {
+          manifest: typeof manifest[number];
+          candidates: typeof selected;
+        }>();
+        for (const candidate of selected) {
+          const snapshot = latestTipsAuditSnapshotBeforeKickoff(manifest, candidate.kickoff_at);
+          if (!snapshot) {
+            snapshotCounts.no_pre_kickoff_snapshot += 1;
+            continue;
+          }
+          const work = workByPath.get(snapshot.json_path) ?? { manifest: snapshot, candidates: [] };
+          work.candidates.push(candidate);
+          workByPath.set(snapshot.json_path, work);
+        }
+        const workItems = [...workByPath.values()];
+        for (let offset = 0; offset < workItems.length; offset += 4) {
+          const chunk = workItems.slice(offset, offset + 4);
+          const fetched = await Promise.all(chunk.map(async work => {
+            const response = await fetch(
+              "https://raw.githubusercontent.com/tipsaudit/track-record-public/main/" + work.manifest.json_path,
+              { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(45_000) },
+            );
+            return { work, ok: response.ok, text: response.ok ? await response.text() : "" };
+          }));
+          for (const result of fetched) {
+            if (!result.ok) {
+              snapshotCounts.snapshots_missing += 1;
+              snapshotCounts.attempted += result.work.candidates.length;
+              continue;
+            }
+            snapshotCounts.snapshots_read += 1;
+            for (const candidate of result.work.candidates) {
+              snapshotCounts.attempted += 1;
+              const verification = await verifyTipsAuditPreKickoffSnapshot({
+                candidate,
+                manifest: result.work.manifest,
+                snapshot_json: result.text,
+              });
+              if (verification.verified) {
+                snapshotCounts.verified += 1;
+                if (candidate.split === "validation") snapshotCounts.validation_verified += 1;
+                if (candidate.split === "untouched_holdout") snapshotCounts.holdout_verified += 1;
+              } else {
+                const reasonToCounter: Record<string, keyof typeof snapshotCounts> = {
+                  SNAPSHOT_HASH_MISMATCH: "snapshot_hash_mismatch",
+                  SNAPSHOT_RECORD_HASH_MISMATCH: "snapshot_record_hash_mismatch",
+                  SNAPSHOT_FIXTURE_IDENTITY_MISMATCH: "snapshot_fixture_identity_mismatch",
+                  SNAPSHOT_NOT_PRE_KICKOFF: "snapshot_not_pre_kickoff",
+                  SNAPSHOT_NOT_LOGGED_PRE_KICKOFF: "snapshot_not_logged_pre_kickoff",
+                  SNAPSHOT_TEAMS_REVERSED: "snapshot_teams_reversed",
+                  SNAPSHOT_PRICE_FILLED_AFTER_KICKOFF: "snapshot_price_filled_after_kickoff",
+                  SNAPSHOT_ROW_NOT_FOUND: "snapshot_row_not_found",
+                  SNAPSHOT_JSON_INVALID: "snapshot_json_invalid",
+                };
+                const counter = reasonToCounter[verification.reason];
+                if (counter) snapshotCounts[counter] += 1;
+              }
+            }
+          }
+        }
+      }
+      tipsAuditCoverage = {
+        status: snapshotVerificationEnabled ? "PRE_KICKOFF_SNAPSHOT_AUDIT_COMPLETE" : "CANDIDATES_ONLY_NOT_YET_SNAPSHOT_VERIFIED",
+        source: "TipsAudit",
+        source_url: "https://github.com/tipsaudit/track-record-public/tree/main/datasets",
+        license: "CC-BY-4.0",
+        attribution: "Data: TipsAudit",
+        provider_requests_made: false,
+        source_rows: parsedTipsAudit.source_rows,
+        valid_rows: parsedTipsAudit.rows.length,
+        rejected_rows: parsedTipsAudit.rejected_rows,
+        exact_fixture_candidates: coverage.exact_fixture_candidates,
+        accepted_unique_candidates: coverage.accepted_unique_candidates,
+        ambiguous_source_rows: coverage.ambiguous_source_rows,
+        ambiguous_target_matches: coverage.ambiguous_target_matches,
+        development_candidates: coverage.development_candidates,
+        validation_candidates: coverage.validation_candidates,
+        untouched_holdout_candidates: coverage.holdout_candidates,
+        snapshot_days_required: coverage.snapshot_days_required,
+        snapshot_verification: snapshotCounts,
+        remaining_validation_holdout_candidates_not_checked: remainingCandidatesNotChecked,
+        enough_verified_validation_sample: snapshotCounts.validation_verified >= 30,
+        enough_verified_holdout_sample: snapshotCounts.holdout_verified >= 30,
+        import_authorized: false,
+        note: "No quote is imported by this read-only audit. Only rows with exact fixture identity and a verified immutable pre-kickoff snapshot may enter a separate source-attributed importer.",
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "TIPSAUDIT_PUBLIC_AUDIT_FAILED";
+      const statusMatch = message.match(/TIPSAUDIT_(?:PUBLIC_CSV|MANIFEST)_HTTP_([0-9]+)/);
+      tipsAuditCoverage = {
+        status: "UNAVAILABLE",
+        source: "TipsAudit",
+        license: "CC-BY-4.0",
+        attribution: "Data: TipsAudit",
+        provider_requests_made: false,
+        error_code: statusMatch ? "TIPSAUDIT_HTTP_" + statusMatch[1] : message.split(":")[0].slice(0, 80),
+      };
+    }
+  }
+
   let oddsCoverage: {
     status: "COMPLETE" | "UNAVAILABLE";
     owner_has_any_quotes: boolean | null;
@@ -407,6 +585,7 @@ async function main(): Promise<void> {
     source_rows_truncated: sourceRowsTruncated,
     shared_archive_history_rows_loaded: archiveRows.length,
     g3_eligible_owner_targets_for_market: g3TargetRows.length,
+    tipsaudit_public_market_coverage: tipsAuditCoverage,
     g3_target_competition_coverage: g3TargetCompetitionCoverage,
     owner_market_quote_rows_read: quoteRows.length,
     owner_market_quote_rows_linked_by_odds_match_metadata: quoteRows.filter(row => Number(row.matched_via_odds_match_metadata ?? 0) === 1).length,
