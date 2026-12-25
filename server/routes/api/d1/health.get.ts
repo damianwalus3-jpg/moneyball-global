@@ -214,6 +214,59 @@ export default defineHandler(async (event) => {
     }
   }
 
+  let globalG3OddsHistoryScheduler: Record<string, unknown> = {
+    status: "not_run",
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        globalG3OddsHistoryScheduler = {
+          status: "skipped",
+          reason: owners.length === 0 ? "no_active_owner" : "single_owner_safety_guard",
+          active_owners_seen: owners.length,
+        };
+      } else {
+        const dataset = "oddspapi_g3_scheduler_v1:" + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string;
+          updated_at: string | null;
+        }>();
+        let state: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            state = parsed as Record<string, unknown>;
+          }
+        } catch {
+          state = {};
+        }
+        globalG3OddsHistoryScheduler = {
+          status: String(row?.status ?? "not_run"),
+          action: state["action"] ?? null,
+          phase: state["phase"] ?? null,
+          reason: state["reason"] ?? null,
+          targets: Number(state["targets"] ?? 0),
+          tournaments_queried: Number(state["tournaments_queried"] ?? 0),
+          tournaments_total: Number(state["tournaments_total"] ?? 0),
+          historical_fixtures_queried: Number(state["historical_fixtures_queried"] ?? 0),
+          historical_fixtures_total: Number(state["historical_fixtures_total"] ?? 0),
+          quotes_saved: Number(state["quotes_saved"] ?? 0),
+          provider_errors: Number(state["provider_errors"] ?? 0),
+          updated_at: row?.updated_at ?? null,
+        };
+      }
+    } catch {
+      globalG3OddsHistoryScheduler = { status: "unavailable" };
+    }
+  }
+
   // These markers are only written after source-ID/count verification and a clean FK check.
   // Read them from each database so health does not confuse "schema ready" with "data imported".
   const [coreImport, predictionsAImport, predictionsBImport, oddsDependenciesImport, providerOddsImport] =
@@ -436,6 +489,7 @@ export default defineHandler(async (event) => {
     databases,
     openfootball_archive: openFootballArchive,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
+    global_g3_oddspapi_scheduler: globalG3OddsHistoryScheduler,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,
     highlightly_results_sync: highlightlyResultsSync,

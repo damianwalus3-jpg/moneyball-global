@@ -37,24 +37,14 @@ export default definePlugin((nitroApp) => {
       return;
     }
     await handleD1ScheduledResults(event.controller, event.env);
-    // One bounded G3 history step after the normal result pipeline. The
-    // importer checks the configured key, exactly one active owner, FREE
-    // OddsPapi plan and monthly discovery budget before making provider calls.
+    // One bounded G3 history step after the normal result pipeline. Cloudflare
+    // waits for the scheduled handler promise (up to 15 minutes), so await this
+    // single bounded task directly and make its outcome visible in cron logs.
+    // The importer checks key configuration, one-owner scope, FREE plan and
+    // monthly discovery quota before any restricted provider call.
     if (event.controller.cron === "*/30 * * * *") {
-      // Do not delay verified-result processing or exceed the scheduled
-      // request's foreground budget; Cloudflare keeps this bounded task alive.
-      event.context.waitUntil(
-        runD1ScheduledGlobalG3OddsPapiStep(event.env)
-          .then(progress => {
-            console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(progress));
-          })
-          .catch(error => {
-            console.error(
-              "[moneyball-global-g3-oddspapi-scheduled] failed",
-              error instanceof Error ? error.message.slice(0, 180) : "UNKNOWN_ERROR",
-            );
-          }),
-      );
+      const progress = await runD1ScheduledGlobalG3OddsPapiStep(event.env);
+      console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(progress));
     }
   });
 });
