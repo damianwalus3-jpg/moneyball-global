@@ -25,6 +25,7 @@ export function selectFiveDollarScheduledImportAction(
 ): FiveDollarScheduledImportAction {
   if (progress.key_configured !== true || progress.ok === false) return null;
   if (progress.phase === "complete" || progress.status === "complete") return null;
+  if (progress.status === "failed") return null;
   if (progress.phase === "not_started" ||
       progress.status === "not_started" ||
       progress.status === "invalid_state") return "initialize";
