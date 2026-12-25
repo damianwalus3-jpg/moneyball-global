@@ -268,6 +268,70 @@ export default defineHandler(async (event) => {
     }
   }
 
+  let globalG3TipsAuditArchive: Record<string, unknown> = {
+    status: "not_run",
+    license: "CC-BY-4.0",
+    attribution: "TipsAudit · https://tipsaudit.com",
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        globalG3TipsAuditArchive = {
+          status: "skipped",
+          reason: owners.length === 0 ? "no_active_owner" : "single_owner_safety_guard",
+          active_owners_seen: owners.length,
+          license: "CC-BY-4.0",
+          attribution: "TipsAudit · https://tipsaudit.com",
+        };
+      } else {
+        const dataset = "tipsaudit_cc_by_g3_v1:" + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string;
+          updated_at: string | null;
+        }>();
+        let state: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            state = parsed as Record<string, unknown>;
+          }
+        } catch {
+          state = {};
+        }
+        globalG3TipsAuditArchive = {
+          status: String(row?.status ?? "not_run"),
+          license: "CC-BY-4.0",
+          attribution: "TipsAudit · https://tipsaudit.com",
+          source_file_sha256: state["source_file_sha256"] ?? null,
+          source_rows_parsed: Number(state["source_rows_parsed"] ?? 0),
+          source_rows_rejected: Number(state["source_rows_rejected"] ?? 0),
+          source_rows_matched: Number(state["source_rows_matched"] ?? 0),
+          unique_matches_linked: Number(state["unique_matches_linked"] ?? 0),
+          unmatched_rows: Number(state["unmatched_rows"] ?? 0),
+          ambiguous_rows: Number(state["ambiguous_rows"] ?? 0),
+          quotes_inserted: Number(state["quotes_inserted"] ?? 0),
+          provider: state["provider"] ?? "TipsAudit CC-BY-4.0",
+          bookmaker: state["bookmaker"] ?? "Pinnacle",
+          next_check_at: state["next_check_at"] ?? null,
+          updated_at: row?.updated_at ?? null,
+        };
+      }
+    } catch {
+      globalG3TipsAuditArchive = {
+        status: "unavailable",
+        license: "CC-BY-4.0",
+        attribution: "TipsAudit · https://tipsaudit.com",
+      };
+    }
+  }
+
   // These markers are only written after source-ID/count verification and a clean FK check.
   // Read them from each database so health does not confuse "schema ready" with "data imported".
   const [coreImport, predictionsAImport, predictionsBImport, oddsDependenciesImport, providerOddsImport] =
@@ -500,6 +564,7 @@ export default defineHandler(async (event) => {
     openfootball_archive: openFootballArchive,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
     global_g3_oddspapi_scheduler: globalG3OddsHistoryScheduler,
+    global_g3_tipsaudit_archive: globalG3TipsAuditArchive,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,
     highlightly_results_sync: highlightlyResultsSync,
