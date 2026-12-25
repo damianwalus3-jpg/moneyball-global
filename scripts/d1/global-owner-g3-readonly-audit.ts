@@ -433,6 +433,14 @@ async function main(): Promise<void> {
     },
     owner_market_complete_bookmaker_triplets: marketEvidence.complete_bookmaker_triplets,
     owner_market_rejected_quote_rows: marketEvidence.rejected_quote_rows,
+    owner_market_valid_quote_rows: marketEvidence.valid_quote_rows,
+    owner_market_valid_quote_rows_by_provider: marketEvidence.valid_quote_rows_by_provider,
+    owner_market_complete_triplets_by_provider: marketEvidence.complete_triplets_by_provider,
+    owner_market_complete_triplets_by_bookmaker: marketEvidence.complete_triplets_by_bookmaker,
+    owner_market_incomplete_groups_missing_1: marketEvidence.incomplete_groups_missing_1,
+    owner_market_incomplete_groups_missing_x: marketEvidence.incomplete_groups_missing_x,
+    owner_market_incomplete_groups_missing_2: marketEvidence.incomplete_groups_missing_2,
+    owner_market_triplets_rejected_timestamp_spread: marketEvidence.triplets_rejected_timestamp_spread,
     report: sanitizedReport(report),
   });
 }

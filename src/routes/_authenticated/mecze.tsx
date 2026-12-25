@@ -845,7 +845,13 @@ function Mecze(){
      <span>Odczyt archiwum ucięty: {globalValidationQuery.data.owner_market_odds_match_candidates_truncated?"TAK":"nie"}</span>
      <span>Kursy po match_id meczu ODDS: {globalValidationQuery.data.owner_market_quote_rows_linked_by_odds_match_metadata}</span>
      <span>Bezpośrednio po ID fixture dostawcy: {globalValidationQuery.data.owner_market_quote_rows_linked_by_provider_fixture_id}</span>
-     <span>Odrzucone przy kontroli czasu: {globalValidationQuery.data.owner_market_rejected_quote_rows}</span>
+     <span>Wiersze 1/X/2 zaakceptowane po kontroli źródła i czasu: {globalValidationQuery.data.owner_market_valid_quote_rows}</span>
+     <span>Kompletne 1/X/2 według dostawcy: {Object.entries(globalValidationQuery.data.owner_market_complete_triplets_by_provider).map(([source,count])=>source+"="+count).join(" · ")||"brak"}</span>
+     <span>Kompletne 1/X/2 według bukmachera: {Object.entries(globalValidationQuery.data.owner_market_complete_triplets_by_bookmaker).map(([bookmaker,count])=>bookmaker+"="+count).join(" · ")||"brak"}</span>
+     <span>Akceptowane wiersze według dostawcy: {Object.entries(globalValidationQuery.data.owner_market_valid_quote_rows_by_provider).map(([source,count])=>source+"="+count).join(" · ")||"brak"}</span>
+     <span>Grupy bez kursu 1 / X / 2: {globalValidationQuery.data.owner_market_incomplete_groups_missing_1} / {globalValidationQuery.data.owner_market_incomplete_groups_missing_x} / {globalValidationQuery.data.owner_market_incomplete_groups_missing_2}</span>
+     <span>Kompletne triplet-y odrzucone przez rozrzut timestampów: {globalValidationQuery.data.owner_market_triplets_rejected_timestamp_spread}</span>
+     <span>Odrzucone wiersze przy kontroli czasu i formatu: {globalValidationQuery.data.owner_market_rejected_quote_rows}</span>
      <span>Baza ODDS: {globalValidationQuery.data.market_quote_database_available?"dostępna":"niedostępna"}</span>
      <span>Wiersze właściciela pobrane: {globalValidationQuery.data.source_rows_fetched}/{globalValidationQuery.data.source_rows_limit}</span>
      <span>Archiwum użyte wyłącznie jako historia modelu: {globalG3.shared_archive_history_rows_read}</span>

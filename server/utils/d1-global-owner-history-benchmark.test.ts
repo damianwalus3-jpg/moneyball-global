@@ -181,6 +181,67 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(market?.[2]).toBeCloseTo((1 / 4) / (1 / 2 + 1 / 3 + 1 / 4), 10);
   });
 
+  it("accepts complete G3 triplets from any named provider while keeping providers isolated", () => {
+    const kickoff = "2026-10-10T12:00:00.000Z";
+    const timestamp = "2026-10-10T10:00:00.000Z";
+    const rows = [
+      ...(["1", "X", "2"] as const).map((mapped_selection, index) => ({
+        match_id: "moviodds-fixture",
+        kickoff_at: kickoff,
+        provider: "MoviOdds",
+        bookmaker: "Pinnacle",
+        mapped_selection,
+        odds: [2, 3, 4][index]!,
+        phase: "prematch",
+        suspended: 0,
+        price_timestamp: timestamp,
+      })),
+      ...(["1", "X", "2"] as const).map((mapped_selection, index) => ({
+        match_id: "api-football-fixture",
+        kickoff_at: kickoff,
+        provider: "API-Football",
+        bookmaker: "Unibet BE",
+        mapped_selection,
+        odds: [1.9, 3.2, 4.1][index]!,
+        phase: "prematch",
+        suspended: 0,
+        price_timestamp: timestamp,
+      })),
+      ...(["1", "X", "2"] as const).map((mapped_selection, index) => ({
+        match_id: "independent-archive-fixture",
+        kickoff_at: kickoff,
+        provider: "Independent-Archive",
+        bookmaker: "Bet365",
+        mapped_selection,
+        odds: [2.1, 3.1, 3.9][index]!,
+        phase: "prematch",
+        suspended: 0,
+        price_timestamp: timestamp,
+      })),
+      { match_id: "mixed-fixture", kickoff_at: kickoff, provider: "MoviOdds", bookmaker: "Pinnacle", mapped_selection: "1", odds: 2, phase: "prematch", suspended: 0, price_timestamp: timestamp },
+      { match_id: "mixed-fixture", kickoff_at: kickoff, provider: "API-Football", bookmaker: "Pinnacle", mapped_selection: "X", odds: 3, phase: "prematch", suspended: 0, price_timestamp: timestamp },
+      { match_id: "mixed-fixture", kickoff_at: kickoff, provider: "MoviOdds", bookmaker: "Pinnacle", mapped_selection: "2", odds: 4, phase: "prematch", suspended: 0, price_timestamp: timestamp },
+    ];
+    const result = buildGlobalOwnerMarketProbabilities(rows);
+    expect(result.complete_bookmaker_triplets).toBe(3);
+    expect(result.valid_quote_rows).toBe(12);
+    expect(result.rejected_quote_rows).toBe(0);
+    expect(result.complete_triplets_by_provider).toEqual({
+      "api-football": 1,
+      "independent-archive": 1,
+      "moviodds": 1,
+    });
+    expect(result.complete_triplets_by_bookmaker).toEqual({
+      "bet365": 1,
+      "pinnacle": 1,
+      "unibet be": 1,
+    });
+    expect(result.incomplete_groups_missing_1).toBe(1);
+    expect(result.incomplete_groups_missing_x).toBe(1);
+    expect(result.incomplete_groups_missing_2).toBe(1);
+    expect(result.probabilitiesByFixture.has("mixed-fixture")).toBe(false);
+  });
+
   it("accepts historical prematch triplets up to fourteen days before kickoff", () => {
     const kickoff = "2026-10-10T12:00:00.000Z";
     const base = {

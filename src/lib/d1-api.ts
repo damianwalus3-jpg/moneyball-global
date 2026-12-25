@@ -297,6 +297,14 @@ export interface D1GlobalModelValidationResponse {
   owner_has_any_saved_market_quotes: boolean;
   owner_market_complete_bookmaker_triplets: number;
   owner_market_rejected_quote_rows: number;
+  owner_market_valid_quote_rows: number;
+  owner_market_valid_quote_rows_by_provider: Record<string, number>;
+  owner_market_complete_triplets_by_provider: Record<string, number>;
+  owner_market_complete_triplets_by_bookmaker: Record<string, number>;
+  owner_market_incomplete_groups_missing_1: number;
+  owner_market_incomplete_groups_missing_x: number;
+  owner_market_incomplete_groups_missing_2: number;
+  owner_market_triplets_rejected_timestamp_spread: number;
   market_quote_database_available: boolean;
   report: D1GlobalG3Report;
 }

@@ -890,6 +890,14 @@ export interface GlobalOwnerMarketProbabilityResult {
   probabilitiesByFixture: Map<string, [number, number, number]>;
   complete_bookmaker_triplets: number;
   rejected_quote_rows: number;
+  valid_quote_rows: number;
+  valid_quote_rows_by_provider: Record<string, number>;
+  complete_triplets_by_provider: Record<string, number>;
+  complete_triplets_by_bookmaker: Record<string, number>;
+  incomplete_groups_missing_1: number;
+  incomplete_groups_missing_x: number;
+  incomplete_groups_missing_2: number;
+  triplets_rejected_timestamp_spread: number;
 }
 
 export function buildGlobalOwnerMarketProbabilities(
@@ -897,7 +905,9 @@ export function buildGlobalOwnerMarketProbabilities(
 ): GlobalOwnerMarketProbabilityResult {
   type Quote = { selection: "1" | "X" | "2"; odds: number; timestamp: number; kickoff: number };
   const groups = new Map<string, Map<string, Quote>>();
+  const validQuoteRowsByProvider = new Map<string, number>();
   let rejected = 0;
+  let validQuoteRows = 0;
   for (const row of rows) {
     const matchId = String(row.match_id ?? "").trim();
     const provider = String(row.provider ?? "").trim().toLowerCase();
@@ -919,6 +929,8 @@ export function buildGlobalOwnerMarketProbabilities(
       rejected += 1;
       continue;
     }
+    validQuoteRows += 1;
+    validQuoteRowsByProvider.set(provider, (validQuoteRowsByProvider.get(provider) ?? 0) + 1);
     const normalizedSelection = selection as "1" | "X" | "2";
     const groupKey = JSON.stringify([matchId, provider, bookmaker]);
     const group = groups.get(groupKey) ?? new Map<string, Quote>();
@@ -930,26 +942,42 @@ export function buildGlobalOwnerMarketProbabilities(
   }
 
   const distributions = new Map<string, Array<[number, number, number]>>();
+  const completeTripletsByProvider = new Map<string, number>();
+  const completeTripletsByBookmaker = new Map<string, number>();
   let completeTriplets = 0;
+  let incompleteGroupsMissing1 = 0;
+  let incompleteGroupsMissingX = 0;
+  let incompleteGroupsMissing2 = 0;
+  let tripletsRejectedTimestampSpread = 0;
   for (const [groupKey, selections] of groups) {
     const one = selections.get("1");
     const draw = selections.get("X");
     const two = selections.get("2");
+    if (!one) incompleteGroupsMissing1 += 1;
+    if (!draw) incompleteGroupsMissingX += 1;
+    if (!two) incompleteGroupsMissing2 += 1;
     if (!one || !draw || !two) continue;
     const timestamps = [one.timestamp, draw.timestamp, two.timestamp];
     const spread = Math.max(...timestamps) - Math.min(...timestamps);
-    if (spread > 60 * 60 * 1000) continue;
+    if (spread > 60 * 60 * 1000) {
+      tripletsRejectedTimestampSpread += 1;
+      continue;
+    }
     const implied = [1 / one.odds, 1 / draw.odds, 1 / two.odds];
     const overround = implied.reduce((sum, value) => sum + value, 0);
     if (!Number.isFinite(overround) || overround <= 0) continue;
     const probabilities = implied.map(value => value / overround) as [number, number, number];
-    const matchId = JSON.parse(groupKey)[0] as string;
+    const [matchId, provider, bookmaker] = JSON.parse(groupKey) as [string, string, string];
     const values = distributions.get(matchId) ?? [];
     values.push(probabilities);
     distributions.set(matchId, values);
     completeTriplets += 1;
+    completeTripletsByProvider.set(provider, (completeTripletsByProvider.get(provider) ?? 0) + 1);
+    completeTripletsByBookmaker.set(bookmaker, (completeTripletsByBookmaker.get(bookmaker) ?? 0) + 1);
   }
 
+  const toSortedRecord = (value: Map<string, number>): Record<string, number> =>
+    Object.fromEntries([...value.entries()].sort(([left], [right]) => left.localeCompare(right)));
   const probabilitiesByFixture = new Map<string, [number, number, number]>();
   for (const [matchId, values] of distributions) {
     if (!values.length) continue;
@@ -963,6 +991,14 @@ export function buildGlobalOwnerMarketProbabilities(
     probabilitiesByFixture,
     complete_bookmaker_triplets: completeTriplets,
     rejected_quote_rows: rejected,
+    valid_quote_rows: validQuoteRows,
+    valid_quote_rows_by_provider: toSortedRecord(validQuoteRowsByProvider),
+    complete_triplets_by_provider: toSortedRecord(completeTripletsByProvider),
+    complete_triplets_by_bookmaker: toSortedRecord(completeTripletsByBookmaker),
+    incomplete_groups_missing_1: incompleteGroupsMissing1,
+    incomplete_groups_missing_x: incompleteGroupsMissingX,
+    incomplete_groups_missing_2: incompleteGroupsMissing2,
+    triplets_rejected_timestamp_spread: tripletsRejectedTimestampSpread,
   };
 }
 
