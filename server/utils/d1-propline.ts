@@ -117,6 +117,74 @@ const FREE_GLOBAL_SOCCER_SCOPES: Array<{
     competitionAliases: ["a league", "a league men", "aleague"],
     sportKeys: ["soccer_australia_aleague"],
   },
+  // Additional outside-Europe competitions that may be exposed by the live
+  // PropLine /sports catalogue. Unknown aliases are ignored; only keys actually
+  // returned active by the provider are ever queried.
+  {
+    country: "egypt",
+    competitionAliases: ["premier league", "egyptian premier league"],
+    sportKeys: ["soccer_egypt_premier_league", "soccer_egyptian_premier_league"],
+  },
+  {
+    country: "libya",
+    competitionAliases: ["premier league", "libyan premier league"],
+    sportKeys: ["soccer_libya_premier_league", "soccer_libyan_premier_league"],
+  },
+  {
+    country: "jamaica",
+    competitionAliases: ["premier league", "jamaica premier league"],
+    sportKeys: ["soccer_jamaica_premier_league", "soccer_jamaican_premier_league"],
+  },
+  {
+    country: "morocco",
+    competitionAliases: ["botola pro", "botola pro 1", "botola"],
+    sportKeys: ["soccer_morocco_botola_pro", "soccer_morocco_botola"],
+  },
+  {
+    country: "bahrain",
+    competitionAliases: ["premier league", "bahraini premier league"],
+    sportKeys: ["soccer_bahrain_premier_league", "soccer_bahraini_premier_league"],
+  },
+  {
+    country: "south africa",
+    competitionAliases: ["premier soccer league", "psl", "betway premiership"],
+    sportKeys: ["soccer_south_africa_premier_league", "soccer_south_africa_psl"],
+  },
+  {
+    country: "nigeria",
+    competitionAliases: ["premier league", "nigeria premier league", "npfl"],
+    sportKeys: ["soccer_nigeria_premier_league", "soccer_nigeria_npfl"],
+  },
+  {
+    country: "iran",
+    competitionAliases: ["persian gulf pro league", "iran pro league", "pro league"],
+    sportKeys: ["soccer_iran_pro_league", "soccer_iran_persian_gulf_pro_league"],
+  },
+  {
+    country: "iraq",
+    competitionAliases: ["stars league", "iraqi stars league"],
+    sportKeys: ["soccer_iraq_stars_league"],
+  },
+  {
+    country: "qatar",
+    competitionAliases: ["stars league", "qatar stars league"],
+    sportKeys: ["soccer_qatar_stars_league"],
+  },
+  {
+    country: "united arab emirates",
+    competitionAliases: ["pro league", "uae pro league", "adnoc pro league"],
+    sportKeys: ["soccer_uae_pro_league", "soccer_united_arab_emirates_pro_league"],
+  },
+  {
+    country: "china",
+    competitionAliases: ["super league", "chinese super league", "csl"],
+    sportKeys: ["soccer_china_superleague", "soccer_china_super_league"],
+  },
+  {
+    country: "south korea",
+    competitionAliases: ["k league 1", "k league 1 classic", "k league"],
+    sportKeys: ["soccer_korea_kleague1", "soccer_south_korea_k_league_1"],
+  },
 ];
 
 export function propLineSportAliasesForTarget(
@@ -286,7 +354,7 @@ export function parsePropLineBulkOdds(
         for (const outcome of outcomes) {
           const selection = selectionForOutcome(outcome, eventHome, eventAway);
           if (!selection || selected.has(selection)) continue;
-          const timestamp = String(outcome["last_seen_at"] ?? market["last_update"] ?? "");
+          const timestamp = String(outcome["last_seen_at"] ?? "");
           const seenAt = Date.parse(timestamp);
           if (!Number.isFinite(seenAt) || seenAt > nowMs ||
               nowMs - seenAt > SIX_HOURS_MS || seenAt + 1000 < marketUpdatedAt) continue;
