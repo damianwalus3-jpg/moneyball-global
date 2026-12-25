@@ -975,6 +975,18 @@ function Mecze(){
       ] as const).map(row=><div key={"holdout-"+row[0]} className="grid grid-cols-4 gap-2 border-b border-border/60 py-1.5 text-xs last:border-0"><span className="text-muted-foreground">{row[0]}</span><strong className="num">{row[1]}</strong><span className="num">{row[2]}</span><span className="num">{row[3]}</span></div>)}
       <div className="mt-2 text-[10px] text-muted-foreground">Próba rynkowa: walidacja {globalG3.market_implied_comparison.validation.sample} · holdout {globalG3.market_implied_comparison.untouched_holdout.sample} · źródło: zapisany wcześniej konsensus kompletnych kursów 1X2 tego właściciela.</div>
      </div>
+     <div className="mt-3 rounded-lg border border-border p-3">
+      <div className="font-semibold text-xs">Kalibracja próbna · parametr dobrany wyłącznie na development</div>
+      {globalG3.temperature_calibration_shadow.status==="COMPLETE"&&globalG3.temperature_calibration_shadow.selected_temperature!=null
+       ?<div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+        <span>Temperatura: <strong className="num text-foreground">{globalG3.temperature_calibration_shadow.selected_temperature.toFixed(2)}</strong></span>
+        <span>Log loss development: {formatG3Metric(globalG3.temperature_calibration_shadow.development_selection_metrics?.log_loss)}</span>
+        <span>ECE validation: {formatG3Metric(globalG3.temperature_calibration_shadow.validation.top_label_ece)}</span>
+        <span>ECE holdout: {formatG3Metric(globalG3.temperature_calibration_shadow.untouched_holdout.top_label_ece)}</span>
+       </div>
+       :<p className="mt-1 text-[11px] text-muted-foreground">Za mało prognoz development, aby dobrać temperaturę.</p>}
+      <p className="mt-1 text-[10px] text-muted-foreground">Shadow only: walidacja i holdout nie wybierają parametru; wynik nie jest włączony do skanera live ani głównej bramki G3.</p>
+     </div>
     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Warunki modelu: minimum 4 wcześniejsze mecze każdej drużyny, ten sam kraj i dokładne rozgrywki, wyłącznie historia sprzed kickoffu, maksymalnie {globalG3.policy.team_history_max} ostatnich spotkań na drużynę. Publiczne archiwum nie zwiększa liczby właścicielskich celów ani nie zastępuje wyników do rozliczenia.</p>
     <p className="mt-1 text-[11px] text-muted-foreground">Raport odświeżony: {when(globalValidationQuery.data.generated_at)} · źródła kursów historycznych: tylko zapisane wcześniej kursy właściciela.</p>
    </div>}
