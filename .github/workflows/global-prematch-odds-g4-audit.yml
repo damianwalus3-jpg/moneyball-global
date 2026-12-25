@@ -13,6 +13,10 @@ on:
       - "server/routes/api/d1/scan/run.post.ts"
       - "supabase/functions/_shared/domestic-league-scope.ts"
 
+  schedule:
+    # Production quote freshness audit once per hour; read-only D1 SELECT.
+    - cron: "17 * * * *"
+
   workflow_dispatch:
 
 permissions:
