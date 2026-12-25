@@ -51,6 +51,26 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     expect(result.quotes[0]?.bookmaker).toBe("Pinnacle");
   });
 
+  it("selects only the requested bookmaker triplet from Football-Data-style closing columns", () => {
+    const csv = [
+      "Date,HomeTeam,AwayTeam,B365H,B365D,B365A,PSCH,PSCD,PSCA",
+      "01/02/2025,Alpha,Beta,2.1,3.2,3.8,2.0,3.3,3.9",
+    ].join("\\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Football-Data CSV",
+      bookmaker: "Pinnacle",
+      sourceUrl: "https://football-data.example/season.csv",
+      fileName: "season.csv",
+      timeKind: "closing_before_kickoff",
+    });
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      odds_1: 2,
+      odds_x: 3.3,
+      odds_2: 3.9,
+    });
+  });
+
   it("rejects incomplete triplets and timestamped rows without actual price timestamps", () => {
     const csv = [
       "matchDate,homeTeam,awayTeam,H,D,A,price_timestamp",
