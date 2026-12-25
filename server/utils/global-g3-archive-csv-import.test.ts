@@ -32,6 +32,41 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     });
   });
 
+  it("parses TipsAudit CC-BY-4.0 Pinnacle closing triplets and rejects reversed or void records", () => {
+    const csv = [
+      "id,kickoff_utc,league,country,home,away,result,void_reason,pin_close_home,pin_close_draw,pin_close_away,record_hash,teams_reversed_after_logging",
+      "101,2026-07-01T17:00:00+00:00,Libya Premier League,Libya,Al Ahli Benghazi,Darnes,1,,1.85,3.20,4.10,abcd1234,0",
+      "102,2026-07-02T17:00:00+00:00,Libya Premier League,Libya,Alpha,Beta,2,,2.10,3.10,3.60,efgh5678,1",
+      "103,2026-07-03T17:00:00+00:00,Libya Premier League,Libya,Gamma,Delta,,postponed,2.00,3.20,3.80,ijkl9012,0",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "TipsAudit CC-BY-4.0",
+      bookmaker: "Pinnacle",
+      sourceUrl: "https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv",
+      fileName: "tipsaudit-predictions-all.csv",
+      timeKind: "closing_before_kickoff",
+    });
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      source_match_id: "101",
+      source_match_day: "2026-07-01",
+      country: "Libya",
+      competition: "Libya Premier League",
+      home_team: "Al Ahli Benghazi",
+      away_team: "Darnes",
+      provider: "TipsAudit CC-BY-4.0",
+      bookmaker: "Pinnacle",
+      price_timestamp: null,
+      odds_1: 1.85,
+      odds_x: 3.2,
+      odds_2: 4.1,
+    });
+    expect(result.rejected_rows).toEqual([
+      { row_number: 3, reason: "TIPSAUDIT_TEAMS_REVERSED" },
+      { row_number: 4, reason: "TIPSAUDIT_VOID_OR_UNSETTLED_ROW" },
+    ]);
+  });
+
   it("preserves true price timestamps and supports quoted commas and escaped quotes", () => {
     const csv = [
       "match_date,home_team,away_team,odds_1,odds_x,odds_2,price_timestamp,bookmaker",
