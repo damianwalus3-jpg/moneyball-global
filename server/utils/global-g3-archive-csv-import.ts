@@ -236,7 +236,7 @@ export function parseG3ArchiveOddsCsv(
     }
   }
   const required = ["date", "homeOdds", "drawOdds", "awayOdds"] as const;
-  const missing = required.filter(key => !columns[key]);
+  const missing: string[] = required.filter(key => !columns[key]);
   const hasSeparateTeams = Boolean(columns.home && columns.away);
   const hasCombinedMatch = Boolean(columns.match);
   if (!hasSeparateTeams && !hasCombinedMatch) missing.push("home/away-or-match");
