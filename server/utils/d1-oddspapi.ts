@@ -20,6 +20,63 @@ export interface OddsPapiAccountAccess {
  * and bookmaker access list. Missing account fields must never trigger guessed
  * defaults that could overspend the provider plan.
  */
+/**
+ * Return only a safe diagnostic code for a rejected /account response.
+ * Never return subscription IDs, bookmaker lists, API keys, or raw provider data.
+ */
+export function getOddsPapiAccountAccessFailure(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return "ODDSPAPI_ACCOUNT_RESPONSE_INVALID";
+  }
+  const account = value as Record<string, unknown>;
+  if (!Array.isArray(account["subscriptions"])) {
+    return "ODDSPAPI_ACCOUNT_SUBSCRIPTIONS_MISSING";
+  }
+  const subscriptions = account["subscriptions"].filter((item): item is Record<string, unknown> =>
+    Boolean(item) && typeof item === "object" && !Array.isArray(item),
+  );
+  const active = subscriptions.filter(item => item["is_active"] === true);
+  if (!active.length) return "ODDSPAPI_NO_ACTIVE_SUBSCRIPTION";
+
+  const currentId = String(account["current_subscription_id"] ?? "").trim();
+  let selected: Record<string, unknown> | undefined;
+  if (currentId) {
+    selected = active.find(item => String(item["subscription_id"] ?? "").trim() === currentId);
+    if (!selected) return "ODDSPAPI_CURRENT_SUBSCRIPTION_NOT_ACTIVE";
+  } else {
+    if (active.length !== 1) return "ODDSPAPI_AMBIGUOUS_ACTIVE_SUBSCRIPTIONS";
+    selected = active[0];
+  }
+  if (!selected) return "ODDSPAPI_ACTIVE_SUBSCRIPTION_NOT_SELECTED";
+  const subscriptionId = String(selected["subscription_id"] ?? currentId).trim();
+  if (!subscriptionId) return "ODDSPAPI_SUBSCRIPTION_ID_MISSING";
+
+  const price = selected["price"];
+  if (price !== null && (typeof price !== "number" || !Number.isFinite(price) || price < 0)) {
+    return "ODDSPAPI_SUBSCRIPTION_PRICE_UNVERIFIED";
+  }
+
+  const requestLimit = selected["request_limit"];
+  const requestCount = selected["request_count"];
+  if (typeof requestLimit !== "number" || !Number.isSafeInteger(requestLimit) || requestLimit <= 0 ||
+      typeof requestCount !== "number" || !Number.isSafeInteger(requestCount) ||
+      requestCount < 0 || requestCount > requestLimit) {
+    return "ODDSPAPI_SUBSCRIPTION_QUOTA_INVALID";
+  }
+
+  const bookmakers = selected["bookmakers"];
+  if (!bookmakers || typeof bookmakers !== "object" || Array.isArray(bookmakers) ||
+      !Object.keys(bookmakers as Record<string, unknown>).some(slug => slug.trim())) {
+    return "ODDSPAPI_BOOKMAKER_ACCESS_MISSING";
+  }
+
+  const sportIds = Array.isArray(selected["sport_ids"])
+    ? selected["sport_ids"].map(Number).filter(item => Number.isSafeInteger(item) && item > 0)
+    : [];
+  if (!sportIds.includes(10)) return "ODDSPAPI_SOCCER_ACCESS_NOT_INCLUDED";
+  return null;
+}
+
 export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAccess | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const account = value as Record<string, unknown>;

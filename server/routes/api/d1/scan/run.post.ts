@@ -22,7 +22,7 @@ import { buildDecisionQuoteSnapshotCoverage, findFrozenPredictionQuote, findReus
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM, GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT, GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES, globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks, summarizeGlobalBetaCountryHistoryCoverage } from "../../../../utils/d1-global-beta-analysis";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
-import { calculateOddsPapiMonthlyAppRequestLimit, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
+import { calculateOddsPapiMonthlyAppRequestLimit, getOddsPapiAccountAccessFailure, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { getOwnerVerifiedHistorySources, getOwnerVerifiedHistoryStartAt, isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
@@ -577,9 +577,10 @@ async function importOddsPapi(
     requests++;
     // OddsPapi requires at least 500 ms between calls to /account and other endpoints.
     await oddsPapiDelay(550);
+    const accountAccessFailure = getOddsPapiAccountAccessFailure(accountPayload);
     const accountAccess = resolveOddsPapiAccountAccess(accountPayload);
     if (!accountAccess) {
-      throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_QUOTA_OR_BOOKMAKERS_UNVERIFIED");
+      throw new Error(accountAccessFailure ?? "ODDSPAPI_ACTIVE_SUBSCRIPTION_QUOTA_OR_BOOKMAKERS_UNVERIFIED");
     }
     if (!accountAccess.is_free_plan) {
       // The user explicitly requested a zero-cost source. Never spend a paid

@@ -8,6 +8,7 @@ import {
   oddsPapiFixtureMatchesApp,
   oddsPapiTeamKey,
   isOddsPapiStandardSoccerMarket,
+  getOddsPapiAccountAccessFailure,
   resolveOddsPapiAccountAccess,
   calculateOddsPapiMonthlyAppRequestLimit,
   redactOddsPapiSecret,
@@ -142,6 +143,61 @@ describe("OddsPapi monthly request budget", () => {
     expect(calculateOddsPapiMonthlyAppRequestLimit(100, "90", 0)).toBe(0);
     expect(calculateOddsPapiMonthlyAppRequestLimit(100, 10, -1)).toBe(0);
     expect(calculateOddsPapiMonthlyAppRequestLimit(100, 101, 0)).toBe(0);
+  });
+});
+
+describe("OddsPapi safe account-access diagnostics", () => {
+  const validAccount = {
+    current_subscription_id: "sub-current",
+    subscriptions: [{
+      subscription_id: "sub-current",
+      is_active: true,
+      price: null,
+      request_limit: 250,
+      request_count: 10,
+      bookmakers: { pinnacle: {} },
+      sport_ids: [10],
+    }],
+  };
+
+  it("accepts a documented free soccer subscription", () => {
+    expect(getOddsPapiAccountAccessFailure(validAccount)).toBeNull();
+  });
+
+  it("distinguishes malformed account, missing active plan and inactive current plan", () => {
+    expect(getOddsPapiAccountAccessFailure(null)).toBe("ODDSPAPI_ACCOUNT_RESPONSE_INVALID");
+    expect(getOddsPapiAccountAccessFailure({})).toBe("ODDSPAPI_ACCOUNT_SUBSCRIPTIONS_MISSING");
+    expect(getOddsPapiAccountAccessFailure({ subscriptions: [] })).toBe("ODDSPAPI_NO_ACTIVE_SUBSCRIPTION");
+    expect(getOddsPapiAccountAccessFailure({
+      current_subscription_id: "sub-missing",
+      subscriptions: validAccount.subscriptions,
+    })).toBe("ODDSPAPI_CURRENT_SUBSCRIPTION_NOT_ACTIVE");
+  });
+
+  it("distinguishes missing price and invalid quota from a paid plan", () => {
+    expect(getOddsPapiAccountAccessFailure({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...validAccount.subscriptions[0], price: undefined }],
+    })).toBe("ODDSPAPI_SUBSCRIPTION_PRICE_UNVERIFIED");
+    expect(getOddsPapiAccountAccessFailure({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...validAccount.subscriptions[0], price: 19.99 }],
+    })).toBeNull();
+    expect(getOddsPapiAccountAccessFailure({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...validAccount.subscriptions[0], request_limit: undefined }],
+    })).toBe("ODDSPAPI_SUBSCRIPTION_QUOTA_INVALID");
+  });
+
+  it("distinguishes absent bookmaker access from absent soccer scope", () => {
+    expect(getOddsPapiAccountAccessFailure({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...validAccount.subscriptions[0], bookmakers: {} }],
+    })).toBe("ODDSPAPI_BOOKMAKER_ACCESS_MISSING");
+    expect(getOddsPapiAccountAccessFailure({
+      current_subscription_id: "sub-current",
+      subscriptions: [{ ...validAccount.subscriptions[0], sport_ids: [11, 12] }],
+    })).toBe("ODDSPAPI_SOCCER_ACCESS_NOT_INCLUDED");
   });
 });
 
