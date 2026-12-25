@@ -344,12 +344,27 @@ export function parsePropLineBulkOdds(
     targetByEvent.set(event, candidate.target);
   }
 
-  const excludedBooks = new Set([
-    "prizepicks", "underdog", "pick6", "kalshi", "polymarket",
-    "polymarket_us", "novig", "sxbet", "betfair_ex", "betdaq",
-    "matchbook", "smarkets", "betdex", "pred", "hyperliquid", "prophetx",
-  ]);
-  const output: PropLineQuote[] = [];
+  // Keep this list aligned with PropLine's documented bookmaker keys (not its
+  // DFS, exchange, prediction-market, copy-book, or sweepstakes entries).
+  const traditionalSportsbooks = new Set([
+    "admiralbet", "admiralbet_de", "ballybet", "bet105", "bet365", "bet9ja",
+    "bet99", "betathome", "betclic", "betclic_pt", "betmgm", "betonlineag",
+    "betparx", "betr_au", "betrivers", "betus", "betway_za", "betika",
+    "betpoint", "bovada", "caesars", "codere", "coderemx", "danskespil",
+    "draftkings", "eplay24", "eurobet", "fanatics", "fanduel", "fortuna_cz",
+    "fortuna_pl", "genybet", "germania", "hardrock", "heritage", "hollywoodbets",
+    "jazzsports", "jouezsport", "ladbrokes", "ladbrokes_be", "livescorebet",
+    "lottomatica", "lowvig", "lvbet", "marcaapuestas", "maxbet", "merkurbets",
+    "meridianbet", "merkurxbet", "miseojeu", "mozzart", "napoleon", "netbet_ro",
+    "norsktipping", "novibet", "olybet", "onexbet", "paddypower", "palmerbet",
+    "pamestoixima", "placard", "playalberta", "playnow", "playup", "pmu",
+    "psk", "sazka", "sbobet", "snai", "soccerbet", "solverde", "sportium",
+    "sportna", "sportpesa", "sportybet_ng", "starsports", "sts", "stoiximan",
+    "strendus", "superbet_pl", "superbet_ro", "supabets", "supersport", "synot",
+    "tab_au", "teapuesto", "thescorebet", "tipico", "tipp3", "tippmix",
+    "toto", "tonybet", "totalbet", "unibet", "veikkaus", "williamhill_it",
+    "winamax", "winmasters", "wplay", "youwager",
+  ]);  const output: PropLineQuote[] = [];
   for (const event of events) {
     const fixtureId = String(event["id"] ?? "").trim();
     const target = targetByEvent.get(event);
@@ -362,7 +377,9 @@ export function parsePropLineBulkOdds(
     for (const bookmaker of bookmakers) {
       const bookmakerKey = String(bookmaker["key"] ?? "").trim().toLowerCase();
       const bookmakerName = String(bookmaker["title"] ?? bookmaker["key"] ?? "").trim();
-      if (!bookmakerKey || !bookmakerName || excludedBooks.has(bookmakerKey)) continue;
+      // Fail closed: PropLine also serves exchanges, prediction markets and DFS.
+      // Only keys documented as traditional sportsbooks can supply coupon prices.
+      if (!bookmakerKey || !bookmakerName || !traditionalSportsbooks.has(bookmakerKey)) continue;
       const markets = list(bookmaker["markets"]).map(object)
         .filter((row): row is Row => row !== null)
         .filter(market => String(market["key"] ?? "").trim().toLowerCase() === "h2h");
