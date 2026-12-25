@@ -477,6 +477,8 @@ function Mecze(){
  const [g3CsvProvider,setG3CsvProvider]=useState("Footiqo CSV export");
  const [g3CsvBookmaker,setG3CsvBookmaker]=useState("1xBet");
  const [g3CsvSourceUrl,setG3CsvSourceUrl]=useState("https://footiqo.com/database/leagues/egypt-premier-league/");
+ const [g3CsvSourceCountry,setG3CsvSourceCountry]=useState("Egypt");
+ const [g3CsvSourceCompetition,setG3CsvSourceCompetition]=useState("Premier League");
  const [g3CsvTimeKind,setG3CsvTimeKind]=useState<"timestamped"|"closing_before_kickoff">("closing_before_kickoff");
  const [g3CsvClosingConfirmed,setG3CsvClosingConfirmed]=useState(false);
  const [g3CsvImportBusy,setG3CsvImportBusy]=useState(false);
@@ -559,6 +561,8 @@ function Mecze(){
     bookmaker:g3CsvBookmaker.trim(),
     source_url:g3CsvSourceUrl.trim(),
     time_kind:g3CsvTimeKind,
+    source_country:g3CsvSourceCountry.trim()||undefined,
+    source_competition:g3CsvSourceCompetition.trim()||undefined,
     confirmed_closing_semantics:g3CsvClosingConfirmed,
    });
    setG3CsvImportResult(result);
@@ -866,6 +870,12 @@ function Mecze(){
       </label>
       <label className="text-xs sm:col-span-2">Adres strony źródłowej (https)
        <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvSourceUrl} onChange={event=>setG3CsvSourceUrl(event.target.value)} placeholder="https://..."/>
+      </label>
+      <label className="text-xs">Kraj (jeśli nie ma go w CSV)
+       <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvSourceCountry} onChange={event=>setG3CsvSourceCountry(event.target.value)} placeholder="np. Egypt"/>
+      </label>
+      <label className="text-xs">Rozgrywki (jeśli nie ma ich w CSV)
+       <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvSourceCompetition} onChange={event=>setG3CsvSourceCompetition(event.target.value)} placeholder="np. Premier League"/>
       </label>
       <label className="text-xs sm:col-span-2">Plik CSV
        <input className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm" type="file" accept=".csv,text/csv" onChange={event=>{setG3CsvFile(event.target.files?.[0]??null);setG3CsvImportResult(null);}}/>
