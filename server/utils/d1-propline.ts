@@ -67,6 +67,8 @@ function countryKey(value: unknown): string {
     "united states of america": "united states",
     "brasil": "brazil",
     "saudi": "saudi arabia",
+    "uae": "united arab emirates",
+    "u a e": "united arab emirates",
     "korea republic": "south korea",
   };
   return aliases[name] ?? name;
