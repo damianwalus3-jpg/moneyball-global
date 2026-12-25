@@ -3,6 +3,7 @@ import { handleD1ScheduledResults, type D1ScheduledController } from "../utils/d
 import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-results-sync";
 import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
+import { runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
 
 interface CloudflareScheduledHookPayload {
@@ -36,5 +37,24 @@ export default definePlugin((nitroApp) => {
       return;
     }
     await handleD1ScheduledResults(event.controller, event.env);
+    // One bounded G3 history step after the normal result pipeline. The
+    // importer checks the configured key, exactly one active owner, FREE
+    // OddsPapi plan and monthly discovery budget before making provider calls.
+    if (event.controller.cron === "*/30 * * * *") {
+      // Do not delay verified-result processing or exceed the scheduled
+      // request's foreground budget; Cloudflare keeps this bounded task alive.
+      event.context.waitUntil(
+        runD1ScheduledGlobalG3OddsPapiStep(event.env)
+          .then(progress => {
+            console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(progress));
+          })
+          .catch(error => {
+            console.error(
+              "[moneyball-global-g3-oddspapi-scheduled] failed",
+              error instanceof Error ? error.message.slice(0, 180) : "UNKNOWN_ERROR",
+            );
+          }),
+      );
+    }
   });
 });
