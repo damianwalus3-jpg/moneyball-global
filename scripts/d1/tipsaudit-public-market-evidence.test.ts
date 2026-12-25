@@ -105,8 +105,8 @@ describe("TipsAudit CC-BY public historical 1X2 source", () => {
   it("parses the immutable snapshot manifest and selects only a snapshot before kickoff", () => {
     const manifest = [
       "snapshot_utc,sha256,predictions,ots",
-      "2026-10-10T05:40:01Z,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,100,data/track-2026-10-10T05-40-01Z.json.ots",
-      "2026-10-11T05:40:01Z,1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,110,data/track-2026-10-11T05-40-01Z.json.ots",
+      "2026-10-10T05-40-01Z,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,100,data/track-2026-10-10T05-40-01Z.json.ots",
+      "2026-10-11T05-40-01Z,1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,110,data/track-2026-10-11T05-40-01Z.json.ots",
     ].join("\n");
     const rows = parseTipsAuditManifestCsv(manifest);
     expect(rows).toHaveLength(2);
