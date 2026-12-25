@@ -153,6 +153,67 @@ export default defineHandler(async (event) => {
 
   const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
 
+  // Public health exposes only aggregate G3 archive-import progress. Owner
+  // identifiers and the serialized D1 import plan are never returned.
+  let globalG3OddsHistoryImport: Record<string, unknown> = {
+    status: "unavailable",
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        globalG3OddsHistoryImport = {
+          status: "skipped",
+          reason: owners.length === 0 ? "no_active_owner" : "single_owner_safety_guard",
+          active_owners_seen: owners.length,
+        };
+      } else {
+        const dataset = "oddspapi_g3_history_v1:" + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,imported_rows,expected_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string;
+          imported_rows: number;
+          expected_rows: number;
+          updated_at: string | null;
+        }>();
+        let plan: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            plan = parsed as Record<string, unknown>;
+          }
+        } catch {
+          plan = {};
+        }
+        const stats = plan["stats"] && typeof plan["stats"] === "object" && !Array.isArray(plan["stats"])
+          ? plan["stats"] as Record<string, unknown>
+          : {};
+        globalG3OddsHistoryImport = {
+          status: String(row?.status ?? "not_started"),
+          phase: String(plan["phase"] ?? "not_started"),
+          targets: Array.isArray(plan["targets"]) ? plan["targets"].length : 0,
+          tournaments_total: Array.isArray(plan["tournaments"]) ? plan["tournaments"].length : 0,
+          tournaments_queried: Number(stats["tournaments_queried"] ?? 0),
+          target_fixtures_matched: Number(stats["target_fixtures_matched"] ?? 0),
+          historical_fixtures_total: Array.isArray(plan["fixtures"]) ? plan["fixtures"].length : 0,
+          historical_fixtures_queried: Number(stats["historical_fixtures_queried"] ?? 0),
+          fixtures_with_triplets: Number(stats["fixtures_with_triplets"] ?? 0),
+          fixtures_without_triplets: Number(stats["fixtures_without_triplets"] ?? 0),
+          quotes_saved: Number(stats["quotes_saved"] ?? row?.imported_rows ?? 0),
+          provider_errors: Number(stats["provider_errors"] ?? 0),
+          updated_at: row?.updated_at ?? null,
+        };
+      }
+    } catch {
+      globalG3OddsHistoryImport = { status: "unavailable" };
+    }
+  }
+
   // These markers are only written after source-ID/count verification and a clean FK check.
   // Read them from each database so health does not confuse "schema ready" with "data imported".
   const [coreImport, predictionsAImport, predictionsBImport, oddsDependenciesImport, providerOddsImport] =
@@ -374,6 +435,7 @@ export default defineHandler(async (event) => {
     schema_ready: schemaReady,
     databases,
     openfootball_archive: openFootballArchive,
+    global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,
     highlightly_results_sync: highlightlyResultsSync,
