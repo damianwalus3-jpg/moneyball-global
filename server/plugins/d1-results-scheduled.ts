@@ -41,8 +41,20 @@ export default definePlugin((nitroApp) => {
     // importer checks the configured key, exactly one active owner, FREE
     // OddsPapi plan and monthly discovery budget before making provider calls.
     if (event.controller.cron === "*/30 * * * *") {
-      const progress = await runD1ScheduledGlobalG3OddsPapiStep(event.env);
-      console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(progress));
+      // Do not delay verified-result processing or exceed the scheduled
+      // request's foreground budget; Cloudflare keeps this bounded task alive.
+      event.context.waitUntil(
+        runD1ScheduledGlobalG3OddsPapiStep(event.env)
+          .then(progress => {
+            console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(progress));
+          })
+          .catch(error => {
+            console.error(
+              "[moneyball-global-g3-oddspapi-scheduled] failed",
+              error instanceof Error ? error.message.slice(0, 180) : "UNKNOWN_ERROR",
+            );
+          }),
+      );
     }
   });
 });
