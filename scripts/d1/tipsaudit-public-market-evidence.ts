@@ -30,6 +30,10 @@ export interface TipsAuditMarketCandidate {
   source_kickoff_at: string;
   snapshot_day: string;
   pin_open: [number, number, number];
+  country: string;
+  league: string;
+  home: string;
+  away: string;
   split: "development" | "validation" | "untouched_holdout";
 }
 
@@ -251,6 +255,10 @@ export function matchTipsAuditRowsToGlobalTargets(
       source_kickoff_at: source.kickoff_utc,
       snapshot_day: snapshotDayForKickoff(Date.parse(source.kickoff_utc)),
       pin_open: [source.pin_open_home, source.pin_open_draw, source.pin_open_away],
+      country: source.country,
+      league: source.league,
+      home: source.home,
+      away: source.away,
       split: splitByTarget.get(target.id) ?? "development",
     }));
 
@@ -270,4 +278,140 @@ export function matchTipsAuditRowsToGlobalTargets(
     snapshot_days_required: new Set(candidates.map(candidate => candidate.snapshot_day)).size,
     candidates,
   };
+}
+
+export interface TipsAuditManifestSnapshot {
+  snapshot_at: string;
+  sha256: string;
+  predictions: number;
+  json_path: string;
+  ots_path: string;
+}
+
+export interface TipsAuditSnapshotVerification {
+  verified: boolean;
+  reason:
+    | "VERIFIED"
+    | "SNAPSHOT_HASH_MISMATCH"
+    | "SNAPSHOT_JSON_INVALID"
+    | "SNAPSHOT_NOT_PRE_KICKOFF"
+    | "SNAPSHOT_ROW_NOT_FOUND"
+    | "SNAPSHOT_RECORD_HASH_MISMATCH"
+    | "SNAPSHOT_FIXTURE_IDENTITY_MISMATCH"
+    | "SNAPSHOT_NOT_LOGGED_PRE_KICKOFF"
+    | "SNAPSHOT_PRICE_FILLED_AFTER_KICKOFF";
+  snapshot_at: string | null;
+  snapshot_sha256: string;
+  ots_path: string;
+}
+
+export function parseTipsAuditManifestCsv(csv: string): TipsAuditManifestSnapshot[] {
+  const parsed = parseCsv(csv);
+  if (parsed.length < 2) throw new Error("TIPSAUDIT_MANIFEST_EMPTY");
+  const headers = parsed[0]!.map(value => value.trim().toLowerCase());
+  const index = new Map(headers.map((header, i) => [header, i]));
+  const required = ["snapshot_utc", "sha256", "predictions", "ots"];
+  const missing = required.filter(header => !index.has(header));
+  if (missing.length) throw new Error("TIPSAUDIT_MANIFEST_COLUMNS_MISSING:" + missing.join(","));
+  const rows: TipsAuditManifestSnapshot[] = [];
+  for (let rowIndex = 1; rowIndex < parsed.length; rowIndex += 1) {
+    const cells = parsed[rowIndex]!;
+    const get = (name: string) => String(cells[index.get(name)!] ?? "").trim();
+    const snapshotAt = get("snapshot_utc");
+    const sha256 = get("sha256").toLowerCase();
+    const predictions = Number(get("predictions"));
+    const otsPath = get("ots");
+    const jsonPath = otsPath.endsWith(".ots") ? otsPath.slice(0, -4) : "";
+    if (!Number.isFinite(Date.parse(snapshotAt)) || !/^[a-f0-9]{64}$/.test(sha256) ||
+        !Number.isSafeInteger(predictions) || predictions < 0 ||
+        !jsonPath.startsWith("data/track-") || !jsonPath.endsWith(".json")) continue;
+    rows.push({
+      snapshot_at: snapshotAt,
+      sha256,
+      predictions,
+      json_path: jsonPath,
+      ots_path: otsPath,
+    });
+  }
+  return rows.sort((a, b) => Date.parse(a.snapshot_at) - Date.parse(b.snapshot_at));
+}
+
+export function latestTipsAuditSnapshotBeforeKickoff(
+  manifest: TipsAuditManifestSnapshot[],
+  kickoffAt: string,
+): TipsAuditManifestSnapshot | null {
+  const kickoff = Date.parse(kickoffAt);
+  if (!Number.isFinite(kickoff)) return null;
+  const eligible = manifest.filter(row => Date.parse(row.snapshot_at) < kickoff);
+  return eligible.at(-1) ?? null;
+}
+
+function sha256Hex(value: string): Promise<string> {
+  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)).then(digest =>
+    Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")
+  );
+}
+
+export async function verifyTipsAuditPreKickoffSnapshot(input: {
+  candidate: TipsAuditMarketCandidate;
+  manifest: TipsAuditManifestSnapshot;
+  snapshot_json: string;
+}): Promise<TipsAuditSnapshotVerification> {
+  const { candidate, manifest, snapshot_json } = input;
+  const base = {
+    snapshot_at: null as string | null,
+    snapshot_sha256: manifest.sha256,
+    ots_path: manifest.ots_path,
+  };
+  if (await sha256Hex(snapshot_json) !== manifest.sha256) {
+    return { verified: false, reason: "SNAPSHOT_HASH_MISMATCH", ...base };
+  }
+  let snapshot: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(snapshot_json);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("unexpected snapshot shape");
+    }
+    snapshot = parsed as Record<string, unknown>;
+  } catch {
+    return { verified: false, reason: "SNAPSHOT_JSON_INVALID", ...base };
+  }
+  const generatedAt = String(snapshot["generated_at"] ?? "");
+  const generatedAtMs = Date.parse(generatedAt);
+  const kickoffMs = Date.parse(candidate.kickoff_at);
+  if (!Number.isFinite(generatedAtMs) || !Number.isFinite(kickoffMs) || generatedAtMs >= kickoffMs) {
+    return { verified: false, reason: "SNAPSHOT_NOT_PRE_KICKOFF", ...base };
+  }
+  const predictions = Array.isArray(snapshot["predictions"]) ? snapshot["predictions"] : [];
+  const row = predictions.find(value =>
+    Boolean(value) && typeof value === "object" && !Array.isArray(value) &&
+    String((value as Record<string, unknown>)["id"] ?? "") === candidate.source_id
+  ) as Record<string, unknown> | undefined;
+  if (!row) return { verified: false, reason: "SNAPSHOT_ROW_NOT_FOUND", ...base };
+  if (String(row["hash"] ?? "").toLowerCase() !== candidate.record_hash) {
+    return { verified: false, reason: "SNAPSHOT_RECORD_HASH_MISMATCH", ...base };
+  }
+  const fixtureMatches =
+    Date.parse(String(row["kickoff_utc"] ?? "")) === Date.parse(candidate.source_kickoff_at) &&
+    normalize(row["league"]) === normalize(candidate.league) &&
+    normalize(row["country"]) === normalize(candidate.country) &&
+    normalize(row["home"]) === normalize(candidate.home) &&
+    normalize(row["away"]) === normalize(candidate.away);
+  if (!fixtureMatches) {
+    return { verified: false, reason: "SNAPSHOT_FIXTURE_IDENTITY_MISMATCH", ...base };
+  }
+  const loggedBeforeKickoff = row["logged_before_kickoff"] === true ||
+    row["logged_before_kickoff"] === 1 ||
+    String(row["logged_before_kickoff"] ?? "").trim() === "1";
+  if (!loggedBeforeKickoff) {
+    return { verified: false, reason: "SNAPSHOT_NOT_LOGGED_PRE_KICKOFF", ...base };
+  }
+  const filledAt = String(row["pin_filled_at_utc"] ?? "").trim();
+  if (filledAt) {
+    const filledAtMs = Date.parse(filledAt);
+    if (!Number.isFinite(filledAtMs) || filledAtMs >= kickoffMs) {
+      return { verified: false, reason: "SNAPSHOT_PRICE_FILLED_AFTER_KICKOFF", ...base };
+    }
+  }
+  return { verified: true, reason: "VERIFIED", snapshot_at: generatedAt, snapshot_sha256: manifest.sha256, ots_path: manifest.ots_path };
 }
