@@ -28,6 +28,7 @@ import { getOwnerVerifiedHistorySources, getOwnerVerifiedHistoryStartAt, isEligi
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../../../src/lib/time";
+import { parsePropLineBulkOdds, selectPropLineSportKeys } from "../../../../utils/d1-propline";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -834,6 +835,190 @@ async function importOddsPapi(
     };
   }
 }
+type PropLineImportStats = {
+  status: "imported" | "no_key" | "no_quotes" | "no_supported_scope" | "provider_error";
+  requests: number;
+  sports_checked: number;
+  provider_fixtures: number;
+  matched_fixtures: number;
+  fixtures_with_quotes: number;
+  quotes_saved: number;
+  bookmakers_with_quotes: number;
+  bookmaker_names: string[];
+  error?: string;
+};
+
+const PROPLINE_BASE_URL = "https://api.prop-line.com/v1";
+
+async function fetchPropLinePayload(path: string, apiKey: string): Promise<unknown> {
+  const response = await fetch(PROPLINE_BASE_URL + path, {
+    headers: {
+      Accept: "application/json",
+      "X-API-Key": apiKey,
+    },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok || payload == null) {
+    // Never echo request URLs, headers or credentials into the scan summary.
+    throw new Error("PROPLINE_HTTP_" + response.status);
+  }
+  return payload;
+}
+
+function proplineList(value: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(value)) return value.filter(
+    (item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item),
+  );
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const row = value as Record<string, unknown>;
+    for (const key of ["events", "sports", "data", "results"]) {
+      if (Array.isArray(row[key])) return (row[key] as unknown[]).filter(
+        (item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item),
+      );
+    }
+  }
+  return [];
+}
+
+/**
+ * Optional GLOBAL-only odds fallback. PropLine's free tier supplies bulk soccer
+ * odds with a published 1,000-request/day cap. We make one bulk request per
+ * supported competition, honour source timestamps, and never query the browser
+ * or expose the API key. No historic line-history endpoint is used on Free.
+ */
+async function importPropLine(
+  apiKey: string,
+  matches: MatchRow[],
+  oddsDb: D1DatabaseBinding,
+): Promise<PropLineImportStats> {
+  const empty: PropLineImportStats = {
+    status: "no_quotes",
+    requests: 0,
+    sports_checked: 0,
+    provider_fixtures: 0,
+    matched_fixtures: 0,
+    fixtures_with_quotes: 0,
+    quotes_saved: 0,
+    bookmakers_with_quotes: 0,
+    bookmaker_names: [],
+  };
+  if (!apiKey.trim()) return { ...empty, status: "no_key" };
+  const eligibleMatches = matches.filter(match => isUpcomingPreMatchFixture(match.status, match.kickoff_at));
+  if (!eligibleMatches.length) return empty;
+
+  let requests = 0;
+  try {
+    const sportsPayload = await fetchPropLinePayload("/sports", apiKey);
+    requests++;
+    const sports = proplineList(sportsPayload).map(row => ({
+      key: String(row["key"] ?? ""),
+      title: typeof row["title"] === "string" ? row["title"] : undefined,
+      active: row["active"] !== false,
+    }));
+    const bySport = selectPropLineSportKeys(sports, eligibleMatches);
+    if (!bySport.size) return { ...empty, status: "no_supported_scope", requests };
+
+    const columns = [
+      "id", "owner_id", "match_id", "provider", "provider_fixture_id", "bookmaker",
+      "sport", "market_group_id", "market_id", "market_name", "selection_id",
+      "selection_label", "selection_side", "selection_line", "selection_handicap",
+      "odds", "suspended", "phase", "price_timestamp", "provider_polled_at",
+      "captured_at", "raw_quote", "mapped_market", "mapped_selection",
+    ];
+    const statements: ReturnType<D1DatabaseBinding["prepare"]>[] = [];
+    const matchedTargets = new Set<string>();
+    const quoteFixtures = new Set<string>();
+    const bookmakerNames = new Set<string>();
+    let providerFixtures = 0;
+    let quoteCount = 0;
+    let sportsChecked = 0;
+
+    for (const [sportKey, sportTargets] of bySport.entries()) {
+      // The endpoint is a one-call bulk snapshot for all upcoming games in the
+      // competition. A 30-minute server freshness filter avoids pulling stale boards.
+      const payload = await fetchPropLinePayload(
+        "/sports/" + encodeURIComponent(sportKey) + "/odds?markets=h2h&max_age=1800",
+        apiKey,
+      );
+      requests++;
+      sportsChecked++;
+      const capturedAt = new Date().toISOString();
+      const parsed = parsePropLineBulkOdds(payload, sportTargets, sportKey, Date.parse(capturedAt));
+      const events = proplineList(payload);
+      providerFixtures += events.length;
+      for (const quote of parsed) {
+        const match = sportTargets.find(row => row.id === quote.matchId);
+        if (!match) continue;
+        const id = await stableOddsQuoteId({
+          provider: "PropLine",
+          fixtureId: quote.fixtureId,
+          bookmaker: quote.bookmaker,
+          marketGroupId: quote.marketId,
+          marketId: quote.marketId,
+          mappedMarket: "1X2",
+          mappedSelection: quote.selection,
+        });
+        const rawQuote = JSON.stringify({
+          source: "PropLine free soccer odds API",
+          source_url: "https://prop-line.com/soccer-odds-api",
+          sport_key: quote.sportKey,
+          event_id: quote.fixtureId,
+          bookmaker_key: quote.bookmakerKey,
+          bookmaker: quote.bookmaker,
+          market_key: quote.marketId,
+          selection: quote.selection,
+          source_timestamps: quote.raw,
+          observed_at: capturedAt,
+        });
+        statements.push(oddsDb.prepare(
+          "INSERT INTO provider_odds (" + columns.join(",") + ") VALUES (" +
+            columns.map(() => "?").join(",") + ") " +
+            "ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,match_id=excluded.match_id," +
+            "provider_fixture_id=excluded.provider_fixture_id,bookmaker=excluded.bookmaker," +
+            "market_name=excluded.market_name,selection_id=excluded.selection_id," +
+            "selection_label=excluded.selection_label,selection_side=excluded.selection_side," +
+            "odds=excluded.odds,suspended=excluded.suspended,phase=excluded.phase," +
+            "price_timestamp=excluded.price_timestamp,provider_polled_at=excluded.provider_polled_at," +
+            "captured_at=excluded.captured_at,raw_quote=excluded.raw_quote," +
+            "mapped_market=excluded.mapped_market,mapped_selection=excluded.mapped_selection",
+        ).bind(
+          id, match.owner_id, match.id, "PropLine", quote.fixtureId, quote.bookmaker,
+          "soccer", quote.marketId, quote.marketId, quote.marketName,
+          quote.selectionId, quote.selectionLabel, quote.selection, null, null,
+          quote.odds, 0, "prematch", quote.priceTimestamp, capturedAt, capturedAt,
+          rawQuote, "1X2", quote.selection,
+        ));
+        matchedTargets.add(match.id);
+        quoteFixtures.add(match.id);
+        bookmakerNames.add(quote.bookmaker);
+        quoteCount++;
+      }
+    }
+
+    await runD1StatementBatches(oddsDb, statements, { batchSize: 40, pauseMs: 100 });
+    return {
+      status: quoteCount > 0 ? "imported" : "no_quotes",
+      requests,
+      sports_checked: sportsChecked,
+      provider_fixtures: providerFixtures,
+      matched_fixtures: matchedTargets.size,
+      fixtures_with_quotes: quoteFixtures.size,
+      quotes_saved: quoteCount,
+      bookmakers_with_quotes: bookmakerNames.size,
+      bookmaker_names: [...bookmakerNames].sort(),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "PROPLINE_PROVIDER_ERROR";
+    return {
+      ...empty,
+      status: "provider_error",
+      requests,
+      error: /^PROPLINE_(?:HTTP_\d+|PROVIDER_ERROR)$/.test(message) ? message : "PROPLINE_PROVIDER_ERROR",
+    };
+  }
+}
+
 async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[]):Promise<Map<string,QuoteRow[]>>{
   const output=new Map<string,QuoteRow[]>();
   const capturedSince=new Date(Date.now()-SIX_HOURS).toISOString();
@@ -1249,7 +1434,9 @@ export default defineHandler(async(event)=>{
     let apiAccount:ApiFootballAccountStatus|null=browserApiAccount;
     let importDiagnostic:OddsImportStats|null=null;
     let oddsProviderStats:OddsPapiImportStats|null=null;
+    let propLineProviderStats:PropLineImportStats|null=null;
     const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
+    const propLineApiKeyConfigured=globalAnalysisOnly&&Boolean(env.PROPLINE_API_KEY?.trim());
     if(browserMode&&globalAnalysisOnly&&browserFixtureError){
       // A deliberately skipped odds feed must never hide a real fixture-provider
       // failure. Keep the fixture failure visible while the scan uses FootyNomad.
@@ -1343,9 +1530,9 @@ export default defineHandler(async(event)=>{
     // The fallback is fixture-scoped and is also triggered when a likely pick has
     // no exact market/selection price or no source clears the +3% EV requirement.
     let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
-    const matchesNeedingOddsFallback:MatchRow[]=[];
-    if(oddsPapiKeyConfigured){
-      for(const match of matches){
+    const findMatchesNeedingOddsFallback=(candidates:MatchRow[]):MatchRow[]=>{
+      const output:MatchRow[]=[];
+      for(const match of candidates){
         if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
         const available=quotes.get(match.id)??[];
         const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
@@ -1363,11 +1550,25 @@ export default defineHandler(async(event)=>{
             ((Number(pick.probability)/100)*Number(quote.odds)-1)*100+Number.EPSILON>=3
           );
         });
-        if(needsMarketPrice||!available.length)matchesNeedingOddsFallback.push(match);
+        if(needsMarketPrice||!available.length)output.push(match);
       }
+      return output;
+    };
+    let matchesNeedingOddsFallback=(oddsPapiKeyConfigured||propLineApiKeyConfigured)
+      ?findMatchesNeedingOddsFallback(matches)
+      :[];
+    // PropLine is an optional zero-cost GLOBAL source. It is queried first so
+    // an exhausted OddsPapi monthly quota cannot prevent a second provider from
+    // supplying a fresh exact 1X2 triplet.
+    if(propLineApiKeyConfigured&&matchesNeedingOddsFallback.length>0){
+      propLineProviderStats=await importPropLine(env.PROPLINE_API_KEY!,matchesNeedingOddsFallback,oddsDb);
+      quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     }
-    if(matchesNeedingOddsFallback.length>0){
-      oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY!,day,matchesNeedingOddsFallback,db,oddsDb);
+    const matchesStillNeedingOddsPapi=oddsPapiKeyConfigured
+      ?findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
+      :[];
+    if(matchesStillNeedingOddsPapi.length>0){
+      oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY!,day,matchesStillNeedingOddsPapi,db,oddsDb);
       quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     }else if(oddsPapiKeyConfigured){
       oddsProviderStats={
@@ -1752,6 +1953,15 @@ export default defineHandler(async(event)=>{
           +"; brak znaczników czasu: "+oddsProviderStats.missing_timestamps
           +"; zapytania dostawcy: "+oddsProviderStats.requests
           +(oddsProviderStats.error?"; błąd: "+oddsProviderStats.error:""):"")
+        +(propLineProviderStats?"; PropLine Free: "+propLineProviderStats.status
+          +"; ligi sprawdzone: "+propLineProviderStats.sports_checked
+          +"; mecze dostawcy: "+propLineProviderStats.provider_fixtures
+          +"; dopasowane mecze: "+propLineProviderStats.matched_fixtures
+          +"; mecze z kursami: "+propLineProviderStats.fixtures_with_quotes
+          +"; bukmacherzy: "+propLineProviderStats.bookmaker_names.join(", ")
+          +"; zapisane kursy: "+propLineProviderStats.quotes_saved
+          +"; zapytania: "+propLineProviderStats.requests
+          +(propLineProviderStats.error?"; błąd: "+propLineProviderStats.error:""):"")
         +(apiFootballPredictionStats
           ?"; niezależne prognozy API-Football Pro: dostępne="+apiFootballPredictionStats.forecasts_available
             +"; bez danych="+apiFootballPredictionStats.no_data
