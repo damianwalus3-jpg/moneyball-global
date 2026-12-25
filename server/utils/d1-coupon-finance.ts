@@ -270,6 +270,7 @@ export function buildD1GlobalCouponSettlementIntegrityQuery(): string {
     " (SELECT COUNT(*) FROM global_leg_rollup WHERE actual_legs>0 AND terminal_legs=actual_legs) AS global_coupons_with_all_terminal_legs," +
     " (SELECT COUNT(*) FROM dual_source_global_results) AS global_coupon_matches_with_verified_dual_source_result," +
     " (SELECT COUNT(*) FROM recent_global_settlements) AS global_official_settlements_24h," +
+    " (SELECT COUNT(*) FROM recent_global_settlements WHERE actual_legs>0 AND terminal_legs=actual_legs) AS global_settlements_with_all_terminal_legs_24h," +
     " (SELECT COUNT(*) FROM recent_global_settlements WHERE status='won' AND return_count=1 AND potential_return IS NOT NULL AND stake IS NOT NULL AND return_amount>=0 AND (stake=0 OR return_amount>stake) AND ABS(return_amount-potential_return)<=0.01) AS global_won_coupons_with_one_correct_return_24h," +
     " (SELECT COUNT(*) FROM recent_global_settlements WHERE status IN ('void','cancelled','canceled') AND ((stake=0 AND return_count=0 AND ABS(return_amount)<=0.01) OR (stake>0 AND return_count=1 AND ABS(return_amount-stake)<=0.01))) AS global_void_coupons_with_correct_refund_24h," +
     " (SELECT COUNT(*) FROM recent_global_settlements WHERE status='lost' AND return_count=0) AS global_lost_coupons_without_return_24h," +
