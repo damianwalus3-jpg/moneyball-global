@@ -9,6 +9,7 @@ import {
 
 const target: PropLineTarget = {
   id: "owner-match-1",
+  owner_id: "owner-1",
   country: "United States",
   competition: "MLS",
   home_team: "Inter Miami",
@@ -95,21 +96,21 @@ describe("PropLine bulk 1X2 matching", () => {
     const incomplete = {
       ...baseEvent,
       bookmakers: [{
-        ...baseEvent.bookmakers[0],
+        ...baseEvent.bookmakers[0]!,
         markets: [{
-          ...baseEvent.bookmakers[0].markets[0],
-          outcomes: baseEvent.bookmakers[0].markets[0].outcomes.slice(0, 2),
+          ...baseEvent.bookmakers[0]!.markets[0]!,
+          outcomes: baseEvent.bookmakers[0]!.markets[0]!.outcomes.slice(0, 2),
         }],
       }],
     };
     const stale = {
       ...baseEvent,
       bookmakers: [{
-        ...baseEvent.bookmakers[0],
+        ...baseEvent.bookmakers[0]!,
         markets: [{
-          ...baseEvent.bookmakers[0].markets[0],
+          ...baseEvent.bookmakers[0]!.markets[0]!,
           last_update: "2026-12-25T10:00:00.000Z",
-          outcomes: baseEvent.bookmakers[0].markets[0].outcomes.map(outcome => ({
+          outcomes: baseEvent.bookmakers[0]!.markets[0]!.outcomes.map(outcome => ({
             ...outcome,
             last_seen_at: "2026-12-25T10:00:00.000Z",
           })),
@@ -123,10 +124,10 @@ describe("PropLine bulk 1X2 matching", () => {
     const noOutcomeTimestamp = {
       ...baseEvent,
       bookmakers: [{
-        ...baseEvent.bookmakers[0],
+        ...baseEvent.bookmakers[0]!,
         markets: [{
-          ...baseEvent.bookmakers[0].markets[0],
-          outcomes: baseEvent.bookmakers[0].markets[0].outcomes.map(({ last_seen_at, ...outcome }) => outcome),
+          ...baseEvent.bookmakers[0]!.markets[0]!,
+          outcomes: baseEvent.bookmakers[0]!.markets[0]!.outcomes.map(({ last_seen_at, ...outcome }) => outcome),
         }],
       }],
     };
@@ -137,8 +138,8 @@ describe("PropLine bulk 1X2 matching", () => {
     const event = {
       ...baseEvent,
       bookmakers: [
-        { ...baseEvent.bookmakers[0], key: "prizepicks", title: "PrizePicks" },
-        { ...baseEvent.bookmakers[0], key: "kalshi", title: "Kalshi" },
+        { ...baseEvent.bookmakers[0]!, key: "prizepicks", title: "PrizePicks" },
+        { ...baseEvent.bookmakers[0]!, key: "kalshi", title: "Kalshi" },
       ],
     };
     expect(parsePropLineBulkOdds([event], [target], "soccer_mls", now)).toEqual([]);
