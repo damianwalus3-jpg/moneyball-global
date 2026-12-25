@@ -139,7 +139,7 @@ export function parseG3ArchiveOddsCsv(
   if (!options.provider.trim() || !options.bookmaker.trim() || !options.sourceUrl.trim()) {
     throw new Error("CSV_SOURCE_METADATA_REQUIRED");
   }
-  if (!/^https?:\/\//i.test(options.sourceUrl.trim())) throw new Error("CSV_SOURCE_URL_INVALID");
+  if (!/^https:\/\//i.test(options.sourceUrl.trim())) throw new Error("CSV_SOURCE_URL_INVALID");
   if (options.timeKind !== "timestamped" && options.timeKind !== "closing_before_kickoff") {
     throw new Error("CSV_TIME_KIND_INVALID");
   }
