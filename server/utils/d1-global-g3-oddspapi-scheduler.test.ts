@@ -4,6 +4,7 @@ import {
   getGlobalG3SchedulerStateDataset,
   runD1ScheduledGlobalG3OddsPapiStep,
   saveGlobalG3SchedulerState,
+  resolveGlobalG3ScheduledFailureReason,
   selectGlobalG3ScheduledImportAction,
 } from "./d1-global-g3-oddspapi-scheduler";
 
@@ -61,6 +62,22 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
     });
     expect(JSON.stringify(bindings)).not.toContain("ODDSPAPI_API_KEY");
     expect(bindings[4]).toBe("blocked");
+  });
+
+  it("prefers the redacted importer message over a generic wrapper error code", () => {
+    expect(resolveGlobalG3ScheduledFailureReason({
+      error: "ODDSPAPI_G3_IMPORT_FAILED",
+      message: "ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED",
+    })).toBe("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
+    expect(resolveGlobalG3ScheduledFailureReason({
+      error: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
+      message: "secondary detail",
+    })).toBe("ODDSPAPI_PAID_PLAN_NOT_ALLOWED");
+    expect(resolveGlobalG3ScheduledFailureReason({})).toBe("ODDSPAPI_G3_STEP_FAILED");
+    expect(resolveGlobalG3ScheduledFailureReason({
+      error: "ODDSPAPI_G3_IMPORT_FAILED",
+      message: "x".repeat(200),
+    })).toHaveLength(120);
   });
 
   it("does not touch D1 or make provider calls when the API key is absent", async () => {
