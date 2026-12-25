@@ -79,7 +79,7 @@ describe("aggregate-only GLOBAL coupon settlement integrity query", () => {
     expect(projection).toContain("global_official_settlements_24h");
     // Internal scalar COUNT subqueries may read identifiers for joins/filtering;
     // only the outer projection is exposed, and every exposed field is an alias.
-    expect(projection.match(/AS global_[a-z0-9_]+/g) ?? []).toHaveLength(17);
+    expect(projection.match(/AS global_[a-z0-9_]+/g) ?? []).toHaveLength(18);
     expect(projection).not.toMatch(/\\bAS (?:id|owner_id|coupon_id|match_id|stake|amount)\\b/);
   });
 });
