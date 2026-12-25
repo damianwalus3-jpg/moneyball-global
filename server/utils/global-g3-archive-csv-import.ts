@@ -33,7 +33,7 @@ export interface G3ArchiveCsvParseResult {
 }
 
 const MAX_CSV_BYTES = 4 * 1024 * 1024;
-const MAX_CSV_ROWS = 5_000;
+const MAX_CSV_ROWS = 15_000;
 
 function normalizeHeader(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -152,7 +152,7 @@ export function parseG3ArchiveOddsCsv(
   if (duplicates.length) throw new Error("CSV_DUPLICATE_HEADERS");
   const headerIndex = new Map(headers.map((header, index) => [header, index]));
   const aliases = {
-    date: ["matchdate", "match_date", "date", "datetime", "kickoff", "kickoff_at", "fixture_date", "start_time", "commence_time"],
+    date: ["matchdate", "match_date", "date", "datetime", "kickoff", "kickoff_at", "kickoff_utc", "fixture_date", "start_time", "commence_time"],
     home: ["hometeam", "home_team", "home", "team1", "participant1", "home_name"],
     away: ["awayteam", "away_team", "away", "team2", "participant2", "away_name"],
     country: ["country", "region", "nation"],
@@ -164,9 +164,25 @@ export function parseG3ArchiveOddsCsv(
     provider: ["provider", "source", "data_source", "archive"],
     bookmaker: ["bookmaker", "bookmaker_name", "operator"],
     matchId: ["id", "match_id", "fixture_id", "event_id"],
+    result: ["result", "result_90", "full_time_result", "outcome"],
+    voidReason: ["void_reason", "void", "cancel_reason"],
+    reversedTeams: ["teams_reversed_after_logging", "teams_reversed", "reversed_teams"],
   } as const;
   const findColumn = (names: readonly string[]) => names.find(name => headerIndex.has(name)) ?? null;
   const columns = Object.fromEntries(Object.entries(aliases).map(([key, names]) => [key, findColumn(names)])) as Record<keyof typeof aliases, string | null>;
+  const isTipsAuditSource = normalizeHeader(options.provider) === "tipsaudit_cc_by_4_0";
+  // TipsAudit publishes three raw Pinnacle closing prices in CC-BY-4.0.
+  // They are a distinct source schema, not the model's fair probabilities.
+  if (isTipsAuditSource && options.timeKind === "closing_before_kickoff") {
+    const tipsHome = "pin_close_home";
+    const tipsDraw = "pin_close_draw";
+    const tipsAway = "pin_close_away";
+    if (headerIndex.has(tipsHome) && headerIndex.has(tipsDraw) && headerIndex.has(tipsAway)) {
+      columns.homeOdds = tipsHome;
+      columns.drawOdds = tipsDraw;
+      columns.awayOdds = tipsAway;
+    }
+  }
   // Football-Data-style CSVs expose separate bookmaker columns such as
   // B365H/B365D/B365A, PSCH/PSCD/PSCA and AvgCH/AvgCD/AvgCA.
   // Select only the requested bookmaker's triplet rather than mixing prices.
@@ -232,6 +248,19 @@ export function parseG3ArchiveOddsCsv(
     const oddsX = parseOdds(get(columns.drawOdds));
     const odds2 = parseOdds(get(columns.awayOdds));
     const rowNumber = rowIndex + 1;
+    if (isTipsAuditSource) {
+      const reversed = get(columns.reversedTeams).trim().toLowerCase();
+      const voidReason = get(columns.voidReason).trim();
+      const result = get(columns.result).trim().toUpperCase();
+      if (["1", "true", "yes", "y"].includes(reversed)) {
+        rejectedRows.push({ row_number: rowNumber, reason: "TIPSAUDIT_TEAMS_REVERSED" });
+        continue;
+      }
+      if (voidReason || !["1", "X", "2"].includes(result)) {
+        rejectedRows.push({ row_number: rowNumber, reason: "TIPSAUDIT_VOID_OR_UNSETTLED_ROW" });
+        continue;
+      }
+    }
     if (!sourceDate || !normalizeTeam(home) || !normalizeTeam(away) || normalizeTeam(home) === normalizeTeam(away)) {
       rejectedRows.push({ row_number: rowNumber, reason: "MATCH_DATE_OR_TEAM_INVALID" });
       continue;
