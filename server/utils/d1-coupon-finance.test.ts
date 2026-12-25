@@ -56,7 +56,7 @@ describe("aggregate-only GLOBAL coupon settlement integrity query", () => {
   it("checks exactly-once stakes, returns, refunds and lost-coupon no-return rules", () => {
     const sql = buildD1GlobalCouponSettlementIntegrityQuery();
     expect(sql).toContain("global_won_coupons_with_one_correct_return_24h");
-    expect(sql).toContain("global_void_coupons_with_one_correct_refund_24h");
+    expect(sql).toContain("global_void_coupons_with_correct_refund_24h");
     expect(sql).toContain("global_lost_coupons_without_return_24h");
     expect(sql).toContain("global_duplicate_return_coupons_24h");
     expect(sql).toContain("global_lost_coupons_with_return_24h");
@@ -65,6 +65,8 @@ describe("aggregate-only GLOBAL coupon settlement integrity query", () => {
     expect(sql).toContain("return_count=1");
     expect(sql).toContain("stake_count<>1");
     expect(sql).toContain("ABS(return_amount-potential_return)<=0.01");
+    expect(sql).toContain("stake=0 AND return_count=0 AND ABS(return_amount)<=0.01");
+    expect(sql).toContain("stake>0 AND return_count=1 AND ABS(return_amount-stake)<=0.01");
   });
 
   it("exposes only aggregate counts, never coupon, owner, match or money columns", () => {
