@@ -44,7 +44,6 @@ export interface FiveDollarG3LinkDiagnostics {
 }
 
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
-const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
 function object(value: unknown): Row | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -189,8 +188,11 @@ export function parseFiveDollarOpening1X2(
   const openedAt = String(opening["opened_at"] ?? "");
   const timestamp = Date.parse(openedAt);
   const kickoff = Date.parse(kickoffAt);
+  // Bet365's true opening may precede kickoff by several weeks. Keep the
+  // provider's original opened_at timestamp and reject only missing/invalid or
+  // post-kickoff timestamps; an arbitrary 14-day cutoff drops valid history.
   if (!Number.isFinite(timestamp) || !Number.isFinite(kickoff) ||
-      timestamp > kickoff || timestamp < kickoff - FOURTEEN_DAYS_MS) return [];
+      timestamp > kickoff) return [];
 
   const values: Array<{ selection: "1" | "X" | "2"; value: unknown }> = [
     { selection: "1", value: opening["home"] },
