@@ -10,6 +10,7 @@ const valid: GlobalG6SettlementCounts = {
   global_coupons_with_all_terminal_legs: 1,
   global_coupon_matches_with_verified_dual_source_result: 1,
   global_official_settlements_24h: 1,
+  global_settlements_with_all_terminal_legs_24h: 1,
   global_won_coupons_with_one_correct_return_24h: 1,
   global_void_coupons_with_correct_refund_24h: 0,
   global_lost_coupons_without_return_24h: 0,
@@ -37,6 +38,7 @@ describe("GLOBAL G6 live settlement gate", () => {
       ...valid,
       global_official_coupons_total: 0,
       global_official_settlements_24h: 0,
+      global_settlements_with_all_terminal_legs_24h: 0,
       global_coupon_matches_with_verified_dual_source_result: 0,
       global_coupons_with_all_terminal_legs: 0,
       global_won_coupons_with_one_correct_return_24h: 0,
@@ -80,6 +82,7 @@ describe("GLOBAL G6 live settlement gate", () => {
       ...valid,
       global_won_coupons_with_one_correct_return_24h: 0,
       global_official_settlements_24h: 1,
+      global_settlements_with_all_terminal_legs_24h: 0,
     });
     expect(result.reasons).toContain("GLOBAL_SETTLEMENT_OR_TERMINAL_LEG_COVERAGE_INCOMPLETE");
   });
