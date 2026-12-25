@@ -19,6 +19,50 @@ interface G3ImportProgress {
 
 export type G3ScheduledImportAction = "initialize" | "step" | null;
 
+const SCHEDULER_STATE_PREFIX = "oddspapi_g3_scheduler_v1:";
+
+export function getGlobalG3SchedulerStateDataset(ownerId: string): string {
+  return SCHEDULER_STATE_PREFIX + ownerId;
+}
+
+/** Persist a secret-free execution trace separately from the resumable import plan. */
+export async function saveGlobalG3SchedulerState(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  state: Record<string, unknown>,
+): Promise<void> {
+  const updatedAt = new Date().toISOString();
+  const status = String(state.status ?? "unknown").slice(0, 40);
+  const payload = {
+    status,
+    action: String(state.action ?? "").slice(0, 20) || null,
+    phase: String(state.phase ?? "").slice(0, 20) || null,
+    reason: String(state.reason ?? "").slice(0, 120) || null,
+    targets: Number(state.targets ?? 0),
+    tournaments_queried: Number(state.tournaments_queried ?? 0),
+    tournaments_total: Number(state.tournaments_total ?? 0),
+    historical_fixtures_queried: Number(state.historical_fixtures_queried ?? 0),
+    historical_fixtures_total: Number(state.historical_fixtures_total ?? 0),
+    quotes_saved: Number(state.quotes_saved ?? 0),
+    provider_errors: Number(state.provider_errors ?? 0),
+    updated_at: updatedAt,
+  };
+  const result = await db.prepare(
+    "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
+    "VALUES (?,?,?,?,?,?) ON CONFLICT(dataset) DO UPDATE SET last_id=excluded.last_id," +
+    "imported_rows=excluded.imported_rows,expected_rows=excluded.expected_rows," +
+    "status=excluded.status,updated_at=excluded.updated_at",
+  ).bind(
+    getGlobalG3SchedulerStateDataset(ownerId),
+    JSON.stringify(payload),
+    payload.quotes_saved,
+    payload.targets,
+    status,
+    updatedAt,
+  ).run();
+  if (!result.success) throw new Error("GLOBAL_G3_SCHEDULER_STATE_SAVE_FAILED");
+}
+
 /** Keep the scheduled importer bounded: exactly one persisted API step per 30-minute slot. */
 export function selectGlobalG3ScheduledImportAction(
   progress: G3ImportProgress,
@@ -56,6 +100,19 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
   if (!db || !oddsDb) return { status: "skipped", reason: "D1_BINDING_UNAVAILABLE" };
   if (!isOddsPapiKeyConfigured(apiKey)) return { status: "skipped", reason: "ODDSPAPI_API_KEY_NOT_CONFIGURED" };
 
+  let activeOwnerId = "";
+  const record = async (state: Record<string, unknown>) => {
+    if (!activeOwnerId) return;
+    try {
+      await saveGlobalG3SchedulerState(db, activeOwnerId, state);
+    } catch (error) {
+      console.error(
+        "[moneyball-global-g3-scheduler-state]",
+        error instanceof Error ? error.message.slice(0, 100) : "STATE_SAVE_FAILED",
+      );
+    }
+  };
+
   try {
     const owners = await db.prepare(
       "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
@@ -70,37 +127,50 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
     }
 
     const ownerId = activeOwners[0].id;
+    activeOwnerId = ownerId;
+    await record({ status: "running", phase: "status_read" });
     const statusResponse = await runGlobalG3HistoryAction(db, oddsDb, ownerId, apiKey, "status");
     const progress = await readProgress(statusResponse);
     if (!statusResponse.ok || progress.ok !== true) {
-      return {
+      const blocked = {
         status: "blocked",
         phase: progress.phase ?? "unknown",
         reason: String(progress.error ?? "ODDSPAPI_G3_STATUS_FAILED").slice(0, 100),
       };
+      await record(blocked);
+      return blocked;
     }
     const action = selectGlobalG3ScheduledImportAction(progress);
     if (!action) {
-      return {
+      const unchanged = {
         status: progress.phase === "complete" ? "complete" : "skipped",
         phase: progress.phase ?? "unknown",
         reason: progress.key_configured === true ? "NO_SCHEDULED_STEP_REQUIRED" : "KEY_NOT_CONFIGURED",
         targets: Number(progress.targets ?? 0),
+        tournaments_queried: Number(progress.tournaments_queried ?? 0),
+        tournaments_total: Number(progress.tournaments_total ?? 0),
+        historical_fixtures_queried: Number(progress.historical_fixtures_queried ?? 0),
+        historical_fixtures_total: Number(progress.historical_fixtures_total ?? 0),
         quotes_saved: Number(progress.quotes_saved ?? 0),
+        provider_errors: Number(progress.provider_errors ?? 0),
       };
+      await record(unchanged);
+      return unchanged;
     }
 
     const stepResponse = await runGlobalG3HistoryAction(db, oddsDb, ownerId, apiKey, action);
     const step = await readProgress(stepResponse);
     if (!stepResponse.ok || step.ok !== true) {
-      return {
+      const blocked = {
         status: "blocked",
         action,
         phase: step.phase ?? progress.phase ?? "unknown",
-        reason: String(step.error ?? "ODDSPAPI_G3_STEP_FAILED").slice(0, 100),
+        reason: String(step.error ?? step.message ?? "ODDSPAPI_G3_STEP_FAILED").slice(0, 100),
       };
+      await record(blocked);
+      return blocked;
     }
-    return {
+    const completed = {
       status: step.phase === "complete" ? "complete" : "progress",
       action,
       phase: step.phase ?? "unknown",
@@ -112,9 +182,13 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
       quotes_saved: Number(step.quotes_saved ?? 0),
       provider_errors: Number(step.provider_errors ?? 0),
     };
+    await record(completed);
+    return completed;
   } catch (error) {
     const detail = error instanceof Error ? error.message : "ODDSPAPI_G3_SCHEDULED_STEP_FAILED";
+    const failed = { status: "failed", reason: detail.slice(0, 100) };
+    await record(failed);
     console.error("[moneyball-global-g3-oddspapi-scheduled]", detail.slice(0, 180));
-    return { status: "failed", reason: detail.slice(0, 100) };
+    return failed;
   }
 }
