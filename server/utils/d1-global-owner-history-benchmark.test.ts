@@ -525,6 +525,10 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(t.target_kickoff_at)");
     expect(queries[0]?.sql).toContain("LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null')");
     expect(queries[0]?.sql).toContain("LOWER(o.provider) NOT LIKE '%tipsaudit%'");
+    expect(queries[0]?.sql).toContain("LOWER(TRIM(o.provider))='tipsaudit cc-by-4.0'");
+    expect(queries[0]?.sql).toContain("json_extract(o.raw_quote,'$.import_method')='tipsaudit_cc_by_csv'");
+    expect(queries[0]?.sql).toContain("json_extract(o.raw_quote,'$.license')='CC-BY-4.0'");
+    expect(queries[0]?.sql).toContain("https://raw.githubusercontent.com/tipsaudit/track-record-public/main/datasets/tipsaudit-predictions-all.csv");
     expect(queries[0]?.sql).toContain("LIMIT 4001");
     const firstChunk = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{kickoff_from:string;kickoff_to:string}>;
     expect(firstChunk).toHaveLength(40);
