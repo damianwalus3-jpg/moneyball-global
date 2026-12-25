@@ -450,8 +450,6 @@ export async function runGlobalG3HistoryAction(
     return jsonResponse({ ok: false, error: "INVALID_ACTION" }, 400);
   }
   const dataset = planDataset(ownerId);
-  const apiKey = env.ODDSPAPI_API_KEY ?? "";
-  const keyConfigured = isOddsPapiKeyConfigured(apiKey);
   try {
     const stored = await loadPlan(db, dataset);
     if (action === "status") {
