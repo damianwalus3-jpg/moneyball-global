@@ -2,7 +2,7 @@ import { defineHandler } from "nitro";
 import { apiFootballTransportMode, isApiFootballConfigured } from "../../../utils/api-football-transport";
 import { isOddsPapiKeyConfigured } from "../../../utils/d1-oddspapi";
 import { D1_PAUSED_RESULT_PROVIDERS, D1_RESULT_PROVIDERS } from "../../../utils/d1-result-provider-list";
-import { buildD1CouponFinanceIntegrityQuery } from "../../../utils/d1-coupon-finance";
+import { buildD1CouponFinanceIntegrityQuery, buildD1GlobalCouponSettlementIntegrityQuery } from "../../../utils/d1-coupon-finance";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
 import {
   buildD1CouponReconciliationReadinessQuery,
@@ -418,6 +418,7 @@ export default defineHandler(async (event) => {
   let pendingCouponLegMatchDiagnostics: Record<string, unknown>[] | null = null;
   let pendingCouponLegHighlightlyDiagnostics: Record<string, unknown>[] | null = null;
   let couponFinanceIntegrity: Record<string, unknown> | null = null;
+  let globalCouponSettlementIntegrity: Record<string, unknown> | null = null;
   try {
     const [readiness, pendingSelections, matchDiagnostics, highlightlyDiagnostics] = await Promise.all([
       env.DB?.prepare(buildD1CouponReconciliationReadinessQuery()).all<Record<string, unknown>>(),
@@ -443,6 +444,14 @@ export default defineHandler(async (event) => {
   } catch {
     // Finance diagnostics are optional and aggregate-only; health remains available.
     couponFinanceIntegrity = null;
+  }
+
+  try {
+    globalCouponSettlementIntegrity = await env.DB?.prepare(buildD1GlobalCouponSettlementIntegrityQuery())
+      .first<Record<string, unknown>>() ?? null;
+  } catch {
+    // G6 audit is aggregate-only and must never take down the health endpoint.
+    globalCouponSettlementIntegrity = null;
   }
 
   const schemaReady = Object.values(databases).every((database) => database.ready === true);
@@ -500,6 +509,7 @@ export default defineHandler(async (event) => {
     pending_coupon_leg_match_diagnostics: pendingCouponLegMatchDiagnostics,
     pending_coupon_leg_highlightly_diagnostics: pendingCouponLegHighlightlyDiagnostics,
     coupon_finance_integrity: couponFinanceIntegrity,
+    global_coupon_settlement_integrity: globalCouponSettlementIntegrity,
     mode: "verified-import-parallel-cutover-pending",
     migration_markers: migrationMarkers,
     user_data_migrated: userDataMigrated,
