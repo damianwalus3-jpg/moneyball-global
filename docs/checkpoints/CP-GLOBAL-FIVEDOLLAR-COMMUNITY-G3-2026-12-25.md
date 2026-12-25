@@ -28,8 +28,8 @@ The 5Dollar Data Quality page reports Egypt Division 1 with 302 finished matches
 - Only a complete Bet365 opening 1/X/2 triplet is eligible. The documented `opening.opened_at` is used as the true source timestamp. Closing prices in this endpoint example have no timestamp; they are never imported with a fabricated timestamp.
 - The source timestamp must be pre-kickoff and no earlier than 14 days before kickoff. Existing G3 triplet integrity rules remain unchanged.
 - Provider quote rows are owner-scoped in ODDS D1, with source, provider fixture ID, actual import/capture time and source timestamp preserved.
-- Progress is persisted in `moneyball_import_state` and resumed on Worker cron slots every 15 minutes. A manual button can request one bounded step.
-- Rate pacing is 3.2 seconds between fixture-odds calls and each step is bounded to four fixture odds requests, below the Community cap of 20 requests/minute and 300/hour.
+- Progress is persisted in `moneyball_import_state` and resumed on Worker cron slots every 15 minutes. A manual button can request one bounded step. The first provider request at initialization is also included in the persisted request counter, so resumed steps observe the same pacing rule.
+- Rate pacing is at least 3.2 seconds between every provider request, including across UI and scheduled steps; each step is bounded to three fixture-odds requests to stay comfortably below the 20 requests/minute and 300/hour Community caps.
 
 ## Source-specific licence, attribution and limits
 
