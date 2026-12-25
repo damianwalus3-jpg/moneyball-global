@@ -299,6 +299,7 @@ export interface TipsAuditSnapshotVerification {
     | "SNAPSHOT_RECORD_HASH_MISMATCH"
     | "SNAPSHOT_FIXTURE_IDENTITY_MISMATCH"
     | "SNAPSHOT_NOT_LOGGED_PRE_KICKOFF"
+    | "SNAPSHOT_TEAMS_REVERSED"
     | "SNAPSHOT_PRICE_FILLED_AFTER_KICKOFF";
   snapshot_at: string | null;
   snapshot_sha256: string;
@@ -399,6 +400,12 @@ export async function verifyTipsAuditPreKickoffSnapshot(input: {
     normalize(row["away"]) === normalize(candidate.away);
   if (!fixtureMatches) {
     return { verified: false, reason: "SNAPSHOT_FIXTURE_IDENTITY_MISMATCH", ...base };
+  }
+  const teamsReversed = row["teams_reversed_after_logging"] === true ||
+    row["teams_reversed_after_logging"] === 1 ||
+    String(row["teams_reversed_after_logging"] ?? "").trim() === "1";
+  if (teamsReversed) {
+    return { verified: false, reason: "SNAPSHOT_TEAMS_REVERSED", ...base };
   }
   const loggedBeforeKickoff = row["logged_before_kickoff"] === true ||
     row["logged_before_kickoff"] === 1 ||
