@@ -1,0 +1,48 @@
+name: Moneyball GLOBAL live settlement G6 audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/d1/global-g6-live-settlement-audit.ts"
+      - ".github/workflows/global-g6-live-settlement-audit.yml"
+      - "server/routes/api/d1/health.get.ts"
+      - "server/utils/d1-coupon-finance.ts"
+  schedule:
+    # Run after the :00/:30 verified-result settlement slots.
+    - cron: "20,50 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moneyball-global-live-settlement-g6-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Audit production GLOBAL coupon settlement
+        env:
+          MONEYBALL_HEALTH_URL: https://moneyball-global.damianwalus3.workers.dev/api/d1/health
+          G6_REPORT_PATH: artifacts/global-g6-live-settlement-report.json
+        run: bun run scripts/d1/global-g6-live-settlement-audit.ts
+
+      - name: Upload G6 production acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: moneyball-global-live-settlement-g6-report-${{ github.run_id }}
+          path: artifacts/global-g6-live-settlement-report.json
+          if-no-files-found: warn
+          retention-days: 30
