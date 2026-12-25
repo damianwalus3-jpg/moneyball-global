@@ -75,11 +75,18 @@ export async function runD1ScheduledGlobalG3FiveDollarStep(
       };
     }
 
-    const action = status.phase === "not_started" ||
-      status.status === "not_started" ||
-      status.status === "invalid_state"
-      ? "initialize"
-      : "step";
+    // The first import is opt-in from the authenticated G3 UI. Never spend
+    // Community API requests by auto-initializing an unstarted or blocked plan.
+    if (status.phase === "not_started" ||
+        status.status === "not_started" ||
+        status.status === "invalid_state") {
+      return {
+        status: "skipped",
+        phase: "not_started",
+        reason: "USER_INITIATION_REQUIRED",
+      };
+    }
+    const action = "step";
     const stepResponse = await runGlobalG3FiveDollarHistoryAction(
       db, oddsDb, ownerId, apiKey, action,
     );
