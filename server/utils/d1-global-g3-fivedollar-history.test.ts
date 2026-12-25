@@ -105,7 +105,31 @@ describe("5DollarAPI timestamped Bet365 opening 1X2", () => {
     expect(parseFiveDollarOpening1X2(payload, "7001", target.kickoff_at)).toEqual([]);
   });
 
-  it("rejects mismatched fixture ids, incomplete triplets, invalid prices and quotes older than 14 days", () => {
+  it("accepts a genuine Bet365 opening recorded 57 days before kickoff", () => {
+    const payload = {
+      data: {
+        fixture_id: 7001,
+        bookmakers: [{
+          slug: "bet365",
+          odds: {
+            "1x2": {
+              opening: {
+                home: 1.6,
+                draw: 3.8,
+                away: 5.1,
+                opened_at: "2026-08-29T03:00:00Z",
+              },
+            },
+          },
+        }],
+      },
+    };
+    const quotes = parseFiveDollarOpening1X2(payload, "7001", target.kickoff_at);
+    expect(quotes).toHaveLength(3);
+    expect(quotes.every(row => row.priceTimestamp === "2026-08-29T03:00:00.000Z")).toBe(true);
+  });
+
+  it("rejects mismatched fixture ids, post-kickoff timestamps and incomplete triplets", () => {
     const base = {
       data: {
         fixture_id: 7001,
@@ -125,7 +149,10 @@ describe("5DollarAPI timestamped Bet365 opening 1X2", () => {
       },
     };
     expect(parseFiveDollarOpening1X2(base, "7002", target.kickoff_at)).toEqual([]);
-    expect(parseFiveDollarOpening1X2(base, "7001", target.kickoff_at)).toEqual([]);
+    expect(parseFiveDollarOpening1X2(base, "7001", target.kickoff_at)).toHaveLength(3);
+    const future = JSON.parse(JSON.stringify(base));
+    future.data.bookmakers[0].odds["1x2"].opening.opened_at = "2026-10-26T10:00:00Z";
+    expect(parseFiveDollarOpening1X2(future, "7001", target.kickoff_at)).toEqual([]);
     const incomplete = JSON.parse(JSON.stringify(base));
     incomplete.data.bookmakers[0].odds["1x2"].opening.away = null;
     incomplete.data.bookmakers[0].odds["1x2"].opening.opened_at = "2026-10-24T11:00:00Z";
