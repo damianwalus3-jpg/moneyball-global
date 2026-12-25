@@ -18,8 +18,8 @@ import {
   type GlobalOwnerHistoryInput,
 } from "../../../../utils/d1-global-owner-history-benchmark";
 import {
+  analyzeFiveDollarG3TargetLinks,
   isFiveDollarEgyptPremierLeagueTarget,
-  linkFiveDollarG3Targets,
   parseFiveDollarG3Fixtures,
   parseFiveDollarOpening1X2,
   type FiveDollarG3Fixture,
@@ -300,7 +300,7 @@ async function writeOpeningQuotes(
     pauseMs: 100,
     operationName: "fivedollar_g3_odds",
   });
-  if (summary.failedStatements.length || summary.fatalError) {
+  if (summary.failedStatements.length) {
     throw new Error("FIVEDOLLAR_G3_QUOTE_BATCH_FAILED");
   }
   return summary.persistedStatements;
@@ -446,10 +446,8 @@ export async function runGlobalG3FiveDollarHistoryAction(
         }
       }
       if (plan.page_cursor > plan.pages_total) {
-        const links = linkFiveDollarG3Targets(plan.targets, plan.provider_fixtures);
-        const byTarget = new Map<string, number>();
-        for (const link of links) byTarget.set(link.targetId, (byTarget.get(link.targetId) ?? 0) + 1);
-        plan.fixtures = links.map(link => ({
+        const diagnostics = analyzeFiveDollarG3TargetLinks(plan.targets, plan.provider_fixtures);
+        plan.fixtures = diagnostics.links.map(link => ({
           target_id: link.targetId,
           fixture_id: link.fixture.id,
           kickoff_utc: link.fixture.kickoff_utc,
@@ -457,16 +455,8 @@ export async function runGlobalG3FiveDollarHistoryAction(
           away_team: link.fixture.away_team,
         }));
         plan.stats.matched_targets = plan.fixtures.length;
-        plan.stats.ambiguous_targets = Math.max(0,
-          plan.targets.length - plan.fixtures.length -
-          plan.targets.filter(target => !isFiveDollarEgyptPremierLeagueTarget(target)).length -
-          plan.targets.filter(target => !plan.provider_fixtures.some(fixture =>
-            Date.parse(fixture.kickoff_utc) === Date.parse(target.kickoff_at) &&
-            teamNamesMatch(target.home_team, fixture.home_team) &&
-            teamNamesMatch(target.away_team, fixture.away_team)
-          )).length
-        );
-        plan.stats.unmatched_targets = Math.max(0, plan.targets.length - plan.fixtures.length - plan.stats.ambiguous_targets);
+        plan.stats.ambiguous_targets = diagnostics.ambiguousTargets;
+        plan.stats.unmatched_targets = diagnostics.unmatchedTargets;
         plan.phase = plan.fixtures.length ? "import" : "complete";
       }
       await savePlan(db, dataset, plan, plan.phase === "complete" ? "complete" : "active");
