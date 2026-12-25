@@ -2014,3 +2014,15 @@ Last independently checked against production Cloudflare Worker health and GitHu
 - Added a scheduled, read-only G3 audit every 30 minutes at :15/:45, after the normal :00/:30 result-sync and bounded OddsPapi G3 importer slots. This makes owner-history sample and market-quote coverage visible without consuming the provider quota.
 - Next work: inspect the G3 report artifact; only add an independent public benchmark path if snapshot timestamps, source licence, fixture identity and raw Pinnacle prices are all validated separately from authenticated owner data.
 
+
+
+## 2026-12-25 — 5Dollar Community 12-month G3 recovery in progress
+
+- Current branch: `fix/global-fivedollar-12m-opening-auto-bootstrap-20261225`.
+- The 5Dollar Community plan offers a rolling 12-month results/odds window and 300 requests/hour capped at 20/minute. Existing discovery already queries 364 days. Its normal fixture-odds endpoint exposes an un-timestamped `closing` field, while tick-by-tick `/odds/history` is Ultra-only; the G3 integration now uses the documented completed-fixture closing path rather than relaxing the normal 14-day timestamp rule.
+- Updated the importer to use documented Bet365 `closing` 1/X/2 prices for provider-confirmed finished fixtures through G3's existing source-verified closing path. It stores no fake price timestamp and records exact endpoint/country/status/bookmaker provenance. If closing is incomplete, only a timestamped opening within the existing 14-day G3 window is accepted. Ultra-only odds movement history is not used.
+- Scheduled import can now initialize the user-requested owner plan only when the Community key and D1 bindings exist and exactly one active owner is present. It advances in paced, persisted batches and never writes predictions, coupons, wallet or settlement rows.
+- Per-step odds batch is 9; sequential 3.2-second spacing keeps calls below the 20/minute limit. The schedule remains bounded and the owner import is resumable.
+- This branch is not yet deployed. The last production FiveDollar plan was still `not_started`; the prior post-PR #630 G4 audit remained `PARTIAL_INSUFFICIENT_GLOBAL_FIXTURE_COVERAGE` (1 upcoming fixture, 77 fresh rows, 8 books, 7 complete triplets). G6 remains blocked by no official GLOBAL coupon and no settlement.
+- `GLOBAL_COUPON_GENERATION_ENABLED=false` remains unchanged. Do not claim G3/G4/G6 pass until live post-deploy reports independently prove them.
+- Full details: `docs/checkpoints/CP-GLOBAL-FIVEDOLLAR-12M-BOOTSTRAP-2026-12-25.md`.

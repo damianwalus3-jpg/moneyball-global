@@ -4,7 +4,7 @@ import {
   isFiveDollarEgyptPremierLeagueTarget,
   linkFiveDollarG3Targets,
   parseFiveDollarG3Fixtures,
-  parseFiveDollarOpening1X2,
+  parseFiveDollarG3Odds1X2,
   type FiveDollarG3Target,
 } from "./d1-global-g3-fivedollar-history";
 
@@ -63,85 +63,75 @@ describe("5Dollar Community G3 country and fixture mapping", () => {
   });
 });
 
-describe("5DollarAPI timestamped Bet365 opening 1X2", () => {
-  it("accepts a complete pre-kickoff opening triplet using opened_at as its real source timestamp", () => {
-    const payload = {
-      success: 1,
-      data: {
-        fixture_id: 7001,
-        bookmakers: [{
-          name: "Bet 365",
-          slug: "bet365",
-          odds: {
-            "1x2": {
-              opening: {
-                home: 1.65,
-                draw: 3.8,
-                away: 5.2,
-                opened_at: "2026-10-24T11:00:00+00:00",
-              },
-              closing: { home: 1.55, draw: 4.0, away: 5.5 },
+describe("5Dollar Community Bet365 1X2 G3 evidence", () => {
+  const closingPayload = {
+    success: 1,
+    data: {
+      fixture_id: 7001,
+      bookmakers: [{
+        name: "Bet 365",
+        slug: "bet365",
+        odds: {
+          "1x2": {
+            opening: {
+              home: 1.65,
+              draw: 3.8,
+              away: 5.2,
+              opened_at: "2026-08-29T03:00:00Z",
             },
+            closing: { home: 1.55, draw: 4.0, away: 5.5 },
+            inplay: null,
           },
-        }],
-      },
-    };
-    const quotes = parseFiveDollarOpening1X2(payload, "7001", target.kickoff_at);
+        },
+      }],
+    },
+  };
+
+  it("uses the documented completed-fixture closing 1X2 without inventing a timestamp", () => {
+    const quotes = parseFiveDollarG3Odds1X2(closingPayload, "7001", target.kickoff_at, "finished");
     expect(quotes).toHaveLength(3);
     expect(quotes.map(row => row.selection)).toEqual(["1", "X", "2"]);
+    expect(quotes.map(row => row.odds)).toEqual([1.55, 4.0, 5.5]);
+    expect(quotes.every(row => row.priceTimestamp === null)).toBe(true);
+    expect(quotes.every(row => row.priceTimeKind === "closing_before_kickoff")).toBe(true);
+    expect(quotes.every(row => row.raw["odds_stage"] === "closing")).toBe(true);
+  });
+
+  it("refuses to call a not-yet-finished fixture's current latest pre-match price a verified closing", () => {
+    expect(parseFiveDollarG3Odds1X2(closingPayload, "7001", target.kickoff_at, "scheduled")).toEqual([]);
+  });
+
+  it("falls back to an authentic opening timestamp only when it is within the G3 14-day window", () => {
+    const payload = JSON.parse(JSON.stringify(closingPayload));
+    payload.data.bookmakers[0].odds["1x2"].closing = null;
+    payload.data.bookmakers[0].odds["1x2"].opening.opened_at = "2026-10-24T11:00:00+00:00";
+    const quotes = parseFiveDollarG3Odds1X2(payload, "7001", target.kickoff_at, "finished");
+    expect(quotes).toHaveLength(3);
+    expect(quotes.every(row => row.priceTimeKind === "timestamped")).toBe(true);
     expect(quotes.every(row => row.priceTimestamp === "2026-10-24T11:00:00.000Z")).toBe(true);
   });
 
-  it("never invents a source timestamp from closing-only prices or missing opened_at", () => {
-    const payload = {
-      data: {
-        fixture_id: 7001,
-        bookmakers: [{
-          slug: "bet365",
-          odds: { "1x2": { opening: { home: 1.6, draw: 3.8, away: 5.1 }, closing: { home: 1.5, draw: 4.0, away: 5.5 } } },
-        }],
-      },
-    };
-    expect(parseFiveDollarOpening1X2(payload, "7001", target.kickoff_at)).toEqual([]);
+  it("does not accept an opening more than 14 days before kickoff as G3 quote evidence", () => {
+    const payload = JSON.parse(JSON.stringify(closingPayload));
+    payload.data.bookmakers[0].odds["1x2"].closing = null;
+    payload.data.bookmakers[0].odds["1x2"].opening.opened_at = "2026-08-29T03:00:00Z";
+    expect(parseFiveDollarG3Odds1X2(payload, "7001", target.kickoff_at, "finished")).toEqual([]);
   });
 
-  it("rejects mismatched fixture ids, incomplete triplets, invalid prices and quotes older than 14 days", () => {
-    const base = {
-      data: {
-        fixture_id: 7001,
-        bookmakers: [{
-          slug: "bet365",
-          odds: {
-            "1x2": {
-              opening: {
-                home: 1.6,
-                draw: 3.8,
-                away: 5.1,
-                opened_at: "2026-10-01T10:00:00Z",
-              },
-            },
-          },
-        }],
-      },
-    };
-    expect(parseFiveDollarOpening1X2(base, "7002", target.kickoff_at)).toEqual([]);
-    expect(parseFiveDollarOpening1X2(base, "7001", target.kickoff_at)).toEqual([]);
-    const incomplete = JSON.parse(JSON.stringify(base));
-    incomplete.data.bookmakers[0].odds["1x2"].opening.away = null;
-    incomplete.data.bookmakers[0].odds["1x2"].opening.opened_at = "2026-10-24T11:00:00Z";
-    expect(parseFiveDollarOpening1X2(incomplete, "7001", target.kickoff_at)).toEqual([]);
+  it("rejects mismatched fixture ids, post-kickoff opening timestamps and incomplete prices", () => {
+    const payload = JSON.parse(JSON.stringify(closingPayload));
+    payload.data.bookmakers[0].odds["1x2"].closing = null;
+    expect(parseFiveDollarG3Odds1X2(payload, "7002", target.kickoff_at, "finished")).toEqual([]);
+    payload.data.bookmakers[0].odds["1x2"].opening.opened_at = "2026-10-26T10:00:00Z";
+    expect(parseFiveDollarG3Odds1X2(payload, "7001", target.kickoff_at, "finished")).toEqual([]);
+    payload.data.bookmakers[0].odds["1x2"].opening.opened_at = "2026-10-24T11:00:00Z";
+    payload.data.bookmakers[0].odds["1x2"].opening.away = null;
+    expect(parseFiveDollarG3Odds1X2(payload, "7001", target.kickoff_at, "finished")).toEqual([]);
   });
 
-  it("requires the actual Bet365 book and ignores other provider bookmakers", () => {
-    const payload = {
-      data: {
-        fixture_id: 7001,
-        bookmakers: [{
-          slug: "pinnacle",
-          odds: { "1x2": { opening: { home: 1.6, draw: 3.8, away: 5.1, opened_at: "2026-10-24T11:00:00Z" } } },
-        }],
-      },
-    };
-    expect(parseFiveDollarOpening1X2(payload, "7001", target.kickoff_at)).toEqual([]);
+  it("requires the actual Bet365 bookmaker", () => {
+    const payload = JSON.parse(JSON.stringify(closingPayload));
+    payload.data.bookmakers[0].slug = "pinnacle";
+    expect(parseFiveDollarG3Odds1X2(payload, "7001", target.kickoff_at, "finished")).toEqual([]);
   });
 });

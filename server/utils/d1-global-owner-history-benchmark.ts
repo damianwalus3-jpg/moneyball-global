@@ -132,6 +132,19 @@ function normalizeGlobalOwnerOddsScopeLabel(value: unknown): string {
  * records only when owner, exact country/competition scope, ordered teams and
  * kickoff (within four hours) identify one unique ODDS match.
  */
+const FIVE_DOLLAR_VERIFIED_CLOSING_SQL =
+  "LOWER(TRIM(o.provider))='5dollarfootballapi' " +
+  "AND json_valid(o.raw_quote)=1 " +
+  "AND json_extract(o.raw_quote,'$.import_method')='community_api_closing' " +
+  "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+  "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+  "AND json_extract(o.raw_quote,'$.source_url')='https://5dollarfootballapi.com/docs/odds' " +
+  "AND json_extract(o.raw_quote,'$.source_endpoint')='GET /v1/fixtures/{id}/odds' " +
+  "AND json_extract(o.raw_quote,'$.source_country_pack')='EG' " +
+  "AND json_extract(o.raw_quote,'$.provider_fixture_status')='finished' " +
+  "AND json_extract(o.raw_quote,'$.odds_stage')='closing' " +
+  "AND json_extract(o.raw_quote,'$.bookmaker')='bet365'";
+
 export function buildGlobalOwnerOddsMatchCandidateQueries(
   ownerId: string,
   targets: GlobalOwnerOddsMatchCandidateTarget[],
@@ -160,6 +173,9 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
   const rows = [...unique.values()];
   if (!safeOwner || !rows.length) return [];
 
+  const quoteTimestamp = "CASE WHEN (" + FIVE_DOLLAR_VERIFIED_CLOSING_SQL +
+      ") THEN datetime(t.target_kickoff_at) ELSE datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END";
+  const recentQuote = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
   const queries: Array<{ sql: string; bindings: string[] }> = [];
   for (let offset = 0; offset < rows.length; offset += 40) {
     const chunk = rows.slice(offset, offset + 40).map(target => {
@@ -197,9 +213,9 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND trim(COALESCE(m.home_team,''))<>'' AND trim(COALESCE(m.away_team,''))<>'' " +
         "AND EXISTS (SELECT 1 FROM (" +
         "SELECT LOWER(TRIM(o.provider)) AS provider_key,LOWER(TRIM(o.bookmaker)) AS bookmaker_key," +
-        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='1' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_1," +
-        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='X' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_x," +
-        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='2' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_2 " +
+        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='1' THEN " + quoteTimestamp + " END) AS timestamp_1," +
+        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='X' THEN " + quoteTimestamp + " END) AS timestamp_x," +
+        "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='2' THEN " + quoteTimestamp + " END) AS timestamp_2 " +
         "FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
         "WHERE o.owner_id=m.owner_id AND o.match_id=m.id " +
         "AND o.mapped_market='1X2' AND LOWER(TRIM(o.phase))='prematch' AND o.suspended=0 AND o.odds>1 AND o.odds<=1000 " +
@@ -208,8 +224,9 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
-        "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(t.target_kickoff_at,'-14 days') " +
-        "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(t.target_kickoff_at) " +
+        "AND ((" + FIVE_DOLLAR_VERIFIED_CLOSING_SQL + ") OR (" +
+        recentQuote + ">=datetime(t.target_kickoff_at,'-14 days') AND " +
+        recentQuote + "<=datetime(t.target_kickoff_at))) " +
         "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) " +
         "HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3" +
         ") quote_triplet " +
@@ -489,6 +506,9 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
 ): Array<{ sql: string; bindings: string[] }> {
   const safeOwner = String(ownerId ?? "").trim();
   if (!safeOwner) return [];
+  const quoteTimestamp = "CASE WHEN (" + FIVE_DOLLAR_VERIFIED_CLOSING_SQL +
+      ") THEN datetime(m.kickoff_at) ELSE datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END";
+  const recentQuote = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
   return [{
     sql:
       "SELECT m.id AS odds_match_id,m.source AS odds_match_source,m.external_id AS odds_match_external_id," +
@@ -501,9 +521,9 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "AND trim(COALESCE(m.home_team,''))<>'' AND trim(COALESCE(m.away_team,''))<>'' " +
       "AND EXISTS (SELECT 1 FROM (" +
       "SELECT LOWER(TRIM(o.provider)) AS provider_key,LOWER(TRIM(o.bookmaker)) AS bookmaker_key," +
-      "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='1' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_1," +
-      "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='X' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_x," +
-      "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='2' THEN datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),''))) END) AS timestamp_2 " +
+      "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='1' THEN " + quoteTimestamp + " END) AS timestamp_1," +
+      "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='X' THEN " + quoteTimestamp + " END) AS timestamp_x," +
+      "MAX(CASE WHEN UPPER(TRIM(o.mapped_selection))='2' THEN " + quoteTimestamp + " END) AS timestamp_2 " +
       "FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
       "WHERE o.owner_id=m.owner_id AND o.match_id=m.id " +
       "AND o.mapped_market='1X2' AND LOWER(TRIM(o.phase))='prematch' AND o.suspended=0 AND o.odds>1 AND o.odds<=1000 " +
@@ -512,8 +532,9 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "AND TRIM(COALESCE(o.provider,''))<>'' " +
       "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
       "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
-      "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(m.kickoff_at,'-14 days') " +
-      "AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(m.kickoff_at) " +
+      "AND ((" + FIVE_DOLLAR_VERIFIED_CLOSING_SQL + ") OR (" +
+      recentQuote + ">=datetime(m.kickoff_at,'-14 days') AND " +
+      recentQuote + "<=datetime(m.kickoff_at))) " +
       "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) " +
       "HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3" +
       ") quote_triplet " +
@@ -926,9 +947,6 @@ export function buildGlobalOwnerMarketProbabilities(
       String(row.suspended ?? "").trim().toLowerCase() === "true";
     const odds = Number(row.odds);
     const kickoff = Date.parse(String(row.kickoff_at ?? ""));
-    const timestampRaw = String(row.price_timestamp || row.provider_polled_at || row.captured_at || "").trim();
-    const parsedTimestamp = timestampRaw ? Date.parse(timestampRaw) : Number.NaN;
-    const timestamp = Number.isFinite(parsedTimestamp) ? parsedTimestamp : null;
     let rawQuote: Record<string, unknown> = {};
     try {
       const parsed = JSON.parse(String(row.raw_quote ?? ""));
@@ -938,6 +956,11 @@ export function buildGlobalOwnerMarketProbabilities(
     } catch {
       rawQuote = {};
     }
+    const declaredClosing = rawQuote["price_time_kind"] === "closing_before_kickoff" &&
+      rawQuote["closing_before_kickoff_verified"] === true;
+    const timestampRaw = String(row.price_timestamp || (!declaredClosing ? row.provider_polled_at || row.captured_at : "") || "").trim();
+    const parsedTimestamp = timestampRaw ? Date.parse(timestampRaw) : Number.NaN;
+    const timestamp = Number.isFinite(parsedTimestamp) ? parsedTimestamp : null;
     const closingBatchId = String(rawQuote["closing_batch_id"] ?? "").trim() || null;
     const sourceUrl = String(rawQuote["source_url"] ?? "").trim();
     const manualClosingVerified = rawQuote["import_method"] === "manual_user_csv" &&
@@ -950,9 +973,17 @@ export function buildGlobalOwnerMarketProbabilities(
       rawQuote["source_sport"] === "Football" &&
       rawQuote["source_market"] === "ML" &&
       rawQuote["source_competition"] === "England Premier League";
+    const fiveDollarCommunityClosingVerified = provider === "5dollarfootballapi" &&
+      rawQuote["import_method"] === "community_api_closing" &&
+      rawQuote["source_endpoint"] === "GET /v1/fixtures/{id}/odds" &&
+      rawQuote["source_country_pack"] === "EG" &&
+      rawQuote["provider_fixture_status"] === "finished" &&
+      rawQuote["odds_stage"] === "closing" &&
+      rawQuote["bookmaker"] === "bet365" &&
+      sourceUrl === "https://5dollarfootballapi.com/docs/odds";
     const verifiedClosing = rawQuote["price_time_kind"] === "closing_before_kickoff" &&
       rawQuote["closing_before_kickoff_verified"] === true &&
-      (manualClosingVerified || oddsApiIoPublicClosingVerified) &&
+      (manualClosingVerified || oddsApiIoPublicClosingVerified || fiveDollarCommunityClosingVerified) &&
       /^https:\/\//i.test(sourceUrl) && Boolean(closingBatchId);
     const age = timestamp == null ? null : kickoff - timestamp;
     const timestampValid = timestamp != null && age != null && age >= 0 &&

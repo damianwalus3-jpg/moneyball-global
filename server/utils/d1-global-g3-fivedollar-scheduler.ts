@@ -17,6 +17,24 @@ interface ImportProgress {
   quotes_saved?: number;
 }
 
+export type FiveDollarScheduledImportAction = "initialize" | "step" | null;
+
+/** Start the owner's requested import once, then resume one bounded step per cron slot. */
+export function selectFiveDollarScheduledImportAction(
+  progress: ImportProgress,
+): FiveDollarScheduledImportAction {
+  if (progress.key_configured !== true || progress.ok === false) return null;
+  if (progress.phase === "complete" || progress.status === "complete") return null;
+  if (progress.status === "failed") return null;
+  if (progress.phase === "not_started" ||
+      progress.status === "not_started" ||
+      progress.status === "invalid_state") return "initialize";
+  if (progress.status === "active" ||
+      progress.phase === "discover" ||
+      progress.phase === "import") return "step";
+  return null;
+}
+
 async function readProgress(response: Response): Promise<ImportProgress> {
   const value: unknown = await response.json().catch(() => null);
   return value && typeof value === "object" && !Array.isArray(value)
@@ -75,23 +93,23 @@ export async function runD1ScheduledGlobalG3FiveDollarStep(
       };
     }
 
-    // The first import is opt-in from the authenticated G3 UI. Never spend
-    // Community API requests by auto-initializing an unstarted or blocked plan.
-    if (status.phase === "not_started" ||
-        status.status === "not_started" ||
-        status.status === "invalid_state") {
+    // The user explicitly requested completion of the G3 import. Start only
+    // under the same server-side single-owner guard and configured Community
+    // secret; the provider's 300/hour and 20/minute ceilings are respected by
+    // one persisted, rate-paced batch per scheduled slot.
+    const action = selectFiveDollarScheduledImportAction(status);
+    if (!action) {
       return {
         status: "skipped",
-        phase: "not_started",
-        reason: "USER_INITIATION_REQUIRED",
+        phase: status.phase ?? "unknown",
+        reason: "FIVEDOLLAR_G3_STATUS_NOT_ACTIONABLE",
       };
     }
-    const action = "step";
-    const stepResponse = await runGlobalG3FiveDollarHistoryAction(
+    const actionResponse = await runGlobalG3FiveDollarHistoryAction(
       db, oddsDb, ownerId, apiKey, action,
     );
-    const progress = await readProgress(stepResponse);
-    if (!stepResponse.ok || progress.ok !== true) {
+    const progress = await readProgress(actionResponse);
+    if (!actionResponse.ok || progress.ok !== true) {
       return {
         status: "blocked",
         action,
@@ -100,7 +118,7 @@ export async function runD1ScheduledGlobalG3FiveDollarStep(
       };
     }
     return {
-      status: progress.phase === "complete" ? "complete" : "progress",
+      status: progress.phase === "complete" ? "complete" : action === "initialize" ? "initialized" : "progress",
       action,
       phase: progress.phase ?? "unknown",
       targets: Number(progress.targets ?? 0),

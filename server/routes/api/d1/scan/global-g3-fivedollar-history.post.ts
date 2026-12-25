@@ -20,7 +20,7 @@ import {
   analyzeFiveDollarG3TargetLinks,
   isFiveDollarEgyptPremierLeagueTarget,
   parseFiveDollarG3Fixtures,
-  parseFiveDollarOpening1X2,
+  parseFiveDollarG3Odds1X2,
   type FiveDollarG3Fixture,
   type FiveDollarG3Target,
 } from "../../../../utils/d1-global-g3-fivedollar-history";
@@ -32,7 +32,7 @@ const PLAN_PREFIX = "fivedollar_community_g3_history_v1:";
 const PROVIDER = "5DollarFootballAPI";
 const PROVIDER_BASE = "https://api.5dollarfootballapi.com/v1";
 const DISCOVERY_PAGES_PER_STEP = 3;
-const FIXTURE_ODDS_PER_STEP = 3;
+const FIXTURE_ODDS_PER_STEP = 9;
 const PROVIDER_REQUEST_DELAY_MS = 3_200;
 
 type PlanFixture = {
@@ -41,6 +41,7 @@ type PlanFixture = {
   kickoff_utc: string;
   home_team: string;
   away_team: string;
+  status: string;
 };
 
 type ImportPlan = {
@@ -251,7 +252,7 @@ async function writeOpeningQuotes(
   oddsDb: D1DatabaseBinding,
   target: FiveDollarG3Target,
   fixture: PlanFixture,
-  quotes: ReturnType<typeof parseFiveDollarOpening1X2>,
+  quotes: ReturnType<typeof parseFiveDollarG3Odds1X2>,
   capturedAt: string,
 ): Promise<number> {
   if (!quotes.length) return 0;
@@ -282,11 +283,21 @@ async function writeOpeningQuotes(
         source: PROVIDER,
         source_url: "https://5dollarfootballapi.com/docs/odds",
         source_endpoint: "GET /v1/fixtures/{id}/odds",
-        country_pack: "EG",
+        source_country_pack: "EG",
         fixture_id: fixture.fixture_id,
         market: "1x2",
         bookmaker: "bet365",
-        opening: quote.raw,
+        provider_fixture_status: fixture.status,
+        odds_stage: quote.priceTimeKind === "closing_before_kickoff" ? "closing" : "opening",
+        import_method: quote.priceTimeKind === "closing_before_kickoff"
+          ? "community_api_closing"
+          : "community_api_opening",
+        price_time_kind: quote.priceTimeKind,
+        closing_before_kickoff_verified: quote.priceTimeKind === "closing_before_kickoff",
+        closing_batch_id: quote.priceTimeKind === "closing_before_kickoff"
+          ? "fivedollar-community-eg-" + fixture.fixture_id + "-bet365-1x2"
+          : null,
+        raw: quote.raw,
         imported_at: capturedAt,
       }),
       "1X2", quote.selection,
@@ -453,6 +464,7 @@ export async function runGlobalG3FiveDollarHistoryAction(
           kickoff_utc: link.fixture.kickoff_utc,
           home_team: link.fixture.home_team,
           away_team: link.fixture.away_team,
+          status: link.fixture.status,
         }));
         plan.stats.matched_targets = plan.fixtures.length;
         plan.stats.ambiguous_targets = diagnostics.ambiguousTargets;
@@ -474,7 +486,12 @@ export async function runGlobalG3FiveDollarHistoryAction(
         const payload = await fetchProvider("/fixtures/" + encodeURIComponent(fixture.fixture_id) + "/odds?market=1x2", apiKey);
         plan.stats.provider_requests_made++;
         plan.stats.historical_fixtures_queried++;
-        const quotes = parseFiveDollarOpening1X2(payload, fixture.fixture_id, target.kickoff_at);
+        const quotes = parseFiveDollarG3Odds1X2(
+          payload,
+          fixture.fixture_id,
+          target.kickoff_at,
+          fixture.status,
+        );
         if (!quotes.length) {
           plan.stats.fixtures_without_triplets++;
         } else {

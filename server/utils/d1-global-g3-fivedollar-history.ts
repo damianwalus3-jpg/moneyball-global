@@ -28,7 +28,8 @@ export interface FiveDollarOpeningQuote {
   marketId: "1x2";
   selection: "1" | "X" | "2";
   odds: number;
-  priceTimestamp: string;
+  priceTimestamp: string | null;
+  priceTimeKind: "timestamped" | "closing_before_kickoff";
   raw: Row;
 }
 
@@ -170,10 +171,11 @@ export function linkFiveDollarG3Targets(
   return analyzeFiveDollarG3TargetLinks(targets, fixtures).links;
 }
 
-export function parseFiveDollarOpening1X2(
+export function parseFiveDollarG3Odds1X2(
   payload: unknown,
   fixtureId: string,
   kickoffAt: string,
+  fixtureStatus: string,
 ): FiveDollarOpeningQuote[] {
   const root = object(payload);
   const data = object(root?.["data"]);
@@ -183,40 +185,70 @@ export function parseFiveDollarOpening1X2(
   const bet365 = bookmakers.map(object).find(book => String(book?.["slug"] ?? "").toLowerCase() === "bet365");
   const odds = object(bet365?.["odds"]);
   const market = object(odds?.["1x2"]);
-  const opening = object(market?.["opening"]);
-  if (!opening) return [];
+  if (!market) return [];
 
-  const openedAt = String(opening["opened_at"] ?? "");
-  const timestamp = Date.parse(openedAt);
   const kickoff = Date.parse(kickoffAt);
-  if (!Number.isFinite(timestamp) || !Number.isFinite(kickoff) ||
-      timestamp > kickoff || timestamp < kickoff - FOURTEEN_DAYS_MS) return [];
+  if (!Number.isFinite(kickoff) || fixtureStatus.trim().toLowerCase() !== "finished") return [];
 
-  const values: Array<{ selection: "1" | "X" | "2"; value: unknown }> = [
-    { selection: "1", value: opening["home"] },
-    { selection: "X", value: opening["draw"] },
-    { selection: "2", value: opening["away"] },
+  const closing = object(market["closing"]);
+  const closingValues: Array<{ selection: "1" | "X" | "2"; value: unknown }> = [
+    { selection: "1", value: closing?.["home"] },
+    { selection: "X", value: closing?.["draw"] },
+    { selection: "2", value: closing?.["away"] },
   ];
-  const quotes: FiveDollarOpeningQuote[] = [];
-  for (const item of values) {
-    const price = Number(item.value);
-    if (!Number.isFinite(price) || price <= 1 || price > 1000) return [];
-    quotes.push({
+  const closingPrices = closingValues.map(item => Number(item.value));
+  if (closing && closingPrices.every(price => Number.isFinite(price) && price > 1 && price <= 1000)) {
+    return closingValues.map((item, index) => ({
       fixtureId,
       bookmaker: "Bet365",
       marketId: "1x2",
       selection: item.selection,
-      odds: price,
-      priceTimestamp: new Date(timestamp).toISOString(),
+      odds: closingPrices[index]!,
+      priceTimestamp: null,
+      priceTimeKind: "closing_before_kickoff",
       raw: {
         fixture_id: fixtureId,
         bookmaker: "bet365",
         market: "1x2",
         selection: item.selection,
-        opening: item.value,
-        opened_at: openedAt,
+        odds_stage: "closing",
+        closing: item.value,
       },
-    });
+    }));
   }
-  return quotes;
+
+  // The G3 benchmark accepts timestamped prices only inside its existing
+  // 14-day pre-kickoff window. Older opening prices are not eligible evidence.
+  const opening = object(market["opening"]);
+  if (!opening) return [];
+  const openedAt = String(opening["opened_at"] ?? "");
+  const timestamp = Date.parse(openedAt);
+  const age = kickoff - timestamp;
+  if (!Number.isFinite(timestamp) || age < 0 || age > FOURTEEN_DAYS_MS) return [];
+
+  const openingValues: Array<{ selection: "1" | "X" | "2"; value: unknown }> = [
+    { selection: "1", value: opening["home"] },
+    { selection: "X", value: opening["draw"] },
+    { selection: "2", value: opening["away"] },
+  ];
+  const openingPrices = openingValues.map(item => Number(item.value));
+  if (!openingPrices.every(price => Number.isFinite(price) && price > 1 && price <= 1000)) return [];
+  return openingValues.map((item, index) => ({
+    fixtureId,
+    bookmaker: "Bet365",
+    marketId: "1x2",
+    selection: item.selection,
+    odds: openingPrices[index]!,
+    priceTimestamp: new Date(timestamp).toISOString(),
+    priceTimeKind: "timestamped",
+    raw: {
+      fixture_id: fixtureId,
+      bookmaker: "bet365",
+      market: "1x2",
+      selection: item.selection,
+      odds_stage: "opening",
+      opening: item.value,
+      opened_at: openedAt,
+    },
+  }));
 }
