@@ -1,0 +1,236 @@
+export type G3ArchiveTimeKind = "timestamped" | "closing_before_kickoff";
+
+export interface G3ArchiveCsvOptions {
+  provider: string;
+  bookmaker: string;
+  sourceUrl: string;
+  fileName: string;
+  timeKind: G3ArchiveTimeKind;
+}
+
+export interface G3ArchiveCsvQuote {
+  row_number: number;
+  source_match_id: string | null;
+  source_match_date: string;
+  source_match_day: string;
+  country: string | null;
+  competition: string | null;
+  home_team: string;
+  away_team: string;
+  provider: string;
+  bookmaker: string;
+  price_timestamp: string | null;
+  odds_1: number;
+  odds_x: number;
+  odds_2: number;
+  raw_row: Record<string, string>;
+}
+
+export interface G3ArchiveCsvParseResult {
+  quotes: G3ArchiveCsvQuote[];
+  rejected_rows: Array<{ row_number: number; reason: string }>;
+  delimiter: string;
+}
+
+const MAX_CSV_BYTES = 4 * 1024 * 1024;
+const MAX_CSV_ROWS = 5_000;
+
+function normalizeHeader(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function parseDelimitedText(input: string): { rows: string[][]; delimiter: string } {
+  const csv = input.replace(/^\uFEFF/, "");
+  const firstLine = csv.split(/\r?\n/, 1)[0] ?? "";
+  const delimiterScores = [",", ";", "\t"].map(delimiter => {
+    let count = 0;
+    let quoted = false;
+    for (let index = 0; index < firstLine.length; index += 1) {
+      const character = firstLine[index]!;
+      if (character === '"') {
+        if (quoted && firstLine[index + 1] === '"') index += 1;
+        else quoted = !quoted;
+      } else if (character === delimiter && !quoted) count += 1;
+    }
+    return { delimiter, count };
+  }).sort((left, right) => right.count - left.count);
+  const delimiter = delimiterScores[0]?.delimiter ?? ",";
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+
+  for (let index = 0; index < csv.length; index += 1) {
+    const character = csv[index]!;
+    if (character === '"') {
+      if (quoted && csv[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (character === delimiter && !quoted) {
+      row.push(cell);
+      cell = "";
+    } else if ((character === "\n" || character === "\r") && !quoted) {
+      if (character === "\r" && csv[index + 1] === "\n") index += 1;
+      row.push(cell);
+      if (row.some(value => value.trim() !== "")) rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += character;
+    }
+  }
+  if (quoted) throw new Error("CSV_INVALID_UNCLOSED_QUOTE");
+  if (cell.length || row.length) {
+    row.push(cell);
+    if (row.some(value => value.trim() !== "")) rows.push(row);
+  }
+  return { rows, delimiter };
+}
+
+function parseOdds(value: string): number | null {
+  const normalized = value.trim().replace(/\s/g, "").replace(",", ".");
+  if (!normalized) return null;
+  const number = Number(normalized);
+  return Number.isFinite(number) && number > 1 && number <= 1000 ? number : null;
+}
+
+function parseSourceDate(value: string): { iso: string; day: string } | null {
+  const raw = value.trim();
+  if (!raw) return null;
+  const dayFirst = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (dayFirst) {
+    const day = Number(dayFirst[1]);
+    const month = Number(dayFirst[2]);
+    let year = Number(dayFirst[3]);
+    if (year < 100) year += year >= 70 ? 1900 : 2000;
+    const hour = Number(dayFirst[4] ?? 0);
+    const minute = Number(dayFirst[5] ?? 0);
+    const second = Number(dayFirst[6] ?? 0);
+    const valueDate = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+    if (valueDate.getUTCFullYear() !== year || valueDate.getUTCMonth() !== month - 1 ||
+        valueDate.getUTCDate() !== day || hour > 23 || minute > 59 || second > 59) return null;
+    return { iso: valueDate.toISOString(), day: valueDate.toISOString().slice(0, 10) };
+  }
+
+  const isoPrefix = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) return null;
+  const date = new Date(parsed);
+  const day = isoPrefix
+    ? isoPrefix[1] + "-" + String(isoPrefix[2]).padStart(2, "0") + "-" + String(isoPrefix[3]).padStart(2, "0")
+    : date.toISOString().slice(0, 10);
+  return { iso: date.toISOString(), day };
+}
+
+function normalizeTeam(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+export function parseG3ArchiveOddsCsv(
+  csv: string,
+  options: G3ArchiveCsvOptions,
+): G3ArchiveCsvParseResult {
+  if (new TextEncoder().encode(csv).byteLength > MAX_CSV_BYTES) throw new Error("CSV_FILE_TOO_LARGE");
+  if (!options.provider.trim() || !options.bookmaker.trim() || !options.sourceUrl.trim()) {
+    throw new Error("CSV_SOURCE_METADATA_REQUIRED");
+  }
+  if (!/^https?:\/\//i.test(options.sourceUrl.trim())) throw new Error("CSV_SOURCE_URL_INVALID");
+  if (options.timeKind !== "timestamped" && options.timeKind !== "closing_before_kickoff") {
+    throw new Error("CSV_TIME_KIND_INVALID");
+  }
+
+  const parsed = parseDelimitedText(csv);
+  if (parsed.rows.length < 2) throw new Error("CSV_HEADER_OR_ROWS_MISSING");
+  if (parsed.rows.length - 1 > MAX_CSV_ROWS) throw new Error("CSV_TOO_MANY_ROWS");
+  const headers = parsed.rows[0]!.map(normalizeHeader);
+  const duplicates = headers.filter((header, index) => header && headers.indexOf(header) !== index);
+  if (duplicates.length) throw new Error("CSV_DUPLICATE_HEADERS");
+  const headerIndex = new Map(headers.map((header, index) => [header, index]));
+  const aliases = {
+    date: ["matchdate", "match_date", "date", "datetime", "kickoff", "kickoff_at", "fixture_date", "start_time", "commence_time"],
+    home: ["hometeam", "home_team", "home", "team1", "participant1", "home_name"],
+    away: ["awayteam", "away_team", "away", "team2", "participant2", "away_name"],
+    country: ["country", "region", "nation"],
+    competition: ["league", "competition", "tournament", "division", "comp"],
+    homeOdds: ["h", "homewin", "home_win", "odds1", "odds_1", "home_odds", "1", "1x2_1", "ft_1"],
+    drawOdds: ["d", "draw", "draw_odds", "oddsx", "odds_x", "x", "1x2_x", "ft_x"],
+    awayOdds: ["a", "awaywin", "away_win", "odds2", "odds_2", "away_odds", "2", "1x2_2", "ft_2"],
+    timestamp: ["snapshotat", "snapshot_at", "price_timestamp", "timestamp", "odds_timestamp", "captured_at", "updated_at"],
+    provider: ["provider", "source", "data_source", "archive"],
+    bookmaker: ["bookmaker", "bookmaker_name", "operator"],
+    matchId: ["id", "match_id", "fixture_id", "event_id"],
+  } as const;
+  const findColumn = (names: readonly string[]) => names.find(name => headerIndex.has(name)) ?? null;
+  const columns = Object.fromEntries(Object.entries(aliases).map(([key, names]) => [key, findColumn(names)])) as Record<keyof typeof aliases, string | null>;
+  const required = ["date", "home", "away", "homeOdds", "drawOdds", "awayOdds"] as const;
+  const missing = required.filter(key => !columns[key]);
+  if (missing.length) throw new Error("CSV_REQUIRED_COLUMNS_MISSING:" + missing.join(","));
+
+  const quotes: G3ArchiveCsvQuote[] = [];
+  const rejectedRows: Array<{ row_number: number; reason: string }> = [];
+  for (let rowIndex = 1; rowIndex < parsed.rows.length; rowIndex += 1) {
+    const values = parsed.rows[rowIndex]!;
+    const record = Object.fromEntries(headers.map((header, index) => [header, String(values[index] ?? "").trim()]));
+    const get = (column: string | null) => column ? record[column] ?? "" : "";
+    const sourceDate = parseSourceDate(get(columns.date));
+    const home = get(columns.home);
+    const away = get(columns.away);
+    const odds1 = parseOdds(get(columns.homeOdds));
+    const oddsX = parseOdds(get(columns.drawOdds));
+    const odds2 = parseOdds(get(columns.awayOdds));
+    const rowNumber = rowIndex + 1;
+    if (!sourceDate || !normalizeTeam(home) || !normalizeTeam(away) || normalizeTeam(home) === normalizeTeam(away)) {
+      rejectedRows.push({ row_number: rowNumber, reason: "MATCH_DATE_OR_TEAM_INVALID" });
+      continue;
+    }
+    if (odds1 == null || oddsX == null || odds2 == null) {
+      rejectedRows.push({ row_number: rowNumber, reason: "INCOMPLETE_OR_INVALID_1X2" });
+      continue;
+    }
+    const rowTimestampRaw = get(columns.timestamp);
+    const priceTimestamp = options.timeKind === "timestamped" ? parseSourceDate(rowTimestampRaw) : null;
+    if (options.timeKind === "timestamped" && !priceTimestamp) {
+      rejectedRows.push({ row_number: rowNumber, reason: "PRICE_TIMESTAMP_MISSING_OR_INVALID" });
+      continue;
+    }
+    const rowProvider = get(columns.provider) || options.provider.trim();
+    const rowBookmaker = get(columns.bookmaker) || options.bookmaker.trim();
+    if (!rowProvider || !rowBookmaker) {
+      rejectedRows.push({ row_number: rowNumber, reason: "PROVIDER_OR_BOOKMAKER_MISSING" });
+      continue;
+    }
+    const rawRow = Object.fromEntries(headers.map((header, index) => [header, String(values[index] ?? "").trim()]));
+    quotes.push({
+      row_number: rowNumber,
+      source_match_id: get(columns.matchId) || null,
+      source_match_date: get(columns.date),
+      source_match_day: sourceDate.day,
+      country: get(columns.country) || null,
+      competition: get(columns.competition) || null,
+      home_team: home,
+      away_team: away,
+      provider: rowProvider,
+      bookmaker: rowBookmaker,
+      price_timestamp: priceTimestamp?.iso ?? null,
+      odds_1: odds1,
+      odds_x: oddsX,
+      odds_2: odds2,
+      raw_row: rawRow,
+    });
+  }
+  return { quotes, rejected_rows: rejectedRows, delimiter: parsed.delimiter };
+}
+
+export function normalizeG3ArchiveMatchName(value: unknown): string {
+  return normalizeTeam(String(value ?? ""));
+}
+
+export function normalizeG3ArchiveScope(value: unknown): string {
+  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
