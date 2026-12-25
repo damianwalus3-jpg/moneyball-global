@@ -850,6 +850,11 @@ type PropLineImportStats = {
 
 const PROPLINE_BASE_URL = "https://api.prop-line.com/v1";
 
+function propLineRateLimitDelay(): Promise<void> {
+  // Free tier sustains five requests per second; stay at four per second.
+  return new Promise(resolve => setTimeout(resolve, 250));
+}
+
 async function fetchPropLinePayload(path: string, apiKey: string): Promise<unknown> {
   const response = await fetch(PROPLINE_BASE_URL + path, {
     headers: {
@@ -935,6 +940,7 @@ async function importPropLine(
     let sportsChecked = 0;
 
     for (const [sportKey, sportTargets] of bySport.entries()) {
+      await propLineRateLimitDelay();
       // The endpoint is a one-call bulk snapshot for all upcoming games in the
       // competition. A 30-minute server freshness filter avoids pulling stale boards.
       const payload = await fetchPropLinePayload(
