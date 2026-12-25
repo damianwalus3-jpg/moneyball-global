@@ -3,7 +3,7 @@ import { handleD1ScheduledResults, type D1ScheduledController } from "../utils/d
 import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-results-sync";
 import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
-import { runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
+import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
 
 interface CloudflareScheduledHookPayload {
@@ -42,7 +42,7 @@ export default definePlugin((nitroApp) => {
     // single bounded task directly and make its outcome visible in cron logs.
     // The importer checks key configuration, one-owner scope, FREE plan and
     // monthly discovery quota before any restricted provider call.
-    if (event.controller.cron === "*/30 * * * *") {
+    if (isGlobalG3ImportCronSlot(event.controller.scheduledTime)) {
       const progress = await runD1ScheduledGlobalG3OddsPapiStep(event.env);
       console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(progress));
     }
