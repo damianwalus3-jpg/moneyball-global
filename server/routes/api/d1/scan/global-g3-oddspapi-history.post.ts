@@ -18,6 +18,7 @@ import {
 } from "../../../../utils/d1-global-owner-history-benchmark";
 import {
   calculateOddsPapiMonthlyAppRequestLimit,
+  getOddsPapiAccountAccessFailure,
   isOddsPapiKeyConfigured,
   oddsPapiRequestUrl,
   redactOddsPapiSecret,
@@ -485,8 +486,11 @@ export async function runGlobalG3HistoryAction(
       }
 
       const accountPayload = await fetchOddsPapi("/account", apiKey);
+      const accountAccessFailure = getOddsPapiAccountAccessFailure(accountPayload);
       const account = resolveOddsPapiAccountAccess(accountPayload);
-      if (!account) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
+      if (!account) {
+        throw new Error(accountAccessFailure ?? "ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
+      }
       if (!account.is_free_plan) {
         throw new Error("ODDSPAPI_PAID_PLAN_NOT_ALLOWED");
       }
