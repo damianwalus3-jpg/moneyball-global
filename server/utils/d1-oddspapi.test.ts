@@ -174,7 +174,7 @@ describe("OddsPapi safe account-access diagnostics", () => {
     })).toBe("ODDSPAPI_CURRENT_SUBSCRIPTION_NOT_ACTIVE");
   });
 
-  it("distinguishes missing price and invalid quota from a paid plan", () => {
+  it("distinguishes missing price from a valid paid plan without authorizing it for free use", () => {
     expect(getOddsPapiAccountAccessFailure({
       current_subscription_id: "sub-current",
       subscriptions: [{ ...validAccount.subscriptions[0], price: undefined }],
@@ -183,10 +183,27 @@ describe("OddsPapi safe account-access diagnostics", () => {
       current_subscription_id: "sub-current",
       subscriptions: [{ ...validAccount.subscriptions[0], price: 19.99 }],
     })).toBeNull();
-    expect(getOddsPapiAccountAccessFailure({
+  });
+
+  it("reports the exact malformed OddsPapi request quota field without exposing its value", () => {
+    const withSubscription = (patch: Record<string, unknown>) => ({
       current_subscription_id: "sub-current",
-      subscriptions: [{ ...validAccount.subscriptions[0], request_limit: undefined }],
-    })).toBe("ODDSPAPI_SUBSCRIPTION_QUOTA_INVALID");
+      subscriptions: [{ ...validAccount.subscriptions[0], ...patch }],
+    });
+    expect(getOddsPapiAccountAccessFailure(withSubscription({ request_limit: undefined })))
+      .toBe("ODDSPAPI_REQUEST_LIMIT_MISSING");
+    expect(getOddsPapiAccountAccessFailure(withSubscription({ request_limit: "500" })))
+      .toBe("ODDSPAPI_REQUEST_LIMIT_NOT_NUMBER");
+    expect(getOddsPapiAccountAccessFailure(withSubscription({ request_limit: 0 })))
+      .toBe("ODDSPAPI_REQUEST_LIMIT_INVALID");
+    expect(getOddsPapiAccountAccessFailure(withSubscription({ request_count: undefined })))
+      .toBe("ODDSPAPI_REQUEST_COUNT_MISSING");
+    expect(getOddsPapiAccountAccessFailure(withSubscription({ request_count: "10" })))
+      .toBe("ODDSPAPI_REQUEST_COUNT_NOT_NUMBER");
+    expect(getOddsPapiAccountAccessFailure(withSubscription({ request_count: -1 })))
+      .toBe("ODDSPAPI_REQUEST_COUNT_INVALID");
+    expect(getOddsPapiAccountAccessFailure(withSubscription({ request_count: 251, request_limit: 250 })))
+      .toBe("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT");
   });
 
   it("distinguishes absent bookmaker access from absent soccer scope", () => {
