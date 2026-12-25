@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import {
+  americanToDecimalOdds,
+  parsePropLineBulkOdds,
+  propLineSportAliasesForTarget,
+  selectPropLineSportKeys,
+  type PropLineTarget,
+} from "./d1-propline";
+
+const target: PropLineTarget = {
+  id: "owner-match-1",
+  owner_id: "owner-1",
+  country: "United States",
+  competition: "MLS",
+  home_team: "Inter Miami",
+  away_team: "Orlando City",
+  kickoff_at: "2026-12-25T19:00:00.000Z",
+  status: "scheduled",
+};
+const now = Date.parse("2026-12-25T18:00:00.000Z");
+const baseEvent = {
+  id: "prop-line-event-1",
+  sport_key: "soccer_mls",
+  home_team: "Inter Miami CF",
+  away_team: "Orlando City SC",
+  commence_time: "2026-12-25T19:00:00.000Z",
+  live: false,
+  bookmakers: [{
+    key: "pinnacle",
+    title: "Pinnacle",
+    markets: [{
+      key: "h2h",
+      last_update: "2026-12-25T17:59:30.000Z",
+      suspended_at: null,
+      outcomes: [
+        { name: "Inter Miami", side: "home", price: -150, last_seen_at: "2026-12-25T17:59:30.000Z", last_change_at: "2026-12-25T17:50:00.000Z" },
+        { name: "Orlando City", side: "away", price: 250, last_seen_at: "2026-12-25T17:59:30.000Z", last_change_at: "2026-12-25T17:48:00.000Z" },
+        { name: "Draw", side: "draw", price: 300, last_seen_at: "2026-12-25T17:59:30.000Z", last_change_at: "2026-12-25T17:49:00.000Z" },
+      ],
+    }],
+  }],
+};
+
+describe("PropLine free-tier GLOBAL scope mapping", () => {
+  it("uses only explicit country and competition combinations", () => {
+    expect(propLineSportAliasesForTarget("United States", "MLS")).toContain("soccer_mls");
+    expect(propLineSportAliasesForTarget("Brazil", "Serie A")).toContain("soccer_brazil_campeonato");
+    expect(propLineSportAliasesForTarget("Saudi Arabia", "Saudi Pro League")).toContain("soccer_saudi_professional_league");
+    expect(propLineSportAliasesForTarget("Egypt", "Premier League")).toContain("soccer_egypt_premier_league");
+    expect(propLineSportAliasesForTarget("Libya", "Premier League")).toContain("soccer_libya_premier_league");
+    expect(propLineSportAliasesForTarget("Jamaica", "Premier League")).toContain("soccer_jamaica_premier_league");
+    expect(propLineSportAliasesForTarget("Morocco", "Botola Pro")).toContain("soccer_morocco_botola_pro");
+    expect(propLineSportAliasesForTarget("Bahrain", "Premier League")).toContain("soccer_bahrain_premier_league");
+  });
+
+  it("selects only aliases confirmed active in the provider sports catalogue", () => {
+    const selected = selectPropLineSportKeys([
+      { key: "soccer_mls", title: "MLS", active: true },
+      { key: "soccer_epl", title: "EPL", active: true },
+      { key: "soccer_saudi_professional_league", title: "Saudi Pro", active: false },
+    ], [target]);
+    expect([...selected.keys()]).toEqual(["soccer_mls"]);
+    expect(selected.get("soccer_mls")?.map(row => row.id)).toEqual(["owner-match-1"]);
+  });
+});
+
+describe("PropLine price normalization", () => {
+  it("converts American prices to decimal odds without rounding the input incorrectly", () => {
+    expect(americanToDecimalOdds(-110)).toBe(1.9091);
+    expect(americanToDecimalOdds(150)).toBe(2.5);
+    expect(americanToDecimalOdds(0)).toBeNull();
+    expect(americanToDecimalOdds(Number.NaN)).toBeNull();
+  });
+});
+
+describe("PropLine bulk 1X2 matching", () => {
+  it("accepts a complete ordered pre-match bookmaker triplet with real source timestamps", () => {
+    const result = parsePropLineBulkOdds([baseEvent], [target], "soccer_mls", now);
+    expect(result).toHaveLength(3);
+    expect(result.map(row => row.selection).sort()).toEqual(["1", "2", "X"]);
+    expect(result.every(row => row.matchId === target.id)).toBe(true);
+    expect(result.every(row => row.fixtureId === "prop-line-event-1")).toBe(true);
+    expect(result.every(row => row.bookmaker === "Pinnacle")).toBe(true);
+    expect(result.find(row => row.selection === "1")?.odds).toBe(1.6667);
+    expect(result.every(row => row.priceTimestamp === "2026-12-25T17:59:30.000Z")).toBe(true);
+  });
+
+  it("rejects reversed teams, live fixtures and incomplete or stale triplets", () => {
+    const reversed = {
+      ...baseEvent,
+      home_team: "Orlando City SC",
+      away_team: "Inter Miami CF",
+      bookmakers: baseEvent.bookmakers,
+    };
+    const live = { ...baseEvent, live: true };
+    const incomplete = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseEvent.bookmakers[0]!,
+        markets: [{
+          ...baseEvent.bookmakers[0]!.markets[0]!,
+          outcomes: baseEvent.bookmakers[0]!.markets[0]!.outcomes.slice(0, 2),
+        }],
+      }],
+    };
+    const stale = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseEvent.bookmakers[0]!,
+        markets: [{
+          ...baseEvent.bookmakers[0]!.markets[0]!,
+          last_update: "2026-12-25T10:00:00.000Z",
+          outcomes: baseEvent.bookmakers[0]!.markets[0]!.outcomes.map(outcome => ({
+            ...outcome,
+            last_seen_at: "2026-12-25T10:00:00.000Z",
+          })),
+        }],
+      }],
+    };
+    expect(parsePropLineBulkOdds([reversed, live, incomplete, stale], [target], "soccer_mls", now)).toEqual([]);
+  });
+
+  it("rejects a triplet when the provider omits outcome-level last-seen timestamps", () => {
+    const noOutcomeTimestamp = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseEvent.bookmakers[0]!,
+        markets: [{
+          ...baseEvent.bookmakers[0]!.markets[0]!,
+          outcomes: baseEvent.bookmakers[0]!.markets[0]!.outcomes.map(({ last_seen_at, ...outcome }) => outcome),
+        }],
+      }],
+    };
+    expect(parsePropLineBulkOdds([noOutcomeTimestamp], [target], "soccer_mls", now)).toEqual([]);
+  });
+
+  it("excludes synthetic DFS and prediction-market prices", () => {
+    const event = {
+      ...baseEvent,
+      bookmakers: [
+        { ...baseEvent.bookmakers[0]!, key: "prizepicks", title: "PrizePicks" },
+        { ...baseEvent.bookmakers[0]!, key: "kalshi", title: "Kalshi" },
+      ],
+    };
+    expect(parsePropLineBulkOdds([event], [target], "soccer_mls", now)).toEqual([]);
+  });
+
+  it("fails closed when multiple provider fixtures map to one owner target", () => {
+    const duplicate = { ...baseEvent, id: "prop-line-event-2" };
+    expect(parsePropLineBulkOdds([baseEvent, duplicate], [target], "soccer_mls", now)).toEqual([]);
+  });
+
+  it("fails closed when one provider fixture could map to multiple owner targets", () => {
+    const secondTarget = { ...target, id: "owner-match-2" };
+    expect(parsePropLineBulkOdds([baseEvent], [target, secondTarget], "soccer_mls", now)).toEqual([]);
+  });
+});
