@@ -14,7 +14,7 @@ The anonymized G3 report's exact competition breakdown showed:
 - Morocco Botola Pro: 92 targets.
 - Other countries/competitions have smaller target cohorts.
 
-The 5Dollar Data Quality page reports Egypt Division 1 with 302 finished matches in the last 12 months and 100% odds coverage. The provider's Community Access is $0 for eligible users and adds one country pack; it includes Bet365 odds and 12 months of results/odds, with no card. User must choose an eligibility statement that honestly applies and select Egypt as their country pack. The free Community pack is separate from the provider's paid Pro tier; full batch fixture-list odds and the complete 130+ league list stay paid.
+The 5Dollar Data Quality page currently reports Egypt Division 1 with 273 of 276 fixtures finished in the last 12 months and 100% odds coverage (273/273 finished matches). These are live provider coverage counts and may change. The provider's Community Access is $0 for eligible users and adds one country pack; it includes Bet365 odds and 12 months of results/odds, with no card. User must choose an eligibility statement that honestly applies and select Egypt as their country pack. The free Community pack is separate from the provider's paid Pro tier; full batch fixture-list odds and the complete 130+ league list stay paid.
 
 ## Implemented path
 
