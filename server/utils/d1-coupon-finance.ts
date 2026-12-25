@@ -243,8 +243,8 @@ export function buildD1GlobalCouponSettlementIntegrityQuery(): string {
     " SELECT * FROM global_settled WHERE status IN " + terminalStatuses +
     " AND julianday(settled_at)>=julianday('now','-24 hours')" +
     "), dual_source_global_results AS (" +
-    " SELECT DISTINCT gc.owner_id,COALESCE(p.match_id,cl.match_id) AS match_id,mr.match_id AS result_match_id" +
-    " FROM global_coupons gc INNER JOIN coupon_legs cl ON cl.owner_id=gc.owner_id AND cl.coupon_id=gc.id" +
+    " SELECT DISTINCT rgs.owner_id,COALESCE(p.match_id,cl.match_id) AS match_id,mr.match_id AS result_match_id" +
+    " FROM recent_global_settlements rgs INNER JOIN coupon_legs cl ON cl.owner_id=rgs.owner_id AND cl.coupon_id=rgs.id" +
     " LEFT JOIN predictions p ON p.owner_id=cl.owner_id AND p.id=cl.prediction_id" +
     " INNER JOIN match_results mr ON mr.owner_id=cl.owner_id AND mr.match_id=COALESCE(p.match_id,cl.match_id) AND mr.verified=1" +
     " WHERE COALESCE(p.match_id,cl.match_id) IS NOT NULL AND instr(COALESCE(mr.source,''),'+')>0" +
