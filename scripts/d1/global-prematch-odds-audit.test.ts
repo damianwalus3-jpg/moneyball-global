@@ -70,6 +70,43 @@ describe("GLOBAL prematch odds audit", () => {
     expect(result.audit_window.horizon_days).toBe(1);
   });
 
+  it("excludes a match whose kickoff has passed even when the provider still labels it scheduled", () => {
+    const rows = ["1", "X", "2"].map((selection, index) => ({
+      ...base,
+      id: "late-" + index,
+      match_id: "late-match",
+      provider_fixture_id: "9012",
+      kickoff_at: "2026-12-23T11:59:59.000Z",
+      match_status: "scheduled",
+      mapped_selection: selection,
+    }));
+    const result = auditGlobalPrematchQuotes(rows, now);
+    expect(result.counts.global_distinct_fixtures_in_query).toBe(1);
+    expect(result.counts.global_scheduled_fixtures_today).toBe(0);
+    expect(result.counts.rejected_global_fixture_counts.kickoff_not_future).toBe(1);
+    expect(result.counts.fresh_valid_quote_rows_in_window).toBe(0);
+  });
+
+  it("allows older historical price timestamps only for OddsPapi, while requiring fresh capture and provider-poll times", () => {
+    const rows = ["1", "X", "2"].map((selection, index) => ({
+      ...base,
+      id: "oddspapi-" + index,
+      provider: "OddsPapi-Historical",
+      price_timestamp: "2026-12-22T00:00:00.000Z",
+      mapped_selection: selection,
+    }));
+    const valid = auditGlobalPrematchQuotes(rows, now);
+    expect(valid.counts.fresh_valid_quote_rows_in_window).toBe(3);
+    expect(valid.counts.complete_1x2_fixture_provider_bookmaker_triplets).toBe(1);
+
+    const staleCapture = auditGlobalPrematchQuotes(rows.map(row => ({
+      ...row,
+      captured_at: "2026-12-23T05:00:00.000Z",
+    })), now);
+    expect(staleCapture.counts.fresh_valid_quote_rows_in_window).toBe(0);
+    expect(staleCapture.rejection_counts.stale_capture_timestamp).toBe(3);
+  });
+
   it("fails closed for stale, suspended, missing-bookmaker, women, youth and unknown-country rows", () => {
     const rows = [
       { ...base, id:"stale", mapped_selection:"1", captured_at:"2026-12-23T05:00:00.000Z" },

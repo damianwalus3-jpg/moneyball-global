@@ -9,6 +9,7 @@ on:
       - ".github/workflows/global-prematch-odds-g4-audit.yml"
       - "scripts/d1/global-prematch-odds-audit.sql"
       - "scripts/d1/global-prematch-odds-audit.ts"
+      - "scripts/d1/global-prematch-odds-audit.test.ts"
       - "server/routes/api/d1/scan/run.post.ts"
       - "supabase/functions/_shared/domestic-league-scope.ts"
 
