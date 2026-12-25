@@ -167,6 +167,34 @@ export function parseG3ArchiveOddsCsv(
   } as const;
   const findColumn = (names: readonly string[]) => names.find(name => headerIndex.has(name)) ?? null;
   const columns = Object.fromEntries(Object.entries(aliases).map(([key, names]) => [key, findColumn(names)])) as Record<keyof typeof aliases, string | null>;
+  // Football-Data-style CSVs expose separate bookmaker columns such as
+  // B365H/B365D/B365A, PSCH/PSCD/PSCA and AvgCH/AvgCD/AvgCA.
+  // Select only the requested bookmaker's triplet rather than mixing prices.
+  if (!columns.homeOdds || !columns.drawOdds || !columns.awayOdds) {
+    const requestedBookmaker = normalizeHeader(options.bookmaker);
+    const prefixes: Record<string, string[]> = {
+      bet365: ["b365"],
+      pinnacle: ["ps", "pin"],
+      william_hill: ["wh"],
+      betfair: ["bf", "bfe"],
+      betway: ["bw"],
+      ladbrokes: ["lb"],
+      unibet: ["ub"],
+      betvictor: ["bv"],
+      average_closing: ["avgc"],
+      closing_average: ["avgc"],
+      average: ["avg"],
+      avg: ["avg"],
+    };
+    const prefix = prefixes[requestedBookmaker]?.find(candidate =>
+      headerIndex.has(candidate + "h") && headerIndex.has(candidate + "d") && headerIndex.has(candidate + "a")
+    );
+    if (prefix) {
+      columns.homeOdds = prefix + "h";
+      columns.drawOdds = prefix + "d";
+      columns.awayOdds = prefix + "a";
+    }
+  }
   const required = ["date", "home", "away", "homeOdds", "drawOdds", "awayOdds"] as const;
   const missing = required.filter(key => !columns[key]);
   if (missing.length) throw new Error("CSV_REQUIRED_COLUMNS_MISSING:" + missing.join(","));
