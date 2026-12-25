@@ -1434,7 +1434,13 @@ export default defineHandler(async(event)=>{
     let apiAccount:ApiFootballAccountStatus|null=browserApiAccount;
     let importDiagnostic:OddsImportStats|null=null;
     let oddsProviderStats:OddsPapiImportStats|null=null;
-    let propLineProviderStats:PropLineImportStats|null=null;
+    let propLineProviderStats:PropLineImportStats|null=globalAnalysisOnly&&!env.PROPLINE_API_KEY?.trim()
+      ?{
+        status:"no_key",requests:0,sports_checked:0,provider_fixtures:0,
+        matched_fixtures:0,fixtures_with_quotes:0,quotes_saved:0,
+        bookmakers_with_quotes:0,bookmaker_names:[],
+      }
+      :null;
     const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
     const propLineApiKeyConfigured=globalAnalysisOnly&&Boolean(env.PROPLINE_API_KEY?.trim());
     if(browserMode&&globalAnalysisOnly&&browserFixtureError){
