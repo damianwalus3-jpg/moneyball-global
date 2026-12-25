@@ -764,7 +764,10 @@ function Mecze(){
   const resumePendingOdds=oddsContinuation.pending;
   if(!resumePendingOdds&&!shouldRunGlobalDailyScan(latestScanQuery.data,quotaClock))return;
   const refreshSlot=Math.floor(quotaClock/GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS);
-  const attemptKey=today+":"+refreshSlot;
+  const continuationSlot=resumePendingOdds
+    ?"page-"+String(oddsContinuation.nextPage??"unknown")+"-retry-"+Math.floor(quotaClock/65_000)
+    :"fresh";
+  const attemptKey=today+":"+refreshSlot+":"+continuationSlot;
   if(autoGlobalScanAttemptedSlot.current===attemptKey)return;
   autoGlobalScanAttemptedSlot.current=attemptKey;
   toast.info(resumePendingOdds
