@@ -492,6 +492,7 @@ export default defineHandler(async (event) => {
     football_data_org_token_configured: Boolean(env.FOOTBALL_DATA_ORG_TOKEN?.trim()),
     result_provider_policy: "dual-source-agreement-required",
     oddspapi_key_configured: isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY),
+    propline_api_key_configured: Boolean(env.PROPLINE_API_KEY?.trim()),
     auth_crypto_error: authCryptoError,
     backend: "cloudflare-d1-free-shards",
     region: "WEUR",
