@@ -1,0 +1,56 @@
+name: Moneyball GLOBAL TipsAudit pre-match market evidence
+
+on:
+  schedule:
+    # TipsAudit publishes its immutable daily snapshot around 05:40 UTC in winter.
+    - cron: "55 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/d1/tipsaudit-public-market-evidence.ts"
+      - "scripts/d1/tipsaudit-public-market-evidence.test.ts"
+      - "scripts/d1/global-owner-g3-readonly-audit.ts"
+      - ".github/workflows/global-tipsaudit-pre-match-evidence.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moneyball-global-tipsaudit-pre-match-evidence
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Audit source-attributed TipsAudit Pinnacle market evidence
+        run: bun scripts/d1/global-owner-g3-readonly-audit.ts
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          G3_TIPSAUDIT_PUBLIC_AUDIT: "1"
+          G3_TIPSAUDIT_VERIFY_SNAPSHOTS: "1"
+          G3_REPORT_PATH: artifacts/global-g3-tipsaudit-pre-match-evidence.json
+
+      - name: Upload source-attributed evidence report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: moneyball-global-tipsaudit-pre-match-evidence-${{ github.run_id }}
+          path: artifacts/global-g3-tipsaudit-pre-match-evidence.json
+          if-no-files-found: warn
+          retention-days: 30
