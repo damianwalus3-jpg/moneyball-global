@@ -758,7 +758,7 @@ export async function fetchD1ResultsPage(args: {
   return page as D1ResultsPageResult;
 }
 export async function runD1ResultsSync(): Promise<{
-  run_id: string;
+  run_id: string | null;
   status: "success" | "partial" | "blocked" | "running";
   retry_after_ms?: number;
   scheduled_at?: string | null;
