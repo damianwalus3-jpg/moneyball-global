@@ -112,6 +112,27 @@ const GLOBAL_TOP_TWO_DOMESTIC_LEAGUE = /\b(?:abissnet superiore|armenian premier
 const GLOBAL_MAJOR_DOMESTIC_CUP = /\b(?:fa cup|efl cup|league cup|copa del rey|coppa italia|coupe de france|dfb pokal|knvb beker|belgian cup|croky cup|taca de portugal|taça de portugal|scottish cup|greek cup|turkish cup|turkiye kupas|turkiye kupasi|us open cup|copa do brasil|copa argentina|copa chile|copa colombia|copa au f|copa paraguay|canadian championship|emperor s cup|j league cup|j league ybc levain cup|korean fa cup|korea fa cup|australia cup|chatham cup|new zealand cup|thailand fa cup|thai fa cup|malaysia fa cup|vietnam national cup|indian super cup|durand cup|ghana fa cup|kenya fkf cup|nigeria fa cup|bahrain king cup|kuwait emir cup|oman sultan qaboos cup|iraq fa cup|bangladesh federation cup|f a cup|chinese fa cup|china fa cup|king s cup|kings cup|saudi king cup|egypt cup|nedbank cup|mtn 8|morocco throne cup|coupe d algerie|algerian cup|tunisian cup|tunisia cup|uae president cup|qatar emir cup|qatar cup|crown prince cup|argentine cup|copa de la liga profesional)\b/i;
 const GLOBAL_CUP_TYPE_MARKER = /\b(?:cup|copa|coppa|pokal|coupe|taca|puchar|kupa|kupas|kupasi|trophy|shield|beker|kubok|pohar|champions league|europa league|conference league|libertadores|sudamericana)\b/i;
 
+/**
+ * A small number of providers return generic legacy labels whose tier is only
+ * meaningful together with the country. Keep these exact country/label pairs
+ * here instead of broadening generic "Liga 1", "C-League" or "Senior Shield"
+ * labels across unrelated federations.
+ */
+function isGlobalCountrySpecificTopTwoCompetition(country: unknown, label: string): boolean {
+  const countryKey = normalizeCompetition(country);
+  if (countryKey === "indonesia") {
+    return /^(?:liga 1|bri super league|indonesia super league|liga 2|pegadaian championship|championship)$/.test(label);
+  }
+  if (countryKey === "cambodia") {
+    return /^(?:c league|metfone c league|cambodian premier league)$/.test(label);
+  }
+  return false;
+}
+
+function isGlobalCountrySpecificMajorCup(country: unknown, label: string): boolean {
+  return normalizeCompetition(country) === "hong kong" && label === "senior shield";
+}
+
 /** Best-effort classification for FootyNomad labels; the GLOBAL allowlist still decides eligibility. */
 export function getGlobalCompetitionTypeFromName(competition: unknown): "Cup" | "League" {
   return GLOBAL_CUP_TYPE_MARKER.test(normalizeCompetition(competition)) ? "Cup" : "League";
@@ -153,10 +174,11 @@ export function isEligibleApiFootballGlobalTargetCompetition(
         !isExcludedCountrySpecificTopTwoCompetition(country, label) &&
         TOP_TWO_COMPETITION.test(label);
     }
-    return GLOBAL_TOP_TWO_DOMESTIC_LEAGUE.test(label);
+    return isGlobalCountrySpecificTopTwoCompetition(country, label) ||
+      GLOBAL_TOP_TWO_DOMESTIC_LEAGUE.test(label);
   }
 
-  return GLOBAL_MAJOR_DOMESTIC_CUP.test(label) &&
+  return (isGlobalCountrySpecificMajorCup(country, label) || GLOBAL_MAJOR_DOMESTIC_CUP.test(label)) &&
     !GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION.test(label);
 }
 
