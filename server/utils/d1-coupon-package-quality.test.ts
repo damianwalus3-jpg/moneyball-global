@@ -9,7 +9,7 @@ function coupon(
   type: string,
   overrides: Record<string, unknown> = {},
 ): SettledCouponPackageRow {
-  const legCount = 3;
+  const legCount = type === "MAIN" ? 1 : type === "JACKPOT" ? 4 : 3;
   const status = "won";
   return {
     id,
