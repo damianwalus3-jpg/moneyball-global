@@ -34,7 +34,9 @@ describe("GLOBAL live G4 readiness for the guarded coupon writer", () => {
       ...rowsForFixture("match-b", "102", "2026-12-28T18:00:00.000Z"),
       ...rowsForFixture("match-c", "103", "2026-12-29T18:00:00.000Z"),
     ];
-    expect(evaluateD1GlobalG4Readiness(rows, now)).toMatchObject({
+    const diagnostic = evaluateD1GlobalG4Readiness(rows, now);
+    console.log("GLOBAL_G4_TEST_DIAGNOSTIC", JSON.stringify(diagnostic));
+    expect(diagnostic).toMatchObject({
       gate: "PASS",
       fresh_global_fixtures: 3,
       complete_1x2_triplets: 3,
