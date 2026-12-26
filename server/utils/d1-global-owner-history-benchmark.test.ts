@@ -192,7 +192,7 @@ describe("owner-scoped historical prematch market evidence", () => {
       price_time_kind: "closing_before_kickoff",
       closing_before_kickoff_verified: true,
       closing_batch_id: "closing-batch-123",
-      source_url: "https://footiqo.com/database/leagues/egypt-premier-league/",
+      source_url: "https://footiqo.com/database/leagues/brazil-serie-b/",
     });
     const base = {
       match_id: "closing-fixture",
