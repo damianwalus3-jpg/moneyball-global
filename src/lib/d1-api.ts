@@ -52,6 +52,22 @@ export interface D1CouponHistoryCleanupResult {
   predictions_and_match_results_deleted: boolean;
 }
 
+export interface D1JackpotHistoryCleanupResult {
+  deleted_coupons: number;
+  deleted_coupon_legs: number;
+  jackpot_entries_deleted: number;
+  bankroll_transactions_detached: number;
+  idempotency_receipts_deleted: number;
+  previous_coupon_count: number;
+  previous_registry_entry_count: number;
+  previous_linked_ledger_rows: number;
+  previous_idempotency_receipts: number;
+  bankroll_amounts_changed: false;
+  bankroll_balances_changed: false;
+  predictions_and_match_results_deleted: false;
+  other_coupon_types_deleted: false;
+}
+
 export interface D1CouponReconcileResult {
   couponId: string;
   status: "pending" | "won" | "lost" | "void";
@@ -1192,6 +1208,13 @@ export async function cleanD1CouponHistory(): Promise<D1CouponHistoryCleanupResu
   return await d1Request<D1ApiEnvelope & D1CouponHistoryCleanupResult>("/api/d1/coupons/cleanup", {
     method: "POST",
     body: JSON.stringify({ confirmation: "CLEAR_COUPON_HISTORY_FROM_2026_12_17" }),
+  });
+}
+
+export async function cleanD1JackpotHistory(): Promise<D1JackpotHistoryCleanupResult> {
+  return await d1Request<D1ApiEnvelope & D1JackpotHistoryCleanupResult>("/api/d1/coupons/jackpot-cleanup", {
+    method: "POST",
+    body: JSON.stringify({ confirmation: "DELETE_JACKPOT_HISTORY_AND_RESET_PRIME" }),
   });
 }
 
