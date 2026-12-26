@@ -31,6 +31,7 @@ import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../..
 import { importD1PropLineOdds, type PropLineImportStats } from "../../../../utils/d1-propline-import";
 import { readD1ApiFootballCircuitBreaker } from "../../../../utils/d1-api-football-circuit-breaker";
 import { GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN, groupUpcomingGlobalOddsFixtures } from "../../../../utils/d1-global-worker-odds-window";
+import { MONEYBALL_SCAN_STALE_LOCK_MS } from "../../../../../src/lib/daily-scan";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -1078,14 +1079,52 @@ export default defineHandler(async(event)=>{
     nowMs,
     lastStartedAt:latest?.started_at??null,
   });
-  // Only an actually running scan blocks a new request. Completed/failed scans
-  // must not lock the user out for ten minutes; provider quota checks and the
-  // partial-odds resume guard still protect every API-Football request.
-  if(latest?.status==="started"&&Number.isFinite(last)&&nowMs-last<10*60*1000&&!canResume)
-    return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
-  const scanId=crypto.randomUUID(),started=new Date().toISOString();
-  await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
-    .bind(scanId,user.id,day,scanSource,started,started).run();
+  // The actual scan request is serverless; a ten-minute stale lease left
+  // Android users blocked long after a timed-out request had already stopped.
+  // Recover expired rows, then acquire the new lease atomically so concurrent
+  // taps cannot both start the same owner/scope/day scan.
+  const scanLeaseCutoff = new Date(nowMs - MONEYBALL_SCAN_STALE_LOCK_MS).toISOString();
+  if (latest?.status === "started" && Number.isFinite(last) &&
+      nowMs - last < MONEYBALL_SCAN_STALE_LOCK_MS && !canResume) {
+    return jsonResponse({
+      ok: false,
+      error: "SCAN_COOLDOWN_ACTIVE",
+      next_scan_at: new Date(last + MONEYBALL_SCAN_STALE_LOCK_MS).toISOString(),
+    }, 429);
+  }
+  if (latest?.status === "started" && (!Number.isFinite(last) || nowMs - last >= MONEYBALL_SCAN_STALE_LOCK_MS)) {
+    const recovered = await db.prepare(
+      "UPDATE scan_runs SET status='failed',completed_at=?,notes=? " +
+      "WHERE owner_id=? AND scan_date=? AND source=? AND status='started' AND started_at<?",
+    ).bind(
+      new Date(nowMs).toISOString(),
+      "Recovered stale serverless scan lease after " + Math.round(MONEYBALL_SCAN_STALE_LOCK_MS / 1000) + " seconds; no active request remained.",
+      user.id, day, scanSource, scanLeaseCutoff,
+    ).run();
+    if (!recovered.success) {
+      return jsonResponse({ ok: false, error: "SCAN_STALE_LEASE_RECOVERY_FAILED" }, 503);
+    }
+  }
+  const scanId=crypto.randomUUID(),started=new Date(nowMs).toISOString();
+  const inserted = await db.prepare(
+    "INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) " +
+    "SELECT ?,?,?,?,?,NULL,'started',0,NULL,?,0 WHERE NOT EXISTS (" +
+    "SELECT 1 FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? AND status='started' AND started_at>=?)",
+  ).bind(scanId,user.id,day,scanSource,started,started,user.id,day,scanSource,scanLeaseCutoff).run();
+  if (!inserted.success) {
+    return jsonResponse({ ok: false, error: "SCAN_LEASE_ACQUIRE_FAILED" }, 503);
+  }
+  if (Number(inserted.meta?.changes ?? 0) !== 1) {
+    const active = await db.prepare(
+      "SELECT started_at FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? AND status='started' AND started_at>=? ORDER BY started_at DESC LIMIT 1",
+    ).bind(user.id,day,scanSource,scanLeaseCutoff).first<{ started_at: string }>();
+    const activeStartedAt = Date.parse(String(active?.started_at ?? started));
+    return jsonResponse({
+      ok: false,
+      error: "SCAN_COOLDOWN_ACTIVE",
+      next_scan_at: new Date(activeStartedAt + MONEYBALL_SCAN_STALE_LOCK_MS).toISOString(),
+    }, 429);
+  }
   let scanStage="LOAD_FIXTURE_INPUTS";
   try{
     const globalWindowEndDay=addCalendarDaysToDayKey(day,GLOBAL_FIXTURE_WINDOW_DAYS-1);
