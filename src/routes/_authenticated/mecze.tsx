@@ -949,10 +949,18 @@ function Mecze(){
      <p className="mt-1 text-[11px] leading-5 text-warning">Eksport musi wykonać użytkownik ręcznie przez normalny przycisk strony. Regulamin Footiqo zabrania automatycznego scrapowania i automatycznych pobrań CSV. Ta aplikacja nie pobiera plików z Footiqo.</p>
      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Importer obsługuje kolumny id, matchDate, Country, League, homeTeam, awayTeam, H, D, A. Sprawdza kolejność gospodarzy/gości, kraj, ligę, datę i jednoznaczność meczu. Nie tworzy timestampów, nie nadpisuje zapisanych kursów i nie wykonuje zapytań do zewnętrznych providerów.</p>
      <div className="mt-3 rounded-lg bg-muted/30 p-3">
-      <div className="text-xs font-semibold">Sprawdź dostępne darmowe ligi Footiqo</div>
-      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Publiczny katalog Footiqo pokazuje obecnie m.in. Brazil Serie B, Chile, Ekwador, Peru, Chiny, Japonię i Meksyk. Nie pokazuje głównych lig z tej próbki G3: Libii, Etiopii, Maroka, Tajlandii, Iranu i Mauretanii. Egipt pozostaje wykluczony. Eksport ma sens tylko wtedy, gdy dokładnie pasuje do meczu z listy G3 — w przeciwnym razie importer bezpiecznie go odrzuci.</p>
-      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Otwórz normalną stronę katalogu, wybierz kraj i rozgrywki, a następnie ręcznie użyj Export → CSV. Zamknięcia 1X2 są z 1xBet. Nie kupuj płatnych pakietów ani nie używaj automatycznego scrapingu do tego testu.</p>
-      <a className="mt-2 inline-block text-xs text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/" target="_blank" rel="noreferrer">Otwórz oficjalny katalog darmowych lig Footiqo</a>
+      <div className="text-xs font-semibold">Darmowe archiwa Footiqo · ligi spoza Europy</div>
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Te publiczne strony pokazują archiwalne wyniki i kursy zamknięcia 1X2 z 1xBet. Eksportuj CSV ręcznie tylko wtedy, gdy data, liga i dokładna para drużyn występują w celach G3. Te ligi nie zastępują brakujących meczów Bahrajnu, Libii, Etiopii, Maroka, Tajlandii, Iranu ani Mauretanii, jeśli nie ma dokładnego dopasowania. Egipt jest wykluczony.</p>
+      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/brazil-serie-b/" target="_blank" rel="noreferrer">Brazil · Serie B</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/chile-liga-de-primera/" target="_blank" rel="noreferrer">Chile · Liga de Primera</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/ecuador-liga-pro/" target="_blank" rel="noreferrer">Ecuador · Liga Pro</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/peru-liga-1/" target="_blank" rel="noreferrer">Peru · Liga 1</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/china-super-league/" target="_blank" rel="noreferrer">China · Super League</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/japan-j1-league/" target="_blank" rel="noreferrer">Japan · J1 League</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/mexico-liga-mx/" target="_blank" rel="noreferrer">Mexico · Liga MX</a>
+      </div>
+      <p className="mt-2 text-[10px] leading-4 text-warning">Eksport musi wykonać użytkownik ręcznie przez normalny przycisk strony. Regulamin Footiqo zabrania automatycznego scrapowania i automatycznych pobrań CSV. Ta aplikacja nie pobiera plików z Footiqo. Pliki służą wyłącznie do prywatnej analizy w ramach licencji.</p>
      </div>
      <div className="mt-3 grid gap-2 sm:grid-cols-2">
       <label className="text-xs">Dostawca / archiwum
