@@ -1870,6 +1870,16 @@ describe("JACKPOT PRIME high-confidence leg gate", () => {
     expect(selected.every((pick) => Number(pick.probability) >= 80)).toBe(true);
   });
 
+  it("rejects attempts to request a four-leg JACKPOT PRIME candidate", () => {
+    const candidates = [
+      { match_id: "one", probability: 91, odds: 1.3 },
+      { match_id: "two", probability: 89, odds: 1.3 },
+      { match_id: "three", probability: 87, odds: 1.3 },
+      { match_id: "four", probability: 86, odds: 1.3 },
+    ];
+    expect(buildJackpotCouponCandidatesForLiveQuotes(candidates, 4)).toEqual([]);
+  });
+
   it("does not expand beyond three legs when only four lower-confidence fixtures could reach AKO", () => {
     const selected = buildJackpotCouponCandidatesForLiveQuotes([
       { match_id: "a", probability: 91, odds: 1.30 },
