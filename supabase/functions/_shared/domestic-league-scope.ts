@@ -99,7 +99,11 @@ const GLOBAL_EUROPE_SCOPE_LABELS = new Set([
 const GLOBAL_KNOWN_SENIOR_CLUB_COMPETITIONS = /\b(?:afc champions league(?: elite| two)?|caf champions league|concacaf champions cup|copa libertadores|copa sudamericana|ofc champions league|fifa club world cup)\b/;
 
 function isExcludedFromNonEuropeanGlobalScope(country: unknown, countryKey: string): boolean {
-  return isEuropeanFootballCountry(country) || GLOBAL_EUROPE_SCOPE_LABELS.has(countryKey);
+  // Egypt is explicitly outside the active Moneyball GLOBAL scope. EUROPA has
+  // its own independent geographic/UEFA gate and is not changed by this rule.
+  return countryKey === "egypt" ||
+    isEuropeanFootballCountry(country) ||
+    GLOBAL_EUROPE_SCOPE_LABELS.has(countryKey);
 }
 const GLOBAL_UNSUPPORTED_INTERNATIONAL_COMPETITION = /\b(?:friendly|friendlies|international|world cup|nations league|national team|qualifying|qualifier|champions league|europa league|conference league|continental|libertadores|sudamericana|champions cup|intercontinental|africa cup of nations|afcon|asian cup|gold cup|copa america|european championship|uefa euro|nations cup)\b/;
 const GLOBAL_EXCLUDED_SENIOR_COMPETITION = /\b(?:premier league 2|pl2|professional development league|summer series|women|womens|woman|female|frauen|feminine|femminile|femenina|femenino|ladies|girls|youth|academy|reserve|reserves|development|u(?:15|16|17|18|19|20|21|23)|under ?(?:15|16|17|18|19|20|21|23))\b/;
