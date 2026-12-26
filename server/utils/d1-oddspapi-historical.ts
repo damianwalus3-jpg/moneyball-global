@@ -1,5 +1,26 @@
 import { mapOddsPapiSelection } from "./d1-oddspapi";
 
+/**
+ * OddsPapi drops the live hasOdds flag after a fixture is settled. Its
+ * historical-odds endpoint still serves the recorded price history for
+ * statusId=2 fixtures, so never require hasOdds=true when discovering history.
+ */
+export function isOddsPapiSettledSoccerFixture(value: unknown): boolean {
+  const item = object(value);
+  return item !== null &&
+    Number(item["sportId"]) === 10 &&
+    Number(item["statusId"]) === 2;
+}
+
+/** Query settled fixtures without hasOdds/bookmakers, which would filter out history-bearing finished matches. */
+export function buildOddsPapiSettledFixturesPath(tournamentId: number): string {
+  if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0) {
+    throw new Error("ODDSPAPI_INVALID_TOURNAMENT_ID");
+  }
+  return "/fixtures?tournamentId=" + encodeURIComponent(String(tournamentId)) +
+    "&statusId=2&language=en";
+}
+
 export interface OddsPapiHistoricalMarketDefinition {
   [key: string]: unknown;
   marketId: string;
