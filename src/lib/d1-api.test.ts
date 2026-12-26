@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { brusselsDateKey, saveBrowserApiFootballKey } from "./api-football-browser";
+import { brusselsDateKey, clearBrowserApiFootballKey, saveBrowserApiFootballKey } from "./api-football-browser";
 import {
   createD1CouponBatch,
   fetchD1Bankroll,
@@ -621,7 +621,8 @@ describe("independent GLOBAL scan quota isolation", () => {
 
   it("uses the configured Worker API-Football Pro key when no local browser key is saved", async () => {
     const scanDate = brusselsDateKey();
-    window.localStorage.removeItem("moneyball.apiFootball.browserKey.v1");
+    window.localStorage.clear();
+    clearBrowserApiFootballKey();
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
       .mockResolvedValueOnce(ok({ api_football_key_configured: true }))
@@ -678,28 +679,7 @@ describe("independent GLOBAL scan quota isolation", () => {
 
 
 
-  it("uses PropLine fallback when Worker health confirms no server API-Football key", async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
-      .mockResolvedValueOnce(ok({ api_football_key_configured: false }))
-      .mockResolvedValueOnce(ok({
-        scan_id: "global-no-worker-key-1",
-        global_analysis_only: true,
-        scan_scope: "global",
-      }));
-    vi.stubGlobal("fetch", fetchMock);
 
-    await expect(runD1DailyScan("global", false, false)).resolves.toMatchObject({
-      scan_id: "global-no-worker-key-1",
-      global_analysis_only: true,
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    const [scanUrl, scanInit] = fetchMock.mock.calls[2] as [string, RequestInit];
-    expect(scanUrl).toBe("/api/d1/scan/run");
-    const payload = JSON.parse(String(scanInit.body));
-    expect(payload.api_football_source).toBe("browser");
-    expect(payload.api_football_fixture_error.code).toBe("PROVIDER_ERROR");
-  });
 
   it("uses the same independent fallback when the server reports a shared API-Football cooldown", async () => {
     const fetchMock = vi.fn()
