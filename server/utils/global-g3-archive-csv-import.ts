@@ -37,6 +37,29 @@ export interface G3ArchiveCsvParseResult {
 const MAX_CSV_BYTES = 4 * 1024 * 1024;
 const MAX_CSV_ROWS = 5_000;
 
+/**
+ * Only these public archive publishers explicitly define their downloaded
+ * 1X2 tables as closing prices. Other manual uploads must carry real per-row
+ * timestamps and use the timestamped import path.
+ */
+export function isApprovedG3ManualClosingSourceUrl(value: string): boolean {
+  try {
+    const url = new URL(String(value ?? "").trim());
+    if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
+    const host = url.hostname.toLowerCase();
+    const path = url.pathname.toLowerCase();
+    if (host === "footiqo.com" || host === "www.footiqo.com") {
+      return path.startsWith("/database/leagues/");
+    }
+    if (host === "bet-done.com" || host === "www.bet-done.com") {
+      return path.startsWith("/en/knowledge/databases/football/");
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function normalizeHeader(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");

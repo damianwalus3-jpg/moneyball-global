@@ -579,6 +579,19 @@ function Mecze(){
   }
  }
 
+ function configureFootiqoArchive(sourceUrl:string){
+  setG3CsvProvider("Footiqo CSV export");
+  setG3CsvBookmaker("1xBet");
+  setG3CsvSourceUrl(sourceUrl);
+  setG3CsvSourceCountry("");
+  setG3CsvSourceCompetition("");
+  setG3CsvTimeKind("closing_before_kickoff");
+  setG3CsvClosingConfirmed(true);
+  setG3CsvFile(null);
+  setG3CsvImportResult(null);
+  toast.success("Źródło Footiqo ustawione. Pobierz CSV z tej ligi i wróć, aby zaimportować plik.");
+ }
+
  async function importGlobalG3ManualCsv(){
   if(g3CsvImportBusy)return;
   if(!g3CsvFile){toast.error("Wybierz ręcznie pobrany plik CSV.");return;}
@@ -952,13 +965,13 @@ function Mecze(){
       <div className="text-xs font-semibold">Darmowe archiwa Footiqo · ligi spoza Europy</div>
       <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Te publiczne strony pokazują archiwalne wyniki i kursy zamknięcia 1X2 z 1xBet. Eksportuj CSV ręcznie tylko wtedy, gdy data, liga i dokładna para drużyn występują w celach G3. Te ligi nie zastępują brakujących meczów Bahrajnu, Libii, Etiopii, Maroka, Tajlandii, Iranu ani Mauretanii, jeśli nie ma dokładnego dopasowania. Egipt jest wykluczony.</p>
       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/brazil-serie-b/" target="_blank" rel="noreferrer">Brazil · Serie B</a>
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/chile-liga-de-primera/" target="_blank" rel="noreferrer">Chile · Liga de Primera</a>
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/ecuador-liga-pro/" target="_blank" rel="noreferrer">Ecuador · Liga Pro</a>
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/peru-liga-1/" target="_blank" rel="noreferrer">Peru · Liga 1</a>
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/china-super-league/" target="_blank" rel="noreferrer">China · Super League</a>
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/japan-j1-league/" target="_blank" rel="noreferrer">Japan · J1 League</a>
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/mexico-liga-mx/" target="_blank" rel="noreferrer">Mexico · Liga MX</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/brazil-serie-b/" target="_blank" rel="noreferrer" onClick={()=>configureFootiqoArchive("https://footiqo.com/database/leagues/brazil-serie-b/")}>Brazil · Serie B</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/chile-liga-de-primera/" target="_blank" rel="noreferrer" onClick={()=>configureFootiqoArchive("https://footiqo.com/database/leagues/chile-liga-de-primera/")}>Chile · Liga de Primera</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/ecuador-liga-pro/" target="_blank" rel="noreferrer" onClick={()=>configureFootiqoArchive("https://footiqo.com/database/leagues/ecuador-liga-pro/")}>Ecuador · Liga Pro</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/peru-liga-1/" target="_blank" rel="noreferrer" onClick={()=>configureFootiqoArchive("https://footiqo.com/database/leagues/peru-liga-1/")}>Peru · Liga 1</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/china-super-league/" target="_blank" rel="noreferrer" onClick={()=>configureFootiqoArchive("https://footiqo.com/database/leagues/china-super-league/")}>China · Super League</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/japan-j1-league/" target="_blank" rel="noreferrer" onClick={()=>configureFootiqoArchive("https://footiqo.com/database/leagues/japan-j1-league/")}>Japan · J1 League</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/mexico-liga-mx/" target="_blank" rel="noreferrer" onClick={()=>configureFootiqoArchive("https://footiqo.com/database/leagues/mexico-liga-mx/")}>Mexico · Liga MX</a>
       </div>
       <p className="mt-2 text-[10px] leading-4 text-warning">Eksport musi wykonać użytkownik ręcznie przez normalny przycisk strony. Regulamin Footiqo zabrania automatycznego scrapowania i automatycznych pobrań CSV. Ta aplikacja nie pobiera plików z Footiqo. Pliki służą wyłącznie do prywatnej analizy w ramach licencji.</p>
      </div>

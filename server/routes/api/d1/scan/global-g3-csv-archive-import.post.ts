@@ -19,6 +19,7 @@ import {
 import {
   normalizeG3ArchiveMatchName,
   normalizeG3ArchiveScope,
+  isApprovedG3ManualClosingSourceUrl,
   parseG3ArchiveOddsCsv,
   type G3ArchiveTimeKind,
   type G3ArchiveCsvQuote,
@@ -233,6 +234,16 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "CSV_TIME_KIND_INVALID" }, 400);
     }
     const sourceUrl = String(input.source_url ?? "").trim();
+    if (
+      timeKind === "closing_before_kickoff" &&
+      !isApprovedG3ManualClosingSourceUrl(sourceUrl)
+    ) {
+      return jsonResponse({
+        ok: false,
+        error: "CSV_CLOSING_SOURCE_NOT_APPROVED",
+        message: "Closing-only imports are accepted only from league-specific Footiqo or Bet-Done archive pages. Other sources must provide original per-row timestamps.",
+      }, 400);
+    }
     const provider = String(input.provider ?? "").trim();
     const bookmaker = String(input.bookmaker ?? "").trim();
     const fileName = String(input.file_name ?? "uploaded-archive.csv").trim().slice(0, 160);

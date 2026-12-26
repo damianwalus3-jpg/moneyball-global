@@ -218,6 +218,36 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(result.probabilitiesByFixture.has("closing-fixture")).toBe(true);
   });
 
+  it("rejects manual closing rows from an unapproved website even when the import flag is true", () => {
+    const raw = JSON.stringify({
+      import_method: "manual_user_csv",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "untrusted-closing-batch",
+      source_url: "https://example.com/claimed-closing-odds.csv",
+    });
+    const base = {
+      match_id: "untrusted-closing-fixture",
+      kickoff_at: "2025-01-15T17:00:00.000Z",
+      provider: "Unknown CSV",
+      bookmaker: "1xBet",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: null,
+      provider_polled_at: null,
+      captured_at: null,
+      raw_quote: raw,
+    };
+    const rejected = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1 },
+      { ...base, mapped_selection: "X", odds: 3.2 },
+      { ...base, mapped_selection: "2", odds: 3.8 },
+    ]);
+    expect(rejected.complete_bookmaker_triplets).toBe(0);
+    expect(rejected.valid_quote_rows).toBe(0);
+    expect(rejected.rejected_quote_rows).toBe(3);
+  });
+
   it("rejects all saved FiveDollar Community Egypt quotes after Egypt is removed from GLOBAL", () => {
     const raw = JSON.stringify({
       import_method: "community_api_closing",
@@ -853,7 +883,13 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(t.target_kickoff_at,'-14 days')");
-    expect(query[0]?.sql).toContain("AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<datetime(t.target_kickoff_at)");
+    expect(query[0]?.sql).toContain("lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.import_method')='manual_user_csv'");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
+    expect(query[0]?.sql).toContain("lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://footiqo.com/database/leagues/%'");
+    expect(query[0]?.sql).toContain("THEN datetime(t.target_kickoff_at) ELSE datetime(COALESCE");
+    expect(query[0]?.sql).toContain("OR (lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
+
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds'");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
     expect(query[0]?.sql).not.toContain("source_country_pack");
@@ -864,7 +900,13 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(m.kickoff_at,'-14 days')");
-    expect(query[0]?.sql).toContain("AND datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<datetime(m.kickoff_at)");
+    expect(query[0]?.sql).toContain("lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.import_method')='manual_user_csv'");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
+    expect(query[0]?.sql).toContain("lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://footiqo.com/database/leagues/%'");
+    expect(query[0]?.sql).toContain("THEN datetime(m.kickoff_at) ELSE datetime(COALESCE");
+    expect(query[0]?.sql).toContain("OR (lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
+
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds'");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
     expect(query[0]?.sql).not.toContain("source_country_pack");

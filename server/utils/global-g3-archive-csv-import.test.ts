@@ -1,5 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { parseG3ArchiveOddsCsv } from "./global-g3-archive-csv-import";
+import { isApprovedG3ManualClosingSourceUrl, parseG3ArchiveOddsCsv } from "./global-g3-archive-csv-import";
+
+describe("GLOBAL G3 manual closing source allowlist", () => {
+  it("allows league-specific Footiqo and Bet-Done HTTPS archive pages", () => {
+    expect(isApprovedG3ManualClosingSourceUrl(
+      "https://footiqo.com/database/leagues/brazil-serie-b/",
+    )).toBe(true);
+    expect(isApprovedG3ManualClosingSourceUrl(
+      "https://www.footiqo.com/database/leagues/mexico-liga-mx/",
+    )).toBe(true);
+    expect(isApprovedG3ManualClosingSourceUrl(
+      "https://bet-done.com/en/knowledge/databases/football/iran-azadegan-league",
+    )).toBe(true);
+  });
+
+  it("rejects generic pages, lookalike domains, non-HTTPS URLs and unrelated paths", () => {
+    expect(isApprovedG3ManualClosingSourceUrl("https://footiqo.com/database/")).toBe(false);
+    expect(isApprovedG3ManualClosingSourceUrl("https://footiqo.com.evil.example/database/leagues/brazil/")).toBe(false);
+    expect(isApprovedG3ManualClosingSourceUrl("http://footiqo.com/database/leagues/brazil/")).toBe(false);
+    expect(isApprovedG3ManualClosingSourceUrl("https://example.com/archive")).toBe(false);
+    expect(isApprovedG3ManualClosingSourceUrl("javascript:alert(1)")).toBe(false);
+  });
+});
 
 describe("GLOBAL G3 historical odds CSV parser", () => {
   it("parses a Footiqo-style semicolon CSV with closing 1X2 odds and source provenance", () => {
