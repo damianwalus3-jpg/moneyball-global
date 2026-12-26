@@ -179,14 +179,23 @@ async function callD1(
     if (!response.ok) {
       const errorText = await response.text().catch(() => "");
       let apiCode = "";
+      let apiMessage = "";
       try {
-        const errorPayload = JSON.parse(errorText) as { errors?: Array<{ code?: number }> };
+        const errorPayload = JSON.parse(errorText) as {
+          errors?: Array<{ code?: number; message?: string }>;
+        };
         apiCode = String(errorPayload.errors?.[0]?.code ?? "");
+        apiMessage = String(errorPayload.errors?.[0]?.message ?? "")
+          .replace(/[\\r\\n\\t]+/g, " ")
+          .replace(/[^A-Za-z0-9 _.,:;()/-]/g, "")
+          .slice(0, 180);
       } catch {
-        // Keep only the HTTP status when the platform does not return JSON.
+        // Never echo an HTML page or an unstructured response into audit artifacts.
       }
       throw new Error(
-        "CLOUDFLARE_D1_HTTP_" + response.status + (apiCode ? "_CODE_" + apiCode : ""),
+        "CLOUDFLARE_D1_HTTP_" + response.status +
+        (apiCode ? "_CODE_" + apiCode : "") +
+        (apiMessage ? "_DETAIL_" + apiMessage : ""),
       );
     }
 
@@ -639,10 +648,12 @@ function classifySafeD1Failure(message: string): string {
 
 main().catch(async error => {
   const message = error instanceof Error ? error.message : "UNKNOWN_ERROR";
+  const safeDetail = message.match(/CLOUDFLARE_D1_HTTP_[0-9]+(?:_CODE_[0-9]+)?(?:_DETAIL_[A-Za-z0-9 _.,:;()/-]+)?/)?.[0] ?? "";
   await writeReport({
     status: "ERROR",
     stage: auditStage,
     error_code: classifySafeD1Failure(message),
+    ...(safeDetail ? { error_detail: safeDetail.slice(0, 260) } : {}),
     diagnostic_only: true,
     production_coupon_gate: "NOT_APPROVED_REQUIRES_G3_AND_G4_AND_G6",
   });
