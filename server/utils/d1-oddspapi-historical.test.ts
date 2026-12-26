@@ -178,10 +178,17 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(48));
   });
 
-  it("rejects prices older than 14 days, future prices, invalid odds and incomplete triplets", () => {
-    expect(parseOddsPapiHistoricalTriplets(fixturePayload({
-      home: [historyPrice(2.0, 24 * 15)],
-    }), "id-fixture-1", kickoff, market, ["bwin.be"])).toHaveLength(0);
+  it("uses the last available pre-kickoff price even when it is older than 14 days", () => {
+    const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
+      home: [historyPrice(2.0, 24 * 35)],
+      draw: [historyPrice(3.0, 24 * 35 + 0.1)],
+      away: [historyPrice(4.0, 24 * 35 + 0.2)],
+    }), "id-fixture-1", kickoff, market, ["bwin.be"]);
+    expect(quotes).toHaveLength(3);
+    expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.0);
+  });
+
+  it("rejects future prices, invalid odds and incomplete triplets", () => {
     expect(parseOddsPapiHistoricalTriplets(fixturePayload({
       home: [{ createdAt: new Date(Date.parse(kickoff) + 1000).toISOString(), price: 2, active: true }],
     }), "id-fixture-1", kickoff, market, ["bwin.be"])).toHaveLength(0);
