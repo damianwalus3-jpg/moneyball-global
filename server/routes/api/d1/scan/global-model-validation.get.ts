@@ -3,17 +3,17 @@ import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../
 import type { HistoricalMatchRow } from "../../../../utils/d1-prediction-engine";
 import {
   buildGlobalOwnerG3Report,
-  buildGlobalOwnerHistoryQuery,
+  readGlobalOwnerHistoryRows,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
   readGlobalOwnerMarketQuoteRows,
   buildGlobalOwnerMarketProbabilities,
   isEligibleGlobalOwnerHistoryRow,
   deduplicateGlobalOwnerG3Targets,
+  GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT,
   buildGlobalOwnerOddsArchiveMatchQueries,
   readGlobalOwnerOddsArchiveMatches,
   resolveGlobalOwnerOddsArchiveLinks,
-  GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
 } from "../../../../utils/d1-global-owner-history-benchmark";
@@ -34,17 +34,9 @@ export default defineHandler(async (event) => {
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
     const now = new Date().toISOString();
-    const query = buildGlobalOwnerHistoryQuery(
-      user.id,
-      HISTORY_START_AT,
-      now,
-      GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
-    );
-    const result = await db.prepare(query.sql)
-      .bind(...query.bindings)
-      .all<GlobalOwnerHistoryInput>();
-    const rows = result.results ?? [];
-    const sourceRowsTruncated = rows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
+    const historyPage = await readGlobalOwnerHistoryRows(db, user.id, HISTORY_START_AT, now);
+    const rows = historyPage.rows;
+    const sourceRowsTruncated = historyPage.source_rows_truncated;
     // Only qualifying senior men's GLOBAL owner fixtures are benchmark targets.
     // Keep the full owner rows as possible past history, but do not spend D1
     // archive queries on ineligible records. A capped sample is already blocked
@@ -117,7 +109,7 @@ export default defineHandler(async (event) => {
       history_start: HISTORY_START_AT,
       generated_at: now,
       source_rows_fetched: rows.length,
-      source_rows_limit: GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
+      source_rows_limit: GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT,
       source_rows_truncated: sourceRowsTruncated,
       shared_archive_history_rows_loaded: report.shared_archive_history_rows_read,
       shared_archive_history_duplicates_ignored: report.shared_archive_history_duplicates_ignored,

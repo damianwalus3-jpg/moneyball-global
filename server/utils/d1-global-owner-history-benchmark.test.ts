@@ -5,6 +5,9 @@ import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerG3TemperatureShadowReport,
   buildGlobalOwnerHistoryQuery,
+  buildGlobalOwnerHistoryPageQuery,
+  readGlobalOwnerHistoryRows,
+  GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE,
   type ForecastRow,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
@@ -1095,6 +1098,120 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(history).toEqual([]);
   });
 
+
+  it("reads owner G3 history through stable 500-row keyset pages without truncating at the former 2,500-row cap", async () => {
+    const queries: Array<{ sql: string; bindings: unknown[] }> = [];
+    let pageIndex = 0;
+    const db = {
+      prepare(sql: string) {
+        return {
+          sql,
+          bindings: [] as unknown[],
+          bind(...bindings: unknown[]) {
+            this.bindings = bindings;
+            return this;
+          },
+          async all<T>() {
+            queries.push({ sql, bindings: this.bindings });
+            const start = pageIndex * GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE;
+            pageIndex++;
+            const count = pageIndex <= 5 ? GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE : 25;
+            const results = Array.from({ length: count }, (_, index) => {
+              const ordinal = start + index;
+              return {
+                id: "history-" + String(ordinal).padStart(5, "0"),
+                source: "API-Football-Global-History",
+                external_id: String(ordinal + 1),
+                country: "Brazil",
+                competition: "Serie A",
+                home_team: "Home " + ordinal,
+                away_team: "Away " + ordinal,
+                kickoff_at: new Date(Date.UTC(2024, 0, 1, 0, ordinal)).toISOString(),
+                gender: "men",
+                home_score: 1,
+                away_score: 0,
+              } as T;
+            });
+            return { results, success: true };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readGlobalOwnerHistoryRows(db, "owner-1", "2024-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z");
+
+    expect(result.rows).toHaveLength(2_525);
+    expect(result.pages_fetched).toBe(6);
+    expect(result.source_rows_truncated).toBe(false);
+    expect(queries).toHaveLength(6);
+    expect(queries[0]?.sql).toContain("ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?");
+    expect(queries[0]?.sql).not.toContain("m.kickoff_at>? OR");
+    expect(queries[1]?.sql).toContain("m.kickoff_at>? OR (m.kickoff_at=? AND m.id>?)");
+    expect(queries[1]?.bindings.slice(-4)).toEqual([
+      "2024-01-01T08:19:00.000Z",
+      "2024-01-01T08:19:00.000Z",
+      "history-00499",
+      500,
+    ]);
+  });
+
+  it("fails closed only when the explicit hard owner-history cap is exceeded", async () => {
+    let calls = 0;
+    const db = {
+      prepare(sql: string) {
+        return {
+          sql,
+          bind(..._bindings: unknown[]) { return this; },
+          async all<T>() {
+            calls++;
+            return {
+              results: Array.from({ length: calls === 1 ? 3 : 1 }, (_, index) => ({
+                id: "hard-" + calls + "-" + index,
+                source: "API-Football-Global-History",
+                external_id: String(index),
+                country: "Brazil",
+                competition: "Serie A",
+                home_team: "Home",
+                away_team: "Away",
+                kickoff_at: new Date(Date.UTC(2024, 0, 1, 0, calls + index)).toISOString(),
+                gender: "men",
+                home_score: 1,
+                away_score: 0,
+              } as T)),
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readGlobalOwnerHistoryRows(db, "owner-1", "2024-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", 2);
+    expect(result.rows).toHaveLength(2);
+    expect(result.source_rows_truncated).toBe(true);
+    expect(result.pages_fetched).toBe(1);
+  });
+
+  it("builds the keyset page query with both owner and result ownership scoped", () => {
+    const query = buildGlobalOwnerHistoryPageQuery(
+      "owner-1",
+      "2024-01-01T00:00:00.000Z",
+      "2027-01-01T00:00:00.000Z",
+      { kickoff_at: "2025-01-01T00:00:00.000Z", id: "cursor-id" },
+      250,
+    );
+    expect(query.sql).toContain("m.owner_id=? AND mr.owner_id=?");
+    expect(query.sql).toContain("m.kickoff_at>? OR (m.kickoff_at=? AND m.id>?)");
+    expect(query.sql).toContain("ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?");
+    expect(query.bindings).toEqual([
+      "owner-1",
+      "owner-1",
+      "2024-01-01T00:00:00.000Z",
+      "2027-01-01T00:00:00.000Z",
+      "2025-01-01T00:00:00.000Z",
+      "2025-01-01T00:00:00.000Z",
+      "cursor-id",
+      250,
+    ]);
+  });
 
   it("builds a parameterized owner-scoped query with verified GLOBAL history only", () => {
     const query = buildGlobalOwnerHistoryQuery("authenticated-owner", "2024-01-01T00:00:00.000Z", "2026-12-23T00:00:00.000Z");

@@ -5,6 +5,7 @@ import {
   linkFiveDollarG3Targets,
   parseFiveDollarG3Fixtures,
   parseFiveDollarG3Odds1X2,
+  normalizeFiveDollarApiKey,
   type FiveDollarG3Target,
 } from "./d1-global-g3-fivedollar-history";
 
@@ -26,6 +27,12 @@ const fixture = {
 };
 
 describe("5Dollar Community G3 country and fixture mapping", () => {
+  it("normalizes raw tokens and pasted Bearer header values without duplicating the scheme", () => {
+    expect(normalizeFiveDollarApiKey("fb_live_example123")).toBe("fb_live_example123");
+    expect(normalizeFiveDollarApiKey("Bearer fb_live_example123")).toBe("fb_live_example123");
+    expect(normalizeFiveDollarApiKey('"Bearer fb_live_example123"')).toBe("fb_live_example123");
+    expect(normalizeFiveDollarApiKey("   ")).toBe("");
+  });
   it("only accepts the explicitly supported Egypt top-flight scope", () => {
     expect(isFiveDollarEgyptPremierLeagueTarget(target)).toBe(true);
     expect(isFiveDollarEgyptPremierLeagueTarget({ country: "Libya", competition: "Premier League" })).toBe(false);

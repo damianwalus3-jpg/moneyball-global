@@ -10,10 +10,9 @@ import {
 import { mirrorD1MatchesToOdds, type D1OddsMirrorMatch } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import {
-  buildGlobalOwnerHistoryQuery,
+  readGlobalOwnerHistoryRows,
   deduplicateGlobalOwnerG3Targets,
   isEligibleGlobalOwnerHistoryRow,
-  GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS,
   type GlobalOwnerHistoryInput,
 } from "../../../../utils/d1-global-owner-history-benchmark";
@@ -261,18 +260,15 @@ export default defineHandler(async (event) => {
 
     const now = new Date();
     const importedAt = now.toISOString();
-    const historyQuery = buildGlobalOwnerHistoryQuery(
-      user.id,
-      HISTORY_START_AT,
-      importedAt,
-      GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
-    );
-    const historyResult = await db.prepare(historyQuery.sql)
-      .bind(...historyQuery.bindings)
-      .all<GlobalOwnerHistoryInput>();
-    const sourceRows = historyResult.results ?? [];
-    if (sourceRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT) {
-      return jsonResponse({ ok: false, error: "GLOBAL_G3_OWNER_HISTORY_TRUNCATED" }, 409);
+    const historyPage = await readGlobalOwnerHistoryRows(db, user.id, HISTORY_START_AT, importedAt);
+    const sourceRows = historyPage.rows;
+    if (historyPage.source_rows_truncated) {
+      return jsonResponse({
+        ok: false,
+        error: "GLOBAL_G3_OWNER_HISTORY_TRUNCATED",
+        source_rows: sourceRows.length,
+        pages_fetched: historyPage.pages_fetched,
+      }, 409);
     }
     const targets = deduplicateGlobalOwnerG3Targets(sourceRows.filter(isEligibleGlobalOwnerHistoryRow)) as GlobalHistoryTarget[];
     if (!targets.length) return jsonResponse({ ok: false, error: "GLOBAL_G3_NO_ELIGIBLE_HISTORY_TARGETS" }, 409);

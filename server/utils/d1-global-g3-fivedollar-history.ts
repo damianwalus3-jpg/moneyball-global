@@ -44,6 +44,17 @@ export interface FiveDollarG3LinkDiagnostics {
   unmatchedTargets: number;
 }
 
+/** Accept a raw API token or a pasted "Bearer <token>" value; never retain the scheme twice. */
+export function normalizeFiveDollarApiKey(value: unknown): string {
+  let key = String(value ?? "").trim();
+  if ((key.startsWith('"') && key.endsWith('"')) ||
+      (key.startsWith("'") && key.endsWith("'"))) {
+    key = key.slice(1, -1).trim();
+  }
+  key = key.replace(/^Bearer\s+/i, "").trim();
+  return key;
+}
+
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 

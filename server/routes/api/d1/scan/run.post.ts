@@ -7,7 +7,7 @@ import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../.
 import { isEligibleApiFootballSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleDomesticSeniorLeague, getGlobalCompetitionTypeFromName } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
-import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectGlobalProviderQuoteForMinimumExpectedValue, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
@@ -1724,7 +1724,9 @@ export default defineHandler(async(event)=>{
           price_timestamp:String(option.price_timestamp??""),
         });
         let quote=pick.probability==null?null:
-          selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)??null;
+          (globalAnalysisOnly
+            ?selectGlobalProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)
+            :selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03))??null;
         // GLOBAL keeps the first confirmed exact-market snapshot for this fixture/model/pick.
         // Subsequent scans reuse it; newly fetched prices must not silently replace the coupon price.
         const lockedDecisionId=String(existingCoverage["decision_quote_id"]??"").trim();
@@ -2125,7 +2127,9 @@ export default defineHandler(async(event)=>{
       global_analysis_fixtures_with_history:globalAnalysisOnly?fixturesWithModelPicks:undefined,
       global_analysis_fixtures_without_history:globalAnalysisOnly?fixturesWithoutHistory:undefined,
       global_analysis_country_history_coverage:globalAnalysisOnly?summarizeGlobalBetaCountryHistoryCoverage(globalBetaHistoryCoverageRows):undefined,
-      odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
+      odds_selection_policy:globalAnalysisOnly
+        ?"GLOBAL_ALL_NAMED_BOOKMAKERS_HIGHEST_EV_NEUTRAL"
+        :"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
       market_rejection_breakdown:marketRejectionBreakdown,
       fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},

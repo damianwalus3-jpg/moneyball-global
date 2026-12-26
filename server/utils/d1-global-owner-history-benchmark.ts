@@ -1089,6 +1089,113 @@ export function buildGlobalOwnerMarketProbabilities(
   };
 }
 
+export const GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE = 500;
+export const GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT = 20_000;
+
+export interface GlobalOwnerHistoryCursor {
+  kickoff_at: string;
+  id: string;
+}
+
+export interface GlobalOwnerHistoryPageRead {
+  rows: GlobalOwnerHistoryInput[];
+  source_rows_truncated: boolean;
+  pages_fetched: number;
+}
+
+/** Stable keyset pagination for the full owner-verified G3 history. */
+export function buildGlobalOwnerHistoryPageQuery(
+  ownerId: string,
+  fromIso: string,
+  toIso: string,
+  cursor: GlobalOwnerHistoryCursor | null,
+  limit = GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE,
+): { sql: string; bindings: Array<string | number> } {
+  const safeLimit = Number.isSafeInteger(limit)
+    ? Math.max(1, Math.min(GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE, limit))
+    : GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE;
+  const cursorClause = cursor
+    ? "AND (m.kickoff_at>? OR (m.kickoff_at=? AND m.id>?)) "
+    : "";
+  const bindings: Array<string | number> = [
+    ownerId,
+    ownerId,
+    fromIso,
+    toIso,
+    ...(cursor ? [cursor.kickoff_at, cursor.kickoff_at, cursor.id] : []),
+    safeLimit,
+  ];
+  return {
+    sql:
+      "SELECT m.id,m.source,m.external_id,m.country,m.competition,m.home_team,m.away_team,m.kickoff_at,m.gender," +
+      "mr.home_score,mr.away_score " +
+      "FROM matches m INNER JOIN match_results mr " +
+      "ON mr.owner_id=m.owner_id AND mr.match_id=m.id " +
+      "WHERE m.owner_id=? AND mr.owner_id=? " +
+      "AND mr.verified=1 AND mr.home_score IS NOT NULL AND mr.away_score IS NOT NULL " +
+      "AND ((m.source='API-Football-Global-History' AND mr.source='API-Football-Global-History') " +
+      "OR (lower(m.source) IN ('api-football','footynomad') AND instr(mr.source,'+')>0)) " +
+      "AND m.kickoff_at>=? AND m.kickoff_at<? " +
+      cursorClause +
+      "ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?",
+    bindings,
+  };
+}
+
+/**
+ * Read all eligible owner-history source rows in small, deterministic pages.
+ * A hard cap is retained as a safety valve, but normal pagination no longer
+ * treats the first 2,500 rows as the complete dataset or silently truncates
+ * the chronological 60/20/20 G3 split.
+ */
+export async function readGlobalOwnerHistoryRows(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  fromIso = "2024-01-01T00:00:00.000Z",
+  toIso = new Date().toISOString(),
+  hardLimit = GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT,
+): Promise<GlobalOwnerHistoryPageRead> {
+  const safeHardLimit = Number.isSafeInteger(hardLimit)
+    ? Math.max(1, Math.min(100_000, hardLimit))
+    : GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT;
+  const rows: GlobalOwnerHistoryInput[] = [];
+  let cursor: GlobalOwnerHistoryCursor | null = null;
+  let pagesFetched = 0;
+  while (rows.length <= safeHardLimit) {
+    const remainingWithOverflowProbe = safeHardLimit + 1 - rows.length;
+    const pageLimit = Math.min(GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE, remainingWithOverflowProbe);
+    const query = buildGlobalOwnerHistoryPageQuery(ownerId, fromIso, toIso, cursor, pageLimit);
+    const result = await db.prepare(query.sql).bind(...query.bindings).all<GlobalOwnerHistoryInput>();
+    const page = result.results ?? [];
+    pagesFetched += 1;
+    if (!page.length) {
+      return { rows, source_rows_truncated: false, pages_fetched: pagesFetched };
+    }
+    rows.push(...page);
+    const last = page[page.length - 1]!;
+    const lastKickoff = String(last.kickoff_at ?? "");
+    const lastId = String(last.id ?? "");
+    if (!lastKickoff || !lastId) {
+      throw new Error("GLOBAL_G3_OWNER_HISTORY_CURSOR_INVALID");
+    }
+    cursor = { kickoff_at: lastKickoff, id: lastId };
+    if (rows.length > safeHardLimit) {
+      return {
+        rows: rows.slice(0, safeHardLimit),
+        source_rows_truncated: true,
+        pages_fetched: pagesFetched,
+      };
+    }
+    if (page.length < pageLimit) {
+      return { rows, source_rows_truncated: false, pages_fetched: pagesFetched };
+    }
+    // A small gap prevents many consecutive page reads from monopolizing D1's
+    // rolling resource window when an account has a large history.
+    await new Promise<void>(resolve => setTimeout(resolve, 40));
+  }
+  return { rows, source_rows_truncated: true, pages_fetched: pagesFetched };
+}
+
 export function buildGlobalOwnerHistoryQuery(
   ownerId: string,
   fromIso = "2024-01-01T00:00:00.000Z",

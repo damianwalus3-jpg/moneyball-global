@@ -10,10 +10,9 @@ import {
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import {
-  buildGlobalOwnerHistoryQuery,
+  readGlobalOwnerHistoryRows,
   deduplicateGlobalOwnerG3Targets,
   isEligibleGlobalOwnerHistoryRow,
-  GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
 } from "../../../../utils/d1-global-owner-history-benchmark";
 import {
@@ -21,6 +20,7 @@ import {
   isFiveDollarEgyptPremierLeagueTarget,
   parseFiveDollarG3Fixtures,
   parseFiveDollarG3Odds1X2,
+  normalizeFiveDollarApiKey,
   type FiveDollarG3Fixture,
   type FiveDollarG3Target,
 } from "../../../../utils/d1-global-g3-fivedollar-history";
@@ -116,10 +116,12 @@ function buildTargets(rows: GlobalOwnerHistoryInput[], ownerId: string): FiveDol
 }
 
 async function fetchProvider(path: string, apiKey: string): Promise<unknown> {
+  const normalizedKey = normalizeFiveDollarApiKey(apiKey);
+  if (!normalizedKey) throw new Error("FIVEDOLLAR_API_KEY_NOT_CONFIGURED");
   const response = await fetch(PROVIDER_BASE + path, {
     headers: {
       Accept: "application/json",
-      Authorization: "Bearer " + apiKey.trim(),
+      Authorization: "Bearer " + normalizedKey,
     },
     signal: AbortSignal.timeout(5_000),
   });
@@ -322,7 +324,7 @@ export async function runGlobalG3FiveDollarHistoryAction(
   apiKey: string,
   action: "status" | "initialize" | "step",
 ): Promise<Response> {
-  const keyConfigured = Boolean(apiKey.trim());
+  const keyConfigured = Boolean(normalizeFiveDollarApiKey(apiKey));
   if (!["status", "initialize", "step"].includes(action)) {
     return jsonResponse({ ok: false, error: "INVALID_ACTION" }, 400);
   }
@@ -350,16 +352,15 @@ export async function runGlobalG3FiveDollarHistoryAction(
       }
 
       const now = new Date().toISOString();
-      const query = buildGlobalOwnerHistoryQuery(
-        ownerId,
-        HISTORY_START_AT,
-        now,
-        GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
-      );
-      const result = await db.prepare(query.sql).bind(...query.bindings).all<GlobalOwnerHistoryInput>();
-      const sourceRows = result.results ?? [];
-      if (sourceRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT) {
-        return jsonResponse({ ok: false, error: "GLOBAL_G3_OWNER_HISTORY_TRUNCATED" }, 409);
+      const historyPage = await readGlobalOwnerHistoryRows(db, ownerId, HISTORY_START_AT, now);
+      const sourceRows = historyPage.rows;
+      if (historyPage.source_rows_truncated) {
+        return jsonResponse({
+          ok: false,
+          error: "GLOBAL_G3_OWNER_HISTORY_TRUNCATED",
+          source_rows: sourceRows.length,
+          pages_fetched: historyPage.pages_fetched,
+        }, 409);
       }
       const targets = buildTargets(sourceRows, ownerId);
       if (!targets.length) {
