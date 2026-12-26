@@ -162,6 +162,17 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
 
   const quoteTimestamp = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
   const recentQuote = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
+  const verifiedOddsPapiClosing =
+    "lower(trim(o.provider))='oddspapi-historical' " +
+    "AND json_extract(o.raw_quote,'$.import_method')='oddspapi_historical_api' " +
+    "AND json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds' " +
+    "AND json_extract(o.raw_quote,'$.source_url')='https://oddspapi.io/en/docs/get-historical-odds' " +
+    "AND json_extract(o.raw_quote,'$.provider_fixture_status')='finished' " +
+    "AND json_extract(o.raw_quote,'$.odds_stage')='closing' " +
+    "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   const queries: Array<{ sql: string; bindings: string[] }> = [];
   for (let offset = 0; offset < rows.length; offset += 40) {
     const chunk = rows.slice(offset, offset + 40).map(target => {
@@ -211,8 +222,9 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
-        "AND " + recentQuote + ">=datetime(t.target_kickoff_at,'-14 days') " +
-        "AND " + recentQuote + "<=datetime(t.target_kickoff_at) " +
+        "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(t.target_kickoff_at)) " +
+        "OR (" + recentQuote + ">=datetime(t.target_kickoff_at,'-14 days') " +
+        "AND " + recentQuote + "<=datetime(t.target_kickoff_at))) " +
         "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) " +
         "HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3" +
         ") quote_triplet " +
@@ -494,6 +506,17 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
   if (!safeOwner) return [];
   const quoteTimestamp = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
   const recentQuote = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
+  const verifiedOddsPapiClosing =
+    "lower(trim(o.provider))='oddspapi-historical' " +
+    "AND json_extract(o.raw_quote,'$.import_method')='oddspapi_historical_api' " +
+    "AND json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds' " +
+    "AND json_extract(o.raw_quote,'$.source_url')='https://oddspapi.io/en/docs/get-historical-odds' " +
+    "AND json_extract(o.raw_quote,'$.provider_fixture_status')='finished' " +
+    "AND json_extract(o.raw_quote,'$.odds_stage')='closing' " +
+    "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   return [{
     sql:
       "SELECT m.id AS odds_match_id,m.source AS odds_match_source,m.external_id AS odds_match_external_id," +
@@ -518,8 +541,9 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
       "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
       "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
-      "AND " + recentQuote + ">=datetime(m.kickoff_at,'-14 days') " +
-      "AND " + recentQuote + "<=datetime(m.kickoff_at) " +
+      "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(m.kickoff_at)) " +
+      "OR (" + recentQuote + ">=datetime(m.kickoff_at,'-14 days') " +
+      "AND " + recentQuote + "<=datetime(m.kickoff_at))) " +
       "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) " +
       "HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3" +
       ") quote_triplet " +
@@ -958,14 +982,23 @@ export function buildGlobalOwnerMarketProbabilities(
       rawQuote["source_sport"] === "Football" &&
       rawQuote["source_market"] === "ML" &&
       rawQuote["source_competition"] === "England Premier League";
+    const oddsPapiHistoricalClosingVerified = provider === "oddspapi-historical" &&
+      rawQuote["import_method"] === "oddspapi_historical_api" &&
+      rawQuote["source_endpoint"] === "GET /v4/historical-odds" &&
+      sourceUrl === "https://oddspapi.io/en/docs/get-historical-odds" &&
+      rawQuote["provider_fixture_status"] === "finished" &&
+      rawQuote["odds_stage"] === "closing" &&
+      rawQuote["price_time_kind"] === "closing_before_kickoff" &&
+      rawQuote["closing_before_kickoff_verified"] === true &&
+      rawQuote["source_cutoff"] === "scheduled_kickoff";
     const verifiedClosing = rawQuote["price_time_kind"] === "closing_before_kickoff" &&
       rawQuote["closing_before_kickoff_verified"] === true &&
-      (manualClosingVerified || oddsApiIoPublicClosingVerified) &&
+      (manualClosingVerified || oddsApiIoPublicClosingVerified || oddsPapiHistoricalClosingVerified) &&
       /^https:\/\//i.test(sourceUrl) && Boolean(closingBatchId);
     const age = timestamp == null ? null : kickoff - timestamp;
     const timestampValid = timestamp != null && age != null && age >= 0 &&
-      age <= GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS;
-    const closingValid = verifiedClosing && timestamp == null;
+      (age <= GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS || oddsPapiHistoricalClosingVerified);
+    const closingValid = verifiedClosing;
     if (!matchId || !provider || provider === "5dollarfootballapi" || !bookmaker || !["1", "X", "2"].includes(selection) ||
         phase !== "prematch" || suspended || !Number.isFinite(odds) || odds <= 1 || odds > 1000 ||
         !Number.isFinite(kickoff) || (!timestampValid && !closingValid)) {

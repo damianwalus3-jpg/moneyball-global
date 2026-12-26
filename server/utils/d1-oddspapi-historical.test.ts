@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildOddsPapiSettledFixturesPath,
+  isOddsPapiSettledSoccerFixture,
   parseOddsPapiHistoricalTriplets,
   selectOddsPapiFullTime1X2Market,
   type OddsPapiHistoricalMarketDefinition,
@@ -49,6 +51,46 @@ function fixturePayload(overrides: {
   };
 }
 
+describe("OddsPapi finished fixture discovery", () => {
+  it("requests settled fixtures without hasOdds or bookmaker live-board filters", () => {
+    const url = new URL("https://api.oddspapi.io/v4" + buildOddsPapiSettledFixturesPath(12345));
+    expect(url.pathname).toBe("/v4/fixtures");
+    expect(url.searchParams.get("tournamentId")).toBe("12345");
+    expect(url.searchParams.get("statusId")).toBe("2");
+    expect(url.searchParams.get("language")).toBe("en");
+    expect(url.searchParams.has("hasOdds")).toBe(false);
+    expect(url.searchParams.has("bookmakers")).toBe(false);
+  });
+
+  it("accepts a settled soccer fixture when the live hasOdds flag is false", () => {
+    expect(isOddsPapiSettledSoccerFixture({
+      fixtureId: "id-finished",
+      sportId: 10,
+      statusId: 2,
+      hasOdds: false,
+    })).toBe(true);
+    expect(isOddsPapiSettledSoccerFixture({
+      fixtureId: "id-finished",
+      sportId: 10,
+      statusId: 2,
+      hasOdds: true,
+    })).toBe(true);
+  });
+
+  it("rejects upcoming, live, cancelled, non-soccer, and malformed fixtures", () => {
+    expect(isOddsPapiSettledSoccerFixture({ sportId: 10, statusId: 0 })).toBe(false);
+    expect(isOddsPapiSettledSoccerFixture({ sportId: 10, statusId: 1 })).toBe(false);
+    expect(isOddsPapiSettledSoccerFixture({ sportId: 10, statusId: 3 })).toBe(false);
+    expect(isOddsPapiSettledSoccerFixture({ sportId: 11, statusId: 2 })).toBe(false);
+    expect(isOddsPapiSettledSoccerFixture(null)).toBe(false);
+  });
+
+  it("rejects invalid tournament IDs", () => {
+    expect(() => buildOddsPapiSettledFixturesPath(0)).toThrow("ODDSPAPI_INVALID_TOURNAMENT_ID");
+    expect(() => buildOddsPapiSettledFixturesPath(Number.NaN)).toThrow("ODDSPAPI_INVALID_TOURNAMENT_ID");
+  });
+});
+
 describe("OddsPapi historical G3 1X2", () => {
   it("selects exactly one full-time, non-player 1X2 catalogue market with 1/X/2", () => {
     const selected = selectOddsPapiFullTime1X2Market([
@@ -94,7 +136,7 @@ describe("OddsPapi historical G3 1X2", () => {
     );
     expect(quotes).toHaveLength(3);
     expect(quotes.map(item => item.selection).sort()).toEqual(["1", "2", "X"]);
-    expect(quotes.every(item => Date.parse(item.priceTimestamp) <= Date.parse(kickoff))).toBe(true);
+    expect(quotes.every(item => Date.parse(item.priceTimestamp) < Date.parse(kickoff))).toBe(true);
     expect(quotes.every(item => Date.parse(item.priceTimestamp) >= Date.parse(kickoff) - 14 * 86400_000)).toBe(true);
     expect(new Set(quotes.map(item => item.bookmakerSlug))).toEqual(new Set(["bwin.be"]));
   });
@@ -112,26 +154,41 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(48));
   });
 
-  it("accepts a null active flag because the provider documents it as a valid price state", () => {
-    const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
+  it("accepts null or missing active flags; only an explicit false marks a price inactive", () => {
+    const nullQuotes = parseOddsPapiHistoricalTriplets(fixturePayload({
       home: [{ ...historyPrice(2.0, 24), active: null }],
       draw: [{ ...historyPrice(3.0, 23.8), active: null }],
       away: [{ ...historyPrice(4.0, 23.6), active: null }],
     }), "id-fixture-1", kickoff, market, ["bwin.be"]);
-    expect(quotes).toHaveLength(3);
+    expect(nullQuotes).toHaveLength(3);
+
+    const missingQuotes = parseOddsPapiHistoricalTriplets(fixturePayload({
+      home: [{ createdAt: at(24), price: 2.0 }],
+      draw: [{ createdAt: at(23.8), price: 3.0 }],
+      away: [{ createdAt: at(23.6), price: 4.0 }],
+    }), "id-fixture-1", kickoff, market, ["bwin.be"]);
+    expect(missingQuotes).toHaveLength(3);
   });
 
   it("uses the last pre-kickoff price even when its current active flag is false", () => {
     const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
-      home: [historyPrice(2.0, 48), historyPrice(2.1, 24, false)],
+      home: [historyPrice(2.0, 48, true), historyPrice(2.1, 24, false)],
     }), "id-fixture-1", kickoff, market, ["bwin.be"]);
     expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.1);
+    expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(24));
   });
 
-  it("rejects prices older than 14 days, future prices, invalid odds and incomplete triplets", () => {
-    expect(parseOddsPapiHistoricalTriplets(fixturePayload({
-      home: [historyPrice(2.0, 24 * 15)],
-    }), "id-fixture-1", kickoff, market, ["bwin.be"])).toHaveLength(0);
+  it("uses the last available pre-kickoff price even when it is older than 14 days", () => {
+    const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
+      home: [historyPrice(2.0, 24 * 35)],
+      draw: [historyPrice(3.0, 24 * 35 + 0.1)],
+      away: [historyPrice(4.0, 24 * 35 + 0.2)],
+    }), "id-fixture-1", kickoff, market, ["bwin.be"]);
+    expect(quotes).toHaveLength(3);
+    expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.0);
+  });
+
+  it("rejects future prices, invalid odds and incomplete triplets", () => {
     expect(parseOddsPapiHistoricalTriplets(fixturePayload({
       home: [{ createdAt: new Date(Date.parse(kickoff) + 1000).toISOString(), price: 2, active: true }],
     }), "id-fixture-1", kickoff, market, ["bwin.be"])).toHaveLength(0);
@@ -141,6 +198,13 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(parseOddsPapiHistoricalTriplets(fixturePayload({
       draw: [],
     }), "id-fixture-1", kickoff, market, ["bwin.be"])).toHaveLength(0);
+  });
+
+  it("excludes a price timestamp equal to kickoff because the closing cut is strictly pre-start", () => {
+    const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
+      home: [{ createdAt: kickoff, price: 2.1, active: true }],
+    }), "id-fixture-1", kickoff, market, ["bwin.be"]);
+    expect(quotes).toHaveLength(0);
   });
 
   it("rejects a three-selection board whose timestamp spread exceeds one hour", () => {

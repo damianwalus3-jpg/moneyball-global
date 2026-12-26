@@ -369,6 +369,12 @@ export interface D1GlobalG3HistoricalOddsImportResponse {
   unmatched_targets: number;
   historical_fixtures_total: number;
   historical_fixtures_queried: number;
+  next_discovery_at?: string | null;
+  historical_odds_requests?: number;
+  historical_bookmakers_per_request?: number;
+  historical_bookmaker_batches_total?: number;
+  historical_bookmaker_batch_cursor?: number;
+  historical_requests_per_step_limit?: number;
   fixtures_with_triplets: number;
   fixtures_without_triplets: number;
   quotes_saved: number;

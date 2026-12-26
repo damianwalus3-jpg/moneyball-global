@@ -217,6 +217,23 @@ export function oddsPapiErrorDetail(value: unknown): string {
   return detail || "ODDSPAPI_PROVIDER_ERROR";
 }
 
+/**
+ * Read OddsPapi's documented retryMs value from a nested RATE_LIMITED error.
+ * Monthly REQUEST_LIMIT_EXCEEDED responses are not transient and return null.
+ */
+export function oddsPapiRateLimitRetryMs(value: unknown): number | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const body = value as Record<string, unknown>;
+  const nested = body["error"] && typeof body["error"] === "object" &&
+    !Array.isArray(body["error"])
+    ? body["error"] as Record<string, unknown>
+    : null;
+  if (String(nested?.["code"] ?? "") !== "RATE_LIMITED") return null;
+  const retryMs = Number(nested?.["retryMs"]);
+  if (!Number.isSafeInteger(retryMs) || retryMs < 0 || retryMs > 120_000) return null;
+  return retryMs;
+}
+
 /** Redact OddsPapi credentials from provider/network errors before they enter logs or API diagnostics. */
 export function redactOddsPapiSecret(value: unknown, apiKey: string): string {
   let message = String(value ?? "ODDSPAPI_PROVIDER_ERROR");

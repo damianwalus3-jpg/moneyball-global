@@ -192,7 +192,7 @@ describe("owner-scoped historical prematch market evidence", () => {
       price_time_kind: "closing_before_kickoff",
       closing_before_kickoff_verified: true,
       closing_batch_id: "closing-batch-123",
-      source_url: "https://footiqo.com/database/leagues/egypt-premier-league/",
+      source_url: "https://footiqo.com/database/leagues/brazil-serie-b/",
     });
     const base = {
       match_id: "closing-fixture",
@@ -296,6 +296,71 @@ describe("owner-scoped historical prematch market evidence", () => {
     ]);
     expect(unverified.complete_bookmaker_triplets).toBe(0);
     expect(unverified.rejected_quote_rows).toBe(3);
+  });
+
+  it("accepts OddsPapi's last pre-kickoff historical quote even when the final update is older than 14 days", () => {
+    const raw = JSON.stringify({
+      import_method: "oddspapi_historical_api",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "oddspapi-closing-batch-123",
+      source_url: "https://oddspapi.io/en/docs/get-historical-odds",
+      source_endpoint: "GET /v4/historical-odds",
+      provider_fixture_status: "finished",
+      odds_stage: "closing",
+      source_cutoff: "scheduled_kickoff",
+    });
+    const base = {
+      match_id: "oddspapi-old-close-fixture",
+      kickoff_at: "2026-09-10T18:00:00.000Z",
+      provider: "OddsPapi-Historical",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+      provider_polled_at: "2026-12-26T12:00:00.000Z",
+      captured_at: "2026-12-26T12:00:00.000Z",
+      raw_quote: raw,
+    };
+    const accepted = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1, price_timestamp: "2026-08-01T10:00:00.000Z" },
+      { ...base, mapped_selection: "X", odds: 3.2, price_timestamp: "2026-08-01T10:05:00.000Z" },
+      { ...base, mapped_selection: "2", odds: 3.8, price_timestamp: "2026-08-01T10:10:00.000Z" },
+    ]);
+    expect(accepted.complete_bookmaker_triplets).toBe(1);
+    expect(accepted.triplets_accepted_as_verified_closing).toBe(1);
+    expect(accepted.valid_quote_rows).toBe(3);
+    expect(accepted.rejected_quote_rows).toBe(0);
+  });
+
+  it("rejects OddsPapi historical rows without the documented closing proof", () => {
+    const raw = JSON.stringify({
+      import_method: "oddspapi_historical_api",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "oddspapi-closing-batch-123",
+      source_url: "https://example.com/odds",
+      source_endpoint: "GET /v4/historical-odds",
+      provider_fixture_status: "finished",
+      odds_stage: "closing",
+      source_cutoff: "scheduled_kickoff",
+    });
+    const base = {
+      match_id: "oddspapi-unverified-close-fixture",
+      kickoff_at: "2026-09-10T18:00:00.000Z",
+      provider: "OddsPapi-Historical",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: "2026-08-01T10:00:00.000Z",
+      raw_quote: raw,
+    };
+    const rejected = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1 },
+      { ...base, mapped_selection: "X", odds: 3.2 },
+      { ...base, mapped_selection: "2", odds: 3.8 },
+    ]);
+    expect(rejected.complete_bookmaker_triplets).toBe(0);
+    expect(rejected.rejected_quote_rows).toBe(3);
   });
 
   it("does not accept an untimestamped 1X2 group without explicit closing proof", () => {
@@ -563,7 +628,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3");
     expect(queries[0]?.sql).toContain("julianday(MAX(timestamp_1,timestamp_x,timestamp_2))-julianday(MIN(timestamp_1,timestamp_x,timestamp_2))<=1.0/24.0");
     expect(queries[0]?.sql).toContain("datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))>=datetime(t.target_kickoff_at,'-14 days')");
-    expect(queries[0]?.sql).toContain("datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<=datetime(t.target_kickoff_at)");
+    expect(queries[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds'");
+    expect(queries[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
+    expect(queries[0]?.sql).toContain("OR (datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<datetime(t.target_kickoff_at))");
     expect(queries[0]?.sql).toContain("LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null')");
     expect(queries[0]?.sql).toContain("LOWER(o.provider) NOT LIKE '%tipsaudit%'");
     expect(queries[0]?.sql).toContain("LIMIT 4001");
@@ -786,6 +853,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(t.target_kickoff_at,'-14 days')");
+    expect(query[0]?.sql).toContain("OR (datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<datetime(t.target_kickoff_at))");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds'");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
     expect(query[0]?.sql).not.toContain("source_country_pack");
   });
 
@@ -794,6 +864,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(m.kickoff_at,'-14 days')");
+    expect(query[0]?.sql).toContain("OR (datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<datetime(m.kickoff_at))");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds'");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
     expect(query[0]?.sql).not.toContain("source_country_pack");
   });
 
