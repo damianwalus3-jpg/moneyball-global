@@ -340,7 +340,7 @@ async function importOdds(
   if(!providedPayloads){
     const normalizedDays=[...new Set((queryDays.length?queryDays:[day])
       .map(value=>String(value??"").trim())
-      .filter(value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)))].sort();
+      .filter(value=>/^\d{4}-\d{2}-\d{2}$/.test(value)))].sort();
     const datePages:Array<{day:string;total_pages:number}>=[];
     // Fetch page one for each Brussels calendar date first. The later page
     // plan spreads any spare requests across dates instead of letting the
