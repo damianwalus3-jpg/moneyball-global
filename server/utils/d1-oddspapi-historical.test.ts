@@ -136,7 +136,7 @@ describe("OddsPapi historical G3 1X2", () => {
     );
     expect(quotes).toHaveLength(3);
     expect(quotes.map(item => item.selection).sort()).toEqual(["1", "2", "X"]);
-    expect(quotes.every(item => Date.parse(item.priceTimestamp) <= Date.parse(kickoff))).toBe(true);
+    expect(quotes.every(item => Date.parse(item.priceTimestamp) < Date.parse(kickoff))).toBe(true);
     expect(quotes.every(item => Date.parse(item.priceTimestamp) >= Date.parse(kickoff) - 14 * 86400_000)).toBe(true);
     expect(new Set(quotes.map(item => item.bookmakerSlug))).toEqual(new Set(["bwin.be"]));
   });
@@ -154,18 +154,25 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(48));
   });
 
-  it("rejects missing or null active flags instead of treating them as tradeable closing prices", () => {
-    const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
+  it("accepts null or missing active flags; only an explicit false marks a price inactive", () => {
+    const nullQuotes = parseOddsPapiHistoricalTriplets(fixturePayload({
       home: [{ ...historyPrice(2.0, 24), active: null }],
       draw: [{ ...historyPrice(3.0, 23.8), active: null }],
       away: [{ ...historyPrice(4.0, 23.6), active: null }],
     }), "id-fixture-1", kickoff, market, ["bwin.be"]);
-    expect(quotes).toHaveLength(0);
+    expect(nullQuotes).toHaveLength(3);
+
+    const missingQuotes = parseOddsPapiHistoricalTriplets(fixturePayload({
+      home: [{ createdAt: at(24), price: 2.0 }],
+      draw: [{ createdAt: at(23.8), price: 3.0 }],
+      away: [{ createdAt: at(23.6), price: 4.0 }],
+    }), "id-fixture-1", kickoff, market, ["bwin.be"]);
+    expect(missingQuotes).toHaveLength(3);
   });
 
   it("uses the last active pre-kickoff price and skips a newer inactive snapshot", () => {
     const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
-      home: [historyPrice(2.0, 48, true), historyPrice(2.1, 24, false)],
+      home: [historyPrice(2.0, 48, null), historyPrice(2.1, 24, false)],
     }), "id-fixture-1", kickoff, market, ["bwin.be"]);
     expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.0);
     expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(48));
