@@ -38,21 +38,32 @@ export default definePlugin((nitroApp) => {
       await handleD1HighlightlyScheduledResults(event.controller, event.env);
       return;
     }
-    await handleD1ScheduledResults(event.controller, event.env);
-    // One bounded G3 history step after the normal result pipeline. Cloudflare
-    // waits for the scheduled handler promise (up to 15 minutes), so await this
-    // single bounded task directly and make its outcome visible in cron logs.
-    // The importer checks key configuration, one-owner scope, FREE plan and
-    // monthly discovery quota before any restricted provider call.
-    if (isGlobalG3ImportCronSlot(event.controller.scheduledTime)) {
-      // The independent free PropLine poller refreshes current GLOBAL 1X2
-      // quotes server-side every 30 minutes. It has its own strict league,
-      // owner and per-slot request ceilings; EUROPA does not use this path.
-      const propLineProgress = await runD1ScheduledGlobalPropLineOddsStep(
+
+    // Start the bounded GLOBAL live-odds refresh independently of result sync.
+    // The full result pipeline can take several minutes; making it a prerequisite
+    // caused the fresh GLOBAL quote poll to miss its half-hour slot. waitUntil
+    // keeps the odds request alive while result reconciliation runs in parallel.
+    const globalOddsCronSlot = isGlobalG3ImportCronSlot(event.controller.scheduledTime);
+    if (globalOddsCronSlot) {
+      const propLineTask = runD1ScheduledGlobalPropLineOddsStep(
         event.env,
         event.controller.scheduledTime,
-      );
-      console.log("[moneyball-global-propline-scheduled]", JSON.stringify(propLineProgress));
+      )
+        .then((progress) => {
+          console.log("[moneyball-global-propline-scheduled]", JSON.stringify(progress));
+        })
+        .catch((error: unknown) => {
+          const reason = error instanceof Error ? error.message : "GLOBAL_PROPLINE_SCHEDULE_FAILED";
+          console.error("[moneyball-global-propline-scheduled] failed", reason.slice(0, 180));
+        });
+      event.context.waitUntil(propLineTask);
+    }
+
+    await handleD1ScheduledResults(event.controller, event.env);
+
+    // G3 historical imports remain sequential after result sync. They are
+    // quota-limited and independent of the current GLOBAL live-odds refresh.
+    if (globalOddsCronSlot) {
       const oddsApiIoProgress = await runD1ScheduledGlobalG3OddsApiIoStep(event.env);
       console.log("[moneyball-global-g3-oddsapiio-scheduled]", JSON.stringify(oddsApiIoProgress));
       const oddsPapiProgress = await runD1ScheduledGlobalG3OddsPapiStep(event.env);
