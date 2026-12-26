@@ -14,9 +14,9 @@ export const GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES = 60;
 export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
 export const GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS = 730;
 /**
- * The authenticated GLOBAL history import can exceed the old 240-row diagnostic cap.
- * Keep the owner-scoped extraction bounded while leaving enough headroom for
- * the complete 2024+ GLOBAL sample. The report still fails closed at this cap.
+ * Maximum rows in one owner-history SQL query. This is a per-page query cap,
+ * not a total-history cap: readGlobalOwnerHistoryRows keyset-paginates the full
+ * 2024+ owner history up to its separate 25,000-row fail-closed safety ceiling.
  */
 export const GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT = 2500;
 
