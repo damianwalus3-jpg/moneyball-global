@@ -22,6 +22,7 @@ export interface D1CouponWriteOptions {
   notes?: string | null;
   targetLegs: 1 | 3;
   scanScope?: "europe" | "global";
+  bootstrapG6?: boolean;
 }
 
 export interface D1CouponWriteResult {
