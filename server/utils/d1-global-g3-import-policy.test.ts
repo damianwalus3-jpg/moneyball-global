@@ -18,7 +18,7 @@ import {
 } from "./d1-global-g3-import-policy";
 
 describe("bounded GLOBAL G3 free historical import throughput", () => {
-  it("uses five discovery leagues and caps historical provider calls per Cron step", () => {
+  it("uses one quota-metered discovery league and caps historical provider calls per Cron step", () => {
     expect(GLOBAL_G3_TOURNAMENTS_PER_STEP).toBe(1);
     expect(GLOBAL_G3_DISCOVERY_INTERVAL_MS).toBe(4 * 60 * 60 * 1000);
     expect(GLOBAL_G3_FIXTURES_PER_STEP).toBe(10);
@@ -88,12 +88,12 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     expect(sliceGlobalG3FixtureBatch(input, 3, 4)).toEqual(input.slice(3, 7));
   });
 
-  it("returns bounded discovery batches and normalises invalid cursors safely", () => {
+  it("returns one quota-metered discovery league at a time without skipping or duplicating", () => {
     const input = Array.from({ length: 12 }, (_, index) => "league-" + index);
-    expect(sliceGlobalG3TournamentBatch(input, 0)).toEqual(input.slice(0, 5));
-    expect(sliceGlobalG3TournamentBatch(input, 5)).toEqual(input.slice(5, 10));
-    expect(sliceGlobalG3TournamentBatch(input, 10)).toEqual(input.slice(10));
-    expect(sliceGlobalG3TournamentBatch(input, -5)).toEqual(input.slice(0, 5));
-    expect(sliceGlobalG3TournamentBatch(input, Number.NaN)).toEqual(input.slice(0, 5));
+    expect(sliceGlobalG3TournamentBatch(input, 0)).toEqual(input.slice(0, 1));
+    expect(sliceGlobalG3TournamentBatch(input, 1)).toEqual(input.slice(1, 2));
+    expect(sliceGlobalG3TournamentBatch(input, 11)).toEqual(input.slice(11));
+    expect(sliceGlobalG3TournamentBatch(input, -5)).toEqual(input.slice(0, 1));
+    expect(sliceGlobalG3TournamentBatch(input, Number.NaN)).toEqual(input.slice(0, 1));
   });
 });
