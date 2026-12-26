@@ -13,7 +13,6 @@ import {
   buildGlobalOwnerOddsArchiveMatchQueries,
   readGlobalOwnerOddsArchiveMatches,
   resolveGlobalOwnerOddsArchiveLinks,
-  type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
 } from "../../../../utils/d1-global-owner-history-benchmark";
 
