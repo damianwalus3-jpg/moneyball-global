@@ -19,6 +19,32 @@ export interface PropLineSport {
   active?: boolean;
 }
 
+/**
+ * Return the live active soccer keys exactly as PropLine publishes them.
+ * Diagnostic only: a key is not polled until an exact non-European,
+ * non-Egypt country/competition alias is approved in FREE_GLOBAL_SOCCER_SCOPES.
+ */
+export function listActivePropLineSoccerCatalog(
+  sports: PropLineSport[],
+): Array<{ key: string; title: string }> {
+  const seen = new Set<string>();
+  const result: Array<{ key: string; title: string }> = [];
+  for (const sport of sports) {
+    const key = String(sport.key ?? "").trim().toLowerCase();
+    if (
+      sport.active === false ||
+      !/^soccer_[a-z0-9_]{2,100}$/.test(key) ||
+      seen.has(key)
+    ) continue;
+    seen.add(key);
+    result.push({
+      key,
+      title: String(sport.title ?? key).trim().slice(0, 100) || key,
+    });
+  }
+  return result.sort((left, right) => left.key.localeCompare(right.key)).slice(0, 150);
+}
+
 export interface PropLineQuote {
   matchId: string;
   fixtureId: string;
