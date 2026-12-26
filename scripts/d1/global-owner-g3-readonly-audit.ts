@@ -21,6 +21,7 @@ import {
   resolveGlobalOwnerOddsArchiveLinks,
   isEligibleGlobalOwnerHistoryRow,
   deduplicateGlobalOwnerG3Targets,
+  GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT,
   type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
 } from "../../server/utils/d1-global-owner-history-benchmark";
@@ -573,7 +574,7 @@ async function main(): Promise<void> {
     provider_requests_made: false,
     active_accounts_seen: 1,
     source_rows_fetched: ownerRows.length,
-    source_rows_limit: GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
+    source_rows_limit: GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT,
     source_rows_truncated: sourceRowsTruncated,
     shared_archive_history_rows_loaded: archiveRows.length,
     g3_eligible_owner_targets_for_market: g3TargetRows.length,
