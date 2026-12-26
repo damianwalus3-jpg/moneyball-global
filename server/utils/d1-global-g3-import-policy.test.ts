@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   getGlobalG3HistoricalFixturesPerStep,
+  getNextGlobalG3DiscoveryAt,
+  isGlobalG3DiscoveryStepDue,
+  GLOBAL_G3_DISCOVERY_INTERVAL_MS,
   canRunNextGlobalG3HistoricalBookmakerCall,
   GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
   GLOBAL_G3_DISCOVERY_DELAY_MS,
@@ -16,10 +19,19 @@ import {
 
 describe("bounded GLOBAL G3 free historical import throughput", () => {
   it("uses five discovery leagues and caps historical provider calls per Cron step", () => {
-    expect(GLOBAL_G3_TOURNAMENTS_PER_STEP).toBe(5);
+    expect(GLOBAL_G3_TOURNAMENTS_PER_STEP).toBe(1);
+    expect(GLOBAL_G3_DISCOVERY_INTERVAL_MS).toBe(4 * 60 * 60 * 1000);
     expect(GLOBAL_G3_FIXTURES_PER_STEP).toBe(10);
     expect(GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST).toBe(3);
     expect(GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP).toBe(18);
+  });
+
+  it("throttles billable tournament discovery to one request every four hours", () => {
+    const last = "2026-12-26T08:00:00.000Z";
+    expect(isGlobalG3DiscoveryStepDue(last, Date.parse("2026-12-26T11:59:59.999Z"))).toBe(false);
+    expect(isGlobalG3DiscoveryStepDue(last, Date.parse("2026-12-26T12:00:00.000Z"))).toBe(true);
+    expect(getNextGlobalG3DiscoveryAt(last)).toBe("2026-12-26T12:00:00.000Z");
+    expect(isGlobalG3DiscoveryStepDue("invalid", Date.parse("2026-12-26T12:00:00.000Z"))).toBe(false);
   });
 
   it("enforces the hard limit of eighteen history calls per scheduled step", () => {
