@@ -38,7 +38,7 @@ describe("API-Football daily European fixture mapping", () => {
       makeFixture(106, "Egypt", "Premier League"),
     ];
     expect(mapApiFootballFixtures(rows, "2026-12-16").map(row => row.external_id)).toEqual([]);
-    expect(mapApiFootballFixtures(rows, "2026-12-16", "global").map(row => row.external_id)).toEqual(["101","102","103","106"]);
+    expect(mapApiFootballFixtures(rows, "2026-12-16", "global").map(row => row.external_id)).toEqual(["101","102","103"]);
   });
 
   it("includes first, second and lower domestic senior men's tiers", () => {
