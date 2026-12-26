@@ -92,6 +92,7 @@ type HistoricalImportPlan = {
   fixtures: PlanFixture[];
   fixture_cursor: number;
   bookmaker_batch_cursor: number;
+  bookmaker_batch_has_triplets: boolean;
   bookmaker_slugs: string[];
   provider_plan?: "FREE";
   provider_subscription_price?: number | null;
@@ -543,6 +544,7 @@ export async function runGlobalG3HistoryAction(
         fixtures: [],
         fixture_cursor: 0,
         bookmaker_batch_cursor: 0,
+        bookmaker_batch_has_triplets: false,
         bookmaker_slugs: bookmakerSlugs,
         provider_plan: "FREE",
         provider_subscription_price: account.subscription_price,
@@ -661,7 +663,9 @@ export async function runGlobalG3HistoryAction(
         const fixture = batch[index]!;
         const target = plan.targets.find(item => item.id === fixture.target_id);
         if (!target) throw new Error("ODDSPAPI_G3_TARGET_NOT_FOUND_IN_PLAN");
-        let fixtureHasTriplets = false;
+        let fixtureHasTriplets = index === 0 && plan.bookmaker_batch_cursor > 0
+          ? plan.bookmaker_batch_has_triplets === true
+          : false;
         const firstBookmakerBatch = index === 0 ? plan.bookmaker_batch_cursor : 0;
 
         // The free endpoint accepts at most three bookmakers per call. Query
@@ -692,12 +696,14 @@ export async function runGlobalG3HistoryAction(
               bookmakerBatch,
             );
             if (quotes.length) {
+              fixtureHasTriplets = true;
               const capturedAt = new Date().toISOString();
               const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
               plan.stats.quotes_saved += saved;
             }
           }
           plan.bookmaker_batch_cursor = bookmakerIndex + 1;
+          plan.bookmaker_batch_has_triplets = fixtureHasTriplets;
           await savePlan(db, dataset, plan, "active");
         }
 
@@ -708,6 +714,7 @@ export async function runGlobalG3HistoryAction(
         else plan.stats.fixtures_without_triplets++;
         plan.fixture_cursor = batchStartCursor + index + 1;
         plan.bookmaker_batch_cursor = 0;
+        plan.bookmaker_batch_has_triplets = false;
         await savePlan(db, dataset, plan, "active");
       }
       if (plan.fixture_cursor >= plan.fixtures.length) plan.phase = "complete";
