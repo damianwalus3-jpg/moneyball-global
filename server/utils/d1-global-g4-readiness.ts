@@ -39,6 +39,7 @@ export interface D1GlobalG4Readiness {
   complete_1x2_triplets: number;
   fixtures_with_complete_1x2_triplets: number;
   rejected_quote_rows: number;
+  rejected_quote_rows_by_reason: Record<string, number>;
   generated_at: string;
 }
 
@@ -73,7 +74,12 @@ export function evaluateD1GlobalG4Readiness(
   const nowMs = now.getTime();
   const valid: D1GlobalG4QuoteRow[] = [];
   let rejected = 0;
-  
+  const rejectedByReason: Record<string, number> = {};
+  const reject = (reason: string) => {
+    rejected++;
+    rejectedByReason[reason] = (rejectedByReason[reason] ?? 0) + 1;
+  };
+
   for (const row of rows) {
     const country = String(row.country ?? "").trim();
     const competition = String(row.competition ?? "").trim();
@@ -102,15 +108,22 @@ export function evaluateD1GlobalG4Readiness(
       provider_polled_at: row.provider_polled_at,
       price_timestamp: row.price_timestamp,
     };
-    if (!globalMatch || !String(row.provider_fixture_id ?? "").trim() ||
-        !isFreshConfirmedProviderQuote(quote, nowMs)) {
-      rejected += 1;
+    if (!globalMatch) {
+      reject("GLOBAL_FIXTURE_SCOPE_OR_PREMATCH");
+      continue;
+    }
+    if (!String(row.provider_fixture_id ?? "").trim()) {
+      reject("MISSING_PROVIDER_FIXTURE_ID");
+      continue;
+    }
+    if (!isFreshConfirmedProviderQuote(quote, nowMs)) {
+      reject("QUOTE_NOT_FRESH_OR_CONFIRMED");
       continue;
     }
     const market = String(row.mapped_market ?? "").trim().toUpperCase();
     const selection = String(row.mapped_selection ?? "").trim().toUpperCase();
     if (market !== "1X2" || !["1", "X", "2"].includes(selection)) {
-      rejected += 1;
+      reject("UNSUPPORTED_MARKET_SELECTION");
       continue;
     }
     valid.push(row);
@@ -144,6 +157,7 @@ export function evaluateD1GlobalG4Readiness(
     complete_1x2_triplets: tripletGroups.length,
     fixtures_with_complete_1x2_triplets: tripletFixtures.size,
     rejected_quote_rows: rejected,
+    rejected_quote_rows_by_reason: rejectedByReason,
     generated_at: now.toISOString(),
   };
 }
