@@ -74,11 +74,15 @@ describe("PropLine live soccer catalog diagnostics", () => {
 
 describe("PropLine free-tier GLOBAL scope mapping", () => {
   it("uses only explicit country and competition combinations", () => {
-    expect(propLineSportAliasesForTarget("United States", "MLS")).toContain("soccer_mls");
-    expect(propLineSportAliasesForTarget("Brazil", "Serie A")).toContain("soccer_brazil_campeonato");
-    expect(propLineSportAliasesForTarget("Saudi Arabia", "Saudi Pro League")).toContain("soccer_saudi_professional_league");
+    expect(propLineSportAliasesForTarget("United States", "MLS")).toEqual(["soccer_mls"]);
+    expect(propLineSportAliasesForTarget("Brazil", "Serie A")).toContain("soccer_brasileirao");
+    expect(propLineSportAliasesForTarget("Argentina", "Liga Profesional")).toContain("soccer_argentina_primera");
+    expect(propLineSportAliasesForTarget("Saudi Arabia", "Saudi Pro League")).toContain("soccer_saudi_pro");
     expect(propLineSportAliasesForTarget("Brazil", "Serie B")).toContain("soccer_brazil_serie_b");
-    expect(propLineSportAliasesForTarget("Japan", "J2 League")).toContain("soccer_japan_j2");
+    expect(propLineSportAliasesForTarget("Japan", "J1 League")).toContain("soccer_japan_j_league");
+    expect(propLineSportAliasesForTarget("Japan", "J2 League")).toContain("soccer_japan_j2_league");
+    expect(propLineSportAliasesForTarget("Mexico", "Liga MX")).toContain("soccer_liga_mx");
+    expect(propLineSportAliasesForTarget("Australia", "A-League")).toContain("soccer_a_league");
     expect(propLineSportAliasesForTarget("South America", "Copa Libertadores")).toEqual(["soccer_copa_libertadores"]);
     expect(propLineSportAliasesForTarget("World", "Copa Sudamericana")).toEqual(["soccer_copa_sudamericana"]);
     expect(propLineSportAliasesForTarget("Egypt", "Premier League")).toEqual([]);
@@ -129,6 +133,56 @@ describe("PropLine free-tier GLOBAL scope mapping", () => {
       reason: "sport_not_active",
       candidate_sport_keys: ["soccer_libya_premier_league", "soccer_libyan_premier_league"],
     }]);
+  });
+
+  it("maps only real non-European active leagues from the production PropLine catalogue", () => {
+    const actualCatalogue = [
+      { key: "soccer_a_league", title: "A-League", active: true },
+      { key: "soccer_argentina_primera", title: "Liga Profesional", active: true },
+      { key: "soccer_brasileirao", title: "Brasileirão", active: true },
+      { key: "soccer_copa_libertadores", title: "Copa Libertadores", active: true },
+      { key: "soccer_copa_sudamericana", title: "Copa Sudamericana", active: true },
+      { key: "soccer_japan_j_league", title: "J1 League", active: true },
+      { key: "soccer_japan_j2_league", title: "J2 League", active: true },
+      { key: "soccer_liga_mx", title: "Liga MX", active: true },
+      { key: "soccer_mls", title: "MLS", active: true },
+      { key: "soccer_saudi_pro", title: "Saudi Pro League", active: true },
+      { key: "soccer_belgium_pro_league", title: "Belgian Pro League", active: true },
+      { key: "soccer_egypt_premier_league", title: "Egypt Premier League", active: true },
+      { key: "soccer_epl", title: "EPL", active: true },
+    ];
+    const targets = [
+      { ...target, id: "au", country: "Australia", competition: "A-League" },
+      { ...target, id: "ar", country: "Argentina", competition: "Liga Profesional" },
+      { ...target, id: "br", country: "Brazil", competition: "Brasileirão" },
+      { ...target, id: "lib", country: "South America", competition: "Copa Libertadores" },
+      { ...target, id: "sud", country: "World", competition: "Copa Sudamericana" },
+      { ...target, id: "j1", country: "Japan", competition: "J1 League" },
+      { ...target, id: "j2", country: "Japan", competition: "J2 League" },
+      { ...target, id: "mx", country: "Mexico", competition: "Liga MX" },
+      { ...target, id: "us", country: "United States", competition: "MLS" },
+      { ...target, id: "sa", country: "Saudi Arabia", competition: "Saudi Pro League" },
+      { ...target, id: "be", country: "Belgium", competition: "Pro League" },
+      { ...target, id: "eg", country: "Egypt", competition: "Premier League" },
+      { ...target, id: "en", country: "England", competition: "Premier League" },
+    ];
+    const selected = selectPropLineSportKeys(actualCatalogue, targets);
+    expect([...selected.keys()].sort()).toEqual([
+      "soccer_a_league",
+      "soccer_argentina_primera",
+      "soccer_brasileirao",
+      "soccer_copa_libertadores",
+      "soccer_copa_sudamericana",
+      "soccer_japan_j2_league",
+      "soccer_japan_j_league",
+      "soccer_liga_mx",
+      "soccer_mls",
+      "soccer_saudi_pro",
+    ]);
+    const selectedIds = [...selected.values()].flat().map(row => row.id);
+    expect(selectedIds).not.toContain("be");
+    expect(selectedIds).not.toContain("eg");
+    expect(selectedIds).not.toContain("en");
   });
 
   it("selects only aliases confirmed active in the provider sports catalogue", () => {
