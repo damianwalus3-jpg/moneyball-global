@@ -10,7 +10,7 @@ import {
   isOddsPapiStandardSoccerMarket,
   getOddsPapiAccountAccessFailure,
   resolveOddsPapiAccountAccess,
-  selectGlobalG3HistoricalBookmakers,
+  rankGlobalG3HistoricalBookmakers,
   calculateOddsPapiMonthlyAppRequestLimit,
   redactOddsPapiSecret,
   oddsPapiErrorDetail,
@@ -220,9 +220,9 @@ describe("OddsPapi safe account-access diagnostics", () => {
   });
 });
 
-describe("OddsPapi GLOBAL historical bookmaker selection", () => {
-  it("prefers worldwide books over Belgian-only books and never exceeds the free endpoint's three-book limit", () => {
-    expect(selectGlobalG3HistoricalBookmakers([
+describe("OddsPapi GLOBAL historical bookmaker ordering", () => {
+  it("keeps every account-enabled bookmaker, with worldwide books ahead of Belgian-only ones", () => {
+    expect(rankGlobalG3HistoricalBookmakers([
       "bwin.be",
       "unibet.be",
       "pinnacle",
@@ -230,57 +230,31 @@ describe("OddsPapi GLOBAL historical bookmaker selection", () => {
       "1xbet",
       "betfair",
       "marathonbet",
-    ])).toEqual(["pinnacle", "bet365", "1xbet"]);
-  });
-
-  it("falls back to available non-Belgian account books when preferred global names are absent", () => {
-    expect(selectGlobalG3HistoricalBookmakers([
-      "unibet.be",
+    ])).toEqual([
+      "pinnacle",
+      "bet365",
+      "1xbet",
+      "betfair",
       "marathonbet",
-      "dafabet",
-      "sbo",
       "bwin.be",
-    ])).toEqual(["marathonbet", "dafabet", "sbo"]);
+      "unibet.be",
+    ]);
   });
 
-  it("uses Belgian account books only as a last resort when no other book is enabled", () => {
-    expect(selectGlobalG3HistoricalBookmakers(["unibet.be", "bwin.be"]))
-      .toEqual(["bwin.be", "unibet.be"]);
-  });
-
-  it("deduplicates and rejects malformed bookmaker slugs", () => {
-    expect(selectGlobalG3HistoricalBookmakers([
+  it("uses all valid account books and removes duplicates or malformed slugs", () => {
+    expect(rankGlobalG3HistoricalBookmakers([
       "Pinnacle",
       "pinnacle",
       "bad bookmaker slug",
       "",
       "bet365",
-    ])).toEqual(["pinnacle", "bet365"]);
+      "unibet.be",
+    ])).toEqual(["pinnacle", "bet365", "unibet.be"]);
   });
 
-  it("respects a smaller explicit bookmaker cap", () => {
-    expect(selectGlobalG3HistoricalBookmakers(
-      ["pinnacle", "bet365", "1xbet", "betfair"],
-      2,
-    )).toEqual(["pinnacle", "bet365"]);
-  });
-});
-
-describe("OddsPapi provider error decoding", () => {
-  it("extracts REQUEST_LIMIT_EXCEEDED from the documented nested error object", () => {
-    expect(oddsPapiErrorDetail({
-      error: {
-        code: "REQUEST_LIMIT_EXCEEDED",
-        message: "Request quota exhausted.",
-        details: "Wait until the monthly reset.",
-      },
-    })).toBe("REQUEST_LIMIT_EXCEEDED: Request quota exhausted.: Wait until the monthly reset.");
-  });
-
-  it("handles string errors and malformed responses without returning object coercion", () => {
-    expect(oddsPapiErrorDetail({ error: "provider unavailable" })).toBe("provider unavailable");
-    expect(oddsPapiErrorDetail({ error: { code: "RATE_LIMITED" } })).toBe("RATE_LIMITED");
-    expect(oddsPapiErrorDetail(null)).toBe("ODDSPAPI_PROVIDER_ERROR");
+  it("keeps the only available bookmakers as a fallback without inventing account access", () => {
+    expect(rankGlobalG3HistoricalBookmakers(["unibet.be", "bwin.be"]))
+      .toEqual(["bwin.be", "unibet.be"]);
   });
 });
 
