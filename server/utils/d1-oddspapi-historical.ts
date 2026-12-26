@@ -156,7 +156,7 @@ export function parseOddsPapiHistoricalTriplets(
         item,
         timestamp: Date.parse(String(item["createdAt"] ?? "")),
       })).filter(item =>
-        item.item["active"] === true &&
+        item.item["active"] !== false &&
         Number.isFinite(item.timestamp) &&
         item.timestamp >= minTime &&
         item.timestamp < kickoff,
