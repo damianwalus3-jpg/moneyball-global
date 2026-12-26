@@ -325,8 +325,26 @@ export async function runGlobalG3OddsApiIoHistoryAction(
   try {
     const stored = await loadPlan(db, dataset);
     if (action === "status") {
-      return jsonResponse({ ok: true, ...publicProgress(stored.plan, stored.status) });
+      return jsonResponse({
+        ok: true,
+        source_scope_compatible_with_global: false,
+        source_scope_reason: "ENGLAND_PREMIER_LEAGUE_IS_GEOGRAPHIC_EUROPE",
+        ...publicProgress(stored.plan, stored.status),
+      });
     }
+    // This published sample contains only England Premier League matches.
+    // GLOBAL excludes geographic Europe; scanning all 2,220 ML rows cannot
+    // produce a single eligible GLOBAL target and only burns D1/provider work.
+    return jsonResponse({
+      ok: false,
+      error: "ODDSAPIIO_G3_SOURCE_OUTSIDE_GLOBAL_SCOPE",
+      source_country: "England",
+      source_competition: "Premier League",
+      global_scope_excludes_europe: true,
+      no_rows_processed: true,
+    }, 409);
+
+    /* unreachable legacy import implementation retained for audit history
     let plan = stored.plan;
     if (action === "initialize") {
       if (plan && stored.status === "active") {
