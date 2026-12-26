@@ -19,7 +19,7 @@ import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
-import { GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan } from "@/lib/daily-scan";
+import { GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -779,14 +779,14 @@ async function importGlobalG3ManualCsv(){
   onError:(e:Error)=>toast.error(e.message),
  });
  const startScan=()=>{
-  // The active scope reads its own odds cursor. A pending page can resume;
-  // a known quota block must never trigger another provider request.
-  if(oddsContinuation.blockedReason==="DAILY_LIMIT"){
-   toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" dla "+(scanScope==="global"?"GLOBAL":"EUROPA")+"; kursy wznowią się po odnowieniu limitu.");
+  // EUROPA keeps the existing API-Football quota stop. GLOBAL can switch to
+  // the server-side free PropLine feed without sending another API-Football call.
+  if(scanScope==="europe"&&oddsContinuation.blockedReason==="DAILY_LIMIT"){
+   toast.error("Dzienny limit API-Football został wyczerpany. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" dla EUROPA; kursy wznowią się po odnowieniu limitu.");
    return;
   }
-  if(oddsContinuation.blockedReason==="MINUTE_LIMIT"){
-   toast.info("Limit minutowy API-Football. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" dla "+(scanScope==="global"?"GLOBAL":"EUROPA")+"; odczekaj chwilę przed wznowieniem.");
+  if(scanScope==="europe"&&oddsContinuation.blockedReason==="MINUTE_LIMIT"){
+   toast.info("Limit minutowy API-Football. Zachowałem stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" dla EUROPA; odczekaj chwilę przed wznowieniem.");
    return;
   }
   try{
@@ -800,11 +800,18 @@ async function importGlobalG3ManualCsv(){
     toast.error("Najpierw wklej i zapisz klucz API-Football.");
     return;
    }
+   const independentGlobal=scanScope==="global"&&shouldUseIndependentGlobalOdds({
+    localApiKeySaved:hasLocalApiKey,
+    apiFootballQuotaBlocked:Boolean(oddsContinuation.blockedReason),
+   });
+   if(independentGlobal&&oddsContinuation.blockedReason){
+    toast.info("Limit API-Football jest zablokowany. GLOBAL użyje darmowego niezależnego źródła kursów PropLine; limit europejski pozostaje bez zmian.");
+   }
    if(scanScope==="europe")autoScanAttemptedDate.current=today;
    scan.mutate({
     scope:scanScope,
-    includeGlobalTeamHistory:shouldRequestGlobalTeamHistory(scanScope,hasLocalApiKey,globalHistoryEnabled),
-    forceIndependentGlobal:scanScope==="global"&&!hasLocalApiKey,
+    includeGlobalTeamHistory:!independentGlobal&&shouldRequestGlobalTeamHistory(scanScope,hasLocalApiKey,globalHistoryEnabled),
+    forceIndependentGlobal:independentGlobal,
    });
   }catch(e){
    toast.error(e instanceof Error?e.message:"Nie udało się uruchomić skanu.");
@@ -828,26 +835,37 @@ async function importGlobalG3ManualCsv(){
   }
  },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  useEffect(()=>{
-  if(scanScope!=="global"||!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
-  // A known daily/minute quota block is a hard stop. The existing cursor is
-  // preserved and the next interval can retry without burning another call.
-  if(oddsContinuation.blockedReason)return;
-  const resumePendingOdds=oddsContinuation.pending;
-  if(!resumePendingOdds&&!shouldRunGlobalDailyScan(latestScanQuery.data,quotaClock))return;
+  if(scanScope!=="global"||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
+  const independentGlobal=shouldUseIndependentGlobalOdds({
+   localApiKeySaved:apiKeySaved,
+   apiFootballQuotaBlocked:Boolean(oddsContinuation.blockedReason),
+  });
+  // When the API-Football cursor is blocked, do one GLOBAL fallback scan now
+  // using FootyNomad fixtures + the configured free PropLine odds feed. This
+  // never retries the exhausted API-Football quota and never affects EUROPA.
+  const resumePendingOdds=!independentGlobal&&oddsContinuation.pending;
+  const blockedQuotaFallback=independentGlobal&&Boolean(oddsContinuation.blockedReason);
+  if(!resumePendingOdds&&!blockedQuotaFallback&&!shouldRunGlobalDailyScan(latestScanQuery.data,quotaClock))return;
   const refreshSlot=Math.floor(quotaClock/GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS);
-  const continuationSlot=resumePendingOdds
-    ?"page-"+String(oddsContinuation.nextPage??"unknown")+"-retry-"+Math.floor(quotaClock/65_000)
-    :"fresh";
+  const continuationSlot=independentGlobal
+    ?"independent-fallback"
+    :resumePendingOdds
+      ?"page-"+String(oddsContinuation.nextPage??"unknown")+"-retry-"+Math.floor(quotaClock/65_000)
+      :"fresh";
   const attemptKey=today+":"+refreshSlot+":"+continuationSlot;
   if(autoGlobalScanAttemptedSlot.current===attemptKey)return;
   autoGlobalScanAttemptedSlot.current=attemptKey;
-  toast.info(resumePendingOdds
-    ?"Automatycznie wznawiam pobieranie kursów GLOBAL."
-    :"Automatycznie uruchamiam / odświeżam skan GLOBAL (co 3 godziny).");
+  toast.info(blockedQuotaFallback
+    ?"Limit API-Football aktywny — automatycznie uruchamiam niezależne kursy GLOBAL z PropLine."
+    :independentGlobal
+      ?"Uruchamiam GLOBAL na niezależnym darmowym źródle kursów PropLine."
+      :resumePendingOdds
+        ?"Automatycznie wznawiam pobieranie kursów GLOBAL."
+        :"Automatycznie uruchamiam / odświeżam skan GLOBAL (co 3 godziny).");
   scan.mutate({
    scope:"global",
-   includeGlobalTeamHistory:shouldRequestGlobalTeamHistory("global",true,globalHistoryEnabled),
-   forceIndependentGlobal:false,
+   includeGlobalTeamHistory:!independentGlobal&&shouldRequestGlobalTeamHistory("global",apiKeySaved,globalHistoryEnabled),
+   forceIndependentGlobal:independentGlobal,
   });
  },[
   scanScope,apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,
@@ -902,8 +920,8 @@ async function importGlobalG3ManualCsv(){
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
      <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Wspólne archiwum GLOBAL łączy wyniki tej samej drużyny w obrębie tego samego kraju, również z jej ligi i pucharów krajowych. To pole pobiera brakujące wyniki drużyn; model GLOBAL używa maksymalnie 17 najnowszych meczów na drużynę dla nadchodzących meczów przedmeczowych. Do 100 zapytań na skan przy potwierdzonej subskrypcji; rzeczywisty budżet jest ograniczany nagłówkiem limitu minutowego i dziennego API-Football. Tempo dla Pro/Ultra/Mega: maksymalnie 2 zapytania na sekundę. Cache 12 godzin. Nie pobiera kursów ani nie tworzy kuponów.</span>
     </label>}
-    <Button onClick={startScan} disabled={scan.isPending||oddsContinuation.blockedReason!==null}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":scanScope==="global"?(oddsContinuation.pending?"Kontynuuj kursy GLOBAL":globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
-    {oddsContinuation.pending&&<span className="text-[11px] text-muted-foreground">{(scanScope==="global"?"GLOBAL · ":"EUROPA · ")+(oddsContinuation.blockedReason==="DAILY_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API":"następna strona kursów "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal)}</span>}
+    <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&oddsContinuation.blockedReason!==null)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(oddsContinuation.blockedReason?"Uruchom GLOBAL z PropLine":oddsContinuation.pending?"Kontynuuj kursy GLOBAL":globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
+    {oddsContinuation.pending&&!(scanScope==="global"&&oddsContinuation.blockedReason)&&<span className="text-[11px] text-muted-foreground">{(scanScope==="global"?"GLOBAL · ":"EUROPA · ")+(oddsContinuation.blockedReason==="DAILY_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API":"następna strona kursów "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal)}</span>}
    </div>}/>
   {scanScope==="global"&&<section className="surface-card mb-4 p-3 sm:p-4" aria-live="polite">
    <div className="flex flex-wrap items-start justify-between gap-3">
