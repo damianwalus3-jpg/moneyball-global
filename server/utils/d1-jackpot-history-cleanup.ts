@@ -8,5 +8,5 @@ export const JACKPOT_DAILY_REQUEST_ID_GLOB =
 
 export function isJackpotDailyRequestId(value: unknown): boolean {
   return typeof value === "string" &&
-    /^00000000-0000-4000-8000-\d{8}[12]\d{2}3$/.test(value);
+    /^00000000-0000-4000-8000-\d{8}[12](?:0\d|[1-8]\d|9[0-8])3$/.test(value);
 }
