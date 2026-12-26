@@ -980,7 +980,7 @@ async function importGlobalG3ManualCsv(){
      </Button>
      {globalG3HistoryImportProgress&&<span className="text-[11px] text-muted-foreground">
       {globalG3HistoryImportProgress.phase==="discover"
-       ?"Rozgrywki "+globalG3HistoryImportProgress.tournaments_queried+"/"+globalG3HistoryImportProgress.tournaments_total+" · następna liga po 4 h"+(globalG3HistoryImportProgress.next_discovery_at?" · "+globalG3HistoryImportProgress.next_discovery_at:"")
+       ?"Okna dat "+(globalG3HistoryImportProgress.discovery_windows_queried??globalG3HistoryImportProgress.tournaments_queried)+"/"+(globalG3HistoryImportProgress.discovery_windows_total??globalG3HistoryImportProgress.tournaments_total)+" · następne okno w slocie co 30 min"+(globalG3HistoryImportProgress.next_discovery_at?" · "+globalG3HistoryImportProgress.next_discovery_at:"")
        :globalG3HistoryImportProgress.phase==="import"
         ?"Mecze "+globalG3HistoryImportProgress.historical_fixtures_queried+"/"+globalG3HistoryImportProgress.historical_fixtures_total+" · zapytania historii "+(globalG3HistoryImportProgress.historical_odds_requests??0)+" · bukmacherzy "+(globalG3HistoryImportProgress.historical_bookmaker_batch_cursor??0)+"/"+(globalG3HistoryImportProgress.historical_bookmaker_batches_total??0)+" · kursy "+globalG3HistoryImportProgress.quotes_saved
         :globalG3HistoryImportProgress.phase==="complete"
