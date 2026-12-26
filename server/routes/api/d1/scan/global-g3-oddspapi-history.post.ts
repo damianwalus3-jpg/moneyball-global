@@ -29,7 +29,6 @@ import {
 import {
   selectOddsPapiFullTime1X2Market,
   parseOddsPapiHistoricalTriplets,
-  buildOddsPapiSettledFixturesPath,
   isOddsPapiSettledSoccerFixture,
   type OddsPapiHistoricalFixture,
   type OddsPapiHistoricalMarketDefinition,
@@ -395,6 +394,7 @@ function targetFixturesForDiscoveryWindow(
     ));
   }
   return output;
+}
 
 async function mirrorHistoricalTarget(
   oddsDb: D1DatabaseBinding,
