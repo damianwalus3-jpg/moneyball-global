@@ -1135,6 +1135,7 @@ export function buildGlobalOwnerHistoryPageQuery(
       "AND mr.verified=1 AND mr.home_score IS NOT NULL AND mr.away_score IS NOT NULL " +
       "AND ((m.source='API-Football-Global-History' AND mr.source='API-Football-Global-History') " +
       "OR (lower(m.source) IN ('api-football','footynomad') AND instr(mr.source,'+')>0)) " +
+      "AND lower(trim(m.country))<>'egypt' " +
       "AND m.kickoff_at>=? AND m.kickoff_at<? " +
       cursorClause +
       "ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?",
@@ -1215,6 +1216,7 @@ export function buildGlobalOwnerHistoryQuery(
       "AND mr.verified=1 AND mr.home_score IS NOT NULL AND mr.away_score IS NOT NULL " +
       "AND ((m.source='API-Football-Global-History' AND mr.source='API-Football-Global-History') " +
       "OR (lower(m.source) IN ('api-football','footynomad') AND instr(mr.source,'+')>0)) " +
+      "AND lower(trim(m.country))<>'egypt' " +
       "AND m.kickoff_at>=? AND m.kickoff_at<? " +
       "ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?",
     bindings: [ownerId, ownerId, fromIso, toIso, safeLimit],
