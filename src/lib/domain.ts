@@ -101,7 +101,7 @@ export const GLOBAL_COUPON_GENERATION_ENABLED = false;
 
 export const MIN_COUPON_EXPECTED_VALUE = 0.03;
 export const MIN_MAIN_SINGLE_ODDS = 1.4;
-export const JACKPOT_MIN_LEG_PROBABILITY = 75;
+export const JACKPOT_MIN_LEG_PROBABILITY = 80;
 export const JACKPOT_MIN_EXPECTED_VALUE = 0.05;
 export const JACKPOT_MIN_LEGS = 3;
 export const JACKPOT_MAX_LEGS = 20;
@@ -866,14 +866,13 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
   odds: number | null;
 }>(candidates: T[], minimumLegs = JACKPOT_MIN_LEGS): T[] {
   if (!Number.isSafeInteger(minimumLegs) || minimumLegs < JACKPOT_MIN_LEGS || minimumLegs > JACKPOT_MAX_LEGS) return [];
-  // JACKPOT may use 3–20 distinct fixtures. The target AKO remains fixed;
-  // the optimizer chooses the shortest/highest-hit-probability combination
-  // that reaches the target, subject to the 75% per-leg floor.
+  // JACKPOT PRIME uses exactly three distinct fixtures. Never add weaker legs
+  // just to force the combined-odds target; the save boundary checks live prices.
   const highConfidenceCandidates = candidates.filter((candidate) =>
     hasMinimumJackpotLegProbability(candidate.probability)
   );
-  const historicalQuoteCandidate = buildJackpotCoupon(highConfidenceCandidates, undefined, minimumLegs);
-  if (historicalQuoteCandidate.length >= minimumLegs) return historicalQuoteCandidate;
+  const historicalQuoteCandidate = buildJackpotCoupon(highConfidenceCandidates, minimumLegs);
+  if (historicalQuoteCandidate.length === minimumLegs) return historicalQuoteCandidate;
 
   const bestByFixture = new Map<string, T>();
   for (const candidate of highConfidenceCandidates) {
@@ -885,9 +884,8 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
     if (!current || probability > Number(current.probability)) bestByFixture.set(fixtureKey, candidate);
   }
 
-  // Quote discovery starts with exactly the minimum leg count. If the fresh
-  // prices produce AKO <2.80, the caller increases minimumLegs and retries
-  // with the next strongest distinct fixture, one leg at a time.
+  // Quote discovery always starts with exactly three fixtures. If their live
+  // prices do not fit the AKO band, skip JACKPOT for the day rather than expand.
   if (bestByFixture.size < minimumLegs) return [];
   return [...bestByFixture.values()]
     .sort((left, right) => Number(right.probability) - Number(left.probability))
