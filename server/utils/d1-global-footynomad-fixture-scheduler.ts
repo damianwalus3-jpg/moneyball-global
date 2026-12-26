@@ -8,6 +8,7 @@ import {
 import {
   fetchGlobalFootyNomadWindow,
   getGlobalFootyNomadWindow,
+  GLOBAL_FOOTYNOMAD_LOOKAHEAD_DAYS,
   type GlobalFootyNomadFixture,
 } from "./d1-global-footynomad-fixtures";
 import { brusselsInputToISO, brusselsDayKey } from "../../src/lib/time";
