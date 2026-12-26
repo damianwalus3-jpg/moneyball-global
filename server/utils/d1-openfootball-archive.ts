@@ -20,7 +20,6 @@ const OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
   { path: "pacific/australia/2024-25_au1.txt", repository: "world", country: "Australia", league: "A-League Men", season: 2024, current: false },
   { path: "africa/morocco/2024-25_ma1.txt", repository: "world", country: "Morocco", league: "Botola Pro 1", season: 2024, current: false },
   { path: "africa/algeria/2024-25_dz1.txt", repository: "world", country: "Algeria", league: "Algerian Ligue 1", season: 2024, current: false },
-  { path: "africa/egypt/2024-25_eg1.txt", repository: "world", country: "Egypt", league: "Egyptian Premier League", season: 2024, current: false },
   { path: "africa/nigeria/2025-26_ng1.txt", repository: "world", country: "Nigeria", league: "Nigeria Premier League", season: 2025, current: false },
   { path: "africa/south-africa/2024-25_za1.txt", repository: "world", country: "South Africa", league: "Premier Soccer League", season: 2024, current: false },
   { path: "middle-east/saudi-arabia/2024-25_sa1.txt", repository: "world", country: "Saudi Arabia", league: "Saudi Pro League", season: 2024, current: false },

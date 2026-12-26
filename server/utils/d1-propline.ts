@@ -124,11 +124,6 @@ const FREE_GLOBAL_SOCCER_SCOPES: Array<{
   // PropLine /sports catalogue. Unknown aliases are ignored; only keys actually
   // returned active by the provider are ever queried.
   {
-    country: "egypt",
-    competitionAliases: ["premier league", "egyptian premier league"],
-    sportKeys: ["soccer_egypt_premier_league", "soccer_egyptian_premier_league"],
-  },
-  {
     country: "libya",
     competitionAliases: ["premier league", "libyan premier league"],
     sportKeys: ["soccer_libya_premier_league", "soccer_libyan_premier_league"],

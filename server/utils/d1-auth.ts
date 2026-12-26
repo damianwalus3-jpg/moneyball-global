@@ -38,7 +38,6 @@ export interface D1WorkerEnv {
   API_FOOTBALL_PROXY_TOKEN?: string;
   ODDSPAPI_API_KEY?: string;
   PROPLINE_API_KEY?: string;
-  FIVEDOLLARFOOTBALL_API_KEY?: string;
   HIGHLIGHTLY_API_KEY?: string;
   FOOTBALL_DATA_ORG_TOKEN?: string;
 }

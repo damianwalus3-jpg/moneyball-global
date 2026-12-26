@@ -24,7 +24,7 @@ Last verified: 2026-12-23 (Europe/Brussels)
 
 - User's Android screenshot showed 53 world fixtures / 49 pre-match fixtures but only 6 with sufficient history. Root cause: GLOBAL explicitly skipped the shared D1 archive and relied on owner-scoped results; the main Poisson path also omitted exact target-competition scoping.
 - PR #505 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/505; merge commit `bc0668b128490eeb1ce0b7d9f36dd13e27c25c84`. GLOBAL reads the shared provider-verified archive under `GLOBAL_ARCHIVE` provenance; exact team, country and target competition matching is enforced. Generic World/continental history is limited to explicitly approved senior men's continental cups. Main Poisson path now passes the exact competition.
-- The OpenFootball importer now contains worldwide JSON + Football.TXT sources (Argentina, Brazil, China, Colombia, Japan, MLS, Libertadores, Turkey, Mexico, Australia, Morocco, Algeria, Egypt, Nigeria, South Africa, Saudi Arabia, Israel, Costa Rica) and accepts both JSON score-pair variants and Football.TXT results. Dataset cursor is `openfootball_global_archive_v3`.
+- The OpenFootball importer contains worldwide JSON + Football.TXT sources (Argentina, Brazil, China, Colombia, Japan, MLS, Libertadores, Turkey, Mexico, Australia, Morocco, Algeria, Nigeria, South Africa, Saudi Arabia, Israel, Costa Rica) and accepts both JSON score-pair variants and Football.TXT results. Egypt has since been explicitly removed from the active GLOBAL source manifest and eligibility scope. Dataset cursor is `openfootball_global_archive_v3`.
 - PR #505 CI #51308644902 SUCCESS; deploy #51309230764 SUCCESS.
 - PR #507 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/507; merge commit / current main commit `bdf1534b9ffafa71ddd623a32e430b605c09a700`. It adds public read-only aggregate OpenFootball import telemetry to `/api/d1/health`, without exposing user data or secrets.
 - PR #507 CI #51319358319 SUCCESS: 96/96 test files, 1152/1152 tests, TypeScript, build, Cron handler and Wrangler dry-run all passed. Cloudflare deploy #51319358320 SUCCESS. Worker version `386b54ae-aefe-474d-a9ff-ae4cb94fabaf`.
@@ -2026,3 +2026,15 @@ Last independently checked against production Cloudflare Worker health and GitHu
 - This branch is not yet deployed. The last production FiveDollar plan was still `not_started`; the prior post-PR #630 G4 audit remained `PARTIAL_INSUFFICIENT_GLOBAL_FIXTURE_COVERAGE` (1 upcoming fixture, 77 fresh rows, 8 books, 7 complete triplets). G6 remains blocked by no official GLOBAL coupon and no settlement.
 - `GLOBAL_COUPON_GENERATION_ENABLED=false` remains unchanged. Do not claim G3/G4/G6 pass until live post-deploy reports independently prove them.
 - Full details: `docs/checkpoints/CP-GLOBAL-FIVEDOLLAR-12M-BOOTSTRAP-2026-12-25.md`.
+
+
+## 2026-12-26 — Egypt removed from GLOBAL scope by explicit country policy
+
+- User requested that Egypt and all Egyptian leagues be excluded from Moneyball GLOBAL. This is now an explicit country-level exclusion in the central non-EUROPA GLOBAL scope predicate: `countryKey === "egypt"`. The separate EUROPA geographic/UEFA scope helper is unchanged.
+- Egyptian domestic leagues and cups are rejected in API-Football GLOBAL fixture mapping, GLOBAL senior-competition classification, owner G3 target eligibility, the 250-row paginated owner-history SQL reader, and the legacy owner-history query. Egypt cannot enter new GLOBAL scans or G3 validation/holdout samples.
+- Removed Egypt's PropLine free-catalogue mapping and OpenFootball Egypt archive manifest entry. Other worldwide non-European leagues and sources remain enabled.
+- Retired the 5Dollar Community Egypt G3 importer: its cron invocation was removed from the scheduled plugin, the importer/parser/scheduler implementation and tests were deleted, the UI card/handler/client API were removed, its old endpoint now returns HTTP 410 `GLOBAL_COUNTRY_EXCLUDED_BY_POLICY`, and `/api/d1/health` reports the source as `disabled_by_policy` without inspecting the old secret or owner import state.
+- The generic manual CSV G3 importer remains available for supported non-Egypt GLOBAL sources; country/competition defaults are blank, and Egypt rows are rejected by the same GLOBAL eligibility predicate.
+- Existing historical Egypt rows are retained in storage for audit/history integrity; they are not deleted. The SQL reader excludes Egypt from the GLOBAL model dataset, and the central eligibility gate provides a second layer of protection.
+- No EUROPA route, European fixture filter, Europe odds selection, European coupon, wallet or settlement logic is changed. No GLOBAL coupon gate or probability/EV threshold is changed. G3/G4/G6 remain independently enforced.
+- Implementation branch: `fix/global-exclude-egypt-disable-fivedollar-20261226`. This branch is not production until CI, merge and Cloudflare deploy succeed.
