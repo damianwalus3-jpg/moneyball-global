@@ -28,6 +28,8 @@ import {
 import {
   selectOddsPapiFullTime1X2Market,
   parseOddsPapiHistoricalTriplets,
+  buildOddsPapiSettledFixturesPath,
+  isOddsPapiSettledSoccerFixture,
   type OddsPapiHistoricalFixture,
   type OddsPapiHistoricalMarketDefinition,
 } from "../../../../utils/d1-oddspapi-historical";
@@ -328,11 +330,9 @@ function targetFixturesForTournament(
   tournamentName: string,
 ): Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> {
   const output: Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> = [];
-  const eligible = fixtures.filter(item =>
-    Number(item["sportId"]) === 10 &&
-    Number(item["statusId"]) === 2 &&
-    item["hasOdds"] === true,
-  );
+  // Finished fixtures report hasOdds=false because that flag describes
+  // the current/live board, not the retained historical price archive.
+  const eligible = fixtures.filter(isOddsPapiSettledSoccerFixture);
   for (const target of targets) {
     if (!sameFixtureCompetitionScope(target, categoryName, tournamentName)) continue;
     for (const item of eligible) {
@@ -590,9 +590,7 @@ export async function runGlobalG3HistoryAction(
         await reserveOddsPapiMonthlyRequest(db, access);
         await delay(PROVIDER_DELAY_MS);
         const fixturePayload = await fetchOddsPapi(
-          "/fixtures?tournamentId=" + encodeURIComponent(String(tournament.tournamentId)) +
-          "&statusId=2&hasOdds=true&bookmakers=" + encodeURIComponent(plan.bookmaker_slugs.join(",")) +
-          "&language=en",
+          buildOddsPapiSettledFixturesPath(tournament.tournamentId),
           apiKey,
         );
         const fixtures = providerList(fixturePayload);
