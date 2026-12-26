@@ -132,6 +132,54 @@ describe("D1 coupon scope parser", () => {
   });
 });
 
+describe("GLOBAL G6 bootstrap request guards", () => {
+  it("accepts only one one-leg MAIN coupon explicitly scoped to GLOBAL", () => {
+    const input = request("MAIN", 1, "GLOBAL_G6_BOOTSTRAP_V1");
+    input.options["scanScope"] = "global";
+    input.options["bootstrapG6"] = true;
+    const parsed = parseMoneyballCouponCreateRequest(input);
+    expect(parsed.options).toMatchObject({
+      scanScope: "global",
+      couponType: "MAIN",
+      targetLegs: 1,
+      bootstrapG6: true,
+    });
+    expect(parsed.coupons).toHaveLength(1);
+    expect(parsed.coupons[0]).toHaveLength(1);
+  });
+
+  it("rejects G6 bootstrap outside GLOBAL or for any non-MAIN coupon", () => {
+    const europe = request("MAIN", 1, "GLOBAL_G6_BOOTSTRAP_V1");
+    europe.options["bootstrapG6"] = true;
+    expect(() => parseMoneyballCouponCreateRequest(europe)).toThrow(
+      "Kupon kontrolny G6 musi być pojedynczym kuponem MAIN w zakresie GLOBAL.",
+    );
+
+    const mega = request("MEGA", 3, "GLOBAL_G6_BOOTSTRAP_V1", [[
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+      "00000000-0000-4000-8000-000000000003",
+    ]]);
+    mega.options["scanScope"] = "global";
+    mega.options["bootstrapG6"] = true;
+    expect(() => parseMoneyballCouponCreateRequest(mega)).toThrow(
+      "Kupon kontrolny G6 musi być pojedynczym kuponem MAIN w zakresie GLOBAL.",
+    );
+  });
+
+  it("rejects multiple bootstrap coupons even when each one has a single leg", () => {
+    const input = request("MAIN", 1, "GLOBAL_G6_BOOTSTRAP_V1", [
+      ["00000000-0000-4000-8000-000000000001"],
+      ["00000000-0000-4000-8000-000000000002"],
+    ]);
+    input.options["scanScope"] = "global";
+    input.options["bootstrapG6"] = true;
+    expect(() => parseMoneyballCouponCreateRequest(input)).toThrow(
+      "Kupon kontrolny G6 może zapisać tylko jeden kupon.",
+    );
+  });
+});
+
 describe("D1 coupon structure guards", () => {
   it("allows an explicitly marked one-leg MEGA fallback using the existing D1 single-leg schema", () => {
     const parsed = parseMoneyballCouponCreateRequest(request(
