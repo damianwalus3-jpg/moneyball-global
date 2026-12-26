@@ -47,6 +47,10 @@ describe("PropLine free-tier GLOBAL scope mapping", () => {
     expect(propLineSportAliasesForTarget("United States", "MLS")).toContain("soccer_mls");
     expect(propLineSportAliasesForTarget("Brazil", "Serie A")).toContain("soccer_brazil_campeonato");
     expect(propLineSportAliasesForTarget("Saudi Arabia", "Saudi Pro League")).toContain("soccer_saudi_professional_league");
+    expect(propLineSportAliasesForTarget("Brazil", "Serie B")).toContain("soccer_brazil_serie_b");
+    expect(propLineSportAliasesForTarget("Japan", "J2 League")).toContain("soccer_japan_j2");
+    expect(propLineSportAliasesForTarget("South America", "Copa Libertadores")).toEqual(["soccer_copa_libertadores"]);
+    expect(propLineSportAliasesForTarget("World", "Copa Sudamericana")).toEqual(["soccer_copa_sudamericana"]);
     expect(propLineSportAliasesForTarget("Egypt", "Premier League")).toEqual([]);
     expect(propLineSportAliasesForTarget("Libya", "Premier League")).toContain("soccer_libya_premier_league");
     expect(propLineSportAliasesForTarget("Jamaica", "Premier League")).toContain("soccer_jamaica_premier_league");

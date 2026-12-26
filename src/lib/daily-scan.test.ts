@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EUROPE_DAILY_SCAN_SOURCE, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan } from "./daily-scan";
+import { EUROPE_DAILY_SCAN_SOURCE, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "./daily-scan";
 
 describe("Europe and Global Beta fixture scope", () => {
   it("keeps M49 European fixtures in Europe after their shared row was last touched by Global Beta", () => {
@@ -137,6 +137,29 @@ describe("automatic coupon generation readiness", () => {
   });
 });
 
+
+describe("GLOBAL independent odds fallback", () => {
+  it("uses the free independent feed when no local API-Football key is saved", () => {
+    expect(shouldUseIndependentGlobalOdds({
+      localApiKeySaved: false,
+      apiFootballQuotaBlocked: false,
+    })).toBe(true);
+  });
+
+  it("uses the free independent feed when the local API-Football quota is blocked", () => {
+    expect(shouldUseIndependentGlobalOdds({
+      localApiKeySaved: true,
+      apiFootballQuotaBlocked: true,
+    })).toBe(true);
+  });
+
+  it("keeps the normal browser API-Football path when key and quota are available", () => {
+    expect(shouldUseIndependentGlobalOdds({
+      localApiKeySaved: true,
+      apiFootballQuotaBlocked: false,
+    })).toBe(false);
+  });
+});
 
 describe("active GLOBAL odds refresh cadence", () => {
   const now = Date.parse("2026-12-25T15:00:00.000Z");
