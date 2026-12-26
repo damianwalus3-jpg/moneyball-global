@@ -1,3 +1,4 @@
+import { JACKPOT_MIN_LEG_PROBABILITY } from "./domain";
 import {
   compareProviderQuotes,
   isFreshConfirmedProviderQuote,
@@ -284,7 +285,7 @@ export function assessFreshCouponDecisionCandidate(
       minimum_odds: minimumOdds, reason: "PROBABILITY_BELOW_THRESHOLD",
     };
   }
-  if (couponType === "JACKPOT" && probability < 75) {
+  if (couponType === "JACKPOT" && probability < JACKPOT_MIN_LEG_PROBABILITY) {
     return {
       eligible: false, quote: null, ev_percent: null, minimum_expected_value: minimumExpectedValue,
       minimum_odds: minimumOdds, reason: "JACKPOT_PROBABILITY_TOO_LOW",
