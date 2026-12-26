@@ -42,6 +42,13 @@ function brusselsDay(date: Date): string {
     year: "numeric", month: "2-digit", day: "2-digit",
   }).format(date);
 }
+/** Calendar-day arithmetic is performed on UTC date keys, not elapsed local hours. */
+function addBrusselsCalendarDays(dayKey: string, days: number): string {
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dayKey);
+  if (!match || !Number.isSafeInteger(days)) throw new Error("GLOBAL_G4_INVALID_DAY_WINDOW");
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days))
+    .toISOString().slice(0, 10);
+}
 type ProviderAgeDiagnostic = {
   rows_considered: number;
   accepted_rows: number;
@@ -92,13 +99,15 @@ export function isGlobalPrematchStatus(status: unknown): boolean {
 
 export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   const today = brusselsDay(new Date(nowMs));
+  const endDayExclusive = addBrusselsCalendarDays(today, 7);
   const globalRows = rows.filter(isGlobalMatch);
   const upcomingMatches = new Map<string, Row>();
+  const scheduledTodayMatches = new Set<string>();
   const matchStatusCounts = new Map<string, Set<string>>();
   const rejectedFixtureCounts = {
     invalid_kickoff: new Set<string>(),
     kickoff_not_future: new Set<string>(),
-    kickoff_not_today: new Set<string>(),
+    kickoff_outside_seven_day_window: new Set<string>(),
     status_not_prematch: new Set<string>(),
   };
   for (const row of globalRows) {
@@ -112,8 +121,9 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
       rejectedFixtureCounts.invalid_kickoff.add(matchId);
       continue;
     }
-    if (brusselsDay(new Date(kickoff)) !== today) {
-      rejectedFixtureCounts.kickoff_not_today.add(matchId);
+    const kickoffDay = brusselsDay(new Date(kickoff));
+    if (kickoffDay < today || kickoffDay >= endDayExclusive) {
+      rejectedFixtureCounts.kickoff_outside_seven_day_window.add(matchId);
       continue;
     }
     if (kickoff <= nowMs) {
@@ -125,6 +135,7 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
       continue;
     }
     upcomingMatches.set(matchId, row);
+    if (kickoffDay === today) scheduledTodayMatches.add(matchId);
   }
 
   const freshRows: Row[] = [];
@@ -268,7 +279,12 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
   return {
     generated_at: new Date(nowMs).toISOString(),
     brussels_day: today,
-    audit_window: { brussels_day: today, timezone: "Europe/Brussels", horizon_days: 1 },
+    audit_window: {
+      brussels_day: today,
+      end_day_exclusive: endDayExclusive,
+      timezone: "Europe/Brussels",
+      horizon_days: 7,
+    },
     source_database: "moneyball-provider-odds-db (ODDS binding)",
     source_table: "provider_odds JOIN matches",
     quote_freshness_policy: {
@@ -284,7 +300,8 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
       raw_joined_quote_rows: rows.length,
       global_scope_quote_rows_in_query: globalRows.length,
       global_distinct_fixtures_in_query: matchStatusCounts.size,
-      global_scheduled_fixtures_today: upcomingMatches.size,
+      global_scheduled_fixtures_today: scheduledTodayMatches.size,
+      global_scheduled_fixtures_in_window: upcomingMatches.size,
       global_fixture_status_counts: Object.fromEntries(
         [...matchStatusCounts.entries()].reduce((counts, [, statuses]) => {
           for (const status of statuses) counts.set(status, (counts.get(status) ?? 0) + 1);
@@ -307,7 +324,7 @@ export function auditGlobalPrematchQuotes(rows: Row[], nowMs = Date.now()) {
     gate,
     limitations: [
       "G4 is a point-in-time operational quote audit, not a profitability claim.",
-      "The audit covers scheduled GLOBAL fixtures today in Europe/Brussels; a candidate still needs a fresh quote for its exact market and selection, plus probability and EV >= +3%.",
+      "The audit covers scheduled GLOBAL fixtures from today's Europe/Brussels date through the next six local calendar dates; a candidate still needs a fresh quote for its exact market and selection, plus probability and EV >= +3%.",
       "A complete 1X2 triplet is counted only when all three outcomes are fresh for the same fixture, provider and bookmaker.",
       "Historical public OpenFootball rows are not paired with present-day quotes and are never settlement eligible.",
     ],
