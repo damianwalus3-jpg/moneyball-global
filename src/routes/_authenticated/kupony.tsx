@@ -20,6 +20,7 @@ import {
 import {
   cancelD1Coupon,
   cleanD1CouponHistory,
+  cleanD1JackpotHistory,
   fetchD1Health,
   runD1ResultsSync,
 } from "@/lib/d1-api";
@@ -111,6 +112,11 @@ function Kupony() {
     return type === navigationCouponType;
   });
   const cleanupPreview = getCouponHistoryCleanupPreview(allCoupons);
+  const jackpotCoupons = allCoupons.filter(
+    (coupon) => String(coupon.coupon_type ?? "").trim().toUpperCase() === "JACKPOT",
+  );
+  const jackpotCouponIds = new Set(jackpotCoupons.map((coupon) => coupon.id));
+  const jackpotHistoryLegCount = legs.filter((leg) => jackpotCouponIds.has(leg.coupon_id)).length;
 
   const matchById = useMemo(() => new Map(matches.map((match) => [match.id, match])), [matches]);
   const resultByMatchId = useMemo(
@@ -120,6 +126,7 @@ function Kupony() {
 
   const [couponFilter, setCouponFilter] = useState<"all" | "pending" | "settled" | "won" | "lost">("all");
   const [cleanupDialogOpen, setCleanupDialogOpen] = useState(false);
+  const [jackpotCleanupDialogOpen, setJackpotCleanupDialogOpen] = useState(false);
   const autoSyncStarted = useRef(false);
 
   const invalidateCouponViews = useCallback(async () => {
@@ -227,6 +234,14 @@ function Kupony() {
     onDone: () => setCleanupDialogOpen(false),
   });
 
+  const cleanupJackpotHistory = useAction(async () => cleanD1JackpotHistory(), {
+    success: (result) =>
+      "Wyczyszczono historię JACKPOT PRIME: " + result.deleted_coupons +
+      " kuponów, " + result.deleted_coupon_legs + " nóg i " +
+      result.jackpot_entries_deleted + " wpisów rejestru. Stawki, zwroty, kwoty i saldo portfela zachowane.",
+    onDone: () => setJackpotCleanupDialogOpen(false),
+  });
+
   const inPlayCoupons = coupons.filter((coupon) => isActiveCouponStatus(coupon.status));
   const wonCoupons = coupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "won");
   const lostCoupons = coupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost");
@@ -254,6 +269,57 @@ function Kupony() {
         description="Czysta historia od 17 grudnia 2026 r. · MAIN, MEGA, JACKPOT PRIME, Kupony Tadzia i TEST."
         actions={
           <div className="flex flex-wrap gap-2">
+            <AlertDialog open={jackpotCleanupDialogOpen} onOpenChange={setJackpotCleanupDialogOpen}>
+              <AlertDialogTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={cleanupJackpotHistory.isPending || jackpotCoupons.length === 0}
+                >
+                  <Trash2 />
+                  {jackpotCoupons.length > 0
+                    ? "Usuń historię JACKPOT PRIME · " + jackpotCoupons.length
+                    : "JACKPOT PRIME · historia czysta"}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Usunąć dotychczasową historię JACKPOT PRIME?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Z Twojego konta zostanie usuniętych {jackpotCoupons.length} kuponów JACKPOT
+                    oraz {jackpotHistoryLegCount} zapisanych nóg. Pozostałe typy kuponów nie zostaną usunięte.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <div className="rounded-lg border border-border p-3 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <span>Kupony JACKPOT</span>
+                    <strong>{jackpotCoupons.length}</strong>
+                  </div>
+                  <div className="mt-1 flex justify-between gap-3">
+                    <span>Nogi kuponów</span>
+                    <strong>{jackpotHistoryLegCount}</strong>
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Usunięte zostaną też wpisy rejestru JACKPOT i dzienne blokady idempotencji,
+                  aby nowa seria mogła wystartować od zera. MAIN, MEGA, Kupony Tadzia, TEST,
+                  prognozy, mecze i wyniki pozostają. Wpisy portfela zostaną tylko odłączone od
+                  usuniętych kuponów — wszystkie kwoty, stawki, zwroty i saldo pozostaną bez zmian.
+                </p>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={cleanupJackpotHistory.isPending}>Anuluj</AlertDialogCancel>
+                  <AlertDialogAction
+                    disabled={cleanupJackpotHistory.isPending || jackpotCoupons.length === 0}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      cleanupJackpotHistory.mutate({});
+                    }}
+                  >
+                    {cleanupJackpotHistory.isPending ? "Usuwam…" : "Tak, usuń historię JACKPOT"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
             <AlertDialog open={cleanupDialogOpen} onOpenChange={setCleanupDialogOpen}>
               <AlertDialogTrigger asChild>
                 <Button
