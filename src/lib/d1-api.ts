@@ -301,6 +301,8 @@ export interface D1GlobalModelValidationResponse {
   source_rows_fetched: number;
   source_rows_limit: number;
   source_rows_truncated: boolean;
+  shared_archive_history_read_status?: string;
+  shared_archive_history_read_error?: string | null;
   owner_market_quote_rows_read: number;
   owner_market_quote_rows_linked_by_odds_match_metadata: number;
   owner_market_quote_rows_linked_by_provider_fixture_id: number;
@@ -466,6 +468,8 @@ export async function runD1GlobalG3HistoricalOddsImport(
 export interface D1GlobalG3OddsApiIoHistoryImportResponse {
   ok: boolean;
   key_configured: boolean;
+  source_scope_compatible_with_global?: boolean;
+  source_scope_reason?: string;
   status: string;
   phase: string;
   targets: number;
