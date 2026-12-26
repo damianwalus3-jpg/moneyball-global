@@ -20,8 +20,8 @@ function rowsForFixture(matchId: string, fixtureId: string, kickoff: string): D1
     country: "United States",
     competition: "Major League Soccer",
     gender: "men",
-    home_team: "Inter Miami " + matchId,
-    away_team: "LA Galaxy " + matchId,
+    home_team: "Inter Miami",
+    away_team: "LA Galaxy",
     kickoff_at: kickoff,
     match_status: "scheduled",
   }));
@@ -41,6 +41,7 @@ describe("GLOBAL live G4 readiness for the guarded coupon writer", () => {
       fixtures_with_complete_1x2_triplets: 3,
       fresh_quote_rows: 9,
       rejected_quote_rows: 0,
+      rejected_quote_rows_by_reason: {},
     });
   });
 
@@ -86,7 +87,13 @@ describe("GLOBAL live G4 readiness for the guarded coupon writer", () => {
       provider: "OddsPapi",
       price_timestamp: "2026-12-20T08:00:00.000Z",
     }));
-    expect(evaluateD1GlobalG4Readiness(rows, now).gate).toBe("PASS");
+    expect(evaluateD1GlobalG4Readiness(rows, now)).toMatchObject({
+      gate: "PASS",
+      fresh_global_fixtures: 3,
+      complete_1x2_triplets: 3,
+      rejected_quote_rows: 0,
+      rejected_quote_rows_by_reason: {},
+    });
   });
 
   it("excludes Europe, women, youth, live, finished and out-of-window fixtures", () => {
