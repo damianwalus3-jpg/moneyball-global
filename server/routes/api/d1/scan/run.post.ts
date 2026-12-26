@@ -30,6 +30,7 @@ import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../../../src/lib/time";
 import { importD1PropLineOdds, type PropLineImportStats } from "../../../../utils/d1-propline-import";
 import { readD1ApiFootballCircuitBreaker } from "../../../../utils/d1-api-football-circuit-breaker";
+import { buildApiFootballOddsPagePlan, getBrusselsApiFootballOddsDays } from "../../../../utils/api-football-odds-date-plan";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -310,6 +311,7 @@ async function importOdds(
   bookmakerCatalogStatus="not_checked",
   bookmakerCatalogError:Record<string,unknown>|null=null,
   maxPages=100,
+  queryDays:string[]=[day],
 ):Promise<OddsImportStats>{
   const catalogById=new Map<string,string>();
   const availableBookmakers:Array<{id:number;name:string}>=[];
@@ -335,26 +337,70 @@ async function importOdds(
   const payloads:Array<Record<string,unknown>>=providedPayloads?[...providedPayloads]:[];
   let pagesFetched=0,pagesTotal=0,paginationComplete=false;
   const pageLimit=Number.isSafeInteger(maxPages)?Math.max(1,Math.min(100,maxPages)):100;
-  if(!providedPayloads)for(let page=1;page<=pageLimit;page++){
-    let res:Response;
-    try{res=await fetchApiFootball({apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},"/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,25000);}
-    catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
-    const payload=await res.json().catch(()=>null) as {errors?:unknown;response?:Array<Record<string,unknown>>;paging?:{current?:unknown;total?:unknown}}|null;
-    if(!res.ok||!payload||hasApiFootballErrors(payload.errors))throw new ApiFootballRequestError(classifyApiFootballFailure(res.status,payload?.errors));
-    const pagination=validateApiFootballPaginationPage({
-      requestedPage:page,
-      reportedTotal:payload.paging?.total,
-      expectedTotal:pagesTotal>0?pagesTotal:null,
-    });
-    if(!pagination.ok)throw new ApiFootballRequestError({
-      code:"INVALID_RESPONSE",
-      message:"API-Football zwróciło brakujące, nieprawidłowe lub zmienne liczniki stron kursów ("+pagination.reason+").",
-      http_status:res.status,
-    });
-    payloads.push(...(payload.response??[]));
-    pagesFetched=page;
-    pagesTotal=pagination.total;
-    if(page>=pagesTotal){paginationComplete=true;break;}
+  if(!providedPayloads){
+    const normalizedDays=[...new Set((queryDays.length?queryDays:[day])
+      .map(value=>String(value??"").trim())
+      .filter(value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)))].sort();
+    const datePages:Array<{day:string;total_pages:number}>=[];
+    // Fetch page one for each Brussels calendar date first. The later page
+    // plan spreads any spare requests across dates instead of letting the
+    // first busy date consume the complete GLOBAL request budget.
+    for(const oddsDay of normalizedDays){
+      if(pagesFetched>=pageLimit)break;
+      let res:Response;
+      try{
+        res=await fetchApiFootball(
+          {apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},
+          "/odds?date="+encodeURIComponent(oddsDay)+"&timezone=Europe%2FBrussels&page=1",
+          25000,
+        );
+      }catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
+      const payload=await res.json().catch(()=>null) as {errors?:unknown;response?:Array<Record<string,unknown>>;paging?:{current?:unknown;total?:unknown}}|null;
+      if(!res.ok||!payload||hasApiFootballErrors(payload.errors))throw new ApiFootballRequestError(classifyApiFootballFailure(res.status,payload?.errors));
+      const pagination=validateApiFootballPaginationPage({
+        requestedPage:1,
+        reportedTotal:payload.paging?.total,
+        expectedTotal:null,
+      });
+      if(!pagination.ok)throw new ApiFootballRequestError({
+        code:"INVALID_RESPONSE",
+        message:"API-Football zwróciło nieprawidłową paginację kursów dla daty "+oddsDay+" ("+pagination.reason+").",
+        http_status:res.status,
+      });
+      payloads.push(...(payload.response??[]));
+      datePages.push({day:oddsDay,total_pages:pagination.total});
+      pagesFetched++;
+    }
+    const pagePlan=buildApiFootballOddsPagePlan(datePages,pageLimit);
+    const totalByDay=new Map(datePages.map(entry=>[entry.day,entry.total_pages]));
+    for(const request of pagePlan.requests){
+      if(request.page===1)continue;
+      if(pagesFetched>=pageLimit)break;
+      let res:Response;
+      try{
+        res=await fetchApiFootball(
+          {apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},
+          "/odds?date="+encodeURIComponent(request.day)+"&timezone=Europe%2FBrussels&page="+request.page,
+          25000,
+        );
+      }catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
+      const payload=await res.json().catch(()=>null) as {errors?:unknown;response?:Array<Record<string,unknown>>;paging?:{current?:unknown;total?:unknown}}|null;
+      if(!res.ok||!payload||hasApiFootballErrors(payload.errors))throw new ApiFootballRequestError(classifyApiFootballFailure(res.status,payload?.errors));
+      const pagination=validateApiFootballPaginationPage({
+        requestedPage:request.page,
+        reportedTotal:payload.paging?.total,
+        expectedTotal:totalByDay.get(request.day)??null,
+      });
+      if(!pagination.ok)throw new ApiFootballRequestError({
+        code:"INVALID_RESPONSE",
+        message:"API-Football zwróciło nieprawidłową paginację kursów dla daty "+request.day+" ("+pagination.reason+").",
+        http_status:res.status,
+      });
+      payloads.push(...(payload.response??[]));
+      pagesFetched++;
+    }
+    pagesTotal=pagePlan.pages_total;
+    paginationComplete=normalizedDays.length>0&&datePages.length===normalizedDays.length&&pagePlan.pagination_complete;
   }
   const now=Date.now(),nowIso=new Date(now).toISOString();
   const columns=["id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport","market_group_id","market_id","market_name","selection_id","selection_label","selection_side","selection_line","selection_handicap","odds","suspended","phase","price_timestamp","provider_polled_at","captured_at","mapped_market","mapped_selection"];
@@ -1362,9 +1408,17 @@ export default defineHandler(async(event)=>{
         // Keep the worker-side GLOBAL request bounded. If API-Football returns
         // more pages, pagination remains explicitly incomplete and coupon
         // eligibility is not widened.
+        const globalOddsQueryDays=globalAnalysisOnly
+          ?getBrusselsApiFootballOddsDays(
+            matches.filter(match=>isUpcomingPreMatchFixture(match.status,match.kickoff_at)).map(match=>match.kickoff_at),
+            day,
+            GLOBAL_FIXTURE_WINDOW_DAYS,
+          )
+          :[day];
         importDiagnostic=await importOdds(
           env,day,matches,oddsDb,undefined,[],0,"not_checked",null,
           globalAnalysisOnly?12:100,
+          globalOddsQueryDays,
         );
         imported=importDiagnostic.imported;
         oddsPagesFetched=importDiagnostic.pages_fetched;
