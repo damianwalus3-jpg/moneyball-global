@@ -197,8 +197,11 @@ export default defineHandler(async (event) => {
           status: String(row?.status ?? "not_started"),
           phase: String(plan["phase"] ?? "not_started"),
           targets: Array.isArray(plan["targets"]) ? plan["targets"].length : 0,
-          tournaments_total: Array.isArray(plan["tournaments"]) ? plan["tournaments"].length : 0,
-          tournaments_queried: Number(stats["tournaments_queried"] ?? 0),
+          discovery_windows_total: Array.isArray(plan["discovery_windows"]) ? plan["discovery_windows"].length : 0,
+          discovery_windows_queried: Number(stats["discovery_windows_queried"] ?? 0),
+          // Backward-compatible aliases for the current Android progress panel.
+          tournaments_total: Array.isArray(plan["discovery_windows"]) ? plan["discovery_windows"].length : 0,
+          tournaments_queried: Number(stats["discovery_windows_queried"] ?? 0),
           target_fixtures_matched: Number(stats["target_fixtures_matched"] ?? 0),
           historical_fixtures_total: Array.isArray(plan["fixtures"]) ? plan["fixtures"].length : 0,
           historical_fixtures_queried: Number(stats["historical_fixtures_queried"] ?? 0),
