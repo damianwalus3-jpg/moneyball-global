@@ -237,7 +237,7 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
-        "AND ((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(t.target_kickoff_at)) " +
+        "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(t.target_kickoff_at)) " +
         "OR (" + verifiedManualClosing + ") " +
         "OR (" + recentQuote + ">=datetime(t.target_kickoff_at,'-14 days') " +
         "AND " + recentQuote + "<=datetime(t.target_kickoff_at))) " +
@@ -571,7 +571,7 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
       "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
       "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
-      "AND ((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(m.kickoff_at)) " +
+      "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(m.kickoff_at)) " +
       "OR (" + verifiedManualClosing + ") " +
       "OR (" + recentQuote + ">=datetime(m.kickoff_at,'-14 days') " +
       "AND " + recentQuote + "<=datetime(m.kickoff_at))) " +
