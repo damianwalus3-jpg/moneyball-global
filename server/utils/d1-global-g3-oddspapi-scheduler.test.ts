@@ -8,6 +8,7 @@ import {
   shouldDeferGlobalG3UntilQuotaReset,
   saveGlobalG3SchedulerState,
   resolveGlobalG3ScheduledFailureReason,
+  isGlobalG3OddsPapiQuotaExhausted,
   selectGlobalG3ScheduledImportAction,
 } from "./d1-global-g3-oddspapi-scheduler";
 
@@ -122,16 +123,16 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
     })).toHaveLength(120);
   });
 
-  it("defers a documented nested provider REQUEST_LIMIT_EXCEEDED response until UTC quota reset", () => {
+  it("normalizes the provider quota response and defers all recognized quota-exhaustion codes", () => {
     const reason = resolveGlobalG3ScheduledFailureReason({
       error: "ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT",
       message: "ODDSPAPI_HTTP_429:REQUEST_LIMIT_EXCEEDED: Request quota exhausted.",
     });
-    expect(reason).toContain("REQUEST_LIMIT_EXCEEDED");
-    expect(
-      reason.includes("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT") ||
-      reason.includes("REQUEST_LIMIT_EXCEEDED"),
-    ).toBe(true);
+    expect(reason).toBe("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT");
+    expect(isGlobalG3OddsPapiQuotaExhausted(reason)).toBe(true);
+    expect(isGlobalG3OddsPapiQuotaExhausted("REQUEST_LIMIT_EXCEEDED")).toBe(true);
+    expect(isGlobalG3OddsPapiQuotaExhausted("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED")).toBe(true);
+    expect(isGlobalG3OddsPapiQuotaExhausted("ODDSPAPI_PROVIDER_UNAVAILABLE")).toBe(false);
   });
 
   it("does not touch D1 or make provider calls when the API key is absent", async () => {
