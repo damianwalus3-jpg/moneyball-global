@@ -1151,7 +1151,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       "2024-01-01T00:00:00.000Z",
       "history-00499",
       "history-00499",
-      "500",
+      500,
     ]);
   });
 
