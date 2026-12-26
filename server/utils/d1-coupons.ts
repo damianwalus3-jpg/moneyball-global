@@ -12,6 +12,7 @@ export interface MoneyballCouponCreateRequest {
     notes?: string | null;
     targetLegs: 1 | 3;
     scanScope: "europe" | "global";
+    bootstrapG6?: boolean;
   };
 }
 
@@ -158,6 +159,14 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   if (scanScope !== "europe" && scanScope !== "global") {
     throw new Error("Nieprawidłowy zakres kuponu.");
   }
+  const bootstrapValue = opts["bootstrapG6"];
+  if (bootstrapValue != null && typeof bootstrapValue !== "boolean") {
+    throw new Error("Nieprawidłowy tryb kuponu kontrolnego G6.");
+  }
+  const bootstrapG6 = bootstrapValue === true;
+  if (bootstrapG6 && (scanScope !== "global" || couponType !== "MAIN" || targetLegs !== 1)) {
+    throw new Error("Kupon kontrolny G6 musi być pojedynczym kuponem MAIN w zakresie GLOBAL.");
+  }
   const scanRunIdValue = opts["scanRunId"];
   const scanRunId =
     scanRunIdValue == null
@@ -177,6 +186,9 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
     throw new Error("Kupony Tadzia pozwalają zapisać maksymalnie jeden kupon dziennie.");
   }
   const allIds: string[] = [];
+  if (bootstrapG6 && rawCoupons.length !== 1) {
+    throw new Error("Kupon kontrolny G6 może zapisać tylko jeden kupon.");
+  }
   const coupons = rawCoupons.map((raw, index) => {
     const validLegCount = couponType === "JACKPOT"
       ? Array.isArray(raw) && raw.length >= 3 && raw.length <= 20
@@ -215,6 +227,7 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
       notes,
       targetLegs,
       scanScope,
+      ...(bootstrapG6 ? { bootstrapG6: true } : {}),
     },
   };
 }
