@@ -32,16 +32,16 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     });
   });
 
-  it("parses the public Footiqo Egypt Premier League 1X2 closing export columns", () => {
+  it("parses a Footiqo Mexico Liga MX 1X2 closing export with extra markets", () => {
     const csv = [
       "id;matchDate;Country;League;Season;homeTeam;awayTeam;H;D;A;O25;U25",
-      "157146;10-12-26 19:00;Egypt;Premier League;2026/2027;Ghazl El Mahallah;Al Ahly;7.04;3.80;1.50;2.21;1.67",
+      "157146;10-12-26 19:00;Mexico;Liga MX;2026/2027;Club America;Tigres UANL;2.10;3.40;3.20;2.21;1.67",
     ].join("\n");
     const result = parseG3ArchiveOddsCsv(csv, {
       provider: "Footiqo CSV export",
       bookmaker: "1xBet",
-      sourceUrl: "https://footiqo.com/database/leagues/egypt-premier-league/",
-      fileName: "egypt-premier-league-2026-27.csv",
+      sourceUrl: "https://footiqo.com/database/leagues/mexico-liga-mx/",
+      fileName: "mexico-liga-mx-2026-27.csv",
       timeKind: "closing_before_kickoff",
     });
     expect(result.delimiter).toBe(";");
@@ -49,16 +49,16 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     expect(result.quotes[0]).toMatchObject({
       source_match_id: "157146",
       source_match_day: "2026-12-10",
-      country: "Egypt",
-      competition: "Premier League",
-      home_team: "Ghazl El Mahallah",
-      away_team: "Al Ahly",
+      country: "Mexico",
+      competition: "Liga MX",
+      home_team: "Club America",
+      away_team: "Tigres UANL",
       provider: "Footiqo CSV export",
       bookmaker: "1xBet",
       price_timestamp: null,
-      odds_1: 7.04,
-      odds_x: 3.8,
-      odds_2: 1.5,
+      odds_1: 2.1,
+      odds_x: 3.4,
+      odds_2: 3.2,
     });
   });
 
