@@ -193,6 +193,14 @@ export default defineHandler(async (event) => {
       }, 400);
     }
 
+    if (input.options.couponType === "JACKPOT" && input.coupons.some((coupon) => coupon.length !== 3)) {
+      return jsonResponse({
+        ok: false,
+        error: "JACKPOT_EXACTLY_THREE_LEGS_REQUIRED",
+        message: "JACKPOT PRIME wymaga dokładnie trzech różnych zdarzeń. Nie można dodawać kolejnych nóg, aby wymusić AKO.",
+      }, 409);
+    }
+
     if (input.options.scanScope === "global" && !GLOBAL_COUPON_GENERATION_ENABLED) {
       return jsonResponse({ ok: false, error: "GLOBAL_MODEL_VALIDATION_GATE_CLOSED", message: "GLOBAL kupony pozostają zablokowane do czasu przejścia walidacji modelu G3, kursów G4 i niezależnego rozliczania G6." }, 409);
     }
@@ -499,7 +507,7 @@ export default defineHandler(async (event) => {
           effective_probability: calibrationDecision.effective_probability,
           haircut_percentage_points: calibrationDecision.haircut_percentage_points,
           calibration_sample: calibrationDecision.calibration_sample,
-          message: "Każda noga JACKPOT wymaga prawdopodobieństwa po korekcie wiarygodności co najmniej 75%.",
+          message: "Każda noga JACKPOT PRIME wymaga prawdopodobieństwa po korekcie wiarygodności co najmniej 80%.",
         }, 409);
       }
       if (input.options.couponType === "MAIN" && !hasMinimumMainSingleOdds(currentQuote.odds)) {
@@ -576,7 +584,7 @@ export default defineHandler(async (event) => {
         return jsonResponse({
           ok: false,
           error: "JACKPOT_ODDS_TOO_LOW",
-          message: "AKO JACKPOT z zapisanych kursów jest poniżej 2,80. Generator musi dodać kolejne zdarzenie; nie odrzucaj żadnej z dotychczasowych nóg.",
+          message: "Trzy nogi JACKPOT PRIME nie osiągają AKO 2,80 na świeżych kursach. Kupon zostaje pominięty; nie dodajemy kolejnego meczu.",
         }, 409);
       }
       if (input.options.couponType === "JACKPOT" && odds != null && odds > 3.0) {
@@ -585,7 +593,7 @@ export default defineHandler(async (event) => {
           ok: false,
           error: "JACKPOT_ODDS_TOO_HIGH",
           prediction_id: excluded.prediction.id,
-          message: "AKO JACKPOT z zapisanych kursów przekracza 3,00. Generator usuwa nogę z najwyższym kursem i ponawia dobór.",
+          message: "Trzy nogi JACKPOT PRIME przekraczają AKO 3,00. Wybierz inny zestaw trzech kwalifikujących się typów.",
         }, 409);
       }
       const potentialReturn = calculateCouponPotentialReturn(input.options.stake, odds);
