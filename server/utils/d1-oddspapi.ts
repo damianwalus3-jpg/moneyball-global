@@ -3,6 +3,46 @@ import { sameFixtureCompetitionScope, teamNamesMatch } from "./api-football-team
 export const ODDSPAPI_BASE_URL = "https://api.oddspapi.io/v4";
 export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
 
+const GLOBAL_G3_BOOKMAKER_PRIORITY = [
+  "pinnacle",
+  "bet365",
+  "1xbet",
+  "betfair",
+  "betano",
+  "marathonbet",
+  "dafabet",
+  "sbo",
+  "unibet.com",
+  "unibet",
+  "williamhill",
+] as const;
+
+/**
+ * Pick up to three worldwide books from the exact free-plan account allowlist.
+ * OddsPapi's free historical endpoint accepts at most three bookmakers per call.
+ * Prefer globally available books; Belgian-only slugs are fallback-only, never
+ * first-choice. The returned slugs are always a subset of the account access.
+ */
+export function selectGlobalG3HistoricalBookmakers(
+  available: readonly string[],
+  maximum = 3,
+): string[] {
+  const cap = Number.isSafeInteger(maximum) ? Math.max(1, Math.min(3, maximum)) : 3;
+  const normalized = [...new Set(available
+    .map(value => String(value ?? "").trim().toLowerCase())
+    .filter(value => /^[a-z0-9][a-z0-9._-]{0,80}$/.test(value)))];
+  const availableSet = new Set(normalized);
+  const preferred = GLOBAL_G3_BOOKMAKER_PRIORITY.filter(slug => availableSet.has(slug));
+  const remaining = normalized
+    .filter(slug => !preferred.includes(slug as typeof GLOBAL_G3_BOOKMAKER_PRIORITY[number]))
+    .sort((left, right) => {
+      const leftBelgian = left.endsWith(".be") ? 1 : 0;
+      const rightBelgian = right.endsWith(".be") ? 1 : 0;
+      return leftBelgian - rightBelgian || left.localeCompare(right);
+    });
+  return [...preferred, ...remaining].slice(0, cap);
+}
+
 
 export interface OddsPapiAccountAccess {
   subscription_id: string;
