@@ -83,8 +83,10 @@ export async function readD1GlobalGeneratorReadiness(
         rejected_quote_rows: 0,
         generated_at: now.toISOString(),
       };
-  const rawG6 = await db.prepare(buildD1GlobalCouponSettlementIntegrityQuery())
-    .first<GlobalG6SettlementCounts>();
+  const g6Statement = db.prepare(buildD1GlobalCouponSettlementIntegrityQuery(ownerId));
+  const rawG6 = await (ownerId
+    ? g6Statement.bind(ownerId).first<GlobalG6SettlementCounts>()
+    : g6Statement.first<GlobalG6SettlementCounts>());
   const g6 = evaluateGlobalG6SettlementGate(rawG6, now.toISOString());
 
   const dataset = getD1GlobalG6BootstrapLockDataset(ownerId);
