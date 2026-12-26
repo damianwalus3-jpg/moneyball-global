@@ -256,6 +256,10 @@ export async function runD1ScheduledGlobalPropLineOddsStep(
     );
     const selectedMatches = selected.scopes.flatMap(scope => scope.matches);
     if (!selectedMatches.length) {
+      // Still read the free /sports catalogue once when no allow-listed league
+      // has a target today. This discovers which world leagues the configured
+      // key exposes, without fetching or writing any prices for those scopes.
+      const stats = await importD1PropLineOdds(apiKey, eligible, oddsDb, true);
       const completed = {
         status: "complete",
         slot,
@@ -264,9 +268,13 @@ export async function runD1ScheduledGlobalPropLineOddsStep(
         scopes_queried: 0,
         matches_seen: eligible.length,
         matches_queried: 0,
-        requests: 0,
+        requests: stats.requests,
         quotes_saved: 0,
-        provider_status: "no_supported_scope",
+        bookmaker_names: stats.bookmaker_names,
+        available_soccer_sport_catalog: stats.available_soccer_sport_catalog,
+        unsupported_scopes: stats.unsupported_scopes,
+        provider_status: stats.status,
+        error: stats.error ?? null,
       };
       await saveSchedulerState(db, ownerId, completed);
       return completed;

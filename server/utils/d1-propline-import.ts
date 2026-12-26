@@ -79,6 +79,7 @@ export async function importD1PropLineOdds(
   apiKey: string,
   matches: PropLineTarget[],
   oddsDb: D1DatabaseBinding,
+  discoverCatalogWhenEmpty = false,
 ): Promise<PropLineImportStats> {
   const empty: PropLineImportStats = {
     status: "no_quotes",
@@ -95,7 +96,7 @@ export async function importD1PropLineOdds(
   };
   if (!apiKey.trim()) return { ...empty, status: "no_key" };
   const eligibleMatches = matches.filter(match => isUpcomingPreMatchFixture(match.status, match.kickoff_at));
-  if (!eligibleMatches.length) return empty;
+  if (!eligibleMatches.length && !discoverCatalogWhenEmpty) return empty;
 
   let requests = 0;
   try {
