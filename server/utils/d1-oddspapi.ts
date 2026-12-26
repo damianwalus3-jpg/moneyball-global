@@ -23,24 +23,21 @@ const GLOBAL_G3_BOOKMAKER_PRIORITY = [
  * Prefer globally available books; Belgian-only slugs are fallback-only, never
  * first-choice. The returned slugs are always a subset of the account access.
  */
-export function selectGlobalG3HistoricalBookmakers(
-  available: readonly string[],
-  maximum = 3,
-): string[] {
-  const cap = Number.isSafeInteger(maximum) ? Math.max(1, Math.min(3, maximum)) : 3;
+export function rankGlobalG3HistoricalBookmakers(available: readonly string[]): string[] {
   const normalized = [...new Set(available
     .map(value => String(value ?? "").trim().toLowerCase())
     .filter(value => /^[a-z0-9][a-z0-9._-]{0,80}$/.test(value)))];
-  const availableSet = new Set(normalized);
-  const preferred = GLOBAL_G3_BOOKMAKER_PRIORITY.filter(slug => availableSet.has(slug));
-  const remaining = normalized
-    .filter(slug => !preferred.includes(slug as typeof GLOBAL_G3_BOOKMAKER_PRIORITY[number]))
-    .sort((left, right) => {
-      const leftBelgian = left.endsWith(".be") ? 1 : 0;
-      const rightBelgian = right.endsWith(".be") ? 1 : 0;
-      return leftBelgian - rightBelgian || left.localeCompare(right);
-    });
-  return [...preferred, ...remaining].slice(0, cap);
+  const priorityIndex = new Map<string, number>(
+    GLOBAL_G3_BOOKMAKER_PRIORITY.map((slug, index) => [slug, index]),
+  );
+  return normalized.sort((left, right) => {
+    const leftPriority = priorityIndex.get(left) ?? Number.MAX_SAFE_INTEGER;
+    const rightPriority = priorityIndex.get(right) ?? Number.MAX_SAFE_INTEGER;
+    if (leftPriority !== rightPriority) return leftPriority - rightPriority;
+    const leftBelgian = left.endsWith(".be") ? 1 : 0;
+    const rightBelgian = right.endsWith(".be") ? 1 : 0;
+    return leftBelgian - rightBelgian || left.localeCompare(right);
+  });
 }
 
 
