@@ -1110,7 +1110,11 @@ async function importGlobalG3ManualCsv(){
      <span>Baza ODDS: {globalValidationQuery.data.market_quote_database_available?"dostępna":"niedostępna"}</span>
      <span>Wiersze właściciela pobrane: {globalValidationQuery.data.source_rows_fetched}/{globalValidationQuery.data.source_rows_limit}</span>
      <span>Archiwum użyte wyłącznie jako historia modelu: {globalG3.shared_archive_history_rows_read}</span>
+     <span>Stan odczytu archiwum: {globalValidationQuery.data.shared_archive_history_read_status??"COMPLETE"}</span>
      <span>Próba ucięta: {globalG3.source_rows_truncated?"TAK":"nie"}</span>
+     {globalValidationQuery.data.shared_archive_history_read_status==="OWNER_HISTORY_ONLY_D1_RESOURCE_LIMIT"&&<p className="basis-full rounded-lg border border-warning/30 bg-warning/5 p-2 text-[11px] leading-5 text-warning">
+      D1 chwilowo ograniczyło odczyt wspólnego archiwum. Raport wykorzystuje wyłącznie zweryfikowaną historię Twojego konta; nie dolicza brakujących meczów. G3 pozostaje zablokowana, dopóki model nie ma wymaganych próbek walidacji i holdoutu.
+     </p>}
     </div>
     {globalG3.market_implied_comparison.sample===0&&<p className="mt-2 rounded-lg border border-warning/30 bg-warning/5 p-2 text-[11px] leading-5 text-warning">
      {!globalValidationQuery.data.market_quote_database_available

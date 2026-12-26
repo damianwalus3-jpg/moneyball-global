@@ -72,10 +72,9 @@ describe("owner-scoped historical prematch market evidence", () => {
       row("us-1", "2025-01-01T12:00:00.000Z"),
       row("us-2", "2025-01-08T12:00:00.000Z"),
       row("us-3", "2025-01-15T12:00:00.000Z"),
-      row("us-4", "2025-01-22T12:00:00.000Z"),
-      row("canada-1", "2025-01-29T12:00:00.000Z", "Alpha United", "Beta Town", "Major League Soccer", "Canada"),
-      row("other-league-1", "2025-02-05T12:00:00.000Z", "Alpha United", "Beta Town", "Canadian Premier League", "United States"),
-      row("us-5", "2025-02-12T12:00:00.000Z"),
+      row("canada-1", "2025-01-22T12:00:00.000Z", "Alpha United", "Beta Town", "Major League Soccer", "Canada"),
+      row("other-league-1", "2025-01-29T12:00:00.000Z", "Alpha United", "Beta Town", "Canadian Premier League", "United States"),
+      row("us-4", "2025-02-05T12:00:00.000Z"),
     ];
     expect(selectGlobalOwnerArchiveHistoryTargets(rows).map(item => item.id))
       .toContain("us-5");
