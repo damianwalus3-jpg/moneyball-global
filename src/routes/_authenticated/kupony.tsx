@@ -183,15 +183,22 @@ function Kupony() {
     async () => {
       const response = await runD1ResultsSync();
       await invalidateCouponViews();
+      if (response.status === "running") {
+        window.setTimeout(() => {
+          void invalidateCouponViews();
+        }, Math.max(5_000, Math.min(60_000, response.retry_after_ms ?? 15_000)));
+      }
       return { ...response.summary, status: response.status };
     },
     {
       success: (result) =>
-        (result.status === "partial"
-          ? "Synchronizacja częściowa"
-          : result.status === "blocked"
-            ? "Synchronizacja zablokowana"
-            : "Synchronizacja zakończona") +
+        (result.status === "running"
+          ? "Synchronizacja wyników już trwa — kupony odświeżą się automatycznie"
+          : result.status === "partial"
+            ? "Synchronizacja częściowa"
+            : result.status === "blocked"
+              ? "Synchronizacja zablokowana"
+              : "Synchronizacja zakończona") +
         " · potwierdzone wyniki " +
         (result.verified_results_saved ?? 0) +
         " · rozliczone typy " +

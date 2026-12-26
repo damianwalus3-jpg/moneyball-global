@@ -596,6 +596,29 @@ describe("independent GLOBAL scan quota isolation", () => {
     expect(JSON.stringify(payload)).not.toContain(key);
   });
 
+  it("accepts an already-running result sync as a retryable in-progress response", async () => {
+    const payload = {
+      ok: true,
+      run_id: "active-run-1",
+      status: "running",
+      retry_after_ms: 15000,
+      scheduled_at: "2026-12-26T19:00:00.000Z",
+      summary: { ok: true, reason: "RESULT_SYNC_ALREADY_RUNNING", phase: "running" },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runD1ResultsSync()).resolves.toMatchObject({
+      run_id: "active-run-1",
+      status: "running",
+      retry_after_ms: 15000,
+    });
+  });
+
   it("uses the same independent fallback when the server reports a shared API-Football cooldown", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(ok({

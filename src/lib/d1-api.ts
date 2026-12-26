@@ -758,13 +758,17 @@ export async function fetchD1ResultsPage(args: {
   return page as D1ResultsPageResult;
 }
 export async function runD1ResultsSync(): Promise<{
-  run_id: string;
-  status: "success" | "partial" | "blocked";
+  run_id: string | null;
+  status: "success" | "partial" | "blocked" | "running";
+  retry_after_ms?: number;
+  scheduled_at?: string | null;
   summary: D1ResultsSyncSummary;
 }> {
   const response = await d1Request<D1ApiEnvelope & {
-    run_id: string;
-    status: "success" | "partial" | "blocked";
+    run_id: string | null;
+    status: "success" | "partial" | "blocked" | "running";
+    retry_after_ms?: number;
+    scheduled_at?: string | null;
     summary: D1ResultsSyncSummary;
   }>("/api/d1/results/sync", { method: "POST", body: JSON.stringify({}) });
   const { ok: _ok, ...result } = response;
