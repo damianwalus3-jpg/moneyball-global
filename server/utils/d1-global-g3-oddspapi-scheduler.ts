@@ -92,6 +92,13 @@ export async function saveGlobalG3SchedulerState(
 }
 
 /** Keep the scheduled importer bounded: exactly one persisted API step per 30-minute slot. */
+export function isGlobalG3OddsPapiQuotaExhausted(value: unknown): boolean {
+  const reason = String(value ?? "");
+  return reason.includes("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT") ||
+    reason.includes("REQUEST_LIMIT_EXCEEDED") ||
+    reason.includes("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED");
+}
+
 export function resolveGlobalG3ScheduledFailureReason(
   progress: Pick<G3ImportProgress, "error" | "message">,
 ): string {
@@ -223,11 +230,7 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
     const step = await readProgress(stepResponse);
     if (!stepResponse.ok || step.ok !== true) {
       const failureReason = resolveGlobalG3ScheduledFailureReason(step);
-      if (
-        failureReason.includes("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT") ||
-        failureReason.includes("REQUEST_LIMIT_EXCEEDED") ||
-        failureReason.includes("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED")
-      ) {
+      if (isGlobalG3OddsPapiQuotaExhausted(failureReason)) {
         const deferred = {
           status: "deferred",
           action,
