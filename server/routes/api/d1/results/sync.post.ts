@@ -75,7 +75,23 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "RESULT_SYNC_START_FAILED" }, 503);
     }
     if ((startRecord.meta?.changes ?? 0) !== 1) {
-      return jsonResponse({ ok: false, error: "RESULT_SYNC_ALREADY_RUNNING" }, 409);
+      const activeRun = await db.prepare(
+        "SELECT id, scheduled_at FROM moneyball_result_sync_runs " +
+        "WHERE status = 'running' AND completed_at IS NULL AND scheduled_at >= ? " +
+        "ORDER BY scheduled_at DESC LIMIT 1",
+      ).bind(cutoff).first<{ id: string; scheduled_at: string }>();
+      return jsonResponse({
+        ok: true,
+        run_id: activeRun?.id ?? null,
+        status: "running",
+        retry_after_ms: 15_000,
+        scheduled_at: activeRun?.scheduled_at ?? null,
+        summary: {
+          ok: true,
+          reason: "RESULT_SYNC_ALREADY_RUNNING",
+          phase: "running",
+        },
+      }, 202);
     }
 
     let summary: D1ResultSyncSummary;
