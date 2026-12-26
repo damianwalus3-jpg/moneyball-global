@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   americanToDecimalOdds,
+  listActivePropLineSoccerCatalog,
   diagnosePropLineSportCoverage,
   parsePropLineBulkOdds,
   propLineSportAliasesForTarget,
@@ -41,6 +42,35 @@ const baseEvent = {
     }],
   }],
 };
+
+describe("PropLine live soccer catalog diagnostics", () => {
+  it("returns only unique active soccer sport keys with safe titles", () => {
+    expect(listActivePropLineSoccerCatalog([
+      { key: "soccer_brazil_serie_a", title: "Brazil Serie A", active: true },
+      { key: "soccer_mexico_liga_mx", title: "Mexico Liga MX", active: true },
+      { key: "soccer_brazil_serie_a", title: "Duplicate Brazil", active: true },
+      { key: "soccer_egypt_premier_league", title: "Egypt Premier League", active: true },
+      { key: "soccer_england_premier_league", title: "England Premier League", active: true },
+      { key: "soccer_japan_j1", title: "Japan J1", active: false },
+      { key: "basketball_nba", title: "NBA", active: true },
+      { key: "soccer bad key", title: "Malformed", active: true },
+    ])).toEqual([
+      { key: "soccer_brazil_serie_a", title: "Brazil Serie A" },
+      { key: "soccer_egypt_premier_league", title: "Egypt Premier League" },
+      { key: "soccer_england_premier_league", title: "England Premier League" },
+      { key: "soccer_mexico_liga_mx", title: "Mexico Liga MX" },
+    ]);
+  });
+
+  it("caps the diagnostic catalogue at 150 active soccer keys", () => {
+    const sports = Array.from({ length: 180 }, (_, index) => ({
+      key: "soccer_test_" + String(index).padStart(3, "0"),
+      title: "Soccer Test " + index,
+      active: true,
+    }));
+    expect(listActivePropLineSoccerCatalog(sports)).toHaveLength(150);
+  });
+});
 
 describe("PropLine free-tier GLOBAL scope mapping", () => {
   it("uses only explicit country and competition combinations", () => {

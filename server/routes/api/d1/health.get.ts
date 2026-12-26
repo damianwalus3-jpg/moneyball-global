@@ -296,6 +296,74 @@ export default defineHandler(async (event) => {
     odds_dependencies: oddsDependenciesImport.status,
     provider_odds: providerOddsImport.status,
   };
+  // Only aggregated provider catalogue and refresh diagnostics are exposed.
+  // Never return the owner id, API key, or raw provider payload.
+  let globalPropLineOddsScheduler: Record<string, unknown> = {
+    status: "not_run",
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        globalPropLineOddsScheduler = {
+          status: "skipped",
+          reason: owners.length === 0 ? "no_active_owner" : "single_owner_safety_guard",
+          active_owners_seen: owners.length,
+        };
+      } else {
+        const dataset = "propline_global_odds_scheduler_v1:" + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,updated_at,imported_rows,expected_rows FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string;
+          updated_at: string | null;
+          imported_rows: number;
+          expected_rows: number;
+        }>();
+        let state: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            state = parsed as Record<string, unknown>;
+          }
+        } catch {
+          state = {};
+        }
+        globalPropLineOddsScheduler = {
+          status: String(row?.status ?? "not_run"),
+          slot: Number(state["slot"] ?? 0),
+          cursor: Number(state["cursor"] ?? 0),
+          total_scopes: Number(state["total_scopes"] ?? 0),
+          scopes_queried: Number(state["scopes_queried"] ?? 0),
+          matches_seen: Number(state["matches_seen"] ?? 0),
+          matches_queried: Number(state["matches_queried"] ?? 0),
+          requests: Number(state["requests"] ?? 0),
+          quotes_saved: Number(state["quotes_saved"] ?? row?.imported_rows ?? 0),
+          provider_fixtures: Number(state["provider_fixtures"] ?? 0),
+          fixtures_with_quotes: Number(state["fixtures_with_quotes"] ?? 0),
+          bookmaker_names: Array.isArray(state["bookmaker_names"])
+            ? state["bookmaker_names"].slice(0, 20)
+            : [],
+          available_soccer_sport_catalog: Array.isArray(state["available_soccer_sport_catalog"])
+            ? state["available_soccer_sport_catalog"].slice(0, 150)
+            : [],
+          unsupported_scopes: Array.isArray(state["unsupported_scopes"])
+            ? state["unsupported_scopes"].slice(0, 60)
+            : [],
+          provider_status: state["provider_status"] ?? null,
+          error: state["error"] ?? null,
+          updated_at: row?.updated_at ?? null,
+        };
+      }
+    } catch {
+      globalPropLineOddsScheduler = { status: "unavailable" };
+    }
+  }
+
   let automaticResultsSync: Record<string, unknown> | null = null;
   let highlightlyResultsSync: Record<string, unknown> | null = null;
   let highlightlyPaginationCursor: Record<string, unknown> = { status: "unavailable" };
@@ -516,6 +584,7 @@ export default defineHandler(async (event) => {
     global_g3_fivedollar_community_history_import: globalG3FiveDollarHistoryImport,
     global_g3_fivedollar_community_scheduler: globalG3FiveDollarScheduler,
     global_g3_oddspapi_scheduler: globalG3OddsHistoryScheduler,
+    global_propline_odds_scheduler: globalPropLineOddsScheduler,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,
     highlightly_results_sync: highlightlyResultsSync,
