@@ -949,20 +949,10 @@ function Mecze(){
      <p className="mt-1 text-[11px] leading-5 text-warning">Eksport musi wykonać użytkownik ręcznie przez normalny przycisk strony. Regulamin Footiqo zabrania automatycznego scrapowania i automatycznych pobrań CSV. Ta aplikacja nie pobiera plików z Footiqo.</p>
      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Importer obsługuje kolumny id, matchDate, Country, League, homeTeam, awayTeam, H, D, A. Sprawdza kolejność gospodarzy/gości, kraj, ligę, datę i jednoznaczność meczu. Nie tworzy timestampów, nie nadpisuje zapisanych kursów i nie wykonuje zapytań do zewnętrznych providerów.</p>
      <div className="mt-3 rounded-lg bg-muted/30 p-3">
-      <div className="text-xs font-semibold">Darmowe archiwa poza Europą · Footiqo / 1xBet</div>
-      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Wybierz ligę, otwórz stronę i ręcznie użyj Export → CSV. Pobierz pełny sezon obejmujący mecze z Twojej listy GLOBAL. Plik H/D/A jest obsługiwany bez konwersji. Nie wybieraj Egiptu. Footiqo zabrania scrapowania i automatycznych pobrań, dlatego Moneyball nie otwiera ukrytych endpointów ani nie pobiera pliku samodzielnie.</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-       <Button size="sm" variant="outline" onClick={()=>{setG3CsvProvider("Footiqo manual CSV export");setG3CsvBookmaker("1xBet");setG3CsvSourceUrl("https://footiqo.com/database/leagues/brazil-serie-a/");setG3CsvSourceCountry("Brazil");setG3CsvSourceCompetition("Serie A");setG3CsvTimeKind("closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>Brazylia · Serie A</Button>
-       <Button size="sm" variant="outline" onClick={()=>{setG3CsvProvider("Footiqo manual CSV export");setG3CsvBookmaker("1xBet");setG3CsvSourceUrl("https://footiqo.com/database/leagues/saudi-professional-league/");setG3CsvSourceCountry("Saudi Arabia");setG3CsvSourceCompetition("Saudi Professional League");setG3CsvTimeKind("closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>Arabia Saudyjska</Button>
-       <Button size="sm" variant="outline" onClick={()=>{setG3CsvProvider("Footiqo manual CSV export");setG3CsvBookmaker("1xBet");setG3CsvSourceUrl("https://footiqo.com/database/leagues/mexico-liga-mx/");setG3CsvSourceCountry("Mexico");setG3CsvSourceCompetition("Liga MX");setG3CsvTimeKind("closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>Meksyk · Liga MX</Button>
-       <Button size="sm" variant="outline" onClick={()=>{setG3CsvProvider("Footiqo manual CSV export");setG3CsvBookmaker("1xBet");setG3CsvSourceUrl("https://footiqo.com/database/leagues/japan-j1-league/");setG3CsvSourceCountry("Japan");setG3CsvSourceCompetition("J1 League");setG3CsvTimeKind("closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>Japonia · J1</Button>
-      </div>
-      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/brazil-serie-a/" target="_blank" rel="noreferrer">Otwórz archiwum Brazylii</a>
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/saudi-professional-league/" target="_blank" rel="noreferrer">Otwórz archiwum Arabii Saudyjskiej</a>
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/mexico-liga-mx/" target="_blank" rel="noreferrer">Otwórz archiwum Meksyku</a>
-       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/japan-j1-league/" target="_blank" rel="noreferrer">Otwórz archiwum Japonii</a>
-      </div>
+      <div className="text-xs font-semibold">Sprawdź dostępne darmowe ligi Footiqo</div>
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Publiczny katalog Footiqo pokazuje obecnie m.in. Brazil Serie B, Chile, Ekwador, Peru, Chiny, Japonię i Meksyk. Nie pokazuje głównych lig z tej próbki G3: Libii, Etiopii, Maroka, Tajlandii, Iranu i Mauretanii. Egipt pozostaje wykluczony. Eksport ma sens tylko wtedy, gdy dokładnie pasuje do meczu z listy G3 — w przeciwnym razie importer bezpiecznie go odrzuci.</p>
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Otwórz normalną stronę katalogu, wybierz kraj i rozgrywki, a następnie ręcznie użyj Export → CSV. Zamknięcia 1X2 są z 1xBet. Nie kupuj płatnych pakietów ani nie używaj automatycznego scrapingu do tego testu.</p>
+      <a className="mt-2 inline-block text-xs text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/" target="_blank" rel="noreferrer">Otwórz oficjalny katalog darmowych lig Footiqo</a>
      </div>
      <div className="mt-3 grid gap-2 sm:grid-cols-2">
       <label className="text-xs">Dostawca / archiwum
