@@ -16,6 +16,12 @@ export const GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS = 4_600;
 export const GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS =
   (GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP - 1) * GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS;
 
+export function canRunNextGlobalG3HistoricalBookmakerCall(callsMade: number): boolean {
+  return Number.isSafeInteger(callsMade) &&
+    callsMade >= 0 &&
+    callsMade < GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP;
+}
+
 export function getGlobalG3HistoricalFixturesPerStep(bookmakerCount: number): number {
   if (!Number.isSafeInteger(bookmakerCount) || bookmakerCount <= 0) return 0;
   const bookmakerBatches = Math.ceil(bookmakerCount / GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST);
