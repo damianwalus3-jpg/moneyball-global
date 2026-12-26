@@ -29,6 +29,7 @@ import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion"
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../../../src/lib/time";
 import { importD1PropLineOdds, type PropLineImportStats } from "../../../../utils/d1-propline-import";
+import { readD1ApiFootballCircuitBreaker } from "../../../../utils/d1-api-football-circuit-breaker";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -308,6 +309,7 @@ async function importOdds(
   bookmakerCatalogTotal=0,
   bookmakerCatalogStatus="not_checked",
   bookmakerCatalogError:Record<string,unknown>|null=null,
+  maxPages=100,
 ):Promise<OddsImportStats>{
   const catalogById=new Map<string,string>();
   const availableBookmakers:Array<{id:number;name:string}>=[];
@@ -332,7 +334,8 @@ async function importOdds(
   };
   const payloads:Array<Record<string,unknown>>=providedPayloads?[...providedPayloads]:[];
   let pagesFetched=0,pagesTotal=0,paginationComplete=false;
-  if(!providedPayloads)for(let page=1;page<=100;page++){
+  const pageLimit=Number.isSafeInteger(maxPages)?Math.max(1,Math.min(100,maxPages)):100;
+  if(!providedPayloads)for(let page=1;page<=pageLimit;page++){
     let res:Response;
     try{res=await fetchApiFootball({apiKey:env.API_FOOTBALL_KEY??"",proxyUrl:env.API_FOOTBALL_PROXY_URL,proxyToken:env.API_FOOTBALL_PROXY_TOKEN},"/odds?date="+encodeURIComponent(day)+"&timezone=Europe%2FBrussels&page="+page,25000);}
     catch{throw new ApiFootballRequestError(classifyApiFootballNetworkFailure());}
@@ -886,10 +889,16 @@ export default defineHandler(async(event)=>{
     api_football_odds_complete?:unknown;
   };
   const browserMode=scanInput.api_football_source==="browser";
-  const scanScope:"europe"|"global"=browserMode&&scanInput.api_football_scan_scope==="global"?"global":"europe";
+  const workerMode=scanInput.api_football_source==="worker";
+  const scanScope:"europe"|"global"=(browserMode||workerMode)&&scanInput.api_football_scan_scope==="global"?"global":"europe";
   const globalAnalysisOnly=scanScope==="global";
   const scanModelVersion=globalAnalysisOnly?MODEL+" GLOBAL_BETA":MODEL;
-  if(browserMode&&scanInput.api_football_date!==day)return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
+  if((browserMode||workerMode)&&scanInput.api_football_date!==day)return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
+  // Worker-mode GLOBAL requests use the server-side Pro secret. Respect the
+  // shared API-Football circuit breaker before any /status or /odds request.
+  const workerApiFootballCooldown=workerMode&&scanScope==="global"
+    ?await readD1ApiFootballCircuitBreaker(db)
+    :null;
   const browserFixtureError=scanInput.api_football_fixture_error&&typeof scanInput.api_football_fixture_error==="object"
     ?scanInput.api_football_fixture_error as Record<string,unknown>:null;
   const browserOddsError=scanInput.api_football_error&&typeof scanInput.api_football_error==="object"
@@ -1340,10 +1349,23 @@ export default defineHandler(async(event)=>{
         else if(importDiagnostic.bookmakers_with_quotes===0)apiDiagnostic={code:"NO_MAPPED_BOOKMAKER_MARKETS",message:"Dopasowano mecze i wykryto bukmacherów ("+(importDiagnostic.observed_bookmakers.join(", ")||"brak nazw")+"), ale ich aktualne kursy nie zawierały obsługiwanych rynków MONEYBALL lub brakowało nazwy bukmachera.",http_status:200};
         else apiDiagnostic={code:"ODDS_IMPORTED",message:"Zaimportowano kursy od: "+importDiagnostic.accepted_bookmakers.join(", ")+".",http_status:200};
       }
+    }else if(workerApiFootballCooldown?.blocked){
+      apiStatus="provider_error";
+      apiDiagnostic={
+        code:workerApiFootballCooldown.failure_code??"RATE_LIMIT",
+        message:"API-Football Worker jest objęty wspólnym cooldownem do "+String(workerApiFootballCooldown.blocked_until??"nieustalonego czasu")+". Pomijam jego zapytania; GLOBAL może użyć PropLine bez naruszania limitu.",
+        http_status:null,
+      };
     }else if(env.API_FOOTBALL_KEY){
       try{
         apiAccount=await readApiFootballAccountStatus(env);
-        importDiagnostic=await importOdds(env,day,matches,oddsDb);
+        // Keep the worker-side GLOBAL request bounded. If API-Football returns
+        // more pages, pagination remains explicitly incomplete and coupon
+        // eligibility is not widened.
+        importDiagnostic=await importOdds(
+          env,day,matches,oddsDb,undefined,[],0,"not_checked",null,
+          globalAnalysisOnly?12:100,
+        );
         imported=importDiagnostic.imported;
         oddsPagesFetched=importDiagnostic.pages_fetched;
         oddsPagesTotal=importDiagnostic.pages_total;

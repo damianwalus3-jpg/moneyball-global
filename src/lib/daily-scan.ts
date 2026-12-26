@@ -78,7 +78,11 @@ export function shouldUseIndependentGlobalOdds(input: {
   localApiKeySaved: boolean;
   apiFootballQuotaBlocked: boolean;
 }): boolean {
-  return !input.localApiKeySaved || input.apiFootballQuotaBlocked;
+  // A local browser key may still use the phone's own egress when the
+  // Worker-side shared-IP cooldown is active. Without a local key, prefer the
+  // configured Worker API-Football key whenever its shared breaker is clear;
+  // the D1 client selects PropLine only when that breaker is active.
+  return !input.localApiKeySaved && input.apiFootballQuotaBlocked;
 }
 
 /** API-Football pre-match odds are refreshed every three hours; keep the active GLOBAL view on that cadence. */
