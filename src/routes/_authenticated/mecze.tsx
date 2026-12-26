@@ -971,23 +971,21 @@ async function importGlobalG3ManualCsv(){
     {globalG3HistoryImportProgress&&globalG3HistoryImportProgress.key_configured&&<p className="text-[11px] leading-5 text-muted-foreground">
      {globalG3HistoryImportProgress.note} · triplet-y kompletne: {globalG3HistoryImportProgress.fixtures_with_triplets} · niekompletne: {globalG3HistoryImportProgress.fixtures_without_triplets}.
     </p>}
-    <div className="mt-3 rounded-lg border border-border p-3">
-     <div className="font-semibold text-sm">Darmowe archiwum kursów 1X2 · Odds-API.io (Premier League 2025/26)</div>
+    <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+     <div className="font-semibold text-sm">Archiwum Odds-API.io · poza zakresem GLOBAL</div>
      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-      Import bez ręcznego pobierania plików: 231 meczów Premier League, do 10 bukmacherów, kursy zamknięcia ML (1X2). Źródło deklaruje CC BY 4.0 i ostatnią cenę przed rozpoczęciem spotkania. Dane służą wyłącznie do chronologicznego benchmarku G3 — nigdy do świeżych kursów ani generatora kuponów. <a className="text-primary underline underline-offset-2" href="https://huggingface.co/datasets/odds-api-io/historical-closing-odds-sample" target="_blank" rel="noreferrer">Otwórz archiwum i licencję</a>.
+      To publiczne archiwum zawiera wyłącznie angielską Premier League (Europa). Tryb GLOBAL obejmuje mecze poza Europą, dlatego żaden z 2 220 wierszy ML nie może zostać przypisany do celów GLOBAL. Poprzedni wynik 2 220 wierszy / 0 meczów jest zgodny z zakresem źródła, a nie błędem dopasowania. Import został wyłączony, aby nie powtarzać bezużytecznego pobierania.
+      <a className="ml-1 text-primary underline underline-offset-2" href="https://huggingface.co/datasets/odds-api-io/historical-closing-odds-sample" target="_blank" rel="noreferrer">Archiwum i licencja CC BY 4.0</a>.
      </p>
      <div className="mt-3 flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="outline" onClick={()=>void importGlobalG3OddsApiIoHistory()} disabled={globalG3OddsApiIoImportBusy}>
-       <Database className={globalG3OddsApiIoImportBusy?"animate-pulse":""}/>
-       {globalG3OddsApiIoImportBusy?"Importuję darmowe archiwum…":"Pobierz darmową historię G3"}
+      <Button size="sm" variant="outline" disabled onClick={()=>void importGlobalG3OddsApiIoHistory()}>
+       <Database/>
+       Źródło europejskie — wyłączone w GLOBAL
       </Button>
       {globalG3OddsApiIoImportProgress&&<span className="text-[11px] text-muted-foreground">
-       {globalG3OddsApiIoImportProgress.source_rows_processed}/{globalG3OddsApiIoImportProgress.source_rows_total??"—"} wierszy · mecze {globalG3OddsApiIoImportProgress.unique_matches_linked} · kursy {globalG3OddsApiIoImportProgress.quotes_inserted}
+       Ostatnia próba: {globalG3OddsApiIoImportProgress.source_rows_processed}/{globalG3OddsApiIoImportProgress.source_rows_total??"—"} wierszy · dopasowane mecze {globalG3OddsApiIoImportProgress.unique_matches_linked} · zapisane kursy {globalG3OddsApiIoImportProgress.quotes_inserted}.
       </span>}
      </div>
-     {globalG3OddsApiIoImportProgress&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-      {globalG3OddsApiIoImportProgress.note} · pominięte: {globalG3OddsApiIoImportProgress.unmatched_rows} · niejednoznaczne: {globalG3OddsApiIoImportProgress.ambiguous_rows} · błędne: {globalG3OddsApiIoImportProgress.invalid_rows} · licencja: {globalG3OddsApiIoImportProgress.license}.
-     </p>}
     </div>
     <div className="mt-3 rounded-lg border border-border p-3">
      <div className="font-semibold text-sm">Import ręcznie pobranego archiwum CSV · dowolne źródło</div>
