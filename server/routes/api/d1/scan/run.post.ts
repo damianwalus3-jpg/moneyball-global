@@ -1434,18 +1434,32 @@ export default defineHandler(async(event)=>{
         message:String(historyClientError["message"]??"Nie udało się pobrać historii wszystkich drużyn."),
       }:null,
     }:null;
-    const [verifiedHistory, archivedHistory] = await Promise.all([
-      readHistory(db,user.id,scanScope),
-      // Both scan scopes read the same shared, provider-verified archive. GLOBAL
-      // uses a separate provenance tag and strict same-country/exact-competition
-      // gate in summarizeTeamForm; generic World records are limited to the
-      // explicit allowlist of senior continental club cups.
-      readD1EuropeanArchiveHistory(db,matches,globalAnalysisOnly?"GLOBAL_ARCHIVE":"EUROPEAN_ARCHIVE",globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),
-    ]);
+    let verifiedHistory: HistoricalMatchRow[];
+    let archivedHistory: Awaited<ReturnType<typeof readD1EuropeanArchiveHistory>>;
+    if(scanScope==="europe"){
+      // EUROPA shares the same D1 database with scheduled result jobs. Do not
+      // run its two largest history reads concurrently: serialize them so their
+      // combined CPU burst cannot exhaust D1's rolling 10-second resource window.
+      scanStage="EUROPE_OWNER_VERIFIED_HISTORY_READ";
+      verifiedHistory=await readHistory(db,user.id,scanScope);
+      scanStage="EUROPE_SHARED_ARCHIVE_HISTORY_READ";
+      archivedHistory=await readD1EuropeanArchiveHistory(
+        db,matches,"EUROPEAN_ARCHIVE",EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+      );
+    }else{
+      // Keep GLOBAL's existing behavior and its separate history policy.
+      [verifiedHistory,archivedHistory]=await Promise.all([
+        readHistory(db,user.id,scanScope),
+        readD1EuropeanArchiveHistory(
+          db,matches,"GLOBAL_ARCHIVE",GLOBAL_BETA_MAX_MATCHES_PER_TEAM,
+        ),
+      ]);
+    }
     const mergedHistory = mergeEuropeanArchiveHistory(verifiedHistory,archivedHistory.rows);
     const history = mergedHistory.rows;
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
+    if(scanScope==="europe")scanStage="EUROPE_MIRROR_SCAN_MATCHES_TO_ODDS";
     await mirrorD1MatchesToOdds(oddsDb,matches);
     let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
     let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
@@ -1553,6 +1567,7 @@ export default defineHandler(async(event)=>{
     // Load the primary source before deciding which fixtures need a secondary search.
     // The fallback is fixture-scoped and is also triggered when a likely pick has
     // no exact market/selection price or no source clears the +3% EV requirement.
+    if(scanScope==="europe")scanStage="EUROPE_READ_PRIMARY_QUOTES";
     let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
     const findMatchesNeedingOddsFallback=(candidates:MatchRow[]):MatchRow[]=>{
       const output:MatchRow[]=[];
@@ -1603,6 +1618,7 @@ export default defineHandler(async(event)=>{
       };
     }
     const quoteCount=[...quotes.values()].reduce((sum,list)=>sum+list.length,0);
+    if(scanScope==="europe")scanStage="EUROPE_READ_EXISTING_PREDICTIONS";
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
