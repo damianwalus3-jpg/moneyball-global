@@ -22,6 +22,7 @@ import {
   oddsPapiRequestUrl,
   redactOddsPapiSecret,
   resolveOddsPapiAccountAccess,
+  normalizeOddsPapiBookmakerSlugs,
 } from "../../../../utils/d1-oddspapi";
 import {
   selectOddsPapiFullTime1X2Market,
@@ -502,14 +503,8 @@ export async function runGlobalG3HistoryAction(
         throw new Error("ODDSPAPI_PAID_PLAN_NOT_ALLOWED");
       }
       // GLOBAL historical market evidence is worldwide, not tied to Belgian
-      // execution books. Use every named bookmaker enabled by the provider
-      // account in the same historical request; do not silently discard books
-      // after a Belgian-first top-three preference.
-      const bookmakerSlugs = [...new Set(account.bookmaker_slugs
-        .map(slug => String(slug ?? "").trim())
-        .filter(slug => /^[a-z0-9][a-z0-9._-]{0,80}$/i.test(slug)))].sort((a, b) =>
-          a.localeCompare(b)
-        );
+      // execution books. Use every named bookmaker enabled by the provider account.
+      const bookmakerSlugs = normalizeOddsPapiBookmakerSlugs(account.bookmaker_slugs);
       if (!bookmakerSlugs.length) throw new Error("ODDSPAPI_NO_BOOKMAKERS_AVAILABLE");
 
       await reserveOddsPapiMonthlyRequest(db, account);
