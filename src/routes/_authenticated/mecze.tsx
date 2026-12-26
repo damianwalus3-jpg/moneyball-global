@@ -515,6 +515,7 @@ function Mecze(){
   // after a completed scan through the existing query invalidation.
   refetchOnWindowFocus:false,
   refetchOnReconnect:false, });
+ const [globalGeneratorReadiness,setGlobalGeneratorReadiness]=useState<Awaited<ReturnType<typeof fetchD1GlobalGeneratorReadiness>>|null>(null);
  const globalG3=globalValidationQuery.data?.report??null;
  const globalG3GateLabel=globalG3?.gate==="PASS"
   ?"ZALICZONA"
@@ -698,6 +699,7 @@ async function importGlobalG3ManualCsv(){
  const runGlobalGeneratorFlow=useCallback(async(scanRunId:string|null)=>{
   try{
    const readiness=await fetchD1GlobalGeneratorReadiness();
+   setGlobalGeneratorReadiness(readiness);
    if(readiness.generator_ready){
     toast.success("GLOBAL: G3 PASS, G4 PASS i G6 PASS. Uruchamiam zwykły pakiet kuponów.");
     void runAutomaticCouponGeneration(scanRunId,"global",false);
@@ -957,7 +959,7 @@ async function importGlobalG3ManualCsv(){
      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Raport G3 jest wykonywany na żądanie: odczytuje historię i zapisane kursy konta, ale nie wysyła zapytań do dostawców. Samo zaliczenie G3 nie uruchamia kuponów — G4 i G6 są niezależnymi kontrolami.</p>
     </div>
     <div className="flex flex-wrap items-center gap-2">
-     <Badge variant={GLOBAL_COUPON_GENERATION_ENABLED?"success":"warning"}>{GLOBAL_COUPON_GENERATION_ENABLED?"ZAPIS GLOBAL DOPUSZCZONY":"ZAPIS GLOBAL WYŁĄCZONY"}</Badge>
+     <Badge variant={globalGeneratorReadiness?.generator_ready?"success":"warning"}>{!globalGeneratorReadiness?"BRAMKI NIEZWERYFIKOWANE":globalGeneratorReadiness.generator_ready?"GENERATOR GLOBAL AKTYWNY":globalGeneratorReadiness.bootstrap_ready?"GOTOWY DO KUPONU KONTROLNEGO":globalGeneratorReadiness.status==="BOOTSTRAP_IN_PROGRESS"?"KUPON KONTROLNY W TOKU":"ZAPIS GLOBAL ZABLOKOWANY"}</Badge>
      <Button size="sm" variant="outline" onClick={()=>{if(!globalValidationRequested){setGlobalValidationRequested(true);return;}void globalValidationQuery.refetch();}} disabled={globalValidationQuery.isFetching}>
       <RefreshCw className={globalValidationQuery.isFetching?"animate-spin":""}/>
       {globalValidationQuery.isFetching?"Sprawdzam…":globalValidationRequested?"Odśwież G3":"Sprawdź G3"}
