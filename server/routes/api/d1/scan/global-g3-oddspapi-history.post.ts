@@ -164,29 +164,25 @@ async function fetchOddsPapiHistorical(
 ): Promise<unknown | null> {
   const path = "/historical-odds?fixtureId=" + encodeURIComponent(fixtureId) +
     "&bookmakers=" + encodeURIComponent(bookmakerSlugs.join(","));
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const response = await fetch(oddsPapiRequestUrl(path, apiKey), {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (response.status === 404) return null;
-    const payload: unknown = await response.json().catch(() => null);
-    if (response.ok && payload != null) return payload;
+  const response = await fetch(oddsPapiRequestUrl(path, apiKey), {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (response.status === 404) return null;
+  const payload: unknown = await response.json().catch(() => null);
+  if (response.ok && payload != null) return payload;
 
-    const retryMs = response.status === 429 ? oddsPapiRateLimitRetryMs(payload) : null;
-    if (retryMs !== null && attempt < 2) {
-      // Respect the provider's retryMs and add a safety margin before retrying.
-      await delay(Math.min(120_500, Math.max(3_500, retryMs + 500)));
-      continue;
-    }
-
-    const detail = redactOddsPapiSecret(
-      oddsPapiErrorDetail(payload),
-      apiKey,
-    );
-    throw new Error("ODDSPAPI_HISTORICAL_HTTP_" + response.status + ": " + detail.slice(0, 180));
+  // Do not retry inline: one cron step has a strict 18-call network budget.
+  // Leave the bookmaker cursor unchanged; the next scheduled slot resumes it.
+  const retryMs = response.status === 429 ? oddsPapiRateLimitRetryMs(payload) : null;
+  const detail = redactOddsPapiSecret(
+    oddsPapiErrorDetail(payload),
+    apiKey,
+  );
+  if (retryMs !== null) {
+    throw new Error("ODDSPAPI_HISTORICAL_RATE_LIMITED_RETRY_MS_" + retryMs);
   }
-  throw new Error("ODDSPAPI_HISTORICAL_RETRY_EXHAUSTED");
+  throw new Error("ODDSPAPI_HISTORICAL_HTTP_" + response.status + ": " + detail.slice(0, 180));
 }
 
 function delay(milliseconds: number): Promise<void> {
