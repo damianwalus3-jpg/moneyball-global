@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { evaluateGlobalG6SettlementGate, type GlobalG6SettlementCounts } from "../../server/utils/d1-global-g6-gate";
-import { canBootstrapGlobalG6 } from "../../server/utils/d1-global-g6-gate";
+import { evaluateGlobalG6SettlementGate, type GlobalG6SettlementCounts } from "./d1-global-g6-gate";
+import { canBootstrapGlobalG6 } from "./d1-global-g6-gate";
 
 const valid: GlobalG6SettlementCounts = {
   global_official_coupons_total: 1,
