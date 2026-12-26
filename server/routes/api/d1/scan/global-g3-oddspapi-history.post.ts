@@ -38,6 +38,7 @@ import { sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/a
 import {
   GLOBAL_G3_DISCOVERY_DELAY_MS,
   getGlobalG3HistoricalFixturesPerStep,
+  canRunNextGlobalG3HistoricalBookmakerCall,
   GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
   GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS,
   GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP,
@@ -674,7 +675,7 @@ export async function runGlobalG3HistoryAction(
       for (let index = 0; index < batch.length; index++) {
         // Hard cap the whole scheduled invocation even if the free account
         // exposes more than 54 bookmakers (18 three-book batches per fixture).
-        if (historicalRequestsThisStep >= GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP) break;
+        if (!canRunNextGlobalG3HistoricalBookmakerCall(historicalRequestsThisStep)) break;
         const fixture = batch[index]!;
         const target = plan.targets.find(item => item.id === fixture.target_id);
         if (!target) throw new Error("ODDSPAPI_G3_TARGET_NOT_FOUND_IN_PLAN");
@@ -722,7 +723,7 @@ export async function runGlobalG3HistoryAction(
           plan.bookmaker_batch_has_triplets = fixtureHasTriplets;
           await savePlan(db, dataset, plan, "active");
           if (
-            historicalRequestsThisStep >= GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP &&
+            !canRunNextGlobalG3HistoricalBookmakerCall(historicalRequestsThisStep) &&
             bookmakerIndex + 1 < bookmakerBatches.length
           ) {
             // Keep the fixture cursor on this match and resume the next
