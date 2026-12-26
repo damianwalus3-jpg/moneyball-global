@@ -130,6 +130,9 @@ describe("scheduled GLOBAL PropLine odds refresh", () => {
     const db = {
       prepare() {
         return {
+          async all() {
+            return { results: [{ id: "owner-1" }, { id: "owner-2" }] };
+          },
           bind() {
             return {
               async all() {
