@@ -7,7 +7,23 @@
  * Retain every bookmaker enabled on the account, group them into sets of
  * three, and size each Cron step so it makes at most 18 historical calls.
  */
-export const GLOBAL_G3_TOURNAMENTS_PER_STEP = 5;
+// The free v4 plan has 250 billable discovery calls/month. One tournament
+// per four-hour slot caps this importer at 186 fixture-list calls in a 31-day
+// month, leaving room for /markets and /tournaments plus the protected reserve.
+export const GLOBAL_G3_TOURNAMENTS_PER_STEP = 1;
+export const GLOBAL_G3_DISCOVERY_INTERVAL_MS = 4 * 60 * 60 * 1000;
+
+export function isGlobalG3DiscoveryStepDue(lastCompletedAt: string, now = Date.now()): boolean {
+  const previous = Date.parse(lastCompletedAt);
+  return Number.isFinite(previous) && Number.isFinite(now) &&
+    now - previous >= GLOBAL_G3_DISCOVERY_INTERVAL_MS;
+}
+
+export function getNextGlobalG3DiscoveryAt(lastCompletedAt: string): string | null {
+  const previous = Date.parse(lastCompletedAt);
+  if (!Number.isFinite(previous)) return null;
+  return new Date(previous + GLOBAL_G3_DISCOVERY_INTERVAL_MS).toISOString();
+}
 export const GLOBAL_G3_FIXTURES_PER_STEP = 10;
 export const GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST = 3;
 export const GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP = 18;
