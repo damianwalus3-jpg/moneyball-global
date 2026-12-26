@@ -1255,6 +1255,33 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.duplicate_fixture_ids_removed).toBe(1);
   });
 
+  it("excludes Egyptian domestic leagues and cups from GLOBAL G3 owner history", () => {
+    expect(isEligibleGlobalOwnerHistoryRow(row(
+      "egypt-premier-1",
+      "2026-01-01T00:00:00.000Z",
+      "Al Ahly",
+      "Zamalek",
+      "Premier League",
+      "Egypt",
+    ))).toBe(false);
+    expect(isEligibleGlobalOwnerHistoryRow(row(
+      "egypt-cup-1",
+      "2026-01-01T00:00:00.000Z",
+      "Al Ahly",
+      "Zamalek",
+      "Egypt Cup",
+      "Egypt",
+    ))).toBe(false);
+    expect(isEligibleGlobalOwnerHistoryRow(row(
+      "brazil-serie-a-1",
+      "2026-01-01T00:00:00.000Z",
+      "Flamengo",
+      "Palmeiras",
+      "Serie A",
+      "Brazil",
+    ))).toBe(true);
+  });
+
   it("fails closed for women and excluded reserve/youth competitions", () => {
     expect(isEligibleGlobalOwnerHistoryRow(row("men", "2025-01-01T00:00:00.000Z"))).toBe(true);
     expect(isEligibleGlobalOwnerHistoryRow(row("women", "2025-01-01T00:00:00.000Z", "Team A", "Team B", "Women's League", "United States", 1, 0, "women"))).toBe(false);
