@@ -6,6 +6,7 @@ import {
   diagnosePropLineSportCoverage,
   parsePropLineBulkOdds,
   selectPropLineSportKeys,
+  listActivePropLineSoccerCatalog,
   type PropLineTarget,
 } from "./d1-propline";
 
@@ -19,6 +20,7 @@ export type PropLineImportStats = {
   quotes_saved: number;
   bookmakers_with_quotes: number;
   bookmaker_names: string[];
+  available_soccer_sport_catalog: Array<{ key: string; title: string }>;
   unsupported_scopes: Array<{
     country: string;
     competition: string;
@@ -88,6 +90,7 @@ export async function importD1PropLineOdds(
     quotes_saved: 0,
     bookmakers_with_quotes: 0,
     bookmaker_names: [],
+    available_soccer_sport_catalog: [],
     unsupported_scopes: [],
   };
   if (!apiKey.trim()) return { ...empty, status: "no_key" };
@@ -104,9 +107,16 @@ export async function importD1PropLineOdds(
       active: row["active"] !== false,
     }));
     const unsupportedScopes = diagnosePropLineSportCoverage(sports, eligibleMatches);
+    const availableSoccerSportCatalog = listActivePropLineSoccerCatalog(sports);
     const bySport = selectPropLineSportKeys(sports, eligibleMatches);
     if (!bySport.size) {
-      return { ...empty, status: "no_supported_scope", requests, unsupported_scopes: unsupportedScopes };
+      return {
+        ...empty,
+        status: "no_supported_scope",
+        requests,
+        available_soccer_sport_catalog: availableSoccerSportCatalog,
+        unsupported_scopes: unsupportedScopes,
+      };
     }
 
     const columns = [
@@ -198,6 +208,7 @@ export async function importD1PropLineOdds(
       quotes_saved: quoteCount,
       bookmakers_with_quotes: bookmakerNames.size,
       bookmaker_names: [...bookmakerNames].sort(),
+      available_soccer_sport_catalog: availableSoccerSportCatalog,
       unsupported_scopes: unsupportedScopes,
     };
   } catch (error) {
