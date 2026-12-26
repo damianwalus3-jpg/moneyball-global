@@ -39,6 +39,33 @@ export function isGlobalPropLineCronSlot(scheduledTime: number): boolean {
   return minute === 0 || minute === 30;
 }
 
+/** Poll upcoming GLOBAL fixtures across the same seven Brussels dates used by the app scan. */
+export const GLOBAL_PROP_LINE_LOOKAHEAD_DAYS = 7;
+
+export function getGlobalPropLineOddsWindow(scheduledTime: number): {
+  day_start: string;
+  day_end_exclusive: string;
+  start_at: string;
+  end_at: string;
+} | null {
+  if (!Number.isSafeInteger(scheduledTime) || scheduledTime <= 0) return null;
+  try {
+    const dayStart = brusselsDayKey(new Date(scheduledTime));
+    const dayEndExclusive = addCalendarDaysToDayKey(dayStart, GLOBAL_PROP_LINE_LOOKAHEAD_DAYS);
+    const startAt = brusselsInputToISO(dayStart + "T00:00");
+    const endAt = brusselsInputToISO(dayEndExclusive + "T00:00");
+    if (!startAt || !endAt) return null;
+    return {
+      day_start: dayStart,
+      day_end_exclusive: dayEndExclusive,
+      start_at: startAt,
+      end_at: endAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Reuse the canonical GLOBAL non-European senior-men fixture boundary. */
 export function isGlobalPropLineTargetMatch(
   match: GlobalPropLineScheduledMatch,
@@ -184,9 +211,10 @@ function toD1OddsMirrorMatch(match: GlobalPropLineScheduledMatch): D1OddsMirrorM
 }
 
 /**
- * Fetch current PropLine 1X2 odds for GLOBAL-only fixtures without requiring
- * an Android browser scan. Each 30-minute slot uses <=13 requests, so even
- * 48 full slots/day stay below 624 of the free 1,000/day ceiling.
+ * Fetch current PropLine 1X2 odds for GLOBAL-only fixtures across the next
+ * seven Brussels calendar days without requiring an Android browser scan.
+ * Each 30-minute slot uses <=13 requests, so 48 full slots/day stay below
+ * 624 of the free 1,000/day ceiling.
  */
 export async function runD1ScheduledGlobalPropLineOddsStep(
   env: D1WorkerEnv,
@@ -231,20 +259,16 @@ export async function runD1ScheduledGlobalPropLineOddsStep(
       };
     }
 
-    const now = new Date(scheduledTime);
-    const day = brusselsDayKey(now);
-    const nextDay = addCalendarDaysToDayKey(day, 1);
-    const startAt = brusselsInputToISO(day + "T00:00");
-    const endAt = brusselsInputToISO(nextDay + "T00:00");
-    if (!startAt || !endAt) {
-      return { status: "blocked", reason: "BRUSSELS_DAY_BOUNDARY_INVALID" };
+    const oddsWindow = getGlobalPropLineOddsWindow(scheduledTime);
+    if (!oddsWindow) {
+      return { status: "blocked", reason: "BRUSSELS_ODDS_WINDOW_INVALID" };
     }
 
     const matchRows = await db.prepare(
       "SELECT id,owner_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status " +
       "FROM matches INDEXED BY matches_owner_kickoff_idx WHERE owner_id=? AND kickoff_at>=? AND kickoff_at<? " +
       "ORDER BY kickoff_at ASC,id ASC LIMIT 1200",
-    ).bind(ownerId, startAt, endAt).all<GlobalPropLineScheduledMatch>();
+    ).bind(ownerId, oddsWindow.start_at, oddsWindow.end_at).all<GlobalPropLineScheduledMatch>();
     const eligible = (matchRows.results ?? []).filter(match =>
       isGlobalPropLineTargetMatch(match, scheduledTime),
     );
