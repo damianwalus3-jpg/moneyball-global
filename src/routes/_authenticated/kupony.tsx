@@ -69,7 +69,7 @@ function statusLabel(value: string) {
 function couponTypeLabel(value: unknown, targetLegs?: number) {
   const type = String(value ?? "").trim().toUpperCase();
   if (type === "MEGA" && Number(targetLegs) === 1) return "MEGA · częściowy 1/3";
-  return type === "TADZIA" ? "Kupony Tadzia" : ["MAIN", "MEGA", "JACKPOT", "TEST"].includes(type) ? type : "—";
+  return type === "TADZIA" ? "Kupony Tadzia" : type === "JACKPOT" ? "JACKPOT PRIME" : ["MAIN", "MEGA", "TEST"].includes(type) ? type : "—";
 }
 
 function couponMarketLabel(value: unknown) {
@@ -251,7 +251,7 @@ function Kupony() {
       <PageHeader
         eyebrow="Historia kuponów · czas belgijski"
         title="Kupony"
-        description="Czysta historia od 17 grudnia 2026 r. · MAIN, MEGA, JACKPOT, Kupony Tadzia i TEST."
+        description="Czysta historia od 17 grudnia 2026 r. · MAIN, MEGA, JACKPOT PRIME, Kupony Tadzia i TEST."
         actions={
           <div className="flex flex-wrap gap-2">
             <AlertDialog open={cleanupDialogOpen} onOpenChange={setCleanupDialogOpen}>
