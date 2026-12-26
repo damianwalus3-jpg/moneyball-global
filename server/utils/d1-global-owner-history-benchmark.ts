@@ -958,14 +958,23 @@ export function buildGlobalOwnerMarketProbabilities(
       rawQuote["source_sport"] === "Football" &&
       rawQuote["source_market"] === "ML" &&
       rawQuote["source_competition"] === "England Premier League";
+    const oddsPapiHistoricalClosingVerified = provider === "oddspapi-historical" &&
+      rawQuote["import_method"] === "oddspapi_historical_api" &&
+      rawQuote["source_endpoint"] === "GET /v4/historical-odds" &&
+      sourceUrl === "https://oddspapi.io/en/docs/get-historical-odds" &&
+      rawQuote["provider_fixture_status"] === "finished" &&
+      rawQuote["odds_stage"] === "closing" &&
+      rawQuote["price_time_kind"] === "closing_before_kickoff" &&
+      rawQuote["closing_before_kickoff_verified"] === true &&
+      rawQuote["source_cutoff"] === "scheduled_kickoff";
     const verifiedClosing = rawQuote["price_time_kind"] === "closing_before_kickoff" &&
       rawQuote["closing_before_kickoff_verified"] === true &&
-      (manualClosingVerified || oddsApiIoPublicClosingVerified) &&
+      (manualClosingVerified || oddsApiIoPublicClosingVerified || oddsPapiHistoricalClosingVerified) &&
       /^https:\/\//i.test(sourceUrl) && Boolean(closingBatchId);
     const age = timestamp == null ? null : kickoff - timestamp;
     const timestampValid = timestamp != null && age != null && age >= 0 &&
-      age <= GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS;
-    const closingValid = verifiedClosing && timestamp == null;
+      (age <= GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS || oddsPapiHistoricalClosingVerified);
+    const closingValid = verifiedClosing;
     if (!matchId || !provider || provider === "5dollarfootballapi" || !bookmaker || !["1", "X", "2"].includes(selection) ||
         phase !== "prematch" || suspended || !Number.isFinite(odds) || odds <= 1 || odds > 1000 ||
         !Number.isFinite(kickoff) || (!timestampValid && !closingValid)) {
