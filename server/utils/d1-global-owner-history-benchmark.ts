@@ -1281,21 +1281,77 @@ export interface GlobalOwnerHistoryInput extends HistoricalMatchRow {
  * in groups of twenty. This preserves the production past-only time window
  * while avoiding one network round-trip per historical fixture.
  */
+/**
+ * Shared GLOBAL archive history is needed only for fixtures where at least
+ * one side has fewer than four prior owner-verified results in the same
+ * country and exact competition. Once both sides have four owner games,
+ * another archive query cannot change production model eligibility.
+ *
+ * The lookup is deliberately conservative: normalized team labels are used
+ * only to decide whether a read can safely be skipped. A name variation can
+ * cause an unnecessary archive read, but can never suppress required history.
+ */
+export function selectGlobalOwnerArchiveHistoryTargets(
+  rows: GlobalOwnerHistoryInput[],
+): GlobalOwnerHistoryInput[] {
+  const canonical = deduplicateGlobalOwnerG3Targets(rows);
+  const kickoffsByTeam = new Map<string, number[]>();
+  const teamKey = (row: GlobalOwnerHistoryInput, team: unknown) =>
+    [normalized(row.country), normalized(row.competition), normalizeTeamName(String(team ?? ""))].join("|");
+
+  for (const row of canonical) {
+    const kickoff = Date.parse(String(row.kickoff_at ?? ""));
+    if (!Number.isFinite(kickoff)) continue;
+    for (const team of [row.home_team, row.away_team]) {
+      const key = teamKey(row, team);
+      if (!key || key.endsWith("|")) continue;
+      const values = kickoffsByTeam.get(key) ?? [];
+      values.push(kickoff);
+      kickoffsByTeam.set(key, values);
+    }
+  }
+  for (const values of kickoffsByTeam.values()) values.sort((a, b) => a - b);
+
+  const countPrior = (values: number[] | undefined, cutoff: number): number => {
+    if (!values?.length) return 0;
+    let low = 0;
+    let high = values.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (values[middle]! < cutoff) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+
+  return canonical.filter(row => {
+    const cutoff = Date.parse(String(row.kickoff_at ?? ""));
+    if (!Number.isFinite(cutoff)) return false;
+    const homePrior = countPrior(kickoffsByTeam.get(teamKey(row, row.home_team)), cutoff);
+    const awayPrior = countPrior(kickoffsByTeam.get(teamKey(row, row.away_team)), cutoff);
+    return homePrior < 4 || awayPrior < 4;
+  });
+}
+
 export async function readGlobalOwnerArchiveHistoryForBenchmark(
   db: D1DatabaseBinding,
   rows: GlobalOwnerHistoryInput[],
 ): Promise<HistoricalMatchRow[]> {
   if (!rows.length) return [];
-  const targets: EuropeanArchiveHistoryTargetWithFixtureId[] = rows.map((row, index) => ({
-    fixture_id: index + 1,
-    country: row.country ?? null,
-    competition: row.competition ?? null,
-    home_team: String(row.home_team ?? ""),
-    away_team: String(row.away_team ?? ""),
-    kickoff_at: row.kickoff_at ?? null,
-  }));
-  // Preserve the full shared-archive merge for every eligible target. The
-  // reader keeps each target's kickoff cutoff and limits history to 17 rows.
+  const targets: EuropeanArchiveHistoryTargetWithFixtureId[] =
+    selectGlobalOwnerArchiveHistoryTargets(rows).map((row, index) => ({
+      fixture_id: index + 1,
+      country: row.country ?? null,
+      competition: row.competition ?? null,
+      home_team: String(row.home_team ?? ""),
+      away_team: String(row.away_team ?? ""),
+      kickoff_at: row.kickoff_at ?? null,
+    }));
+  if (!targets.length) return [];
+
+  // Most later targets already have four prior owner-verified league results
+  // per team. Query the shared archive only for early/under-covered fixtures;
+  // the exact per-target cutoff and 17-match cap remain enforced by D1 SQL.
   const byTarget = await readD1EuropeanArchiveHistoryPerTarget(
     db,
     targets,

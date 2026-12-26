@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EUROPE_DAILY_SCAN_SOURCE, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "./daily-scan";
+import { EUROPE_DAILY_SCAN_SOURCE, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, MONEYBALL_SCAN_STALE_LOCK_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "./daily-scan";
 
 describe("Europe and Global Beta fixture scope", () => {
   it("keeps M49 European fixtures in Europe after their shared row was last touched by Global Beta", () => {
@@ -196,19 +196,19 @@ describe("active GLOBAL odds refresh cadence", () => {
     }, now)).toBe(true);
   });
 
-  it("does not start a duplicate while an existing GLOBAL scan is still within its ten-minute lease", () => {
+  it("does not start a duplicate while an existing GLOBAL scan is within its three-minute lease", () => {
     expect(shouldRunGlobalDailyScan({
       global_scan_today: {
-        started_at: new Date(now - 5 * 60_000).toISOString(),
+        started_at: new Date(now - 2 * 60_000).toISOString(),
         status: "started",
       },
     }, now)).toBe(false);
   });
 
-  it("allows a stale in-progress GLOBAL scan to be resumed after ten minutes", () => {
+  it("allows recovery of a stale in-progress GLOBAL scan after three minutes", () => {
     expect(shouldRunGlobalDailyScan({
       global_scan_today: {
-        started_at: new Date(now - 11 * 60_000).toISOString(),
+        started_at: new Date(now - MONEYBALL_SCAN_STALE_LOCK_MS - 1).toISOString(),
         status: "started",
       },
     }, now)).toBe(true);
