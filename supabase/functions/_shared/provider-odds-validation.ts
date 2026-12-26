@@ -112,6 +112,49 @@ export function compareBelgianProviderQuotes(left: ProviderOddsQuote, right: Pro
  *
  * minimumExpectedValue is decimal EV (0.03 = +3%).
  */
+/**
+ * GLOBAL does not assume the user can execute at a Belgian sportsbook.
+ * Compare every fresh named bookmaker neutrally; choose the maximum EV first,
+ * then the newest capture/price snapshot. No regional bookmaker preference is
+ * used even as a tie-break. If no quote clears EV, return the best available
+ * fresh quote so the scan can record a transparent rejection.
+ */
+export function selectGlobalProviderQuoteForMinimumExpectedValue<T extends ProviderOddsQuote>(
+  rows: readonly T[],
+  probabilityPercent: number,
+  minimumExpectedValue = 0.03,
+  nowMs = Date.now(),
+): T | null {
+  if (!Number.isFinite(probabilityPercent) || probabilityPercent <= 0 ||
+      probabilityPercent > 100 || !Number.isFinite(minimumExpectedValue) ||
+      minimumExpectedValue < 0) return null;
+  const valid = rows.filter(row => isFreshConfirmedProviderQuote(row, nowMs));
+  if (!valid.length) return null;
+  const expectedValue = (quote: ProviderOddsQuote) =>
+    (probabilityPercent / 100) * Number(quote.odds) - 1;
+  const eligible = valid.filter(quote =>
+    expectedValue(quote) + Number.EPSILON >= minimumExpectedValue
+  );
+  const pool = eligible.length ? eligible : valid;
+  pool.sort((left, right) => {
+    const evDelta = expectedValue(right) - expectedValue(left);
+    if (Math.abs(evDelta) > Number.EPSILON) return evDelta;
+    const capturedDelta =
+      Date.parse(String(right.captured_at ?? "")) -
+      Date.parse(String(left.captured_at ?? ""));
+    if (Number.isFinite(capturedDelta) && capturedDelta !== 0) return capturedDelta;
+    const priceDelta =
+      Date.parse(String(right.price_timestamp ?? "")) -
+      Date.parse(String(left.price_timestamp ?? ""));
+    if (Number.isFinite(priceDelta) && priceDelta !== 0) return priceDelta;
+    const oddsDelta = Number(right.odds ?? 0) - Number(left.odds ?? 0);
+    if (Number.isFinite(oddsDelta) && oddsDelta !== 0) return oddsDelta;
+    const bookDelta = String(left.bookmaker ?? "").localeCompare(String(right.bookmaker ?? ""));
+    return bookDelta || String(left.provider ?? "").localeCompare(String(right.provider ?? ""));
+  });
+  return pool[0] ?? null;
+}
+
 export function selectProviderQuoteForMinimumExpectedValue<T extends ProviderOddsQuote>(
   rows: readonly T[],
   probabilityPercent: number,
