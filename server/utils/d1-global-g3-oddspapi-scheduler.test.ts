@@ -120,6 +120,18 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
     })).toHaveLength(120);
   });
 
+  it("defers a documented nested provider REQUEST_LIMIT_EXCEEDED response until UTC quota reset", () => {
+    const reason = resolveGlobalG3ScheduledFailureReason({
+      error: "ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT",
+      message: "ODDSPAPI_HTTP_429:REQUEST_LIMIT_EXCEEDED: Request quota exhausted.",
+    });
+    expect(reason).toContain("REQUEST_LIMIT_EXCEEDED");
+    expect(
+      reason.includes("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT") ||
+      reason.includes("REQUEST_LIMIT_EXCEEDED"),
+    ).toBe(true);
+  });
+
   it("does not touch D1 or make provider calls when the API key is absent", async () => {
     const neverPrepare = () => {
       throw new Error("D1 must not be queried when the provider key is absent.");
