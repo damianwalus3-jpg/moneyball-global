@@ -173,7 +173,7 @@ describe("PropLine free-tier GLOBAL scope mapping", () => {
       "soccer_brasileirao",
       "soccer_copa_libertadores",
       "soccer_copa_sudamericana",
-      "soccer_japan_j1_league",
+      "soccer_japan_j_league",
       "soccer_japan_j2_league",
       "soccer_liga_mx",
       "soccer_mls",
