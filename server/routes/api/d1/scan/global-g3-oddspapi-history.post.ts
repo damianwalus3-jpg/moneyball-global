@@ -34,14 +34,17 @@ import {
 import { sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import {
   GLOBAL_G3_DISCOVERY_DELAY_MS,
+  getGlobalG3HistoricalFixturesPerStep,
+  GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
   GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS,
   sliceGlobalG3FixtureBatch,
+  sliceGlobalG3HistoricalBookmakerBatches,
   sliceGlobalG3TournamentBatch,
 } from "../../../../utils/d1-global-g3-import-policy";
 
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 const ODDS_HISTORY_START_AT = "2026-01-01T00:00:00.000Z";
-const PLAN_VERSION = 1;
+const PLAN_VERSION = 2;
 const PLAN_PREFIX = "oddspapi_g3_history_v1:";
 const MONTHLY_QUOTA_PREFIX = "oddspapi_bwin_be_monthly_";
 // Bounded step sizes are centralised in d1-global-g3-import-policy.ts.
@@ -101,6 +104,7 @@ type HistoricalImportPlan = {
     ambiguous_targets: number;
     unmatched_targets: number;
     historical_fixtures_queried: number;
+    historical_odds_requests: number;
     fixtures_with_triplets: number;
     quotes_saved: number;
     fixtures_without_triplets: number;
@@ -267,6 +271,8 @@ function publicProgress(
     unmatched_targets: plan?.stats.unmatched_targets ?? 0,
     historical_fixtures_total: plan?.fixtures.length ?? 0,
     historical_fixtures_queried: plan?.stats.historical_fixtures_queried ?? 0,
+    historical_odds_requests: plan?.stats.historical_odds_requests ?? 0,
+    historical_bookmakers_per_request: GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
     fixtures_with_triplets: plan?.stats.fixtures_with_triplets ?? 0,
     fixtures_without_triplets: plan?.stats.fixtures_without_triplets ?? 0,
     quotes_saved: plan?.stats.quotes_saved ?? importedRows,
@@ -548,6 +554,7 @@ export async function runGlobalG3HistoryAction(
           ambiguous_targets: 0,
           unmatched_targets: 0,
           historical_fixtures_queried: 0,
+          historical_odds_requests: 0,
           fixtures_with_triplets: 0,
           quotes_saved: 0,
           fixtures_without_triplets: 0,
@@ -642,40 +649,53 @@ export async function runGlobalG3HistoryAction(
     }
 
     if (plan.phase === "import") {
+      const bookmakerBatches = sliceGlobalG3HistoricalBookmakerBatches(plan.bookmaker_slugs);
+      if (!bookmakerBatches.length) throw new Error("ODDSPAPI_NO_BOOKMAKERS_AVAILABLE");
       const batchStartCursor = plan.fixture_cursor;
-      const batch = sliceGlobalG3FixtureBatch(plan.fixtures, batchStartCursor);
+      const fixturesPerStep = getGlobalG3HistoricalFixturesPerStep(plan.bookmaker_slugs.length);
+      const batch = sliceGlobalG3FixtureBatch(plan.fixtures, batchStartCursor, fixturesPerStep);
+      let historicalRequestsThisStep = 0;
       for (let index = 0; index < batch.length; index++) {
         const fixture = batch[index]!;
         const target = plan.targets.find(item => item.id === fixture.target_id);
         if (!target) throw new Error("ODDSPAPI_G3_TARGET_NOT_FOUND_IN_PLAN");
-        if (plan.stats.historical_fixtures_queried > 0) {
-          await delay(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS);
-        }
-        const payload = await fetchOddsPapiHistorical(
-          fixture.fixtureId,
-          plan.bookmaker_slugs,
-          apiKey,
-        );
-        plan.stats.historical_fixtures_queried++;
-        if (payload == null) {
-          plan.stats.fixtures_without_triplets++;
-        } else {
+        let fixtureHasTriplets = false;
+
+        // The free endpoint accepts at most three bookmakers per call. Query
+        // every bookmaker enabled on the account in sequential groups, respecting
+        // its per-key 3-second interval. Save each group immediately so a later
+        // timeout can safely resume without losing the completed bookmaker rows.
+        for (const bookmakerBatch of bookmakerBatches) {
+          if (historicalRequestsThisStep > 0) {
+            await delay(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS);
+          }
+          const payload = await fetchOddsPapiHistorical(
+            fixture.fixtureId,
+            bookmakerBatch,
+            apiKey,
+          );
+          historicalRequestsThisStep++;
+          plan.stats.historical_odds_requests++;
+
+          if (payload == null) continue;
           const quotes = parseOddsPapiHistoricalTriplets(
             payload,
             fixture.fixtureId,
             target.kickoff_at,
             plan.market,
-            plan.bookmaker_slugs,
+            bookmakerBatch,
           );
-          if (!quotes.length) {
-            plan.stats.fixtures_without_triplets++;
-          } else {
-            const capturedAt = new Date().toISOString();
-            const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
-            if (saved > 0) plan.stats.fixtures_with_triplets++;
-            plan.stats.quotes_saved += saved;
-          }
+          if (!quotes.length) continue;
+
+          fixtureHasTriplets = true;
+          const capturedAt = new Date().toISOString();
+          const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
+          plan.stats.quotes_saved += saved;
         }
+
+        plan.stats.historical_fixtures_queried++;
+        if (fixtureHasTriplets) plan.stats.fixtures_with_triplets++;
+        else plan.stats.fixtures_without_triplets++;
         plan.fixture_cursor = batchStartCursor + index + 1;
         await savePlan(db, dataset, plan, "active");
       }
