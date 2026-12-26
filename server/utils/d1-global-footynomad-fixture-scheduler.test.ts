@@ -125,7 +125,7 @@ describe("scheduled GLOBAL FootyNomad seven-day fixture persistence", () => {
       ODDS: oddsDb,
     }, Date.parse("2026-12-26T20:30:00.000Z"));
 
-    expect(result).toMatchObject({
+    expect(result, JSON.stringify(result)).toMatchObject({
       status: "complete",
       window_day_start: "2026-12-26",
       window_day_end_exclusive: "2027-01-02",
@@ -147,8 +147,14 @@ describe("scheduled GLOBAL FootyNomad seven-day fixture persistence", () => {
   it("does not claim a slot twice after a saved scheduler state", async () => {
     const saved = JSON.stringify({ slot: Math.floor(Date.parse("2026-12-26T20:30:00.000Z") / (2 * 60 * 60 * 1000)), fixtures_inserted: 7 });
     const db = {
-      prepare() {
-        return d1Statement([], { last_id: saved });
+      prepare(sql: string) {
+        if (sql.includes("SELECT id FROM app_users")) {
+          return d1Statement([{ id: "owner-a" }]);
+        }
+        if (sql.includes("SELECT last_id FROM moneyball_import_state")) {
+          return d1Statement([], { last_id: saved });
+        }
+        return d1Statement();
       },
     } as unknown as D1DatabaseBinding;
     const result = await runD1ScheduledGlobalFootyNomadFixtureStep({
