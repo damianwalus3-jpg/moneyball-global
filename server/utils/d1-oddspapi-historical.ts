@@ -103,9 +103,10 @@ export function selectOddsPapiFullTime1X2Market(value: unknown): OddsPapiHistori
 
 /**
  * Reconstruct only a complete pre-kickoff 1/X/2 board for one bookmaker.
- * Each outcome uses its latest active price-change record strictly before the
- * scheduled kickoff and no earlier than 14 days before kickoff. Inactive rows
- * represent suspended/retired prices and must never be treated as closing odds.
+ * Each outcome uses its latest price-change record not explicitly marked
+ * inactive, strictly before scheduled kickoff. The archive begins in January
+ * 2026; a price may remain unchanged for more than 14 days and still be the
+ * last observable pre-kickoff quote.
  */
 export function parseOddsPapiHistoricalTriplets(
   payload: unknown,
@@ -120,7 +121,6 @@ export function parseOddsPapiHistoricalTriplets(
   if (!bookmakers) return [];
   const kickoff = Date.parse(kickoffAt);
   if (!Number.isFinite(kickoff)) return [];
-  const minTime = kickoff - 14 * 24 * 60 * 60 * 1000;
   const allowed = new Set(allowedBookmakerSlugs.map(value => value.trim().toLowerCase()).filter(Boolean));
   if (!allowed.size || !market.marketId) return [];
 
@@ -158,7 +158,6 @@ export function parseOddsPapiHistoricalTriplets(
       })).filter(item =>
         item.item["active"] !== false &&
         Number.isFinite(item.timestamp) &&
-        item.timestamp >= minTime &&
         item.timestamp < kickoff,
       ).sort((a, b) => a.timestamp - b.timestamp);
       const latest = eligible[eligible.length - 1];
