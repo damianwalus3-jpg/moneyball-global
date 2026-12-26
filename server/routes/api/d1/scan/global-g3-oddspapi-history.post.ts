@@ -22,6 +22,7 @@ import {
   oddsPapiRequestUrl,
   redactOddsPapiSecret,
   resolveOddsPapiAccountAccess,
+  selectGlobalG3HistoricalBookmakers,
 } from "../../../../utils/d1-oddspapi";
 import {
   selectOddsPapiFullTime1X2Market,
@@ -501,25 +502,7 @@ export async function runGlobalG3HistoryAction(
       if (!account.is_free_plan) {
         throw new Error("ODDSPAPI_PAID_PLAN_NOT_ALLOWED");
       }
-      const belgianAlternatives = new Set([
-        "unibet.be",
-        "betfirst.be",
-        "bingoal.be",
-        "betcenter.be",
-        "goldenpalacesports.be",
-        "napoleonsports.be",
-      ]);
-      const priority = (slug: string) => {
-        const value = slug.toLowerCase();
-        if (value === "bwin.be") return 0;
-        if (belgianAlternatives.has(value)) return 1;
-        if (value === "pinnacle") return 2;
-        if (value === "bet365") return 3;
-        return 4;
-      };
-      const bookmakerSlugs = account.bookmaker_slugs.slice().sort((a,b) =>
-        priority(a)-priority(b) || a.localeCompare(b)
-      ).slice(0, 3);
+      const bookmakerSlugs = selectGlobalG3HistoricalBookmakers(account.bookmaker_slugs);
       if (!bookmakerSlugs.length) throw new Error("ODDSPAPI_NO_BOOKMAKERS_AVAILABLE");
 
       await reserveOddsPapiMonthlyRequest(db, account);
