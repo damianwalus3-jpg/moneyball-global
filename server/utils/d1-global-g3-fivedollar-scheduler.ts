@@ -157,97 +157,14 @@ async function readProgress(response: Response): Promise<ImportProgress> {
  * coupons, settlements, wallet entries or EUROPA data.
  */
 export async function runD1ScheduledGlobalG3FiveDollarStep(
-  env: D1WorkerEnv,
+  _env: D1WorkerEnv,
 ): Promise<Record<string, unknown>> {
-  const db = env.DB;
-  const oddsDb = env.ODDS;
-  const apiKey = env.FIVEDOLLARFOOTBALL_API_KEY ?? "";
-  if (!db || !oddsDb) return { status: "skipped", reason: "D1_BINDING_UNAVAILABLE" };
-  if (!apiKey.trim()) return { status: "skipped", reason: "FIVEDOLLAR_API_KEY_NOT_CONFIGURED" };
-
-  let ownerId = "";
-  try {
-    const owners = await db.prepare(
-      "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
-    ).all<{ id: string }>();
-    const activeOwners = owners.results ?? [];
-    if (activeOwners.length !== 1 || !activeOwners[0]?.id) {
-      return {
-        status: "skipped",
-        reason: activeOwners.length === 0 ? "NO_ACTIVE_OWNER" : "SINGLE_OWNER_SAFETY_GUARD",
-        active_owners_seen: activeOwners.length,
-      };
-    }
-
-    ownerId = activeOwners[0].id;
-    const statusResponse = await runGlobalG3FiveDollarHistoryAction(
-      db, oddsDb, ownerId, apiKey, "status",
-    );
-    const status = await readProgress(statusResponse);
-    if (!statusResponse.ok || status.ok !== true) {
-      return await persistDiagnostic(db, ownerId, {
-        status: "blocked",
-        phase: status.phase ?? "unknown",
-        reason: status.error ?? "FIVEDOLLAR_G3_STATUS_FAILED",
-      });
-    }
-    if (status.phase === "complete" || status.status === "complete") {
-      return await persistDiagnostic(db, ownerId, {
-        status: "complete",
-        phase: "complete",
-        targets: Number(status.targets ?? 0),
-        matched_targets: Number(status.matched_targets ?? 0),
-        historical_fixtures_queried: Number(status.historical_fixtures_queried ?? 0),
-        historical_fixtures_total: Number(status.historical_fixtures_total ?? 0),
-        quotes_saved: Number(status.quotes_saved ?? 0),
-      });
-    }
-
-    const action = selectFiveDollarScheduledImportAction(status);
-    if (!action) {
-      return await persistDiagnostic(db, ownerId, {
-        status: "skipped",
-        phase: status.phase ?? "unknown",
-        reason: "FIVEDOLLAR_G3_STATUS_NOT_ACTIONABLE",
-      });
-    }
-
-    const actionResponse = await runGlobalG3FiveDollarHistoryAction(
-      db, oddsDb, ownerId, apiKey, action,
-    );
-    const progress = await readProgress(actionResponse);
-    if (!actionResponse.ok || progress.ok !== true) {
-      return await persistDiagnostic(db, ownerId, {
-        status: "blocked",
-        action,
-        phase: progress.phase ?? status.phase ?? "unknown",
-        reason: progress.error ?? "FIVEDOLLAR_G3_STEP_FAILED",
-      });
-    }
-    return await persistDiagnostic(db, ownerId, {
-      status: progress.phase === "complete" ? "complete" : action === "initialize" ? "initialized" : "progress",
-      action,
-      phase: progress.phase ?? "unknown",
-      targets: Number(progress.targets ?? 0),
-      pages_queried: Number(progress.pages_queried ?? 0),
-      pages_total: Number(progress.pages_total ?? 0),
-      provider_fixtures_seen: Number(progress.provider_fixtures_seen ?? 0),
-      matched_targets: Number(progress.matched_targets ?? 0),
-      historical_fixtures_queried: Number(progress.historical_fixtures_queried ?? 0),
-      historical_fixtures_total: Number(progress.historical_fixtures_total ?? 0),
-      quotes_saved: Number(progress.quotes_saved ?? 0),
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : "FIVEDOLLAR_G3_SCHEDULED_STEP_FAILED";
-    const reason = safeCode(detail) ?? "FIVEDOLLAR_G3_SCHEDULED_STEP_FAILED";
-    if (ownerId) {
-      return await persistDiagnostic(db, ownerId, {
-        status: "failed",
-        phase: "unknown",
-        reason,
-      });
-    }
-    console.error("[moneyball-global-g3-fivedollar-scheduled]", reason);
-    return { status: "failed", reason };
-  }
+  // Egypt and all Egyptian domestic competitions are excluded from GLOBAL.
+  // Keep this hard stop in the scheduler so no future cron wiring can call
+  // 5Dollar Community or write Egypt market evidence by accident.
+  return {
+    status: "disabled",
+    reason: "GLOBAL_COUNTRY_EXCLUDED_BY_POLICY",
+    country: "Egypt",
+  };
 }
