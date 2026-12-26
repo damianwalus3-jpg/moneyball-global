@@ -111,12 +111,8 @@ export function canBootstrapGlobalG6(value: unknown): boolean {
   const counts = parseCounts(value);
   if (!counts || counts.global_official_coupons_total !== 0 ||
       counts.global_active_coupons !== 0 || counts.global_terminal_coupons !== 0) return false;
-  return (
-    counts.global_return_finance_mismatches_24h === 0 &&
-    counts.global_stake_finance_mismatches_24h === 0 &&
-    counts.global_wallet_balance_mismatches_24h === 0 &&
-    counts.global_wallet_balance_missing_24h === 0 &&
-    counts.global_duplicate_return_coupons_24h === 0 &&
-    counts.global_lost_coupons_with_return_24h === 0
-  );
+  // A bootstrap may run only from a genuinely unused, clean ledger state.
+  // Every aggregate activity counter must still be zero; checking only wallet
+  // mismatches could otherwise admit stale or partially classified activity.
+  return REQUIRED_COUNT_FIELDS.every(field => counts[field] === 0);
 }
