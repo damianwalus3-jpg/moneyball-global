@@ -48,7 +48,9 @@ function brusselsDay(date: Date): string {
   const year = part("year");
   const month = part("month");
   const day = part("day");
-  if (!/^\\d{4}$/.test(year) || !/^\\d{2}$/.test(month) || !/^\\d{2}$/.test(day)) {
+  const isDigits = (value: string, length: number) =>
+    value.length === length && [...value].every(character => character >= "0" && character <= "9");
+  if (!isDigits(year, 4) || !isDigits(month, 2) || !isDigits(day, 2)) {
     throw new Error("GLOBAL_G4_BRUSSELS_DATE_FORMAT_INVALID");
   }
   return year + "-" + month + "-" + day;
