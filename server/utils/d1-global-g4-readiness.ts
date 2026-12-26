@@ -6,6 +6,7 @@ import {
 } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 import { isFutureBrusselsKickoffWithinDays } from "../../src/lib/time";
+import { isUpcomingPreMatchFixture } from "./api-football-team-matching";
 
 export interface D1GlobalG4QuoteRow extends Record<string, unknown> {
   id: string;
@@ -72,7 +73,7 @@ export function evaluateD1GlobalG4Readiness(
   const nowMs = now.getTime();
   const valid: D1GlobalG4QuoteRow[] = [];
   let rejected = 0;
-  const futureStatus = new Set(["scheduled", "ns", "not_started", "tbd", "time_to_be_defined"]);
+  
   for (const row of rows) {
     const country = String(row.country ?? "").trim();
     const competition = String(row.competition ?? "").trim();
@@ -88,7 +89,7 @@ export function evaluateD1GlobalG4Readiness(
       !isExcludedSeniorTeam(home) && !isExcludedSeniorTeam(away) &&
       Number.isFinite(kickoff) && kickoff > nowMs &&
       isFutureBrusselsKickoffWithinDays(String(row.kickoff_at), nowMs, 7) &&
-      futureStatus.has(String(row.match_status ?? "").trim().toLowerCase()));
+      isUpcomingPreMatchFixture(row.match_status, row.kickoff_at));
     const quote = {
       provider: row.provider,
       bookmaker: row.bookmaker,
