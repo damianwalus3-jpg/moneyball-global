@@ -1,6 +1,9 @@
 -- READ-ONLY G4 production audit input from the dedicated ODDS database.
 -- The result contains no owner identifiers. Quote rows are joined to the exact
 -- canonical D1 match row already selected by the quote importer.
+-- This UTC predicate is deliberately a one-day superset on the left and an
+-- eight-day superset on the right. The audit code applies the exact seven
+-- Europe/Brussels calendar dates, avoiding SQLite's UTC/localtime DST ambiguity.
 SELECT
   o.id AS quote_id,
   o.provider,
@@ -37,5 +40,5 @@ WHERE o.captured_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')
   AND o.bookmaker IS NOT NULL AND TRIM(o.bookmaker) <> ''
   AND o.provider_fixture_id IS NOT NULL AND TRIM(o.provider_fixture_id) <> ''
   AND m.kickoff_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
-  AND m.kickoff_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 day')
+  AND m.kickoff_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+8 days')
 ORDER BY m.kickoff_at ASC, o.captured_at DESC, o.id DESC;
