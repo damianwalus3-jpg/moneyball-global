@@ -592,7 +592,20 @@ function Mecze(){
   toast.success("Źródło Footiqo ustawione. Pobierz CSV z tej ligi i wróć, aby zaimportować plik.");
  }
 
- async function importGlobalG3ManualCsv(){
+ function configureBetDoneArchive(sourceUrl:string){
+  setG3CsvProvider("Bet-Done CSV");
+  setG3CsvBookmaker("Bet-Done closing line");
+  setG3CsvSourceUrl(sourceUrl);
+  setG3CsvSourceCountry("");
+  setG3CsvSourceCompetition("");
+  setG3CsvTimeKind("closing_before_kickoff");
+  setG3CsvClosingConfirmed(true);
+  setG3CsvFile(null);
+  setG3CsvImportResult(null);
+  toast.success("Źródło Bet-Done ustawione. Pobierz CSV dla wybranego roku i wróć, aby zaimportować plik.");
+}
+
+async function importGlobalG3ManualCsv(){
   if(g3CsvImportBusy)return;
   if(!g3CsvFile){toast.error("Wybierz ręcznie pobrany plik CSV.");return;}
   if(g3CsvFile.size>4*1024*1024){toast.error("Plik CSV przekracza limit 4 MB.");return;}
@@ -973,7 +986,25 @@ function Mecze(){
        <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/japan-j1-league/" target="_blank" rel="noreferrer" onClick={()=>configureFootiqoArchive("https://footiqo.com/database/leagues/japan-j1-league/")}>Japan · J1 League</a>
        <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/mexico-liga-mx/" target="_blank" rel="noreferrer" onClick={()=>configureFootiqoArchive("https://footiqo.com/database/leagues/mexico-liga-mx/")}>Mexico · Liga MX</a>
       </div>
-      <p className="mt-2 text-[10px] leading-4 text-warning">Eksport musi wykonać użytkownik ręcznie przez normalny przycisk strony. Regulamin Footiqo zabrania automatycznego scrapowania i automatycznych pobrań CSV. Ta aplikacja nie pobiera plików z Footiqo. Pliki służą wyłącznie do prywatnej analizy w ramach licencji.</p>
+      <p className="mt-2 text-[10px] leading-4 text-warning">Eksport wykonuj ręcznie na stronie Bet-Done. Dane katalogu kończą się obecnie na sezonie 2025; importer dopasuje tylko mecze z identycznym krajem, rozgrywkami, datą i kolejnością gospodarzy/gości. Egipt nie jest dodany.</p>
+     </div>
+     <div className="mt-3 rounded-lg bg-muted/30 p-3">
+      <div className="text-xs font-semibold">Bet-Done · darmowe archiwalne kursy zamknięcia 1/X/2</div>
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Kliknięcie ligi ustawia dostawcę i bukmachera w formularzu poniżej. Na stronie wybierz rok, użyj zwykłego przycisku CSV, a następnie wróć i wskaż pobrany plik.</p>
+      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/ethiopia-ethiopian-premier-league" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/ethiopia-ethiopian-premier-league")}>Ethiopia · Premier League</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/morocco-botola-pro" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/morocco-botola-pro")}>Morocco · Botola Pro</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/morocco-botola-pro-2" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/morocco-botola-pro-2")}>Morocco · Botola 2</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/iran-persian-gulf-pro-league" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/iran-persian-gulf-pro-league")}>Iran · Persian Gulf Pro League</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/iran-azadegan-league" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/iran-azadegan-league")}>Iran · Azadegan League</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/bahrain-bahraini-premier-league" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/bahrain-bahraini-premier-league")}>Bahrain · Premier League</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/ghana-ghana-premier-league" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/ghana-ghana-premier-league")}>Ghana · Premier League</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/jamaica-jamaica-premier-league" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/jamaica-jamaica-premier-league")}>Jamaica · Premier League</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/mauritania-mauritania-super-d1" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/mauritania-mauritania-super-d1")}>Mauritania · Super D1</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/thailand-thai-league-1" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/thailand-thai-league-1")}>Thailand · League 1</a>
+       <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/thailand-thai-league-2" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/thailand-thai-league-2")}>Thailand · League 2</a>
+      </div>
+      <p className="mt-2 text-[10px] leading-4 text-warning">Źródła obejmują archiwa do 2025 r. i nie zawierają wszystkich lig GLOBAL. Nie podmieniamy nazw rozgrywek ani nie dopasowujemy podobnych par drużyn na siłę.</p>
      </div>
      <div className="mt-3 grid gap-2 sm:grid-cols-2">
       <label className="text-xs">Dostawca / archiwum
