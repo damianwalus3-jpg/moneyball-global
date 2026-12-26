@@ -121,6 +121,32 @@ async function saveSchedulerState(
     provider_fixtures: Number(state["provider_fixtures"] ?? 0),
     fixtures_with_quotes: Number(state["fixtures_with_quotes"] ?? 0),
     provider_status: String(state["provider_status"] ?? "").slice(0, 40) || null,
+    bookmaker_names: Array.isArray(state["bookmaker_names"])
+      ? (state["bookmaker_names"] as unknown[]).map(value => String(value).slice(0, 80)).slice(0, 20)
+      : [],
+    available_soccer_sport_catalog: Array.isArray(state["available_soccer_sport_catalog"])
+      ? (state["available_soccer_sport_catalog"] as unknown[]).slice(0, 150).map(value => {
+          const item = value && typeof value === "object" ? value as Record<string, unknown> : {};
+          return {
+            key: String(item["key"] ?? "").slice(0, 100),
+            title: String(item["title"] ?? "").slice(0, 100),
+          };
+        }).filter(item => /^soccer_[a-z0-9_]{2,100}$/.test(item.key))
+      : [],
+    unsupported_scopes: Array.isArray(state["unsupported_scopes"])
+      ? (state["unsupported_scopes"] as unknown[]).slice(0, 60).map(value => {
+          const item = value && typeof value === "object" ? value as Record<string, unknown> : {};
+          return {
+            country: String(item["country"] ?? "").slice(0, 80),
+            competition: String(item["competition"] ?? "").slice(0, 100),
+            fixture_count: Math.max(0, Math.min(1200, Number(item["fixture_count"] ?? 0))),
+            reason: item["reason"] === "sport_not_active" ? "sport_not_active" : "competition_not_mapped",
+            candidate_sport_keys: Array.isArray(item["candidate_sport_keys"])
+              ? item["candidate_sport_keys"].map(key => String(key).slice(0, 100)).slice(0, 8)
+              : [],
+          };
+        })
+      : [],
     error: String(state["error"] ?? "").slice(0, 120) || null,
     updated_at: updatedAt,
   };
@@ -261,6 +287,9 @@ export async function runD1ScheduledGlobalPropLineOddsStep(
       quotes_saved: stats.quotes_saved,
       provider_fixtures: stats.provider_fixtures,
       fixtures_with_quotes: stats.fixtures_with_quotes,
+      bookmaker_names: stats.bookmaker_names,
+      available_soccer_sport_catalog: stats.available_soccer_sport_catalog,
+      unsupported_scopes: stats.unsupported_scopes,
       provider_status: stats.status,
       error: stats.error ?? null,
       request_ceiling_per_slot: PROP_LINE_REQUESTS_PER_SLOT_CEILING,
