@@ -1079,7 +1079,7 @@ export default defineHandler(async(event)=>{
     nowMs,
     lastStartedAt:latest?.started_at??null,
   });
-  // The actual scan request is serverless; a ten-minute stale lease left
+  // The actual scan request is serverless; a three-minute stale lease left
   // Android users blocked long after a timed-out request had already stopped.
   // Recover expired rows, then acquire the new lease atomically so concurrent
   // taps cannot both start the same owner/scope/day scan.
@@ -1095,7 +1095,7 @@ export default defineHandler(async(event)=>{
   if (latest?.status === "started" && (!Number.isFinite(last) || nowMs - last >= MONEYBALL_SCAN_STALE_LOCK_MS)) {
     const recovered = await db.prepare(
       "UPDATE scan_runs SET status='failed',completed_at=?,notes=? " +
-      "WHERE owner_id=? AND scan_date=? AND source=? AND status='started' AND started_at<?",
+      "WHERE owner_id=? AND scan_date=? AND source=? AND status='started' AND started_at<=?",
     ).bind(
       new Date(nowMs).toISOString(),
       "Recovered stale serverless scan lease after " + Math.round(MONEYBALL_SCAN_STALE_LOCK_MS / 1000) + " seconds; no active request remained.",
