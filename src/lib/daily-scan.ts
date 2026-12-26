@@ -87,7 +87,9 @@ export function shouldUseIndependentGlobalOdds(input: {
 
 /** API-Football pre-match odds are refreshed every three hours; keep the active GLOBAL view on that cadence. */
 export const GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS = 3 * 60 * 60 * 1000;
-export const GLOBAL_DAILY_SCAN_STALE_STARTED_MS = 10 * 60 * 1000;
+/** A serverless D1 scan must finish or fail within this lease; expired starts are recovered before retry. */
+export const MONEYBALL_SCAN_STALE_LOCK_MS = 3 * 60 * 1000;
+export const GLOBAL_DAILY_SCAN_STALE_STARTED_MS = MONEYBALL_SCAN_STALE_LOCK_MS;
 
 export interface GlobalDailyScanIdentity {
   global_scan_today?: {
@@ -100,7 +102,7 @@ export interface GlobalDailyScanIdentity {
 /**
  * Refresh GLOBAL only while its scope is active in the signed-in browser.
  * A missing same-day GLOBAL scan is due immediately. Running scans get a
- * ten-minute lease before the browser may retry/resume; completed or failed
+ * three-minute lease before the browser may retry/resume; completed or failed
  * scans are refreshed at the provider's three-hour odds cadence.
  */
 export function shouldRunGlobalDailyScan(
