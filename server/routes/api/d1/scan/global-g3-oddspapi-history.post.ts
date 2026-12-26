@@ -21,6 +21,7 @@ import {
   isOddsPapiKeyConfigured,
   oddsPapiRequestUrl,
   oddsPapiErrorDetail,
+  oddsPapiRateLimitRetryMs,
   redactOddsPapiSecret,
   resolveOddsPapiAccountAccess,
   rankGlobalG3HistoricalBookmakers,
@@ -28,6 +29,8 @@ import {
 import {
   selectOddsPapiFullTime1X2Market,
   parseOddsPapiHistoricalTriplets,
+  buildOddsPapiSettledFixturesPath,
+  isOddsPapiSettledSoccerFixture,
   type OddsPapiHistoricalFixture,
   type OddsPapiHistoricalMarketDefinition,
 } from "../../../../utils/d1-oddspapi-historical";
@@ -35,8 +38,12 @@ import { sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/a
 import {
   GLOBAL_G3_DISCOVERY_DELAY_MS,
   getGlobalG3HistoricalFixturesPerStep,
+  getNextGlobalG3DiscoveryAt,
+  isGlobalG3DiscoveryStepDue,
+  canRunNextGlobalG3HistoricalBookmakerCall,
   GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
   GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS,
+  GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP,
   sliceGlobalG3FixtureBatch,
   sliceGlobalG3HistoricalBookmakerBatches,
   sliceGlobalG3TournamentBatch,
@@ -163,14 +170,19 @@ async function fetchOddsPapiHistorical(
   });
   if (response.status === 404) return null;
   const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok || payload == null) {
-    const detail = redactOddsPapiSecret(
-      oddsPapiErrorDetail(payload),
-      apiKey,
-    );
-    throw new Error("ODDSPAPI_HISTORICAL_HTTP_" + response.status + ": " + detail.slice(0, 180));
+  if (response.ok && payload != null) return payload;
+
+  // Do not retry inline: one cron step has a strict 18-call network budget.
+  // Leave the bookmaker cursor unchanged; the next scheduled slot resumes it.
+  const retryMs = response.status === 429 ? oddsPapiRateLimitRetryMs(payload) : null;
+  const detail = redactOddsPapiSecret(
+    oddsPapiErrorDetail(payload),
+    apiKey,
+  );
+  if (retryMs !== null) {
+    throw new Error("ODDSPAPI_HISTORICAL_RATE_LIMITED_RETRY_MS_" + retryMs);
   }
-  return payload;
+  throw new Error("ODDSPAPI_HISTORICAL_HTTP_" + response.status + ": " + detail.slice(0, 180));
 }
 
 function delay(milliseconds: number): Promise<void> {
@@ -275,6 +287,9 @@ function publicProgress(
     historical_fixtures_queried: plan?.stats.historical_fixtures_queried ?? 0,
     historical_odds_requests: plan?.stats.historical_odds_requests ?? 0,
     historical_bookmakers_per_request: GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
+    historical_bookmaker_batches_total: plan ? sliceGlobalG3HistoricalBookmakerBatches(plan.bookmaker_slugs).length : 0,
+    historical_bookmaker_batch_cursor: plan?.bookmaker_batch_cursor ?? 0,
+    historical_requests_per_step_limit: GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP,
     fixtures_with_triplets: plan?.stats.fixtures_with_triplets ?? 0,
     fixtures_without_triplets: plan?.stats.fixtures_without_triplets ?? 0,
     quotes_saved: plan?.stats.quotes_saved ?? importedRows,
@@ -328,11 +343,9 @@ function targetFixturesForTournament(
   tournamentName: string,
 ): Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> {
   const output: Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> = [];
-  const eligible = fixtures.filter(item =>
-    Number(item["sportId"]) === 10 &&
-    Number(item["statusId"]) === 2 &&
-    item["hasOdds"] === true,
-  );
+  // Finished fixtures report hasOdds=false because that flag describes
+  // the current/live board, not the retained historical price archive.
+  const eligible = fixtures.filter(isOddsPapiSettledSoccerFixture);
   for (const target of targets) {
     if (!sameFixtureCompetitionScope(target, categoryName, tournamentName)) continue;
     for (const item of eligible) {
@@ -406,6 +419,15 @@ async function writeHistoricalQuotes(
       mappedMarket: "1X2",
       mappedSelection: quote.selection,
     });
+    const closingBatchId = await stableOddsQuoteId({
+      provider: "OddsPapi-Historical-Closing",
+      fixtureId: target.owner_id + ":" + fixture.fixtureId,
+      bookmaker: quote.bookmakerSlug,
+      marketGroupId: quote.marketId,
+      marketId: "full-time-1x2",
+      mappedMarket: "1X2",
+      mappedSelection: "CLOSE",
+    });
     values.push([
       id, target.owner_id, target.id, "OddsPapi-Historical", fixture.fixtureId,
       quote.bookmaker, "soccer", quote.marketId, quote.marketId, quote.marketName,
@@ -415,8 +437,19 @@ async function writeHistoricalQuotes(
         fixtureId: fixture.fixtureId,
         target_match_id: target.id,
         source: "OddsPapi /v4/historical-odds",
+        source_url: "https://oddspapi.io/en/docs/get-historical-odds",
+        source_endpoint: "GET /v4/historical-odds",
+        provider_fixture_status: "finished",
+        import_method: "oddspapi_historical_api",
+        price_time_kind: "closing_before_kickoff",
+        closing_before_kickoff_verified: true,
+        closing_batch_id: closingBatchId,
+        odds_stage: "closing",
+        source_cutoff: "scheduled_kickoff",
         marketId: quote.marketId,
         outcomeId: quote.outcomeId,
+        price_timestamp: quote.priceTimestamp,
+        bookmaker: quote.bookmakerSlug,
         price: quote.rawPrice,
         imported_at: capturedAt,
       }),
@@ -576,6 +609,21 @@ export async function runGlobalG3HistoryAction(
     // The historical-odds endpoint is free; only discovery calls need quota access.
     let access: ReturnType<typeof resolveOddsPapiAccountAccess> = null;
     if (plan.phase === "discover") {
+      // /fixtures consumes the 250/month free-plan request budget. After
+      // the first tournament, only discover one additional league per 4h slot.
+      // /account and /historical-odds are unmetered and remain available.
+      const lastDiscoveryAt = plan.updated_at;
+      if (
+        plan.stats.tournaments_queried > 0 &&
+        !isGlobalG3DiscoveryStepDue(lastDiscoveryAt, Date.now())
+      ) {
+        return jsonResponse({
+          ok: true,
+          ...publicProgress(plan, stored.status, true),
+          next_discovery_at: getNextGlobalG3DiscoveryAt(lastDiscoveryAt),
+          note: "Darmowy limit jest chroniony: następna liga zostanie wyszukana po czterogodzinnym odstępie.",
+        });
+      }
       const accountPayload = await fetchOddsPapi("/account", apiKey);
       access = resolveOddsPapiAccountAccess(accountPayload);
       if (!access) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
@@ -590,9 +638,7 @@ export async function runGlobalG3HistoryAction(
         await reserveOddsPapiMonthlyRequest(db, access);
         await delay(PROVIDER_DELAY_MS);
         const fixturePayload = await fetchOddsPapi(
-          "/fixtures?tournamentId=" + encodeURIComponent(String(tournament.tournamentId)) +
-          "&statusId=2&hasOdds=true&bookmakers=" + encodeURIComponent(plan.bookmaker_slugs.join(",")) +
-          "&language=en",
+          buildOddsPapiSettledFixturesPath(tournament.tournamentId),
           apiKey,
         );
         const fixtures = providerList(fixturePayload);
@@ -660,6 +706,7 @@ export async function runGlobalG3HistoryAction(
       const batch = sliceGlobalG3FixtureBatch(plan.fixtures, batchStartCursor, fixturesPerStep);
       let historicalRequestsThisStep = 0;
       for (let index = 0; index < batch.length; index++) {
+        if (!canRunNextGlobalG3HistoricalBookmakerCall(historicalRequestsThisStep)) break;
         const fixture = batch[index]!;
         const target = plan.targets.find(item => item.id === fixture.target_id);
         if (!target) throw new Error("ODDSPAPI_G3_TARGET_NOT_FOUND_IN_PLAN");
@@ -672,6 +719,7 @@ export async function runGlobalG3HistoryAction(
         // every bookmaker enabled on the account in sequential groups, respecting
         // its per-key 3-second interval. Persist the bookmaker cursor after every
         // successful call, so Cloudflare retries resume at the next group.
+        let fixtureBookmakerBatchesComplete = true;
         for (let bookmakerIndex = firstBookmakerBatch;
           bookmakerIndex < bookmakerBatches.length;
           bookmakerIndex++) {
@@ -705,7 +753,16 @@ export async function runGlobalG3HistoryAction(
           plan.bookmaker_batch_cursor = bookmakerIndex + 1;
           plan.bookmaker_batch_has_triplets = fixtureHasTriplets;
           await savePlan(db, dataset, plan, "active");
+          if (
+            !canRunNextGlobalG3HistoricalBookmakerCall(historicalRequestsThisStep) &&
+            bookmakerIndex + 1 < bookmakerBatches.length
+          ) {
+            // Resume this fixture at the next bookmaker group on the next Cron slot.
+            fixtureBookmakerBatchesComplete = false;
+            break;
+          }
         }
+        if (!fixtureBookmakerBatchesComplete) break;
 
         // Every bookmaker group for this fixture has completed. Advance the
         // fixture cursor and reset its child cursor as one persisted checkpoint.

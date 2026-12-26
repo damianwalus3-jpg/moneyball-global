@@ -14,7 +14,23 @@ import {
   calculateOddsPapiMonthlyAppRequestLimit,
   redactOddsPapiSecret,
   oddsPapiErrorDetail,
+  oddsPapiRateLimitRetryMs,
 } from "./d1-oddspapi";
+
+describe("OddsPapi provider error decoding", () => {
+  it("extracts retryMs for transient RATE_LIMITED responses but not monthly quota exhaustion", () => {
+    expect(oddsPapiRateLimitRetryMs({
+      error: { code: "RATE_LIMITED", message: "Too many calls", retryMs: 3500 },
+    })).toBe(3500);
+    expect(oddsPapiRateLimitRetryMs({
+      error: { code: "REQUEST_LIMIT_EXCEEDED", retryMs: 3500 },
+    })).toBeNull();
+    expect(oddsPapiRateLimitRetryMs({
+      error: { code: "RATE_LIMITED", retryMs: 120_001 },
+    })).toBeNull();
+    expect(oddsPapiRateLimitRetryMs(null)).toBeNull();
+  });
+});
 
 describe("OddsPapi fixture odds coverage", () => {
   it("accepts only explicit soccer fixtures with bookmaker odds", () => {

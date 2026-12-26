@@ -1,5 +1,25 @@
 import { mapOddsPapiSelection } from "./d1-oddspapi";
 
+/**
+ * OddsPapi's live hasOdds flag becomes false after a fixture is settled.
+ * The free historical endpoint still serves finished fixture histories.
+ */
+export function isOddsPapiSettledSoccerFixture(value: unknown): boolean {
+  const item = object(value);
+  return item !== null &&
+    Number(item["sportId"]) === 10 &&
+    Number(item["statusId"]) === 2;
+}
+
+/** Build the settled-fixture discovery request without live hasOdds/bookmaker filters. */
+export function buildOddsPapiSettledFixturesPath(tournamentId: number): string {
+  if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0) {
+    throw new Error("ODDSPAPI_INVALID_TOURNAMENT_ID");
+  }
+  return "/fixtures?tournamentId=" + encodeURIComponent(String(tournamentId)) +
+    "&statusId=2&language=en";
+}
+
 export interface OddsPapiHistoricalMarketDefinition {
   [key: string]: unknown;
   marketId: string;
@@ -83,10 +103,11 @@ export function selectOddsPapiFullTime1X2Market(value: unknown): OddsPapiHistori
 
 /**
  * Reconstruct only a complete pre-kickoff 1/X/2 board for one bookmaker.
- * Each outcome uses its latest price-change record no later than kickoff and
- * no earlier than 14 days before kickoff. The provider's active flag describes
- * current availability, not historical availability at createdAt, so it is
- * retained as source metadata and never used to rewrite the historical price.
+ * Each outcome uses its latest price-change record strictly before scheduled
+ * kickoff. The API's active flag describes current availability, not whether
+ * the archived price was active at createdAt; do not filter history by it.
+ * The archive begins in January 2026 and a price can remain unchanged for
+ * more than 14 days while still being the last observable pre-kickoff quote.
  */
 export function parseOddsPapiHistoricalTriplets(
   payload: unknown,
@@ -101,7 +122,6 @@ export function parseOddsPapiHistoricalTriplets(
   if (!bookmakers) return [];
   const kickoff = Date.parse(kickoffAt);
   if (!Number.isFinite(kickoff)) return [];
-  const minTime = kickoff - 14 * 24 * 60 * 60 * 1000;
   const allowed = new Set(allowedBookmakerSlugs.map(value => value.trim().toLowerCase()).filter(Boolean));
   if (!allowed.size || !market.marketId) return [];
 
@@ -138,8 +158,7 @@ export function parseOddsPapiHistoricalTriplets(
         timestamp: Date.parse(String(item["createdAt"] ?? "")),
       })).filter(item =>
         Number.isFinite(item.timestamp) &&
-        item.timestamp >= minTime &&
-        item.timestamp <= kickoff,
+        item.timestamp < kickoff,
       ).sort((a, b) => a.timestamp - b.timestamp);
       const latest = eligible[eligible.length - 1];
       if (!latest) continue;
