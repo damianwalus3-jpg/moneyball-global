@@ -154,20 +154,21 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(48));
   });
 
-  it("accepts a null active flag because the provider documents it as a valid price state", () => {
+  it("rejects missing or null active flags instead of treating them as tradeable closing prices", () => {
     const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
       home: [{ ...historyPrice(2.0, 24), active: null }],
       draw: [{ ...historyPrice(3.0, 23.8), active: null }],
       away: [{ ...historyPrice(4.0, 23.6), active: null }],
     }), "id-fixture-1", kickoff, market, ["bwin.be"]);
-    expect(quotes).toHaveLength(3);
+    expect(quotes).toHaveLength(0);
   });
 
-  it("uses the last pre-kickoff price even when its current active flag is false", () => {
+  it("uses the last active pre-kickoff price and skips a newer inactive snapshot", () => {
     const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
-      home: [historyPrice(2.0, 48), historyPrice(2.1, 24, false)],
+      home: [historyPrice(2.0, 48, true), historyPrice(2.1, 24, false)],
     }), "id-fixture-1", kickoff, market, ["bwin.be"]);
-    expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.1);
+    expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.0);
+    expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(48));
   });
 
   it("rejects prices older than 14 days, future prices, invalid odds and incomplete triplets", () => {
@@ -183,6 +184,13 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(parseOddsPapiHistoricalTriplets(fixturePayload({
       draw: [],
     }), "id-fixture-1", kickoff, market, ["bwin.be"])).toHaveLength(0);
+  });
+
+  it("excludes a price timestamp equal to kickoff because the closing cut is strictly pre-start", () => {
+    const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
+      home: [{ createdAt: kickoff, price: 2.1, active: true }],
+    }), "id-fixture-1", kickoff, market, ["bwin.be"]);
+    expect(quotes).toHaveLength(0);
   });
 
   it("rejects a three-selection board whose timestamp spread exceeds one hour", () => {
