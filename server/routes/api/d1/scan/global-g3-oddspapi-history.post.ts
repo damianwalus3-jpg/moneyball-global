@@ -501,25 +501,15 @@ export async function runGlobalG3HistoryAction(
       if (!account.is_free_plan) {
         throw new Error("ODDSPAPI_PAID_PLAN_NOT_ALLOWED");
       }
-      const belgianAlternatives = new Set([
-        "unibet.be",
-        "betfirst.be",
-        "bingoal.be",
-        "betcenter.be",
-        "goldenpalacesports.be",
-        "napoleonsports.be",
-      ]);
-      const priority = (slug: string) => {
-        const value = slug.toLowerCase();
-        if (value === "bwin.be") return 0;
-        if (belgianAlternatives.has(value)) return 1;
-        if (value === "pinnacle") return 2;
-        if (value === "bet365") return 3;
-        return 4;
-      };
-      const bookmakerSlugs = account.bookmaker_slugs.slice().sort((a,b) =>
-        priority(a)-priority(b) || a.localeCompare(b)
-      ).slice(0, 3);
+      // GLOBAL historical market evidence is worldwide, not tied to Belgian
+      // execution books. Use every named bookmaker enabled by the provider
+      // account in the same historical request; do not silently discard books
+      // after a Belgian-first top-three preference.
+      const bookmakerSlugs = [...new Set(account.bookmaker_slugs
+        .map(slug => String(slug ?? "").trim())
+        .filter(slug => /^[a-z0-9][a-z0-9._-]{0,80}$/i.test(slug)))].sort((a, b) =>
+          a.localeCompare(b)
+        );
       if (!bookmakerSlugs.length) throw new Error("ODDSPAPI_NO_BOOKMAKERS_AVAILABLE");
 
       await reserveOddsPapiMonthlyRequest(db, account);
