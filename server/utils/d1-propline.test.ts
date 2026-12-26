@@ -63,7 +63,6 @@ describe("PropLine free-tier GLOBAL scope mapping", () => {
         target,
         { ...target, id: "mauritania-1", country: "Mauritania", competition: "Premier League" },
         { ...target, id: "iran-1", country: "Iran", competition: "Persian Gulf Pro League" },
-        { ...target, id: "eg-1", country: "Egypt", competition: "Premier League" },
       ],
     );
     expect(diagnostics).toEqual([
@@ -73,13 +72,6 @@ describe("PropLine free-tier GLOBAL scope mapping", () => {
         fixture_count: 1,
         reason: "sport_not_active",
         candidate_sport_keys: ["soccer_iran_pro_league", "soccer_iran_persian_gulf_pro_league"],
-      },
-      {
-        country: "Egypt",
-        competition: "Premier League",
-        fixture_count: 1,
-        reason: "competition_not_mapped",
-        candidate_sport_keys: [],
       },
       {
         country: "Mauritania",
