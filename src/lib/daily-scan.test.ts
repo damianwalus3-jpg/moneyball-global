@@ -139,18 +139,25 @@ describe("automatic coupon generation readiness", () => {
 
 
 describe("GLOBAL independent odds fallback", () => {
-  it("uses the free independent feed when no local API-Football key is saved", () => {
+  it("prefers the configured Worker API-Football key when no local browser key exists and cooldown is clear", () => {
     expect(shouldUseIndependentGlobalOdds({
       localApiKeySaved: false,
       apiFootballQuotaBlocked: false,
+    })).toBe(false);
+  });
+
+  it("uses PropLine when no local browser key exists and the shared Worker cooldown is active", () => {
+    expect(shouldUseIndependentGlobalOdds({
+      localApiKeySaved: false,
+      apiFootballQuotaBlocked: true,
     })).toBe(true);
   });
 
-  it("uses the free independent feed when the local API-Football quota is blocked", () => {
+  it("keeps the browser-direct path when the Worker cooldown is active but a local key exists", () => {
     expect(shouldUseIndependentGlobalOdds({
       localApiKeySaved: true,
       apiFootballQuotaBlocked: true,
-    })).toBe(true);
+    })).toBe(false);
   });
 
   it("keeps the normal browser API-Football path when key and quota are available", () => {
