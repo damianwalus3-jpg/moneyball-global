@@ -21,7 +21,6 @@ import {
   resolveGlobalOwnerOddsArchiveLinks,
   isEligibleGlobalOwnerHistoryRow,
   deduplicateGlobalOwnerG3Targets,
-  type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
 } from "../../server/utils/d1-global-owner-history-benchmark";
 
