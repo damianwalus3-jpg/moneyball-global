@@ -1089,15 +1089,34 @@ export function buildGlobalOwnerMarketProbabilities(
   };
 }
 
+export const GLOBAL_OWNER_G3_HISTORY_PAGE_SIZE = 250;
+export const GLOBAL_OWNER_G3_HISTORY_MAX_ROWS = 25_000;
+
+export interface GlobalOwnerHistoryCursor {
+  kickoff_at: string;
+  id: string;
+}
+
+export interface GlobalOwnerHistoryReadResult {
+  rows: GlobalOwnerHistoryInput[];
+  truncated: boolean;
+  pages_read: number;
+}
+
 export function buildGlobalOwnerHistoryQuery(
   ownerId: string,
   fromIso = "2024-01-01T00:00:00.000Z",
   toIso = new Date().toISOString(),
   limit = GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
+  after?: GlobalOwnerHistoryCursor,
 ): { sql: string; bindings: Array<string | number> } {
   const safeLimit = Number.isSafeInteger(limit)
     ? Math.max(1, Math.min(GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT, limit))
     : GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
+  const hasCursor = Boolean(after && after.id.trim() && Number.isFinite(Date.parse(after.kickoff_at)));
+  const cursorClause = hasCursor
+    ? "AND (m.kickoff_at>? OR (m.kickoff_at=? AND m.id>?)) "
+    : "";
   return {
     sql:
       "SELECT m.id,m.source,m.external_id,m.country,m.competition,m.home_team,m.away_team,m.kickoff_at,m.gender," +
@@ -1109,8 +1128,74 @@ export function buildGlobalOwnerHistoryQuery(
       "AND ((m.source='API-Football-Global-History' AND mr.source='API-Football-Global-History') " +
       "OR (lower(m.source) IN ('api-football','footynomad') AND instr(mr.source,'+')>0)) " +
       "AND m.kickoff_at>=? AND m.kickoff_at<? " +
+      cursorClause +
       "ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?",
-    bindings: [ownerId, ownerId, fromIso, toIso, safeLimit],
+    bindings: [
+      ownerId,
+      ownerId,
+      fromIso,
+      toIso,
+      ...(hasCursor ? [after!.kickoff_at, after!.kickoff_at, after!.id] : []),
+      safeLimit,
+    ],
+  };
+}
+
+/**
+ * Read the complete owner history with keyset pagination. Each request is
+ * intentionally small to avoid D1's shared 10-second resource window.
+ * Returns truncated=true only when the explicit 25,000-row safety ceiling is
+ * exceeded; callers must keep G3 closed in that case.
+ */
+export async function readGlobalOwnerHistoryRows(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  fromIso = "2024-01-01T00:00:00.000Z",
+  toIso = new Date().toISOString(),
+  options: { page_size?: number; max_rows?: number } = {},
+): Promise<GlobalOwnerHistoryReadResult> {
+  const pageSize = Number.isSafeInteger(options.page_size)
+    ? Math.max(1, Math.min(500, options.page_size!))
+    : GLOBAL_OWNER_G3_HISTORY_PAGE_SIZE;
+  const maxRows = Number.isSafeInteger(options.max_rows)
+    ? Math.max(pageSize, Math.min(100_000, options.max_rows!))
+    : GLOBAL_OWNER_G3_HISTORY_MAX_ROWS;
+  const rows: GlobalOwnerHistoryInput[] = [];
+  let cursor: GlobalOwnerHistoryCursor | undefined;
+  let pagesRead = 0;
+
+  while (rows.length < maxRows) {
+    const limit = Math.min(pageSize, maxRows - rows.length);
+    const query = buildGlobalOwnerHistoryQuery(ownerId, fromIso, toIso, limit, cursor);
+    const result = await db.prepare(query.sql)
+      .bind(...query.bindings)
+      .all<GlobalOwnerHistoryInput>();
+    const page = result.results ?? [];
+    pagesRead += 1;
+    rows.push(...page);
+    if (page.length < limit) {
+      return { rows, truncated: false, pages_read: pagesRead };
+    }
+    const last = page[page.length - 1];
+    const id = String(last?.id ?? "").trim();
+    const kickoff = String(last?.kickoff_at ?? "").trim();
+    if (!id || !Number.isFinite(Date.parse(kickoff))) {
+      throw new Error("GLOBAL_G3_HISTORY_PAGE_CURSOR_INVALID");
+    }
+    cursor = { kickoff_at: kickoff, id };
+  }
+
+  // Probe one row beyond the safety ceiling so exactly-maxRows histories are
+  // not falsely marked truncated.
+  const probe = buildGlobalOwnerHistoryQuery(ownerId, fromIso, toIso, 1, cursor);
+  const probeResult = await db.prepare(probe.sql)
+    .bind(...probe.bindings)
+    .all<GlobalOwnerHistoryInput>();
+  pagesRead += 1;
+  return {
+    rows,
+    truncated: (probeResult.results ?? []).length > 0,
+    pages_read: pagesRead,
   };
 }
 
