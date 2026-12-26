@@ -448,8 +448,45 @@ export async function readD1EuropeanArchiveHistory(
   const before = new Date(latestKickoff).toISOString();
   const statement = db.prepare(archiveHistorySql(plan.countries.length, maxMatchesPerTeam))
     .bind(...plan.countries, from, before, JSON.stringify(plan.search_entries));
-  const result = await statement.all<Record<string, unknown>>();
-  const rawRows = result.results ?? [];
+  let rawRows: Record<string, unknown>[];
+  try {
+    const result = await statement.all<Record<string, unknown>>();
+    rawRows = result.results ?? [];
+  } catch (error) {
+    // The broad Europe query is intentionally the fast path. If D1's shared
+    // 10-second CPU/resource window rejects it, fall back once to the existing
+    // per-target indexed reader in very small batches. This preserves the same
+    // countries, team matching, 2025 cutoff and 80-match limit; it changes only
+    // the query shape and peak resource burst. GLOBAL keeps its current path.
+    if (sourceType !== "EUROPEAN_ARCHIVE" ||
+        archiveHistoryReadFailureCode(error) !== "D1_RESOURCE_LIMIT") {
+      throw error;
+    }
+    const fallbackTargets: EuropeanArchiveHistoryTargetWithFixtureId[] = targets.map((target, index) => ({
+      ...target,
+      fixture_id: index + 1,
+    }));
+    const byFixture = await readD1EuropeanArchiveHistoryPerTarget(
+      db,
+      fallbackTargets,
+      5,
+      maxMatchesPerTeam,
+      sourceType,
+    );
+    const uniqueRows = new Map<string, HistoricalMatchRow>();
+    for (const rowsForTarget of byFixture.values()) {
+      for (const row of rowsForTarget) uniqueRows.set(row.id, row);
+    }
+    const fallbackRows = [...uniqueRows.values()].sort((left, right) =>
+      String(right.kickoff_at ?? "").localeCompare(String(left.kickoff_at ?? "")) ||
+      left.id.localeCompare(right.id)
+    );
+    return {
+      ...empty,
+      rows: fallbackRows,
+      fetched_rows: fallbackRows.length,
+    };
+  }
   const rows = rawRows
     .map((row) => parseArchiveHistoryRow(row, sourceType))
     .filter((row): row is HistoricalMatchRow => row !== null);
