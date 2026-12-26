@@ -103,10 +103,11 @@ export function selectOddsPapiFullTime1X2Market(value: unknown): OddsPapiHistori
 
 /**
  * Reconstruct only a complete pre-kickoff 1/X/2 board for one bookmaker.
- * Each outcome uses its latest price-change record not explicitly marked
- * inactive, strictly before scheduled kickoff. The archive begins in January
- * 2026; a price may remain unchanged for more than 14 days and still be the
- * last observable pre-kickoff quote.
+ * Each outcome uses its latest price-change record strictly before scheduled
+ * kickoff. The API's active flag describes current availability, not whether
+ * the archived price was active at createdAt; do not filter history by it.
+ * The archive begins in January 2026 and a price can remain unchanged for
+ * more than 14 days while still being the last observable pre-kickoff quote.
  */
 export function parseOddsPapiHistoricalTriplets(
   payload: unknown,
@@ -156,7 +157,6 @@ export function parseOddsPapiHistoricalTriplets(
         item,
         timestamp: Date.parse(String(item["createdAt"] ?? "")),
       })).filter(item =>
-        item.item["active"] !== false &&
         Number.isFinite(item.timestamp) &&
         item.timestamp < kickoff,
       ).sort((a, b) => a.timestamp - b.timestamp);
