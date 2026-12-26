@@ -5,6 +5,7 @@ import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerG3TemperatureShadowReport,
   buildGlobalOwnerHistoryQuery,
+  readGlobalOwnerHistoryRows,
   type ForecastRow,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
@@ -1125,6 +1126,147 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     );
     expect(query.bindings.at(-1)).toBe(2500);
   });
+  it("builds a stable keyset cursor while retaining owner, verification and date scope", () => {
+    const query = buildGlobalOwnerHistoryQuery(
+      "authenticated-owner",
+      "2024-01-01T00:00:00.000Z",
+      "2026-12-26T00:00:00.000Z",
+      250,
+      { kickoff_at: "2025-06-01T18:00:00.000Z", id: "match-250" },
+    );
+    expect(query.sql).toContain("m.kickoff_at>? OR (m.kickoff_at=? AND m.id>?)");
+    expect(query.sql).toContain("ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?");
+    expect(query.bindings).toEqual([
+      "authenticated-owner",
+      "authenticated-owner",
+      "2024-01-01T00:00:00.000Z",
+      "2026-12-26T00:00:00.000Z",
+      "2025-06-01T18:00:00.000Z",
+      "2025-06-01T18:00:00.000Z",
+      "match-250",
+      250,
+    ]);
+  });
+
+  it("reads more than the old 2,500-row cap using small ordered pages without truncation", async () => {
+    const pages = [
+      [
+        row("a", "2024-01-01T00:00:00.000Z"),
+        row("b", "2024-01-02T00:00:00.000Z"),
+      ],
+      [
+        row("c", "2024-01-03T00:00:00.000Z"),
+        row("d", "2024-01-04T00:00:00.000Z"),
+      ],
+      [row("e", "2024-01-05T00:00:00.000Z")],
+    ];
+    const calls: Array<{ sql: string; bindings: unknown[] }> = [];
+    let pageIndex = 0;
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...bindings: unknown[]) {
+            calls.push({ sql, bindings });
+            return {
+              async all<T>() {
+                return { results: pages[pageIndex++] as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readGlobalOwnerHistoryRows(
+      db,
+      "authenticated-owner",
+      "2024-01-01T00:00:00.000Z",
+      "2026-12-26T00:00:00.000Z",
+      { page_size: 2, max_rows: 10 },
+    );
+
+    expect(result.truncated).toBe(false);
+    expect(result.pages_read).toBe(3);
+    expect(result.rows.map(item => item.id)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(calls).toHaveLength(3);
+    expect(calls[0]?.sql).not.toContain("m.id>?");
+    expect(calls[1]?.sql).toContain("m.kickoff_at>? OR (m.kickoff_at=? AND m.id>?)");
+    expect(calls[1]?.bindings.slice(-4)).toEqual([
+      "2024-01-02T00:00:00.000Z",
+      "2024-01-02T00:00:00.000Z",
+      "b",
+      2,
+    ]);
+    expect(calls[2]?.bindings.slice(-4)).toEqual([
+      "2024-01-04T00:00:00.000Z",
+      "2024-01-04T00:00:00.000Z",
+      "d",
+      2,
+    ]);
+  });
+
+  it("marks the history truncated only when a row exists beyond the explicit safety ceiling", async () => {
+    let calls = 0;
+    const db = {
+      prepare(_sql: string) {
+        return {
+          bind(..._bindings: unknown[]) {
+            return {
+              async all<T>() {
+                calls += 1;
+                if (calls === 1) {
+                  return { results: [row("a", "2024-01-01T00:00:00.000Z"), row("b", "2024-01-02T00:00:00.000Z")] as T[] };
+                }
+                if (calls === 2) {
+                  return { results: [row("c", "2024-01-03T00:00:00.000Z"), row("d", "2024-01-04T00:00:00.000Z")] as T[] };
+                }
+                return { results: [row("e", "2024-01-05T00:00:00.000Z")] as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+    const result = await readGlobalOwnerHistoryRows(db, "owner", undefined, undefined, {
+      page_size: 2,
+      max_rows: 4,
+    });
+    expect(result.rows).toHaveLength(4);
+    expect(result.pages_read).toBe(3);
+    expect(result.truncated).toBe(true);
+  });
+
+  it("does not mark a history exactly at the safety ceiling as truncated", async () => {
+    let calls = 0;
+    const db = {
+      prepare(_sql: string) {
+        return {
+          bind(..._bindings: unknown[]) {
+            return {
+              async all<T>() {
+                calls += 1;
+                if (calls === 1) {
+                  return { results: [row("a", "2024-01-01T00:00:00.000Z"), row("b", "2024-01-02T00:00:00.000Z")] as T[] };
+                }
+                if (calls === 2) {
+                  return { results: [row("c", "2024-01-03T00:00:00.000Z"), row("d", "2024-01-04T00:00:00.000Z")] as T[] };
+                }
+                return { results: [] as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+    const result = await readGlobalOwnerHistoryRows(db, "owner", undefined, undefined, {
+      page_size: 2,
+      max_rows: 4,
+    });
+    expect(result.rows).toHaveLength(4);
+    expect(result.pages_read).toBe(3);
+    expect(result.truncated).toBe(false);
+  });
+
   it("deduplicates history-import fixture copies against scanned API-Football rows and keeps the odds-linked ID", () => {
     const rows = [
       { ...row("history-copy", "2025-01-01T12:00:00.000Z"), source: "API-Football-Global-History", external_id: "fixture-42" },
