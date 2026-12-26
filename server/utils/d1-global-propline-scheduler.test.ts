@@ -4,6 +4,7 @@ import {
   isGlobalPropLineCronSlot,
   isGlobalPropLineTargetMatch,
   selectGlobalPropLineScheduledScopes,
+  runD1ScheduledGlobalPropLineOddsStep,
   type GlobalPropLineScheduledMatch,
 } from "./d1-global-propline-scheduler";
 
@@ -108,6 +109,47 @@ describe("scheduled GLOBAL PropLine odds refresh", () => {
       "brazil|serie a",
     ]);
     expect(third.next_cursor).toBe(1);
+  });
+
+  it("fails closed when the provider key is missing or the slot is not scheduled", async () => {
+    const noKey = await runD1ScheduledGlobalPropLineOddsStep({
+      DB: {} as never,
+      ODDS: {} as never,
+    }, Date.parse("2026-12-26T12:00:00.000Z"));
+    expect(noKey).toMatchObject({ status: "skipped", reason: "PROPLINE_API_KEY_NOT_CONFIGURED" });
+
+    const wrongSlot = await runD1ScheduledGlobalPropLineOddsStep({
+      DB: {} as never,
+      ODDS: {} as never,
+      PROPLINE_API_KEY: "test-key-not-used",
+    }, Date.parse("2026-12-26T12:15:00.000Z"));
+    expect(wrongSlot).toMatchObject({ status: "skipped", reason: "NOT_A_30_MINUTE_SLOT" });
+  });
+
+  it("fails closed rather than sharing a scheduled GLOBAL odds poll across multiple owners", async () => {
+    const db = {
+      prepare() {
+        return {
+          bind() {
+            return {
+              async all() {
+                return { results: [{ id: "owner-1" }, { id: "owner-2" }] };
+              },
+            };
+          },
+        };
+      },
+    };
+    const result = await runD1ScheduledGlobalPropLineOddsStep({
+      DB: db as never,
+      ODDS: {} as never,
+      PROPLINE_API_KEY: "test-key-not-used",
+    }, Date.parse("2026-12-26T12:30:00.000Z"));
+    expect(result).toMatchObject({
+      status: "skipped",
+      reason: "SINGLE_OWNER_SAFETY_GUARD",
+      active_owners_seen: 2,
+    });
   });
 
   it("hard-caps each scheduled refresh to twelve competitions", () => {
