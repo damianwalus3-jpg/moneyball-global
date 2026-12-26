@@ -1,5 +1,25 @@
 import { mapOddsPapiSelection } from "./d1-oddspapi";
 
+/**
+ * OddsPapi's live hasOdds flag becomes false after a fixture is settled.
+ * The free historical endpoint still serves finished fixture histories.
+ */
+export function isOddsPapiSettledSoccerFixture(value: unknown): boolean {
+  const item = object(value);
+  return item !== null &&
+    Number(item["sportId"]) === 10 &&
+    Number(item["statusId"]) === 2;
+}
+
+/** Build the settled-fixture discovery request without live hasOdds/bookmaker filters. */
+export function buildOddsPapiSettledFixturesPath(tournamentId: number): string {
+  if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0) {
+    throw new Error("ODDSPAPI_INVALID_TOURNAMENT_ID");
+  }
+  return "/fixtures?tournamentId=" + encodeURIComponent(String(tournamentId)) +
+    "&statusId=2&language=en";
+}
+
 export interface OddsPapiHistoricalMarketDefinition {
   [key: string]: unknown;
   marketId: string;
