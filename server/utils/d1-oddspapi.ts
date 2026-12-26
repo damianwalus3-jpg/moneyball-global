@@ -3,6 +3,14 @@ import { sameFixtureCompetitionScope, teamNamesMatch } from "./api-football-team
 export const ODDSPAPI_BASE_URL = "https://api.oddspapi.io/v4";
 export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
 
+/** Keep every unique bookmaker enabled for the account; do not apply a region or top-three filter. */
+export function normalizeOddsPapiBookmakerSlugs(values: readonly unknown[]): string[] {
+  return [...new Set(values
+    .map(value => String(value ?? "").trim())
+    .filter(value => /^[a-z0-9][a-z0-9._-]{0,80}$/i.test(value)))]
+    .sort((left, right) => left.localeCompare(right));
+}
+
 
 export interface OddsPapiAccountAccess {
   subscription_id: string;
