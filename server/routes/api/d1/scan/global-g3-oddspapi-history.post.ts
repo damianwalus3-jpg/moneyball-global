@@ -21,6 +21,7 @@ import {
   isOddsPapiKeyConfigured,
   oddsPapiRequestUrl,
   oddsPapiErrorDetail,
+  oddsPapiRateLimitRetryMs,
   redactOddsPapiSecret,
   resolveOddsPapiAccountAccess,
   rankGlobalG3HistoricalBookmakers,
@@ -160,20 +161,29 @@ async function fetchOddsPapiHistorical(
 ): Promise<unknown | null> {
   const path = "/historical-odds?fixtureId=" + encodeURIComponent(fixtureId) +
     "&bookmakers=" + encodeURIComponent(bookmakerSlugs.join(","));
-  const response = await fetch(oddsPapiRequestUrl(path, apiKey), {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(12_000),
-  });
-  if (response.status === 404) return null;
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok || payload == null) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(oddsPapiRequestUrl(path, apiKey), {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (response.status === 404) return null;
+    const payload: unknown = await response.json().catch(() => null);
+    if (response.ok && payload != null) return payload;
+
+    const retryMs = response.status === 429 ? oddsPapiRateLimitRetryMs(payload) : null;
+    if (retryMs !== null && attempt === 0) {
+      // Respect the provider's retryMs and keep a 500 ms safety margin.
+      await delay(Math.min(30_000, Math.max(3_500, retryMs + 500)));
+      continue;
+    }
+
     const detail = redactOddsPapiSecret(
       oddsPapiErrorDetail(payload),
       apiKey,
     );
     throw new Error("ODDSPAPI_HISTORICAL_HTTP_" + response.status + ": " + detail.slice(0, 180));
   }
-  return payload;
+  throw new Error("ODDSPAPI_HISTORICAL_RETRY_EXHAUSTED");
 }
 
 function delay(milliseconds: number): Promise<void> {
