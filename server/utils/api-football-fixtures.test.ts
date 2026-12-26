@@ -74,6 +74,8 @@ describe("API-Football daily European fixture mapping", () => {
       makeFixture(204, "World", "UEFA Champions League", { type: "Cup" }),
       makeFixture(205, "Brazil", "Serie A", { type: "League" }),
       makeFixture(206, "Japan", "J1 League", { type: "League" }),
+      makeFixture(207, "Egypt", "Premier League", { type: "League" }),
+      makeFixture(208, "Egypt", "Egypt Cup", { type: "Cup" }),
     ], "2026-12-16", "global", 7);
     expect(rows.map(row => row.external_id)).toEqual(["205", "206"]);
   });
