@@ -12,6 +12,7 @@ interface G3ImportProgress {
   tournaments_queried?: number;
   historical_fixtures_total?: number;
   historical_fixtures_queried?: number;
+  historical_odds_requests?: number;
   quotes_saved?: number;
   provider_errors?: number;
   error?: string;
@@ -67,6 +68,7 @@ export async function saveGlobalG3SchedulerState(
     tournaments_queried: Number(state["tournaments_queried"] ?? 0),
     tournaments_total: Number(state["tournaments_total"] ?? 0),
     historical_fixtures_queried: Number(state["historical_fixtures_queried"] ?? 0),
+    historical_odds_requests: Number(state["historical_odds_requests"] ?? 0),
     historical_fixtures_total: Number(state["historical_fixtures_total"] ?? 0),
     quotes_saved: Number(state["quotes_saved"] ?? 0),
     provider_errors: Number(state["provider_errors"] ?? 0),
@@ -208,6 +210,7 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         tournaments_queried: Number(progress.tournaments_queried ?? 0),
         tournaments_total: Number(progress.tournaments_total ?? 0),
         historical_fixtures_queried: Number(progress.historical_fixtures_queried ?? 0),
+        historical_odds_requests: Number(progress.historical_odds_requests ?? 0),
         historical_fixtures_total: Number(progress.historical_fixtures_total ?? 0),
         quotes_saved: Number(progress.quotes_saved ?? 0),
         provider_errors: Number(progress.provider_errors ?? 0),
@@ -252,6 +255,7 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
       tournaments_queried: Number(step.tournaments_queried ?? 0),
       tournaments_total: Number(step.tournaments_total ?? 0),
       historical_fixtures_queried: Number(step.historical_fixtures_queried ?? 0),
+      historical_odds_requests: Number(step.historical_odds_requests ?? 0),
       historical_fixtures_total: Number(step.historical_fixtures_total ?? 0),
       quotes_saved: Number(step.quotes_saved ?? 0),
       provider_errors: Number(step.provider_errors ?? 0),
