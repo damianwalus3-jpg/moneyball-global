@@ -2026,3 +2026,15 @@ Last independently checked against production Cloudflare Worker health and GitHu
 - This branch is not yet deployed. The last production FiveDollar plan was still `not_started`; the prior post-PR #630 G4 audit remained `PARTIAL_INSUFFICIENT_GLOBAL_FIXTURE_COVERAGE` (1 upcoming fixture, 77 fresh rows, 8 books, 7 complete triplets). G6 remains blocked by no official GLOBAL coupon and no settlement.
 - `GLOBAL_COUPON_GENERATION_ENABLED=false` remains unchanged. Do not claim G3/G4/G6 pass until live post-deploy reports independently prove them.
 - Full details: `docs/checkpoints/CP-GLOBAL-FIVEDOLLAR-12M-BOOTSTRAP-2026-12-25.md`.
+
+
+## 2026-12-26 — Egypt removed from GLOBAL scope by explicit country policy
+
+- User requested that Egypt and all Egyptian leagues be excluded from Moneyball GLOBAL. This is now an explicit country-level exclusion in the central non-EUROPA GLOBAL scope predicate: `countryKey === "egypt"`. The separate EUROPA geographic/UEFA scope helper is unchanged.
+- Egyptian domestic leagues and cups are rejected in API-Football GLOBAL fixture mapping, GLOBAL senior-competition classification, owner G3 target eligibility, the 250-row paginated owner-history SQL reader, and the legacy owner-history query. Egypt cannot enter new GLOBAL scans or G3 validation/holdout samples.
+- Removed Egypt's PropLine free-catalogue mapping and OpenFootball Egypt archive manifest entry. Other worldwide non-European leagues and sources remain enabled.
+- Retired the 5Dollar Community Egypt G3 importer: its cron invocation was removed from the scheduled plugin, the importer/parser/scheduler implementation and tests were deleted, the UI card/handler/client API were removed, its old endpoint now returns HTTP 410 `GLOBAL_COUNTRY_EXCLUDED_BY_POLICY`, and `/api/d1/health` reports the source as `disabled_by_policy` without inspecting the old secret or owner import state.
+- The generic manual CSV G3 importer remains available for supported non-Egypt GLOBAL sources; country/competition defaults are blank, and Egypt rows are rejected by the same GLOBAL eligibility predicate.
+- Existing historical Egypt rows are retained in storage for audit/history integrity; they are not deleted. The SQL reader excludes Egypt from the GLOBAL model dataset, and the central eligibility gate provides a second layer of protection.
+- No EUROPA route, European fixture filter, Europe odds selection, European coupon, wallet or settlement logic is changed. No GLOBAL coupon gate or probability/EV threshold is changed. G3/G4/G6 remain independently enforced.
+- Implementation branch: `fix/global-exclude-egypt-disable-fivedollar-20261226`. This branch is not production until CI, merge and Cloudflare deploy succeed.
