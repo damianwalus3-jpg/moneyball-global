@@ -216,7 +216,7 @@ export async function runD1ScheduledGlobalPropLineOddsStep(
 
     const matchRows = await db.prepare(
       "SELECT id,owner_id,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status " +
-      "FROM matches WHERE owner_id=? AND kickoff_at>=? AND kickoff_at<? " +
+      "FROM matches INDEXED BY matches_owner_kickoff_idx WHERE owner_id=? AND kickoff_at>=? AND kickoff_at<? " +
       "ORDER BY kickoff_at ASC,id ASC LIMIT 1200",
     ).bind(ownerId, startAt, endAt).all<GlobalPropLineScheduledMatch>();
     const eligible = (matchRows.results ?? []).filter(match =>
