@@ -171,7 +171,7 @@ export default defineHandler(async (event) => {
           active_owners_seen: owners.length,
         };
       } else {
-        const dataset = "oddspapi_g3_history_v1:" + owners[0].id;
+        const dataset = "oddspapi_g3_history_v2:" + owners[0].id;
         const row = await env.DB.prepare(
           "SELECT last_id,status,imported_rows,expected_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
         ).bind(dataset).first<{
