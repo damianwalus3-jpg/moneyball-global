@@ -1,3 +1,4 @@
+import type { D1DatabaseBinding } from "./d1-auth";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { runGlobalG3OddsApiIoHistoryAction } from "../routes/api/d1/scan/global-g3-oddsapiio-history.post";
 
