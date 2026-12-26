@@ -1116,7 +1116,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(query.sql).not.toContain("SELECT owner_id");
   });
 
-  it("keeps the authenticated G3 history extraction bounded but large enough for a 523-result scan", () => {
+  it("keeps each authenticated G3 history SQL page bounded while the reader paginates the full sample", () => {
     expect(GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT).toBe(2500);
     const query = buildGlobalOwnerHistoryQuery(
       "authenticated-owner",
