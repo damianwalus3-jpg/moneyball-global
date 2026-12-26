@@ -364,6 +364,67 @@ export default defineHandler(async (event) => {
     }
   }
 
+  // Aggregate-only diagnostics for the independent GLOBAL seven-day fixture reader.
+  // Never expose the owner ID or raw provider HTML.
+  let globalFootyNomadFixtureScheduler: Record<string, unknown> = {
+    status: "not_run",
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        globalFootyNomadFixtureScheduler = {
+          status: "skipped",
+          reason: owners.length === 0 ? "no_active_owner" : "single_owner_safety_guard",
+          active_owners_seen: owners.length,
+        };
+      } else {
+        const dataset = "global_footynomad_fixture_scheduler_v1:" + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string;
+          updated_at: string | null;
+        }>();
+        let state: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            state = parsed as Record<string, unknown>;
+          }
+        } catch {
+          state = {};
+        }
+        globalFootyNomadFixtureScheduler = {
+          status: String(row?.status ?? "not_run"),
+          slot: Number(state["slot"] ?? 0),
+          window_day_start: state["window_day_start"] ?? null,
+          window_day_end_exclusive: state["window_day_end_exclusive"] ?? null,
+          pages_requested: Number(state["pages_requested"] ?? 0),
+          pages_succeeded: Number(state["pages_succeeded"] ?? 0),
+          pages_failed: Number(state["pages_failed"] ?? 0),
+          failed_dates: Array.isArray(state["failed_dates"])
+            ? state["failed_dates"].map(value => String(value).slice(0, 10)).slice(0, 7)
+            : [],
+          fixtures_seen: Number(state["fixtures_seen"] ?? 0),
+          fixtures_inserted: Number(state["fixtures_inserted"] ?? 0),
+          fixtures_updated: Number(state["fixtures_updated"] ?? 0),
+          fixtures_reused: Number(state["fixtures_reused"] ?? 0),
+          ambiguous_fixtures: Number(state["ambiguous_fixtures"] ?? 0),
+          odds_matches_mirrored: Number(state["odds_matches_mirrored"] ?? 0),
+          error: state["error"] ?? null,
+          updated_at: row?.updated_at ?? null,
+        };
+      }
+    } catch {
+      globalFootyNomadFixtureScheduler = { status: "unavailable" };
+    }
+  }
+
   let automaticResultsSync: Record<string, unknown> | null = null;
   let highlightlyResultsSync: Record<string, unknown> | null = null;
   let highlightlyPaginationCursor: Record<string, unknown> = { status: "unavailable" };
@@ -585,6 +646,7 @@ export default defineHandler(async (event) => {
     global_g3_fivedollar_community_scheduler: globalG3FiveDollarScheduler,
     global_g3_oddspapi_scheduler: globalG3OddsHistoryScheduler,
     global_propline_odds_scheduler: globalPropLineOddsScheduler,
+    global_footynomad_fixture_scheduler: globalFootyNomadFixtureScheduler,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,
     highlightly_results_sync: highlightlyResultsSync,
