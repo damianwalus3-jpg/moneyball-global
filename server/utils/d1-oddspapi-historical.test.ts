@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildOddsPapiSettledFixturesPath,
+  isOddsPapiSettledSoccerFixture,
   parseOddsPapiHistoricalTriplets,
   selectOddsPapiFullTime1X2Market,
   type OddsPapiHistoricalMarketDefinition,
@@ -48,6 +50,46 @@ function fixturePayload(overrides: {
     },
   };
 }
+
+describe("OddsPapi finished-fixture history discovery", () => {
+  it("uses only the tournament and settled status filters, never the live hasOdds filter", () => {
+    const path = buildOddsPapiSettledFixturesPath(12345);
+    const url = new URL("https://api.oddspapi.io/v4" + path);
+    expect(url.pathname).toBe("/v4/fixtures");
+    expect(url.searchParams.get("tournamentId")).toBe("12345");
+    expect(url.searchParams.get("statusId")).toBe("2");
+    expect(url.searchParams.get("language")).toBe("en");
+    expect(url.searchParams.has("hasOdds")).toBe(false);
+    expect(url.searchParams.has("bookmakers")).toBe(false);
+  });
+
+  it("accepts a settled soccer fixture even when OddsPapi reports hasOdds=false", () => {
+    expect(isOddsPapiSettledSoccerFixture({
+      fixtureId: "id-settled",
+      sportId: 10,
+      statusId: 2,
+      hasOdds: false,
+    })).toBe(true);
+    expect(isOddsPapiSettledSoccerFixture({
+      fixtureId: "id-settled",
+      sportId: 10,
+      statusId: 2,
+      hasOdds: true,
+    })).toBe(true);
+  });
+
+  it("rejects upcoming, live, cancelled and non-soccer fixtures", () => {
+    expect(isOddsPapiSettledSoccerFixture({ sportId: 10, statusId: 0, hasOdds: true })).toBe(false);
+    expect(isOddsPapiSettledSoccerFixture({ sportId: 10, statusId: 1, hasOdds: true })).toBe(false);
+    expect(isOddsPapiSettledSoccerFixture({ sportId: 10, statusId: 3, hasOdds: false })).toBe(false);
+    expect(isOddsPapiSettledSoccerFixture({ sportId: 11, statusId: 2, hasOdds: false })).toBe(false);
+  });
+
+  it("rejects invalid tournament IDs before building an API request", () => {
+    expect(() => buildOddsPapiSettledFixturesPath(0)).toThrow("ODDSPAPI_INVALID_TOURNAMENT_ID");
+    expect(() => buildOddsPapiSettledFixturesPath(Number.NaN)).toThrow("ODDSPAPI_INVALID_TOURNAMENT_ID");
+  });
+});
 
 describe("OddsPapi historical G3 1X2", () => {
   it("selects exactly one full-time, non-player 1X2 catalogue market with 1/X/2", () => {
