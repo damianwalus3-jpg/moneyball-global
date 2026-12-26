@@ -20,6 +20,7 @@ import {
   getOddsPapiAccountAccessFailure,
   isOddsPapiKeyConfigured,
   oddsPapiRequestUrl,
+  oddsPapiErrorDetail,
   redactOddsPapiSecret,
   resolveOddsPapiAccountAccess,
   selectGlobalG3HistoricalBookmakers,
@@ -134,9 +135,8 @@ async function fetchOddsPapi(path: string, apiKey: string): Promise<unknown> {
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok || payload == null) {
-    const raw = asObject(payload);
     const detail = redactOddsPapiSecret(
-      raw?.["message"] ?? raw?.["error"] ?? "ODDSPAPI_INVALID_RESPONSE",
+      oddsPapiErrorDetail(payload),
       apiKey,
     );
     throw new Error("ODDSPAPI_HTTP_" + response.status + ": " + detail.slice(0, 180));
@@ -158,9 +158,8 @@ async function fetchOddsPapiHistorical(
   if (response.status === 404) return null;
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok || payload == null) {
-    const raw = asObject(payload);
     const detail = redactOddsPapiSecret(
-      raw?.["message"] ?? raw?.["error"] ?? "ODDSPAPI_INVALID_HISTORICAL_RESPONSE",
+      oddsPapiErrorDetail(payload),
       apiKey,
     );
     throw new Error("ODDSPAPI_HISTORICAL_HTTP_" + response.status + ": " + detail.slice(0, 180));
@@ -695,8 +694,10 @@ export async function runGlobalG3HistoryAction(
     console.error("[GLOBAL G3 historical odds] failed", detail.slice(0, 220));
     return jsonResponse({
       ok: false,
-      error: detail.includes("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED")
-        ? "ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED"
+      error: detail.includes("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED") ||
+          detail.includes("REQUEST_LIMIT_EXCEEDED") ||
+          detail.includes("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT")
+        ? "ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT"
         : detail.includes("ODDSPAPI_PAID_PLAN_NOT_ALLOWED")
           ? "ODDSPAPI_PAID_PLAN_NOT_ALLOWED"
           : "ODDSPAPI_G3_IMPORT_FAILED",
