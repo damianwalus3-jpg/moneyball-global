@@ -525,7 +525,9 @@ function Mecze(){
     progress=await runD1GlobalG3HistoricalOddsImport("initialize");
     setGlobalG3HistoryImportProgress(progress);
    }
-   for(let step=0;step<10&&progress.phase!=="complete";step++){
+   // One bounded import step per tap. A single step can use up to 18
+   // historical calls; the Worker cron safely resumes the saved cursor.
+   if(progress.phase!=="complete"){
     progress=await runD1GlobalG3HistoricalOddsImport("step");
     setGlobalG3HistoryImportProgress(progress);
    }
@@ -906,11 +908,11 @@ function Mecze(){
      </Button>
      {globalG3HistoryImportProgress&&<span className="text-[11px] text-muted-foreground">
       {globalG3HistoryImportProgress.phase==="discover"
-       ?"Rozgrywki "+globalG3HistoryImportProgress.tournaments_queried+"/"+globalG3HistoryImportProgress.tournaments_total
+       ?"Rozgrywki "+globalG3HistoryImportProgress.tournaments_queried+"/"+globalG3HistoryImportProgress.tournaments_total+" · zapytania katalogu "+(globalG3HistoryImportProgress.provider_request_count_at_init??"—")
        :globalG3HistoryImportProgress.phase==="import"
-        ?"Mecze "+globalG3HistoryImportProgress.historical_fixtures_queried+"/"+globalG3HistoryImportProgress.historical_fixtures_total+" · kursy "+globalG3HistoryImportProgress.quotes_saved
+        ?"Mecze "+globalG3HistoryImportProgress.historical_fixtures_queried+"/"+globalG3HistoryImportProgress.historical_fixtures_total+" · zapytania historii "+(globalG3HistoryImportProgress.historical_odds_requests??0)+" · bukmacherzy "+(globalG3HistoryImportProgress.historical_bookmaker_batch_cursor??0)+"/"+(globalG3HistoryImportProgress.historical_bookmaker_batches_total??0)+" · kursy "+globalG3HistoryImportProgress.quotes_saved
         :globalG3HistoryImportProgress.phase==="complete"
-         ?"Gotowe · "+globalG3HistoryImportProgress.quotes_saved+" kursów"
+         ?"Gotowe · "+globalG3HistoryImportProgress.quotes_saved+" kursów · zapytania historii "+(globalG3HistoryImportProgress.historical_odds_requests??0)
          :globalG3HistoryImportProgress.note}
      </span>}
     </div>
@@ -946,6 +948,22 @@ function Mecze(){
      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Importuj ręcznie pobrane archiwum tylko dla lig dopuszczonych do GLOBAL poza Europą. Egipt i wszystkie jego rozgrywki są wykluczone i zostaną odrzucone przez walidację zakresu. Format H/D/A (1X2) jest obsługiwany; wymagane są prawdziwe kursy, wiarygodne źródło i jednoznaczne dopasowanie meczu.</p>
      <p className="mt-1 text-[11px] leading-5 text-warning">Eksport musi wykonać użytkownik ręcznie przez normalny przycisk strony. Regulamin Footiqo zabrania automatycznego scrapowania i automatycznych pobrań CSV. Ta aplikacja nie pobiera plików z Footiqo.</p>
      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Importer obsługuje kolumny id, matchDate, Country, League, homeTeam, awayTeam, H, D, A. Sprawdza kolejność gospodarzy/gości, kraj, ligę, datę i jednoznaczność meczu. Nie tworzy timestampów, nie nadpisuje zapisanych kursów i nie wykonuje zapytań do zewnętrznych providerów.</p>
+     <div className="mt-3 rounded-lg bg-muted/30 p-3">
+      <div className="text-xs font-semibold">Darmowe archiwa poza Europą · Footiqo / 1xBet</div>
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Wybierz ligę, otwórz stronę i ręcznie użyj Export → CSV. Pobierz pełny sezon obejmujący mecze z Twojej listy GLOBAL. Plik H/D/A jest obsługiwany bez konwersji. Nie wybieraj Egiptu. Footiqo zabrania scrapowania i automatycznych pobrań, dlatego Moneyball nie otwiera ukrytych endpointów ani nie pobiera pliku samodzielnie.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+       <Button size="sm" variant="outline" onClick={()=>{setG3CsvProvider("Footiqo manual CSV export");setG3CsvBookmaker("1xBet");setG3CsvSourceUrl("https://footiqo.com/database/leagues/brazil-serie-a/");setG3CsvSourceCountry("Brazil");setG3CsvSourceCompetition("Serie A");setG3CsvTimeKind("closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>Brazylia · Serie A</Button>
+       <Button size="sm" variant="outline" onClick={()=>{setG3CsvProvider("Footiqo manual CSV export");setG3CsvBookmaker("1xBet");setG3CsvSourceUrl("https://footiqo.com/database/leagues/saudi-professional-league/");setG3CsvSourceCountry("Saudi Arabia");setG3CsvSourceCompetition("Saudi Professional League");setG3CsvTimeKind("closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>Arabia Saudyjska</Button>
+       <Button size="sm" variant="outline" onClick={()=>{setG3CsvProvider("Footiqo manual CSV export");setG3CsvBookmaker("1xBet");setG3CsvSourceUrl("https://footiqo.com/database/leagues/mexico-liga-mx/");setG3CsvSourceCountry("Mexico");setG3CsvSourceCompetition("Liga MX");setG3CsvTimeKind("closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>Meksyk · Liga MX</Button>
+       <Button size="sm" variant="outline" onClick={()=>{setG3CsvProvider("Footiqo manual CSV export");setG3CsvBookmaker("1xBet");setG3CsvSourceUrl("https://footiqo.com/database/leagues/japan-j1-league/");setG3CsvSourceCountry("Japan");setG3CsvSourceCompetition("J1 League");setG3CsvTimeKind("closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>Japonia · J1</Button>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/brazil-serie-a/" target="_blank" rel="noreferrer">Otwórz archiwum Brazylii</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/saudi-professional-league/" target="_blank" rel="noreferrer">Otwórz archiwum Arabii Saudyjskiej</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/mexico-liga-mx/" target="_blank" rel="noreferrer">Otwórz archiwum Meksyku</a>
+       <a className="text-primary underline underline-offset-2" href="https://footiqo.com/database/leagues/japan-j1-league/" target="_blank" rel="noreferrer">Otwórz archiwum Japonii</a>
+      </div>
+     </div>
      <div className="mt-3 grid gap-2 sm:grid-cols-2">
       <label className="text-xs">Dostawca / archiwum
        <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvProvider} onChange={event=>setG3CsvProvider(event.target.value)} placeholder="np. historical odds CSV"/>
