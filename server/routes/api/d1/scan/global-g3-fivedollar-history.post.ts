@@ -20,6 +20,7 @@ import {
   isFiveDollarEgyptPremierLeagueTarget,
   parseFiveDollarG3Fixtures,
   parseFiveDollarG3Odds1X2,
+  normalizeFiveDollarApiKey,
   type FiveDollarG3Fixture,
   type FiveDollarG3Target,
 } from "../../../../utils/d1-global-g3-fivedollar-history";
@@ -115,10 +116,12 @@ function buildTargets(rows: GlobalOwnerHistoryInput[], ownerId: string): FiveDol
 }
 
 async function fetchProvider(path: string, apiKey: string): Promise<unknown> {
+  const normalizedKey = normalizeFiveDollarApiKey(apiKey);
+  if (!normalizedKey) throw new Error("FIVEDOLLAR_API_KEY_NOT_CONFIGURED");
   const response = await fetch(PROVIDER_BASE + path, {
     headers: {
       Accept: "application/json",
-      Authorization: "Bearer " + apiKey.trim(),
+      Authorization: "Bearer " + normalizedKey,
     },
     signal: AbortSignal.timeout(5_000),
   });
@@ -321,7 +324,7 @@ export async function runGlobalG3FiveDollarHistoryAction(
   apiKey: string,
   action: "status" | "initialize" | "step",
 ): Promise<Response> {
-  const keyConfigured = Boolean(apiKey.trim());
+  const keyConfigured = Boolean(normalizeFiveDollarApiKey(apiKey));
   if (!["status", "initialize", "step"].includes(action)) {
     return jsonResponse({ ok: false, error: "INVALID_ACTION" }, 400);
   }
