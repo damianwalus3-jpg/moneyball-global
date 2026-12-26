@@ -170,12 +170,12 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(missingQuotes).toHaveLength(3);
   });
 
-  it("uses the last active pre-kickoff price and skips a newer inactive snapshot", () => {
+  it("uses the last pre-kickoff price even when its current active flag is false", () => {
     const quotes = parseOddsPapiHistoricalTriplets(fixturePayload({
-      home: [historyPrice(2.0, 48, null), historyPrice(2.1, 24, false)],
+      home: [historyPrice(2.0, 48, true), historyPrice(2.1, 24, false)],
     }), "id-fixture-1", kickoff, market, ["bwin.be"]);
-    expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.0);
-    expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(48));
+    expect(quotes.find(item => item.selection === "1")?.odds).toBe(2.1);
+    expect(quotes.find(item => item.selection === "1")?.priceTimestamp).toBe(at(24));
   });
 
   it("uses the last available pre-kickoff price even when it is older than 14 days", () => {
