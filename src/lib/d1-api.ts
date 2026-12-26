@@ -1,6 +1,7 @@
 import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, DashboardSummary } from "./db";
 import type { CouponMarketCalibrationProfile } from "@/lib/coupon-market-calibration";
 import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
+import { MONEYBALL_SCAN_STALE_LOCK_MS } from "./daily-scan";
 import {
   brusselsDateKey,
   readBrowserApiFootballKey,
@@ -1644,8 +1645,8 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
  if(latestMatchesScope&&latestScan?.scan_date===today&&latestScan.status==="started"){
   const startedAt=Date.parse(latestScan.started_at);
   const elapsed=Date.now()-startedAt;
-  if(Number.isFinite(startedAt)&&elapsed>=0&&elapsed<10*60*1000){
-   const next=new Date(startedAt+10*60*1000).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"});
+  if(Number.isFinite(startedAt)&&elapsed>=0&&elapsed<MONEYBALL_SCAN_STALE_LOCK_MS){
+   const next=new Date(startedAt+MONEYBALL_SCAN_STALE_LOCK_MS).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"});
    throw new Error("Poprzedni skan MONEYBALL nadal trwa. Spróbuj ponownie po "+next+"; nie pobieram kolejnych stron, żeby nie zużyć limitu API ani nie zgubić kursów.");
   }
  }
