@@ -47,27 +47,34 @@ describe("GLOBAL prematch odds audit", () => {
     expect(result.counts.complete_1x2_fixture_provider_bookmaker_triplets).toBe(1);
   });
 
-  it("includes only today's scheduled GLOBAL fixtures and excludes tomorrow", () => {
-    const rows = ["1", "X", "2"].map((selection, i) => ({
-      ...base,
-      id: "tomorrow-" + i,
-      match_id: "tomorrow-match",
-      provider_fixture_id: "9010",
-      kickoff_at: "2026-12-24T12:00:00.000Z",
-      mapped_selection: selection,
-    }));
-    const todayRows = ["1", "X", "2"].map((selection, i) => ({
-      ...base,
-      id: "today-" + i,
-      match_id: "today-match",
-      provider_fixture_id: "9011",
-      mapped_selection: selection,
-    }));
-    const result = auditGlobalPrematchQuotes([...todayRows, ...rows], now);
+  it("audits today plus the next six Brussels calendar dates, excluding the eighth date", () => {
+    const fixtureRows = (key: string, matchId: string, providerId: string, kickoff: string) =>
+      ["1", "X", "2"].map((selection, i) => ({
+        ...base,
+        id: key + "-" + i,
+        match_id: matchId,
+        provider_fixture_id: providerId,
+        kickoff_at: kickoff,
+        mapped_selection: selection,
+      }));
+    const rows = [
+      ...fixtureRows("today", "today-match", "9011", "2026-12-23T20:00:00.000Z"),
+      ...fixtureRows("tomorrow", "tomorrow-match", "9010", "2026-12-24T12:00:00.000Z"),
+      ...fixtureRows("last-in-window", "last-match", "9012", "2026-12-29T20:00:00.000Z"),
+      ...fixtureRows("outside-window", "outside-match", "9013", "2026-12-30T12:00:00.000Z"),
+    ];
+    const result = auditGlobalPrematchQuotes(rows, now);
     expect(result.counts.global_scheduled_fixtures_today).toBe(1);
-    expect(result.counts.fresh_global_fixtures).toBe(1);
-    expect(result.counts.complete_1x2_fixture_provider_bookmaker_triplets).toBe(1);
-    expect(result.audit_window.horizon_days).toBe(1);
+    expect(result.counts.global_scheduled_fixtures_in_window).toBe(3);
+    expect(result.counts.fresh_global_fixtures).toBe(3);
+    expect(result.counts.complete_1x2_fixture_provider_bookmaker_triplets).toBe(3);
+    expect(result.counts.rejected_global_fixture_counts.kickoff_outside_seven_day_window).toBe(1);
+    expect(result.audit_window).toMatchObject({
+      brussels_day: "2026-12-23",
+      end_day_exclusive: "2026-12-30",
+      horizon_days: 7,
+    });
+    expect(result.gate).toBe("PASS");
   });
 
   it("excludes a match whose kickoff has passed even when the provider still labels it scheduled", () => {
