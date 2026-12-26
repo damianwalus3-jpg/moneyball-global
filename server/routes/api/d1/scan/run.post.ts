@@ -1397,8 +1397,8 @@ export default defineHandler(async(event)=>{
             imported:sum("imported"),
             pages_fetched:sum("pages_fetched"),
             pages_total:sum("pages_total"),
-            pagination_complete:oddsDates.length===0
-              :dateStats.length===oddsDates.length&&dateStats.every(item=>item.pagination_complete)&&skippedDates.length===0,
+            pagination_complete:oddsDates.length===0||
+              (dateStats.length===oddsDates.length&&dateStats.every(item=>item.pagination_complete)&&skippedDates.length===0),
             provider_fixtures:sum("provider_fixtures"),
             matched_fixtures:sum("matched_fixtures"),
             matched_by_fixture_id:sum("matched_by_fixture_id"),
