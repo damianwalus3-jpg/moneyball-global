@@ -8,6 +8,8 @@ interface G3ImportProgress {
   status?: string;
   phase?: string;
   targets?: number;
+  discovery_windows_total?: number;
+  discovery_windows_queried?: number;
   tournaments_total?: number;
   tournaments_queried?: number;
   historical_fixtures_total?: number;
@@ -65,8 +67,11 @@ export async function saveGlobalG3SchedulerState(
     phase: String(state["phase"] ?? "").slice(0, 20) || null,
     reason: String(state["reason"] ?? "").slice(0, 120) || null,
     targets: Number(state["targets"] ?? 0),
-    tournaments_queried: Number(state["tournaments_queried"] ?? 0),
-    tournaments_total: Number(state["tournaments_total"] ?? 0),
+    discovery_windows_queried: Number(state["discovery_windows_queried"] ?? state["tournaments_queried"] ?? 0),
+    discovery_windows_total: Number(state["discovery_windows_total"] ?? state["tournaments_total"] ?? 0),
+    // Keep the old fields for clients/checkpoints still displaying the legacy labels.
+    tournaments_queried: Number(state["tournaments_queried"] ?? state["discovery_windows_queried"] ?? 0),
+    tournaments_total: Number(state["tournaments_total"] ?? state["discovery_windows_total"] ?? 0),
     historical_fixtures_queried: Number(state["historical_fixtures_queried"] ?? 0),
     historical_odds_requests: Number(state["historical_odds_requests"] ?? 0),
     historical_fixtures_total: Number(state["historical_fixtures_total"] ?? 0),
@@ -214,6 +219,8 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         phase: progress.phase ?? "unknown",
         reason: progress.key_configured === true ? "NO_SCHEDULED_STEP_REQUIRED" : "KEY_NOT_CONFIGURED",
         targets: Number(progress.targets ?? 0),
+        discovery_windows_queried: Number(progress.discovery_windows_queried ?? progress.tournaments_queried ?? 0),
+        discovery_windows_total: Number(progress.discovery_windows_total ?? progress.tournaments_total ?? 0),
         tournaments_queried: Number(progress.tournaments_queried ?? 0),
         tournaments_total: Number(progress.tournaments_total ?? 0),
         historical_fixtures_queried: Number(progress.historical_fixtures_queried ?? 0),
@@ -255,6 +262,8 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
       action,
       phase: step.phase ?? "unknown",
       targets: Number(step.targets ?? 0),
+      discovery_windows_queried: Number(step.discovery_windows_queried ?? step.tournaments_queried ?? 0),
+      discovery_windows_total: Number(step.discovery_windows_total ?? step.tournaments_total ?? 0),
       tournaments_queried: Number(step.tournaments_queried ?? 0),
       tournaments_total: Number(step.tournaments_total ?? 0),
       historical_fixtures_queried: Number(step.historical_fixtures_queried ?? 0),

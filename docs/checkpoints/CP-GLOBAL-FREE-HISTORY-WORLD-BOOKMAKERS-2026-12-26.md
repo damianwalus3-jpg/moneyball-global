@@ -47,3 +47,30 @@ Find and implement a genuinely free, lawful way to expand G3 market evidence for
 `fix/global-free-oddspapi-worldwide-books-20261226`
 
 This checkpoint documents an implementation and a data-source investigation. It is not evidence that G3 or G6 has passed; only post-deploy production audits can establish that.
+
+
+## Selected implementation — OddsPapi date-window discovery (2026-12-26)
+
+### Decision
+Use the existing configured OddsPapi FREE account as the single historical market source. Do not purchase another odds provider or import a substitute dataset. The official v4 API offers:
+- settled soccer fixtures filtered with `sportId=10` and `statusId=2`;
+- `/fixtures?from=...&to=...` for a date interval shorter than 10 days, consuming one monthly discovery request per call;
+- `/historical-odds` price-change history without monthly request quota, with a maximum of three bookmaker slugs per call and a minimum 3-second interval;
+- source price-change timestamps that can be compared strictly to kickoff.
+
+### Code change in branch `fix/global-g3-oddspapi-date-window-discovery-20261226`
+- Replaced per-tournament fixture discovery with one soccer `/fixtures` request for each targeted UTC date window.
+- Windows span at most 9 UTC calendar days and include the existing 4-hour matching tolerance on both ends; provider intervals remain below 10 days.
+- Each provider fixture is linked only after exact country/competition scope, ordered home/away names and kickoff within four hours.
+- One discovery window is requested per half-hour scheduler slot. Every request still reserves from the exact free-plan quota, preserving the 10% monthly safety reserve. The 250-request quota is not bypassed.
+- Historical prices are imported separately, all account-allowed bookmakers remain eligible in groups of three, with 4.6-second spacing and at most 18 historical requests per step.
+- Bumped the persisted plan to version 3 and moved it to owner-scoped dataset key `oddspapi_g3_history_v2:`; old per-tournament plans fail closed rather than being reinterpreted.
+- Health and scheduler progress expose both `discovery_windows_*` fields and backward-compatible legacy counters.
+- Existing G3 sample requirements, exact fixture matching, pre-kickoff timestamps, quote identity, G4, G6, EUROPA and coupon gates remain unchanged.
+
+### Quota and production status
+- The current OddsPapi monthly discovery allowance was already exhausted by the previous plan on 2026-12-26. The scheduled job remains deferred until the documented next reset `2027-01-01T00:00:00Z`; it will resume from the Worker Cron after reset.
+- The new implementation has not yet been deployed or run against production in this checkpoint.
+- Do not claim G3 PASS until the new importer has actually saved enough real triplets and the read-only G3 audit reports at least 30 validation and 30 untouched holdout samples.
+- G4 remains independently PASS from the latest production audit. G6 remains BLOCKED until a real official virtual GLOBAL coupon is created from eligible evidence, settled using dual-source confirmation, and passes finance integrity.
+- The GLOBAL coupon generator remains closed. This work optimizes the lawful free historical discovery process; it does not fabricate quotes, skip the provider reset, or unlock the coupon writer prematurely.
