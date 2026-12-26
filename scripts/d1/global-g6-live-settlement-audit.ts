@@ -1,6 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 
 import { evaluateGlobalG6SettlementGate } from "../../server/utils/d1-global-g6-gate";
+export { evaluateGlobalG6SettlementGate } from "../../server/utils/d1-global-g6-gate";
+export type { GlobalG6SettlementCounts, GlobalG6AuditResult } from "../../server/utils/d1-global-g6-gate";
 
 
 async function main(): Promise<void> {
