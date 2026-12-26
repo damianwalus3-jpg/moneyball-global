@@ -13,6 +13,7 @@ import {
   selectGlobalG3HistoricalBookmakers,
   calculateOddsPapiMonthlyAppRequestLimit,
   redactOddsPapiSecret,
+  oddsPapiErrorDetail,
 } from "./d1-oddspapi";
 
 describe("OddsPapi fixture odds coverage", () => {
@@ -262,6 +263,24 @@ describe("OddsPapi GLOBAL historical bookmaker selection", () => {
       ["pinnacle", "bet365", "1xbet", "betfair"],
       2,
     )).toEqual(["pinnacle", "bet365"]);
+  });
+});
+
+describe("OddsPapi provider error decoding", () => {
+  it("extracts REQUEST_LIMIT_EXCEEDED from the documented nested error object", () => {
+    expect(oddsPapiErrorDetail({
+      error: {
+        code: "REQUEST_LIMIT_EXCEEDED",
+        message: "Request quota exhausted.",
+        details: "Wait until the monthly reset.",
+      },
+    })).toBe("REQUEST_LIMIT_EXCEEDED: Request quota exhausted.: Wait until the monthly reset.");
+  });
+
+  it("handles string errors and malformed responses without returning object coercion", () => {
+    expect(oddsPapiErrorDetail({ error: "provider unavailable" })).toBe("provider unavailable");
+    expect(oddsPapiErrorDetail({ error: { code: "RATE_LIMITED" } })).toBe("RATE_LIMITED");
+    expect(oddsPapiErrorDetail(null)).toBe("ODDSPAPI_PROVIDER_ERROR");
   });
 });
 
