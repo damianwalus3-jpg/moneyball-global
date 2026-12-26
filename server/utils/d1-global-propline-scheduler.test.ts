@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   getGlobalPropLineSchedulerStateDataset,
+  getGlobalPropLineOddsWindow,
+  GLOBAL_PROP_LINE_LOOKAHEAD_DAYS,
   isGlobalPropLineCronSlot,
   isGlobalPropLineTargetMatch,
   selectGlobalPropLineScheduledScopes,
@@ -30,6 +32,29 @@ describe("scheduled GLOBAL PropLine odds refresh", () => {
     ["2026-12-26T12:45:00.000Z", false],
   ] as const)("uses only half-hour UTC slots: %s", (timestamp, expected) => {
     expect(isGlobalPropLineCronSlot(Date.parse(timestamp))).toBe(expected);
+  });
+
+  it("uses a seven-day Brussels calendar window and converts local midnight across DST", () => {
+    expect(GLOBAL_PROP_LINE_LOOKAHEAD_DAYS).toBe(7);
+
+    const winter = getGlobalPropLineOddsWindow(Date.parse("2026-12-26T23:30:00.000Z"));
+    expect(winter).toEqual({
+      day_start: "2026-12-27",
+      day_end_exclusive: "2027-01-03",
+      start_at: "2026-12-26T23:00:00.000Z",
+      end_at: "2027-01-02T23:00:00.000Z",
+    });
+
+    // This seven-calendar-day window crosses the Brussels spring DST change.
+    const spring = getGlobalPropLineOddsWindow(Date.parse("2027-03-25T12:00:00.000Z"));
+    expect(spring).toEqual({
+      day_start: "2027-03-25",
+      day_end_exclusive: "2027-04-01",
+      start_at: "2027-03-24T23:00:00.000Z",
+      end_at: "2027-03-31T22:00:00.000Z",
+    });
+    expect(getGlobalPropLineOddsWindow(0)).toBeNull();
+    expect(getGlobalPropLineOddsWindow(Number.NaN)).toBeNull();
   });
 
   it("uses a private owner-scoped scheduler state key", () => {
