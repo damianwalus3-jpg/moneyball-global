@@ -69,6 +69,18 @@ export function canGenerateAutomaticCouponsAfterScan(input: {
 }
 
 
+/**
+ * GLOBAL can continue on the independent server-side PropLine feed when the
+ * local API-Football key is absent or its browser quota cursor is blocked.
+ * EUROPA deliberately does not use this fallback and keeps its existing gate.
+ */
+export function shouldUseIndependentGlobalOdds(input: {
+  localApiKeySaved: boolean;
+  apiFootballQuotaBlocked: boolean;
+}): boolean {
+  return !input.localApiKeySaved || input.apiFootballQuotaBlocked;
+}
+
 /** API-Football pre-match odds are refreshed every three hours; keep the active GLOBAL view on that cadence. */
 export const GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS = 3 * 60 * 60 * 1000;
 export const GLOBAL_DAILY_SCAN_STALE_STARTED_MS = 10 * 60 * 1000;
