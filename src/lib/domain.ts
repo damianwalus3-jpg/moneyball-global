@@ -865,7 +865,7 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
   probability: number | null;
   odds: number | null;
 }>(candidates: T[], minimumLegs = JACKPOT_MIN_LEGS): T[] {
-  if (!Number.isSafeInteger(minimumLegs) || minimumLegs < JACKPOT_MIN_LEGS || minimumLegs > JACKPOT_MAX_LEGS) return [];
+  if (minimumLegs !== JACKPOT_MIN_LEGS) return [];
   // JACKPOT PRIME uses exactly three distinct fixtures. Never add weaker legs
   // just to force the combined-odds target; the save boundary checks live prices.
   const highConfidenceCandidates = candidates.filter((candidate) =>
