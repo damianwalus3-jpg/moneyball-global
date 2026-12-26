@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getGlobalG3HistoricalFixturesPerStep,
+  canRunNextGlobalG3HistoricalBookmakerCall,
   GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
   GLOBAL_G3_DISCOVERY_DELAY_MS,
   GLOBAL_G3_FIXTURES_PER_STEP,
@@ -21,6 +22,15 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     expect(GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP).toBe(18);
   });
 
+  it("hard-stops after eighteen history calls and fails closed on invalid counters", () => {
+    expect(canRunNextGlobalG3HistoricalBookmakerCall(0)).toBe(true);
+    expect(canRunNextGlobalG3HistoricalBookmakerCall(17)).toBe(true);
+    expect(canRunNextGlobalG3HistoricalBookmakerCall(18)).toBe(false);
+    expect(canRunNextGlobalG3HistoricalBookmakerCall(19)).toBe(false);
+    expect(canRunNextGlobalG3HistoricalBookmakerCall(Number.NaN)).toBe(false);
+    expect(canRunNextGlobalG3HistoricalBookmakerCall(-1)).toBe(false);
+  });
+
   it("keeps the maximum historical inter-request delay below 90 seconds", () => {
     expect(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS).toBe(4_600);
     expect(GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS).toBe(78_200);
@@ -35,6 +45,8 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     expect(getGlobalG3HistoricalFixturesPerStep(12)).toBe(4);
     expect(getGlobalG3HistoricalFixturesPerStep(21)).toBe(2);
     expect(getGlobalG3HistoricalFixturesPerStep(54)).toBe(1);
+    expect(getGlobalG3HistoricalFixturesPerStep(72)).toBe(1);
+    expect(getGlobalG3HistoricalFixturesPerStep(300)).toBe(1);
     expect(getGlobalG3HistoricalFixturesPerStep(0)).toBe(0);
   });
 
