@@ -9,6 +9,7 @@ import type { D1DatabaseBinding } from "./d1-auth";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
+import { isApprovedG3ManualClosingSourceUrl } from "./global-g3-archive-csv-import";
 
 export const GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES = 60;
 export const GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS = 30;
@@ -1003,7 +1004,9 @@ export function buildGlobalOwnerMarketProbabilities(
     const closingBatchId = String(rawQuote["closing_batch_id"] ?? "").trim() || null;
     const sourceUrl = String(rawQuote["source_url"] ?? "").trim();
     const manualClosingVerified = rawQuote["import_method"] === "manual_user_csv" &&
-      /^https:\/\//i.test(sourceUrl);
+      isApprovedG3ManualClosingSourceUrl(sourceUrl) &&
+      rawQuote["price_time_kind"] === "closing_before_kickoff" &&
+      rawQuote["closing_before_kickoff_verified"] === true;
     const oddsApiIoPublicClosingVerified = provider.toLowerCase() === "odds-api.io" &&
       rawQuote["import_method"] === "public_dataset_viewer" &&
       rawQuote["source_license"] === "CC-BY-4.0" &&
