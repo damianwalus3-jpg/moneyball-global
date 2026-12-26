@@ -87,6 +87,7 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
       reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
       targets: 1207,
       quotes_saved: 0,
+      historical_odds_requests: 37,
       resume_at: "2027-01-01T00:00:00.000Z",
     });
     expect(getGlobalG3SchedulerStateDataset(ownerId)).toBe("oddspapi_g3_scheduler_v1:owner-private-test");
@@ -98,6 +99,7 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
       reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
       targets: 1207,
       quotes_saved: 0,
+      historical_odds_requests: 37,
       resume_at: "2027-01-01T00:00:00.000Z",
     });
     expect(JSON.stringify(bindings)).not.toContain("ODDSPAPI_API_KEY");
