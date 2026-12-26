@@ -3,6 +3,7 @@ import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../
 import type { HistoricalMatchRow } from "../../../../utils/d1-prediction-engine";
 import {
   buildGlobalOwnerG3Report,
+  GLOBAL_OWNER_G3_HISTORY_MAX_ROWS,
   readGlobalOwnerHistoryRows,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
@@ -107,7 +108,8 @@ export default defineHandler(async (event) => {
       history_start: HISTORY_START_AT,
       generated_at: now,
       source_rows_fetched: rows.length,
-      source_rows_limit: GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
+      source_rows_limit: GLOBAL_OWNER_G3_HISTORY_MAX_ROWS,
+      source_rows_pages_read: historyRead.pages_read,
       source_rows_truncated: sourceRowsTruncated,
       shared_archive_history_rows_loaded: report.shared_archive_history_rows_read,
       shared_archive_history_duplicates_ignored: report.shared_archive_history_duplicates_ignored,
