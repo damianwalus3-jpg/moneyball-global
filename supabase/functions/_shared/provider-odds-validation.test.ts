@@ -1,6 +1,7 @@
 import {
   compareProviderQuotes,
   isFreshConfirmedProviderQuote,
+  selectGlobalProviderQuoteForMinimumExpectedValue,
   selectProviderQuoteForMinimumExpectedValue,
   isFreshConfirmedManualQuote,
 } from "./provider-odds-validation.ts";
@@ -131,6 +132,30 @@ Deno.test("uses the highest qualifying EV across multiple bookmakers", () => {
   const selected = selectProviderQuoteForMinimumExpectedValue([lower, higher], 70, 0.03, now);
   if (selected?.bookmaker !== "Ladbrokes") {
     throw new Error("Choose the highest qualifying EV, regardless of bookmaker tier.");
+  }
+});
+
+Deno.test("GLOBAL picks the best EV across every named bookmaker without Belgian preference tie-breaks", () => {
+  const olderBwin = {
+    ...fresh,
+    bookmaker: "Bwin Belgium",
+    odds: 1.8,
+    captured_at: "2026-11-18T07:20:00.000Z",
+  };
+  const newerPinnacle = {
+    ...fresh,
+    bookmaker: "Pinnacle",
+    odds: 1.8,
+    captured_at: "2026-11-18T07:45:00.000Z",
+  };
+  const selected = selectGlobalProviderQuoteForMinimumExpectedValue(
+    [olderBwin, newerPinnacle],
+    70,
+    0.03,
+    now,
+  );
+  if (selected?.bookmaker !== "Pinnacle") {
+    throw new Error("GLOBAL must not apply Belgian bookmaker priority when EV ties.");
   }
 });
 
