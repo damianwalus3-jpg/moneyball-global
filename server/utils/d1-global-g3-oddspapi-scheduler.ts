@@ -1,4 +1,3 @@
-import type { D1DatabaseBinding } from "./d1-auth";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { isOddsPapiKeyConfigured } from "./d1-oddspapi";
 import { runGlobalG3HistoryAction } from "../routes/api/d1/scan/global-g3-oddspapi-history.post";
