@@ -853,6 +853,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(t.target_kickoff_at,'-14 days')");
+    expect(query[0]?.sql).toContain("OR (datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<datetime(t.target_kickoff_at))");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds'");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
     expect(query[0]?.sql).not.toContain("source_country_pack");
@@ -863,6 +864,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(m.kickoff_at,'-14 days')");
+    expect(query[0]?.sql).toContain("OR (datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))<datetime(m.kickoff_at))");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds'");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
     expect(query[0]?.sql).not.toContain("source_country_pack");
