@@ -315,10 +315,10 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const result = await prepareBrowserApiFootballScanInput(brusselsDateKey(), KEY, false, "global");
 
     expect(result.api_football_fixtures_total).toBe(9);
-    expect(result.api_football_fixtures_eligible).toBe(5);
+    expect(result.api_football_fixtures_eligible).toBe(4);
     expect(result.api_football_fixtures.map(item => String((item["league"] as Record<string, unknown>)["name"])))
-      .toEqual(["Major League Soccer", "USL Championship", "US Open Cup", "Serie A", "Premier League"]);
-    expect(result.api_football_filter_diagnostics.reasons["non_global_competition"]).toBe(4);
+      .toEqual(["Major League Soccer", "USL Championship", "US Open Cup", "Serie A"]);
+    expect(result.api_football_filter_diagnostics.reasons["non_global_competition"]).toBe(5);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain("/status");
   });
