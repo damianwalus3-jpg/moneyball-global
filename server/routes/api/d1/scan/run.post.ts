@@ -2125,7 +2125,7 @@ export default defineHandler(async(event)=>{
       global_analysis_fixtures_with_history:globalAnalysisOnly?fixturesWithModelPicks:undefined,
       global_analysis_fixtures_without_history:globalAnalysisOnly?fixturesWithoutHistory:undefined,
       global_analysis_country_history_coverage:globalAnalysisOnly?summarizeGlobalBetaCountryHistoryCoverage(globalBetaHistoryCoverageRows):undefined,
-      odds_selection_policy:"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
+      odds_selection_policy:"HIGHEST_EV_ALL_FRESH_NAMED_BOOKMAKERS_BELGIAN_BOOKS_TIEBREAK_ONLY",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
       market_rejection_breakdown:marketRejectionBreakdown,
       fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
