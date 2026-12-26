@@ -11,7 +11,7 @@ import type { D1DatabaseBinding, D1Result, D1Statement } from "../../server/util
 import type { HistoricalMatchRow } from "../../server/utils/d1-prediction-engine";
 import {
   buildGlobalOwnerG3Report,
-  buildGlobalOwnerHistoryQuery,
+  readGlobalOwnerHistoryRows,
   buildGlobalOwnerMarketQuoteQueries,
   buildGlobalOwnerOddsArchiveMatchQueries,
   buildGlobalOwnerMarketProbabilities,
@@ -21,7 +21,6 @@ import {
   resolveGlobalOwnerOddsArchiveLinks,
   isEligibleGlobalOwnerHistoryRow,
   deduplicateGlobalOwnerG3Targets,
-  GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
 } from "../../server/utils/d1-global-owner-history-benchmark";
@@ -264,17 +263,14 @@ async function main(): Promise<void> {
   const ownerId = userRows[0].id;
   const generatedAt = new Date().toISOString();
   auditStage = "OWNER_VERIFIED_HISTORY_QUERY";
-  const historyQuery = buildGlobalOwnerHistoryQuery(
+  const historyRead = await readGlobalOwnerHistoryRows(
+    mainDb,
     ownerId,
     HISTORY_START_AT,
     generatedAt,
-    GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT,
   );
-  const sourceResult = await mainDb.prepare(historyQuery.sql)
-    .bind(...historyQuery.bindings)
-    .all<GlobalOwnerHistoryInput>();
-  const ownerRows = sourceResult.results ?? [];
-  const sourceRowsTruncated = ownerRows.length >= GLOBAL_OWNER_G3_SOURCE_ROWS_LIMIT;
+  const ownerRows = historyRead.rows;
+  const sourceRowsTruncated = historyRead.truncated;
   auditStage = "OWNER_ODDS_COVERAGE_DIAGNOSTIC";
   const g3TargetRows = deduplicateGlobalOwnerG3Targets(ownerRows.filter(isEligibleGlobalOwnerHistoryRow));
 
