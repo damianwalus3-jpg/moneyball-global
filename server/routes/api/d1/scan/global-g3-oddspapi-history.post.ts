@@ -23,7 +23,7 @@ import {
   oddsPapiErrorDetail,
   redactOddsPapiSecret,
   resolveOddsPapiAccountAccess,
-  selectGlobalG3HistoricalBookmakers,
+  rankGlobalG3HistoricalBookmakers,
 } from "../../../../utils/d1-oddspapi";
 import {
   selectOddsPapiFullTime1X2Market,
@@ -501,7 +501,7 @@ export async function runGlobalG3HistoryAction(
       if (!account.is_free_plan) {
         throw new Error("ODDSPAPI_PAID_PLAN_NOT_ALLOWED");
       }
-      const bookmakerSlugs = selectGlobalG3HistoricalBookmakers(account.bookmaker_slugs);
+      const bookmakerSlugs = rankGlobalG3HistoricalBookmakers(account.bookmaker_slugs);
       if (!bookmakerSlugs.length) throw new Error("ODDSPAPI_NO_BOOKMAKERS_AVAILABLE");
 
       await reserveOddsPapiMonthlyRequest(db, account);
