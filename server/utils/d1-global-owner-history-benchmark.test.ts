@@ -1199,6 +1199,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       250,
     );
     expect(query.sql).toContain("m.owner_id=? AND mr.owner_id=?");
+    expect(query.sql).toContain("lower(trim(m.country))<>'egypt'");
     expect(query.sql).toContain("m.kickoff_at>? OR (m.kickoff_at=? AND m.id>?)");
     expect(query.sql).toContain("ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?");
     expect(query.bindings).toEqual([
@@ -1220,6 +1221,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(query.sql).toContain("m.source='API-Football-Global-History' AND mr.source='API-Football-Global-History'");
     expect(query.sql).toContain("SELECT m.id,m.source,m.external_id,m.country");
     expect(query.sql).toContain("lower(m.source) IN ('api-football','footynomad') AND instr(mr.source,'+')>0");
+    expect(query.sql).toContain("lower(trim(m.country))<>'egypt'");
     expect(query.sql).toContain("m.kickoff_at>=? AND m.kickoff_at<?");
     expect(query.sql).toContain("ORDER BY m.kickoff_at ASC,m.id ASC LIMIT ?");
     expect(query.bindings).toEqual([
