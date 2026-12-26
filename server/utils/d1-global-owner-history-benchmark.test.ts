@@ -1148,8 +1148,8 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(queries[0]?.sql).not.toContain("m.kickoff_at>? OR");
     expect(queries[1]?.sql).toContain("m.kickoff_at>? OR (m.kickoff_at=? AND m.id>?)");
     expect(queries[1]?.bindings.slice(-4)).toEqual([
-      "2024-01-01T00:00:00.000Z",
-      "history-00499",
+      "2024-01-01T08:19:00.000Z",
+      "2024-01-01T08:19:00.000Z",
       "history-00499",
       500,
     ]);
