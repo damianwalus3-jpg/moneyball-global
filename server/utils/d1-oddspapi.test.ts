@@ -10,6 +10,7 @@ import {
   isOddsPapiStandardSoccerMarket,
   getOddsPapiAccountAccessFailure,
   resolveOddsPapiAccountAccess,
+  selectGlobalG3HistoricalBookmakers,
   calculateOddsPapiMonthlyAppRequestLimit,
   redactOddsPapiSecret,
 } from "./d1-oddspapi";
@@ -215,6 +216,52 @@ describe("OddsPapi safe account-access diagnostics", () => {
       current_subscription_id: "sub-current",
       subscriptions: [{ ...validAccount.subscriptions[0], sport_ids: [11, 12] }],
     })).toBe("ODDSPAPI_SOCCER_ACCESS_NOT_INCLUDED");
+  });
+});
+
+describe("OddsPapi GLOBAL historical bookmaker selection", () => {
+  it("prefers worldwide books over Belgian-only books and never exceeds the free endpoint's three-book limit", () => {
+    expect(selectGlobalG3HistoricalBookmakers([
+      "bwin.be",
+      "unibet.be",
+      "pinnacle",
+      "bet365",
+      "1xbet",
+      "betfair",
+      "marathonbet",
+    ])).toEqual(["pinnacle", "bet365", "1xbet"]);
+  });
+
+  it("falls back to available non-Belgian account books when preferred global names are absent", () => {
+    expect(selectGlobalG3HistoricalBookmakers([
+      "unibet.be",
+      "marathonbet",
+      "dafabet",
+      "sbo",
+      "bwin.be",
+    ])).toEqual(["marathonbet", "dafabet", "sbo"]);
+  });
+
+  it("uses Belgian account books only as a last resort when no other book is enabled", () => {
+    expect(selectGlobalG3HistoricalBookmakers(["unibet.be", "bwin.be"]))
+      .toEqual(["bwin.be", "unibet.be"]);
+  });
+
+  it("deduplicates and rejects malformed bookmaker slugs", () => {
+    expect(selectGlobalG3HistoricalBookmakers([
+      "Pinnacle",
+      "pinnacle",
+      "bad bookmaker slug",
+      "",
+      "bet365",
+    ])).toEqual(["pinnacle", "bet365"]);
+  });
+
+  it("respects a smaller explicit bookmaker cap", () => {
+    expect(selectGlobalG3HistoricalBookmakers(
+      ["pinnacle", "bet365", "1xbet", "betfair"],
+      2,
+    )).toEqual(["pinnacle", "bet365"]);
   });
 });
 
