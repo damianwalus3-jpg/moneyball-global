@@ -193,6 +193,33 @@ export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAcc
 }
 
 
+/**
+ * Extract the machine-readable provider code from OddsPapi's documented
+ * nested { error: { code, message, details } } response shape.
+ */
+export function oddsPapiErrorDetail(value: unknown): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return "ODDSPAPI_PROVIDER_ERROR";
+  }
+  const body = value as Record<string, unknown>;
+  const nested = body["error"] && typeof body["error"] === "object" &&
+    !Array.isArray(body["error"])
+    ? body["error"] as Record<string, unknown>
+    : null;
+  const fields = [
+    nested?.["code"],
+    nested?.["message"],
+    nested?.["details"],
+    typeof body["error"] === "string" ? body["error"] : null,
+    body["message"],
+  ];
+  const detail = fields
+    .map(item => String(item ?? "").trim())
+    .filter(Boolean)
+    .join(": ");
+  return detail || "ODDSPAPI_PROVIDER_ERROR";
+}
+
 /** Redact OddsPapi credentials from provider/network errors before they enter logs or API diagnostics. */
 export function redactOddsPapiSecret(value: unknown, apiKey: string): string {
   let message = String(value ?? "ODDSPAPI_PROVIDER_ERROR");
