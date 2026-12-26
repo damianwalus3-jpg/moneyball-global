@@ -160,8 +160,22 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
   const rows = [...unique.values()];
   if (!safeOwner || !rows.length) return [];
 
-  const quoteTimestamp = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
   const recentQuote = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
+  const verifiedManualClosing =
+    "lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv') " +
+    "AND json_extract(o.raw_quote,'$.import_method')='manual_user_csv' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>'' " +
+    "AND (" +
+    "lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://footiqo.com/database/leagues/%' " +
+    "OR lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://www.footiqo.com/database/leagues/%' " +
+    "OR lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://bet-done.com/en/knowledge/databases/football/%' " +
+    "OR lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://www.bet-done.com/en/knowledge/databases/football/%')";
+  // For source-declared closing rows the kickoff is only an internal grouping
+  // sentinel proving all 1/X/2 selections belong to the same fixture. The raw
+  // price_timestamp remains NULL and is never represented as a captured quote.
+  const quoteTimestamp = "CASE WHEN (" + verifiedManualClosing + ") THEN datetime(t.target_kickoff_at) ELSE " + recentQuote + " END";
   const verifiedOddsPapiClosing =
     "lower(trim(o.provider))='oddspapi-historical' " +
     "AND json_extract(o.raw_quote,'$.import_method')='oddspapi_historical_api' " +
@@ -222,7 +236,8 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
-        "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(t.target_kickoff_at)) " +
+        "AND ((((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(t.target_kickoff_at)) " +
+        "OR (" + verifiedManualClosing + ") " +
         "OR (" + recentQuote + ">=datetime(t.target_kickoff_at,'-14 days') " +
         "AND " + recentQuote + "<=datetime(t.target_kickoff_at))) " +
         "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) " +
@@ -504,8 +519,22 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
 ): Array<{ sql: string; bindings: string[] }> {
   const safeOwner = String(ownerId ?? "").trim();
   if (!safeOwner) return [];
-  const quoteTimestamp = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
   const recentQuote = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
+  const verifiedManualClosing =
+    "lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv') " +
+    "AND json_extract(o.raw_quote,'$.import_method')='manual_user_csv' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>'' " +
+    "AND (" +
+    "lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://footiqo.com/database/leagues/%' " +
+    "OR lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://www.footiqo.com/database/leagues/%' " +
+    "OR lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://bet-done.com/en/knowledge/databases/football/%' " +
+    "OR lower(trim(json_extract(o.raw_quote,'$.source_url'))) LIKE 'https://www.bet-done.com/en/knowledge/databases/football/%')";
+  // For source-declared closing rows the kickoff is only an internal grouping
+  // sentinel proving all 1/X/2 selections belong to the same fixture. The raw
+  // price_timestamp remains NULL and is never represented as a captured quote.
+  const quoteTimestamp = "CASE WHEN (" + verifiedManualClosing + ") THEN datetime(m.kickoff_at) ELSE " + recentQuote + " END";
   const verifiedOddsPapiClosing =
     "lower(trim(o.provider))='oddspapi-historical' " +
     "AND json_extract(o.raw_quote,'$.import_method')='oddspapi_historical_api' " +
@@ -541,7 +570,8 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
       "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
       "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
-      "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(m.kickoff_at)) " +
+      "AND ((((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(m.kickoff_at)) " +
+      "OR (" + verifiedManualClosing + ") " +
       "OR (" + recentQuote + ">=datetime(m.kickoff_at,'-14 days') " +
       "AND " + recentQuote + "<=datetime(m.kickoff_at))) " +
       "GROUP BY LOWER(TRIM(o.provider)),LOWER(TRIM(o.bookmaker)) " +
