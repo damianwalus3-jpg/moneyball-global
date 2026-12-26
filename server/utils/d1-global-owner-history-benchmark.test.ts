@@ -298,6 +298,71 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(unverified.rejected_quote_rows).toBe(3);
   });
 
+  it("accepts OddsPapi's last pre-kickoff historical quote even when the final update is older than 14 days", () => {
+    const raw = JSON.stringify({
+      import_method: "oddspapi_historical_api",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "oddspapi-closing-batch-123",
+      source_url: "https://oddspapi.io/en/docs/get-historical-odds",
+      source_endpoint: "GET /v4/historical-odds",
+      provider_fixture_status: "finished",
+      odds_stage: "closing",
+      source_cutoff: "scheduled_kickoff",
+    });
+    const base = {
+      match_id: "oddspapi-old-close-fixture",
+      kickoff_at: "2026-09-10T18:00:00.000Z",
+      provider: "OddsPapi-Historical",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+      provider_polled_at: "2026-12-26T12:00:00.000Z",
+      captured_at: "2026-12-26T12:00:00.000Z",
+      raw_quote: raw,
+    };
+    const accepted = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1, price_timestamp: "2026-08-01T10:00:00.000Z" },
+      { ...base, mapped_selection: "X", odds: 3.2, price_timestamp: "2026-08-01T10:05:00.000Z" },
+      { ...base, mapped_selection: "2", odds: 3.8, price_timestamp: "2026-08-01T10:10:00.000Z" },
+    ]);
+    expect(accepted.complete_bookmaker_triplets).toBe(1);
+    expect(accepted.triplets_accepted_as_verified_closing).toBe(1);
+    expect(accepted.valid_quote_rows).toBe(3);
+    expect(accepted.rejected_quote_rows).toBe(0);
+  });
+
+  it("rejects OddsPapi historical rows without the documented closing proof", () => {
+    const raw = JSON.stringify({
+      import_method: "oddspapi_historical_api",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "oddspapi-closing-batch-123",
+      source_url: "https://example.com/odds",
+      source_endpoint: "GET /v4/historical-odds",
+      provider_fixture_status: "finished",
+      odds_stage: "closing",
+      source_cutoff: "scheduled_kickoff",
+    });
+    const base = {
+      match_id: "oddspapi-unverified-close-fixture",
+      kickoff_at: "2026-09-10T18:00:00.000Z",
+      provider: "OddsPapi-Historical",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: "2026-08-01T10:00:00.000Z",
+      raw_quote: raw,
+    };
+    const rejected = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1 },
+      { ...base, mapped_selection: "X", odds: 3.2 },
+      { ...base, mapped_selection: "2", odds: 3.8 },
+    ]);
+    expect(rejected.complete_bookmaker_triplets).toBe(0);
+    expect(rejected.rejected_quote_rows).toBe(3);
+  });
+
   it("does not accept an untimestamped 1X2 group without explicit closing proof", () => {
     const raw = JSON.stringify({
       import_method: "manual_user_csv",
