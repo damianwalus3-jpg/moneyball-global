@@ -107,21 +107,21 @@ async function saveSchedulerState(
   state: Record<string, unknown>,
 ): Promise<void> {
   const updatedAt = new Date().toISOString();
-  const status = String(state.status ?? "unknown").slice(0, 40);
+  const status = String(state["status"] ?? "unknown").slice(0, 40);
   const payload = {
     status,
-    slot: Number(state.slot ?? 0),
-    cursor: Number(state.cursor ?? 0),
-    total_scopes: Number(state.total_scopes ?? 0),
-    scopes_queried: Number(state.scopes_queried ?? 0),
-    matches_seen: Number(state.matches_seen ?? 0),
-    matches_queried: Number(state.matches_queried ?? 0),
-    requests: Number(state.requests ?? 0),
-    quotes_saved: Number(state.quotes_saved ?? 0),
-    provider_fixtures: Number(state.provider_fixtures ?? 0),
-    fixtures_with_quotes: Number(state.fixtures_with_quotes ?? 0),
-    provider_status: String(state.provider_status ?? "").slice(0, 40) || null,
-    error: String(state.error ?? "").slice(0, 120) || null,
+    slot: Number(state["slot"] ?? 0),
+    cursor: Number(state["cursor"] ?? 0),
+    total_scopes: Number(state["total_scopes"] ?? 0),
+    scopes_queried: Number(state["scopes_queried"] ?? 0),
+    matches_seen: Number(state["matches_seen"] ?? 0),
+    matches_queried: Number(state["matches_queried"] ?? 0),
+    requests: Number(state["requests"] ?? 0),
+    quotes_saved: Number(state["quotes_saved"] ?? 0),
+    provider_fixtures: Number(state["provider_fixtures"] ?? 0),
+    fixtures_with_quotes: Number(state["fixtures_with_quotes"] ?? 0),
+    provider_status: String(state["provider_status"] ?? "").slice(0, 40) || null,
+    error: String(state["error"] ?? "").slice(0, 120) || null,
     updated_at: updatedAt,
   };
   const result = await db.prepare(
@@ -196,12 +196,12 @@ export async function runD1ScheduledGlobalPropLineOddsStep(
       "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
     ).bind(stateKey).first<{ last_id: string | null }>();
     const previousState = safeStoredState(previous?.last_id);
-    if (Number(previousState.slot ?? -1) === slot) {
+    if (Number(previousState["slot"] ?? -1) === slot) {
       return {
         status: "skipped",
         reason: "SLOT_ALREADY_PROCESSED",
         slot,
-        cursor: Number(previousState.cursor ?? 0),
+        cursor: Number(previousState["cursor"] ?? 0),
       };
     }
 
@@ -225,7 +225,7 @@ export async function runD1ScheduledGlobalPropLineOddsStep(
 
     const selected = selectGlobalPropLineScheduledScopes(
       eligible,
-      Number(previousState.cursor ?? 0),
+      Number(previousState["cursor"] ?? 0),
       MAX_SCOPES_PER_SLOT,
     );
     const selectedMatches = selected.scopes.flatMap(scope => scope.matches);
