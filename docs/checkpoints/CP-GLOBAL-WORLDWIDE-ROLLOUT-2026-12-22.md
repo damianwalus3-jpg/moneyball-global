@@ -208,3 +208,40 @@ Important provider constraints confirmed in the documentation:
 - G6 independent GLOBAL settlement, Android E2E and final production enablement: **not complete**.
 - GLOBAL remains strictly analysis-only. EUROPA coupon generation and settlement remain the existing production path.
 - Do not increase the canonical Stage 3 project percentage based only on this G4 merge; preserve the last confirmed Stage 3 percentage of **94.0%** until its own acceptance criteria are independently verified.
+
+## G3 benchmark infrastructure and first production read-only result — 2026-12-22 11:25 UTC
+
+- PR #476 adds a read-only production D1 extraction and a chronological 60/20/20 GLOBAL Poisson 730-day benchmark against a transparent same-country/exact-competition 1X2 base-rate baseline.
+- The report includes accuracy, multiclass Brier, log loss, top-label ECE, calibration bins and country/competition sample breakdowns. Each target uses only same-country, exact-competition results with kickoff strictly earlier than the target.
+- GitHub Actions benchmark run #51045116534 completed successfully and uploaded the report artifact.
+- Observed gate result: **BLOCKED_INSUFFICIENT_GLOBAL_HISTORY** — 0 unique verified API-Football GLOBAL history fixtures found; 60 are required before evaluation can begin. This is not a model pass and does not justify coupon activation.
+- The zero count means the production D1 currently has no eligible rows under the explicit `API-Football-Global-History` result-source filter. Do not broaden to European or unrelated sources to manufacture a sample.
+- The user must run at least one authenticated GLOBAL scan with the existing API key kept locally in the Android browser so the bounded G2 history supplement can populate exact-scope verified results. Then rerun the read-only benchmark; continue history collection until validation and holdout each contain at least 30 evaluated forecasts.
+- Market-implied comparison is reported as unavailable in this first result export because no historical pre-kickoff bookmaker snapshots were joined. A separate exact-fixture/market odds-D1 read-only comparison remains required wherever genuine snapshots exist.
+- PR #475 stages G5 independent GLOBAL coupon generation, but it is draft and now fails closed behind `GLOBAL_COUPON_GENERATION_ENABLED=false`. The server rejects GLOBAL coupon writes until G3 passes and G4 production odds verification is confirmed.
+- G4 implementation is merged and CI/Cloudflare-preview validated; production Worker version, authenticated Android odds scan, real quote coverage and immutable quote audit remain unverified.
+- G6 independent GLOBAL result settlement, Android E2E and final production enablement remain incomplete. EUROPA is unchanged.
+
+## G4 production deployment confirmation — 2026-12-22 11:07 UTC
+
+- Main commit `354f3e083e62a7e07a6ef0ce7d69006e3a7dc851` was deployed by Cloudflare workflow #51041387414: **SUCCESS**.
+- Production Worker: `https://moneyball-global.damianwalus3.workers.dev`.
+- Deployed Worker version: `b4eabe42-970f-45b4-98de-af7765d7ec18`.
+- Deployment applied additive migrations to all four production D1 databases, completed Deno geographic-scope tests, Edge type-check, full tests, TypeScript, Worker build, Cron validation, read-only archive SQL smoke tests and four-database 17/17 migration verification: all PASS.
+- This closes the code deployment part of G4. The authenticated Android GLOBAL scan, real upcoming GLOBAL fixture/bookmaker quote coverage, exact quote freshness/identity audit and EUROPA regression smoke remain unverified.
+- G3 remains blocked by zero verified GLOBAL history rows in the first read-only production benchmark. Keep G5 coupon creation disabled and G6 settlement unenabled.
+
+### Source-isolation diagnostic — 2026-12-22 11:30 UTC
+
+- Read-only aggregate diagnostics found **4,571** verified men's results under `match_source=API-Football-History` / `result_source=API-Football`, but **zero** rows under the distinct `API-Football-Global-History` source.
+- Those 4,571 records belong to the existing Europe history namespace and are intentionally excluded from G3. Reusing them would violate the G1/G2 scope boundary and create false GLOBAL sample size.
+- Other verified rows include FootyNomad/OpenMatchday and mixed-source records; they are not silently promoted into the GLOBAL API-Football history sample.
+- The next data action is a real GLOBAL scan with the existing API key in the authenticated Android browser. The scan must complete its bounded history supplement and odds pagination. Then rerun G3 and verify that GLOBAL-only results appear under the correct source.
+
+### G3 exact-head rerun with retained odds snapshot comparison — 2026-12-22 11:31 UTC
+
+- Latest benchmark run #51046446110: **SUCCESS** (read-only extraction, report and source diagnostics uploaded).
+- Result remains **BLOCKED_INSUFFICIENT_GLOBAL_HISTORY**: 0 eligible GLOBAL history fixtures; minimum 60.
+- The odds-D1 query returned 10,212 provider quote rows retained in the last seven days, but **0** complete, fresh, same-provider/bookmaker prematch 1X2 triplets could be matched to eligible GLOBAL target fixtures. This is expected while the GLOBAL result-history namespace is empty; it is not evidence that odds ingestion is broken.
+- Latest exact-head Moneyball CI #51046459320: **SUCCESS**.
+- PR #476 now contains the benchmark and anonymized diagnostics; no production runtime code is changed.
