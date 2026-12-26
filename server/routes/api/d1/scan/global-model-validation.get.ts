@@ -42,9 +42,27 @@ export default defineHandler(async (event) => {
     // archive queries on ineligible records. A capped sample is already blocked
     // by policy, so no additional archive/odds reads can change its gate result.
     const g3TargetRows = deduplicateGlobalOwnerG3Targets(rows.filter(isEligibleGlobalOwnerHistoryRow));
-    const archiveHistoryRows: HistoricalMatchRow[] = sourceRowsTruncated
-      ? []
-      : await readGlobalOwnerArchiveHistoryForBenchmark(db, g3TargetRows);
+    let archiveHistoryRows: HistoricalMatchRow[] = [];
+    let archiveHistoryReadStatus = sourceRowsTruncated ? "SKIPPED_SOURCE_ROWS_TRUNCATED" : "COMPLETE";
+    let archiveHistoryReadError: string | null = null;
+    if (!sourceRowsTruncated) {
+      try {
+        archiveHistoryRows = await readGlobalOwnerArchiveHistoryForBenchmark(db, g3TargetRows);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        const failedCode = detail.startsWith("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:")
+          ? detail.slice("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:".length).split(":")[0] || "D1_QUERY_FAILED"
+          : "";
+        if (failedCode !== "D1_RESOURCE_LIMIT") throw error;
+        // The authenticated owner's verified results remain complete and safe
+        // as a model-history source. If shared archive reads exhaust D1's short
+        // resource window, return an owner-only diagnostic instead of failing
+        // the entire G3 report. The normal forecast/sample gates still apply;
+        // this fallback can never convert a blocked G3 into PASS by itself.
+        archiveHistoryReadStatus = "OWNER_HISTORY_ONLY_D1_RESOURCE_LIMIT";
+        archiveHistoryReadError = "D1_RESOURCE_LIMIT";
+      }
+    }
     // The odds archive has its own matches table and provider_odds.match_id FK.
     // Legacy MoviOdds prices keep a provider-specific fixture ID, not the
     // API-Football history ID. Link the same real match by strict owner,
@@ -111,6 +129,8 @@ export default defineHandler(async (event) => {
       source_rows_fetched: rows.length,
       source_rows_limit: GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT,
       source_rows_truncated: sourceRowsTruncated,
+      shared_archive_history_read_status: archiveHistoryReadStatus,
+      shared_archive_history_read_error: archiveHistoryReadError,
       shared_archive_history_rows_loaded: report.shared_archive_history_rows_read,
       shared_archive_history_duplicates_ignored: report.shared_archive_history_duplicates_ignored,
       owner_market_quote_rows_read: marketQuoteRows.length,
