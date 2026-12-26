@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getFiveDollarSchedulerStateDataset, saveFiveDollarSchedulerDiagnostic, selectFiveDollarScheduledImportAction } from "./d1-global-g3-fivedollar-scheduler";
+import { getFiveDollarSchedulerStateDataset, runD1ScheduledGlobalG3FiveDollarStep, saveFiveDollarSchedulerDiagnostic, selectFiveDollarScheduledImportAction } from "./d1-global-g3-fivedollar-scheduler";
 
 describe("scheduled GLOBAL G3 FiveDollar import", () => {
   it.each([
@@ -14,6 +14,19 @@ describe("scheduled GLOBAL G3 FiveDollar import", () => {
     [{ ok: true, key_configured: true, status: "unknown", phase: "unknown" }, null],
   ] as const)("selects only the safe next persisted action for progress %j", (progress, expected) => {
     expect(selectFiveDollarScheduledImportAction(progress)).toBe(expected);
+  });
+
+  it("never invokes the Egypt Community provider after Egypt is excluded from GLOBAL", async () => {
+    const env = {
+      get DB() { throw new Error("D1 must not be accessed for the disabled country source"); },
+      get ODDS() { throw new Error("ODDS must not be accessed for the disabled country source"); },
+      get FIVEDOLLARFOOTBALL_API_KEY() { throw new Error("Provider key must not be read"); },
+    } as never;
+    await expect(runD1ScheduledGlobalG3FiveDollarStep(env)).resolves.toEqual({
+      status: "disabled",
+      reason: "GLOBAL_COUNTRY_EXCLUDED_BY_POLICY",
+      country: "Egypt",
+    });
   });
 
   it("does not start an unconfigured importer or restart a completed one", () => {
