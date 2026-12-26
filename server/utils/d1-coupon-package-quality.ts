@@ -66,8 +66,8 @@ function hasValidStructure(type: CouponPackageQualityType, targetLegs: number | 
     case "TADZIA":
       return actualLegs === 3 && (targetLegs == null || targetLegs === 3);
     case "JACKPOT":
-      // Variable-leg JACKPOT uses the actual coupon_legs count as the source of truth.
-      return actualLegs >= 3 && actualLegs <= 20 && (targetLegs == null || targetLegs === 3);
+      // JACKPOT PRIME is exactly three legs; variable-leg legacy rows are not part of its calibration.
+      return actualLegs === 3 && (targetLegs == null || targetLegs === 3);
   }
 }
 
