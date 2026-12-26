@@ -883,6 +883,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(t.target_kickoff_at,'-14 days')");
+    expect(query[0]?.sql).toContain("AND (((lower(trim(o.provider))='oddspapi-historical'");
     expect(query[0]?.sql).toContain("lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.import_method')='manual_user_csv'");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
@@ -900,6 +901,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(m.kickoff_at,'-14 days')");
+    expect(query[0]?.sql).toContain("AND (((lower(trim(o.provider))='oddspapi-historical'");
     expect(query[0]?.sql).toContain("lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.import_method')='manual_user_csv'");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
