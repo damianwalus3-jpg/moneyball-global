@@ -220,7 +220,11 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
     const step = await readProgress(stepResponse);
     if (!stepResponse.ok || step.ok !== true) {
       const failureReason = resolveGlobalG3ScheduledFailureReason(step);
-      if (failureReason === "ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT") {
+      if (
+        failureReason.includes("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT") ||
+        failureReason.includes("REQUEST_LIMIT_EXCEEDED") ||
+        failureReason.includes("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED")
+      ) {
         const deferred = {
           status: "deferred",
           action,
