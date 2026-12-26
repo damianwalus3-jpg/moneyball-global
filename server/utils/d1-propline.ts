@@ -96,6 +96,11 @@ const FREE_GLOBAL_SOCCER_SCOPES: Array<{
     sportKeys: ["soccer_brazil_campeonato", "soccer_brazil_serie_a"],
   },
   {
+    country: "brazil",
+    competitionAliases: ["brasileirao serie b", "campeonato brasileiro serie b", "serie b"],
+    sportKeys: ["soccer_brazil_serie_b"],
+  },
+  {
     country: "argentina",
     competitionAliases: ["liga profesional", "argentine liga profesional", "primera division", "primera division argentina"],
     sportKeys: ["soccer_argentina_primera_division"],
@@ -109,6 +114,11 @@ const FREE_GLOBAL_SOCCER_SCOPES: Array<{
     country: "japan",
     competitionAliases: ["j1 league", "j league", "j league division 1"],
     sportKeys: ["soccer_japan_j_league", "soccer_japan_j1_league"],
+  },
+  {
+    country: "japan",
+    competitionAliases: ["j2 league", "j league division 2"],
+    sportKeys: ["soccer_japan_j2"],
   },
   {
     country: "mexico",
@@ -182,6 +192,26 @@ const FREE_GLOBAL_SOCCER_SCOPES: Array<{
     country: "south korea",
     competitionAliases: ["k league 1", "k league 1 classic", "k league"],
     sportKeys: ["soccer_korea_kleague1", "soccer_south_korea_k_league_1"],
+  },
+  {
+    country: "south america",
+    competitionAliases: ["copa libertadores"],
+    sportKeys: ["soccer_copa_libertadores"],
+  },
+  {
+    country: "south america",
+    competitionAliases: ["copa sudamericana"],
+    sportKeys: ["soccer_copa_sudamericana"],
+  },
+  {
+    country: "world",
+    competitionAliases: ["copa libertadores"],
+    sportKeys: ["soccer_copa_libertadores"],
+  },
+  {
+    country: "world",
+    competitionAliases: ["copa sudamericana"],
+    sportKeys: ["soccer_copa_sudamericana"],
   },
 ];
 
