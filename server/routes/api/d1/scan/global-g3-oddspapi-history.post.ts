@@ -80,7 +80,7 @@ type PlanFixture = {
 };
 
 type HistoricalImportPlan = {
-  version: 1;
+  version: 2;
   owner_id: string;
   phase: "discover" | "import" | "complete";
   created_at: string;
@@ -91,6 +91,7 @@ type HistoricalImportPlan = {
   candidates_by_target: Record<string, PlanFixture[]>;
   fixtures: PlanFixture[];
   fixture_cursor: number;
+  bookmaker_batch_cursor: number;
   bookmaker_slugs: string[];
   provider_plan?: "FREE";
   provider_subscription_price?: number | null;
@@ -541,6 +542,7 @@ export async function runGlobalG3HistoryAction(
         candidates_by_target: {},
         fixtures: [],
         fixture_cursor: 0,
+        bookmaker_batch_cursor: 0,
         bookmaker_slugs: bookmakerSlugs,
         provider_plan: "FREE",
         provider_subscription_price: account.subscription_price,
@@ -660,12 +662,16 @@ export async function runGlobalG3HistoryAction(
         const target = plan.targets.find(item => item.id === fixture.target_id);
         if (!target) throw new Error("ODDSPAPI_G3_TARGET_NOT_FOUND_IN_PLAN");
         let fixtureHasTriplets = false;
+        const firstBookmakerBatch = index === 0 ? plan.bookmaker_batch_cursor : 0;
 
         // The free endpoint accepts at most three bookmakers per call. Query
         // every bookmaker enabled on the account in sequential groups, respecting
-        // its per-key 3-second interval. Save each group immediately so a later
-        // timeout can safely resume without losing the completed bookmaker rows.
-        for (const bookmakerBatch of bookmakerBatches) {
+        // its per-key 3-second interval. Persist the bookmaker cursor after every
+        // successful call, so Cloudflare retries resume at the next group.
+        for (let bookmakerIndex = firstBookmakerBatch;
+          bookmakerIndex < bookmakerBatches.length;
+          bookmakerIndex++) {
+          const bookmakerBatch = bookmakerBatches[bookmakerIndex]!;
           if (historicalRequestsThisStep > 0) {
             await delay(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS);
           }
@@ -677,26 +683,31 @@ export async function runGlobalG3HistoryAction(
           historicalRequestsThisStep++;
           plan.stats.historical_odds_requests++;
 
-          if (payload == null) continue;
-          const quotes = parseOddsPapiHistoricalTriplets(
-            payload,
-            fixture.fixtureId,
-            target.kickoff_at,
-            plan.market,
-            bookmakerBatch,
-          );
-          if (!quotes.length) continue;
-
-          fixtureHasTriplets = true;
-          const capturedAt = new Date().toISOString();
-          const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
-          plan.stats.quotes_saved += saved;
+          if (payload != null) {
+            const quotes = parseOddsPapiHistoricalTriplets(
+              payload,
+              fixture.fixtureId,
+              target.kickoff_at,
+              plan.market,
+              bookmakerBatch,
+            );
+            if (quotes.length) {
+              const capturedAt = new Date().toISOString();
+              const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
+              plan.stats.quotes_saved += saved;
+            }
+          }
+          plan.bookmaker_batch_cursor = bookmakerIndex + 1;
+          await savePlan(db, dataset, plan, "active");
         }
 
+        // Every bookmaker group for this fixture has completed. Advance the
+        // fixture cursor and reset its child cursor as one persisted checkpoint.
         plan.stats.historical_fixtures_queried++;
         if (fixtureHasTriplets) plan.stats.fixtures_with_triplets++;
         else plan.stats.fixtures_without_triplets++;
         plan.fixture_cursor = batchStartCursor + index + 1;
+        plan.bookmaker_batch_cursor = 0;
         await savePlan(db, dataset, plan, "active");
       }
       if (plan.fixture_cursor >= plan.fixtures.length) plan.phase = "complete";
