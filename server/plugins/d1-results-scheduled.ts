@@ -6,6 +6,7 @@ import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from 
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3OddsApiIoStep } from "../utils/d1-global-g3-oddsapiio-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
+import { isGlobalFootyNomadFixtureRefreshSlot, runD1ScheduledGlobalFootyNomadFixtureStep } from "../utils/d1-global-footynomad-fixture-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
 
 interface CloudflareScheduledHookPayload {
@@ -45,18 +46,26 @@ export default definePlugin((nitroApp) => {
     // keeps the odds request alive while result reconciliation runs in parallel.
     const globalOddsCronSlot = isGlobalG3ImportCronSlot(event.controller.scheduledTime);
     if (globalOddsCronSlot) {
-      const propLineTask = runD1ScheduledGlobalPropLineOddsStep(
-        event.env,
-        event.controller.scheduledTime,
-      )
-        .then((progress) => {
-          console.log("[moneyball-global-propline-scheduled]", JSON.stringify(progress));
-        })
-        .catch((error: unknown) => {
-          const reason = error instanceof Error ? error.message : "GLOBAL_PROPLINE_SCHEDULE_FAILED";
-          console.error("[moneyball-global-propline-scheduled] failed", reason.slice(0, 180));
-        });
-      event.context.waitUntil(propLineTask);
+      const globalOddsTask = (async () => {
+        // Refresh the seven-day no-key GLOBAL fixture window before asking the
+        // odds provider. This stays independent of API-Football cooldown/quota.
+        if (isGlobalFootyNomadFixtureRefreshSlot(event.controller.scheduledTime)) {
+          const fixtureProgress = await runD1ScheduledGlobalFootyNomadFixtureStep(
+            event.env,
+            event.controller.scheduledTime,
+          );
+          console.log("[moneyball-global-footynomad-fixtures-scheduled]", JSON.stringify(fixtureProgress));
+        }
+        const progress = await runD1ScheduledGlobalPropLineOddsStep(
+          event.env,
+          event.controller.scheduledTime,
+        );
+        console.log("[moneyball-global-propline-scheduled]", JSON.stringify(progress));
+      })().catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : "GLOBAL_ODDS_SCHEDULE_FAILED";
+        console.error("[moneyball-global-odds-scheduled] failed", reason.slice(0, 180));
+      });
+      event.context.waitUntil(globalOddsTask);
     }
 
     await handleD1ScheduledResults(event.controller, event.env);
