@@ -22,6 +22,7 @@ export interface D1CouponWriteOptions {
   notes?: string | null;
   targetLegs: 1 | 3;
   scanScope?: "europe" | "global";
+  bootstrapG6?: boolean;
 }
 
 export interface D1CouponWriteResult {
@@ -364,6 +365,49 @@ export interface D1GlobalModelValidationResponse {
   owner_market_triplets_accepted_as_verified_closing: number;
   market_quote_database_available: boolean;
   report: D1GlobalG3Report;
+}
+
+export interface D1GlobalGeneratorReadinessResponse {
+  ok: boolean;
+  status: "GENERATOR_READY" | "BOOTSTRAP_READY" | "BOOTSTRAP_IN_PROGRESS" | "BLOCKED";
+  generator_ready: boolean;
+  bootstrap_ready: boolean;
+  reasons: string[];
+  generated_at: string;
+  g3: {
+    gate: string;
+    history_fixtures: number;
+    validation_fixtures: number;
+    holdout_fixtures: number;
+    market_validation_sample: number;
+    market_holdout_sample: number;
+    complete_bookmaker_triplets: number;
+  };
+  g4: {
+    gate: "PASS" | "PARTIAL" | "BLOCKED";
+    fresh_global_fixtures: number;
+    named_bookmakers: number;
+    fresh_quote_rows: number;
+    complete_1x2_triplets: number;
+    fixtures_with_complete_1x2_triplets: number;
+  };
+  g6: {
+    status: "PASS" | "BLOCKED" | "UNAVAILABLE";
+    gate: string;
+    reasons: string[];
+  };
+  bootstrap_lock: {
+    status: string | null;
+    available: boolean;
+    updated_at: string | null;
+  };
+}
+
+/** Re-evaluate the authoritative G3/G4/G6 gates using current D1 production data. */
+export async function fetchD1GlobalGeneratorReadiness(): Promise<D1GlobalGeneratorReadinessResponse> {
+  return await d1Request<D1ApiEnvelope & D1GlobalGeneratorReadinessResponse>(
+    "/api/d1/scan/global-generator-readiness",
+  );
 }
 
 /** Owner-scoped, read-only GLOBAL G3 diagnostic. It makes no provider/API requests. */
@@ -1178,6 +1222,7 @@ export async function createD1CouponBatch(
         notes: options.notes ?? null,
         targetLegs: options.targetLegs,
         scanScope: options.scanScope ?? "europe",
+        ...(options.bootstrapG6 ? { bootstrapG6: true } : {}),
       },
     }),
   });

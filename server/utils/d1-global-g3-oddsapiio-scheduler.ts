@@ -1,4 +1,4 @@
-import type { D1WorkerEnv } from "./d1-auth";
+import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
 interface OddsApiIoImportProgress {
   ok?: boolean;
