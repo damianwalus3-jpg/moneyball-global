@@ -30,6 +30,7 @@ import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../../../src/lib/time";
 import { importD1PropLineOdds, type PropLineImportStats } from "../../../../utils/d1-propline-import";
 import { readD1ApiFootballCircuitBreaker } from "../../../../utils/d1-api-football-circuit-breaker";
+import { GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN, groupUpcomingGlobalOddsFixtures } from "../../../../utils/d1-global-worker-odds-window";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -298,7 +299,7 @@ async function readApiFootballAccountStatus(env:D1WorkerEnv):Promise<ApiFootball
   const current=Number(requests?.["current"]),limit=Number(requests?.["limit_day"]);
   return {plan:subscription["plan"]==null?null:String(subscription["plan"]),subscription_active:active,requests_current:Number.isFinite(current)?current:null,requests_limit_day:Number.isFinite(limit)?limit:null,requests_remaining:Number.isFinite(current)&&Number.isFinite(limit)?Math.max(0,limit-current):null,requests_per_minute_remaining:readRateLimitRemaining(response.headers)};
 }
-type OddsImportStats={imported:number;pages_fetched:number;pages_total:number;pagination_complete:boolean;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;scope_mismatch_fixtures:number;unmatched_samples:string[];bookmakers_with_quotes:number;mapped_quotes:number;odds_rows_with_bookmakers:number;odds_rows_without_bookmakers:number;stale_odds_updates:number;missing_odds_updates:number;future_odds_updates:number;observed_bookmakers:string[];accepted_bookmakers:string[];available_bookmakers:Array<{id:number;name:string}>;bookmaker_catalog_names:string[];bookmaker_catalog_total:number;bookmaker_catalog_status:string;bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null};
+type OddsImportStats={imported:number;pages_fetched:number;pages_total:number;pagination_complete:boolean;provider_fixtures:number;matched_fixtures:number;matched_by_fixture_id:number;team_names_matched:number;started_or_finished_fixtures:number;time_mismatch_fixtures:number;scope_mismatch_fixtures:number;unmatched_samples:string[];bookmakers_with_quotes:number;mapped_quotes:number;odds_rows_with_bookmakers:number;odds_rows_without_bookmakers:number;stale_odds_updates:number;missing_odds_updates:number;future_odds_updates:number;observed_bookmakers:string[];accepted_bookmakers:string[];available_bookmakers:Array<{id:number;name:string}>;bookmaker_catalog_names:string[];bookmaker_catalog_total:number;bookmaker_catalog_status:string;bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null;dates_queried?:string[];dates_skipped?:string[];page_limit?:number};
 async function importOdds(
   env:D1WorkerEnv,
   day:string,
@@ -1359,13 +1360,76 @@ export default defineHandler(async(event)=>{
     }else if(env.API_FOOTBALL_KEY){
       try{
         apiAccount=await readApiFootballAccountStatus(env);
-        // Keep the worker-side GLOBAL request bounded. If API-Football returns
-        // more pages, pagination remains explicitly incomplete and coupon
-        // eligibility is not widened.
-        importDiagnostic=await importOdds(
-          env,day,matches,oddsDb,undefined,[],0,"not_checked",null,
-          globalAnalysisOnly?12:100,
-        );
+        // Query API-Football's date-scoped odds endpoint for each Brussels
+        // fixture date in the GLOBAL seven-day window. One shared 12-page cap
+        // covers the whole scan (not 12 pages per date). Any omitted date or
+        // truncated provider pagination keeps the scan explicitly partial.
+        if(globalAnalysisOnly){
+          const oddsGroups=groupUpcomingGlobalOddsFixtures(matches,day,globalWindowEndDay);
+          const oddsDates=oddsGroups.map(group=>group.date);
+          const dateStats:OddsImportStats[]=[];
+          const skippedDates:string[]=[];
+          let remainingPages=GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN;
+          for(let index=0;index<oddsDates.length;index++){
+            const oddsDate=oddsDates[index]!;
+            if(remainingPages<=0){
+              skippedDates.push(...oddsDates.slice(index));
+              break;
+            }
+            const dateGroup=oddsGroups[index]!;
+            const result=await importOdds(
+              env,oddsDate,dateGroup.matches,oddsDb,
+              undefined,[],0,"not_checked",null,remainingPages,
+            );
+            dateStats.push(result);
+            remainingPages=Math.max(0,remainingPages-result.pages_fetched);
+            if(!result.pagination_complete){
+              skippedDates.push(...oddsDates.slice(index+1));
+              break;
+            }
+          }
+          const sum=(field:"imported"|"pages_fetched"|"pages_total"|"provider_fixtures"|"matched_fixtures"|"matched_by_fixture_id"|"team_names_matched"|"started_or_finished_fixtures"|"time_mismatch_fixtures"|"scope_mismatch_fixtures"|"bookmakers_with_quotes"|"mapped_quotes"|"odds_rows_with_bookmakers"|"odds_rows_without_bookmakers"|"stale_odds_updates"|"missing_odds_updates"|"future_odds_updates"|"bookmaker_catalog_total")=>
+            dateStats.reduce((total,item)=>total+item[field],0);
+          const unique=(items:string[])=>[...new Set(items)];
+          const availableById=new Map<number,{id:number;name:string}>();
+          for(const item of dateStats)for(const bookmaker of item.available_bookmakers)availableById.set(bookmaker.id,bookmaker);
+          importDiagnostic={
+            imported:sum("imported"),
+            pages_fetched:sum("pages_fetched"),
+            pages_total:sum("pages_total"),
+            pagination_complete:oddsDates.length===0||
+              (dateStats.length===oddsDates.length&&dateStats.every(item=>item.pagination_complete)&&skippedDates.length===0),
+            provider_fixtures:sum("provider_fixtures"),
+            matched_fixtures:sum("matched_fixtures"),
+            matched_by_fixture_id:sum("matched_by_fixture_id"),
+            team_names_matched:sum("team_names_matched"),
+            started_or_finished_fixtures:sum("started_or_finished_fixtures"),
+            time_mismatch_fixtures:sum("time_mismatch_fixtures"),
+            scope_mismatch_fixtures:sum("scope_mismatch_fixtures"),
+            unmatched_samples:unique(dateStats.flatMap(item=>item.unmatched_samples)).slice(0,10),
+            bookmakers_with_quotes:unique(dateStats.flatMap(item=>item.accepted_bookmakers)).length,
+            mapped_quotes:sum("mapped_quotes"),
+            odds_rows_with_bookmakers:sum("odds_rows_with_bookmakers"),
+            odds_rows_without_bookmakers:sum("odds_rows_without_bookmakers"),
+            stale_odds_updates:sum("stale_odds_updates"),
+            missing_odds_updates:sum("missing_odds_updates"),
+            future_odds_updates:sum("future_odds_updates"),
+            observed_bookmakers:unique(dateStats.flatMap(item=>item.observed_bookmakers)).slice(0,60),
+            accepted_bookmakers:unique(dateStats.flatMap(item=>item.accepted_bookmakers)).slice(0,60),
+            available_bookmakers:[...availableById.values()],
+            bookmaker_catalog_names:unique(dateStats.flatMap(item=>item.bookmaker_catalog_names)).slice(0,60),
+            bookmaker_catalog_total:Math.max(0,...dateStats.map(item=>item.bookmaker_catalog_total)),
+            bookmaker_catalog_status:dateStats.some(item=>item.bookmaker_catalog_status!=="not_checked")
+              ?dateStats.find(item=>item.bookmaker_catalog_status!=="not_checked")!.bookmaker_catalog_status
+              :"not_checked",
+            bookmaker_catalog_error:dateStats.find(item=>item.bookmaker_catalog_error)?.bookmaker_catalog_error??null,
+            dates_queried:dateStats.map((_item,index)=>oddsDates[index]!).filter(Boolean),
+            dates_skipped:skippedDates,
+            page_limit:GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN,
+          };
+        }else{
+          importDiagnostic=await importOdds(env,day,matches,oddsDb);
+        }
         imported=importDiagnostic.imported;
         oddsPagesFetched=importDiagnostic.pages_fetched;
         oddsPagesTotal=importDiagnostic.pages_total;
