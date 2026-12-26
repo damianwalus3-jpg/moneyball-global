@@ -1043,6 +1043,10 @@ export function buildGlobalOwnerMarketProbabilities(
     if (!two) incompleteGroupsMissing2 += 1;
     if (!one || !draw || !two) continue;
     const quotes = [one, draw, two];
+    const verifiedClosingBatchIds = new Set(quotes.map(quote => quote.closingBatchId));
+    const sameVerifiedClosingBatch = quotes.every(quote =>
+      quote.timeKind === "closing_before_kickoff" && Boolean(quote.closingBatchId),
+    ) && verifiedClosingBatchIds.size === 1;
     if (quotes.every(quote => quote.timestamp != null)) {
       const timestamps = quotes.map(quote => quote.timestamp as number);
       const spread = Math.max(...timestamps) - Math.min(...timestamps);
@@ -1050,10 +1054,9 @@ export function buildGlobalOwnerMarketProbabilities(
         tripletsRejectedTimestampSpread += 1;
         continue;
       }
+      if (sameVerifiedClosingBatch) tripletsAcceptedAsVerifiedClosing += 1;
     } else {
-      const batchIds = new Set(quotes.map(quote => quote.closingBatchId));
-      if (!quotes.every(quote => quote.timestamp == null && quote.timeKind === "closing_before_kickoff") ||
-          batchIds.size !== 1 || !one.closingBatchId) {
+      if (!quotes.every(quote => quote.timestamp == null) || !sameVerifiedClosingBatch) {
         tripletsRejectedTimestampSpread += 1;
         continue;
       }
