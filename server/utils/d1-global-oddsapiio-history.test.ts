@@ -76,6 +76,10 @@ describe("Odds-API.io public Premier League closing archive matching", () => {
       .toBe("NOT_FOOTBALL_1X2");
     expect(matchOddsApiIoPremierLeagueClosingRow(row(), [target({ country: "Bahrain" })]).reason)
       .toBe("NO_EXACT_SCOPE_MATCH");
+    // GLOBAL excludes geographic Europe, so its target set can never include
+    // England Premier League fixtures. This public sample is not a GLOBAL source.
+    expect(matchOddsApiIoPremierLeagueClosingRow(row(), [target({ country: "Jamaica" })]).reason)
+      .toBe("NO_EXACT_SCOPE_MATCH");
   });
 
   it("rejects reversed home and away teams", () => {
