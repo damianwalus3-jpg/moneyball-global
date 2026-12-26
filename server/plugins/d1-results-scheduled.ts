@@ -4,7 +4,6 @@ import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-res
 import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
-import { runD1ScheduledGlobalG3OddsApiIoStep } from "../utils/d1-global-g3-oddsapiio-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
 import { isGlobalFootyNomadFixtureRefreshSlot, runD1ScheduledGlobalFootyNomadFixtureStep } from "../utils/d1-global-footynomad-fixture-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
@@ -73,8 +72,6 @@ export default definePlugin((nitroApp) => {
     // G3 historical imports remain sequential after result sync. They are
     // quota-limited and independent of the current GLOBAL live-odds refresh.
     if (globalOddsCronSlot) {
-      const oddsApiIoProgress = await runD1ScheduledGlobalG3OddsApiIoStep(event.env);
-      console.log("[moneyball-global-g3-oddsapiio-scheduled]", JSON.stringify(oddsApiIoProgress));
       const oddsPapiProgress = await runD1ScheduledGlobalG3OddsPapiStep(event.env);
       console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(oddsPapiProgress));
     }
