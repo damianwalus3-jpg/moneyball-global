@@ -18,6 +18,7 @@ const request = (
     notes,
     targetLegs,
     scanScope: "europe" as string,
+    bootstrapG6: false,
   },
 });
 
