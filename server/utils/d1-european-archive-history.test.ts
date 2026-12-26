@@ -514,4 +514,106 @@ describe("shared European archive history integration", () => {
     expect(failure).not.toContain("202");
     expect(batchCalls).toBe(1);
   });
+  it("falls back to small indexed per-target reads when the broad EUROPE archive query hits the D1 10-second resource window", async () => {
+    const submitted: Array<{ sql: string; values: unknown[] }> = [];
+    let fallbackBatchCalls = 0;
+    const db = {
+      prepare(sql: string) {
+        const statement = {
+          sql,
+          values: [] as unknown[],
+          bind(...values: unknown[]) {
+            this.values = values;
+            return this;
+          },
+          async all<T>() {
+            throw new Error("D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window");
+            return { results: [] as T[], success: true };
+          },
+        };
+        return statement;
+      },
+      async batch(input: Array<{ sql: string; values: unknown[] }>) {
+        fallbackBatchCalls++;
+        for (const statement of input) submitted.push(statement);
+        return input.map(statement => {
+          const targets = JSON.parse(String(statement.values[0])) as Array<{ fixture_id: number }>;
+          return {
+            success: true,
+            results: targets.map(target => ({
+              target_id: target.fixture_id,
+              fixture_id: -901,
+              league_id: 39,
+              season: 2026,
+              competition: "Premier League",
+              country: "England",
+              kickoff_at: "2026-12-09T19:00:00.000Z",
+              status_short: "FT",
+              home_team: "Arsenal",
+              away_team: "Everton",
+              fulltime_home: 2,
+              fulltime_away: 0,
+            })),
+          };
+        });
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readD1EuropeanArchiveHistory(db, [{
+      country: "England",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      competition: "Premier League",
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+    }], "EUROPEAN_ARCHIVE", 80);
+
+    expect(fallbackBatchCalls).toBe(1);
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]?.sql).toContain("ROW_NUMBER() OVER (PARTITION BY target_id,country,tracked_team");
+    expect(submitted[0]?.sql).toContain("f.kickoff_at<t.target_kickoff_at");
+    expect(String(submitted[0]?.values[1])).toBe("2025-01-01T00:00:00.000Z");
+    expect(result.history_start_date).toBe("2025-01-01");
+    expect(result.max_matches_per_team).toBe(80);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      id: "EUROPEAN_ARCHIVE:-901",
+      home_team: "Arsenal",
+      away_team: "Everton",
+      country: "England",
+      home_score: 2,
+      away_score: 0,
+    });
+  });
+
+  it("does not apply the EUROPE fallback to GLOBAL archive reads", async () => {
+    let fallbackBatchCalls = 0;
+    const db = {
+      prepare(sql: string) {
+        return {
+          sql,
+          bind(..._values: unknown[]) {
+            return {
+              async all() {
+                throw new Error("D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window");
+              },
+            };
+          },
+        };
+      },
+      async batch() {
+        fallbackBatchCalls++;
+        return [];
+      },
+    } as unknown as D1DatabaseBinding;
+
+    await expect(readD1EuropeanArchiveHistory(db, [{
+      country: "Brazil",
+      home_team: "Flamengo",
+      away_team: "Palmeiras",
+      competition: "Serie A",
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+    }], "GLOBAL_ARCHIVE", 17)).rejects.toThrow("Too many resources consumed");
+    expect(fallbackBatchCalls).toBe(0);
+  });
+
 });
