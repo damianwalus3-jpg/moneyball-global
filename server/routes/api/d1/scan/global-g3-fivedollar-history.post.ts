@@ -525,22 +525,9 @@ export async function runGlobalG3FiveDollarHistoryAction(
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
   if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
-  const env = getD1Environment(request);
-  const db = env?.DB;
-  const oddsDb = env?.ODDS;
-  if (!db || !oddsDb) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
-  const user = await getSessionUser(db, request);
-  if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
-  const input = await parseJson<{ action?: string }>(request);
-  const action = String(input?.action ?? "status");
-  if (!["status", "initialize", "step"].includes(action)) {
-    return jsonResponse({ ok: false, error: "INVALID_ACTION" }, 400);
-  }
-  return runGlobalG3FiveDollarHistoryAction(
-    db,
-    oddsDb,
-    user.id,
-    env.FIVEDOLLARFOOTBALL_API_KEY ?? "",
-    action as "status" | "initialize" | "step",
-  );
+  return jsonResponse({
+    ok: false,
+    error: "GLOBAL_COUNTRY_EXCLUDED_BY_POLICY",
+    message: "Egypt and Egyptian competitions are excluded from Moneyball GLOBAL.",
+  }, 410);
 });
