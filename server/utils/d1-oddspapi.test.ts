@@ -10,9 +10,32 @@ import {
   isOddsPapiStandardSoccerMarket,
   getOddsPapiAccountAccessFailure,
   resolveOddsPapiAccountAccess,
+  normalizeOddsPapiBookmakerSlugs,
   calculateOddsPapiMonthlyAppRequestLimit,
   redactOddsPapiSecret,
 } from "./d1-oddspapi";
+
+describe("OddsPapi GLOBAL bookmaker coverage", () => {
+  it("keeps all unique named account bookmakers without Belgian-only or top-three filtering", () => {
+    expect(normalizeOddsPapiBookmakerSlugs([
+      "bwin.be",
+      "pinnacle",
+      "bet365",
+      "unibet.com",
+      "marathonbet",
+      "pinnacle",
+      "",
+      "unknown bookmaker name with spaces",
+      null,
+    ])).toEqual([
+      "bet365",
+      "bwin.be",
+      "marathonbet",
+      "pinnacle",
+      "unibet.com",
+    ]);
+  });
+});
 
 describe("OddsPapi fixture odds coverage", () => {
   it("accepts only explicit soccer fixtures with bookmaker odds", () => {
