@@ -46,13 +46,18 @@ import {
   GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP,
   sliceGlobalG3FixtureBatch,
   sliceGlobalG3HistoricalBookmakerBatches,
-  sliceGlobalG3TournamentBatch,
+  sliceGlobalG3DiscoveryWindowBatch,
 } from "../../../../utils/d1-global-g3-import-policy";
+import {
+  buildOddsPapiSettledFixtureDiscoveryWindows,
+  buildOddsPapiSettledFixturesWindowPath,
+  type OddsPapiSettledFixtureDiscoveryWindow,
+} from "../../../../utils/d1-oddspapi-discovery-windows";
 
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 const ODDS_HISTORY_START_AT = "2026-01-01T00:00:00.000Z";
-const PLAN_VERSION = 2;
-const PLAN_PREFIX = "oddspapi_g3_history_v1:";
+const PLAN_VERSION = 3;
+const PLAN_PREFIX = "oddspapi_g3_history_v2:";
 const MONTHLY_QUOTA_PREFIX = "oddspapi_bwin_be_monthly_";
 // Bounded step sizes are centralised in d1-global-g3-import-policy.ts.
 const PROVIDER_DELAY_MS = GLOBAL_G3_DISCOVERY_DELAY_MS;
@@ -70,12 +75,6 @@ type G3Target = {
   kickoff_at: string;
 };
 
-type Tournament = {
-  tournamentId: number;
-  tournamentName: string;
-  categoryName: string;
-};
-
 type PlanFixture = {
   target_id: string;
   fixtureId: string;
@@ -87,14 +86,14 @@ type PlanFixture = {
 };
 
 type HistoricalImportPlan = {
-  version: 2;
+  version: 3;
   owner_id: string;
   phase: "discover" | "import" | "complete";
   created_at: string;
   updated_at: string;
   targets: G3Target[];
-  tournaments: Tournament[];
-  tournament_cursor: number;
+  discovery_windows: OddsPapiSettledFixtureDiscoveryWindow[];
+  discovery_window_cursor: number;
   candidates_by_target: Record<string, PlanFixture[]>;
   fixtures: PlanFixture[];
   fixture_cursor: number;
@@ -107,7 +106,7 @@ type HistoricalImportPlan = {
   provider_request_count_at_init?: number;
   market: OddsPapiHistoricalMarketDefinition;
   stats: {
-    tournaments_queried: number;
+    discovery_windows_queried: number;
     provider_fixtures_seen: number;
     target_fixtures_matched: number;
     ambiguous_targets: number;
@@ -233,7 +232,8 @@ async function loadPlan(
   try {
     const value = JSON.parse(row.last_id) as HistoricalImportPlan;
     if (value.version !== PLAN_VERSION || !Array.isArray(value.targets) ||
-        !Array.isArray(value.tournaments) || !Array.isArray(value.fixtures)) {
+        !Array.isArray(value.discovery_windows) || !Number.isSafeInteger(value.discovery_window_cursor) ||
+        !Array.isArray(value.fixtures)) {
       return { plan: null, status: "invalid_state", importedRows: Number(row.imported_rows ?? 0) };
     }
     return { plan: value, status: row.status, importedRows: Number(row.imported_rows ?? 0) };
@@ -277,8 +277,12 @@ function publicProgress(
     status,
     phase: plan?.phase ?? "not_started",
     targets: plan?.targets.length ?? 0,
-    tournaments_total: plan?.tournaments.length ?? 0,
-    tournaments_queried: plan?.stats.tournaments_queried ?? 0,
+    discovery_windows_total: plan?.discovery_windows.length ?? 0,
+    discovery_windows_queried: plan?.stats.discovery_windows_queried ?? 0,
+    // Preserve the legacy progress fields for older app builds; values now count
+    // date windows, not league-by-league requests.
+    tournaments_total: plan?.discovery_windows.length ?? 0,
+    tournaments_queried: plan?.stats.discovery_windows_queried ?? 0,
     provider_fixtures_seen: plan?.stats.provider_fixtures_seen ?? 0,
     target_fixtures_matched: plan?.stats.target_fixtures_matched ?? 0,
     ambiguous_targets: plan?.stats.ambiguous_targets ?? 0,
@@ -305,7 +309,7 @@ function publicProgress(
       : plan?.phase === "complete"
         ? "Import historyczny zakończony. Odśwież raport G3, aby sprawdzić próbę rynkową."
         : plan?.phase === "discover"
-          ? "Wyszukiwanie zakończonych spotkań w ligach walidacji i holdoutu."
+          ? "Wyszukiwanie zakończonych meczów piłkarskich w oknach dat UTC (do 10 dni każde)."
           : plan?.phase === "import"
             ? "Pobieranie historycznych zmian cen z rzeczywistymi timestampami UTC."
             : "Import historyczny nie został jeszcze uruchomiony.",
@@ -371,6 +375,26 @@ function targetFixturesForTournament(
   }
   return output;
 }
+
+/**
+ * Match a global settled-fixture date window to owner targets. The provider
+ * returns many competitions in one response; every candidate still requires
+ * exact country/competition scope, ordered teams and kickoff within four hours.
+ */
+function targetFixturesForDiscoveryWindow(
+  fixtures: Array<Record<string, unknown>>,
+  targets: G3Target[],
+): Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> {
+  const output: Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> = [];
+  for (const target of targets) {
+    output.push(...targetFixturesForTournament(
+      fixtures,
+      [target],
+      target.country,
+      target.competition,
+    ));
+  }
+  return output;
 
 async function mirrorHistoricalTarget(
   oddsDb: D1DatabaseBinding,
@@ -551,19 +575,11 @@ export async function runGlobalG3HistoryAction(
       const market = selectOddsPapiFullTime1X2Market(providerList(marketsPayload));
       if (!market) throw new Error("ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE");
 
-      await reserveOddsPapiMonthlyRequest(db, account);
-      await delay(PROVIDER_DELAY_MS);
-      const tournamentsPayload = await fetchOddsPapi("/tournaments?sportId=10&language=en", apiKey);
-      const tournamentRows = providerList(tournamentsPayload);
-      const tournaments = tournamentRows.map(item => ({
-        tournamentId: Number(item["tournamentId"]),
-        tournamentName: String(item["tournamentName"] ?? ""),
-        categoryName: String(item["categoryName"] ?? ""),
-      })).filter(item =>
-        Number.isSafeInteger(item.tournamentId) && item.tournamentId > 0 &&
-        item.tournamentName && item.categoryName &&
-        targets.some(target => sameFixtureCompetitionScope(target, item.categoryName, item.tournamentName)),
-      );
+      // One quota-metered fixtures query now covers every target competition
+      // within a UTC date window shorter than ten days. This replaces the old
+      // /tournaments catalogue plus one /fixtures call per league.
+      const discoveryWindows = buildOddsPapiSettledFixtureDiscoveryWindows(targets);
+      if (!discoveryWindows.length) throw new Error("ODDSPAPI_NO_SETTLED_FIXTURE_DISCOVERY_WINDOWS");
       plan = {
         version: PLAN_VERSION,
         owner_id: ownerId,
@@ -571,8 +587,8 @@ export async function runGlobalG3HistoryAction(
         created_at: now,
         updated_at: now,
         targets,
-        tournaments,
-        tournament_cursor: 0,
+        discovery_windows: discoveryWindows,
+        discovery_window_cursor: 0,
         candidates_by_target: {},
         fixtures: [],
         fixture_cursor: 0,
@@ -585,7 +601,7 @@ export async function runGlobalG3HistoryAction(
         provider_request_count_at_init: account.request_count,
         market,
         stats: {
-          tournaments_queried: 0,
+          discovery_windows_queried: 0,
           provider_fixtures_seen: 0,
           target_fixtures_matched: 0,
           ambiguous_targets: 0,
@@ -609,19 +625,20 @@ export async function runGlobalG3HistoryAction(
     // The historical-odds endpoint is free; only discovery calls need quota access.
     let access: ReturnType<typeof resolveOddsPapiAccountAccess> = null;
     if (plan.phase === "discover") {
-      // /fixtures consumes the 250/month free-plan request budget. After
-      // the first tournament, only discover one additional league per 4h slot.
-      // /account and /historical-odds are unmetered and remain available.
+      // /fixtures consumes the 250/month free-plan request budget. Discover
+      // one targeted under-ten-day window per half-hour Cron slot. The quota
+      // reservation below remains the hard monthly guard. /historical-odds
+      // itself is unmetered and is imported in its own bounded stage.
       const lastDiscoveryAt = plan.updated_at;
       if (
-        plan.stats.tournaments_queried > 0 &&
+        plan.stats.discovery_windows_queried > 0 &&
         !isGlobalG3DiscoveryStepDue(lastDiscoveryAt, Date.now())
       ) {
         return jsonResponse({
           ok: true,
           ...publicProgress(plan, stored.status, true),
           next_discovery_at: getNextGlobalG3DiscoveryAt(lastDiscoveryAt),
-          note: "Darmowy limit jest chroniony: następna liga zostanie wyszukana po czterogodzinnym odstępie.",
+          note: "Następne okno terminarza zostanie wyszukane w najbliższym bezpiecznym slocie co 30 minut.",
         });
       }
       const accountPayload = await fetchOddsPapi("/account", apiKey);
@@ -631,25 +648,21 @@ export async function runGlobalG3HistoryAction(
 
     if (plan.phase === "discover") {
       if (!access) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
-      const batchStartCursor = plan.tournament_cursor;
-      const batch = sliceGlobalG3TournamentBatch(plan.tournaments, batchStartCursor);
+      const batchStartCursor = plan.discovery_window_cursor;
+      const batch = sliceGlobalG3DiscoveryWindowBatch(plan.discovery_windows, batchStartCursor);
       for (let index = 0; index < batch.length; index++) {
-        const tournament = batch[index]!;
+        const window = batch[index]!;
         await reserveOddsPapiMonthlyRequest(db, access);
         await delay(PROVIDER_DELAY_MS);
         const fixturePayload = await fetchOddsPapi(
-          buildOddsPapiSettledFixturesPath(tournament.tournamentId),
+          buildOddsPapiSettledFixturesWindowPath(window),
           apiKey,
         );
         const fixtures = providerList(fixturePayload);
-        plan.stats.tournaments_queried++;
+        plan.stats.discovery_windows_queried++;
         plan.stats.provider_fixtures_seen += fixtures.length;
-        const candidates = targetFixturesForTournament(
-          fixtures,
-          plan.targets,
-          tournament.categoryName,
-          tournament.tournamentName,
-        );
+        const windowTargets = plan.targets.filter(target => window.target_ids.includes(target.id));
+        const candidates = targetFixturesForDiscoveryWindow(fixtures, windowTargets);
         for (const candidate of candidates) {
           const values = plan.candidates_by_target[candidate.target_id] ?? [];
           if (!values.some(item => item.fixtureId === candidate.fixture.fixtureId)) {
@@ -665,10 +678,10 @@ export async function runGlobalG3HistoryAction(
             plan.candidates_by_target[candidate.target_id] = values;
           }
         }
-        plan.tournament_cursor = batchStartCursor + index + 1;
+        plan.discovery_window_cursor = batchStartCursor + index + 1;
         await savePlan(db, dataset, plan, "active");
       }
-      if (plan.tournament_cursor >= plan.tournaments.length) {
+      if (plan.discovery_window_cursor >= plan.discovery_windows.length) {
         const fixtureOwner = new Map<string, string[]>();
         for (const target of plan.targets) {
           const candidates = plan.candidates_by_target[target.id] ?? [];
