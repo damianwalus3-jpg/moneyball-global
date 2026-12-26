@@ -1368,7 +1368,8 @@ export default defineHandler(async(event)=>{
           for(const match of matches){
             if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
             const oddsDate=String(match.kickoff_date??"").slice(0,10);
-            if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(oddsDate)||oddsDate<day||oddsDate>globalWindowEndDay)continue;
+            const dateParts=oddsDate.split("-");
+            if(dateParts.length!==3||dateParts.some((part,index)=>part.length!==(index===0?4:2)||![...part].every(character=>character>="0"&&character<="9"))||oddsDate<day||oddsDate>globalWindowEndDay)continue;
             const list=matchesByOddsDate.get(oddsDate)??[];
             list.push(match);
             matchesByOddsDate.set(oddsDate,list);
