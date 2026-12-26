@@ -114,12 +114,12 @@ const FREE_GLOBAL_SOCCER_SCOPES: Array<{
   {
     country: "united states",
     competitionAliases: ["mls", "major league soccer"],
-    sportKeys: ["soccer_usa_mls", "soccer_mls"],
+    sportKeys: ["soccer_mls"],
   },
   {
     country: "brazil",
     competitionAliases: ["brasileirao serie a", "brasileirao", "campeonato brasileiro serie a", "serie a"],
-    sportKeys: ["soccer_brazil_campeonato", "soccer_brazil_serie_a"],
+    sportKeys: ["soccer_brasileirao", "soccer_brazil_campeonato", "soccer_brazil_serie_a"],
   },
   {
     country: "brazil",
@@ -129,12 +129,12 @@ const FREE_GLOBAL_SOCCER_SCOPES: Array<{
   {
     country: "argentina",
     competitionAliases: ["liga profesional", "argentine liga profesional", "primera division", "primera division argentina"],
-    sportKeys: ["soccer_argentina_primera_division"],
+    sportKeys: ["soccer_argentina_primera", "soccer_argentina_primera_division"],
   },
   {
     country: "saudi arabia",
     competitionAliases: ["saudi pro league", "saudi professional league", "professional league", "pro league"],
-    sportKeys: ["soccer_saudi_professional_league", "soccer_saudi_pro_league"],
+    sportKeys: ["soccer_saudi_pro", "soccer_saudi_professional_league", "soccer_saudi_pro_league"],
   },
   {
     country: "japan",
@@ -144,17 +144,17 @@ const FREE_GLOBAL_SOCCER_SCOPES: Array<{
   {
     country: "japan",
     competitionAliases: ["j2 league", "j league division 2"],
-    sportKeys: ["soccer_japan_j2"],
+    sportKeys: ["soccer_japan_j2_league", "soccer_japan_j2"],
   },
   {
     country: "mexico",
     competitionAliases: ["liga mx", "liga bbva mx", "primera division"],
-    sportKeys: ["soccer_mexico_ligamx", "soccer_mexico_liga_mx"],
+    sportKeys: ["soccer_liga_mx", "soccer_mexico_ligamx", "soccer_mexico_liga_mx"],
   },
   {
     country: "australia",
     competitionAliases: ["a league", "a league men", "aleague"],
-    sportKeys: ["soccer_australia_aleague"],
+    sportKeys: ["soccer_a_league", "soccer_australia_aleague"],
   },
   // Additional outside-Europe competitions that may be exposed by the live
   // PropLine /sports catalogue. Unknown aliases are ignored; only keys actually
