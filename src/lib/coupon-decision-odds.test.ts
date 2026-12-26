@@ -78,10 +78,13 @@ describe("calibrated coupon EV preflight", () => {
     expect(floorButLowEv.reason).toBe("EXPECTED_VALUE_TOO_LOW");
   });
 
-  it("requires JACKPOT probability of at least 75% before checking its +5% EV quote", () => {
-    const result = assessFreshCouponDecisionCandidate(prediction(1.8), 74.99, "JACKPOT", now);
-    expect(result.eligible).toBe(false);
-    expect(result.reason).toBe("JACKPOT_PROBABILITY_TOO_LOW");
+  it("requires calibrated JACKPOT PRIME probability of at least 80% before checking its +5% EV quote", () => {
+    const below = assessFreshCouponDecisionCandidate(prediction(1.8), 79.99, "JACKPOT", now);
+    expect(below.eligible).toBe(false);
+    expect(below.reason).toBe("JACKPOT_PROBABILITY_TOO_LOW");
+    const atFloor = assessFreshCouponDecisionCandidate(prediction(1.32), 80, "JACKPOT", now);
+    expect(atFloor.eligible).toBe(true);
+    expect(atFloor.ev_percent).toBeCloseTo(5.6, 8);
   });
 
   it("reuses a GLOBAL locked prematch snapshot after six hours while EUROPA keeps the freshness limit", () => {
