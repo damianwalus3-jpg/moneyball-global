@@ -37,17 +37,42 @@ function value(row: Row, key: string): string {
   return String(row[key] ?? "").trim();
 }
 function brusselsDay(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
+  const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Brussels",
-    year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(date);
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: "year" | "month" | "day") =>
+    parts.find(value => value.type === type)?.value ?? "";
+  const year = part("year");
+  const month = part("month");
+  const day = part("day");
+  const isDigits = (value: string, length: number) =>
+    value.length === length && [...value].every(character => character >= "0" && character <= "9");
+  if (!isDigits(year, 4) || !isDigits(month, 2) || !isDigits(day, 2)) {
+    throw new Error("GLOBAL_G4_BRUSSELS_DATE_FORMAT_INVALID");
+  }
+  return year + "-" + month + "-" + day;
 }
-/** Calendar-day arithmetic is performed on UTC date keys, not elapsed local hours. */
+/** Calendar-day arithmetic is performed on validated UTC date keys, not elapsed local hours. */
 function addBrusselsCalendarDays(dayKey: string, days: number): string {
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dayKey);
-  if (!match || !Number.isSafeInteger(days)) throw new Error("GLOBAL_G4_INVALID_DAY_WINDOW");
-  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days))
-    .toISOString().slice(0, 10);
+  const parts = dayKey.split("-");
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (parts.length !== 3 || !Number.isSafeInteger(year) || year < 1900 || year > 9999 ||
+      !Number.isSafeInteger(month) || month < 1 || month > 12 ||
+      !Number.isSafeInteger(day) || day < 1 || day > 31 ||
+      !Number.isSafeInteger(days) || Math.abs(days) > 366) {
+    throw new Error("GLOBAL_G4_INVALID_DAY_WINDOW");
+  }
+  const start = new Date(Date.UTC(year, month - 1, day));
+  if (start.toISOString().slice(0, 10) !== dayKey) {
+    throw new Error("GLOBAL_G4_INVALID_DAY_WINDOW");
+  }
+  start.setUTCDate(start.getUTCDate() + days);
+  return start.toISOString().slice(0, 10);
 }
 type ProviderAgeDiagnostic = {
   rows_considered: number;

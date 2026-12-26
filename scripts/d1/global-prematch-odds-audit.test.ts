@@ -77,6 +77,22 @@ describe("GLOBAL prematch odds audit", () => {
     expect(result.gate).toBe("PASS");
   });
 
+  it("normalizes Brussels calendar windows across New Year and the spring DST boundary", () => {
+    const yearEnd = auditGlobalPrematchQuotes([], Date.parse("2026-12-31T12:00:00.000Z"));
+    expect(yearEnd.audit_window).toMatchObject({
+      brussels_day: "2026-12-31",
+      end_day_exclusive: "2027-01-07",
+      horizon_days: 7,
+    });
+
+    const springDst = auditGlobalPrematchQuotes([], Date.parse("2027-03-25T12:00:00.000Z"));
+    expect(springDst.audit_window).toMatchObject({
+      brussels_day: "2027-03-25",
+      end_day_exclusive: "2027-04-01",
+      horizon_days: 7,
+    });
+  });
+
   it("excludes a match whose kickoff has passed even when the provider still labels it scheduled", () => {
     const rows = ["1", "X", "2"].map((selection, index) => ({
       ...base,
