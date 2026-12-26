@@ -85,6 +85,40 @@ describe("D1 read client", () => {
     });
   });
 
+  it("clears only the authenticated owner's JACKPOT history through the dedicated endpoint", async () => {
+    const payload = {
+      ok: true,
+      deleted_coupons: 2,
+      deleted_coupon_legs: 6,
+      jackpot_entries_deleted: 2,
+      bankroll_transactions_detached: 4,
+      idempotency_receipts_deleted: 1,
+      previous_coupon_count: 2,
+      previous_registry_entry_count: 2,
+      previous_linked_ledger_rows: 4,
+      previous_idempotency_receipts: 1,
+      bankroll_amounts_changed: false,
+      bankroll_balances_changed: false,
+      predictions_and_match_results_deleted: false,
+      other_coupon_types_deleted: false,
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    ));
+
+    await expect(cleanD1JackpotHistory()).resolves.toMatchObject(payload);
+    const [url, init] = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/coupons/jackpot-cleanup");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("same-origin");
+    expect(JSON.parse(String(init.body))).toEqual({
+      confirmation: "DELETE_JACKPOT_HISTORY_AND_RESET_PRIME",
+    });
+  });
+
   it("shows which D1 endpoint had a browser-level network failure", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
 
