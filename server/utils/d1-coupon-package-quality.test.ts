@@ -9,7 +9,7 @@ function coupon(
   type: string,
   overrides: Record<string, unknown> = {},
 ): SettledCouponPackageRow {
-  const legCount = type === "MAIN" ? 1 : type === "JACKPOT" ? 4 : 3;
+  const legCount = 3;
   const status = "won";
   return {
     id,
@@ -61,18 +61,19 @@ describe("settled coupon combined-probability calibration", () => {
     });
   });
 
-  it("separates JACKPOT calibration by the actual number of legs", () => {
-    const threeLeg = coupon("jackpot-3", "JACKPOT", {
-      leg_count: 3, won_legs: 3, combined_probability: 42.2,
+  it("calibrates only exact three-leg JACKPOT PRIME coupons and excludes legacy variable-leg rows", () => {
+    const threeLeg = coupon("jackpot-prime-3", "JACKPOT", {
+      leg_count: 3, won_legs: 3, combined_probability: 51.2,
     });
-    const fourLeg = coupon("jackpot-4", "JACKPOT", {
+    const fourLeg = coupon("legacy-jackpot-4", "JACKPOT", {
       leg_count: 4, won_legs: 3, lost_legs: 1, combined_probability: 34,
       status: "lost",
     });
     const report = buildCouponPackageQualityReport([threeLeg, fourLeg]);
-    expect(report.groups.map((group) => group.leg_count)).toEqual([3, 4]);
+    expect(report.eligible_coupons).toBe(1);
+    expect(report.excluded_coupons).toBe(1);
+    expect(report.groups.map((group) => group.leg_count)).toEqual([3]);
     expect(report.groups[0]?.wins).toBe(1);
-    expect(report.groups[1]?.losses).toBe(1);
   });
 
   it("includes MEGA and TADZIA only when the saved structure is three legs", () => {
