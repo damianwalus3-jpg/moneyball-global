@@ -12,6 +12,10 @@ on:
       - "scripts/d1/global-prematch-odds-audit.test.ts"
       - "server/routes/api/d1/scan/run.post.ts"
       - "supabase/functions/_shared/domestic-league-scope.ts"
+      - "server/utils/d1-global-footynomad-fixtures.ts"
+      - "server/utils/d1-global-footynomad-fixture-scheduler.ts"
+      - "server/plugins/d1-results-scheduled.ts"
+      - "server/routes/api/d1/health.get.ts"
 
   schedule:
     # Production quote freshness audit once per hour; read-only D1 SELECT.
