@@ -1525,15 +1525,39 @@ export async function fetchD1ApiFootballCooldown():Promise<D1ApiFootballCooldown
 
 export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeGlobalTeamHistory=false,forceIndependentGlobal=false):Promise<D1ScanResult>{
  const cooldown=await fetchD1ApiFootballCooldown();
- // A Worker-side cooldown may be caused by Cloudflare's shared outbound IP.
- // When the user has a local browser key, GLOBAL can make one normal request
- // through the phone's own network path; the browser then verifies the key,
- // subscription and live daily/minute quota before odds/history requests.
- // EUROPA keeps the existing server-cooldown stop, and GLOBAL without a local
- // key continues to use the independent provider fallback.
- const globalBrowserTransport=scanScope==="global"&&!forceIndependentGlobal&&Boolean(readBrowserApiFootballKey());
- if(scanScope==="global"&&(forceIndependentGlobal||(cooldown.blocked&&!globalBrowserTransport))){
-  const independentReason=forceIndependentGlobal?"local_api_quota_guard":cooldown.failure_code??"PROVIDER_ERROR";
+ const localApiKey=readBrowserApiFootballKey();
+ // A local browser key can use the phone's own network when Worker egress is
+ // rate-limited. Otherwise, GLOBAL prefers the already-configured server key
+ // (never sent to the browser) before using the independent PropLine fallback.
+ const globalBrowserTransport=scanScope==="global"&&!forceIndependentGlobal&&Boolean(localApiKey);
+ let workerApiFootballConfigured=false;
+ let workerApiFootballStatusUnavailable=false;
+ if(scanScope==="global"&&!forceIndependentGlobal&&!localApiKey&&!cooldown.blocked){
+  try{
+   const health=await fetchD1Health();
+   workerApiFootballConfigured=health.api_football_key_configured===true;
+  }catch{
+   workerApiFootballStatusUnavailable=true;
+  }
+  if(workerApiFootballConfigured){
+   return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{
+    method:"POST",
+    body:JSON.stringify({
+     api_football_source:"worker",
+     api_football_date:brusselsDateKey(),
+     api_football_scan_scope:"global",
+    }),
+   });
+  }
+ }
+ if(scanScope==="global"&&(forceIndependentGlobal||(cooldown.blocked&&!globalBrowserTransport)||(!localApiKey&&!workerApiFootballConfigured))){
+  const independentReason=forceIndependentGlobal
+   ?"local_api_quota_guard"
+   :cooldown.blocked
+    ?cooldown.failure_code??"PROVIDER_ERROR"
+    :workerApiFootballStatusUnavailable
+     ?"WORKER_API_KEY_STATUS_UNAVAILABLE"
+     :"WORKER_API_KEY_NOT_CONFIGURED";
    // GLOBAL has a no-API fallback path: send an empty, explicitly failed
    // provider payload so the server can discover fixtures from independent
    // FootyNomad data. This does not retry API-Football or consume its quota.
