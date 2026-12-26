@@ -423,6 +423,8 @@ export interface D1GlobalG3HistoricalOddsImportResponse {
   status: string;
   phase: string;
   targets: number;
+  discovery_windows_total?: number;
+  discovery_windows_queried?: number;
   tournaments_total: number;
   tournaments_queried: number;
   provider_fixtures_seen: number;
