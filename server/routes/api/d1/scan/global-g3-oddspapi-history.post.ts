@@ -20,8 +20,10 @@ import {
   getOddsPapiAccountAccessFailure,
   isOddsPapiKeyConfigured,
   oddsPapiRequestUrl,
+  oddsPapiErrorDetail,
   redactOddsPapiSecret,
   resolveOddsPapiAccountAccess,
+  rankGlobalG3HistoricalBookmakers,
 } from "../../../../utils/d1-oddspapi";
 import {
   selectOddsPapiFullTime1X2Market,
@@ -32,14 +34,17 @@ import {
 import { sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import {
   GLOBAL_G3_DISCOVERY_DELAY_MS,
+  getGlobalG3HistoricalFixturesPerStep,
+  GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
   GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS,
   sliceGlobalG3FixtureBatch,
+  sliceGlobalG3HistoricalBookmakerBatches,
   sliceGlobalG3TournamentBatch,
 } from "../../../../utils/d1-global-g3-import-policy";
 
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 const ODDS_HISTORY_START_AT = "2026-01-01T00:00:00.000Z";
-const PLAN_VERSION = 1;
+const PLAN_VERSION = 2;
 const PLAN_PREFIX = "oddspapi_g3_history_v1:";
 const MONTHLY_QUOTA_PREFIX = "oddspapi_bwin_be_monthly_";
 // Bounded step sizes are centralised in d1-global-g3-import-policy.ts.
@@ -75,7 +80,7 @@ type PlanFixture = {
 };
 
 type HistoricalImportPlan = {
-  version: 1;
+  version: 2;
   owner_id: string;
   phase: "discover" | "import" | "complete";
   created_at: string;
@@ -86,6 +91,8 @@ type HistoricalImportPlan = {
   candidates_by_target: Record<string, PlanFixture[]>;
   fixtures: PlanFixture[];
   fixture_cursor: number;
+  bookmaker_batch_cursor: number;
+  bookmaker_batch_has_triplets: boolean;
   bookmaker_slugs: string[];
   provider_plan?: "FREE";
   provider_subscription_price?: number | null;
@@ -99,6 +106,7 @@ type HistoricalImportPlan = {
     ambiguous_targets: number;
     unmatched_targets: number;
     historical_fixtures_queried: number;
+    historical_odds_requests: number;
     fixtures_with_triplets: number;
     quotes_saved: number;
     fixtures_without_triplets: number;
@@ -133,9 +141,8 @@ async function fetchOddsPapi(path: string, apiKey: string): Promise<unknown> {
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok || payload == null) {
-    const raw = asObject(payload);
     const detail = redactOddsPapiSecret(
-      raw?.["message"] ?? raw?.["error"] ?? "ODDSPAPI_INVALID_RESPONSE",
+      oddsPapiErrorDetail(payload),
       apiKey,
     );
     throw new Error("ODDSPAPI_HTTP_" + response.status + ": " + detail.slice(0, 180));
@@ -157,9 +164,8 @@ async function fetchOddsPapiHistorical(
   if (response.status === 404) return null;
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok || payload == null) {
-    const raw = asObject(payload);
     const detail = redactOddsPapiSecret(
-      raw?.["message"] ?? raw?.["error"] ?? "ODDSPAPI_INVALID_HISTORICAL_RESPONSE",
+      oddsPapiErrorDetail(payload),
       apiKey,
     );
     throw new Error("ODDSPAPI_HISTORICAL_HTTP_" + response.status + ": " + detail.slice(0, 180));
@@ -267,6 +273,8 @@ function publicProgress(
     unmatched_targets: plan?.stats.unmatched_targets ?? 0,
     historical_fixtures_total: plan?.fixtures.length ?? 0,
     historical_fixtures_queried: plan?.stats.historical_fixtures_queried ?? 0,
+    historical_odds_requests: plan?.stats.historical_odds_requests ?? 0,
+    historical_bookmakers_per_request: GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
     fixtures_with_triplets: plan?.stats.fixtures_with_triplets ?? 0,
     fixtures_without_triplets: plan?.stats.fixtures_without_triplets ?? 0,
     quotes_saved: plan?.stats.quotes_saved ?? importedRows,
@@ -501,25 +509,7 @@ export async function runGlobalG3HistoryAction(
       if (!account.is_free_plan) {
         throw new Error("ODDSPAPI_PAID_PLAN_NOT_ALLOWED");
       }
-      const belgianAlternatives = new Set([
-        "unibet.be",
-        "betfirst.be",
-        "bingoal.be",
-        "betcenter.be",
-        "goldenpalacesports.be",
-        "napoleonsports.be",
-      ]);
-      const priority = (slug: string) => {
-        const value = slug.toLowerCase();
-        if (value === "bwin.be") return 0;
-        if (belgianAlternatives.has(value)) return 1;
-        if (value === "pinnacle") return 2;
-        if (value === "bet365") return 3;
-        return 4;
-      };
-      const bookmakerSlugs = account.bookmaker_slugs.slice().sort((a,b) =>
-        priority(a)-priority(b) || a.localeCompare(b)
-      ).slice(0, 3);
+      const bookmakerSlugs = rankGlobalG3HistoricalBookmakers(account.bookmaker_slugs);
       if (!bookmakerSlugs.length) throw new Error("ODDSPAPI_NO_BOOKMAKERS_AVAILABLE");
 
       await reserveOddsPapiMonthlyRequest(db, account);
@@ -553,6 +543,8 @@ export async function runGlobalG3HistoryAction(
         candidates_by_target: {},
         fixtures: [],
         fixture_cursor: 0,
+        bookmaker_batch_cursor: 0,
+        bookmaker_batch_has_triplets: false,
         bookmaker_slugs: bookmakerSlugs,
         provider_plan: "FREE",
         provider_subscription_price: account.subscription_price,
@@ -566,6 +558,7 @@ export async function runGlobalG3HistoryAction(
           ambiguous_targets: 0,
           unmatched_targets: 0,
           historical_fixtures_queried: 0,
+          historical_odds_requests: 0,
           fixtures_with_triplets: 0,
           quotes_saved: 0,
           fixtures_without_triplets: 0,
@@ -660,41 +653,68 @@ export async function runGlobalG3HistoryAction(
     }
 
     if (plan.phase === "import") {
+      const bookmakerBatches = sliceGlobalG3HistoricalBookmakerBatches(plan.bookmaker_slugs);
+      if (!bookmakerBatches.length) throw new Error("ODDSPAPI_NO_BOOKMAKERS_AVAILABLE");
       const batchStartCursor = plan.fixture_cursor;
-      const batch = sliceGlobalG3FixtureBatch(plan.fixtures, batchStartCursor);
+      const fixturesPerStep = getGlobalG3HistoricalFixturesPerStep(plan.bookmaker_slugs.length);
+      const batch = sliceGlobalG3FixtureBatch(plan.fixtures, batchStartCursor, fixturesPerStep);
+      let historicalRequestsThisStep = 0;
       for (let index = 0; index < batch.length; index++) {
         const fixture = batch[index]!;
         const target = plan.targets.find(item => item.id === fixture.target_id);
         if (!target) throw new Error("ODDSPAPI_G3_TARGET_NOT_FOUND_IN_PLAN");
-        if (plan.stats.historical_fixtures_queried > 0) {
-          await delay(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS);
-        }
-        const payload = await fetchOddsPapiHistorical(
-          fixture.fixtureId,
-          plan.bookmaker_slugs,
-          apiKey,
-        );
-        plan.stats.historical_fixtures_queried++;
-        if (payload == null) {
-          plan.stats.fixtures_without_triplets++;
-        } else {
-          const quotes = parseOddsPapiHistoricalTriplets(
-            payload,
-            fixture.fixtureId,
-            target.kickoff_at,
-            plan.market,
-            plan.bookmaker_slugs,
-          );
-          if (!quotes.length) {
-            plan.stats.fixtures_without_triplets++;
-          } else {
-            const capturedAt = new Date().toISOString();
-            const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
-            if (saved > 0) plan.stats.fixtures_with_triplets++;
-            plan.stats.quotes_saved += saved;
+        let fixtureHasTriplets = index === 0 && plan.bookmaker_batch_cursor > 0
+          ? plan.bookmaker_batch_has_triplets === true
+          : false;
+        const firstBookmakerBatch = index === 0 ? plan.bookmaker_batch_cursor : 0;
+
+        // The free endpoint accepts at most three bookmakers per call. Query
+        // every bookmaker enabled on the account in sequential groups, respecting
+        // its per-key 3-second interval. Persist the bookmaker cursor after every
+        // successful call, so Cloudflare retries resume at the next group.
+        for (let bookmakerIndex = firstBookmakerBatch;
+          bookmakerIndex < bookmakerBatches.length;
+          bookmakerIndex++) {
+          const bookmakerBatch = bookmakerBatches[bookmakerIndex]!;
+          if (historicalRequestsThisStep > 0) {
+            await delay(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS);
           }
+          const payload = await fetchOddsPapiHistorical(
+            fixture.fixtureId,
+            bookmakerBatch,
+            apiKey,
+          );
+          historicalRequestsThisStep++;
+          plan.stats.historical_odds_requests++;
+
+          if (payload != null) {
+            const quotes = parseOddsPapiHistoricalTriplets(
+              payload,
+              fixture.fixtureId,
+              target.kickoff_at,
+              plan.market,
+              bookmakerBatch,
+            );
+            if (quotes.length) {
+              fixtureHasTriplets = true;
+              const capturedAt = new Date().toISOString();
+              const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
+              plan.stats.quotes_saved += saved;
+            }
+          }
+          plan.bookmaker_batch_cursor = bookmakerIndex + 1;
+          plan.bookmaker_batch_has_triplets = fixtureHasTriplets;
+          await savePlan(db, dataset, plan, "active");
         }
+
+        // Every bookmaker group for this fixture has completed. Advance the
+        // fixture cursor and reset its child cursor as one persisted checkpoint.
+        plan.stats.historical_fixtures_queried++;
+        if (fixtureHasTriplets) plan.stats.fixtures_with_triplets++;
+        else plan.stats.fixtures_without_triplets++;
         plan.fixture_cursor = batchStartCursor + index + 1;
+        plan.bookmaker_batch_cursor = 0;
+        plan.bookmaker_batch_has_triplets = false;
         await savePlan(db, dataset, plan, "active");
       }
       if (plan.fixture_cursor >= plan.fixtures.length) plan.phase = "complete";
@@ -712,8 +732,10 @@ export async function runGlobalG3HistoryAction(
     console.error("[GLOBAL G3 historical odds] failed", detail.slice(0, 220));
     return jsonResponse({
       ok: false,
-      error: detail.includes("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED")
-        ? "ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED"
+      error: detail.includes("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED") ||
+          detail.includes("REQUEST_LIMIT_EXCEEDED") ||
+          detail.includes("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT")
+        ? "ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT"
         : detail.includes("ODDSPAPI_PAID_PLAN_NOT_ALLOWED")
           ? "ODDSPAPI_PAID_PLAN_NOT_ALLOWED"
           : "ODDSPAPI_G3_IMPORT_FAILED",

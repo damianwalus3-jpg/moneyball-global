@@ -263,6 +263,7 @@ export default defineHandler(async (event) => {
           tournaments_queried: Number(state["tournaments_queried"] ?? 0),
           tournaments_total: Number(state["tournaments_total"] ?? 0),
           historical_fixtures_queried: Number(state["historical_fixtures_queried"] ?? 0),
+          historical_odds_requests: Number(state["historical_odds_requests"] ?? 0),
           historical_fixtures_total: Number(state["historical_fixtures_total"] ?? 0),
           quotes_saved: Number(state["quotes_saved"] ?? 0),
           provider_errors: Number(state["provider_errors"] ?? 0),

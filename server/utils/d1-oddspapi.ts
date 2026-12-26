@@ -3,6 +3,43 @@ import { sameFixtureCompetitionScope, teamNamesMatch } from "./api-football-team
 export const ODDSPAPI_BASE_URL = "https://api.oddspapi.io/v4";
 export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
 
+const GLOBAL_G3_BOOKMAKER_PRIORITY = [
+  "pinnacle",
+  "bet365",
+  "1xbet",
+  "betfair",
+  "betano",
+  "marathonbet",
+  "dafabet",
+  "sbo",
+  "unibet.com",
+  "unibet",
+  "williamhill",
+] as const;
+
+/**
+ * Pick up to three worldwide books from the exact free-plan account allowlist.
+ * OddsPapi's free historical endpoint accepts at most three bookmakers per call.
+ * Prefer globally available books; Belgian-only slugs are fallback-only, never
+ * first-choice. The returned slugs are always a subset of the account access.
+ */
+export function rankGlobalG3HistoricalBookmakers(available: readonly string[]): string[] {
+  const normalized = [...new Set(available
+    .map(value => String(value ?? "").trim().toLowerCase())
+    .filter(value => /^[a-z0-9][a-z0-9._-]{0,80}$/.test(value)))];
+  const priorityIndex = new Map<string, number>(
+    GLOBAL_G3_BOOKMAKER_PRIORITY.map((slug, index) => [slug, index]),
+  );
+  return normalized.sort((left, right) => {
+    const leftPriority = priorityIndex.get(left) ?? Number.MAX_SAFE_INTEGER;
+    const rightPriority = priorityIndex.get(right) ?? Number.MAX_SAFE_INTEGER;
+    if (leftPriority !== rightPriority) return leftPriority - rightPriority;
+    const leftBelgian = left.endsWith(".be") ? 1 : 0;
+    const rightBelgian = right.endsWith(".be") ? 1 : 0;
+    return leftBelgian - rightBelgian || left.localeCompare(right);
+  });
+}
+
 
 export interface OddsPapiAccountAccess {
   subscription_id: string;
@@ -152,6 +189,33 @@ export function resolveOddsPapiAccountAccess(value: unknown): OddsPapiAccountAcc
   };
 }
 
+
+/**
+ * Extract the machine-readable provider code from OddsPapi's documented
+ * nested { error: { code, message, details } } response shape.
+ */
+export function oddsPapiErrorDetail(value: unknown): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return "ODDSPAPI_PROVIDER_ERROR";
+  }
+  const body = value as Record<string, unknown>;
+  const nested = body["error"] && typeof body["error"] === "object" &&
+    !Array.isArray(body["error"])
+    ? body["error"] as Record<string, unknown>
+    : null;
+  const fields = [
+    nested?.["code"],
+    nested?.["message"],
+    nested?.["details"],
+    typeof body["error"] === "string" ? body["error"] : null,
+    body["message"],
+  ];
+  const detail = fields
+    .map(item => String(item ?? "").trim())
+    .filter(Boolean)
+    .join(": ");
+  return detail || "ODDSPAPI_PROVIDER_ERROR";
+}
 
 /** Redact OddsPapi credentials from provider/network errors before they enter logs or API diagnostics. */
 export function redactOddsPapiSecret(value: unknown, apiKey: string): string {

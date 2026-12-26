@@ -1,26 +1,54 @@
 import { describe, expect, it } from "vitest";
 import {
+  getGlobalG3HistoricalFixturesPerStep,
+  GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
   GLOBAL_G3_DISCOVERY_DELAY_MS,
   GLOBAL_G3_FIXTURES_PER_STEP,
   GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS,
+  GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP,
   GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS,
   GLOBAL_G3_TOURNAMENTS_PER_STEP,
   sliceGlobalG3FixtureBatch,
+  sliceGlobalG3HistoricalBookmakerBatches,
   sliceGlobalG3TournamentBatch,
 } from "./d1-global-g3-import-policy";
 
 describe("bounded GLOBAL G3 free historical import throughput", () => {
-  it("uses five discovery leagues and ten historical fixtures per scheduled step", () => {
+  it("uses five discovery leagues and caps historical provider calls per Cron step", () => {
     expect(GLOBAL_G3_TOURNAMENTS_PER_STEP).toBe(5);
     expect(GLOBAL_G3_FIXTURES_PER_STEP).toBe(10);
+    expect(GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST).toBe(3);
+    expect(GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP).toBe(18);
   });
 
-  it("keeps the maximum historical inter-request delay below one minute", () => {
+  it("keeps the maximum historical inter-request delay below 90 seconds", () => {
     expect(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS).toBe(4_600);
-    expect(GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS).toBe(41_400);
-    expect(GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS).toBeLessThan(60_000);
+    expect(GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS).toBe(78_200);
+    expect(GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS).toBeLessThan(90_000);
     expect(GLOBAL_G3_DISCOVERY_DELAY_MS * (GLOBAL_G3_TOURNAMENTS_PER_STEP - 1))
       .toBeLessThan(5_000);
+  });
+
+  it("sizes the per-Cron fixture batch by the number of three-bookmaker history calls", () => {
+    expect(getGlobalG3HistoricalFixturesPerStep(3)).toBe(10);
+    expect(getGlobalG3HistoricalFixturesPerStep(9)).toBe(6);
+    expect(getGlobalG3HistoricalFixturesPerStep(12)).toBe(4);
+    expect(getGlobalG3HistoricalFixturesPerStep(21)).toBe(2);
+    expect(getGlobalG3HistoricalFixturesPerStep(54)).toBe(1);
+    expect(getGlobalG3HistoricalFixturesPerStep(0)).toBe(0);
+  });
+
+  it("splits every account bookmaker into groups of at most three without dropping any", () => {
+    const books = Array.from({ length: 11 }, (_, index) => "book-" + index);
+    const batches = sliceGlobalG3HistoricalBookmakerBatches(books);
+    expect(batches).toEqual([
+      books.slice(0, 3),
+      books.slice(3, 6),
+      books.slice(6, 9),
+      books.slice(9, 12),
+    ]);
+    expect(batches.every(batch => batch.length <= 3)).toBe(true);
+    expect(batches.flat()).toEqual(books);
   });
 
   it("returns bounded consecutive batches without skipping or duplicating fixtures", () => {
@@ -32,6 +60,8 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     expect(second).toHaveLength(10);
     expect(third).toHaveLength(7);
     expect([...first, ...second, ...third]).toEqual(input);
+    expect(sliceGlobalG3FixtureBatch(input, 0, 3)).toEqual(input.slice(0, 3));
+    expect(sliceGlobalG3FixtureBatch(input, 3, 4)).toEqual(input.slice(3, 7));
   });
 
   it("returns bounded discovery batches and normalises invalid cursors safely", () => {

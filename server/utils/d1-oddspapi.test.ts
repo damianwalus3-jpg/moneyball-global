@@ -10,8 +10,10 @@ import {
   isOddsPapiStandardSoccerMarket,
   getOddsPapiAccountAccessFailure,
   resolveOddsPapiAccountAccess,
+  rankGlobalG3HistoricalBookmakers,
   calculateOddsPapiMonthlyAppRequestLimit,
   redactOddsPapiSecret,
+  oddsPapiErrorDetail,
 } from "./d1-oddspapi";
 
 describe("OddsPapi fixture odds coverage", () => {
@@ -215,6 +217,44 @@ describe("OddsPapi safe account-access diagnostics", () => {
       current_subscription_id: "sub-current",
       subscriptions: [{ ...validAccount.subscriptions[0], sport_ids: [11, 12] }],
     })).toBe("ODDSPAPI_SOCCER_ACCESS_NOT_INCLUDED");
+  });
+});
+
+describe("OddsPapi GLOBAL historical bookmaker ordering", () => {
+  it("keeps every account-enabled bookmaker, with worldwide books ahead of Belgian-only ones", () => {
+    expect(rankGlobalG3HistoricalBookmakers([
+      "bwin.be",
+      "unibet.be",
+      "pinnacle",
+      "bet365",
+      "1xbet",
+      "betfair",
+      "marathonbet",
+    ])).toEqual([
+      "pinnacle",
+      "bet365",
+      "1xbet",
+      "betfair",
+      "marathonbet",
+      "bwin.be",
+      "unibet.be",
+    ]);
+  });
+
+  it("uses all valid account books and removes duplicates or malformed slugs", () => {
+    expect(rankGlobalG3HistoricalBookmakers([
+      "Pinnacle",
+      "pinnacle",
+      "bad bookmaker slug",
+      "",
+      "bet365",
+      "unibet.be",
+    ])).toEqual(["pinnacle", "bet365", "unibet.be"]);
+  });
+
+  it("keeps the only available bookmakers as a fallback without inventing account access", () => {
+    expect(rankGlobalG3HistoricalBookmakers(["unibet.be", "bwin.be"]))
+      .toEqual(["bwin.be", "unibet.be"]);
   });
 });
 
