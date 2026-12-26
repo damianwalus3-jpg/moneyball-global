@@ -512,26 +512,8 @@ describe("automatic six-coupon package", () => {
     ];
     const selected = buildJackpotCouponCandidatesForLiveQuotes(candidates);
     expect(selected.map((candidate) => candidate.match_id)).toEqual(["j1", "j2", "j3"]);
-    expect(selected.every((candidate) => Number(candidate.probability) >= 75)).toBe(true);
-    // Live-price retries increase the requested leg count one at a time; the server approves the final AKO.
-  });
-
-  it("selects four high-confidence legs when that is what reaches the unchanged AKO band", () => {
-    const candidates = [
-      { match_id: "four-1", probability: 91, odds: 1.30 },
-      { match_id: "four-2", probability: 89, odds: 1.30 },
-      { match_id: "four-3", probability: 87, odds: 1.30 },
-      { match_id: "four-4", probability: 86, odds: 1.30 },
-      { match_id: "three-weak", probability: 76, odds: 1.42 },
-    ];
-    const selected = buildJackpotCouponCandidatesForLiveQuotes(candidates);
-    expect(selected).toHaveLength(4);
-    expect(new Set(selected.map((pick) => pick.match_id)).size).toBe(4);
-    const ako = selected.reduce((total, pick) => total * Number(pick.odds), 1);
-    expect(ako).toBeCloseTo(1.3 ** 4, 8);
-    expect(ako).toBeGreaterThanOrEqual(2.8);
-    expect(ako).toBeLessThanOrEqual(3.0);
-    expect(selected.every((pick) => Number(pick.probability) >= 75)).toBe(true);
+    expect(selected.every((candidate) => Number(candidate.probability) >= 80)).toBe(true);
+    // Live-price validation may reject the coupon; it must never add a fourth leg.
   });
 
   it("does not pass a two-leg 2.80–3.00 combination to the automatic three-leg JACKPOT save", () => {
@@ -1864,26 +1846,39 @@ describe("separate model pick from bookmaker coupon readiness", () => {
 });
 
 
-describe("JACKPOT high-confidence leg gate", () => {
-  it("accepts only model probabilities from 75% to 100%", () => {
-    expect(hasMinimumJackpotLegProbability(75)).toBe(true);
+describe("JACKPOT PRIME high-confidence leg gate", () => {
+  it("accepts only calibrated probabilities from 80% to 100%", () => {
+    expect(hasMinimumJackpotLegProbability(80)).toBe(true);
     expect(hasMinimumJackpotLegProbability(91)).toBe(true);
-    expect(hasMinimumJackpotLegProbability(74.99)).toBe(false);
+    expect(hasMinimumJackpotLegProbability(79.99)).toBe(false);
     expect(hasMinimumJackpotLegProbability(101)).toBe(false);
     expect(hasMinimumJackpotLegProbability(null)).toBe(false);
-    expect(hasMinimumCouponExpectedValue({ probability: 75, odds: 1.4 }, JACKPOT_MIN_EXPECTED_VALUE)).toBe(true);
-    expect(hasMinimumCouponExpectedValue({ probability: 75, odds: 1.39 }, JACKPOT_MIN_EXPECTED_VALUE)).toBe(false);
+    expect(hasMinimumCouponExpectedValue({ probability: 80, odds: 1.32 }, JACKPOT_MIN_EXPECTED_VALUE)).toBe(true);
+    expect(hasMinimumCouponExpectedValue({ probability: 80, odds: 1.31 }, JACKPOT_MIN_EXPECTED_VALUE)).toBe(false);
   });
 
-  it("does not select a sub-75% leg even when its historical odds fit the jackpot band", () => {
+  it("selects exactly three distinct fixtures at or above 80%", () => {
     const selected = buildJackpotCouponCandidatesForLiveQuotes([
-      { match_id: "strong-1", probability: 82, odds: 1.42 },
-      { match_id: "strong-2", probability: 80, odds: 1.42 },
-      { match_id: "weak-3", probability: 74, odds: 1.42 },
-      { match_id: "strong-4", probability: 78, odds: 1.42 },
+      { match_id: "prime-1", probability: 92, odds: 1.42 },
+      { match_id: "prime-2", probability: 88, odds: 1.42 },
+      { match_id: "weak-3", probability: 79.9, odds: 1.42 },
+      { match_id: "prime-4", probability: 84, odds: 1.42 },
+      { match_id: "prime-5", probability: 82, odds: 1.42 },
     ]);
-    expect(selected.map((pick) => pick.match_id)).toEqual(["strong-1", "strong-2", "strong-4"]);
-    expect(selected.every((pick) => Number(pick.probability) >= 75)).toBe(true);
+    expect(selected.map((pick) => pick.match_id)).toEqual(["prime-1", "prime-2", "prime-4"]);
+    expect(selected).toHaveLength(3);
+    expect(selected.every((pick) => Number(pick.probability) >= 80)).toBe(true);
+  });
+
+  it("does not expand beyond three legs when only four lower-confidence fixtures could reach AKO", () => {
+    const selected = buildJackpotCouponCandidatesForLiveQuotes([
+      { match_id: "a", probability: 91, odds: 1.30 },
+      { match_id: "b", probability: 89, odds: 1.30 },
+      { match_id: "c", probability: 87, odds: 1.30 },
+      { match_id: "d", probability: 79, odds: 1.30 },
+    ]);
+    expect(selected).toHaveLength(3);
+    expect(selected.map((pick) => pick.match_id)).toEqual(["a", "b", "c"]);
   });
 });
 
