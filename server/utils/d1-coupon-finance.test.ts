@@ -47,6 +47,12 @@ describe("aggregate-only GLOBAL coupon settlement integrity query", () => {
     expect(sql).not.toContain("MONEYBALL AUTO EUROPA");
   });
 
+  it("can restrict the G6 aggregate to the authenticated owner for generator readiness", () => {
+    const sql = buildD1GlobalCouponSettlementIntegrityQuery("owner-123");
+    expect(sql).toContain("OR COALESCE(c.name, '') LIKE 'MONEYBALL AUTO GLOBAL %') AND c.owner_id=?");
+    expect(sql).toContain("global_wallet_balance_mismatches_24h");
+  });
+
   it("requires a verified owner-linked result and a distinct-source delimiter", () => {
     const sql = buildD1GlobalCouponSettlementIntegrityQuery();
     expect(sql).toContain("mr.owner_id=cl.owner_id");

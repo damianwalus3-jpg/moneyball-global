@@ -16,7 +16,6 @@ import {
 } from "../../../utils/d1-coupons";
 import {
   dailyCouponPackageRequestId,
-  GLOBAL_COUPON_GENERATION_ENABLED,
   europeanFixtureKey,
   europeanFixtureMarketSelectionKey,
   hasFreshConfirmedOdds,
@@ -37,6 +36,12 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functio
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
 import { calibrateCouponLegProbability, type CouponProbabilityDecision } from "../../../../src/lib/coupon-market-calibration";
 import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
+import {
+  readD1GlobalGeneratorReadiness,
+  reserveD1GlobalG6BootstrapLock,
+  completeD1GlobalG6BootstrapLock,
+  releaseD1GlobalG6BootstrapLock,
+} from "../../../utils/d1-global-generator-readiness";
 
 interface D1PredictionRow extends Record<string, unknown> {
   id: string;
@@ -173,6 +178,7 @@ export default defineHandler(async (event) => {
 
   let ownerId: string | null = null;
   let requestId: string | null = null;
+  let globalBootstrapLockRequestId: string | null = null;
   try {
     const user = await getSessionUser(db, request);
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
@@ -201,10 +207,6 @@ export default defineHandler(async (event) => {
       }, 409);
     }
 
-    if (input.options.scanScope === "global" && !GLOBAL_COUPON_GENERATION_ENABLED) {
-      return jsonResponse({ ok: false, error: "GLOBAL_MODEL_VALIDATION_GATE_CLOSED", message: "GLOBAL kupony pozostają zablokowane do czasu przejścia walidacji modelu G3, kursów G4 i niezależnego rozliczania G6." }, 409);
-    }
-
     const existingRequest = await db.prepare(
       "SELECT coupon_ids FROM moneyball_coupon_requests WHERE owner_id = ? AND request_id = ? LIMIT 1",
     ).bind(user.id, input.request_id).first<{ coupon_ids: string }>();
@@ -217,6 +219,47 @@ export default defineHandler(async (event) => {
         return jsonResponse({ ok: false, error: "IDEMPOTENCY_RECEIPT_INVALID" }, 503);
       }
       return jsonResponse({ ok: true, coupon_ids: couponIds, created: couponIds.length, idempotent_replay: true });
+    }
+
+    if (input.options.scanScope === "global") {
+      const readiness = await readD1GlobalGeneratorReadiness(db, env.ODDS, user.id);
+      if (input.options.bootstrapG6 === true) {
+        if (input.options.couponType !== "MAIN" || input.options.targetLegs !== 1 ||
+            input.coupons.length !== 1 || input.coupons[0]?.length !== 1) {
+          return jsonResponse({
+            ok: false,
+            error: "GLOBAL_G6_BOOTSTRAP_SHAPE_INVALID",
+            message: "Kupon kontrolny G6 może zawierać tylko jeden typ MAIN z jednym zdarzeniem.",
+          }, 409);
+        }
+        if (!readiness.bootstrap_ready) {
+          return jsonResponse({
+            ok: false,
+            error: "GLOBAL_G6_BOOTSTRAP_NOT_READY",
+            message: "Kupon kontrolny pozostaje zablokowany. Najpierw wymagane są G3 PASS i G4 PASS oraz pusty, zgodny finansowo stan G6.",
+            readiness: {
+              status: readiness.status,
+              reasons: readiness.reasons,
+              g3_gate: readiness.g3.gate,
+              g4_gate: readiness.g4.gate,
+              g6_gate: readiness.g6.gate,
+            },
+          }, 409);
+        }
+      } else if (!readiness.generator_ready) {
+        return jsonResponse({
+          ok: false,
+          error: "GLOBAL_GENERATOR_GATES_CLOSED",
+          message: "Zwykły generator GLOBAL pozostaje zablokowany do czasu G3 PASS, G4 PASS i G6 PASS.",
+          readiness: {
+            status: readiness.status,
+            reasons: readiness.reasons,
+            g3_gate: readiness.g3.gate,
+            g4_gate: readiness.g4.gate,
+            g6_gate: readiness.g6.gate,
+          },
+        }, 409);
+      }
     }
 
     if (input.options.couponType === "TADZIA") {
@@ -637,6 +680,7 @@ export default defineHandler(async (event) => {
         input.options.scanScope === "global"
           ? "GLOBAL_PRICE_LOCK_V1: first confirmed pre-match odds snapshot is immutable after capture; later scans do not reprice saved predictions or coupon legs."
           : "EUROPA_PRICE_SNAPSHOT_V1: the saved coupon leg uses the exact bookmaker price selected by its scan.",
+        input.options.bootstrapG6 === true ? "GLOBAL_G6_BOOTSTRAP_V1: one-off, single-leg virtual MAIN coupon created only after G3 PASS and live G4 PASS; ordinary GLOBAL generation remains closed until G6 PASS." : "",
         input.options.notes?.trim() ?? "",
         "EV i łączne P kuponu liczone po korekcie historycznej wiarygodności rynku; źródłowe P prognozy pozostaje niezmienione.",
         calibrationEvidence ? "COUPON_MARKET_CALIBRATION_V1: " + calibrationEvidence : "",
@@ -731,9 +775,35 @@ export default defineHandler(async (event) => {
       "INSERT INTO moneyball_coupon_requests (owner_id, request_id, coupon_ids, created_at) VALUES (?, ?, ?, ?)",
     ).bind(user.id, input.request_id, JSON.stringify(couponIds), new Date().toISOString()));
 
+    if (input.options.bootstrapG6 === true) {
+      const reserved = await reserveD1GlobalG6BootstrapLock(db, user.id, input.request_id);
+      if (!reserved) {
+        return jsonResponse({
+          ok: false,
+          error: "GLOBAL_G6_BOOTSTRAP_ALREADY_RESERVED",
+          message: "Jedyny kupon kontrolny G6 jest już zapisywany albo został wykorzystany. Nie tworzę drugiego kuponu.",
+        }, 409);
+      }
+      globalBootstrapLockRequestId = input.request_id;
+    }
+
     const results = await db.batch(statements);
     if (results.some((result) => !result.success)) {
+      if (globalBootstrapLockRequestId) {
+        await releaseD1GlobalG6BootstrapLock(db, user.id, globalBootstrapLockRequestId).catch(() => undefined);
+        globalBootstrapLockRequestId = null;
+      }
       return jsonResponse({ ok: false, error: "COUPON_BATCH_FAILED" }, 503);
+    }
+
+    if (globalBootstrapLockRequestId) {
+      const completed = await completeD1GlobalG6BootstrapLock(
+        db, user.id, globalBootstrapLockRequestId, couponIds[0] ?? "",
+      ).catch(() => false);
+      if (!completed) {
+        console.error("[moneyball-global-g6-bootstrap] coupon committed but lock completion failed");
+      }
+      globalBootstrapLockRequestId = null;
     }
 
     return jsonResponse({
@@ -745,6 +815,10 @@ export default defineHandler(async (event) => {
       idempotent_replay: false,
     }, 201);
   } catch (error) {
+    if (ownerId && globalBootstrapLockRequestId) {
+      await releaseD1GlobalG6BootstrapLock(db, ownerId, globalBootstrapLockRequestId).catch(() => undefined);
+      globalBootstrapLockRequestId = null;
+    }
     const message = error instanceof Error ? error.message : "";
     if (
       ownerId &&

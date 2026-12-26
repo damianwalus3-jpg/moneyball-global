@@ -205,10 +205,11 @@ export function buildD1CouponFinanceIntegrityQuery(): string {
  * two distinct providers in the persisted source label. The query never returns
  * owner/coupon/match identifiers or individual financial amounts.
  */
-export function buildD1GlobalCouponSettlementIntegrityQuery(): string {
+export function buildD1GlobalCouponSettlementIntegrityQuery(ownerId?: string): string {
   const globalScope =
     "(instr(COALESCE(c.notes, ''), 'GLOBAL_COUPON_SCOPE_V1') > 0 " +
-    "OR COALESCE(c.name, '') LIKE 'MONEYBALL AUTO GLOBAL %')";
+    "OR COALESCE(c.name, '') LIKE 'MONEYBALL AUTO GLOBAL %')" +
+    (ownerId == null ? "" : " AND c.owner_id=?");
   const terminalStatuses = "('won','lost','void','cancelled','canceled')";
   return (
     "WITH global_coupons AS (" +
