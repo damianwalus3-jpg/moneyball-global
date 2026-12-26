@@ -780,18 +780,10 @@ async function importGlobalG3ManualCsv(){
     client.invalidateQueries({queryKey:["live-d1-statistics"]}),
    ]);
    if(result.global_analysis_only||result.scan_scope==="global"){
-    if(canGenerateAutomaticCouponsAfterScan({
-     oddsComplete:result.api_football_odds_complete,
-     historyComplete:result.history_sync?.complete,
-     // Browser API-Football history is an optional supplement. Each candidate
-     // is separately gated by its saved same-country history counts (>=4/team).
-     historyRequired:false,
-     freshBookmakerQuotes:result.fresh_bookmaker_quotes??0,
-    })){
-     void runGlobalGeneratorFlow(result.scan_id??null);
-    }else{
-     toast.info("GLOBAL: generator czeka na kompletne strony kursów lub zapisane świeże kursy. Nie obniżam progów.");
-    }
+    // The server readiness endpoint is authoritative and can reuse current
+    // stored G4 quotes even when the most recent API-Football page batch is partial.
+    // It still requires a complete production G3 report and a live G4 PASS.
+    void runGlobalGeneratorFlow(result.scan_id??null);
    }else if(canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
     historyComplete:result.history_sync?.complete,
