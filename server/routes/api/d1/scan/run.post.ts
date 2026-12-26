@@ -30,6 +30,7 @@ import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../../../src/lib/time";
 import { importD1PropLineOdds, type PropLineImportStats } from "../../../../utils/d1-propline-import";
 import { readD1ApiFootballCircuitBreaker } from "../../../../utils/d1-api-football-circuit-breaker";
+import { GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN, groupUpcomingGlobalOddsFixtures } from "../../../../utils/d1-global-worker-odds-window";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -1364,28 +1365,20 @@ export default defineHandler(async(event)=>{
         // covers the whole scan (not 12 pages per date). Any omitted date or
         // truncated provider pagination keeps the scan explicitly partial.
         if(globalAnalysisOnly){
-          const matchesByOddsDate=new Map<string,MatchRow[]>();
-          for(const match of matches){
-            if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
-            const oddsDate=String(match.kickoff_date??"").slice(0,10);
-            const dateParts=oddsDate.split("-");
-            if(dateParts.length!==3||dateParts.some((part,index)=>part.length!==(index===0?4:2)||![...part].every(character=>character>="0"&&character<="9"))||oddsDate<day||oddsDate>globalWindowEndDay)continue;
-            const list=matchesByOddsDate.get(oddsDate)??[];
-            list.push(match);
-            matchesByOddsDate.set(oddsDate,list);
-          }
-          const oddsDates=[...matchesByOddsDate.keys()].sort();
+          const oddsGroups=groupUpcomingGlobalOddsFixtures(matches,day,globalWindowEndDay);
+          const oddsDates=oddsGroups.map(group=>group.date);
           const dateStats:OddsImportStats[]=[];
           const skippedDates:string[]=[];
-          let remainingPages=12;
+          let remainingPages=GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN;
           for(let index=0;index<oddsDates.length;index++){
             const oddsDate=oddsDates[index]!;
             if(remainingPages<=0){
               skippedDates.push(...oddsDates.slice(index));
               break;
             }
+            const dateGroup=oddsGroups[index]!;
             const result=await importOdds(
-              env,oddsDate,matchesByOddsDate.get(oddsDate)??[],oddsDb,
+              env,oddsDate,dateGroup.matches,oddsDb,
               undefined,[],0,"not_checked",null,remainingPages,
             );
             dateStats.push(result);
@@ -1405,7 +1398,6 @@ export default defineHandler(async(event)=>{
             pages_fetched:sum("pages_fetched"),
             pages_total:sum("pages_total"),
             pagination_complete:oddsDates.length===0
-              ?matches.length===0
               :dateStats.length===oddsDates.length&&dateStats.every(item=>item.pagination_complete)&&skippedDates.length===0,
             provider_fixtures:sum("provider_fixtures"),
             matched_fixtures:sum("matched_fixtures"),
@@ -1433,7 +1425,7 @@ export default defineHandler(async(event)=>{
             bookmaker_catalog_error:dateStats.find(item=>item.bookmaker_catalog_error)?.bookmaker_catalog_error??null,
             dates_queried:dateStats.map((_item,index)=>oddsDates[index]!).filter(Boolean),
             dates_skipped:skippedDates,
-            page_limit:12,
+            page_limit:GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN,
           };
         }else{
           importDiagnostic=await importOdds(env,day,matches,oddsDb);
