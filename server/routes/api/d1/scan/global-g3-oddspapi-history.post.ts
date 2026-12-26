@@ -339,18 +339,15 @@ function buildG3Targets(rows: GlobalOwnerHistoryInput[], ownerId: string): G3Tar
     }));
 }
 
-function targetFixturesForTournament(
+function targetFixturesForDiscoveryWindow(
   fixtures: Array<Record<string, unknown>>,
   targets: G3Target[],
-  categoryName: string,
-  tournamentName: string,
 ): Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> {
   const output: Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> = [];
   // Finished fixtures report hasOdds=false because that flag describes
   // the current/live board, not the retained historical price archive.
   const eligible = fixtures.filter(isOddsPapiSettledSoccerFixture);
   for (const target of targets) {
-    if (!sameFixtureCompetitionScope(target, categoryName, tournamentName)) continue;
     for (const item of eligible) {
       const fixture: OddsPapiHistoricalFixture = {
         fixtureId: String(item["fixtureId"] ?? ""),
@@ -362,6 +359,9 @@ function targetFixturesForTournament(
         statusId: Number(item["statusId"]),
         hasOdds: item["hasOdds"] === true,
       };
+      // The window response spans every country/league. Re-check the actual
+      // fixture's exact scope before even considering team/time identity.
+      if (!sameFixtureCompetitionScope(target, fixture.categoryName, fixture.tournamentName)) continue;
       const kickoff = Date.parse(target.kickoff_at);
       const providerKickoff = Date.parse(fixture.startTime);
       if (!fixture.fixtureId || !fixture.participant1Name || !fixture.participant2Name ||
@@ -371,27 +371,6 @@ function targetFixturesForTournament(
           !teamNamesMatch(target.away_team, fixture.participant2Name)) continue;
       output.push({ target_id: target.id, fixture });
     }
-  }
-  return output;
-}
-
-/**
- * Match a global settled-fixture date window to owner targets. The provider
- * returns many competitions in one response; every candidate still requires
- * exact country/competition scope, ordered teams and kickoff within four hours.
- */
-function targetFixturesForDiscoveryWindow(
-  fixtures: Array<Record<string, unknown>>,
-  targets: G3Target[],
-): Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> {
-  const output: Array<{ target_id: string; fixture: OddsPapiHistoricalFixture }> = [];
-  for (const target of targets) {
-    output.push(...targetFixturesForTournament(
-      fixtures,
-      [target],
-      target.country,
-      target.competition,
-    ));
   }
   return output;
 }
