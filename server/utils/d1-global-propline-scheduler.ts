@@ -39,6 +39,23 @@ export function isGlobalPropLineCronSlot(scheduledTime: number): boolean {
   return minute === 0 || minute === 30;
 }
 
+/** Reuse the canonical GLOBAL non-European senior-men fixture boundary. */
+export function isGlobalPropLineTargetMatch(
+  match: GlobalPropLineScheduledMatch,
+  nowMs = Date.now(),
+): boolean {
+  return isUpcomingPreMatchFixture(match.status, match.kickoff_at, nowMs) &&
+    String(match.gender ?? "").trim().toLowerCase() === "men" &&
+    !isExcludedSeniorTeam(match.home_team) &&
+    !isExcludedSeniorTeam(match.away_team) &&
+    !isWomensTeam(match.home_team + " " + match.away_team + " " + match.competition) &&
+    isEligibleApiFootballGlobalTargetCompetition(
+      match.country,
+      match.competition,
+      getGlobalCompetitionTypeFromName(match.competition),
+    );
+}
+
 /** Limit each slot to at most 12 supported global competitions and rotate fairly. */
 export function selectGlobalPropLineScheduledScopes(
   matches: GlobalPropLineScheduledMatch[],
@@ -203,16 +220,7 @@ export async function runD1ScheduledGlobalPropLineOddsStep(
       "ORDER BY kickoff_at ASC,id ASC LIMIT 1200",
     ).bind(ownerId, startAt, endAt).all<GlobalPropLineScheduledMatch>();
     const eligible = (matchRows.results ?? []).filter(match =>
-      isUpcomingPreMatchFixture(match.status, match.kickoff_at, scheduledTime) &&
-      String(match.gender ?? "").trim().toLowerCase() === "men" &&
-      !isExcludedSeniorTeam(match.home_team) &&
-      !isExcludedSeniorTeam(match.away_team) &&
-      !isWomensTeam(match.home_team + " " + match.away_team + " " + match.competition) &&
-      isEligibleApiFootballGlobalTargetCompetition(
-        match.country,
-        match.competition,
-        getGlobalCompetitionTypeFromName(match.competition),
-      ),
+      isGlobalPropLineTargetMatch(match, scheduledTime),
     );
 
     const selected = selectGlobalPropLineScheduledScopes(
