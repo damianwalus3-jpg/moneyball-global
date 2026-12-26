@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ODDS_PAPI_FIXTURE_DISCOVERY_WINDOW_DAYS,
+  ODDS_PAPI_FIXTURE_KICKOFF_TOLERANCE_MS,
   buildOddsPapiSettledFixtureDiscoveryWindows,
   buildOddsPapiSettledFixturesWindowPath,
 } from "./d1-oddspapi-discovery-windows";
@@ -8,35 +9,41 @@ import {
 describe("quota-efficient OddsPapi settled-fixture discovery", () => {
   it("groups targeted UTC dates into non-overlapping windows shorter than ten days", () => {
     const windows = buildOddsPapiSettledFixtureDiscoveryWindows([
-      { id: "day-10", kickoff_at: "2026-01-10T18:00:00.000Z" },
+      { id: "day-09", kickoff_at: "2026-01-09T18:00:00.000Z" },
       { id: "day-01", kickoff_at: "2026-01-01T10:00:00.000Z" },
-      { id: "day-09", kickoff_at: "2026-01-09T12:00:00.000Z" },
-      { id: "day-11", kickoff_at: "2026-01-11T12:00:00.000Z" },
+      { id: "day-08", kickoff_at: "2026-01-08T12:00:00.000Z" },
+      { id: "day-10", kickoff_at: "2026-01-10T12:00:00.000Z" },
     ]);
     expect(windows).toHaveLength(2);
     expect(windows[0]).toMatchObject({
-      from: "2026-01-01T00:00:00.000Z",
-      to: "2026-01-10T23:59:59.999Z",
-      target_ids: ["day-01", "day-09", "day-10"],
+      from: "2025-12-31T20:00:00.000Z",
+      to: "2026-01-10T03:59:59.999Z",
+      target_ids: ["day-01", "day-08", "day-09"],
     });
     expect(windows[1]).toMatchObject({
-      from: "2026-01-11T00:00:00.000Z",
-      to: "2026-01-20T23:59:59.999Z",
-      target_ids: ["day-11"],
+      from: "2026-01-09T20:00:00.000Z",
+      to: "2026-01-19T03:59:59.999Z",
+      target_ids: ["day-10"],
     });
     expect(Date.parse(windows[0]!.to) - Date.parse(windows[0]!.from))
-      .toBeLessThan(ODDS_PAPI_FIXTURE_DISCOVERY_WINDOW_DAYS * 86_400_000);
+      .toBeLessThan(10 * 86_400_000);
   });
 
-  it("uses only one window for a target cohort contained in a single ten-calendar-day range", () => {
-    const windows = buildOddsPapiSettledFixtureDiscoveryWindows(
-      Array.from({ length: 10 }, (_, index) => ({
-        id: "fixture-" + index,
-        kickoff_at: new Date(Date.UTC(2026, 3, index + 1, 18, 30)).toISOString(),
-      })),
-    );
+  it("includes a four-hour provider kickoff tolerance on both UTC window edges", () => {
+    const windows = buildOddsPapiSettledFixtureDiscoveryWindows([
+      { id: "first", kickoff_at: "2026-04-01T00:05:00.000Z" },
+      { id: "last", kickoff_at: "2026-04-09T23:55:00.000Z" },
+    ]);
     expect(windows).toHaveLength(1);
-    expect(windows[0]?.target_ids).toHaveLength(10);
+    expect(Date.parse(windows[0]!.from)).toBe(
+      Date.parse("2026-04-01T00:00:00.000Z") - ODDS_PAPI_FIXTURE_KICKOFF_TOLERANCE_MS,
+    );
+    expect(Date.parse(windows[0]!.to)).toBe(
+      Date.parse("2026-04-10T00:00:00.000Z") + ODDS_PAPI_FIXTURE_KICKOFF_TOLERANCE_MS - 1,
+    );
+    expect(Date.parse(windows[0]!.to) - Date.parse(windows[0]!.from))
+      .toBeLessThan(10 * 86_400_000);
+    expect(ODDS_PAPI_FIXTURE_DISCOVERY_WINDOW_DAYS).toBe(9);
   });
 
   it("deduplicates target IDs and ignores malformed fixture timestamps", () => {
@@ -57,8 +64,8 @@ describe("quota-efficient OddsPapi settled-fixture discovery", () => {
     const url = new URL("https://api.oddspapi.io/v4" + buildOddsPapiSettledFixturesWindowPath(window));
     expect(url.pathname).toBe("/v4/fixtures");
     expect(url.searchParams.get("sportId")).toBe("10");
-    expect(url.searchParams.get("from")).toBe("2026-05-01T00:00:00.000Z");
-    expect(url.searchParams.get("to")).toBe("2026-05-10T23:59:59.999Z");
+    expect(url.searchParams.get("from")).toBe("2026-04-30T20:00:00.000Z");
+    expect(url.searchParams.get("to")).toBe("2026-05-10T03:59:59.999Z");
     expect(url.searchParams.get("statusId")).toBe("2");
     expect(url.searchParams.get("language")).toBe("en");
     expect(url.searchParams.has("tournamentId")).toBe(false);
