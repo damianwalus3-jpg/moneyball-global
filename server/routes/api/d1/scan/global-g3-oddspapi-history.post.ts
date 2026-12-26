@@ -38,6 +38,8 @@ import { sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/a
 import {
   GLOBAL_G3_DISCOVERY_DELAY_MS,
   getGlobalG3HistoricalFixturesPerStep,
+  getNextGlobalG3DiscoveryAt,
+  isGlobalG3DiscoveryStepDue,
   canRunNextGlobalG3HistoricalBookmakerCall,
   GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
   GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS,
@@ -591,6 +593,21 @@ export async function runGlobalG3HistoryAction(
     // The historical-odds endpoint is free; only discovery calls need quota access.
     let access: ReturnType<typeof resolveOddsPapiAccountAccess> = null;
     if (plan.phase === "discover") {
+      // /fixtures consumes the 250/month free-plan request budget. After
+      // the first tournament, only discover one additional league per 4h slot.
+      // /account and /historical-odds are unmetered and remain available.
+      const lastDiscoveryAt = plan.updated_at;
+      if (
+        plan.stats.tournaments_queried > 0 &&
+        !isGlobalG3DiscoveryStepDue(lastDiscoveryAt, Date.now())
+      ) {
+        return jsonResponse({
+          ok: true,
+          ...publicProgress(plan, stored.status, true),
+          next_discovery_at: getNextGlobalG3DiscoveryAt(lastDiscoveryAt),
+          note: "Darmowy limit jest chroniony: następna liga zostanie wyszukana po czterogodzinnym odstępie.",
+        });
+      }
       const accountPayload = await fetchOddsPapi("/account", apiKey);
       access = resolveOddsPapiAccountAccess(accountPayload);
       if (!access) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
