@@ -72,6 +72,25 @@ function proplineList(value: unknown): Array<Record<string, unknown>> {
   return [];
 }
 
+export function selectD1GlobalPropLineSportBatch<T>(
+  entries: Array<[string, T]>,
+  maxSportKeys: number,
+  cursor: number,
+): { entries: Array<[string, T]>; start_cursor: number; next_cursor: number } {
+  if (!entries.length) return { entries: [], start_cursor: 0, next_cursor: 0 };
+  const safeMax = Number.isSafeInteger(maxSportKeys) && maxSportKeys > 0
+    ? Math.min(20, maxSportKeys)
+    : entries.length;
+  const start = Number.isSafeInteger(cursor) && cursor >= 0 ? cursor % entries.length : 0;
+  const count = Math.min(safeMax, entries.length);
+  const selected = Array.from({ length: count }, (_, index) => entries[(start + index) % entries.length]!);
+  return {
+    entries: selected,
+    start_cursor: start,
+    next_cursor: (start + count) % entries.length,
+  };
+}
+
 function emptyStats(status: D1GlobalPropLineImportStats["status"] = "no_quotes"): D1GlobalPropLineImportStats {
   return {
     status,
@@ -131,20 +150,15 @@ export async function importD1GlobalPropLineQuotes(
       };
     }
 
-    const requestedMax = options.max_sport_keys;
-    const maxSportKeys = Number.isSafeInteger(requestedMax) && Number(requestedMax) > 0
-      ? Math.min(20, Number(requestedMax))
-      : allEntries.length;
     const total = allEntries.length;
-    const requestedCursor = Number(options.sport_cursor ?? 0);
-    const start = Number.isSafeInteger(requestedCursor) && requestedCursor >= 0
-      ? requestedCursor % total
-      : 0;
-    const selectedCount = Math.min(maxSportKeys, total);
-    const selectedEntries = Array.from({ length: selectedCount }, (_, index) =>
-      allEntries[(start + index) % total]!,
+    const selectedBatch = selectD1GlobalPropLineSportBatch(
+      allEntries,
+      Number(options.max_sport_keys ?? total),
+      Number(options.sport_cursor ?? 0),
     );
-    const nextCursor = (start + selectedCount) % total;
+    const selectedEntries = selectedBatch.entries;
+    const selectedCount = selectedEntries.length;
+    const nextCursor = selectedBatch.next_cursor;
 
     const columns = [
       "id", "owner_id", "match_id", "provider", "provider_fixture_id", "bookmaker",
