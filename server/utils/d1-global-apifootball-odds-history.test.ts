@@ -88,7 +88,9 @@ describe("API-Football Pro recent GLOBAL G3 odds", () => {
     rows[7] = ownerHistoryRow(7, now, { country: "Egypt", external_id: "9107" });
     rows[8] = ownerHistoryRow(8, now, { home_team: "Kashima U23", external_id: "9108" });
     rows[9] = ownerHistoryRow(9, now, { source: "FootyNomad", external_id: "9109" });
-    expect(buildApiFootballGlobalG3RecentTargets(rows, "owner-1", now)).toEqual([]);
+    const targets = buildApiFootballGlobalG3RecentTargets(rows, "owner-1", now);
+    expect(targets.map(item => item.external_id)).toEqual(["9004", "9005"]);
+    expect(targets.some(item => ["9106", "9107", "9108", "9109"].includes(item.external_id))).toBe(false);
   });
 
   it("accepts a source update timestamped before kickoff even when the archive is imported after the match", () => {
@@ -138,7 +140,7 @@ describe("API-Football Pro recent GLOBAL G3 odds", () => {
       oddsPayload({ competition: "Thai League 1" }), target(), "2026-12-27T12:00:00.000Z",
     ).reason).toBe("FIXTURE_COUNTRY_OR_COMPETITION_MISMATCH");
     expect(parseApiFootballGlobalG3HistoricalOdds(
-      oddsPayload({ kickoff: "2026-12-26T23:00:00.000Z" }), target(), "2026-12-27T12:00:00.000Z",
+      oddsPayload({ kickoff: "2026-12-27T01:00:00.000Z" }), target(), "2026-12-27T12:00:00.000Z",
     ).reason).toBe("FIXTURE_KICKOFF_MISMATCH");
   });
 
