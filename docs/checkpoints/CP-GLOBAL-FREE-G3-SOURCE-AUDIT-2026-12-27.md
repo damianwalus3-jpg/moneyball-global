@@ -114,3 +114,42 @@ A second, fresh production audit completed at 2026-12-27T00:35:00Z (workflow run
 - verified untouched-holdout candidates: 0;
 - import authorized: false.
 This repeat check confirms that the earlier TipsAudit zero-overlap result was not an old artifact.
+
+## Additional candidate verification — 2026-12-27
+
+The following sources were checked after the first audit. None changes the decision above.
+
+### Kaggle: obiguy/soccer-odds-data — timestamp schema is useful, cohort/permission not established
+- Source: https://www.kaggle.com/datasets/obiguy/soccer-odds-data
+- Public metadata identifies one 22,207,699-byte file, `odds1x2.csv`, updated 2026-03-12, with licence CC BY-NC-SA 4.0.
+- Its fields are useful in principle: `event_id`, `logged_time`, `starts`, `league_name`, ordered teams and Pinnacle home/draw/away prices. The publisher describes repeated snapshots before kickoff.
+- A public fetch exposed only the first 1,000,000 characters (7,009 rows) of the CSV. Those inspected rows ran from 2025-10-22 to 2025-10-27 and contained European top-five leagues and UEFA competitions; no current GLOBAL target leagues appeared in that inspected slice.
+- The full file could not be retrieved and audited end-to-end through the available public fetch path in this task. Therefore this is **not evidence that the whole file contains only Europe**, but it also does not establish exact overlap with the current G3 targets. Its non-commercial ShareAlike licence and incomplete full-file audit make it ineligible for automatic production G3 import at this time.
+- Do not infer the timestamp of a quote from a file-update time or the collection date.
+
+### GitHub: open-matchday — useful current odds for some countries, not historical G3
+- Source: https://github.com/oladeeayo/open-matchday
+- The repository publishes public daily CSVs for 147 competitions and some non-European leagues, including Bahrain, Ghana, Morocco, Thailand, Algeria, Iraq, Jordan, UAE and Tanzania.
+- Inspected `odds_1x2_2627.csv` rows contain exact fixtures, bookmaker names, current prices and opening prices. The associated `odds_fixtures_2627.csv` contains a common `update_utc` timestamp for the generated file, not a separate observation timestamp for every bookmaker price.
+- The inspected target-league files held only a few recent dates (for example 4 Bahrain, 8 Ghana, 11 Morocco and 10 Thailand fixtures), mostly 2026-12-26 through 2026-12-30. This is nowhere near the 30 validation + 30 untouched-holdout completed matches required by G3.
+- Its README and DISCLAIMER restrict the dataset to informational/research/non-commercial use and retain upstream-provider terms. A repository update timestamp does not prove that a given price was observed before the relevant kickoff.
+- It may be a research aid for current fixtures, but it is **not** a historical G3 source.
+
+### BetArchives — league pages show relevant archived prices, but no verified timestamp/API
+- Source: https://betarchives.com
+- Public search results show opening/closing 1X2 archive pages for several relevant competitions, including Ghana Premier League, Bahrain Premier League, Morocco GNF 1, Iran Pro League, Thailand Premier League/Division 2 and Mauritania Division 1.
+- The site describes its records as opening and closing odds, but the inspected evidence did not establish a per-bookmaker/per-selection UTC observation timestamp, an open API, or permission for systematic automated ingestion into this application.
+- A displayed closing price alone is not enough for this G3 gate unless its actual pre-kickoff timestamp and source identity can be verified. No automated scraper was added and no rows were imported.
+
+### Odds-API.io — an existing free key may expose historical endpoints, but no usable account/key is configured
+- Official docs: https://docs.odds-api.io/guides/historical and https://docs.odds-api.io/changelog
+- Current docs say `/v3/historical/closing-lines` is paid, while `/v3/historical/events` and `/v3/historical/odds` remain available to existing free keys. The provider also states that new free API keys are paused.
+- The Moneyball repository has no configured `ODDS_API_IO_API_KEY` / `ODDS_API_IO_KEY`, and the existing OddsApiIo archive importer reads a narrow public Premier League sample rather than this provider's full historical API.
+- It is not currently an available free source for this project: no credential exists, new free credentials are paused, and the available importer does not demonstrate coverage of the specific GLOBAL validation/holdout fixtures. Do not silently substitute the paid closing-lines endpoint.
+
+### The Odds API — no historical free tier
+- Official documentation: https://the-odds-api.com/historical-odds-data/
+- The service's free credit allowance applies to current odds. Historical snapshot requests require a paid usage plan, so it cannot be selected as a free G3 source.
+
+## Final source decision
+As of 2026-12-27, no independently verified no-cost alternative has been found that meets both the current GLOBAL fixture identity coverage and the source-timestamp/provenance requirements for 30 validation plus 30 untouched-holdout triplets. The accepted production fallback remains the already-configured OddsPapi history importer, subject to its published monthly quota and actual account entitlements. PropLine remains the current-odds provider, not a substitute for historical snapshots.
