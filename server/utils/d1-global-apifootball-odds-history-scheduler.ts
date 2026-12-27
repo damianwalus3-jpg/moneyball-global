@@ -267,7 +267,7 @@ async function writeHistoricalQuoteRows(
     "selection_side","selection_line","selection_handicap","odds","suspended","phase",
     "price_timestamp","provider_polled_at","captured_at","raw_quote","mapped_market","mapped_selection",
   ];
-  const statements = [];
+  const statements: ReturnType<D1DatabaseBinding["prepare"]>[] = [];
   for (const quote of quotes) {
     const provider = "API-Football-Historical";
     const marketGroupId = "match-winner";
@@ -448,24 +448,34 @@ export async function runGlobalG3ApiFootballOddsHistoryStep(
 
   for (const target of pending.slice(0, requestBudget)) {
     const fixtureId = String(target.external_id);
-    const { payload, response } = await requestJson(
-      env,
-      "/odds?fixture=" + encodeURIComponent(fixtureId),
-    );
-    requestsMade++;
+    let payload: Record<string, unknown> | null;
+    let rateLimitRemaining: number | null = null;
+    try {
+      const result = await requestJson(
+        env,
+        "/odds?fixture=" + encodeURIComponent(fixtureId),
+      );
+      payload = result.payload;
+      rateLimitRemaining = readRateLimitRemaining(result.response.headers);
+      requestsMade++;
+    } catch (error) {
+      apiError = (error instanceof Error ? error.message : "API_FOOTBALL_ODDS_REQUEST_FAILED").slice(0, 180);
+      break;
+    }
     const capturedAt = new Date().toISOString();
     const parsed = parseApiFootballGlobalG3HistoricalOdds(payload, target, capturedAt);
     if (!parsed.fixture_matched || !parsed.source_timestamp_valid) {
       if (parsed.reason === "SOURCE_UPDATE_NOT_PREKICKOFF_OR_OUTSIDE_14_DAYS") fixturesRejectedByTimestamp++;
       fixturesWithoutQuotes++;
       processedIds.add(target.id);
-      if (response.headers.get("X-RateLimit-Remaining") === "0") break;
+      if (rateLimitRemaining != null && rateLimitRemaining <= 5) break;
       await new Promise<void>(resolve => setTimeout(resolve, API_REQUEST_DELAY_MS));
       continue;
     }
     if (!parsed.quotes.length) {
       fixturesWithoutQuotes++;
       processedIds.add(target.id);
+      if (rateLimitRemaining != null && rateLimitRemaining <= 5) break;
       await new Promise<void>(resolve => setTimeout(resolve, API_REQUEST_DELAY_MS));
       continue;
     }
@@ -473,6 +483,7 @@ export async function runGlobalG3ApiFootballOddsHistoryStep(
     quotesSaved += saved;
     fixturesWithQuotes++;
     processedIds.add(target.id);
+    if (rateLimitRemaining != null && rateLimitRemaining <= 5) break;
     await new Promise<void>(resolve => setTimeout(resolve, API_REQUEST_DELAY_MS));
   }
 
