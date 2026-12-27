@@ -414,6 +414,7 @@ async function importOdds(
     for(const resolved of resolvedBooks){
       if(!resolved.identified||!resolved.name)continue;
       const book=resolved.book,name=resolved.name;
+      const bookId=String(book["id"]??"");
       const bets=Array.isArray(book["bets"])?book["bets"] as Array<Record<string,unknown>>:[];
       for(const bet of bets){
         const values=Array.isArray(bet["values"])?bet["values"] as Array<Record<string,unknown>>:[];
