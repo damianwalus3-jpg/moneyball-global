@@ -923,12 +923,15 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "FROM target_matches t " +
         "CROSS JOIN global_prematch_quote_snapshots a INDEXED BY global_prematch_quote_snapshots_owner_match_idx " +
         "WHERE a.owner_id=? AND a.match_id=t.target_match_id " +
+        "AND a.provider='PropLine' AND a.provider_fixture_id<>'' " +
         "AND a.mapped_market='1X2' AND a.phase='prematch' AND a.suspended=0 AND a.odds>1 " +
         "AND json_valid(a.raw_quote)=1 AND json_extract(a.raw_quote,'$.fixture_scope')='global' " +
         "AND json_extract(a.raw_quote,'$.source')='PropLine free soccer odds API' " +
         "AND julianday(json_extract(a.raw_quote,'$.source_timestamps.outcome.last_seen_at'))=julianday(a.price_timestamp) " +
         "AND a.price_timestamp IS NOT NULL AND datetime(a.price_timestamp)<=datetime(t.target_kickoff_at) " +
         "AND datetime(a.price_timestamp)>=datetime(t.target_kickoff_at,'-14 days') " +
+        "AND datetime(a.provider_polled_at)<=datetime(t.target_kickoff_at) " +
+        "AND datetime(a.captured_at)<=datetime(t.target_kickoff_at) " +
         "AND TRIM(COALESCE(a.bookmaker,''))<>'' AND TRIM(COALESCE(a.provider,''))<>''" +
         ") " +
         "SELECT * FROM matched_quotes " +
