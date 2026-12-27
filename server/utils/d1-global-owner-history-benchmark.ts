@@ -921,15 +921,23 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "a.price_timestamp,a.provider_polled_at,a.captured_at,a.raw_quote," +
         "0 AS matched_via_odds_match_metadata,0 AS matched_via_provider_fixture_id " +
         "FROM target_matches t " +
-        "CROSS JOIN global_prematch_quote_snapshots a INDEXED BY global_prematch_quote_snapshots_owner_match_idx " +
+        "CROSS JOIN global_prematch_quote_snapshots_v2 a INDEXED BY global_prematch_quote_snapshots_v2_owner_match_idx " +
         "WHERE a.owner_id=? AND a.match_id=t.target_match_id " +
-        "AND a.provider='PropLine' AND a.provider_fixture_id<>'' " +
+        "AND a.provider IN ('PropLine','API-Football') AND a.provider_fixture_id<>'' " +
+        "AND a.snapshot_window='FINAL_6H_PREMATCH' " +
         "AND a.mapped_market='1X2' AND a.phase='prematch' AND a.suspended=0 AND a.odds>1 " +
         "AND json_valid(a.raw_quote)=1 AND json_extract(a.raw_quote,'$.fixture_scope')='global' " +
+        "AND json_extract(a.raw_quote,'$.evidence_window')='last_6h_before_kickoff' " +
+        "AND ((a.provider='PropLine' " +
         "AND json_extract(a.raw_quote,'$.source')='PropLine free soccer odds API' " +
-        "AND julianday(json_extract(a.raw_quote,'$.source_timestamps.outcome.last_seen_at'))=julianday(a.price_timestamp) " +
+        "AND julianday(json_extract(a.raw_quote,'$.source_timestamps.outcome.last_seen_at'))=julianday(a.price_timestamp)) " +
+        "OR (a.provider='API-Football' " +
+        "AND json_extract(a.raw_quote,'$.source')='API-Football Pro pre-match odds API' " +
+        "AND json_extract(a.raw_quote,'$.timestamp_field')='update' " +
+        "AND json_extract(a.raw_quote,'$.source_endpoint') LIKE 'GET /odds?date=%' " +
+        "AND julianday(json_extract(a.raw_quote,'$.price_timestamp'))=julianday(a.price_timestamp))) " +
         "AND a.price_timestamp IS NOT NULL AND datetime(a.price_timestamp)<=datetime(t.target_kickoff_at) " +
-        "AND datetime(a.price_timestamp)>=datetime(t.target_kickoff_at,'-14 days') " +
+        "AND datetime(a.price_timestamp)>=datetime(t.target_kickoff_at,'-6 hours') " +
         "AND datetime(a.provider_polled_at)<=datetime(t.target_kickoff_at) " +
         "AND datetime(a.captured_at)<=datetime(t.target_kickoff_at) " +
         "AND TRIM(COALESCE(a.bookmaker,''))<>'' AND TRIM(COALESCE(a.provider,''))<>''" +

@@ -12,7 +12,8 @@ import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provi
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
-import { stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
+import { stableGlobalPrematchQuoteSnapshotId, stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
+import { isGlobalG3FinalSixHourPrematchSnapshot } from "../../../../utils/d1-global-prematch-snapshot";
 import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
@@ -311,6 +312,7 @@ async function importOdds(
   bookmakerCatalogStatus="not_checked",
   bookmakerCatalogError:Record<string,unknown>|null=null,
   maxPages=100,
+  archiveGlobalSnapshots=false,
 ):Promise<OddsImportStats>{
   const catalogById=new Map<string,string>();
   const availableBookmakers:Array<{id:number;name:string}>=[];
@@ -360,6 +362,7 @@ async function importOdds(
   const now=Date.now(),nowIso=new Date(now).toISOString();
   const columns=["id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport","market_group_id","market_id","market_name","selection_id","selection_label","selection_side","selection_line","selection_handicap","odds","suspended","phase","price_timestamp","provider_polled_at","captured_at","mapped_market","mapped_selection"];
   const rows:Array<Array<string|number|null>>=[];
+  const immutableGlobalSnapshotWrites:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
   let matchedFixtures=0,matchedByFixtureId=0,teamNamesMatched=0,startedOrFinishedFixtures=0,timeMismatchFixtures=0,scopeMismatchFixtures=0;
   let oddsRowsWithBookmakers=0,oddsRowsWithoutBookmakers=0,staleOddsUpdates=0,missingOddsUpdates=0,futureOddsUpdates=0;
   const unmatchedSamples:string[]=[],observedBookmakers=new Set<string>(),acceptedBookmakers=new Set<string>();
@@ -413,6 +416,7 @@ async function importOdds(
     for(const resolved of resolvedBooks){
       if(!resolved.identified||!resolved.name)continue;
       const book=resolved.book,name=resolved.name;
+      const bookId=String(book["id"]??"");
       const bets=Array.isArray(book["bets"])?book["bets"] as Array<Record<string,unknown>>:[];
       for(const bet of bets){
         const values=Array.isArray(bet["values"])?bet["values"] as Array<Record<string,unknown>>:[];
@@ -426,6 +430,74 @@ async function importOdds(
             marketId,mappedMarket:mapped.market,mappedSelection:mapped.selection,
           });
           rows.push([quoteId,match.owner_id,match.id,"API-Football",fixtureId,name,"soccer",marketId,marketId,String(bet["name"]??""),selectionId,String(v["value"]??""),null,null,null,odds,0,"prematch",update,nowIso,nowIso,mapped.market,mapped.selection]);
+          if (archiveGlobalSnapshots && mapped.market==="1X2" && ["1","X","2"].includes(mapped.selection)) {
+            const country=String(match.country??"").trim();
+            const competition=String(match.competition??"").trim();
+            const gender=String(match.gender??"").trim().toLowerCase();
+            const globalScopeEligible=Boolean(
+              country && competition &&
+              !isGeographicEuropeCountry(country) &&
+              isEligibleApiFootballGlobalTargetCompetition(
+                country,competition,getGlobalCompetitionTypeFromName(competition),
+              ) &&
+              ["men","male","m","mens","men senior"].includes(gender) &&
+              !isExcludedSeniorTeam(match.home_team) &&
+              !isExcludedSeniorTeam(match.away_team) &&
+              !isWomensTeam(match.home_team+" "+match.away_team+" "+competition)
+            );
+            const finalSixHourSnapshotEligible=globalScopeEligible &&
+              isGlobalG3FinalSixHourPrematchSnapshot({
+                kickoff_at:String(match.kickoff_at??""),
+                price_timestamp:update,
+                provider_polled_at:nowIso,
+                captured_at:nowIso,
+              });
+            if(finalSixHourSnapshotEligible){
+              const snapshotId=await stableGlobalPrematchQuoteSnapshotId({
+                ownerId:match.owner_id,
+                matchId:match.id,
+                provider:"API-Football",
+                fixtureId,
+                bookmaker:name,
+                marketGroupId:marketId,
+                marketId,
+                mappedMarket:"1X2",
+                mappedSelection:mapped.selection,
+              });
+              const rawSnapshot=JSON.stringify({
+                source:"API-Football Pro pre-match odds API",
+                source_url:"https://www.api-football.com/documentation-v3",
+                source_endpoint:"GET /odds?date="+day+"&timezone=Europe%2FBrussels",
+                source_history_window_days:7,
+                timestamp_field:"update",
+                price_timestamp:update,
+                fixture_scope:"global",
+                evidence_window:"last_6h_before_kickoff",
+                event_id:fixtureId,
+                country,
+                competition,
+                home_team:homeName,
+                away_team:awayName,
+                bookmaker_id:bookId,
+                bookmaker:name,
+                market_id:marketId,
+                market_name:String(bet["name"]??""),
+                selection_id:selectionId,
+                selection:mapped.selection,
+                observed_at:nowIso,
+                archive_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
+              });
+              immutableGlobalSnapshotWrites.push(oddsDb.prepare(
+                "INSERT OR IGNORE INTO global_prematch_quote_snapshots_v2 (" +
+                  "snapshot_id,owner_id,match_id,provider,provider_fixture_id,bookmaker,odds,suspended,phase," +
+                  "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,snapshot_window" +
+                ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              ).bind(
+                snapshotId,match.owner_id,match.id,"API-Football",fixtureId,name,
+                odds,0,"prematch",update,nowIso,nowIso,rawSnapshot,"1X2",mapped.selection,"FINAL_6H_PREMATCH",
+              ));
+            }
+          }
           acceptedBookmakers.add(name);
         }
       }
@@ -448,7 +520,11 @@ async function importOdds(
       "mapped_market=excluded.mapped_market,mapped_selection=excluded.mapped_selection"
     ).bind(...chunk.flat()));
   }
-  await runD1StatementBatches(oddsDb,quoteWrites,{batchSize:40,pauseMs:100});
+  await runD1StatementBatches(
+    oddsDb,
+    [...quoteWrites,...immutableGlobalSnapshotWrites],
+    {batchSize:40,pauseMs:100,operationName:"api_football_odds_and_global_final6h_snapshots"},
+  );
   return {imported:rows.length,pages_fetched:pagesFetched,pages_total:pagesTotal,pagination_complete:providedPayloads?false:paginationComplete,provider_fixtures:payloads.length,matched_fixtures:matchedFixtures,matched_by_fixture_id:matchedByFixtureId,team_names_matched:teamNamesMatched,started_or_finished_fixtures:startedOrFinishedFixtures,time_mismatch_fixtures:timeMismatchFixtures,scope_mismatch_fixtures:scopeMismatchFixtures,unmatched_samples:unmatchedSamples,bookmakers_with_quotes:acceptedBookmakers.size,mapped_quotes:rows.length,odds_rows_with_bookmakers:oddsRowsWithBookmakers,odds_rows_without_bookmakers:oddsRowsWithoutBookmakers,stale_odds_updates:staleOddsUpdates,missing_odds_updates:missingOddsUpdates,future_odds_updates:futureOddsUpdates,observed_bookmakers:[...observedBookmakers],accepted_bookmakers:[...acceptedBookmakers],available_bookmakers:availableBookmakers,bookmaker_catalog_names:bookmakerCatalogNames,bookmaker_catalog_total:bookmakerCatalogTotal,bookmaker_catalog_status:bookmakerCatalogStatus,bookmaker_catalog_error:normalizedCatalogError};
 }
 
@@ -1327,7 +1403,7 @@ export default defineHandler(async(event)=>{
         apiStatus="checked_no_quotes";
         apiDiagnostic={code:globalAnalysisOnly?"NO_GLOBAL_SENIOR_FIXTURES":"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze "+(globalAnalysisOnly?"seniorskich rozgrywek poza Europą":"europejskich krajowych lig seniorów mężczyzn")+" nie znaleziono spotkań na ten dzień.",http_status:200};
       }else{
-        importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[],browserBookmakerCatalog,browserBookmakerCatalogTotal,browserBookmakerCatalogStatus,browserBookmakerCatalogError);
+        importDiagnostic=await importOdds(env,day,matches,oddsDb,browserOdds??[],browserBookmakerCatalog,browserBookmakerCatalogTotal,browserBookmakerCatalogStatus,browserBookmakerCatalogError,100,globalAnalysisOnly);
         // Both scopes use the same strict provider quote importer. The scan
         // scope remains in the scan/prediction namespace; GLOBAL never becomes
         // coupon-eligible merely because real bookmaker odds were imported.
@@ -1378,7 +1454,7 @@ export default defineHandler(async(event)=>{
             const dateGroup=oddsGroups[index]!;
             const result=await importOdds(
               env,oddsDate,dateGroup.matches,oddsDb,
-              undefined,[],0,"not_checked",null,remainingPages,
+              undefined,[],0,"not_checked",null,remainingPages,true,
             );
             dateStats.push(result);
             remainingPages=Math.max(0,remainingPages-result.pages_fetched);
