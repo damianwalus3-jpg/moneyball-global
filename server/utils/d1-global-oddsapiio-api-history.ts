@@ -140,26 +140,34 @@ export function buildOddsApiIoGlobalG3Targets(
 
   const developmentEnd = Math.floor(chronological.length * 0.6);
   const validationEnd = Math.floor(chronological.length * 0.8);
-  return chronological.slice(developmentEnd)
+  const toTarget = (
+    row: GlobalOwnerHistoryInput,
+    split: "validation" | "untouched_holdout",
+  ): OddsApiIoGlobalG3Target => ({
+    id: String(row.id),
+    owner_id: safeOwner,
+    external_id: String(row.external_id ?? ""),
+    source: String(row.source ?? ""),
+    country: String(row.country ?? ""),
+    competition: String(row.competition ?? ""),
+    gender: String(row.gender ?? "men"),
+    home_team: String(row.home_team ?? ""),
+    away_team: String(row.away_team ?? ""),
+    home_score: Number(row.home_score),
+    away_score: Number(row.away_score),
+    kickoff_at: new Date(String(row.kickoff_at)).toISOString(),
+    split,
+  });
+
+  // Preserve the exact chronological split before filtering by provider
+  // retention. Do not allow old validation rows to be reclassified as holdout.
+  const validation = chronological.slice(developmentEnd, validationEnd)
     .filter(row => Date.parse(String(row.kickoff_at ?? "")) >= Date.parse(ODDS_API_IO_GLOBAL_HISTORY_START_AT))
-    .map((row, index, rowsAfterDevelopment) => {
-      const absoluteIndex = developmentEnd + index;
-      return {
-        id: String(row.id),
-        owner_id: safeOwner,
-        external_id: String(row.external_id ?? ""),
-        source: String(row.source ?? ""),
-        country: String(row.country ?? ""),
-        competition: String(row.competition ?? ""),
-        gender: String(row.gender ?? "men"),
-        home_team: String(row.home_team ?? ""),
-        away_team: String(row.away_team ?? ""),
-        home_score: Number(row.home_score),
-        away_score: Number(row.away_score),
-        kickoff_at: new Date(String(row.kickoff_at)).toISOString(),
-        split: absoluteIndex < validationEnd ? "validation" : "untouched_holdout",
-      };
-    });
+    .map(row => toTarget(row, "validation"));
+  const holdout = chronological.slice(validationEnd)
+    .filter(row => Date.parse(String(row.kickoff_at ?? "")) >= Date.parse(ODDS_API_IO_GLOBAL_HISTORY_START_AT))
+    .map(row => toTarget(row, "untouched_holdout"));
+  return [...validation, ...holdout];
 }
 
 function extractEvents(payload: unknown): OddsApiIoGlobalHistoricalEvent[] {
