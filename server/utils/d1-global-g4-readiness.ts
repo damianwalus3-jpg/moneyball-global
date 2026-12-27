@@ -95,7 +95,7 @@ export function evaluateD1GlobalG4Readiness(
       !isExcludedSeniorTeam(home) && !isExcludedSeniorTeam(away) &&
       Number.isFinite(kickoff) && kickoff > nowMs &&
       isFutureBrusselsKickoffWithinDays(String(row.kickoff_at), nowMs, 7) &&
-      isUpcomingPreMatchFixture(row.match_status, row.kickoff_at));
+      isUpcomingPreMatchFixture(row.match_status, row.kickoff_at, nowMs));
     const quote = {
       provider: row.provider,
       bookmaker: row.bookmaker,
