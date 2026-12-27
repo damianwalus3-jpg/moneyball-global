@@ -906,7 +906,6 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "0 AS matched_via_odds_match_metadata,1 AS matched_via_provider_fixture_id " +
         "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx " +
         "WHERE t.target_source='API-Football-Global-History' " +
-        "AND json_array_length(t.target_odds_match_ids)=0 " +
         "AND o.owner_id=? AND o.provider='API-Football' " +
         "AND o.provider_fixture_id=t.target_external_id " +
         "AND o.match_id IS NOT t.target_match_id " +
