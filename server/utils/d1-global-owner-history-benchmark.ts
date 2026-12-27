@@ -929,7 +929,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "SELECT * FROM matched_quotes " +
         "ORDER BY match_id,provider,bookmaker,COALESCE(price_timestamp,provider_polled_at,captured_at) DESC " +
         "LIMIT 4000",
-      bindings: [JSON.stringify(chunk), safeOwner, safeOwner, safeOwner],
+      bindings: [JSON.stringify(chunk), safeOwner, safeOwner, safeOwner, safeOwner],
     });
   }
   return queries;
