@@ -325,8 +325,9 @@ jobs:
           metadata_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN WITH target_matches AS (SELECT 'target' AS target_match_id,json('[123]') AS target_odds_match_ids) SELECT o.id FROM target_matches t CROSS JOIN json_each(t.target_odds_match_ids) odds_match CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx WHERE o.owner_id='__moneyball_g3_index_probe__' AND o.match_id=odds_match.value LIMIT 1" --json)"
           fixture_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM provider_odds INDEXED BY provider_odds_owner_provider_fixture_idx WHERE owner_id='__moneyball_g3_index_probe__' AND provider='API-Football' AND provider_fixture_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
           snapshot_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT snapshot_id FROM global_prematch_quote_snapshots INDEXED BY global_prematch_quote_snapshots_owner_match_idx WHERE owner_id='__moneyball_g3_index_probe__' AND match_id='__moneyball_g3_index_probe__' LIMIT 1" --json)"
-          printf '%s\n%s\n%s\n%s\n%s\n' "$match_plan" "$archive_plan" "$metadata_plan" "$fixture_plan" "$snapshot_plan"
-          D1_G3_MATCH_PLAN="$match_plan" D1_G3_ARCHIVE_PLAN="$archive_plan" D1_G3_METADATA_PLAN="$metadata_plan" D1_G3_FIXTURE_PLAN="$fixture_plan" D1_G3_SNAPSHOT_PLAN="$snapshot_plan" python - <<'PY'
+          snapshot_v2_plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT snapshot_id FROM global_prematch_quote_snapshots_v2 INDEXED BY global_prematch_quote_snapshots_v2_owner_match_idx WHERE owner_id='__moneyball_g3_index_probe__' AND match_id='__moneyball_g3_index_probe__' AND snapshot_window='FINAL_6H_PREMATCH' LIMIT 1" --json)"
+          printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$match_plan" "$archive_plan" "$metadata_plan" "$fixture_plan" "$snapshot_plan" "$snapshot_v2_plan"
+          D1_G3_MATCH_PLAN="$match_plan" D1_G3_ARCHIVE_PLAN="$archive_plan" D1_G3_METADATA_PLAN="$metadata_plan" D1_G3_FIXTURE_PLAN="$fixture_plan" D1_G3_SNAPSHOT_PLAN="$snapshot_plan" D1_G3_SNAPSHOT_V2_PLAN="$snapshot_v2_plan" python - <<'PY'
           import json, os
 
           def details(raw):
@@ -349,6 +350,7 @@ jobs:
           metadata_plan = details(os.environ["D1_G3_METADATA_PLAN"])
           fixture_plan = details(os.environ["D1_G3_FIXTURE_PLAN"])
           snapshot_plan = details(os.environ["D1_G3_SNAPSHOT_PLAN"])
+          snapshot_v2_plan = details(os.environ["D1_G3_SNAPSHOT_V2_PLAN"])
           required = (
               (match_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "SEARCH provider_odds"),
               (archive_plan, "matches_owner_kickoff_idx", "owner_id=?", "SEARCH m"),
@@ -356,22 +358,23 @@ jobs:
               (metadata_plan, "provider_odds_owner_match_capture_idx", "owner_id=? AND match_id=?", "SEARCH o"),
               (fixture_plan, "provider_odds_owner_provider_fixture_idx", "owner_id=? AND provider=? AND provider_fixture_id=?", "SEARCH provider_odds"),
               (snapshot_plan, "global_prematch_quote_snapshots_owner_match_idx", "owner_id=? AND match_id=?", "SEARCH global_prematch_quote_snapshots"),
+              (snapshot_v2_plan, "global_prematch_quote_snapshots_v2_owner_match_idx", "owner_id=? AND match_id=?", "SEARCH global_prematch_quote_snapshots_v2"),
           )
           for plan, index_name, expected_lookup, search_detail in required:
               if index_name not in plan or search_detail not in plan or expected_lookup not in plan:
                   raise SystemExit(f"FAIL: GLOBAL G3 lookup lacks selective index access {index_name} ({expected_lookup}): {plan}")
           import re
-          all_plans = "\n".join((match_plan, archive_plan, metadata_plan, fixture_plan, snapshot_plan))
+          all_plans = "\n".join((match_plan, archive_plan, metadata_plan, fixture_plan, snapshot_plan, snapshot_v2_plan))
           if re.search(r"(?m)^SCAN (?:m|o|matches|provider_odds)(?:\s|$)", all_plans):
               raise SystemExit("FAIL: GLOBAL G3 lookup unexpectedly scans matches/provider_odds instead of using owner indexes")
 
-          print("PASS: G3 history, live quote cache, API-Football fallback and immutable PropLine snapshot archive use selective owner indexes")
+          print("PASS: G3 history, live quote cache, API-Football fallback and both immutable snapshot archives use selective owner indexes")
           PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four production D1 databases and twenty-eight migrations
+      - name: Verify all four production D1 databases and twenty-nine migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -421,10 +424,10 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 28 or db.get("migrations_required") != 28:
-                  raise SystemExit(f"FAIL {key}: expected migration count 28/28, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 29 or db.get("migrations_required") != 29:
+                  raise SystemExit(f"FAIL {key}: expected migration count 29/29, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 28/28 migrations, no missing tables")
+              print(f"PASS {key}: ready, 29/29 migrations, no missing tables")
           PY
 
