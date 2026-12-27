@@ -220,6 +220,77 @@ export default defineHandler(async (event) => {
     }
   }
 
+  // Public health reports aggregate API-Football G3 progress only. The
+  // serialized owner plan, fixture IDs and owner identifiers never leave D1.
+  let globalG3ApiFootballRecentHistory: Record<string, unknown> = {
+    status: "unavailable",
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        globalG3ApiFootballRecentHistory = {
+          status: "skipped",
+          reason: owners.length === 0 ? "no_active_owner" : "single_owner_safety_guard",
+          active_owners_seen: owners.length,
+        };
+      } else {
+        const dataset = "api_football_global_g3_recent_odds_v1:" + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,imported_rows,expected_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string;
+          imported_rows: number;
+          expected_rows: number;
+          updated_at: string | null;
+        }>();
+        let state: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            state = parsed as Record<string, unknown>;
+          }
+        } catch {
+          state = {};
+        }
+        const targets = Array.isArray(state["targets"]) ? state["targets"] : [];
+        const processedIds = new Set(
+          Array.isArray(state["processed_target_ids"])
+            ? state["processed_target_ids"].map(String)
+            : [],
+        );
+        const processedCount = targets.filter((target) =>
+          Boolean(target && typeof target === "object" &&
+            processedIds.has(String((target as Record<string, unknown>)["id"] ?? "")))
+        ).length;
+        globalG3ApiFootballRecentHistory = {
+          status: String(row?.status ?? "not_started"),
+          phase: "recent_history",
+          window_days: 7,
+          targets_total: targets.length,
+          targets_processed: processedCount,
+          targets_pending: Math.max(0, targets.length - processedCount),
+          fixtures_processed_total: Number(state["fixtures_processed_total"] ?? 0),
+          fixtures_with_quotes_total: Number(state["fixtures_with_quotes_total"] ?? 0),
+          quotes_saved_total: Number(state["quotes_saved_total"] ?? row?.imported_rows ?? 0),
+          last_step_requests: Number(state["last_step_requests"] ?? 0),
+          last_step_quotes_saved: Number(state["last_step_quotes_saved"] ?? 0),
+          provider_cooldown_until: state["provider_cooldown_until"] ?? null,
+          provider_cooldown_reason: state["provider_cooldown_reason"] ?? null,
+          last_step_at: state["last_step_at"] ?? null,
+          last_step_reason: state["last_step_reason"] ?? null,
+          updated_at: row?.updated_at ?? null,
+        };
+      }
+    } catch {
+      globalG3ApiFootballRecentHistory = { status: "unavailable" };
+    }
+  }
+
   const globalG3FiveDollarHistoryImport: Record<string, unknown> = {
     status: "disabled_by_policy",
     reason: "GLOBAL_COUNTRY_EXCLUDED_BY_POLICY",
@@ -648,6 +719,7 @@ export default defineHandler(async (event) => {
     databases,
     openfootball_archive: openFootballArchive,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
+    global_g3_apifootball_recent_history: globalG3ApiFootballRecentHistory,
     global_g3_fivedollar_community_history_import: globalG3FiveDollarHistoryImport,
     global_g3_fivedollar_community_scheduler: globalG3FiveDollarScheduler,
     global_g3_oddspapi_scheduler: globalG3OddsHistoryScheduler,
