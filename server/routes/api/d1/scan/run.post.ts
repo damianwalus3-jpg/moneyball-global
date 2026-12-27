@@ -588,6 +588,7 @@ async function reserveOddsPapiMonthlyBudget(
   providerLimit = 250,
   providerRequestCount = 0,
   now = new Date(),
+  protectedReserveRequests = ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE,
 ): Promise<number> {
   const safeCalls = Math.max(1, Math.min(250, Math.floor(calls)));
   const safeLimit = Number.isSafeInteger(providerLimit) && providerLimit > 0
@@ -603,12 +604,16 @@ async function reserveOddsPapiMonthlyBudget(
   ).bind(dataset).first<{ imported_rows: number }>();
   const locallyTracked = current == null ? 0 : Number(current.imported_rows);
   // API account count includes this app's previous calls and any calls made elsewhere.
-  // Reserve 10% of the current plan allowance. Check the first insert explicitly:
+  // Protect the unmetered-history importer’s required /markets + date-window
+  // discovery calls first. This applies to both app scopes because they share
+  // one provider key/monthly quota; it never changes fixtures or odds selection.
+  // Check the first insert explicitly:
   // SQLite's ON CONFLICT WHERE clause runs only on conflict, not on a new dataset row.
   const maximumAppCalls = calculateOddsPapiMonthlyAppRequestLimit(
     safeLimit,
     safeProviderCount,
     locallyTracked,
+    protectedReserveRequests,
   );
   if (maximumAppCalls < safeCalls) throw new Error("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED");
   const reservation = await db.prepare(
