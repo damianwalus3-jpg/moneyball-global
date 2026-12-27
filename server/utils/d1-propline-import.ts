@@ -1,6 +1,6 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 import { runD1StatementBatches } from "./d1-write-batches";
-import { stableOddsQuoteId } from "./d1-odds-identity";
+import { stableGlobalPrematchQuoteSnapshotId, stableOddsQuoteId } from "./d1-odds-identity";
 import { isUpcomingPreMatchFixture } from "./api-football-team-matching";
 import {
   diagnosePropLineSportCoverage,
@@ -128,6 +128,7 @@ export async function importD1PropLineOdds(
       "captured_at", "raw_quote", "mapped_market", "mapped_selection",
     ];
     const statements: ReturnType<D1DatabaseBinding["prepare"]>[] = [];
+    const immutableSnapshotStatements: ReturnType<D1DatabaseBinding["prepare"]>[] = [];
     const matchedTargets = new Set<string>();
     const quoteFixtures = new Set<string>();
     const bookmakerNames = new Set<string>();
@@ -164,6 +165,7 @@ export async function importD1PropLineOdds(
         const rawQuote = JSON.stringify({
           source: "PropLine free soccer odds API",
           source_url: "https://prop-line.com/soccer-odds-api",
+          fixture_scope: "global",
           sport_key: quote.sportKey,
           event_id: quote.fixtureId,
           bookmaker_key: quote.bookmakerKey,
@@ -172,6 +174,7 @@ export async function importD1PropLineOdds(
           selection: quote.selection,
           source_timestamps: quote.raw,
           observed_at: capturedAt,
+          archive_policy: "FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
         });
         statements.push(oddsDb.prepare(
           "INSERT INTO provider_odds (" + columns.join(",") + ") VALUES (" +
@@ -191,6 +194,30 @@ export async function importD1PropLineOdds(
           quote.odds, 0, "prematch", quote.priceTimestamp, capturedAt, capturedAt,
           rawQuote, "1X2", quote.selection,
         ));
+        const snapshotId = await stableGlobalPrematchQuoteSnapshotId({
+          ownerId: match.owner_id,
+          matchId: match.id,
+          provider: "PropLine",
+          fixtureId: quote.fixtureId,
+          bookmaker: quote.bookmaker,
+          marketGroupId: quote.marketId,
+          marketId: quote.marketId,
+          mappedMarket: "1X2",
+          mappedSelection: quote.selection,
+        });
+        // Keep the first source-timestamped pre-match 1X2 value for this exact
+        // owner/fixture/bookmaker/selection. Later live refreshes may update the
+        // provider cache, but INSERT OR IGNORE can never replace G3's archive row.
+        immutableSnapshotStatements.push(oddsDb.prepare(
+          "INSERT OR IGNORE INTO global_prematch_quote_snapshots (" +
+            "snapshot_id,owner_id,match_id,provider,provider_fixture_id,bookmaker,odds,suspended,phase," +
+            "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection" +
+          ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ).bind(
+          snapshotId, match.owner_id, match.id, "PropLine", quote.fixtureId, quote.bookmaker,
+          quote.odds, 0, "prematch", quote.priceTimestamp, capturedAt, capturedAt,
+          rawQuote, "1X2", quote.selection,
+        ));
         matchedTargets.add(match.id);
         quoteFixtures.add(match.id);
         bookmakerNames.add(quote.bookmaker);
@@ -198,7 +225,11 @@ export async function importD1PropLineOdds(
       }
     }
 
-    await runD1StatementBatches(oddsDb, statements, { batchSize: 40, pauseMs: 100 });
+    await runD1StatementBatches(
+      oddsDb,
+      [...statements, ...immutableSnapshotStatements],
+      { batchSize: 40, pauseMs: 100, operationName: "global_propline_quotes_and_first_snapshots" },
+    );
     return {
       status: quoteCount > 0 ? "imported" : "no_quotes",
       requests,

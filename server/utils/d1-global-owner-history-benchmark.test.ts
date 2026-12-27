@@ -119,6 +119,12 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("o.match_id=odds_match.value");
     expect(queries[0]?.sql).toContain("1 AS matched_via_odds_match_metadata");
     expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx");
+    expect(queries[0]?.sql).toContain("global_prematch_quote_snapshots a INDEXED BY global_prematch_quote_snapshots_owner_match_idx");
+    expect(queries[0]?.sql).toContain("a.match_id=t.target_match_id");
+    expect(queries[0]?.sql).toContain("a.provider='PropLine'");
+    expect(queries[0]?.sql).toContain("json_extract(a.raw_quote,'$.fixture_scope')='global'");
+    expect(queries[0]?.sql).toContain("datetime(a.captured_at)<=datetime(t.target_kickoff_at)");
+    expect(queries[0]?.sql).toContain("julianday(json_extract(a.raw_quote,'$.source_timestamps.outcome.last_seen_at'))=julianday(a.price_timestamp)");
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
     expect(queries[0]?.sql).toContain("json_array_length(t.target_odds_match_ids)=0");
     expect(queries[0]?.sql).toContain("o.mapped_market='1X2'");
@@ -126,8 +132,8 @@ describe("owner-scoped historical prematch market evidence", () => {
     const firstChunk = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;odds_match_ids:string[]}>;
     expect(firstChunk).toHaveLength(40);
     expect(firstChunk[0]?.odds_match_ids).toEqual(["odds-match-0"]);
-    expect(queries[0]?.bindings.slice(1)).toEqual(["owner-a","owner-a","owner-a"]);
-    expect(queries[1]?.bindings.slice(1)).toEqual(["owner-a","owner-a","owner-a"]);
+    expect(queries[0]?.bindings.slice(1)).toEqual(["owner-a","owner-a","owner-a","owner-a"]);
+    expect(queries[1]?.bindings.slice(1)).toEqual(["owner-a","owner-a","owner-a","owner-a"]);
     expect(buildGlobalOwnerMarketQuoteQueries("", ["fixture-1"])).toEqual([]);
   });
   it("uses stable ODDS match metadata for MoviOdds and never treats MoviOdds fixture IDs as API-Football IDs", () => {
@@ -184,6 +190,37 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(market?.[0]).toBeCloseTo((1 / 2) / (1 / 2 + 1 / 3 + 1 / 4), 10);
     expect(market?.[1]).toBeCloseTo((1 / 3) / (1 / 2 + 1 / 3 + 1 / 4), 10);
     expect(market?.[2]).toBeCloseTo((1 / 4) / (1 / 2 + 1 / 3 + 1 / 4), 10);
+  });
+
+  it("accepts source-timestamped immutable PropLine 1X2 snapshots as pre-match G3 evidence", () => {
+    const kickoff = "2026-10-10T12:00:00.000Z";
+    const timestamp = "2026-10-10T10:00:00.000Z";
+    const base = {
+      match_id: "propline-archive-fixture",
+      kickoff_at: kickoff,
+      provider: "PropLine",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: timestamp,
+      provider_polled_at: "2026-10-10T10:00:10.000Z",
+      captured_at: "2026-10-10T10:00:10.000Z",
+      raw_quote: JSON.stringify({
+        source: "PropLine free soccer odds API",
+        source_url: "https://prop-line.com/soccer-odds-api",
+        archive_policy: "FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
+        source_timestamps: { last_seen_at: timestamp, last_change_at: "2026-10-10T09:55:00.000Z" },
+      }),
+    };
+    const result = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2 },
+      { ...base, mapped_selection: "X", odds: 3 },
+      { ...base, mapped_selection: "2", odds: 4 },
+    ]);
+    expect(result.complete_bookmaker_triplets).toBe(1);
+    expect(result.valid_quote_rows).toBe(3);
+    expect(result.rejected_quote_rows).toBe(0);
+    expect(result.probabilitiesByFixture.has("propline-archive-fixture")).toBe(true);
   });
 
   it("accepts a source-verified closing 1X2 triplet without inventing a quote timestamp", () => {
@@ -603,8 +640,8 @@ describe("owner-scoped historical prematch market evidence", () => {
     const firstChunk = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;odds_match_ids:string[]}>;
     expect(firstChunk).toHaveLength(40);
     expect(firstChunk[0]?.odds_match_ids).toEqual(["odds-match-0"]);
-    expect(queries[0]?.bindings.slice(1)).toEqual(["owner-a","owner-a","owner-a"]);
-    expect(queries[1]?.bindings.slice(1)).toEqual(["owner-a","owner-a","owner-a"]);
+    expect(queries[0]?.bindings.slice(1)).toEqual(["owner-a","owner-a","owner-a","owner-a"]);
+    expect(queries[1]?.bindings.slice(1)).toEqual(["owner-a","owner-a","owner-a","owner-a"]);
     expect(buildGlobalOwnerMarketQuoteQueries("", ["fixture-1"])).toEqual([]);
   });
   it("uses stable ODDS match metadata for MoviOdds and never treats MoviOdds fixture IDs as API-Football IDs", () => {
