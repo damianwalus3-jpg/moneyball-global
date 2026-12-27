@@ -53,8 +53,8 @@ function row(
 
 
 describe("shared GLOBAL archive read targeting", () => {
-  it("only requests shared history for targets missing four same-country same-competition owner games", () => {
-    const rows = Array.from({ length: 8 }, (_, index) =>
+  it("only requests shared history until both teams have the full 17-match model window", () => {
+    const rows = Array.from({ length: 22 }, (_, index) =>
       row(
         "owner-" + index,
         new Date(Date.UTC(2025, 0, 1 + index * 7)).toISOString(),
@@ -63,7 +63,7 @@ describe("shared GLOBAL archive read targeting", () => {
       ),
     );
     expect(selectGlobalOwnerArchiveHistoryTargets(rows).map(item => item.id))
-      .toEqual(["owner-0", "owner-1", "owner-2", "owner-3"]);
+      .toEqual(Array.from({ length: 17 }, (_, index) => "owner-" + index));
   });
 
   it("does not count another country or competition as prior team coverage", () => {
