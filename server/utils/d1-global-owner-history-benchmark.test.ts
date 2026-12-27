@@ -121,7 +121,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx");
     expect(queries[0]?.sql).toContain("global_prematch_quote_snapshots a INDEXED BY global_prematch_quote_snapshots_owner_match_idx");
     expect(queries[0]?.sql).toContain("a.match_id=t.target_match_id");
+    expect(queries[0]?.sql).toContain("a.provider='PropLine'");
     expect(queries[0]?.sql).toContain("json_extract(a.raw_quote,'$.fixture_scope')='global'");
+    expect(queries[0]?.sql).toContain("datetime(a.captured_at)<=datetime(t.target_kickoff_at)");
     expect(queries[0]?.sql).toContain("julianday(json_extract(a.raw_quote,'$.source_timestamps.outcome.last_seen_at'))=julianday(a.price_timestamp)");
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
     expect(queries[0]?.sql).toContain("json_array_length(t.target_odds_match_ids)=0");
