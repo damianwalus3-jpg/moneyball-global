@@ -225,12 +225,18 @@ async function requestJson(
   return { payload, response };
 }
 
-function getImporterCooldownMs(env: D1WorkerEnv): number {
+export function getApiFootballGlobalG3CooldownUntil(
+  errorReason: string,
+  env: D1WorkerEnv,
+  now = new Date(),
+): string | null {
+  if (!/^RATE_LIMIT(?::|$)/.test(String(errorReason ?? ""))) return null;
   const dedicatedProxy = Boolean(
     env.API_FOOTBALL_PROXY_URL?.trim() &&
     env.API_FOOTBALL_PROXY_TOKEN?.trim(),
   );
-  return getD1ApiFootballResultCooldownMs(dedicatedProxy ? "dedicated_egress" : "direct");
+  const cooldownMs = getD1ApiFootballResultCooldownMs(dedicatedProxy ? "dedicated_egress" : "direct");
+  return new Date(now.getTime() + cooldownMs).toISOString();
 }
 
 function applyImporterRateLimitCooldown(
@@ -239,9 +245,9 @@ function applyImporterRateLimitCooldown(
   env: D1WorkerEnv,
   now = new Date(),
 ): void {
-  if (!/^RATE_LIMIT(?::|$)/.test(errorReason)) return;
-  const cooldownMs = getImporterCooldownMs(env);
-  state.provider_cooldown_until = new Date(now.getTime() + cooldownMs).toISOString();
+  const blockedUntil = getApiFootballGlobalG3CooldownUntil(errorReason, env, now);
+  if (!blockedUntil) return;
+  state.provider_cooldown_until = blockedUntil;
   state.provider_cooldown_reason = "RATE_LIMIT";
 }
 
