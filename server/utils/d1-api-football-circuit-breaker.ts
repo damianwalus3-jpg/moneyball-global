@@ -80,7 +80,13 @@ export function buildD1ApiFootballCircuitBreakerQuery(): string {
       "((SELECT CAST(strftime('%s', next_attempt_at) AS INTEGER) * 1000 " +
         "FROM mb_european_archive_fixture_stats " +
         "WHERE last_error_code = 'RATE_LIMIT' AND next_attempt_at IS NOT NULL " +
-        "ORDER BY next_attempt_at DESC LIMIT 1), 'archive_xg_statistics', 'RATE_LIMIT')" +
+        "ORDER BY next_attempt_at DESC LIMIT 1), 'archive_xg_statistics', 'RATE_LIMIT'), " +
+      "((SELECT CAST(strftime('%s', json_extract(last_id, '$.provider_cooldown_until')) AS INTEGER) * 1000 " +
+        "FROM moneyball_import_state " +
+        "WHERE dataset LIKE 'api_football_global_g3_recent_odds_v1:%' " +
+        "AND json_valid(last_id)=1 " +
+        "AND json_extract(last_id, '$.provider_cooldown_until') IS NOT NULL " +
+        "ORDER BY updated_at DESC LIMIT 1), 'global_g3_apifootball_history', 'RATE_LIMIT')" +
     ") " +
     "SELECT blocked_until_ms, source, failure_code FROM cooldown_candidates " +
     "WHERE blocked_until_ms > ? ORDER BY blocked_until_ms DESC LIMIT 1"
