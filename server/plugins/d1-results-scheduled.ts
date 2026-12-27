@@ -5,6 +5,7 @@ import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-eu
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3OddsApiIoStep } from "../utils/d1-global-g3-oddsapiio-scheduler";
+import { runD1ScheduledGlobalG3ApiFootballOddsHistoryStep } from "../utils/d1-global-apifootball-odds-history-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
 import { isGlobalFootyNomadFixtureRefreshSlot, runD1ScheduledGlobalFootyNomadFixtureStep } from "../utils/d1-global-footynomad-fixture-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
@@ -21,6 +22,23 @@ export default definePlugin((nitroApp) => {
   console.log("[moneyball-d1-results-sync] Nitro cloudflare:scheduled hook registered");
   nitroApp.hooks.hook("cloudflare:scheduled", async (payload) => {
     const event = payload as unknown as CloudflareScheduledHookPayload;
+
+    // Run the API-Football seven-day GLOBAL history backfill independently of
+    // other cron tasks, including cron branches that return early. The worker
+    // checks the owner target cache first and only calls /status or /odds when
+    // there are unprocessed verified G3 targets in the provider retention window.
+    if (event.controller.cron !== EUROPEAN_ARCHIVE_CRON) {
+      const apiFootballG3Task = runD1ScheduledGlobalG3ApiFootballOddsHistoryStep(event.env)
+        .then(progress => {
+          console.log("[moneyball-global-g3-apifootball-history]", JSON.stringify(progress));
+        })
+        .catch((error: unknown) => {
+          const reason = error instanceof Error ? error.message : "API_FOOTBALL_G3_SCHEDULED_STEP_FAILED";
+          console.error("[moneyball-global-g3-apifootball-history] failed", reason.slice(0, 180));
+        });
+      event.context.waitUntil(apiFootballG3Task);
+    }
+
     if (event.controller.cron === EUROPEAN_ARCHIVE_CRON) {
       const summary = await runD1EuropeanArchiveBatch(event.env);
       console.log("[moneyball-european-season-archive]", JSON.stringify(summary));
