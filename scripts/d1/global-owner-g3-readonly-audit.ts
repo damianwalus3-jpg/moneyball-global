@@ -322,6 +322,8 @@ async function main(): Promise<void> {
         snapshot_not_logged_pre_kickoff: 0,
         snapshot_teams_reversed: 0,
         snapshot_price_filled_after_kickoff: 0,
+        snapshot_price_timestamp_invalid: 0,
+        snapshot_price_mismatch: 0,
         snapshot_row_not_found: 0,
         snapshot_json_invalid: 0,
         no_pre_kickoff_snapshot: 0,
