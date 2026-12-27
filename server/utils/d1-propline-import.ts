@@ -1,6 +1,7 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 import { runD1StatementBatches } from "./d1-write-batches";
 import { stableGlobalPrematchQuoteSnapshotId, stableOddsQuoteId } from "./d1-odds-identity";
+import { isGlobalG3FinalSixHourPrematchSnapshot } from "./d1-global-prematch-snapshot";
 import { isUpcomingPreMatchFixture } from "./api-football-team-matching";
 import {
   diagnosePropLineSportCoverage,
@@ -195,17 +196,12 @@ export async function importD1PropLineOdds(
           quote.odds, 0, "prematch", quote.priceTimestamp, capturedAt, capturedAt,
           rawQuote, "1X2", quote.selection,
         ));
-        const kickoffMs = Date.parse(String(match.kickoff_at ?? ""));
-        const priceTimestampMs = Date.parse(quote.priceTimestamp);
-        const capturedAtMs = Date.parse(capturedAt);
-        const finalSixHourSnapshotEligible =
-          Number.isFinite(kickoffMs) &&
-          Number.isFinite(priceTimestampMs) &&
-          Number.isFinite(capturedAtMs) &&
-          kickoffMs > capturedAtMs &&
-          priceTimestampMs <= capturedAtMs &&
-          priceTimestampMs <= kickoffMs &&
-          kickoffMs - priceTimestampMs <= 6 * 60 * 60 * 1000;
+        const finalSixHourSnapshotEligible = isGlobalG3FinalSixHourPrematchSnapshot({
+          kickoff_at: String(match.kickoff_at ?? ""),
+          price_timestamp: quote.priceTimestamp,
+          provider_polled_at: capturedAt,
+          captured_at: capturedAt,
+        });
         if (finalSixHourSnapshotEligible) {
           const snapshotId = await stableGlobalPrematchQuoteSnapshotId({
             ownerId: match.owner_id,
