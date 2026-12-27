@@ -25,6 +25,7 @@ import {
   redactOddsPapiSecret,
   resolveOddsPapiAccountAccess,
   rankGlobalG3HistoricalBookmakers,
+  ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE,
 } from "../../../../utils/d1-oddspapi";
 import {
   selectOddsPapiFullTime1X2Market,
@@ -206,6 +207,7 @@ async function reserveOddsPapiMonthlyRequest(
     access.request_limit,
     access.request_count,
     locallyTracked,
+    0,
   );
   if (maximumAppCalls < 1) throw new Error("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED");
   const reservation = await db.prepare(
@@ -548,17 +550,24 @@ export async function runGlobalG3HistoryAction(
       const bookmakerSlugs = rankGlobalG3HistoricalBookmakers(account.bookmaker_slugs);
       if (!bookmakerSlugs.length) throw new Error("ODDSPAPI_NO_BOOKMAKERS_AVAILABLE");
 
+      // The free historical endpoint is unmetered; only /markets and each
+      // <10-day /fixtures discovery window use monthly requests. Fail closed if
+      // the target date span could not fit inside the 80-request protected pool.
+      const discoveryWindows = buildOddsPapiSettledFixtureDiscoveryWindows(targets);
+      if (!discoveryWindows.length) throw new Error("ODDSPAPI_NO_SETTLED_FIXTURE_DISCOVERY_WINDOWS");
+      const requiredDiscoveryRequests = discoveryWindows.length + 1; // + one /markets lookup
+      if (requiredDiscoveryRequests > ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE) {
+        throw new Error("ODDSPAPI_G3_DISCOVERY_EXCEEDS_PROTECTED_MONTHLY_RESERVE");
+      }
+
+      // G3 is allowed to spend the monthly request pool deliberately reserved
+      // from normal live scans. Historical odds requests after discovery are
+      // free, and each one is rate-limited independently to a 3-second interval.
       await reserveOddsPapiMonthlyRequest(db, account);
       await delay(PROVIDER_DELAY_MS);
       const marketsPayload = await fetchOddsPapi("/markets?language=en", apiKey);
       const market = selectOddsPapiFullTime1X2Market(providerList(marketsPayload));
       if (!market) throw new Error("ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE");
-
-      // One quota-metered fixtures query now covers every target competition
-      // within a UTC date window shorter than ten days. This replaces the old
-      // /tournaments catalogue plus one /fixtures call per league.
-      const discoveryWindows = buildOddsPapiSettledFixtureDiscoveryWindows(targets);
-      if (!discoveryWindows.length) throw new Error("ODDSPAPI_NO_SETTLED_FIXTURE_DISCOVERY_WINDOWS");
       plan = {
         version: PLAN_VERSION,
         owner_id: ownerId,

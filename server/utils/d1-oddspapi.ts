@@ -253,20 +253,40 @@ export function redactOddsPapiSecret(value: unknown, apiKey: string): string {
   return message.replace(/(^|[?&\s])apiKey=[^&\s"'<>]+/gi, "$1apiKey=[REDACTED]");
 }
 
-/** Calculate the cumulative app-call ceiling after external usage and the protected 10% plan reserve. */
+/**
+ * The historical-odds endpoint is unmetered, but the GLOBAL importer needs
+ * one quota-metered market catalogue call plus one /fixtures discovery call
+ * for each <10-day date window. A 2026 calendar year needs at most 42 such
+ * calls. Keep 80 requests unavailable to live odds scans while G3 is pending.
+ */
+export const ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE = 80;
+
+/**
+ * Calculate the app-call ceiling after calls made elsewhere and a protected
+ * reserve. The default retains the historical 10% safety reserve. Live odds
+ * scans pass the larger G3 reserve; the historical discovery importer passes
+ * zero so it can consume the quota intentionally reserved for it.
+ */
 export function calculateOddsPapiMonthlyAppRequestLimit(
   providerLimit: unknown,
   providerRequestCount: unknown,
   locallyTrackedCalls: unknown,
+  protectedReserveRequests?: number,
 ): number {
   if (typeof providerLimit !== "number" || !Number.isSafeInteger(providerLimit) || providerLimit <= 0 ||
       typeof providerRequestCount !== "number" || !Number.isSafeInteger(providerRequestCount) ||
       providerRequestCount < 0 || providerRequestCount > providerLimit ||
       typeof locallyTrackedCalls !== "number" || !Number.isSafeInteger(locallyTrackedCalls) ||
-      locallyTrackedCalls < 0) return 0;
+      locallyTrackedCalls < 0 ||
+      (protectedReserveRequests !== undefined &&
+        (typeof protectedReserveRequests !== "number" ||
+          !Number.isSafeInteger(protectedReserveRequests) ||
+          protectedReserveRequests < 0))) return 0;
 
   const callsUsedElsewhere = Math.max(0, providerRequestCount - locallyTrackedCalls);
-  const protectedReserve = Math.max(1, Math.ceil(providerLimit * 0.1));
+  const protectedReserve = protectedReserveRequests === undefined
+    ? Math.max(1, Math.ceil(providerLimit * 0.1))
+    : Math.min(providerLimit, protectedReserveRequests);
   return Math.max(0, providerLimit - callsUsedElsewhere - protectedReserve);
 }
 
