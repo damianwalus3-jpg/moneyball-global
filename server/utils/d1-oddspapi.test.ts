@@ -222,9 +222,21 @@ describe("OddsPapi credential redaction", () => {
 });
 
 describe("OddsPapi monthly request budget", () => {
-  it("keeps a ten-percent reserve and subtracts calls made outside this app", () => {
+  it("keeps a ten-percent reserve by default and subtracts calls made outside this app", () => {
     expect(calculateOddsPapiMonthlyAppRequestLimit(500, 123, 50)).toBe(377);
     expect(calculateOddsPapiMonthlyAppRequestLimit(500, 123, 123)).toBe(450);
+  });
+
+  it("protects 80 monthly requests for GLOBAL historical fixture discovery from live scans", () => {
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 0, 0, 80)).toBe(170);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 170, 170, 80)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 0, 0, 80)).toBe(20);
+  });
+
+  it("lets the G3 historical importer spend its specifically reserved request pool", () => {
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 170, 0, 0)).toBe(80);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 210, 40, 0)).toBe(80);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 250, 40, 0)).toBe(40);
   });
 
   it("returns zero when the remaining budget is only the protected reserve, even on first insert", () => {
@@ -238,6 +250,7 @@ describe("OddsPapi monthly request budget", () => {
     expect(calculateOddsPapiMonthlyAppRequestLimit(100, "90", 0)).toBe(0);
     expect(calculateOddsPapiMonthlyAppRequestLimit(100, 10, -1)).toBe(0);
     expect(calculateOddsPapiMonthlyAppRequestLimit(100, 101, 0)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(100, 10, 0, -1)).toBe(0);
   });
 });
 
