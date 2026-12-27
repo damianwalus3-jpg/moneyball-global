@@ -103,10 +103,10 @@ describe("Nitro Cloudflare scheduled hook registration", () => {
     let backgroundTask: Promise<unknown> | null = null;
     const payload = {
       controller: {
-        cron: "5,20,35,50 * * * *",
+        cron: "*/30 * * * *",
         scheduledTime: Date.parse("2026-12-27T18:15:00.000Z"),
       },
-      env: {} as D1WorkerEnv,
+      env: { DB: makeDatabase([]), ODDS: makeDatabase([]) } as D1WorkerEnv,
       context: {
         waitUntil(task: Promise<unknown>) {
           backgroundTask = task;
