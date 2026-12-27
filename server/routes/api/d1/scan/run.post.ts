@@ -22,7 +22,7 @@ import { buildDecisionQuoteSnapshotCoverage, findFrozenPredictionQuote, findReus
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM, GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT, GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES, globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks, summarizeGlobalBetaCountryHistoryCoverage } from "../../../../utils/d1-global-beta-analysis";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
-import { calculateOddsPapiMonthlyAppRequestLimit, getOddsPapiAccountAccessFailure, hasOddsPapiSoccerFixtureOdds, isOddsPapiKeyConfigured, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
+import { calculateOddsPapiMonthlyAppRequestLimit, getOddsPapiAccountAccessFailure, isOddsPapiKeyConfigured, isOddsPapiSoccerFixtureInAppScope, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
 import { getOwnerVerifiedHistorySources, getOwnerVerifiedHistoryStartAt, isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
@@ -556,6 +556,7 @@ async function importOddsPapi(
   matches: MatchRow[],
   mainDb: D1DatabaseBinding,
   oddsDb: D1DatabaseBinding,
+  scanScope: "europe" | "global" = "europe",
 ): Promise<OddsPapiImportStats> {
   let requests = 0;
   const emptyStats = {
@@ -610,9 +611,7 @@ async function importOddsPapi(
       apiKey,
     );
     const providerFixtures = oddsPapiList(fixturePayload).filter(item =>
-      hasOddsPapiSoccerFixtureOdds(item) &&
-      isGeographicEuropeCountry(String(item["categoryName"] ?? "")) &&
-      isEligibleDomesticSeniorLeague(String(item["categoryName"] ?? ""), String(item["tournamentName"] ?? "")),
+      isOddsPapiSoccerFixtureInAppScope(item, scanScope),
     );
     const usedFixtureIds = new Set<string>();
     const matched: Array<{ match: MatchRow; fixture: Record<string, unknown> }> = [];
@@ -1477,29 +1476,53 @@ export default defineHandler(async(event)=>{
       }
       return output;
     };
-    let matchesNeedingOddsFallback=(oddsPapiKeyConfigured||propLineApiKeyConfigured)
+    const matchesNeedingOddsFallback=(oddsPapiKeyConfigured||propLineApiKeyConfigured)
       ?findMatchesNeedingOddsFallback(matches)
       :[];
-    // PropLine is an optional zero-cost GLOBAL source. It is queried first so
-    // an exhausted OddsPapi monthly quota cannot prevent a second provider from
-    // supplying a fresh exact 1X2 triplet.
-    if(propLineApiKeyConfigured&&matchesNeedingOddsFallback.length>0){
-      propLineProviderStats=await importD1PropLineOdds(env.PROPLINE_API_KEY!,matchesNeedingOddsFallback,oddsDb);
-      quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
-    }
-    const matchesStillNeedingOddsPapi=oddsPapiKeyConfigured
-      ?findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
-      :[];
-    if(matchesStillNeedingOddsPapi.length>0){
-      oddsProviderStats=await importOddsPapi(env.ODDSPAPI_API_KEY!,day,matchesStillNeedingOddsPapi,db,oddsDb);
-      quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
-    }else if(oddsPapiKeyConfigured){
-      oddsProviderStats={
-        status:"no_quotes",requests:0,tournaments_checked:0,provider_fixtures:0,
-        matched_fixtures:0,fixtures_queried:0,fixtures_with_quotes:0,quotes_saved:0,
-        older_price_change_timestamps:0,missing_timestamps:0,bookmakers_available:0,bookmakers_with_quotes:0,
-        bookmaker_names:[],quota_skipped_fixtures:0,
-      };
+    const emptyOddsPapiStats: OddsPapiImportStats = {
+      status:"no_quotes",requests:0,tournaments_checked:0,provider_fixtures:0,
+      matched_fixtures:0,fixtures_queried:0,fixtures_with_quotes:0,quotes_saved:0,
+      older_price_change_timestamps:0,missing_timestamps:0,bookmakers_available:0,bookmakers_with_quotes:0,
+      bookmaker_names:[],quota_skipped_fixtures:0,
+    };
+    if (scanScope === "global") {
+      // OddsPapi has the broader worldwide soccer tournament/bookmaker catalogue.
+      // Query it first for GLOBAL, then use PropLine only for still-unpriced
+      // exact match/market selections. Both sources remain quota guarded.
+      const matchesStillNeedingOddsPapi = oddsPapiKeyConfigured
+        ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
+        : [];
+      if (matchesStillNeedingOddsPapi.length > 0) {
+        oddsProviderStats = await importOddsPapi(
+          env.ODDSPAPI_API_KEY!, day, matchesStillNeedingOddsPapi, db, oddsDb, scanScope,
+        );
+        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+      } else if (oddsPapiKeyConfigured) {
+        oddsProviderStats = emptyOddsPapiStats;
+      }
+      const matchesStillNeedingPropLine = propLineApiKeyConfigured
+        ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
+        : [];
+      if (matchesStillNeedingPropLine.length > 0) {
+        propLineProviderStats = await importD1PropLineOdds(
+          env.PROPLINE_API_KEY!, matchesStillNeedingPropLine, oddsDb,
+        );
+        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+      }
+    } else {
+      // Keep EUROPA's existing data path unchanged; the GLOBAL-only PropLine
+      // fallback is not used for European fixtures.
+      const matchesStillNeedingOddsPapi = oddsPapiKeyConfigured
+        ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
+        : [];
+      if (matchesStillNeedingOddsPapi.length > 0) {
+        oddsProviderStats = await importOddsPapi(
+          env.ODDSPAPI_API_KEY!, day, matchesStillNeedingOddsPapi, db, oddsDb, scanScope,
+        );
+        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+      } else if (oddsPapiKeyConfigured) {
+        oddsProviderStats = emptyOddsPapiStats;
+      }
     }
     const quoteCount=[...quotes.values()].reduce((sum,list)=>sum+list.length,0);
     if(scanScope==="europe")scanStage="EUROPE_READ_EXISTING_PREDICTIONS";

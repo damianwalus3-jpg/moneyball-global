@@ -3,6 +3,7 @@ import {
   isValidOddsPapiChangedAt,
   hasOddsPapiSoccerFixtureOdds,
   isOddsPapiKeyConfigured,
+  isOddsPapiSoccerFixtureInAppScope,
   mapOddsPapiSelection,
   oddsPapiRequestUrl,
   oddsPapiFixtureMatchesApp,
@@ -39,6 +40,82 @@ describe("OddsPapi fixture odds coverage", () => {
     expect(hasOddsPapiSoccerFixtureOdds({ sportId: 10 })).toBe(false);
     expect(hasOddsPapiSoccerFixtureOdds({ sportId: "10", hasOdds: true })).toBe(false);
     expect(hasOddsPapiSoccerFixtureOdds({ sportId: 11, hasOdds: true })).toBe(false);
+  });
+});
+
+describe("OddsPapi EUROPA / GLOBAL fixture catalogue boundary", () => {
+  const base = {
+    sportId: 10,
+    hasOdds: true,
+    participant1Name: "Flamengo",
+    participant2Name: "Palmeiras",
+  };
+
+  it("admits approved non-European top-tier football for GLOBAL and excludes it from EUROPA", () => {
+    const brazil = {
+      ...base,
+      categoryName: "Brazil",
+      tournamentName: "Brasileirão Serie A",
+    };
+    expect(isOddsPapiSoccerFixtureInAppScope(brazil, "global")).toBe(true);
+    expect(isOddsPapiSoccerFixtureInAppScope(brazil, "europe")).toBe(false);
+  });
+
+  it("keeps European competitions in EUROPA and never leaks them into GLOBAL", () => {
+    const england = {
+      ...base,
+      participant1Name: "Arsenal",
+      participant2Name: "Chelsea",
+      categoryName: "England",
+      tournamentName: "Premier League",
+    };
+    expect(isOddsPapiSoccerFixtureInAppScope(england, "europe")).toBe(true);
+    expect(isOddsPapiSoccerFixtureInAppScope(england, "global")).toBe(false);
+  });
+
+  it("admits only reviewed non-European international club competitions", () => {
+    const asia = {
+      ...base,
+      categoryName: "Asia",
+      tournamentName: "AFC Champions League Elite",
+    };
+    expect(isOddsPapiSoccerFixtureInAppScope(asia, "global")).toBe(true);
+    expect(isOddsPapiSoccerFixtureInAppScope({
+      ...asia,
+      tournamentName: "International Friendly",
+    }, "global")).toBe(false);
+  });
+
+  it("keeps Egypt, women, youth and unknown domestic competitions out of GLOBAL", () => {
+    expect(isOddsPapiSoccerFixtureInAppScope({
+      ...base,
+      categoryName: "Egypt",
+      tournamentName: "Egyptian Premier League",
+    }, "global")).toBe(false);
+    expect(isOddsPapiSoccerFixtureInAppScope({
+      ...base,
+      categoryName: "Brazil",
+      tournamentName: "Brasileirão Feminino",
+    }, "global")).toBe(false);
+    expect(isOddsPapiSoccerFixtureInAppScope({
+      ...base,
+      participant1Name: "Flamengo U20",
+      categoryName: "Brazil",
+      tournamentName: "Brasileirão Serie A",
+    }, "global")).toBe(false);
+    expect(isOddsPapiSoccerFixtureInAppScope({
+      ...base,
+      categoryName: "Brazil",
+      tournamentName: "Regional Amateur Cup",
+    }, "global")).toBe(false);
+  });
+
+  it("requires a real soccer fixture, prices, country, competition and participants", () => {
+    expect(isOddsPapiSoccerFixtureInAppScope({ ...base, hasOdds: false, categoryName: "Brazil", tournamentName: "Brasileirão Serie A" }, "global")).toBe(false);
+    expect(isOddsPapiSoccerFixtureInAppScope({ ...base, sportId: 11, categoryName: "Brazil", tournamentName: "Brasileirão Serie A" }, "global")).toBe(false);
+    expect(isOddsPapiSoccerFixtureInAppScope({ ...base, categoryName: "", tournamentName: "Brasileirão Serie A" }, "global")).toBe(false);
+    expect(isOddsPapiSoccerFixtureInAppScope({ ...base, categoryName: "Brazil", tournamentName: "" }, "global")).toBe(false);
+    expect(isOddsPapiSoccerFixtureInAppScope({ ...base, participant2Name: "" ,categoryName: "Brazil", tournamentName: "Brasileirão Serie A" }, "global")).toBe(false);
   });
 });
 
