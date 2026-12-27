@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   buildApiFootballGlobalG3RecentTargets,
-  getApiFootballGlobalG3CooldownUntil,
   parseApiFootballGlobalG3HistoricalOdds,
   type ApiFootballGlobalG3Target,
 } from "./d1-global-apifootball-odds-history";
 import type { GlobalOwnerHistoryInput } from "./d1-global-owner-history-benchmark";
+import { getApiFootballGlobalG3CooldownUntil } from "./d1-global-apifootball-odds-history-scheduler";
 import type { D1WorkerEnv } from "./d1-auth";
 
 function ownerHistoryRow(index: number, nowMs: number, overrides: Partial<GlobalOwnerHistoryInput> = {}): GlobalOwnerHistoryInput {
