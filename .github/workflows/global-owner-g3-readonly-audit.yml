@@ -12,6 +12,8 @@ on:
       - "server/utils/d1-global-owner-history-benchmark.ts"
       - "server/routes/api/d1/scan/global-model-validation.get.ts"
       - "scripts/d1/global-owner-g3-readonly-audit.ts"
+      - "scripts/d1/tipsaudit-public-market-evidence.ts"
+      - ".github/workflows/global-owner-g3-readonly-audit.yml"
 
 permissions:
   contents: read
@@ -41,6 +43,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           G3_REPORT_PATH: artifacts/global-owner-g3-report.json
+          G3_TIPSAUDIT_PUBLIC_AUDIT: "1"
+          G3_TIPSAUDIT_VERIFY_SNAPSHOTS: "1"
 
       - name: Upload anonymized G3 report
         if: always()

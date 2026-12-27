@@ -404,10 +404,16 @@ export interface TipsAuditSnapshotVerification {
     | "SNAPSHOT_FIXTURE_IDENTITY_MISMATCH"
     | "SNAPSHOT_NOT_LOGGED_PRE_KICKOFF"
     | "SNAPSHOT_TEAMS_REVERSED"
-    | "SNAPSHOT_PRICE_FILLED_AFTER_KICKOFF";
+    | "SNAPSHOT_PRICE_FILLED_AFTER_KICKOFF"
+    | "SNAPSHOT_PRICE_TIMESTAMP_INVALID"
+    | "SNAPSHOT_PRICE_MISMATCH";
   snapshot_at: string | null;
   snapshot_sha256: string;
   ots_path: string;
+  /** Exact Pinnacle 1/X/2 values verified from the immutable pre-kickoff snapshot. */
+  verified_prices: [number, number, number] | null;
+  /** Actual source quote time: pin_filled_at_utc when present, otherwise logged_at_utc. */
+  price_timestamp: string | null;
 }
 
 export function parseTipsAuditManifestCsv(csv: string): TipsAuditManifestSnapshot[] {
@@ -471,6 +477,8 @@ export async function verifyTipsAuditPreKickoffSnapshot(input: {
     snapshot_at: null as string | null,
     snapshot_sha256: manifest.sha256,
     ots_path: manifest.ots_path,
+    verified_prices: null as [number, number, number] | null,
+    price_timestamp: null as string | null,
   };
   if (await sha256Hex(snapshot_json) !== manifest.sha256) {
     return { verified: false, reason: "SNAPSHOT_HASH_MISMATCH", ...base };
@@ -521,12 +529,52 @@ export async function verifyTipsAuditPreKickoffSnapshot(input: {
   if (!loggedBeforeKickoff) {
     return { verified: false, reason: "SNAPSHOT_NOT_LOGGED_PRE_KICKOFF", ...base };
   }
+  const loggedAt = String(row["logged_at_utc"] ?? "").trim();
+  const loggedAtMs = Date.parse(loggedAt);
+  if (!Number.isFinite(loggedAtMs) || loggedAtMs >= kickoffMs) {
+    return { verified: false, reason: "SNAPSHOT_PRICE_TIMESTAMP_INVALID", ...base };
+  }
+
   const filledAt = String(row["pin_filled_at_utc"] ?? "").trim();
+  let priceTimestampMs = loggedAtMs;
   if (filledAt) {
     const filledAtMs = Date.parse(filledAt);
     if (!Number.isFinite(filledAtMs) || filledAtMs >= kickoffMs) {
       return { verified: false, reason: "SNAPSHOT_PRICE_FILLED_AFTER_KICKOFF", ...base };
     }
+    if (filledAtMs < loggedAtMs) {
+      return { verified: false, reason: "SNAPSHOT_PRICE_TIMESTAMP_INVALID", ...base };
+    }
+    priceTimestampMs = filledAtMs;
   }
-  return { verified: true, reason: "VERIFIED", snapshot_at: generatedAt, snapshot_sha256: manifest.sha256, ots_path: manifest.ots_path };
+
+  // The actual quote timestamp must predate both the fixture and the immutable
+  // daily snapshot containing it. This prevents a later CSV refresh from
+  // backdating a value into an earlier snapshot.
+  if (priceTimestampMs > generatedAtMs) {
+    return { verified: false, reason: "SNAPSHOT_PRICE_TIMESTAMP_INVALID", ...base };
+  }
+
+  const verifiedPrices = [
+    Number(row["pin_open_home"]),
+    Number(row["pin_open_draw"]),
+    Number(row["pin_open_away"]),
+  ] as [number, number, number];
+  const pricesAreValid = verifiedPrices.every(value => Number.isFinite(value) && value > 1 && value <= 1000);
+  const pricesMatchCandidate = pricesAreValid && verifiedPrices.every((value, index) =>
+    value === candidate.pin_open[index]
+  );
+  if (!pricesMatchCandidate) {
+    return { verified: false, reason: "SNAPSHOT_PRICE_MISMATCH", ...base };
+  }
+
+  return {
+    verified: true,
+    reason: "VERIFIED",
+    snapshot_at: generatedAt,
+    snapshot_sha256: manifest.sha256,
+    ots_path: manifest.ots_path,
+    verified_prices: verifiedPrices,
+    price_timestamp: new Date(priceTimestampMs).toISOString(),
+  };
 }
