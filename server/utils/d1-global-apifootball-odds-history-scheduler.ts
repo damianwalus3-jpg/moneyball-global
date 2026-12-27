@@ -17,7 +17,6 @@ import {
 } from "./d1-global-apifootball-odds-history";
 import { mirrorD1MatchesToOdds } from "./d1-odds-match-mirror";
 import { stableOddsQuoteId } from "./d1-odds-identity";
-import { runD1StatementBatches } from "./d1-write-batches";
 
 const STATE_PREFIX = "api_football_global_g3_recent_odds_v1:";
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
@@ -321,15 +320,17 @@ async function writeHistoricalQuoteRows(
       rawQuote,"1X2",quote.selection,
     ));
   }
-  const before = statements.length;
+  let insertedRows = 0;
   for (let offset = 0; offset < statements.length; offset += 40) {
     const batch = statements.slice(offset, offset + 40);
     const results = await oddsDb.batch(batch);
     if (results.length !== batch.length || results.some(result => result.success !== true)) {
       throw new Error("API_FOOTBALL_GLOBAL_G3_ODDS_INSERT_FAILED");
     }
+    insertedRows += results.reduce((sum, result) =>
+      sum + Math.max(0, Number(result.meta?.changes ?? 0)), 0);
   }
-  return before;
+  return insertedRows;
 }
 
 async function persistState(
@@ -380,7 +381,6 @@ export async function runGlobalG3ApiFootballOddsHistoryStep(
   const targetSnapshotAt = Date.parse(state.target_snapshot_at);
   if (!Number.isFinite(targetSnapshotAt) ||
       nowMs - targetSnapshotAt >= TARGET_REFRESH_INTERVAL_MS) {
-    const from = new Date(nowMs - API_FOOTBALL_G3_ODDS_HISTORY_DAYS * 24 * 60 * 60 * 1000).toISOString();
     const page = await readGlobalOwnerHistoryRows(db, safeOwner, HISTORY_START_AT, now, 10_000);
     if (page.source_rows_truncated) {
       return {
@@ -401,7 +401,6 @@ export async function runGlobalG3ApiFootballOddsHistoryStep(
       processed_target_ids: processedIds,
       complete: targets.every(target => processedIds.includes(target.id)),
     };
-    void from;
   }
 
   const targetIds = new Set(state.targets.map(target => target.id));
