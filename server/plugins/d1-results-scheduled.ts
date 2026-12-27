@@ -18,30 +18,29 @@ interface CloudflareScheduledHookPayload {
   };
 }
 
+function scheduleGlobalG3ApiFootballHistory(event: CloudflareScheduledHookPayload): void {
+  // Call only after the current result/Highlightly/archive job has yielded its
+  // API work. The importer also checks the durable shared circuit breaker.
+  const task = runD1ScheduledGlobalG3ApiFootballOddsHistoryStep(event.env)
+    .then(progress => {
+      console.log("[moneyball-global-g3-apifootball-history]", JSON.stringify(progress));
+    })
+    .catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : "API_FOOTBALL_G3_SCHEDULED_STEP_FAILED";
+      console.error("[moneyball-global-g3-apifootball-history] failed", reason.slice(0, 180));
+    });
+  event.context.waitUntil(task);
+}
+
 export default definePlugin((nitroApp) => {
   console.log("[moneyball-d1-results-sync] Nitro cloudflare:scheduled hook registered");
   nitroApp.hooks.hook("cloudflare:scheduled", async (payload) => {
     const event = payload as unknown as CloudflareScheduledHookPayload;
 
-    // Run the API-Football seven-day GLOBAL history backfill independently of
-    // other cron tasks, including cron branches that return early. The worker
-    // checks the owner target cache first and only calls /status or /odds when
-    // there are unprocessed verified G3 targets in the provider retention window.
-    if (event.controller.cron !== EUROPEAN_ARCHIVE_CRON) {
-      const apiFootballG3Task = runD1ScheduledGlobalG3ApiFootballOddsHistoryStep(event.env)
-        .then(progress => {
-          console.log("[moneyball-global-g3-apifootball-history]", JSON.stringify(progress));
-        })
-        .catch((error: unknown) => {
-          const reason = error instanceof Error ? error.message : "API_FOOTBALL_G3_SCHEDULED_STEP_FAILED";
-          console.error("[moneyball-global-g3-apifootball-history] failed", reason.slice(0, 180));
-        });
-      event.context.waitUntil(apiFootballG3Task);
-    }
-
     if (event.controller.cron === EUROPEAN_ARCHIVE_CRON) {
       const summary = await runD1EuropeanArchiveBatch(event.env);
       console.log("[moneyball-european-season-archive]", JSON.stringify(summary));
+      scheduleGlobalG3ApiFootballHistory(event);
       return;
     }
     if (event.controller.cron === "10,25,40,55 * * * *") {
@@ -51,10 +50,12 @@ export default definePlugin((nitroApp) => {
       }
       const summary = await runD1OpenFootballArchiveBatch(event.env);
       console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
+      scheduleGlobalG3ApiFootballHistory(event);
       return;
     }
     if (event.controller.cron === "15,45 * * * *") {
       await handleD1HighlightlyScheduledResults(event.controller, event.env);
+      scheduleGlobalG3ApiFootballHistory(event);
       return;
     }
 
@@ -87,6 +88,7 @@ export default definePlugin((nitroApp) => {
     }
 
     await handleD1ScheduledResults(event.controller, event.env);
+    scheduleGlobalG3ApiFootballHistory(event);
 
     // G3 historical imports remain sequential after result sync. They are
     // quota-limited and independent of the current GLOBAL live-odds refresh.
