@@ -38,7 +38,7 @@ const FREE_RECREATIONAL_BOOKMAKERS = [
   "William Hill",
   "Marathonbet",
   "FanDuel",
-  "BetVictor",
+  "Bwin DE",
 ] as const;
 
 interface OddsApiIoG3State {
@@ -353,15 +353,6 @@ async function writeHistoricalQuoteRows(
       quote.bookmaker.trim().toLowerCase(),
       quote.price_timestamp,
     ].join(":");
-    const id = await stableOddsQuoteId({
-      provider,
-      fixtureId: target.owner_id + ":" + quote.provider_event_id,
-      bookmaker: quote.bookmaker,
-      marketGroupId,
-      marketId,
-      mappedMarket: "1X2",
-      mappedSelection: "1",
-    });
     const rawQuoteBase = {
       source: "Odds-API.io historical closing odds API",
       source_url: ODDS_API_IO_GLOBAL_HISTORY_DOCS_URL,
@@ -610,9 +601,11 @@ export async function runOddsApiIoGlobalG3HistoryStep(
         const teamQuery = target.home_team.trim();
         if (teamQuery.length < 3 || teamQuery.length > 50) {
           processed.add(target.id);
+          state.processed_target_ids = [...processed];
           targetsProcessedThisStep++;
           noExactEventThisStep++;
           state.no_exact_event_total++;
+          await saveState(db, state);
           continue;
         }
         if (!await reserveDailyRequest(db, safeOwner, new Date())) {
@@ -636,9 +629,11 @@ export async function runOddsApiIoGlobalG3HistoryStep(
         const matched = matchOddsApiIoGlobalHistoricalEvent(searchResult.payload, target);
         if (!matched.event) {
           processed.add(target.id);
+          state.processed_target_ids = [...processed];
           targetsProcessedThisStep++;
           noExactEventThisStep++;
           state.no_exact_event_total++;
+          await saveState(db, state);
           await new Promise<void>(resolve => setTimeout(resolve, REQUEST_DELAY_MS));
           continue;
         }
@@ -676,6 +671,7 @@ export async function runOddsApiIoGlobalG3HistoryStep(
       );
       if (!parsed.fixture_matched || !parsed.quotes.length) {
         processed.add(target.id);
+        state.processed_target_ids = [...processed];
         targetsProcessedThisStep++;
         noQuotesThisStep++;
         state.no_quotes_total++;
@@ -696,6 +692,7 @@ export async function runOddsApiIoGlobalG3HistoryStep(
       state.fixtures_with_quotes_total++;
       fixturesWithQuotesThisStep++;
       processed.add(target.id);
+      state.processed_target_ids = [...processed];
       targetsProcessedThisStep++;
       await saveState(db, state);
       await new Promise<void>(resolve => setTimeout(resolve, REQUEST_DELAY_MS));
