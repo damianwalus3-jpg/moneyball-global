@@ -915,6 +915,16 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%'" +
+        "UNION ALL " +
+        "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
+        "a.provider,a.bookmaker,a.mapped_selection,a.odds,a.phase,a.suspended," +
+        "a.price_timestamp,a.provider_polled_at,a.captured_at,a.raw_quote," +
+        "0 AS matched_via_odds_match_metadata,0 AS matched_via_provider_fixture_id " +
+        "FROM target_matches t " +
+        "CROSS JOIN global_prematch_quote_snapshots a INDEXED BY global_prematch_quote_snapshots_owner_match_idx " +
+        "WHERE a.owner_id=? AND a.match_id=t.target_match_id " +
+        "AND a.mapped_market='1X2' AND a.phase='prematch' AND a.suspended=0 AND a.odds>1 " +
+        "AND TRIM(COALESCE(a.bookmaker,''))<>'' AND TRIM(COALESCE(a.provider,''))<>''" +
         ") " +
         "SELECT * FROM matched_quotes " +
         "ORDER BY match_id,provider,bookmaker,COALESCE(price_timestamp,provider_polled_at,captured_at) DESC " +
