@@ -21,9 +21,9 @@ describe("immutable GLOBAL pre-match quote archive migration", () => {
   it("backfills only source-proven PropLine quotes observed before kickoff", () => {
     expect(migration).toContain("p.provider='PropLine'");
     expect(migration).toContain("json_valid(p.raw_quote)=1");
-    expect(migration).toContain("'$.source'='PropLine free soccer odds API'");
-    expect(migration).toContain("'$.source_url'='https://prop-line.com/soccer-odds-api'");
-    expect(migration).toContain("'$.source_timestamps.outcome.last_seen_at'");
+    expect(migration).toContain("json_extract(p.raw_quote,'$.source')='PropLine free soccer odds API'");
+    expect(migration).toContain("json_extract(p.raw_quote,'$.source_url')='https://prop-line.com/soccer-odds-api'");
+    expect(migration).toContain("json_extract(p.raw_quote,'$.source_timestamps.outcome.last_seen_at')");
     expect(migration).toContain("julianday(p.provider_polled_at)<=julianday(m.kickoff_at)");
     expect(migration).toContain("julianday(p.captured_at)<=julianday(m.kickoff_at)");
     expect(migration).toContain("julianday(p.price_timestamp)<=julianday(m.kickoff_at)");
