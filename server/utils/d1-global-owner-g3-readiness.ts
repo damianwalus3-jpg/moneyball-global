@@ -26,6 +26,8 @@ export interface D1GlobalOwnerG3ValidationSnapshot {
   source_rows_truncated: boolean;
   shared_archive_history_rows_loaded: number;
   shared_archive_history_duplicates_ignored: number;
+  shared_archive_history_read_status?: string;
+  shared_archive_history_read_error?: string | null;
   owner_market_quote_rows_read: number;
   owner_market_quote_rows_linked_by_odds_match_metadata: number;
   owner_market_quote_rows_linked_by_provider_fixture_id: number;
@@ -73,9 +75,24 @@ export async function buildD1GlobalOwnerG3ValidationSnapshot(
   const sourceRowsTruncated = historyPage.source_rows_truncated;
 
   const g3TargetRows = deduplicateGlobalOwnerG3Targets(rows.filter(isEligibleGlobalOwnerHistoryRow));
-  const archiveHistoryRows: HistoricalMatchRow[] = sourceRowsTruncated
-    ? []
-    : await readGlobalOwnerArchiveHistoryForBenchmark(db, g3TargetRows);
+  let archiveHistoryRows: HistoricalMatchRow[] = [];
+  let archiveHistoryReadStatus = sourceRowsTruncated ? "SKIPPED_SOURCE_ROWS_TRUNCATED" : "COMPLETE";
+  let archiveHistoryReadError: string | null = null;
+  if (!sourceRowsTruncated) {
+    try {
+      archiveHistoryRows = await readGlobalOwnerArchiveHistoryForBenchmark(db, g3TargetRows);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      const failedCode = detail.startsWith("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:")
+        ? detail.slice("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:".length).split(":")[0] || "D1_QUERY_FAILED"
+        : "";
+      if (failedCode !== "D1_RESOURCE_LIMIT") throw error;
+      // Owner-verified rows remain a valid model-history source. This fallback
+      // does not add shared archive rows or relax any G3 sample/market gate.
+      archiveHistoryReadStatus = "OWNER_HISTORY_ONLY_D1_RESOURCE_LIMIT";
+      archiveHistoryReadError = "D1_RESOURCE_LIMIT";
+    }
+  }
 
   const oddsMatchCandidateTargets = !sourceRowsTruncated
     ? g3TargetRows.map(row => ({
@@ -133,6 +150,8 @@ export async function buildD1GlobalOwnerG3ValidationSnapshot(
     source_rows_truncated: sourceRowsTruncated,
     shared_archive_history_rows_loaded: report.shared_archive_history_rows_read,
     shared_archive_history_duplicates_ignored: report.shared_archive_history_duplicates_ignored,
+    shared_archive_history_read_status: archiveHistoryReadStatus,
+    shared_archive_history_read_error: archiveHistoryReadError,
     owner_market_quote_rows_read: marketQuoteRows.length,
     owner_market_quote_rows_linked_by_odds_match_metadata: marketQuoteRows.filter(row => Number(row.matched_via_odds_match_metadata ?? 0) === 1).length,
     owner_market_quote_rows_linked_by_provider_fixture_id: marketQuoteRows.filter(row => Number(row.matched_via_provider_fixture_id ?? 0) === 1).length,

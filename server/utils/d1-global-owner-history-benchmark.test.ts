@@ -10,6 +10,7 @@ import {
   GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE,
   type ForecastRow,
   readGlobalOwnerArchiveHistoryForBenchmark,
+  selectGlobalOwnerArchiveHistoryTargets,
   buildGlobalOwnerMarketQuoteQueries,
   buildGlobalOwnerOddsArchiveMatchQueries,
   buildGlobalOwnerOddsMatchCandidateQueries,
@@ -49,6 +50,36 @@ function row(
     gender,
   };
 }
+
+
+describe("shared GLOBAL archive read targeting", () => {
+  it("only requests shared history until both teams have the full 17-match model window", () => {
+    const rows = Array.from({ length: 22 }, (_, index) =>
+      row(
+        "owner-" + index,
+        new Date(Date.UTC(2025, 0, 1 + index * 7)).toISOString(),
+        "Alpha United",
+        "Beta Town",
+      ),
+    );
+    expect(selectGlobalOwnerArchiveHistoryTargets(rows).map(item => item.id))
+      .toEqual(Array.from({ length: 17 }, (_, index) => "owner-" + index));
+  });
+
+  it("does not count another country or competition as prior team coverage", () => {
+    const rows = [
+      row("us-1", "2025-01-01T12:00:00.000Z"),
+      row("us-2", "2025-01-08T12:00:00.000Z"),
+      row("us-3", "2025-01-15T12:00:00.000Z"),
+      row("canada-1", "2025-01-22T12:00:00.000Z", "Alpha United", "Beta Town", "Major League Soccer", "Canada"),
+      row("other-league-1", "2025-01-29T12:00:00.000Z", "Alpha United", "Beta Town", "Canadian Premier League", "United States"),
+      row("us-4", "2025-02-05T12:00:00.000Z"),
+    ];
+    expect(selectGlobalOwnerArchiveHistoryTargets(rows).map(item => item.id))
+      .toContain("us-4");
+  });
+});
+
 
 describe("owner-scoped historical prematch market evidence", () => {
   it("batches historical owner odds reads in groups of at most 20 D1 statements", async () => {

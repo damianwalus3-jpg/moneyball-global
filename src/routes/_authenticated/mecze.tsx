@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, runD1GlobalG3OddsApiIoHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1GlobalG3OddsApiIoHistoryImportResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, COUPON_MARKET_CALIBRATION_POLICY } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
@@ -493,8 +493,6 @@ function Mecze(){
  const [globalG3HistoryImportBusy,setGlobalG3HistoryImportBusy]=useState(false);
  const [globalG3ApiFootballImportProgress,setGlobalG3ApiFootballImportProgress]=useState<D1GlobalG3ApiFootballOddsHistoryResponse|null>(null);
  const [globalG3ApiFootballImportBusy,setGlobalG3ApiFootballImportBusy]=useState(false);
- const [globalG3OddsApiIoImportProgress,setGlobalG3OddsApiIoImportProgress]=useState<D1GlobalG3OddsApiIoHistoryImportResponse|null>(null);
- const [globalG3OddsApiIoImportBusy,setGlobalG3OddsApiIoImportBusy]=useState(false);
  const [g3CsvFile,setG3CsvFile]=useState<File|null>(null);
  const [g3CsvProvider,setG3CsvProvider]=useState("");
  const [g3CsvBookmaker,setG3CsvBookmaker]=useState("");
@@ -590,37 +588,6 @@ function Mecze(){
    toast.error("Import API-Football nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera")+". Postęp został zachowany i importer wznowi pracę automatycznie.");
   }finally{
    setGlobalG3ApiFootballImportBusy(false);
-  }
- }
-
- async function importGlobalG3OddsApiIoHistory(){
-  if(globalG3OddsApiIoImportBusy)return;
-  setGlobalG3OddsApiIoImportBusy(true);
-  try{
-   let progress=await runD1GlobalG3OddsApiIoHistoryImport("status");
-   setGlobalG3OddsApiIoImportProgress(progress);
-   if(progress.phase==="not_started"||progress.status==="invalid_state"){
-    progress=await runD1GlobalG3OddsApiIoHistoryImport("initialize");
-    setGlobalG3OddsApiIoImportProgress(progress);
-   }
-   for(let step=0;step<20&&progress.phase!=="complete";step++){
-    progress=await runD1GlobalG3OddsApiIoHistoryImport("step");
-    setGlobalG3OddsApiIoImportProgress(progress);
-   }
-   await globalValidationQuery.refetch();
-   if(progress.phase==="complete"){
-    if(progress.quotes_inserted>0){
-     toast.success("Darmowe archiwum G3 zakończone: "+progress.quotes_inserted+" historycznych cen 1/X/2 · dopasowane mecze: "+progress.unique_matches_linked+". Raport G3 odświeżony.");
-    }else{
-     toast.info("Archiwum zostało sprawdzone, ale nie znaleziono dokładnych meczów Premier League w próbie walidacyjnej/holdoucie. Niczego nie przypisano.");
-    }
-   }else{
-    toast.info("Import zapisany i gotowy do wznowienia: "+progress.source_rows_processed+"/"+(progress.source_rows_total??"—")+" wierszy.");
-   }
-  }catch(error){
-   toast.error("Import Odds-API.io nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera")+". Postęp został zachowany; naciśnij ponownie, aby wznowić.");
-  }finally{
-   setGlobalG3OddsApiIoImportBusy(false);
   }
  }
 
@@ -1034,23 +1001,11 @@ async function importGlobalG3ManualCsv(){
      {globalG3HistoryImportProgress.note} · triplet-y kompletne: {globalG3HistoryImportProgress.fixtures_with_triplets} · niekompletne: {globalG3HistoryImportProgress.fixtures_without_triplets}.
     </p>}
     <div className="mt-3 rounded-lg border border-border p-3">
-     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">API-Football Pro pobiera teraz ostatnie 7 dni historii dla istniejących meczów GLOBAL. G3 przyjmuje wyłącznie pełne 1/X/2, dokładny fixture ID i źródłowy czas update sprzed kickoffu; późniejszy czas odczytu nie zastępuje czasu kursu.</p>
-      <div className="font-semibold text-sm">Darmowe archiwum kursów 1X2 · Odds-API.io (Premier League 2025/26)</div>
-     <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-      Import bez ręcznego pobierania plików: 231 meczów Premier League, do 10 bukmacherów, kursy zamknięcia ML (1X2). Źródło deklaruje CC BY 4.0 i ostatnią cenę przed rozpoczęciem spotkania. Dane służą wyłącznie do chronologicznego benchmarku G3 — nigdy do świeżych kursów ani generatora kuponów. <a className="text-primary underline underline-offset-2" href="https://huggingface.co/datasets/odds-api-io/historical-closing-odds-sample" target="_blank" rel="noreferrer">Otwórz archiwum i licencję</a>.
-     </p>
-     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="outline" onClick={()=>void importGlobalG3OddsApiIoHistory()} disabled={globalG3OddsApiIoImportBusy}>
-       <Database className={globalG3OddsApiIoImportBusy?"animate-pulse":""}/>
-       {globalG3OddsApiIoImportBusy?"Importuję darmowe archiwum…":"Pobierz darmową historię G3"}
-      </Button>
-      {globalG3OddsApiIoImportProgress&&<span className="text-[11px] text-muted-foreground">
-       {globalG3OddsApiIoImportProgress.source_rows_processed}/{globalG3OddsApiIoImportProgress.source_rows_total??"—"} wierszy · mecze {globalG3OddsApiIoImportProgress.unique_matches_linked} · kursy {globalG3OddsApiIoImportProgress.quotes_inserted}
-      </span>}
+     <p className="text-[11px] leading-5 text-muted-foreground">API-Football Pro uzupełnia wyłącznie ostatnie 7 dni historii kursów. Nie zastępuje pełnego archiwum dla starszych sezonów.</p>
+     <div className="mt-2 rounded-lg bg-muted/30 p-3">
+      <div className="text-sm font-semibold">Archiwum Odds-API.io — wyłączone w GLOBAL</div>
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Publiczny zbiór obejmuje wyłącznie England Premier League, czyli ligę z Europy. GLOBAL analizuje rozgrywki poza Europą, dlatego ten zbiór nie może dostarczyć prawidłowych meczów do G3. Automatyczny import i harmonogram zostały wyłączone; żadne nowe rekordy nie będą przypisywane do GLOBAL z tego źródła.</p>
      </div>
-     {globalG3OddsApiIoImportProgress&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-      {globalG3OddsApiIoImportProgress.note} · pominięte: {globalG3OddsApiIoImportProgress.unmatched_rows} · niejednoznaczne: {globalG3OddsApiIoImportProgress.ambiguous_rows} · błędne: {globalG3OddsApiIoImportProgress.invalid_rows} · licencja: {globalG3OddsApiIoImportProgress.license}.
-     </p>}
     </div>
     <div className="mt-3 rounded-lg border border-border p-3">
      <div className="font-semibold text-sm">Import ręcznie pobranego archiwum CSV · dowolne źródło</div>
