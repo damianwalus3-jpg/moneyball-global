@@ -89,6 +89,35 @@ describe("Cloudflare scheduled D1 result sync", () => {
 
 
 describe("Nitro Cloudflare scheduled hook registration", () => {
+  it("starts the recent GLOBAL API-Football G3 odds backfill on scheduled slots without awaiting the result pipeline", async () => {
+    const registrations: Array<{ name: string; handler: (payload: unknown) => Promise<void> }> = [];
+    const fakeNitroApp = {
+      hooks: {
+        hook(name: string, handler: (payload: unknown) => Promise<void>) {
+          registrations.push({ name, handler });
+          return () => undefined;
+        },
+      },
+    };
+    (scheduledPlugin as unknown as (app: unknown) => void)(fakeNitroApp);
+    let backgroundTask: Promise<unknown> | null = null;
+    const payload = {
+      controller: {
+        cron: "*/30 * * * *",
+        scheduledTime: Date.parse("2026-12-27T18:15:00.000Z"),
+      },
+      env: { DB: makeDatabase([]), ODDS: makeDatabase([]) } as D1WorkerEnv,
+      context: {
+        waitUntil(task: Promise<unknown>) {
+          backgroundTask = task;
+        },
+      },
+    };
+    await registrations[0]!.handler(payload);
+    expect(backgroundTask).toBeInstanceOf(Promise);
+    await backgroundTask;
+  });
+
   it("registers the D1 results handler on cloudflare:scheduled", () => {
     const registrations: Array<{ name: string; handler: (payload: unknown) => Promise<void> }> = [];
     const fakeNitroApp = {

@@ -129,7 +129,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("datetime(a.captured_at)<=datetime(t.target_kickoff_at)");
     expect(queries[0]?.sql).toContain("julianday(json_extract(a.raw_quote,'$.source_timestamps.outcome.last_seen_at'))=julianday(a.price_timestamp)");
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
-    expect(queries[0]?.sql).toContain("json_array_length(t.target_odds_match_ids)=0");
+    expect(queries[0]?.sql).not.toContain("json_array_length(t.target_odds_match_ids)=0");
     expect(queries[0]?.sql).toContain("o.mapped_market='1X2'");
     expect(queries[0]?.sql).toContain("o.phase='prematch' AND o.suspended=0 AND o.odds>1");
     const firstChunk = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;odds_match_ids:string[]}>;
@@ -159,7 +159,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
     expect(queries[0]?.sql).not.toContain("o.provider IN ('MoviOdds','API-Football')");
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
-    expect(queries[0]?.sql).toContain("json_array_length(t.target_odds_match_ids)=0");
+    expect(queries[0]?.sql).not.toContain("json_array_length(t.target_odds_match_ids)=0");
     expect(queries[0]?.sql).not.toContain("o.provider='MoviOdds' AND o.provider_fixture_id=t.target_external_id");
     const targets = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;odds_match_ids:string[]}>;
     expect(targets).toEqual([expect.objectContaining({
@@ -675,7 +675,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("1 AS matched_via_odds_match_metadata");
     expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx");
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
-    expect(queries[0]?.sql).toContain("json_array_length(t.target_odds_match_ids)=0");
+    expect(queries[0]?.sql).not.toContain("json_array_length(t.target_odds_match_ids)=0");
     expect(queries[0]?.sql).toContain("o.mapped_market='1X2'");
     expect(queries[0]?.sql).toContain("o.phase='prematch' AND o.suspended=0 AND o.odds>1");
     const firstChunk = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;odds_match_ids:string[]}>;
@@ -705,7 +705,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
     expect(queries[0]?.sql).not.toContain("o.provider IN ('MoviOdds','API-Football')");
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
-    expect(queries[0]?.sql).toContain("json_array_length(t.target_odds_match_ids)=0");
+    expect(queries[0]?.sql).not.toContain("json_array_length(t.target_odds_match_ids)=0");
     expect(queries[0]?.sql).not.toContain("o.provider='MoviOdds' AND o.provider_fixture_id=t.target_external_id");
     const targets = JSON.parse(queries[0]?.bindings[0] ?? "[]") as Array<{id:string;odds_match_ids:string[]}>;
     expect(targets).toEqual([expect.objectContaining({
