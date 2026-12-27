@@ -89,7 +89,7 @@ describe("Cloudflare scheduled D1 result sync", () => {
 
 
 describe("Nitro Cloudflare scheduled hook registration", () => {
-  it("starts the recent GLOBAL API-Football G3 odds backfill on scheduled slots without awaiting the result pipeline", async () => {
+  it("starts the recent GLOBAL API-Football G3 odds backfill only after result synchronization finishes", async () => {
     const registrations: Array<{ name: string; handler: (payload: unknown) => Promise<void> }> = [];
     const fakeNitroApp = {
       hooks: {
@@ -101,20 +101,28 @@ describe("Nitro Cloudflare scheduled hook registration", () => {
     };
     (scheduledPlugin as unknown as (app: unknown) => void)(fakeNitroApp);
     let backgroundTask: Promise<unknown> | null = null;
+    const calls: RecordedQuery[] = [];
     const payload = {
       controller: {
         cron: "*/30 * * * *",
         scheduledTime: Date.parse("2026-12-27T18:15:00.000Z"),
       },
-      env: { DB: makeDatabase([]), ODDS: makeDatabase([]) } as D1WorkerEnv,
+      env: { DB: makeDatabase(calls), ODDS: makeDatabase([]) } as D1WorkerEnv,
       context: {
         waitUntil(task: Promise<unknown>) {
+          calls.push({ sql: "WAIT_UNTIL_G3_APIFOOTBALL", values: [] });
           backgroundTask = task;
         },
       },
     };
     await registrations[0]!.handler(payload);
     expect(backgroundTask).toBeInstanceOf(Promise);
+    const resultSyncCompleteIndex = calls.findIndex(call =>
+      call.sql.includes("UPDATE moneyball_result_sync_runs SET completed_at")
+    );
+    const g3BackgroundIndex = calls.findIndex(call => call.sql === "WAIT_UNTIL_G3_APIFOOTBALL");
+    expect(resultSyncCompleteIndex).toBeGreaterThanOrEqual(0);
+    expect(g3BackgroundIndex).toBeGreaterThan(resultSyncCompleteIndex);
     await backgroundTask;
   });
 
