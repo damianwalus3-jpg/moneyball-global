@@ -454,6 +454,46 @@ export interface D1GlobalG3HistoricalOddsImportResponse {
   message?: string;
 }
 
+export interface D1GlobalG3ApiFootballOddsHistoryResponse {
+  ok: boolean;
+  source: "API-Football Pro";
+  key_configured: boolean;
+  status: string;
+  phase: string;
+  window_days: number;
+  targets_total: number;
+  targets_processed: number;
+  targets_pending: number;
+  fixtures_processed_total: number;
+  fixtures_with_quotes_total: number;
+  quotes_saved_total: number;
+  requests_made?: number;
+  daily_requests_remaining?: number;
+  fixtures_with_quotes_this_step?: number;
+  fixtures_without_quotes_this_step?: number;
+  fixtures_rejected_by_source_timestamp?: number;
+  quotes_saved_this_step?: number;
+  last_step_at?: string | null;
+  last_step_reason?: string | null;
+  target_snapshot_at?: string | null;
+  complete?: boolean;
+  note: string;
+  error?: string;
+}
+
+/** Run one bounded owner-scoped API-Football Pro seven-day G3 history batch. */
+export async function runD1GlobalG3ApiFootballOddsHistoryImport(
+  action: "status" | "step" = "step",
+): Promise<D1GlobalG3ApiFootballOddsHistoryResponse> {
+  return await d1Request<D1ApiEnvelope & D1GlobalG3ApiFootballOddsHistoryResponse>(
+    "/api/d1/scan/global-g3-apifootball-history",
+    {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    },
+  );
+}
+
 /** Start, resume or inspect the owner-scoped OddsPapi historical G3 import. */
 export async function runD1GlobalG3HistoricalOddsImport(
   action: "status" | "initialize" | "step",
