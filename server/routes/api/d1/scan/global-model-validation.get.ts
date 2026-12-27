@@ -32,6 +32,8 @@ export default defineHandler(async (event) => {
       source_rows_truncated: snapshot.source_rows_truncated,
       shared_archive_history_rows_loaded: snapshot.shared_archive_history_rows_loaded,
       shared_archive_history_duplicates_ignored: snapshot.shared_archive_history_duplicates_ignored,
+      shared_archive_history_read_status: snapshot.shared_archive_history_read_status ?? "COMPLETE",
+      shared_archive_history_read_error: snapshot.shared_archive_history_read_error ?? null,
       owner_market_quote_rows_read: snapshot.owner_market_quote_rows_read,
       owner_market_quote_rows_linked_by_odds_match_metadata: snapshot.owner_market_quote_rows_linked_by_odds_match_metadata,
       owner_market_quote_rows_linked_by_provider_fixture_id: snapshot.owner_market_quote_rows_linked_by_provider_fixture_id,
