@@ -141,5 +141,6 @@ describe("PropLine live catalog discovery", () => {
     expect(snapshots.every(row => row.values[13] === "1X2")).toBe(true);
     expect(snapshots.map(row => row.values[14]).sort()).toEqual(["1", "2", "X"]);
     expect(String(snapshots[0]?.values[12])).toContain("FIRST_CONFIRMED_PREMATCH_SNAPSHOT");
+    expect(String(snapshots[0]?.values[12])).toContain('"fixture_scope":"global"');
   });
 });
