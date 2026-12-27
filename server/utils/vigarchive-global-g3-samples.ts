@@ -276,6 +276,10 @@ function isTargetWithinDatasetScope(
     target.country,
     dataset.canonical_competition,
     "League",
+  ) && isEligibleApiFootballGlobalTargetCompetition(
+    target.country,
+    target.competition,
+    getGlobalCompetitionTypeFromName(target.competition),
   );
 }
 
@@ -382,6 +386,7 @@ export function selectVigArchivePreKickoffTriplets(
 ): { quotes: VigArchiveG3Quote[]; stats: VigArchiveG3DatasetStats } {
   const sourceMatches = readSourceMatches(matchesCsv, dataset);
   const matched = matchTargets(sourceMatches, targets, dataset);
+  const sourceMatchesById = new Map(sourceMatches.map(match => [match.match_id, match]));
   if (matched.bySourceMatchId.size === 0) {
     return {
       quotes: [],
@@ -410,7 +415,7 @@ export function selectVigArchivePreKickoffTriplets(
     const sourceMatchId = cell(row, columns, "match_id");
     const target = matched.bySourceMatchId.get(sourceMatchId);
     if (!target) continue;
-    const sourceMatch = sourceMatches.find(match => match.match_id === sourceMatchId);
+    const sourceMatch = sourceMatchesById.get(sourceMatchId);
     if (!sourceMatch) continue;
     const bookmaker = cell(row, columns, "bookmaker");
     const bookmakerKey = normalize(bookmaker);
