@@ -165,8 +165,12 @@ describe("TipsAudit CC-BY public historical 1X2 source", () => {
         home: "Club North",
         away: "United B",
         hash: "0123456789abcdef",
+        logged_at_utc: "2026-10-10T05:30:00Z",
         logged_before_kickoff: 1,
         pin_filled_at_utc: null,
+        pin_open_home: 2.1,
+        pin_open_draw: 3.2,
+        pin_open_away: 3.8,
         teams_reversed_after_logging: 0,
       }],
     });
@@ -187,6 +191,8 @@ describe("TipsAudit CC-BY public historical 1X2 source", () => {
       reason: "VERIFIED",
       snapshot_at: "2026-10-10T05:40:14+00:00",
       snapshot_sha256: digest,
+      verified_prices: [2.1, 3.2, 3.8],
+      price_timestamp: "2026-10-10T05:30:00.000Z",
     });
   });
 
@@ -206,8 +212,12 @@ describe("TipsAudit CC-BY public historical 1X2 source", () => {
           home: candidate.home,
           away: candidate.away,
           hash: candidate.record_hash,
+          logged_at_utc: "2026-10-10T05:30:00Z",
           logged_before_kickoff: 1,
           pin_filled_at_utc: null,
+          pin_open_home: 2.1,
+          pin_open_draw: 3.2,
+          pin_open_away: 3.8,
           teams_reversed_after_logging: 0,
           ...patch,
         }],
@@ -229,6 +239,10 @@ describe("TipsAudit CC-BY public historical 1X2 source", () => {
     expect((await make({ teams_reversed_after_logging: 1 })).reason).toBe("SNAPSHOT_TEAMS_REVERSED");
     expect((await make({ pin_filled_at_utc: "2026-10-10T19:00:00Z" })).reason)
       .toBe("SNAPSHOT_PRICE_FILLED_AFTER_KICKOFF");
+    expect((await make({ pin_open_home: 2.2 })).reason)
+      .toBe("SNAPSHOT_PRICE_MISMATCH");
+    expect((await make({ logged_at_utc: "2026-10-10T06:00:00Z" })).reason)
+      .toBe("SNAPSHOT_PRICE_TIMESTAMP_INVALID");
   });
 
   it("computes the chronological development/validation/holdout split deterministically", () => {
