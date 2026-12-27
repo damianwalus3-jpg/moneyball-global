@@ -362,6 +362,7 @@ async function importOdds(
   const now=Date.now(),nowIso=new Date(now).toISOString();
   const columns=["id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport","market_group_id","market_id","market_name","selection_id","selection_label","selection_side","selection_line","selection_handicap","odds","suspended","phase","price_timestamp","provider_polled_at","captured_at","mapped_market","mapped_selection"];
   const rows:Array<Array<string|number|null>>=[];
+  const immutableGlobalSnapshotWrites:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
   let matchedFixtures=0,matchedByFixtureId=0,teamNamesMatched=0,startedOrFinishedFixtures=0,timeMismatchFixtures=0,scopeMismatchFixtures=0;
   let oddsRowsWithBookmakers=0,oddsRowsWithoutBookmakers=0,staleOddsUpdates=0,missingOddsUpdates=0,futureOddsUpdates=0;
   const unmatchedSamples:string[]=[],observedBookmakers=new Set<string>(),acceptedBookmakers=new Set<string>();
@@ -507,7 +508,6 @@ async function importOdds(
   // of individual D1 requests. Stable quote IDs make continuation writes safe
   // to repeat after a failed/partial scan.
   const quoteWrites:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
-  const immutableGlobalSnapshotWrites:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
   for(let offset=0;offset<rows.length;offset+=4){
     const chunk=rows.slice(offset,offset+4),values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
     quoteWrites.push(oddsDb.prepare(
