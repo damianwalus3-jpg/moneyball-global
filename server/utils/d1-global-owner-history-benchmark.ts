@@ -188,6 +188,16 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
     "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
+  const verifiedOddsApiIoClosing =
+    "lower(trim(o.provider))='odds-api.io-historical' " +
+    "AND json_extract(o.raw_quote,'$.import_method')='odds_api_io_historical_api' " +
+    "AND json_extract(o.raw_quote,'$.source_endpoint')='GET /v3/historical/odds' " +
+    "AND json_extract(o.raw_quote,'$.source_url')='https://docs.odds-api.io/guides/historical' " +
+    "AND json_extract(o.raw_quote,'$.odds_stage')='closing' " +
+    "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   const queries: Array<{ sql: string; bindings: string[] }> = [];
   for (let offset = 0; offset < rows.length; offset += 40) {
     const chunk = rows.slice(offset, offset + 40).map(target => {
@@ -238,6 +248,7 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
         "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(t.target_kickoff_at)) " +
+         "OR ((" + verifiedOddsApiIoClosing + ") AND " + recentQuote + "<datetime(t.target_kickoff_at)) " +
         "OR (" + verifiedManualClosing + ") " +
         "OR (" + recentQuote + ">=datetime(t.target_kickoff_at,'-14 days') " +
         "AND " + recentQuote + "<=datetime(t.target_kickoff_at))) " +
@@ -547,6 +558,16 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
     "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
+  const verifiedOddsApiIoClosing =
+    "lower(trim(o.provider))='odds-api.io-historical' " +
+    "AND json_extract(o.raw_quote,'$.import_method')='odds_api_io_historical_api' " +
+    "AND json_extract(o.raw_quote,'$.source_endpoint')='GET /v3/historical/odds' " +
+    "AND json_extract(o.raw_quote,'$.source_url')='https://docs.odds-api.io/guides/historical' " +
+    "AND json_extract(o.raw_quote,'$.odds_stage')='closing' " +
+    "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   return [{
     sql:
       "SELECT m.id AS odds_match_id,m.source AS odds_match_source,m.external_id AS odds_match_external_id," +
@@ -572,6 +593,7 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
       "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
       "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(m.kickoff_at)) " +
+       "OR ((" + verifiedOddsApiIoClosing + ") AND " + recentQuote + "<datetime(m.kickoff_at)) " +
       "OR (" + verifiedManualClosing + ") " +
       "OR (" + recentQuote + ">=datetime(m.kickoff_at,'-14 days') " +
       "AND " + recentQuote + "<=datetime(m.kickoff_at))) " +
