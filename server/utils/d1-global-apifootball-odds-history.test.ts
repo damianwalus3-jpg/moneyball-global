@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildApiFootballGlobalG3RecentTargets,
+  getApiFootballGlobalG3CooldownUntil,
   parseApiFootballGlobalG3HistoricalOdds,
   type ApiFootballGlobalG3Target,
 } from "./d1-global-apifootball-odds-history";
 import type { GlobalOwnerHistoryInput } from "./d1-global-owner-history-benchmark";
+import type { D1WorkerEnv } from "./d1-auth";
 
 function ownerHistoryRow(index: number, nowMs: number, overrides: Partial<GlobalOwnerHistoryInput> = {}): GlobalOwnerHistoryInput {
   return {
@@ -72,6 +74,28 @@ function oddsPayload(overrides: {
 }
 
 describe("API-Football Pro recent GLOBAL G3 odds", () => {
+  it("uses the shared six-hour direct-egress backoff and the shorter dedicated-proxy backoff", () => {
+    const now = new Date("2026-12-27T20:00:00.000Z");
+    expect(getApiFootballGlobalG3CooldownUntil(
+      "RATE_LIMIT: HTTP 429",
+      { API_FOOTBALL_KEY: "configured" } as D1WorkerEnv,
+      now,
+    )).toBe("2026-12-28T02:00:00.000Z");
+    expect(getApiFootballGlobalG3CooldownUntil(
+      "RATE_LIMIT: HTTP 429",
+      {
+        API_FOOTBALL_PROXY_URL: "https://api-football-egress.example",
+        API_FOOTBALL_PROXY_TOKEN: "x".repeat(32),
+      } as D1WorkerEnv,
+      now,
+    )).toBe("2026-12-27T20:30:00.000Z");
+    expect(getApiFootballGlobalG3CooldownUntil(
+      "PROVIDER_UNAVAILABLE: HTTP 503",
+      { API_FOOTBALL_KEY: "configured" } as D1WorkerEnv,
+      now,
+    )).toBeNull();
+  });
+
   it("uses only the existing newest 40% G3 owner targets in the seven-day retained window", () => {
     const now = Date.parse("2026-12-27T12:00:00.000Z");
     const rows = Array.from({ length: 10 }, (_, index) => ownerHistoryRow(index, now));
