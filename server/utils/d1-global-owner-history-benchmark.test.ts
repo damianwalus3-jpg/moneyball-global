@@ -119,10 +119,12 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("o.match_id=odds_match.value");
     expect(queries[0]?.sql).toContain("1 AS matched_via_odds_match_metadata");
     expect(queries[0]?.sql).toContain("provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx");
-    expect(queries[0]?.sql).toContain("global_prematch_quote_snapshots a INDEXED BY global_prematch_quote_snapshots_owner_match_idx");
+    expect(queries[0]?.sql).toContain("global_prematch_quote_snapshots_v2 a INDEXED BY global_prematch_quote_snapshots_v2_owner_match_idx");
     expect(queries[0]?.sql).toContain("a.match_id=t.target_match_id");
     expect(queries[0]?.sql).toContain("a.provider='PropLine'");
     expect(queries[0]?.sql).toContain("json_extract(a.raw_quote,'$.fixture_scope')='global'");
+    expect(queries[0]?.sql).toContain("a.snapshot_window='FINAL_6H_PREMATCH'");
+    expect(queries[0]?.sql).toContain("datetime(a.price_timestamp)>=datetime(t.target_kickoff_at,'-6 hours')");
     expect(queries[0]?.sql).toContain("datetime(a.captured_at)<=datetime(t.target_kickoff_at)");
     expect(queries[0]?.sql).toContain("julianday(json_extract(a.raw_quote,'$.source_timestamps.outcome.last_seen_at'))=julianday(a.price_timestamp)");
     expect(queries[0]?.sql).toContain("o.provider='API-Football'");
@@ -221,6 +223,42 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(result.valid_quote_rows).toBe(3);
     expect(result.rejected_quote_rows).toBe(0);
     expect(result.probabilitiesByFixture.has("propline-archive-fixture")).toBe(true);
+  });
+
+  it("accepts API-Football Pro 1X2 snapshots with the documented odds update timestamp", () => {
+    const kickoff = "2026-10-10T12:00:00.000Z";
+    const timestamp = "2026-10-10T10:30:00.000Z";
+    const base = {
+      match_id: "api-football-archive-fixture",
+      kickoff_at: kickoff,
+      provider: "API-Football",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: timestamp,
+      provider_polled_at: "2026-10-10T10:31:00.000Z",
+      captured_at: "2026-10-10T10:31:00.000Z",
+      raw_quote: JSON.stringify({
+        source: "API-Football Pro pre-match odds API",
+        source_url: "https://www.api-football.com/documentation-v3",
+        source_endpoint: "GET /odds?date=2026-10-10&timezone=Europe%2FBrussels",
+        source_history_window_days: 7,
+        timestamp_field: "update",
+        price_timestamp: timestamp,
+        fixture_scope: "global",
+        evidence_window: "last_6h_before_kickoff",
+        archive_policy: "FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
+      }),
+    };
+    const result = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2 },
+      { ...base, mapped_selection: "X", odds: 3 },
+      { ...base, mapped_selection: "2", odds: 4 },
+    ]);
+    expect(result.complete_bookmaker_triplets).toBe(1);
+    expect(result.valid_quote_rows).toBe(3);
+    expect(result.rejected_quote_rows).toBe(0);
+    expect(result.probabilitiesByFixture.has("api-football-archive-fixture")).toBe(true);
   });
 
   it("accepts a source-verified closing 1X2 triplet without inventing a quote timestamp", () => {
