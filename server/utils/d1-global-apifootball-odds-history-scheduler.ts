@@ -268,7 +268,9 @@ async function writeHistoricalQuoteRows(
   ];
   const statements: ReturnType<D1DatabaseBinding["prepare"]>[] = [];
   for (const quote of quotes) {
-    const provider = "API-Football-Historical";
+    // The owner G3 reconciliation query links API-Football-Global-History
+    // targets by exact owner + provider_fixture_id where provider='API-Football'.
+    const provider = "API-Football";
     const marketGroupId = "match-winner";
     const marketId = quote.bet_id;
     const id = await stableOddsQuoteId({
@@ -281,7 +283,7 @@ async function writeHistoricalQuoteRows(
       mappedSelection: quote.selection,
     });
     const rawQuote = JSON.stringify({
-      source: "API-Football Pro pre-match odds API",
+      source: "API-Football Pro historical odds API",
       source_url: "https://www.api-football.com/documentation-v3",
       source_endpoint: "GET /odds?fixture=" + quote.provider_fixture_id,
       import_method: "api_football_global_g3_recent_history",
