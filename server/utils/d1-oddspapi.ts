@@ -272,18 +272,27 @@ export function calculateOddsPapiMonthlyAppRequestLimit(
   providerRequestCount: unknown,
   locallyTrackedCalls: unknown,
   protectedReserveRequests?: number,
+  locallyTrackedAtProviderSnapshot?: number,
 ): number {
+  const snapshotLocalCalls = locallyTrackedAtProviderSnapshot ?? locallyTrackedCalls;
   if (typeof providerLimit !== "number" || !Number.isSafeInteger(providerLimit) || providerLimit <= 0 ||
       typeof providerRequestCount !== "number" || !Number.isSafeInteger(providerRequestCount) ||
       providerRequestCount < 0 || providerRequestCount > providerLimit ||
       typeof locallyTrackedCalls !== "number" || !Number.isSafeInteger(locallyTrackedCalls) ||
       locallyTrackedCalls < 0 ||
+      typeof snapshotLocalCalls !== "number" || !Number.isSafeInteger(snapshotLocalCalls) ||
+      snapshotLocalCalls < 0 || snapshotLocalCalls > locallyTrackedCalls ||
+      snapshotLocalCalls > providerRequestCount ||
       (protectedReserveRequests !== undefined &&
         (typeof protectedReserveRequests !== "number" ||
           !Number.isSafeInteger(protectedReserveRequests) ||
           protectedReserveRequests < 0))) return 0;
 
-  const callsUsedElsewhere = Math.max(0, providerRequestCount - locallyTrackedCalls);
+  // providerRequestCount is read once from /account and may be stale during a
+  // multi-request scan. Compare it with the local call count captured at that
+  // same instant, not with the increasing live counter, so external usage is
+  // held constant for every reservation made during this scan.
+  const callsUsedElsewhere = Math.max(0, providerRequestCount - snapshotLocalCalls);
   const protectedReserve = protectedReserveRequests === undefined
     ? Math.max(1, Math.ceil(providerLimit * 0.1))
     : Math.min(providerLimit, protectedReserveRequests);
