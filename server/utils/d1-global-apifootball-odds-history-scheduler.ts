@@ -17,6 +17,10 @@ import {
 } from "./d1-global-apifootball-odds-history";
 import { mirrorD1MatchesToOdds } from "./d1-odds-match-mirror";
 import { stableOddsQuoteId } from "./d1-odds-identity";
+import {
+  getD1ApiFootballResultCooldownMs,
+  readD1ApiFootballCircuitBreaker,
+} from "./d1-api-football-circuit-breaker";
 
 const STATE_PREFIX = "api_football_global_g3_recent_odds_v1:";
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
@@ -44,6 +48,8 @@ interface ApiFootballG3State {
   last_step_reason: string | null;
   last_step_requests: number;
   last_step_quotes_saved: number;
+  provider_cooldown_until: string | null;
+  provider_cooldown_reason: string | null;
   fixtures_processed_total: number;
   fixtures_with_quotes_total: number;
   quotes_saved_total: number;
@@ -73,6 +79,8 @@ function safeParseState(value: unknown, ownerId: string): ApiFootballG3State | n
       last_step_reason: state["last_step_reason"] == null ? null : String(state["last_step_reason"]),
       last_step_requests: Math.max(0, Number(state["last_step_requests"] ?? 0)),
       last_step_quotes_saved: Math.max(0, Number(state["last_step_quotes_saved"] ?? 0)),
+      provider_cooldown_until: state["provider_cooldown_until"] == null ? null : String(state["provider_cooldown_until"]),
+      provider_cooldown_reason: state["provider_cooldown_reason"] == null ? null : String(state["provider_cooldown_reason"]),
       fixtures_processed_total: Math.max(0, Number(state["fixtures_processed_total"] ?? 0)),
       fixtures_with_quotes_total: Math.max(0, Number(state["fixtures_with_quotes_total"] ?? 0)),
       quotes_saved_total: Math.max(0, Number(state["quotes_saved_total"] ?? 0)),
@@ -97,6 +105,8 @@ function initialState(ownerId: string, now: string): ApiFootballG3State {
     last_step_reason: null,
     last_step_requests: 0,
     last_step_quotes_saved: 0,
+    provider_cooldown_until: null,
+    provider_cooldown_reason: null,
     fixtures_processed_total: 0,
     fixtures_with_quotes_total: 0,
     quotes_saved_total: 0,
@@ -172,6 +182,8 @@ function publicState(state: ApiFootballG3State | null, keyConfigured: boolean): 
     last_step_quotes_saved: state.last_step_quotes_saved,
     last_step_at: state.last_step_at,
     last_step_reason: state.last_step_reason,
+    provider_cooldown_until: state.provider_cooldown_until,
+    provider_cooldown_reason: state.provider_cooldown_reason,
     target_snapshot_at: state.target_snapshot_at,
     complete: state.complete,
     note: state.complete
@@ -211,6 +223,32 @@ async function requestJson(
     throw new Error(failure.code + (safeDetail ? ":" + safeDetail.slice(0, 160) : ""));
   }
   return { payload, response };
+}
+
+export function getApiFootballGlobalG3CooldownUntil(
+  errorReason: string,
+  env: D1WorkerEnv,
+  now = new Date(),
+): string | null {
+  if (!/^RATE_LIMIT(?::|$)/.test(String(errorReason ?? ""))) return null;
+  const dedicatedProxy = Boolean(
+    env.API_FOOTBALL_PROXY_URL?.trim() &&
+    env.API_FOOTBALL_PROXY_TOKEN?.trim(),
+  );
+  const cooldownMs = getD1ApiFootballResultCooldownMs(dedicatedProxy ? "dedicated_egress" : "direct");
+  return new Date(now.getTime() + cooldownMs).toISOString();
+}
+
+function applyImporterRateLimitCooldown(
+  state: ApiFootballG3State,
+  errorReason: string,
+  env: D1WorkerEnv,
+  now = new Date(),
+): void {
+  const blockedUntil = getApiFootballGlobalG3CooldownUntil(errorReason, env, now);
+  if (!blockedUntil) return;
+  state.provider_cooldown_until = blockedUntil;
+  state.provider_cooldown_reason = "RATE_LIMIT";
 }
 
 async function readAccountSnapshot(env: D1WorkerEnv): Promise<ApiFootballAccountSnapshot> {
@@ -417,11 +455,41 @@ export async function runGlobalG3ApiFootballOddsHistoryStep(
     return publicState(state, true);
   }
 
+  const localCooldownUntilMs = Date.parse(String(state.provider_cooldown_until ?? ""));
+  if (Number.isFinite(localCooldownUntilMs) && localCooldownUntilMs > nowMs) {
+    const reason = "API_FOOTBALL_G3_PROVIDER_COOLDOWN_ACTIVE";
+    await persistState(db, state, "deferred", reason, now);
+    return {
+      ...publicState(state, true),
+      status: "deferred",
+      error: reason,
+      provider_cooldown_until: state.provider_cooldown_until,
+    };
+  }
+
+  // Every server-side API-Football consumer shares one durable circuit breaker.
+  // This blocks manual and scheduled G3 imports while result sync or any archive
+  // has an active rate-limit cooldown; a failed D1 read fails closed.
+  const sharedCooldown = await readD1ApiFootballCircuitBreaker(db, nowDate);
+  if (sharedCooldown.blocked) {
+    const reason = "API_FOOTBALL_SHARED_COOLDOWN_ACTIVE:" + String(sharedCooldown.source ?? "unknown");
+    await persistState(db, state, "deferred", reason, now);
+    return {
+      ...publicState(state, true),
+      status: "deferred",
+      error: reason,
+      shared_cooldown_until: sharedCooldown.blocked_until,
+      shared_cooldown_source: sharedCooldown.source,
+      shared_cooldown_failure_code: sharedCooldown.failure_code,
+    };
+  }
+
   let account: ApiFootballAccountSnapshot;
   try {
     account = await readAccountSnapshot(env);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "API_FOOTBALL_ACCOUNT_STATUS_FAILED";
+    applyImporterRateLimitCooldown(state, reason, env, nowDate);
     await persistState(db, state, "deferred", reason.slice(0, 160), now);
     return { ...publicState(state, true), status: "deferred", error: reason.slice(0, 160) };
   }
@@ -463,6 +531,7 @@ export async function runGlobalG3ApiFootballOddsHistoryStep(
       requestsMade++;
     } catch (error) {
       apiError = (error instanceof Error ? error.message : "API_FOOTBALL_ODDS_REQUEST_FAILED").slice(0, 180);
+      applyImporterRateLimitCooldown(state, apiError, env, new Date());
       break;
     }
     const capturedAt = new Date().toISOString();
