@@ -21,8 +21,8 @@ No replacement source has yet been confirmed as both free at the required scale 
 1. Removed Odds-API.io from the GLOBAL scheduled historical import path.
 2. Replaced its import endpoint with read-only legacy status plus fail-closed rejection of initialize/step. Added tests proving the rejected actions do not even read D1.
 3. Removed the misleading GLOBAL UI import action/card and replaced it with a clear scope explanation. The UI continues to show API-Football Pro as a recent seven-day supplement.
-4. Added `selectGlobalOwnerArchiveHistoryTargets`: shared results archive reads are now limited to eligible fixtures where at least one side has fewer than four prior owner-verified matches in the same country and exact competition. Team-name normalization is used only to avoid unnecessary reads; the downstream D1 history query continues to enforce its own exact competition/country and kickoff cutoffs.
-5. Added regression tests for minimum prior-history selection and country/competition isolation.
+4. Added `selectGlobalOwnerArchiveHistoryTargets`: shared results archive reads are now limited to eligible fixtures where at least one side has fewer than 17 prior owner-verified matches, preserving the model's full historical window in the same country and exact competition. Team-name normalization is used only to avoid unnecessary reads; the downstream D1 history query continues to enforce its own exact competition/country and kickoff cutoffs.
+5. Added regression tests for full 17-match model-window selection and country/competition isolation.
 6. G3 diagnostic now falls back to owner-verified history when the optional shared archive read specifically hits `D1_RESOURCE_LIMIT`. It reports `OWNER_HISTORY_ONLY_D1_RESOURCE_LIMIT`; it does not fabricate data, add shared rows, change samples, or turn a blocked G3 into PASS.
 
 ## Guardrails unchanged
