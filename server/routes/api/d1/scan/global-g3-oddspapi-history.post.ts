@@ -206,6 +206,7 @@ async function reserveOddsPapiMonthlyRequest(
     access.request_limit,
     access.request_count,
     locallyTracked,
+    0,
   );
   if (maximumAppCalls < 1) throw new Error("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED");
   const reservation = await db.prepare(
