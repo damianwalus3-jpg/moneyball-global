@@ -926,7 +926,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "AND a.mapped_market='1X2' AND a.phase='prematch' AND a.suspended=0 AND a.odds>1 " +
         "AND json_valid(a.raw_quote)=1 AND json_extract(a.raw_quote,'$.fixture_scope')='global' " +
         "AND json_extract(a.raw_quote,'$.source')='PropLine free soccer odds API' " +
-        "AND json_extract(a.raw_quote,'$.source_timestamps.outcome.last_seen_at')=a.price_timestamp " +
+        "AND julianday(json_extract(a.raw_quote,'$.source_timestamps.outcome.last_seen_at'))=julianday(a.price_timestamp) " +
         "AND a.price_timestamp IS NOT NULL AND datetime(a.price_timestamp)<=datetime(t.target_kickoff_at) " +
         "AND datetime(a.price_timestamp)>=datetime(t.target_kickoff_at,'-14 days') " +
         "AND TRIM(COALESCE(a.bookmaker,''))<>'' AND TRIM(COALESCE(a.provider,''))<>''" +
