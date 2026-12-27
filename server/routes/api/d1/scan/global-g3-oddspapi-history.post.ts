@@ -195,8 +195,10 @@ function planDataset(ownerId: string): string {
 async function reserveOddsPapiMonthlyRequest(
   db: D1DatabaseBinding,
   access: { request_limit: number; request_count: number },
+  locallyTrackedAtProviderSnapshot?: number,
+  quotaSnapshotAt = new Date(),
 ): Promise<void> {
-  const now = new Date();
+  const now = quotaSnapshotAt;
   const dataset = MONTHLY_QUOTA_PREFIX + now.toISOString().slice(0, 7);
   const updatedAt = now.toISOString();
   const current = await db.prepare(
@@ -208,6 +210,7 @@ async function reserveOddsPapiMonthlyRequest(
     access.request_count,
     locallyTracked,
     0,
+    locallyTrackedAtProviderSnapshot,
   );
   if (maximumAppCalls < 1) throw new Error("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED");
   const reservation = await db.prepare(
@@ -612,6 +615,8 @@ export async function runGlobalG3HistoryAction(
 
     // The historical-odds endpoint is free; only discovery calls need quota access.
     let access: ReturnType<typeof resolveOddsPapiAccountAccess> = null;
+    let locallyTrackedAtProviderSnapshot: number | undefined;
+    let monthlyQuotaSnapshotAt = new Date();
     if (plan.phase === "discover") {
       // /fixtures consumes the 250/month free-plan request budget. Discover
       // one targeted under-ten-day window per half-hour Cron slot. The quota
@@ -632,6 +637,18 @@ export async function runGlobalG3HistoryAction(
       const accountPayload = await fetchOddsPapi("/account", apiKey);
       access = resolveOddsPapiAccountAccess(accountPayload);
       if (!access) throw new Error("ODDSPAPI_ACTIVE_SUBSCRIPTION_OR_SOCCER_ACCESS_UNVERIFIED");
+      const quotaSnapshotAt = new Date();
+      const quotaDataset = MONTHLY_QUOTA_PREFIX + quotaSnapshotAt.toISOString().slice(0, 7);
+      const quotaRow = await db.prepare(
+        "SELECT imported_rows FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+      ).bind(quotaDataset).first<{ imported_rows: number }>();
+      locallyTrackedAtProviderSnapshot = quotaRow == null ? 0 : Number(quotaRow.imported_rows);
+      if (!Number.isSafeInteger(locallyTrackedAtProviderSnapshot) ||
+          locallyTrackedAtProviderSnapshot < 0 ||
+          locallyTrackedAtProviderSnapshot > access.request_count) {
+        throw new Error("ODDSPAPI_MONTHLY_LOCAL_QUOTA_COUNTER_UNVERIFIED");
+      }
+      monthlyQuotaSnapshotAt = quotaSnapshotAt;
     }
 
     if (plan.phase === "discover") {
@@ -640,7 +657,9 @@ export async function runGlobalG3HistoryAction(
       const batch = sliceGlobalG3DiscoveryWindowBatch(plan.discovery_windows, batchStartCursor);
       for (let index = 0; index < batch.length; index++) {
         const window = batch[index]!;
-        await reserveOddsPapiMonthlyRequest(db, access);
+        await reserveOddsPapiMonthlyRequest(
+          db, access, locallyTrackedAtProviderSnapshot, monthlyQuotaSnapshotAt,
+        );
         await delay(PROVIDER_DELAY_MS);
         const fixturePayload = await fetchOddsPapi(
           buildOddsPapiSettledFixturesWindowPath(window),

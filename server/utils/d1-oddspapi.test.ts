@@ -239,6 +239,13 @@ describe("OddsPapi monthly request budget", () => {
     expect(calculateOddsPapiMonthlyAppRequestLimit(250, 250, 40, 0)).toBe(40);
   });
 
+  it("keeps external API usage fixed while local reservations increase during one scan", () => {
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 30, 1, 80, 0)).toBe(140);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 30, 2, 80, 0)).toBe(140);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 30, 40, 80, 0)).toBe(140);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 30, 2, 80, 3)).toBe(0);
+  });
+
   it("returns zero when the remaining budget is only the protected reserve, even on first insert", () => {
     expect(calculateOddsPapiMonthlyAppRequestLimit(100, 90, 0)).toBe(0);
     expect(calculateOddsPapiMonthlyAppRequestLimit(100, 95, 0)).toBe(0);

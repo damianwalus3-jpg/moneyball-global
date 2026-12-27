@@ -589,6 +589,7 @@ async function reserveOddsPapiMonthlyBudget(
   providerRequestCount = 0,
   now = new Date(),
   protectedReserveRequests = ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE,
+  locallyTrackedAtProviderSnapshot?: number,
 ): Promise<number> {
   const safeCalls = Math.max(1, Math.min(250, Math.floor(calls)));
   const safeLimit = Number.isSafeInteger(providerLimit) && providerLimit > 0
@@ -614,6 +615,7 @@ async function reserveOddsPapiMonthlyBudget(
     safeProviderCount,
     locallyTracked,
     protectedReserveRequests,
+    locallyTrackedAtProviderSnapshot,
   );
   if (maximumAppCalls < safeCalls) throw new Error("ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED");
   const reservation = await db.prepare(
@@ -677,6 +679,19 @@ async function importOddsPapi(
     const allowedBookmakers = new Set(accountAccess.bookmaker_slugs);
     const monthlyRequestLimit = accountAccess.request_limit;
     const monthlyRequestCount = accountAccess.request_count;
+    const monthlyQuotaSnapshotAt = new Date();
+    const monthlyQuotaDataset = "oddspapi_bwin_be_monthly_" + monthlyQuotaSnapshotAt.toISOString().slice(0, 7);
+    const monthlyQuotaSnapshotRow = await mainDb.prepare(
+      "SELECT imported_rows FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+    ).bind(monthlyQuotaDataset).first<{ imported_rows: number }>();
+    const monthlyRequestLocallyTrackedAtAccountSnapshot = monthlyQuotaSnapshotRow == null
+      ? 0
+      : Number(monthlyQuotaSnapshotRow.imported_rows);
+    if (!Number.isSafeInteger(monthlyRequestLocallyTrackedAtAccountSnapshot) ||
+        monthlyRequestLocallyTrackedAtAccountSnapshot < 0 ||
+        monthlyRequestLocallyTrackedAtAccountSnapshot > monthlyRequestCount) {
+      throw new Error("ODDSPAPI_MONTHLY_LOCAL_QUOTA_COUNTER_UNVERIFIED");
+    }
 
     // Query a broad UTC window around the Brussels day; fixture matching below applies
     // country, home/away order and a strict four-hour kickoff tolerance.
@@ -684,7 +699,10 @@ async function importOddsPapi(
     if (!Number.isFinite(utcDay)) throw new Error("ODDSPAPI_INVALID_SCAN_DATE");
     const from = new Date(utcDay - 2 * 60 * 60 * 1000).toISOString();
     const to = new Date(utcDay + 26 * 60 * 60 * 1000).toISOString();
-    await reserveOddsPapiMonthlyBudget(mainDb, 1, monthlyRequestLimit, monthlyRequestCount);
+    await reserveOddsPapiMonthlyBudget(
+        mainDb, 1, monthlyRequestLimit, monthlyRequestCount, monthlyQuotaSnapshotAt,
+        ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE, monthlyRequestLocallyTrackedAtAccountSnapshot,
+      );
     requests++;
     const fixturePayload = await fetchOddsPapiPayload(
       "/fixtures?sportId=10&from=" + encodeURIComponent(from) +
@@ -723,7 +741,10 @@ async function importOddsPapi(
       };
     }
 
-    await reserveOddsPapiMonthlyBudget(mainDb, 1, monthlyRequestLimit, monthlyRequestCount);
+    await reserveOddsPapiMonthlyBudget(
+        mainDb, 1, monthlyRequestLimit, monthlyRequestCount, monthlyQuotaSnapshotAt,
+        ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE, monthlyRequestLocallyTrackedAtAccountSnapshot,
+      );
     await oddsPapiDelay(550);
     requests++;
     const marketPayload = await fetchOddsPapiPayload("/markets?language=en", apiKey);
@@ -748,7 +769,10 @@ async function importOddsPapi(
       const { match, fixture } = matched[index]!;
       const fixtureId = String(fixture["fixtureId"] ?? "");
       try {
-        await reserveOddsPapiMonthlyBudget(mainDb, 1, monthlyRequestLimit, monthlyRequestCount);
+        await reserveOddsPapiMonthlyBudget(
+        mainDb, 1, monthlyRequestLimit, monthlyRequestCount, monthlyQuotaSnapshotAt,
+        ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE, monthlyRequestLocallyTrackedAtAccountSnapshot,
+      );
       } catch (error) {
         if (error instanceof Error && error.message === "ODDSPAPI_MONTHLY_BUDGET_EXHAUSTED") {
           quotaSkippedFixtures = matched.length - index;
