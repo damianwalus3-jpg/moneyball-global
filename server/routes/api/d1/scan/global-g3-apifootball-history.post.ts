@@ -42,7 +42,7 @@ export default defineHandler(async (event) => {
       user.id,
       env,
     );
-    return jsonResponse(progress, progress.ok === false ? 409 : 200);
+    return jsonResponse(progress, progress["ok"] === false ? 409 : 200);
   } catch (error) {
     const message = error instanceof Error ? error.message : "API_FOOTBALL_GLOBAL_G3_IMPORT_FAILED";
     return jsonResponse({
