@@ -128,7 +128,7 @@ describe("PropLine live catalog discovery", () => {
     expect(result.quotes_saved).toBe(3);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const cached = written.filter(row => row.sql.includes("INSERT INTO provider_odds"));
-    const snapshots = written.filter(row => row.sql.includes("global_prematch_quote_snapshots"));
+    const snapshots = written.filter(row => row.sql.includes("global_prematch_quote_snapshots_v2"));
     expect(cached).toHaveLength(3);
     expect(snapshots).toHaveLength(3);
     expect(snapshots.every(row => row.sql.includes("INSERT OR IGNORE"))).toBe(true);
@@ -142,5 +142,72 @@ describe("PropLine live catalog discovery", () => {
     expect(snapshots.map(row => row.values[14]).sort()).toEqual(["1", "2", "X"]);
     expect(String(snapshots[0]?.values[12])).toContain("FIRST_CONFIRMED_PREMATCH_SNAPSHOT");
     expect(String(snapshots[0]?.values[12])).toContain('"fixture_scope":"global"');
+    expect(String(snapshots[0]?.values[12])).toContain('"evidence_window":"last_6h_before_kickoff"');
+    expect(snapshots.every(row => row.values[15] === "FINAL_6H_PREMATCH")).toBe(true);
+  });
+
+  it("does not reserve the immutable G3 key for an early quote outside the final six-hour window", async () => {
+    const kickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const seenAt = new Date(Date.now() - 60 * 1000).toISOString();
+    const event = {
+      id: "propline-event-too-early",
+      sport_key: "soccer_mls",
+      home_team: "Inter Miami CF",
+      away_team: "Orlando City SC",
+      commence_time: kickoff,
+      live: false,
+      bookmakers: [{
+        key: "pinnacle",
+        title: "Pinnacle",
+        markets: [{
+          key: "h2h",
+          last_update: seenAt,
+          suspended_at: null,
+          outcomes: [
+            { name: "Inter Miami", side: "home", price: -150, last_seen_at: seenAt, last_change_at: seenAt },
+            { name: "Orlando City", side: "away", price: 250, last_seen_at: seenAt, last_change_at: seenAt },
+            { name: "Draw", side: "draw", price: 300, last_seen_at: seenAt, last_change_at: seenAt },
+          ],
+        }],
+      }],
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "https://api.prop-line.com/v1/sports") {
+        return new Response(JSON.stringify([{ key: "soccer_mls", title: "MLS", active: true }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify([event]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const written: Array<{ sql: string; values: unknown[] }> = [];
+    const db = {
+      prepare(sql: string) {
+        return { bind(...values: unknown[]) { return { sql, values }; } };
+      },
+      async batch(statements: Array<{ sql: string; values: unknown[] }>) {
+        written.push(...statements);
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      },
+    } as unknown as D1DatabaseBinding;
+    const target = {
+      id: "global-match-early",
+      owner_id: "owner-1",
+      country: "United States",
+      competition: "MLS",
+      home_team: "Inter Miami",
+      away_team: "Orlando City",
+      kickoff_at: kickoff,
+      status: "scheduled",
+    };
+    const result = await importD1PropLineOdds("test-key", [target], db);
+    expect(result.quotes_saved).toBe(3);
+    expect(written.filter(row => row.sql.includes("INSERT INTO provider_odds"))).toHaveLength(3);
+    expect(written.filter(row => row.sql.includes("global_prematch_quote_snapshots_v2"))).toHaveLength(0);
   });
 });
