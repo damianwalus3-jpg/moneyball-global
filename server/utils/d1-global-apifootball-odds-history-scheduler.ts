@@ -87,7 +87,9 @@ function initialState(ownerId: string, now: string): ApiFootballG3State {
   return {
     version: 1,
     owner_id: ownerId,
-    target_snapshot_at: now,
+    // Empty timestamp forces the first invocation to read owner targets immediately.
+    // Otherwise an initial empty state would defer its first database read for 15 minutes.
+    target_snapshot_at: "",
     targets: [],
     processed_target_ids: [],
     last_step_at: null,
