@@ -1,4 +1,11 @@
 import { sameFixtureCompetitionScope, teamNamesMatch } from "./api-football-team-matching";
+import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
+import {
+  getGlobalCompetitionTypeFromName,
+  isEligibleApiFootballGlobalTargetCompetition,
+  isEligibleDomesticSeniorLeague,
+} from "../../supabase/functions/_shared/domestic-league-scope";
+import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 
 export const ODDSPAPI_BASE_URL = "https://api.oddspapi.io/v4";
 export const ODDSPAPI_BELGIAN_BOOKMAKER = "bwin.be";
@@ -299,6 +306,39 @@ export function oddsPapiTeamKey(value: unknown): string {
 /** Only API fixtures explicitly marked as soccer with available bookmaker prices are eligible for the odds fallback. */
 export function hasOddsPapiSoccerFixtureOdds(value: Record<string, unknown>): boolean {
   return value["sportId"] === 10 && value["hasOdds"] === true;
+}
+
+/**
+ * Apply the same approved product boundary to OddsPapi's world fixture catalogue
+ * as the app's primary fixture feed. The provider catalogue is worldwide; the
+ * selected Moneyball scope decides which subset can be joined to app fixtures.
+ */
+export function isOddsPapiSoccerFixtureInAppScope(
+  value: Record<string, unknown>,
+  scanScope: "europe" | "global",
+): boolean {
+  if (!hasOddsPapiSoccerFixtureOdds(value)) return false;
+  const country = String(value["categoryName"] ?? "").trim();
+  const competition = String(value["tournamentName"] ?? "").trim();
+  const home = String(value["participant1Name"] ?? "").trim();
+  const away = String(value["participant2Name"] ?? "").trim();
+  if (!country || !competition || !home || !away || home === away) return false;
+  if (isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
+      isWomensTeam(home + " " + away + " " + competition)) return false;
+
+  if (scanScope === "global") {
+    // Includes approved non-European domestic leagues/cups and explicitly
+    // allow-listed non-European continental club competitions; Egypt remains
+    // excluded by the shared GLOBAL policy.
+    return !isGeographicEuropeCountry(country) &&
+      isEligibleApiFootballGlobalTargetCompetition(
+        country,
+        competition,
+        getGlobalCompetitionTypeFromName(competition),
+      );
+  }
+  return isGeographicEuropeCountry(country) &&
+    isEligibleDomesticSeniorLeague(country, competition);
 }
 
 export interface OddsPapiMatchIdentity {
