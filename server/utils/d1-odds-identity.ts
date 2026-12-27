@@ -42,6 +42,20 @@ export async function stableGlobalPrematchQuoteSnapshotId(input: {
   mappedMarket: string;
   mappedSelection: string;
 }): Promise<string> {
+  const required = [
+    input.ownerId,
+    input.matchId,
+    input.provider,
+    input.fixtureId,
+    input.bookmaker,
+    input.marketGroupId,
+    input.marketId,
+    input.mappedMarket,
+    input.mappedSelection,
+  ];
+  if (required.some(value => !String(value ?? "").trim())) {
+    throw new Error("GLOBAL_PREMATCH_QUOTE_SNAPSHOT_IDENTITY_INCOMPLETE");
+  }
   const identity = JSON.stringify([
     input.ownerId.trim(),
     input.matchId.trim(),
@@ -53,7 +67,6 @@ export async function stableGlobalPrematchQuoteSnapshotId(input: {
     input.mappedMarket.trim().toUpperCase(),
     input.mappedSelection.trim().toUpperCase(),
   ]);
-  if (identity.includes('""')) throw new Error("GLOBAL_PREMATCH_QUOTE_SNAPSHOT_IDENTITY_INCOMPLETE");
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
