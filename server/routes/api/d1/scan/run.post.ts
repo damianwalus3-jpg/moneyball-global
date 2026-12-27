@@ -1486,9 +1486,20 @@ export default defineHandler(async(event)=>{
       bookmaker_names:[],quota_skipped_fixtures:0,
     };
     if (scanScope === "global") {
-      // OddsPapi has the broader worldwide soccer tournament/bookmaker catalogue.
-      // Query it first for GLOBAL, then use PropLine only for still-unpriced
-      // exact match/market selections. Both sources remain quota guarded.
+      // PropLine has the larger free daily allowance. Use it first for the
+      // competitions already available in its catalogue, then spend the much
+      // smaller OddsPapi monthly allowance only on still-unpriced GLOBAL
+      // fixtures/selections outside PropLine coverage.
+      const matchesStillNeedingPropLine = propLineApiKeyConfigured
+        ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
+        : [];
+      if (matchesStillNeedingPropLine.length > 0) {
+        propLineProviderStats = await importD1PropLineOdds(
+          env.PROPLINE_API_KEY!, matchesStillNeedingPropLine, oddsDb,
+        );
+        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+      }
+
       const matchesStillNeedingOddsPapi = oddsPapiKeyConfigured
         ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
         : [];
@@ -1499,15 +1510,6 @@ export default defineHandler(async(event)=>{
         quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
       } else if (oddsPapiKeyConfigured) {
         oddsProviderStats = emptyOddsPapiStats;
-      }
-      const matchesStillNeedingPropLine = propLineApiKeyConfigured
-        ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
-        : [];
-      if (matchesStillNeedingPropLine.length > 0) {
-        propLineProviderStats = await importD1PropLineOdds(
-          env.PROPLINE_API_KEY!, matchesStillNeedingPropLine, oddsDb,
-        );
-        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
       }
     } else {
       // Keep EUROPA's existing data path unchanged; the GLOBAL-only PropLine
