@@ -165,6 +165,7 @@ export async function importD1PropLineOdds(
         const rawQuote = JSON.stringify({
           source: "PropLine free soccer odds API",
           source_url: "https://prop-line.com/soccer-odds-api",
+          fixture_scope: "global",
           sport_key: quote.sportKey,
           event_id: quote.fixtureId,
           bookmaker_key: quote.bookmakerKey,
