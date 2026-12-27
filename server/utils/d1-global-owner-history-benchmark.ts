@@ -914,7 +914,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "AND TRIM(COALESCE(o.bookmaker,''))<>'' AND LOWER(TRIM(o.bookmaker)) NOT IN ('unknown','n/a','none','null') " +
         "AND TRIM(COALESCE(o.provider,''))<>'' " +
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
-        "AND LOWER(o.provider) NOT LIKE '%strikerapi%'" +
+        "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "a.provider,a.bookmaker,a.mapped_selection,a.odds,a.phase,a.suspended," +
