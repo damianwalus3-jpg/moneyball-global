@@ -167,7 +167,12 @@ export function buildOddsApiIoGlobalG3Targets(
   const holdout = chronological.slice(validationEnd)
     .filter(row => Date.parse(String(row.kickoff_at ?? "")) >= Date.parse(ODDS_API_IO_GLOBAL_HISTORY_START_AT))
     .map(row => toTarget(row, "untouched_holdout"));
-  return [...validation, ...holdout];
+  const interleaved: OddsApiIoGlobalG3Target[] = [];
+  for (let index = 0; index < Math.max(validation.length, holdout.length); index++) {
+    if (validation[index]) interleaved.push(validation[index]!);
+    if (holdout[index]) interleaved.push(holdout[index]!);
+  }
+  return interleaved;
 }
 
 function extractEvents(payload: unknown): OddsApiIoGlobalHistoricalEvent[] {
