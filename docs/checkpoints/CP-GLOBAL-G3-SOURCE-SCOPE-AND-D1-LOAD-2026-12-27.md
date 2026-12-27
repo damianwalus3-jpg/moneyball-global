@@ -35,12 +35,25 @@ No replacement source has yet been confirmed as both free at the required scale 
 - No odds, matches, predictions, coupons, settlements or wallet transactions were fabricated/deleted.
 - No provider quota was bypassed; no new API key or paid service was added.
 
-## Validation
+## Validation and deployment evidence
 
-- New tests cover the source-scope fail-closed route and selective archive target logic.
-- Full Node/TypeScript/build/Worker validation is pending the branch CI and Cloudflare preview results. Do not treat this checkpoint as deployed or production-verified.
-- No project-wide completion percentage is claimed.
+- New tests cover the source-scope fail-closed route and full 17-match archive-target selection.
+- PR #683 merged to main as `a682f13ec70310026a3718c3eade0fede63352ee`.
+- Branch CI #52171962848: **SUCCESS**; unit tests, Edge Function types, D1 utilities, Node 26 relay validation, app TypeScript, build, Cron and Wrangler dry-run all passed.
+- Cloudflare PR preview build: **SUCCESS**.
+- Post-merge main CI #52172248540: **SUCCESS**.
+- Main Cloudflare Workers build: **SUCCESS**; deploy workflow #52172248510: **SUCCESS**.
+- Post-deploy checks: archive indexes, stored dual-source result replay, scheduled result index, EUROPA/GLOBAL pending queue indexes, G3 selective ODDS indexes, and all four D1 databases at 29/29 migrations — **SUCCESS**.
+- Production health read reports `ok=true`, `schema_ready=true` and 29/29 migrations on all four databases. `production_cutover=false` remains a separate data-cutover flag.
+- Fresh post-merge owner G3 diagnostic #52172248500 remains `BLOCKED_MARKET_COMPARISON_UNAVAILABLE`: 1,757 targets, 120 valid quote rows / 20 complete triplets on two matches, validation 0, untouched holdout 2. No provider requests were made by the diagnostic.
+- Fresh post-merge G4 audit #52172248542 is **PASS**: 1,326 fresh quote rows, 8 future GLOBAL fixtures, 65 bookmakers, 442 complete 1X2 triplets. This does not constitute a profitability result.
+- G6 is still blocked because no official GLOBAL coupon lifecycle exists.
+- No project-wide completion percentage is claimed. No quote, coupon, settlement or wallet row was fabricated.
 
-## Next action
+## Remaining source and production limits
 
-Review the exact branch CI and Cloudflare preview. If they pass, merge and verify the main deployment. After the OddsPapi quota reset, let its scheduled importer resume naturally; then rerun the read-only G3 audit. Do not unlock GLOBAL coupons unless all three gates pass.
+- OddsPapi's free discovery quota remains deferred until `2027-01-01T00:00:00Z`; scheduled continuation only, no bypass.
+- API-Football Pro history is a rolling seven-day supplement and remains subject to its shared rate-limit circuit breaker.
+- No verified free and rights-cleared archive currently supplies the required 30 validation + 30 untouched-holdout non-European bookmaker triplets with true pre-kickoff timestamps.
+- TotalCorner is technically promising but the trial/usage terms and 30-request cap do not prove the required coverage; no account or paid access was created.
+- The GLOBAL coupon generator remains locked until G3, G4 and G6 independently pass.
