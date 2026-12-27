@@ -99,3 +99,18 @@ Hong Kong U22 targets are outside the approved senior men's scope and are not el
 - No paid dataset was bought or copied.
 - No rejected source was imported.
 - G3 remains blocked until qualifying evidence exists. This is a deliberate fail-closed result, not a successful G3 validation.
+
+
+## Repeat production verification
+A second, fresh production audit completed at 2026-12-27T00:35:00Z (workflow run 52032259079; TipsAudit evidence workflow 52032259069) after this research was prepared:
+- owner targets: 1,757;
+- owner market quote rows: 60;
+- valid quote rows: 60;
+- complete bookmaker triplets: 20;
+- G3 gate: BLOCKED_MARKET_COMPARISON_UNAVAILABLE;
+- TipsAudit source rows: 9,663 (9,594 valid);
+- exact fixture candidates: 0;
+- verified validation candidates: 0;
+- verified untouched-holdout candidates: 0;
+- import authorized: false.
+This repeat check confirms that the earlier TipsAudit zero-overlap result was not an old artifact.
