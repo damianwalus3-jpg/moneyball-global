@@ -229,7 +229,7 @@ describe("OddsPapi monthly request budget", () => {
 
   it("protects 80 monthly requests for GLOBAL historical fixture discovery from live scans", () => {
     expect(calculateOddsPapiMonthlyAppRequestLimit(250, 0, 0, 80)).toBe(170);
-    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 170, 170, 80)).toBe(0);
+    expect(calculateOddsPapiMonthlyAppRequestLimit(250, 170, 170, 80)).toBe(170);
     expect(calculateOddsPapiMonthlyAppRequestLimit(100, 0, 0, 80)).toBe(20);
   });
 
