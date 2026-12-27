@@ -13,6 +13,7 @@ import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type Historica
 import { EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableGlobalPrematchQuoteSnapshotId, stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
+import { isGlobalG3FinalSixHourPrematchSnapshot } from "../../../../utils/d1-global-prematch-snapshot";
 import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
@@ -443,16 +444,13 @@ async function importOdds(
               !isExcludedSeniorTeam(match.away_team) &&
               !isWomensTeam(match.home_team+" "+match.away_team+" "+competition)
             );
-            const kickoffMs=Date.parse(String(match.kickoff_at??""));
-            const priceTimestampMs=Date.parse(update);
-            const capturedAtMs=Date.parse(nowIso);
             const finalSixHourSnapshotEligible=globalScopeEligible &&
-              Number.isFinite(kickoffMs) && Number.isFinite(priceTimestampMs) &&
-              Number.isFinite(capturedAtMs) &&
-              kickoffMs>capturedAtMs &&
-              priceTimestampMs<=capturedAtMs &&
-              priceTimestampMs<=kickoffMs &&
-              kickoffMs-priceTimestampMs<=6*60*60*1000;
+              isGlobalG3FinalSixHourPrematchSnapshot({
+                kickoff_at:String(match.kickoff_at??""),
+                price_timestamp:update,
+                provider_polled_at:nowIso,
+                captured_at:nowIso,
+              });
             if(finalSixHourSnapshotEligible){
               const snapshotId=await stableGlobalPrematchQuoteSnapshotId({
                 ownerId:match.owner_id,
