@@ -1301,10 +1301,11 @@ export interface GlobalOwnerHistoryInput extends HistoricalMatchRow {
 }
 
 /**
- * Shared GLOBAL archive history is needed only for fixtures where at least
- * one side has fewer than four prior owner-verified results in the same
- * country and exact competition. Once both sides have four owner games,
- * another archive query cannot change production model eligibility.
+ * Shared GLOBAL archive history is needed when either side has fewer
+ * than the model's full 17 prior owner-verified results in the same country
+ * and exact competition. This avoids dropping usable history from the
+ * production model merely because the lower four-match eligibility floor
+ * has already been met.
  *
  * Normalized labels are used only to decide whether a read may be skipped.
  * A name variation can cause an unnecessary read, but cannot suppress
@@ -1348,7 +1349,7 @@ export function selectGlobalOwnerArchiveHistoryTargets(
     if (!Number.isFinite(cutoff)) return false;
     const homePrior = countPrior(kickoffsByTeam.get(teamKey(row, row.home_team)), cutoff);
     const awayPrior = countPrior(kickoffsByTeam.get(teamKey(row, row.away_team)), cutoff);
-    return homePrior < 4 || awayPrior < 4;
+    return homePrior < GLOBAL_BETA_MAX_MATCHES_PER_TEAM || awayPrior < GLOBAL_BETA_MAX_MATCHES_PER_TEAM;
   });
 }
 
