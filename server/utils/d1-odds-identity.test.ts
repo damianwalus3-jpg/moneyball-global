@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stableOddsQuoteId } from "./d1-odds-identity";
+import { stableGlobalPrematchQuoteSnapshotId, stableOddsQuoteId } from "./d1-odds-identity";
 
 const base = {
   provider: "API-Football",
@@ -34,3 +34,37 @@ describe("stable provider odds identity", () => {
     );
   });
 });
+
+const snapshotBase = {
+  ownerId: "owner-1",
+  matchId: "match-1",
+  provider: "PropLine",
+  fixtureId: "provider-event-1",
+  bookmaker: "Pinnacle",
+  marketGroupId: "h2h",
+  marketId: "h2h",
+  mappedMarket: "1X2",
+  mappedSelection: "1",
+};
+
+describe("immutable GLOBAL pre-match quote snapshot identity", () => {
+  it("is deterministic and owner/fixture/bookmaker/market/selection scoped", async () => {
+    const first = await stableGlobalPrematchQuoteSnapshotId(snapshotBase);
+    expect(await stableGlobalPrematchQuoteSnapshotId({ ...snapshotBase })).toBe(first);
+    expect(await stableGlobalPrematchQuoteSnapshotId({ ...snapshotBase, ownerId: "owner-2" })).not.toBe(first);
+    expect(await stableGlobalPrematchQuoteSnapshotId({ ...snapshotBase, matchId: "match-2" })).not.toBe(first);
+    expect(await stableGlobalPrematchQuoteSnapshotId({ ...snapshotBase, fixtureId: "provider-event-2" })).not.toBe(first);
+    expect(await stableGlobalPrematchQuoteSnapshotId({ ...snapshotBase, bookmaker: "Bet365" })).not.toBe(first);
+    expect(await stableGlobalPrematchQuoteSnapshotId({ ...snapshotBase, mappedSelection: "X" })).not.toBe(first);
+    expect(await stableGlobalPrematchQuoteSnapshotId({ ...snapshotBase, mappedMarket: "GOALS" })).not.toBe(first);
+  });
+
+  it("normalizes provider/bookmaker case but never aliases empty identity fields", async () => {
+    expect(await stableGlobalPrematchQuoteSnapshotId(snapshotBase)).toBe(
+      await stableGlobalPrematchQuoteSnapshotId({ ...snapshotBase, provider: "propline", bookmaker: "pinnacle" }),
+    );
+    await expect(stableGlobalPrematchQuoteSnapshotId({ ...snapshotBase, matchId: " " }))
+      .rejects.toThrow("GLOBAL_PREMATCH_QUOTE_SNAPSHOT_IDENTITY_INCOMPLETE");
+  });
+});
+
