@@ -166,6 +166,7 @@ export async function importD1PropLineOdds(
           source: "PropLine free soccer odds API",
           source_url: "https://prop-line.com/soccer-odds-api",
           fixture_scope: "global",
+          evidence_window: "last_6h_before_kickoff",
           sport_key: quote.sportKey,
           event_id: quote.fixtureId,
           bookmaker_key: quote.bookmakerKey,
@@ -194,30 +195,44 @@ export async function importD1PropLineOdds(
           quote.odds, 0, "prematch", quote.priceTimestamp, capturedAt, capturedAt,
           rawQuote, "1X2", quote.selection,
         ));
-        const snapshotId = await stableGlobalPrematchQuoteSnapshotId({
-          ownerId: match.owner_id,
-          matchId: match.id,
-          provider: "PropLine",
-          fixtureId: quote.fixtureId,
-          bookmaker: quote.bookmaker,
-          marketGroupId: quote.marketId,
-          marketId: quote.marketId,
-          mappedMarket: "1X2",
-          mappedSelection: quote.selection,
-        });
-        // Keep the first source-timestamped pre-match 1X2 value for this exact
-        // owner/fixture/bookmaker/selection. Later live refreshes may update the
-        // provider cache, but INSERT OR IGNORE can never replace G3's archive row.
-        immutableSnapshotStatements.push(oddsDb.prepare(
-          "INSERT OR IGNORE INTO global_prematch_quote_snapshots (" +
-            "snapshot_id,owner_id,match_id,provider,provider_fixture_id,bookmaker,odds,suspended,phase," +
-            "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection" +
-          ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        ).bind(
-          snapshotId, match.owner_id, match.id, "PropLine", quote.fixtureId, quote.bookmaker,
-          quote.odds, 0, "prematch", quote.priceTimestamp, capturedAt, capturedAt,
-          rawQuote, "1X2", quote.selection,
-        ));
+        const kickoffMs = Date.parse(String(match.kickoff_at ?? ""));
+        const priceTimestampMs = Date.parse(quote.priceTimestamp);
+        const capturedAtMs = Date.parse(capturedAt);
+        const finalSixHourSnapshotEligible =
+          Number.isFinite(kickoffMs) &&
+          Number.isFinite(priceTimestampMs) &&
+          Number.isFinite(capturedAtMs) &&
+          kickoffMs > capturedAtMs &&
+          priceTimestampMs <= capturedAtMs &&
+          priceTimestampMs <= kickoffMs &&
+          kickoffMs - priceTimestampMs <= 6 * 60 * 60 * 1000;
+        if (finalSixHourSnapshotEligible) {
+          const snapshotId = await stableGlobalPrematchQuoteSnapshotId({
+            ownerId: match.owner_id,
+            matchId: match.id,
+            provider: "PropLine",
+            fixtureId: quote.fixtureId,
+            bookmaker: quote.bookmaker,
+            marketGroupId: quote.marketId,
+            marketId: quote.marketId,
+            mappedMarket: "1X2",
+            mappedSelection: quote.selection,
+          });
+          // One immutable quote is retained only after the provider's source
+          // timestamp enters the final six-hour window before kickoff. Earlier
+          // board observations stay in the refreshable cache, so they cannot
+          // occupy the unique G3 evidence key and block a valid closing-window sample.
+          immutableSnapshotStatements.push(oddsDb.prepare(
+            "INSERT OR IGNORE INTO global_prematch_quote_snapshots_v2 (" +
+              "snapshot_id,owner_id,match_id,provider,provider_fixture_id,bookmaker,odds,suspended,phase," +
+              "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,snapshot_window" +
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          ).bind(
+            snapshotId, match.owner_id, match.id, "PropLine", quote.fixtureId, quote.bookmaker,
+            quote.odds, 0, "prematch", quote.priceTimestamp, capturedAt, capturedAt,
+            rawQuote, "1X2", quote.selection, "FINAL_6H_PREMATCH",
+          ));
+        }
         matchedTargets.add(match.id);
         quoteFixtures.add(match.id);
         bookmakerNames.add(quote.bookmaker);
@@ -228,7 +243,7 @@ export async function importD1PropLineOdds(
     await runD1StatementBatches(
       oddsDb,
       [...statements, ...immutableSnapshotStatements],
-      { batchSize: 40, pauseMs: 100, operationName: "global_propline_quotes_and_first_snapshots" },
+      { batchSize: 40, pauseMs: 100, operationName: "global_propline_quotes_and_final6h_snapshots" },
     );
     return {
       status: quoteCount > 0 ? "imported" : "no_quotes",
