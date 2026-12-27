@@ -60,6 +60,7 @@ const REQUIRED_MIGRATIONS = [
   "0025_predictions_settlement_match_coverage_idx.sql",
   "0026_matches_owner_source_external_id_idx.sql",
   "0027_provider_odds_owner_fixture_idx.sql",
+  "0028_global_prematch_quote_snapshots.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -147,7 +148,7 @@ export default defineHandler(async (event) => {
       "moneyball_import_state",
     ]),
     inspectDatabase(env.ODDS, databaseNames.odds, [
-      "app_users", "matches", "provider_odds", "moneyball_import_state",
+      "app_users", "matches", "provider_odds", "global_prematch_quote_snapshots", "moneyball_import_state",
     ]),
   ]);
 
