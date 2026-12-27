@@ -55,7 +55,7 @@ SELECT
   p.price_timestamp,
   p.provider_polled_at,
   p.captured_at,
-  COALESCE(p.raw_quote,'{}'),
+  json_set(p.raw_quote,'$.fixture_scope','global'),
   p.mapped_market,
   p.mapped_selection
 FROM provider_odds p
@@ -70,9 +70,22 @@ WHERE p.provider='PropLine'
   AND p.odds>1 AND p.odds<=1000
   AND p.price_timestamp IS NOT NULL
   AND julianday(p.price_timestamp) IS NOT NULL
+  AND p.provider_polled_at IS NOT NULL
+  AND julianday(p.provider_polled_at) IS NOT NULL
+  AND p.captured_at IS NOT NULL
+  AND julianday(p.captured_at) IS NOT NULL
+  AND json_valid(p.raw_quote)=1
+  AND json_extract(p.raw_quote,'$.source')='PropLine free soccer odds API'
+  AND json_extract(p.raw_quote,'$.source_url')='https://prop-line.com/soccer-odds-api'
+  AND json_extract(p.raw_quote,'$.event_id')=p.provider_fixture_id
+  AND json_extract(p.raw_quote,'$.source_timestamps.outcome.last_seen_at')=p.price_timestamp
+  AND julianday(p.captured_at)>=julianday(p.price_timestamp)
+  AND julianday(p.provider_polled_at)<=julianday(m.kickoff_at)
+  AND julianday(p.captured_at)<=julianday(m.kickoff_at)
   AND julianday(m.kickoff_at) IS NOT NULL
   AND julianday(p.price_timestamp)<=julianday(m.kickoff_at)
-  AND julianday(p.price_timestamp)>=julianday(m.kickoff_at,'-14 days');
+  AND julianday(p.price_timestamp)>=julianday(m.kickoff_at,'-14 days')
+  AND lower(trim(m.country))<>'egypt';
 
 -- The first qualifying quote is the immutable research record. Later scans can add
 -- new bookmaker/fixture/selection keys, but cannot rewrite or delete an archived row.
