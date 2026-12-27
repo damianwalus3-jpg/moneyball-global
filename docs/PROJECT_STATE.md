@@ -1,6 +1,63 @@
 # MONEYBALL GLOBAL 2.0 — durable project state
 
-Last verified: 2026-12-23 (Europe/Brussels)
+Last verified: 2026-12-27 (Europe/Brussels)
+
+## Current verified update — PR #683: GLOBAL G3 source-scope and D1 load hardening (2026-12-27)
+
+### Merged and deployed
+- PR #683 merged into `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/683
+- Merge commit: `a682f13ec70310026a3718c3eade0fede63352ee`.
+- Branch CI #52171962848: **SUCCESS**. Unit tests, Supabase Edge Function type-check, D1 migration utility checks, Node 26 egress relay checks, TypeScript, app build, Cron handler validation and Wrangler D1 dry-run all passed.
+- Cloudflare PR preview build `61a354b5-5ada-4838-b5b6-29d0505a09b8`: **SUCCESS**.
+- Post-merge main CI #52172248540: **SUCCESS**.
+- Main Cloudflare Workers build `0a1eb94d-ea1a-47fb-b859-b8074a13341a`: **SUCCESS**.
+- Deploy workflow #52172248510: **SUCCESS**; deploy step completed. Post-deploy D1/index checks all **SUCCESS**.
+- Production health read: `ok=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds D1 databases each ready at **29/29 migrations**, zero missing tables. The health endpoint still explicitly reports `production_cutover=false`; do not reinterpret that separate data-cutover flag as complete.
+- Vercel's independent build status remains blocked by its free build-rate limit. Vercel is not the production host; Cloudflare Worker deployment succeeded.
+
+### What PR #683 changed
+- Removed the Odds-API.io England Premier League-only archive from GLOBAL scheduled history ingestion. England is geographic Europe and its sample was not valid evidence for non-European GLOBAL targets.
+- Kept a read-only legacy status route, but `initialize` and `step` now fail closed with `ODDSAPIIO_G3_SOURCE_OUTSIDE_GLOBAL_SCOPE` before D1 is queried or written.
+- Removed the misleading Odds-API.io import action from the GLOBAL match-history UI; a clear explanation remains.
+- Restricted shared results-archive reads to target fixtures where at least one team still needs part of the full 17-prior-match model window in the exact country and competition. The model's 17-match window is preserved; this does not just stop at the four-match minimum.
+- If the optional shared D1 archive query hits `D1_RESOURCE_LIMIT`, the G3 report falls back to owner-verified history and explicitly reports `OWNER_HISTORY_ONLY_D1_RESOURCE_LIMIT`. This does not add synthetic history or relax any G3 gate.
+- EUROPA market logic, coupon/statistics separation, G3/G4/G6 thresholds, wallet records and existing match/quote rows were not changed.
+
+### Fresh post-merge audits
+- Read-only owner G3 audit run #52172248500 completed **SUCCESS**, report generated 2026-12-27T21:12:38Z:
+  - 3,104 owner-history rows read; 1,757 eligible GLOBAL market targets.
+  - 780 shared archive history rows loaded.
+  - 120 valid saved 1X2 quote rows / 20 complete bookmaker triplets, linked to only **2 distinct fixtures**.
+  - Validation market sample: **0**; untouched holdout market sample: **2**.
+  - TipsAudit: 9,594 valid source rows, **0 exact target fixture candidates**.
+  - G3 gate remains `BLOCKED_MARKET_COMPARISON_UNAVAILABLE`. Minimum is still 30 validation + 30 untouched-holdout fixtures with exact linkage and timestamped pre-kickoff 1X2.
+- Production G4 audit run #52172248542 completed **SUCCESS / PASS**, report generated 2026-12-27T21:12:43Z:
+  - Seven-day Europe/Brussels horizon: 8 scheduled GLOBAL fixtures with fresh odds; zero GLOBAL fixtures scheduled today (2026-12-27).
+  - 1,326 fresh valid quote rows, 65 named bookmakers and 442 complete same-fixture/provider/bookmaker 1X2 triplets.
+  - G4 is operational coverage only; every actual selected market still needs its exact current quote and EV >= +3%. This is not an ROI/profit claim.
+- G6 remains **BLOCKED**: no official GLOBAL coupons, no dual-source verified GLOBAL coupon results and no GLOBAL settlements in the audit window. The GLOBAL coupon generator stays locked.
+
+### Worldwide results archive and current odds availability
+- Live health reports OpenFootball v4 active: 140 archive league-seasons, 134 complete, 0 running, 6 failed; 27,912 fixtures and 27,912 results imported. These are match/results history, **not bookmaker odds**. Egypt remains excluded by policy.
+- PropLine scheduler reports 83 matches seen, 32 queried, 9 provider fixtures, 8 fixtures with quote rows and 1,326 quotes saved. Its current catalog includes selected non-European leagues such as A-League, Argentina Primera, Brasileirão, J1/J2, Liga MX, MLS and Saudi Pro League; its current response marks Iran, Jamaica, Libya and Morocco scopes as `sport_not_active`.
+- API-Football Pro G3 importer is a recent seven-day supplement only (22 targets still pending in the last health snapshot) and is subject to the shared rate-limit circuit breaker. It does not backfill older 2025/2026 prices.
+- OddsPapi free discovery quota remains deferred until the documented reset `2027-01-01T00:00:00Z`; scheduled continuation must respect the account quota and resume naturally. No quota was bypassed.
+
+### Historical source conclusion — unchanged
+- No free, legally reusable, automated source has been verified to provide enough exact non-European GLOBAL fixtures with bookmaker-attributed, timestamped pre-kickoff 1X2 evidence for both G3 samples.
+- TotalCorner remains the strongest technical candidate (official API advertises broad worldwide historical odds and time-stamped movements), but its free trial is only 30 requests for 24 hours and terms restrict ordinary use to personal/non-commercial unless business use is cleared. No key/account was provisioned and no purchase was made.
+- The public World timestamped dataset advertises 201,825 matches / 90 competitions, and the Asia-Africa dataset 17,689 matches / 7 leagues; both expose only a 20-match free sample and declare a single-commercial-user licence. They are not a free, reusable full archive and were not imported.
+- Do not use kickoff times as fabricated quote timestamps or scrape restricted bookmaker sites.
+
+### Next safe sequence
+1. Allow the scheduled OddsPapi historical importer to resume after its documented UTC quota reset; no manual hammering.
+2. Allow the API-Football recent-history importer to resume only when the shared circuit breaker permits it.
+3. Continue scouting genuinely free and rights-cleared non-European sources; test exact target fixture overlap before importing anything.
+4. Re-run read-only G3 after valid new quotes are saved. Keep 30/30 validation and 30/30 untouched-holdout thresholds.
+5. Keep G4 candidate-specific price/EV and G6 genuine coupon lifecycle requirements unchanged. Do not unlock GLOBAL coupon generation before G3 + G4 + G6 pass.
+6. Do not change project-wide completion percentage without a refreshed denominator and accepted evidence.
+
+
 
 ## Current verified update — PR #509: GLOBAL history batch and pre-match targeting (2026-12-23)
 
