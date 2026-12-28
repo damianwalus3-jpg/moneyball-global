@@ -350,3 +350,91 @@ describe("PropLine bulk 1X2 matching", () => {
     expect(parsePropLineBulkOdds([baseEvent], [target, secondTarget], "soccer_mls", now)).toEqual([]);
   });
 });
+
+
+describe("PropLine additional soccer match markets", () => {
+  it("maps game totals, Double Chance and BTTS to exact Moneyball market selections", () => {
+    const seenAt = "2026-12-25T17:59:30.000Z";
+    const market = (key: string, outcomes: Array<Record<string, unknown>>, team?: string) => ({
+      key,
+      last_update: seenAt,
+      suspended_at: null,
+      ...(team ? { team } : { team: null }),
+      outcomes,
+    });
+    const baseBook = baseEvent.bookmakers[0]!;
+    const event = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseBook,
+        markets: [
+          ...baseBook.markets,
+          market("totals", [
+            { name: "Over", point: 1.5, price: -250, last_seen_at: seenAt },
+            { name: "Under", point: 1.5, price: 180, last_seen_at: seenAt },
+          ]),
+          market("totals", [
+            { name: "Over", point: 2.5, price: -110, last_seen_at: seenAt },
+            { name: "Under", point: 2.5, price: -110, last_seen_at: seenAt },
+          ], "Inter Miami CF"),
+          market("double_chance", [
+            { name: "Inter Miami or Draw", price: -450, last_seen_at: seenAt },
+            { name: "Inter Miami or Orlando City", price: -300, last_seen_at: seenAt },
+            { name: "Draw or Orlando City", price: -400, last_seen_at: seenAt },
+          ]),
+          market("both_teams_to_score", [
+            { name: "Yes", price: -105, last_seen_at: seenAt },
+            { name: "No", price: -115, last_seen_at: seenAt },
+          ]),
+        ],
+      }],
+    };
+
+    const result = parsePropLineBulkOdds([event], [target], "soccer_mls", now);
+    const goals = result.filter(row => row.mappedMarket === "GOALS");
+    const doubleChance = result.filter(row => row.mappedMarket === "DOUBLE_CHANCE");
+
+    expect(result.filter(row => row.mappedMarket === "1X2")).toHaveLength(3);
+    expect(goals.map(row => row.selection).sort()).toEqual([
+      "BTTS_NO", "BTTS_YES", "OVER_1.5", "UNDER_1.5",
+    ]);
+    expect(doubleChance.map(row => row.selection).sort()).toEqual(["12", "1X", "X2"]);
+    expect(goals.every(row => row.matchId === target.id && row.bookmaker === "Pinnacle")).toBe(true);
+    expect(result.find(row => row.selection === "OVER_1.5")?.odds).toBe(1.4);
+    // Team totals must not be mistaken for the whole-match goals market.
+    expect(goals.some(row => row.marketId === "totals_2_5")).toBe(false);
+  });
+
+  it("rejects incomplete or stale goal-market pairs", () => {
+    const baseBook = baseEvent.bookmakers[0]!;
+    const incomplete = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseBook,
+        markets: [{
+          key: "totals",
+          team: null,
+          last_update: "2026-12-25T17:59:30.000Z",
+          outcomes: [
+            { name: "Over", point: 1.5, price: -250, last_seen_at: "2026-12-25T17:59:30.000Z" },
+          ],
+        }],
+      }],
+    };
+    const stale = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseBook,
+        markets: [{
+          key: "both_teams_to_score",
+          last_update: "2026-12-25T17:59:30.000Z",
+          outcomes: [
+            { name: "Yes", price: -105, last_seen_at: "2026-12-25T17:00:00.000Z" },
+            { name: "No", price: -115, last_seen_at: "2026-12-25T17:00:00.000Z" },
+          ],
+        }],
+      }],
+    };
+    expect(parsePropLineBulkOdds([incomplete, stale], [target], "soccer_mls", now)).toEqual([]);
+  });
+});
