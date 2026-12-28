@@ -6,6 +6,7 @@ import {
 } from "../../server/utils/d1-poisson-archive-backtest";
 import type { HistoricalMatchRow } from "../../server/utils/d1-prediction-engine";
 import { parseEuropeanArchiveBenchmarkRows } from "./european-archive-benchmark-parser";
+import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -118,8 +119,20 @@ async function main(): Promise<void> {
   const counts = resultSets[0]?.[0] ?? {};
   const archiveFixtures = safeNumber(counts["archive_fixtures"]) ?? 0;
   const archiveResults = safeNumber(counts["archive_results"]) ?? 0;
-  const targets = parseTargets(resultSets[1] ?? []);
-  const archiveRows = parseEuropeanArchiveBenchmarkRows(resultSets[2] ?? []);
+  const rawTargets = parseTargets(resultSets[1] ?? []);
+  const targets = rawTargets.filter((target) => isGeographicEuropeCountry(target.country));
+  const rawArchiveRows = parseEuropeanArchiveBenchmarkRows(resultSets[2] ?? []);
+  const archiveRows = rawArchiveRows.filter((row) => isGeographicEuropeCountry(row.country));
+  console.log("Geographic Europe scope audit:", JSON.stringify({
+    raw_target_rows: resultSets[1]?.length ?? 0,
+    parsed_target_rows: rawTargets.length,
+    european_target_rows: targets.length,
+    excluded_non_european_target_rows: rawTargets.length - targets.length,
+    raw_archive_rows: resultSets[2]?.length ?? 0,
+    parsed_archive_rows: rawArchiveRows.length,
+    european_archive_rows: archiveRows.length,
+    excluded_non_european_archive_rows: rawArchiveRows.length - archiveRows.length,
+  }));
   const archiveRowsWithXg = archiveRows.filter((row) =>
     row.home_expected_goals != null && row.away_expected_goals != null
   ).length;
