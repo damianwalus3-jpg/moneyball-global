@@ -160,7 +160,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      <nav className="mobile-dock safe-bottom lg:hidden" aria-label="Nawigacja mobilna">
+      <nav className="mobile-dock lg:hidden" aria-label="Nawigacja mobilna">
         <div className="mobile-dock__grid">
           {NAV.filter((item) => MOBILE_MAIN.includes(item.to)).map((item) => (
             <Link
