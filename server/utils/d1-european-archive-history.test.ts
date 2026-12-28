@@ -617,3 +617,126 @@ describe("shared European archive history integration", () => {
   });
 
 });
+
+
+describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
+  const target = {
+    country: "India",
+    home_team: "Kerala Blasters",
+    away_team: "Bengaluru FC",
+    competition: "Indian Super League",
+    kickoff_at: "2026-12-30T14:00:00.000Z",
+  };
+  const publicRow = {
+    fixture_id: -1000000000001,
+    league_id: -1000000000,
+    season: 2025,
+    competition: "Indian Super League",
+    country: "India",
+    kickoff_at: "2026-05-21T11:30:00.000Z",
+    status_short: "FT",
+    home_team: "Mohun Bagan",
+    away_team: "SC Delhi",
+    fulltime_home: 2,
+    fulltime_away: 1,
+    home_expected_goals: null,
+    away_expected_goals: null,
+  };
+
+  it("adds the attributed public results table to GLOBAL broad history with 2024+ and pre-kickoff bounds", async () => {
+    let sql = "";
+    let bindings: unknown[] = [];
+    const db = {
+      prepare(statement: string) {
+        sql = statement;
+        return {
+          bind(...values: unknown[]) {
+            bindings = values;
+            return {
+              async all<T>() {
+                return { results: [publicRow] as T[], success: true };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readD1EuropeanArchiveHistory(db, [target], "GLOBAL_ARCHIVE", 17);
+    expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("p.season>=2024");
+    expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
+    expect(sql).toContain("lower(trim(p.country))<>'egypt'");
+    expect(bindings).toHaveLength(8);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      id: "GLOBAL_ARCHIVE:-1000000000001",
+      country: "India",
+      competition: "Indian Super League",
+      source_type: "GLOBAL_ARCHIVE",
+      home_score: 2,
+      away_score: 1,
+    });
+  });
+
+  it("does not include the new GLOBAL public table in EUROPA broad history", async () => {
+    let sql = "";
+    const db = {
+      prepare(statement: string) {
+        sql = statement;
+        return {
+          bind() {
+            return {
+              async all<T>() {
+                return { results: [] as T[], success: true };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    await readD1EuropeanArchiveHistory(db, [{
+      ...target,
+      country: "Belgium",
+      home_team: "Club Brugge",
+      away_team: "Anderlecht",
+    }], "EUROPEAN_ARCHIVE");
+    expect(sql).not.toContain("mb_global_public_results");
+  });
+
+  it("applies the same GLOBAL pre-kickoff filter in the resource-safe per-target query", async () => {
+    let sql = "";
+    let bindings: unknown[] = [];
+    const db = {
+      prepare(statement: string) {
+        sql = statement;
+        return {
+          bind(...values: unknown[]) {
+            bindings = values;
+            return {};
+          },
+        };
+      },
+      async batch() {
+        return [{
+          success: true,
+          results: [{ ...publicRow, target_id: 77 }],
+        }];
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readD1EuropeanArchiveHistoryPerTarget(db, [{
+      ...target,
+      fixture_id: 77,
+    }], 1, 17, "GLOBAL_ARCHIVE");
+    expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at");
+    expect(bindings).toHaveLength(2);
+    expect(result.get(77)?.[0]).toMatchObject({
+      id: "GLOBAL_ARCHIVE:-1000000000001",
+      country: "India",
+      source_type: "GLOBAL_ARCHIVE",
+    });
+  });
+});
