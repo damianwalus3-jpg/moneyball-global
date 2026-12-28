@@ -658,6 +658,7 @@ export default defineHandler(async (event) => {
       dataset: "football-results-dataset",
       source_name: "Football Results Dataset",
       source_license: "CC BY 4.0",
+      source_license_url: "https://creativecommons.org/licenses/by/4.0/",
       expected_files: Number(cursor?.["expected_rows"] ?? 5),
       completed_files: Number(completed?.["complete"] ?? 0),
       imported_results: Number(totals?.["results"] ?? 0),
@@ -673,6 +674,7 @@ export default defineHandler(async (event) => {
       enabled: env.APP_ENV === "preview" || env.OPENFOOTBALL_ARCHIVE_ENABLED === "true",
       status: "unavailable",
       source_license: "CC BY 4.0",
+      source_license_url: "https://creativecommons.org/licenses/by/4.0/",
     };
   }
 
