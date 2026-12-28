@@ -74,8 +74,9 @@ PR #688 had merged and deployed before this additional manifest extension:
 - OpenFootball source manifest 146 files;
 - 146 OpenFootball league seasons, 140 complete, 6 failed, zero running;
 - 29,557 imported match results;
-- public CC BY dataset importer was enabled but health still showed not_started,
-  0 completed files and 0 imported rows.
+- public CC BY importer then completed its first production file: India ISL,
+  247 imported results across two league-seasons; 1/5 files completed before
+  this expansion branch was created.
 
 G3 remained BLOCKED for lack of the required 30 validation and 30 untouched
 holdout exact pre-kickoff bookmaker 1X2 triplets. API-Football recent odds
@@ -84,6 +85,7 @@ its next reset at 2027-01-01 00:00 UTC. G4 most recent audit PASS. G6 remained
 BLOCKED because there was no official GLOBAL coupon lifecycle or settlement.
 
 ## Deployment status
-This branch is not yet merged or deployed at checkpoint creation. Do not claim any of the 5,110 candidate results are present in production until
-health reports completed import files and the actual imported_results count.
-The prior production health confirmed the importer had not started yet.
+This branch is not yet merged or deployed at checkpoint creation. At checkpoint revision time, production health had verified 247 public results
+from India (1 completed file). Do not claim the full 5,110 candidate results
+are present until health reports all completed import files and the actual
+imported_results count. This branch expands the resumable queue from 5 to 13.
