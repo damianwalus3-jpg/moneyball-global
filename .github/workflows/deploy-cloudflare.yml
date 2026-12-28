@@ -454,3 +454,60 @@ jobs:
           PROBE_EMAIL: ${{ format('moneyball-deploy-probe-{0}-{1}@invalid.example', github.run_id, github.run_attempt) }}
           PROBE_PASSWORD: SyntheticProbePassword-2026-NotARealAccount
 
+
+      - name: End-to-end test password login and session creation with an ephemeral owner
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          mapfile -t credentials < <(node <<'NODE'
+          const { randomUUID, randomBytes, webcrypto } = require("node:crypto");
+          (async () => {
+            const id = randomUUID();
+            const email = `moneyball-session-probe-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}@invalid.example`;
+            const password = randomBytes(32).toString("base64url");
+            const salt = randomBytes(16).toString("hex");
+            const key = await webcrypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+            const bits = await webcrypto.subtle.deriveBits({
+              name: "PBKDF2",
+              salt: Buffer.from(salt, "hex"),
+              iterations: 120000,
+              hash: "SHA-256",
+            }, key, 256);
+            const hash = Buffer.from(bits).toString("base64");
+            process.stdout.write([id, email, password, hash, salt].join("\n") + "\n");
+          })().catch(error => { console.error(error); process.exit(1); });
+          NODE
+          )
+          user_id="${credentials[0]}"
+          email="${credentials[1]}"
+          password="${credentials[2]}"
+          password_hash="${credentials[3]}"
+          password_salt="${credentials[4]}"
+          export PROBE_EMAIL="$email" PROBE_PASSWORD="$password"
+          cleanup() {
+            if [[ -n "${user_id:-}" ]]; then
+              bunx wrangler d1 execute moneyball-global-db --remote \
+                --command "DELETE FROM app_users WHERE id = '${user_id}'" >/dev/null 2>&1 || \
+                echo "WARNING: ephemeral auth probe owner cleanup needs follow-up."
+            fi
+          }
+          trap cleanup EXIT
+          bunx wrangler d1 execute moneyball-global-db --remote \
+            --command "INSERT INTO app_users (id,email,password_hash,password_salt) VALUES ('${user_id}','${email}','${password_hash}','${password_salt}')"
+          response_file="$(mktemp)"
+          status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
+            -X POST "https://moneyball-global.damianwalus3.workers.dev/api/d1/auth/login" \
+            -H "Content-Type: application/json" \
+            --data "$(python -c 'import json,os; print(json.dumps({"email":os.environ["PROBE_EMAIL"],"password":os.environ["PROBE_PASSWORD"]}))')")"
+          response="$(cat "$response_file")"
+          rm -f "$response_file"
+          echo "Ephemeral password-login E2E: HTTP $status"
+          if [[ "$status" != "200" ]] || ! grep -q '"ok":true' <<<"$response"; then
+            echo "FAIL: a valid synthetic user could not complete password login and session creation."
+            echo "$response"
+            exit 1
+          fi
+          echo "PASS: password verification and D1 session insertion work end-to-end for a synthetic owner."
