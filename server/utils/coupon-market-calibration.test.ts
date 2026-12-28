@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildCouponMarketCalibrationProfiles,
   calibrateCouponLegProbability,
+  hasCouponEligibleEuropeanCalibrationEvidence,
   type CouponMarketCalibrationRow,
 } from "../../src/lib/coupon-market-calibration";
 import { hasMinimumCouponExpectedValue, hasMinimumJackpotLegProbability } from "../../src/lib/domain";
@@ -25,10 +26,48 @@ function rows(
     verified: 1,
     created_at: new Date(NOW - (sample - index) * 60_000).toISOString(),
     source_class: "MODEL",
+    data_coverage: {
+      fixture_scope: "europe",
+      global_analysis_only: false,
+      home_history_matches: 12,
+      away_history_matches: 11,
+      model_coverage: 75,
+    },
   }));
 }
 
 describe("coupon market calibration", () => {
+  it("uses only the current EUROPA-eligible history cohort: 10 matches per team and 55% coverage", () => {
+    const valid = {
+      fixture_scope: "europe",
+      home_history_matches: 10,
+      away_history_matches: 10,
+      model_coverage: 55,
+    };
+    expect(hasCouponEligibleEuropeanCalibrationEvidence(valid)).toBe(true);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence(JSON.stringify(valid))).toBe(true);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, home_history_matches: 9 })).toBe(false);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, away_history_matches: 9 })).toBe(false);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, model_coverage: 54.99 })).toBe(false);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, fixture_scope: "global" })).toBe(false);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, global_analysis_only: true })).toBe(false);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, fixture_scope: "europe", global_analysis_only: false })).toBe(true);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence(null)).toBe(false);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence("{broken-json")).toBe(false);
+  });
+
+  it("excludes short-history or GLOBAL forecasts from calibration rather than contaminating coupon reliability", () => {
+    const eligible = rows("DOUBLE_CHANCE", "1X", 30, 18, 78);
+    const ineligible = [
+      { ...eligible[0]!, id: "short-home", match_id: "short-home", data_coverage: { fixture_scope: "europe", home_history_matches: 9, away_history_matches: 12, model_coverage: 90 }, created_at: new Date(NOW - 1).toISOString() },
+      { ...eligible[1]!, id: "short-away", match_id: "short-away", data_coverage: { fixture_scope: "europe", home_history_matches: 12, away_history_matches: 9, model_coverage: 90 }, created_at: new Date(NOW - 2).toISOString() },
+      { ...eligible[2]!, id: "low-coverage", match_id: "low-coverage", data_coverage: { fixture_scope: "europe", home_history_matches: 12, away_history_matches: 12, model_coverage: 54 }, created_at: new Date(NOW - 3).toISOString() },
+      { ...eligible[3]!, id: "global", match_id: "global", data_coverage: { fixture_scope: "global", global_analysis_only: true, home_history_matches: 12, away_history_matches: 12, model_coverage: 90 }, created_at: new Date(NOW - 4).toISOString() },
+    ];
+    const profiles = buildCouponMarketCalibrationProfiles([...eligible, ...ineligible], NOW);
+    expect(profiles).toHaveLength(1);
+    expect(profiles[0]?.sample).toBe(30);
+  });
   it("applies a shrinkage haircut to a materially overconfident market with 30+ prior outcomes", () => {
     const profiles = buildCouponMarketCalibrationProfiles(
       rows("DOUBLE_CHANCE", "1X", 57, 32, 81.8),
