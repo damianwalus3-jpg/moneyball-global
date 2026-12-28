@@ -22,7 +22,7 @@ export default defineHandler(async (event) => {
     const params = new URL(request.url).searchParams;
     const requestedDate = params.get("date");
     const requestedScope = params.get("scope");
-    if (requestedDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(requestedDate)) {
+    if (requestedDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
       return jsonResponse({ ok: false, error: "INVALID_DATE" }, 400);
     }
     const sourceByScope: Record<string, string> = {
