@@ -58,7 +58,7 @@ export default defineHandler(async (event) => {
     return jsonResponse({ ok: false, error: "AUTH_ACCOUNT_LOOKUP_FAILED" }, 503);
   }
 
-  const isEphemeralProbe = /^moneyball-session-probe-\\d+-\\d+@invalid\\.example$/.test(email);
+  const isEphemeralProbe = /^moneyball-session-probe-\d+-\d+@invalid\.example$/.test(email);
   if (!user || user.disabled) {
     return jsonResponse({
       ok: false,
