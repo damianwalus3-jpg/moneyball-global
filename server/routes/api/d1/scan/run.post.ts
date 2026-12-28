@@ -32,7 +32,8 @@ import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion"
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../../../src/lib/time";
 import { importD1PropLineOdds, type PropLineImportStats } from "../../../../utils/d1-propline-import";
-import { readD1ApiFootballCircuitBreaker } from "../../../../utils/d1-api-football-circuit-breaker";
+import { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErrorDetail, readD1ApiFootballCircuitBreaker } from "../../../../utils/d1-api-football-circuit-breaker";
+import { buildD1ScanExistingFixturesQuery } from "../../../../utils/d1-scan-fixture-query";
 import { GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN, groupUpcomingGlobalOddsFixtures } from "../../../../utils/d1-global-worker-odds-window";
 import { mapApiFootballOddsSelection } from "../../../../../src/lib/api-football-odds-mapping";
 
@@ -1176,7 +1177,39 @@ export default defineHandler(async(event)=>{
     })
     :!env.API_FOOTBALL_KEY;
   const scanSource=globalAnalysisOnly?"API-Football Global Beta · analysis only":tomorrowAnalysisOnly?"API-Football Europe Tomorrow + D1 Poisson":browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson";
-  const latest=await db.prepare("SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day,scanSource).first<{id:string;started_at:string;status:string;notes:string|null}>();
+  let latest: { id: string; started_at: string; status: string; notes: string | null } | null = null;
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        latest = await db.prepare(
+          "SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? ORDER BY started_at DESC LIMIT 1",
+        ).bind(user.id,day,scanSource).first<{
+          id:string;started_at:string;status:string;notes:string|null;
+        }>();
+        break;
+      } catch (error) {
+        const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
+        if (diagnosticCode !== "D1_OVERLOADED" || attempt === 2) throw error;
+        // This is a read-only preflight query. Retry only the documented D1
+        // resource-window overload, with bounded backoff and no provider calls.
+        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      }
+    }
+  } catch (error) {
+    const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
+    const diagnosticDetail = getSafeD1ApiFootballCooldownErrorDetail(error);
+    console.error("[d1-scan] latest-run preflight failed", {
+      stage: "latest_scan_query",
+      diagnostic_code: diagnosticCode,
+      diagnostic_detail: diagnosticDetail,
+    });
+    return jsonResponse({
+      ok:false,
+      error:"D1_SCAN_PREFLIGHT_FAILED",
+      diagnostic_stage:"latest_scan_query",
+      diagnostic_code:diagnosticCode,
+    },503);
+  }
   const last=Date.parse(String(latest?.started_at??""));
   const nowMs=Date.now();
   const canResume=canResumePartialOddsScan({
@@ -1195,35 +1228,17 @@ export default defineHandler(async(event)=>{
   if(latest?.status==="started"&&Number.isFinite(last)&&nowMs-last<10*60*1000&&!canResume)
     return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
   const scanId=crypto.randomUUID(),started=new Date().toISOString();
-  await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
-    .bind(scanId,user.id,day,scanSource,started,started).run();
-  let scanStage="LOAD_FIXTURE_INPUTS";
+  let scanStage="CREATE_SCAN_RUN";
   try{
+    await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
+      .bind(scanId,user.id,day,scanSource,started,started).run();
     const globalWindowEndDay=addCalendarDaysToDayKey(day,GLOBAL_FIXTURE_WINDOW_DAYS-1);
-    const existingQuery=globalAnalysisOnly
-      ? db.prepare(
-        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
-        "FROM matches WHERE owner_id=? AND kickoff_date BETWEEN ? AND ? " +
-        "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
-        "FROM matches WHERE owner_id=? AND substr(kickoff_at,1,10) BETWEEN ? AND ? " +
-        "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
-        "FROM matches WHERE owner_id=? AND source='API-Football' AND kickoff_date BETWEEN ? AND ?"
-      ).bind(user.id,day,globalWindowEndDay,user.id,day,globalWindowEndDay,user.id,day,globalWindowEndDay)
-        .all<Record<string,unknown>&{
-          home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
-        }>()
-      : db.prepare(
-        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
-        "FROM matches WHERE owner_id=? AND kickoff_date=? " +
-        "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
-        "FROM matches WHERE owner_id=? AND substr(kickoff_at,1,10)=? " +
-        "UNION " +
-        "SELECT id,scan_run_id,external_id,source,competition,league,country,gender,home_team,away_team,kickoff_at,kickoff_date,status " +
-        "FROM matches WHERE owner_id=? AND source='API-Football'"
-      ).bind(user.id,day,user.id,day,user.id).all<Record<string,unknown>&{
+    const existingFixturesQuery=buildD1ScanExistingFixturesQuery(
+      user.id,day,globalAnalysisOnly?"global":"europe",globalWindowEndDay,
+    );
+    const existingQuery=db.prepare(existingFixturesQuery.sql)
+      .bind(...existingFixturesQuery.bindings)
+      .all<Record<string,unknown>&{
         home_team:unknown;away_team:unknown;kickoff_at:unknown;country?:unknown;competition?:unknown;
       }>();
     const feedQueryPromise=globalAnalysisOnly
