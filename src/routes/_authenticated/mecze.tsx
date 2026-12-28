@@ -1068,7 +1068,7 @@ async function importGlobalG3ManualCsv(){
     localApiKeySaved:hasLocalApiKey,
     apiFootballQuotaBlocked:Boolean(oddsContinuation.blockedReason),
    });
-   if(scanScope==="europe"){
+   if(scanScope==="europe"&&analysisDayMode==="today"){
     const refreshSlot=Math.floor(Date.now()/EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS);
     const scanStatus=String(latestScanQuery.data?.europe_scan_today?.status??"").trim().toLowerCase();
     autoEuropeScanAttemptedSlot.current=today+":"+refreshSlot+(scanStatus==="started"?":resume":":scan");
@@ -1078,7 +1078,10 @@ async function importGlobalG3ManualCsv(){
    }
    scan.mutate({
     scope:scanScope,
-    includeTeamHistory:!independentGlobal&&(scanScope==="europe"?europeHistoryEnabled&&hasLocalApiKey:shouldRequestGlobalTeamHistory(scanScope,hasLocalApiKey,globalHistoryEnabled)),
+    targetDate:selectedScanDate,
+    includeTeamHistory:!independentGlobal&&(scanScope==="europe"
+     ?analysisDayMode==="today"&&europeHistoryEnabled&&hasLocalApiKey
+     :shouldRequestGlobalTeamHistory(scanScope,hasLocalApiKey,globalHistoryEnabled)),
     forceIndependentGlobal:independentGlobal,
    });
   }catch(e){
