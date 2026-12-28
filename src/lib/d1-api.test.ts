@@ -156,7 +156,7 @@ describe("D1 read client", () => {
     ));
 
     await expect(refreshD1EuropeanCouponEvidence("scan-123")).rejects.toThrow(
-      "EUROPA_EVIDENCE_REFRESH_FAILED [endpoint=/api/d1/coupon-evidence/refresh diagnostic_stage=EUROPEAN_ARCHIVE_HISTORY diagnostic_code=D1_OVERLOADED]",
+      "Operacja MONEYBALL D1 nie powiodła się (EUROPA_EVIDENCE_REFRESH_FAILED) [endpoint=/api/d1/coupon-evidence/refresh]. [EUROPA_EVIDENCE_REFRESH_FAILED diagnostic_stage=EUROPEAN_ARCHIVE_HISTORY diagnostic_code=D1_OVERLOADED]",
     );
   });
 
