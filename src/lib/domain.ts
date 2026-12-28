@@ -774,6 +774,7 @@ export function buildJackpotCoupon<T extends {
   fixture_key?: string;
   probability: number | null;
   odds: number | null;
+  selection_score?: number;
 }>(candidates: T[], requiredLegs?: number, minimumLegs = 1): T[] {
   if (!Number.isSafeInteger(minimumLegs) || minimumLegs < 1 || minimumLegs > JACKPOT_MAX_LEGS ||
       (requiredLegs != null && (!Number.isSafeInteger(requiredLegs) || requiredLegs < minimumLegs || requiredLegs > JACKPOT_MAX_LEGS))) return [];
@@ -934,8 +935,12 @@ export function buildSingleCouponBatch<T extends { match_id: string; fixture_key
         probability <= CANDIDATE_MIN_PROBABILITY || probability > 100) continue;
     const fixtureKey = couponFixtureKey(candidate);
     const current = bestByFixture.get(fixtureKey);
-    if (!current || probability > Number(current.probability))
+    const candidateScore = Number(candidate.selection_score ?? probability);
+    const currentScore = current ? Number(current.selection_score ?? current.probability) : -Infinity;
+    if (!current || candidateScore > currentScore ||
+        (candidateScore === currentScore && probability > Number(current.probability))) {
       bestByFixture.set(fixtureKey, candidate);
+    }
   }
   return [...bestByFixture.values()]
     .sort((a, b) =>
@@ -986,6 +991,7 @@ export function buildCouponBatchSeries<T extends {
   market?: string | null;
   selection?: string | null;
   probability: number | null;
+  selection_score?: number;
 }>(
   candidates: T[],
   count: number,
