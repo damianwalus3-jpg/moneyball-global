@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasEuropeanCouponHistory,
   hasMinimumEuropeanTeamHistory,
   MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES,
 } from "./european-history-policy";
@@ -17,5 +18,17 @@ describe("EUROPA verified history policy", () => {
     expect(hasMinimumEuropeanTeamHistory(4, 17)).toBe(false);
     expect(hasMinimumEuropeanTeamHistory(10, 10.5)).toBe(false);
     expect(hasMinimumEuropeanTeamHistory(null, 10)).toBe(false);
+  });
+});
+
+
+describe("EUROPA coupon history readiness", () => {
+  it("requires ten verified results for both teams and at least 55 percent coverage", () => {
+    expect(hasEuropeanCouponHistory(10, 10, 55)).toBe(true);
+    expect(hasEuropeanCouponHistory(14, 10, 75)).toBe(true);
+    expect(hasEuropeanCouponHistory(9, 10, 100)).toBe(false);
+    expect(hasEuropeanCouponHistory(10, 9, 100)).toBe(false);
+    expect(hasEuropeanCouponHistory(10, 10, 54.99)).toBe(false);
+    expect(hasEuropeanCouponHistory(10, 10, Number.NaN)).toBe(false);
   });
 });
