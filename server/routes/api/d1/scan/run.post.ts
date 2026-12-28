@@ -1232,6 +1232,7 @@ export default defineHandler(async(event)=>{
   try{
     await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
       .bind(scanId,user.id,day,scanSource,started,started).run();
+    scanStage="LOAD_FIXTURE_INPUTS";
     const globalWindowEndDay=addCalendarDaysToDayKey(day,GLOBAL_FIXTURE_WINDOW_DAYS-1);
     const existingFixturesQuery=buildD1ScanExistingFixturesQuery(
       user.id,day,globalAnalysisOnly?"global":"europe",globalWindowEndDay,
