@@ -7,8 +7,8 @@ import {
 
 const complete = {
   probability: 72,
-  homeMatches: 8,
-  awayMatches: 7,
+  homeMatches: 12,
+  awayMatches: 11,
   coveragePercent: 80,
   freshQuoteAvailable: true,
   expectedValuePercent: 4.2,
@@ -24,9 +24,13 @@ describe("classifyD1ScanMarketDecision", () => {
       .toBe("MODEL_NOT_CALCULATED");
   });
 
-  it("requires at least four verified matches per team and 55 percent coverage", () => {
-    expect(classifyD1ScanMarketDecision({ ...complete, homeMatches: 3 }))
+  it("requires at least ten verified matches for each European team and 55 percent coverage", () => {
+    expect(classifyD1ScanMarketDecision({ ...complete, homeMatches: 9, awayMatches: 10 }))
       .toBe("INSUFFICIENT_HISTORY");
+    expect(classifyD1ScanMarketDecision({ ...complete, homeMatches: 10, awayMatches: 9 }))
+      .toBe("INSUFFICIENT_HISTORY");
+    expect(classifyD1ScanMarketDecision({ ...complete, homeMatches: 10, awayMatches: 10 }))
+      .toBeNull();
     expect(classifyD1ScanMarketDecision({ ...complete, coveragePercent: 54.9 }))
       .toBe("INSUFFICIENT_HISTORY");
   });

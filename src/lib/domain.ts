@@ -11,6 +11,7 @@ import type {
   TransactionType,
 } from "./types";
 import { brusselsDayKey, GLOBAL_FIXTURE_WINDOW_DAYS, isFutureBrusselsKickoffWithinDays } from "./time";
+import { hasMinimumEuropeanTeamHistory } from "./european-history-policy";
 import { FIXED_STAKE_EUR } from "../../supabase/functions/_shared/moneyball-stake.ts";
 export { FIXED_STAKE_EUR };
 import { isEligibleApiFootballGlobalTargetCompetition, isEligibleApiFootballSeniorCompetition, isEligibleDomesticSeniorLeague } from "../../supabase/functions/_shared/domestic-league-scope.ts";
@@ -516,7 +517,11 @@ export function isCouponCandidate(prediction: Prediction, match: Match | undefin
       Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY || Number(prediction.probability) > 100) return false;
   if (String(match.status ?? "").toLowerCase() !== "scheduled") return false;
   if (!match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs) return false;
-  return hasSufficientPredictionEvidence(prediction) && prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
+  return hasMinimumEuropeanTeamHistory(
+    prediction.data_coverage?.["home_history_matches"],
+    prediction.data_coverage?.["away_history_matches"],
+  ) && hasSufficientPredictionEvidence(prediction) &&
+    prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
 }
 
 /** Candidate gate for the automatic generator: permit only provisional price/EV rejections,
@@ -539,7 +544,10 @@ export function isCouponCandidateForFreshQuote(
       Number(prediction.probability) <= CANDIDATE_MIN_PROBABILITY || Number(prediction.probability) > 100) return false;
   if (String(match.status ?? "").toLowerCase() !== "scheduled") return false;
   if (!match.kickoff_at || new Date(match.kickoff_at).getTime() <= nowMs) return false;
-  return hasSufficientPredictionEvidence(prediction) &&
+  return hasMinimumEuropeanTeamHistory(
+    prediction.data_coverage?.["home_history_matches"],
+    prediction.data_coverage?.["away_history_matches"],
+  ) && hasSufficientPredictionEvidence(prediction) &&
     prediction.selection !== "—" && isValidPick(prediction.market, prediction.selection);
 }
 
@@ -625,6 +633,10 @@ export function isEligibleCouponPrediction(
     && Number.isFinite(Number(prediction.probability))
     && Number(prediction.probability) > CANDIDATE_MIN_PROBABILITY
     && Number(prediction.probability) <= 100
+    && hasMinimumEuropeanTeamHistory(
+      prediction.data_coverage?.["home_history_matches"],
+      prediction.data_coverage?.["away_history_matches"],
+    )
     && hasSufficientPredictionEvidence(prediction);
 }
 
@@ -649,6 +661,13 @@ export function isEligibleCouponPredictionForFreshQuote(
     && Number.isFinite(Number(prediction.probability))
     && Number(prediction.probability) > CANDIDATE_MIN_PROBABILITY
     && Number(prediction.probability) <= 100
+    && ((allowGlobalAnalysis && (prediction.data_coverage?.["global_analysis_only"] === true ||
+        String(prediction.data_coverage?.["global_analysis_only"] ?? "").toLowerCase() === "true") &&
+        String(prediction.data_coverage?.["fixture_scope"] ?? "").toLowerCase() === "global") ||
+      hasMinimumEuropeanTeamHistory(
+        prediction.data_coverage?.["home_history_matches"],
+        prediction.data_coverage?.["away_history_matches"],
+      ))
     && hasSufficientPredictionEvidence(prediction, allowGlobalAnalysis);
 }
 

@@ -200,6 +200,10 @@ describe("independent GLOBAL coupon namespace and evidence gate", () => {
       },
     });
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote({
+      ...globalPrediction,
+      verdict: "WYBRANY",
+    }, true)).toBe(true); // GLOBAL keeps its separate four-match policy, not EUROPA's ten.
     expect(isCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(false);
     expect(isGlobalCouponCandidateForFreshQuote({
       ...globalPrediction,
@@ -1055,7 +1059,7 @@ describe("fresh bookmaker quote validation", () => {
 
 
 describe("prediction evidence and payout quote gates", () => {
-  it("requires provenance, coverage and three history matches per team or explicit market odds", () => {
+  it("requires provenance, coverage and ten prior matches per team for EUROPA coupon eligibility", () => {
     expect(hasSufficientPredictionEvidence(prediction("p","m1",82))).toBe(true);
     expect(hasSufficientPredictionEvidence(prediction("p","m1",82,{ data_coverage: { model_source_type:"BASELINE_ONLY", model_coverage:100, home_history_matches:10, away_history_matches:10 } }))).toBe(false);
     expect(hasSufficientPredictionEvidence(prediction("p","m1",82,{ data_coverage: { model_source_type:"PARTIAL_VERIFIED_HISTORY", model_coverage:54, home_history_matches:10, away_history_matches:10 } }))).toBe(false);
@@ -1080,8 +1084,17 @@ describe("prediction evidence and payout quote gates", () => {
     expect(hasSufficientPredictionEvidence(globalBetaOnly)).toBe(false);
     expect(isEligibleCouponPrediction(globalBetaOnly)).toBe(false);
     const marketConsensus = prediction("p","m1",95.4,{ data_source:"StrikerAPI_ODDS", confidence:"75.00", rationale:"Konsensus rynkowy z 7 znormalizowanych źródeł; oczekuje na kurs Bwin Belgium.", data_coverage:{books:7,normalised:true,competition:"Bundesliga"} });
+    // Generic provenance may be sufficient for display, but market consensus
+    // alone must not bypass the new EUROPA ten-match coupon history rule.
     expect(hasSufficientPredictionEvidence(marketConsensus)).toBe(true);
-    expect(isEligibleCouponPrediction(marketConsensus)).toBe(true);
+    expect(isEligibleCouponPrediction(marketConsensus)).toBe(false);
+    const marketConsensusWithHistory = prediction("p","m1",95.4,{
+      data_source:"StrikerAPI_ODDS",
+      confidence:"75.00",
+      rationale:"Konsensus rynkowy z 7 znormalizowanych źródeł; oczekuje na kurs Bwin Belgium.",
+      data_coverage:{books:7,normalised:true,competition:"Bundesliga",fixture_scope:"europe",home_history_matches:10,away_history_matches:10},
+    });
+    expect(isEligibleCouponPrediction(marketConsensusWithHistory)).toBe(true);
     expect(hasFreshConfirmedOdds(marketConsensus,Date.parse("2026-11-19T12:00:00.000Z"))).toBe(false);
     expect(hasSufficientPredictionEvidence(prediction("p","m1",95,{ data_source:"StrikerAPI_ODDS", confidence:"75.00", data_coverage:{books:2,normalised:true} }))).toBe(false);
     expect(hasSufficientPredictionEvidence(prediction("p","m1",82,{ data_source:"", rationale:"" }))).toBe(false);
@@ -1126,8 +1139,8 @@ describe("manual odds promotion", () => {
     data_coverage: {
       model_coverage: 60,
       model_source_type: "PARTIAL_VERIFIED_HISTORY",
-      home_history_matches: 4,
-      away_history_matches: 5,
+      home_history_matches: 10,
+      away_history_matches: 10,
       market_odds: false,
     },
   });
@@ -1147,10 +1160,11 @@ describe("manual odds promotion", () => {
     expect(canPromoteManualOdds({ ...eligible, confidence: null }, match("m1"), now, manualQuote)).toBe(true);
   });
 
-  it("allows confirmed market odds as the alternative to three-match history", () => {
-    const shortHistory = { ...eligible, data_coverage: { ...eligible.data_coverage, home_history_matches: 2, away_history_matches: 2 } };
-    expect(canPromoteManualOdds(shortHistory, match("m1"), now, manualQuote)).toBe(true);
+  it("does not allow confirmed market odds to replace the ten-match EUROPA history requirement", () => {
+    const shortHistory = { ...eligible, data_coverage: { ...eligible.data_coverage, home_history_matches: 9, away_history_matches: 10 } };
+    expect(canPromoteManualOdds(shortHistory, match("m1"), now, manualQuote)).toBe(false);
     expect(canPromoteManualOdds(shortHistory, match("m1"), now)).toBe(false);
+    expect(canPromoteManualOdds(eligible, match("m1"), now, manualQuote)).toBe(true);
   });
 
   it("rejects weak coverage, baseline-only, unapproved or stale quotes and other rejection reasons", () => {
@@ -1175,6 +1189,23 @@ describe("coupon candidates", () => {
     expect(isCouponCandidate(prediction("p", "m1", 65), match("m1"), now)).toBe(false);
     expect(isCouponCandidate(prediction("p", "m1", 65.1), match("m1"), now)).toBe(true);
   });
+  it("rejects European coupon candidates with only nine verified matches for either team", () => {
+    const nineHome = prediction("nine-home", "m1", 90, {
+      data_coverage: { model_source_type: "D1_VERIFIED_HISTORY_POISSON", model_coverage: 75, home_history_matches: 9, away_history_matches: 10 },
+    });
+    const nineAway = prediction("nine-away", "m2", 90, {
+      data_coverage: { model_source_type: "D1_VERIFIED_HISTORY_POISSON", model_coverage: 75, home_history_matches: 10, away_history_matches: 9 },
+    });
+    const tenEach = prediction("ten-each", "m3", 90, {
+      data_coverage: { model_source_type: "D1_VERIFIED_HISTORY_POISSON", model_coverage: 75, home_history_matches: 10, away_history_matches: 10 },
+    });
+    expect(isCouponCandidate(nineHome, match("m1"), now)).toBe(false);
+    expect(isCouponCandidateForFreshQuote(nineHome, match("m1"), now)).toBe(false);
+    expect(isCouponCandidate(nineAway, match("m2"), now)).toBe(false);
+    expect(isCouponCandidateForFreshQuote(nineAway, match("m2"), now)).toBe(false);
+    expect(isCouponCandidate(tenEach, match("m3"), now)).toBe(true);
+    expect(isCouponCandidateForFreshQuote(tenEach, match("m3"), now)).toBe(true);
+  });
   it("rejects ODRZUCONY predictions", () => {
     expect(isCouponCandidate(prediction("p", "m1", 90, { verdict: "ODRZUCONY" }), match("m1"), now)).toBe(false);
   });
@@ -1197,7 +1228,7 @@ describe("coupon candidates", () => {
     });
     const poorHistory = prediction("poor-history", "m4", 82, {
       verdict: "ODRZUCONY",
-      rejection_reason: "Za mało zweryfikowanej historii: wymagane minimum 4 mecze każdej drużyny.",
+      rejection_reason: "Za mało zweryfikowanej historii: wymagane minimum 10 meczów każdej drużyny.",
       data_coverage: { model_source_type: "D1_VERIFIED_HISTORY_POISSON", model_coverage: 30, home_history_matches: 2, away_history_matches: 3 },
     });
     expect(isCouponCandidateForFreshQuote(noOdds, match("m1"), now)).toBe(true);
@@ -1252,6 +1283,35 @@ describe("coupon persistence eligibility", () => {
     expect(isEligibleCouponPrediction(prediction("c", "m3", 90, { verdict: "ODRZUCONY" }))).toBe(false);
     expect(isEligibleCouponPrediction(prediction("d", "m4", 90, { settlement_status: "won" }))).toBe(false);
     expect(isEligibleCouponPrediction(prediction("e", "m5", 90, { probability: null }))).toBe(false);
+  });
+  it("does not allow a fresh-price retry to bypass the ten-match EUROPA history gate", () => {
+    const tooLittleHistory = prediction("nine-history", "m-nine", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      data_coverage: { fixture_scope: "europe", model_source_type: "D1_VERIFIED_HISTORY_POISSON", model_coverage: 80, home_history_matches: 9, away_history_matches: 10 },
+    });
+    const enoughHistory = prediction("ten-history", "m-ten", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+      data_coverage: { fixture_scope: "europe", model_source_type: "D1_VERIFIED_HISTORY_POISSON", model_coverage: 80, home_history_matches: 10, away_history_matches: 10 },
+    });
+    expect(isEligibleCouponPredictionForFreshQuote(tooLittleHistory)).toBe(false);
+    expect(isEligibleCouponPredictionForFreshQuote(enoughHistory)).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote(tooLittleHistory, true)).toBe(false);
+  });
+  it("rejects previously selected EUROPA predictions that predate the ten-match rule", () => {
+    const oldSelected = prediction("old-europe-pick", "m-old", 88, {
+      verdict: "WYBRANY",
+      data_coverage: {
+        fixture_scope: "europe",
+        model_source_type: "D1_VERIFIED_HISTORY_POISSON",
+        model_coverage: 90,
+        home_history_matches: 9,
+        away_history_matches: 10,
+      },
+    });
+    expect(isEligibleCouponPrediction(oldSelected)).toBe(false);
+    expect(isEligibleCouponPredictionForFreshQuote(oldSelected)).toBe(false);
   });
   it("allows only provisional odds/EV rejection at the server fresh-quote boundary", () => {
     expect(isEligibleCouponPredictionForFreshQuote(prediction("a", "m1", 82, {
