@@ -31,6 +31,7 @@ import type { Match } from "../../../../src/lib/types";
 import { addCalendarDaysToDayKey, brusselsDayKey, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
 import { getCouponEffectiveBrusselsDay } from "../../../../src/lib/coupon-date-filter";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
+import { isFreshManualCouponQuoteForKickoff } from "../../../../supabase/functions/_shared/coupon-quote-freshness";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
@@ -355,6 +356,7 @@ export default defineHandler(async (event) => {
     ).bind(user.id).all<Record<string, unknown>>();
     const priorMarketSelectionKeys = new Set<string>();
     const priorFixtureWildcardKeys = new Set<string>();
+    const priorFixtureKeys = new Set<string>();
     for (const row of priorLegRows.results ?? []) {
       const status = String(row["linked_coupon_status"] ?? "").toLowerCase();
       const active = ["pending", "open", "in_play"].includes(status);
@@ -373,6 +375,7 @@ export default defineHandler(async (event) => {
         String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO GLOBAL ");
       if (priorGlobal !== (input.options.scanScope === "global")) continue;
       const fixtureKey = scopedFixtureKey(row as unknown as Match, input.options.scanScope);
+      if (input.options.scanScope === "europe") priorFixtureKeys.add(fixtureKey);
       const market = row["prior_prediction_type"];
       const selection = row["prior_pick"];
       const marketSelectionKey = europeanFixtureMarketSelectionKey(fixtureKey, market, selection);
@@ -397,6 +400,32 @@ export default defineHandler(async (event) => {
           error: "DUPLICATE_EUROPEAN_MATCH",
           message: "Każdy pojedynczy kupon może zawierać tylko jeden typ z danego meczu.",
         }, 409);
+      }
+    }
+
+    // EUROPA reserves a fixture across the entire daily package, not merely
+    // one exact market/selection. This is enforced server-side across all
+    // coupons in this request and coupons already saved for the target day.
+    if (input.options.scanScope === "europe") {
+      const requestedFixtureKeys = new Set<string>();
+      for (const couponPredictionIds of input.coupons) {
+        for (const predictionId of couponPredictionIds) {
+          const prediction = predictionById.get(predictionId);
+          const match = prediction ? matchById.get(prediction.match_id) : null;
+          if (!prediction || !match) continue;
+          const fixtureKey = scopedFixtureKey(match as unknown as Match, "europe");
+          if (priorFixtureKeys.has(fixtureKey) || requestedFixtureKeys.has(fixtureKey)) {
+            return jsonResponse({
+              ok: false,
+              error: "DUPLICATE_EUROPEAN_MATCH",
+              match_id: match.id,
+              prediction_id: prediction.id,
+              match_reason: "FIXTURE_ALREADY_RESERVED_IN_DAILY_PACKAGE",
+              message: "Mecz może wystąpić tylko raz w całym dziennym pakiecie EUROPA, niezależnie od rynku.",
+            }, 409);
+          }
+          requestedFixtureKeys.add(fixtureKey);
+        }
       }
     }
 
@@ -472,6 +501,7 @@ export default defineHandler(async (event) => {
             prediction.market,
             prediction.selection,
             couponMarketCalibration,
+            input.options.scanScope === "europe" ? match?.competition ?? null : null,
           )
         : {
             model_probability: Number(prediction.probability),
@@ -510,9 +540,10 @@ export default defineHandler(async (event) => {
       const manualQuoteIsCurrent = isManualSource
         && hasFreshConfirmedOdds(prediction as never, nowMs)
         && !!coverage
-        && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs);
+        && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs)
+        && (input.options.scanScope !== "europe" || isFreshManualCouponQuoteForKickoff(coverage["odds_captured_at"], String(match?.kickoff_at ?? ""), nowMs));
       const decisionQuote = selectFreshDecisionQuoteForCoupon(
-        prediction,
+        { ...prediction, kickoff_at: input.options.scanScope === "europe" ? match?.kickoff_at ?? null : null },
         calibrationDecision.effective_probability,
         nowMs,
         minimumExpectedValue,
