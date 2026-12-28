@@ -292,10 +292,10 @@ export function assessFreshCouponDecisionCandidate(
     };
   }
   // Separate missing/stale prices from fresh prices that fail the coupon EV
-  // gate. The -100% floor is diagnostic only; final eligibility still uses the
-  // unchanged +3%/+5% policy below.
+  // gate. A 0% diagnostic floor returns the best fresh quote even when no price
+  // is +EV; final eligibility still uses the unchanged +3%/+5% policy below.
   const anyFreshQuote = selectFreshDecisionQuoteForCoupon(
-    prediction, probability, nowMs, -1, 1,
+    prediction, probability, nowMs, 0, 1,
   );
   if (!anyFreshQuote) {
     return {
@@ -304,7 +304,7 @@ export function assessFreshCouponDecisionCandidate(
     };
   }
   const quoteAtMinimumOdds = selectFreshDecisionQuoteForCoupon(
-    prediction, probability, nowMs, -1, minimumOdds,
+    prediction, probability, nowMs, 0, minimumOdds,
   );
   if (couponType === "MAIN" && (!quoteAtMinimumOdds || Number(quoteAtMinimumOdds.odds) + Number.EPSILON < minimumOdds)) {
     const odds = Number(anyFreshQuote.odds);
