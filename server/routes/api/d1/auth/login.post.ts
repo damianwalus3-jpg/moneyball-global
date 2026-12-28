@@ -7,6 +7,7 @@ import {
   parseJson,
   validOrigin,
   verifyPassword,
+  hashPassword,
   OWNER_KEY_AUTH_MARKER,
 } from "../../../../utils/d1-auth";
 
@@ -72,10 +73,36 @@ export default defineHandler(async (event) => {
   }
 
   if (!(await verifyPassword(password, user.password_hash, user.password_salt))) {
-    return jsonResponse({
-      ok: false,
-      error: isEphemeralProbe ? "SYNTHETIC_PROBE_PASSWORD_HASH_MISMATCH" : "INVALID_CREDENTIALS",
-    }, 401);
+    if (isEphemeralProbe) {
+      try {
+        const workerDerived = await hashPassword(password, user.password_salt);
+        const derivedMatchesStored = workerDerived.password_hash === user.password_hash;
+        console.error("[d1-auth-login] synthetic_probe_crypto_diagnostic", JSON.stringify({
+          derivedMatchesStored,
+          storedHashLength: user.password_hash.length,
+          workerHashLength: workerDerived.password_hash.length,
+          saltLength: user.password_salt.length,
+          passwordLength: password.length,
+        }));
+        return jsonResponse({
+          ok: false,
+          error: derivedMatchesStored
+            ? "SYNTHETIC_PROBE_VERIFY_COMPARE_MISMATCH"
+            : "SYNTHETIC_PROBE_WORKER_DERIVATION_MISMATCH",
+          diagnostic: {
+            derivedMatchesStored,
+            storedHashLength: user.password_hash.length,
+            workerHashLength: workerDerived.password_hash.length,
+            saltLength: user.password_salt.length,
+            passwordLength: password.length,
+          },
+        }, 401);
+      } catch (error) {
+        console.error("[d1-auth-login] synthetic_probe_crypto_diagnostic_failed", error instanceof Error ? error.name : "UnknownError");
+        return jsonResponse({ ok: false, error: "SYNTHETIC_PROBE_WORKER_DERIVATION_ERROR" }, 401);
+      }
+    }
+    return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
   }
 
   try {
