@@ -632,6 +632,7 @@ function Mecze(){
  const autoEuropeHistoryAttemptedSlot=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedData=useRef<Map<string,string>>(new Map());
+ const autoCouponFailedEvidenceRetrySkipped=useRef<Set<string>>(new Set());
  const autoCouponEvidenceRefreshAttemptedAt=useRef<number>(0);
  const autoCouponInFlight=useRef(false);
  const [couponGenerationReport,setCouponGenerationReport]=useState<StoredAutomaticCouponReport|null>(null);
@@ -842,7 +843,23 @@ async function importGlobalG3ManualCsv(){
    // optional refresh so a 15-minute query refetch cannot repeat identical work.
    if(autoCouponAttemptedData.current.get(attemptKey)===sourceFingerprint)return;
    let evidenceRefresh:D1EuropeanCouponEvidenceRefreshResult|undefined;
-   if(shouldRefreshEuropeanCouponEvidence({refreshEnabled:refreshEvidence,scope,scanRunId,bootstrapG6,targetDate,today})){
+   let evidenceRefreshEnabled=refreshEvidence;
+   // A previous page session may have stored the generic refresh failure. On
+   // the first retry for that same scan, use its already committed scan output
+   // and do not immediately repeat the same heavy endpoint. Once a report is
+   // saved successfully, later changed evidence may refresh normally.
+   if(evidenceRefreshEnabled&&scope==="europe"&&scanRunId&&targetDate===today&&
+      !autoCouponFailedEvidenceRetrySkipped.current.has(scanRunId)){
+    try{
+     const raw=window.localStorage.getItem(AUTOMATIC_COUPON_REPORT_KEY(scope,targetDate));
+     const previous=raw?JSON.parse(raw) as StoredAutomaticCouponReport:null;
+     if(previous?.scan_run_id===scanRunId&&previous.error?.includes("EUROPA_EVIDENCE_REFRESH_FAILED")){
+      autoCouponFailedEvidenceRetrySkipped.current.add(scanRunId);
+      evidenceRefreshEnabled=false;
+     }
+    }catch{/* A malformed local report must not affect evidence eligibility. */}
+   }
+   if(shouldRefreshEuropeanCouponEvidence({refreshEnabled:evidenceRefreshEnabled,scope,scanRunId,bootstrapG6,targetDate,today})){
     evidenceRefresh=await refreshD1EuropeanCouponEvidence(scanRunId);
     if(evidenceRefresh.predictions_refreshed>0||evidenceRefresh.predictions_created>0){
      await client.invalidateQueries({queryKey:["live-d1-match-page"]});
