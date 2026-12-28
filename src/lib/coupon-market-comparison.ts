@@ -2,12 +2,14 @@ import {
   isFreshConfirmedProviderQuote,
   type ProviderOddsQuote,
 } from "../../supabase/functions/_shared/provider-odds-validation";
+import { isFreshCouponQuoteForKickoff } from "../../supabase/functions/_shared/coupon-quote-freshness";
 
 export interface CouponMarketComparisonPrediction {
   id?: string;
   match_id: string;
   market: string;
   selection: string;
+  kickoff_at?: string | null;
   data_coverage?: Record<string, unknown> | string | null;
 }
 
@@ -120,7 +122,12 @@ function quoteOptionsForPrediction(
       provider_polled_at: row["provider_polled_at"],
       price_timestamp: row["price_timestamp"],
     };
-    return quote.id && isFreshConfirmedProviderQuote(quote, nowMs) ? [quote] : [];
+    const captureTime = Date.parse(String(quote.captured_at ?? ""));
+    const kickoffAt = String(prediction.kickoff_at ?? "").trim();
+    const isFresh = kickoffAt && Number.isFinite(captureTime)
+      ? isFreshCouponQuoteForKickoff(quote, kickoffAt, captureTime)
+      : isFreshConfirmedProviderQuote(quote, nowMs);
+    return quote.id && isFresh ? [quote] : [];
   });
 }
 
