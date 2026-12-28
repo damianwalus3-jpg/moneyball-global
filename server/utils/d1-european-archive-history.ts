@@ -186,7 +186,7 @@ function archiveHistorySql(
   const safeMaxMatches = Number.isSafeInteger(maxMatchesPerTeam) ? Math.max(1, Math.min(80, maxMatchesPerTeam)) : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM;
   const countryPlaceholders = Array.from({ length: countryCount }, () => "?").join(",");
   const publicResults = includeGlobalPublicResults
-    ? "UNION ALL " +
+    ? " UNION ALL " +
       "SELECT -1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
