@@ -128,6 +128,19 @@ describe("D1 read client", () => {
     );
   });
 
+  it("identifies the D1 endpoint when a server returns an unclassified 503", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: false }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }),
+    ));
+
+    await expect(fetchD1MatchPage("2026-12-29")).rejects.toThrow(
+      "Operacja MONEYBALL D1 nie powiodła się (503) [endpoint=/api/d1/matches]",
+    );
+  });
+
   it("loads the requested calendar date from D1 matches without using today's cache key", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ ok: true, date: "2026-12-29", matches: [], predictions: [], latest_scan: null, api_football_configured: true }), {
