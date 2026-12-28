@@ -120,7 +120,9 @@ interface ApiFootballOddsCursor {
 }
 
 function oddsCursorStorageKey(scope: ApiFootballScanScope = "europe"): string {
-  return scope === "global" ? API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY : API_FOOTBALL_ODDS_CURSOR_KEY;
+  if (scope === "global") return API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY;
+  if (scope === "europe_tomorrow") return API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY;
+  return API_FOOTBALL_ODDS_CURSOR_KEY;
 }
 
 function readApiFootballOddsCursor(scope: ApiFootballScanScope = "europe"): ApiFootballOddsCursor | null {
@@ -1858,7 +1860,7 @@ function getFixtureOddsProbeCandidates(
         !["NS", "TBD"].includes(status)) return [];
     const existing = existingByFixture.get(String(id));
     const update = existing?.updateMs ?? null;
-    const hasUsableOdds = scanScope === "europe"
+    const hasUsableOdds = scanScope !== "global"
       ? existing?.hasSupportedMarketQuote === true
       : existing?.hasBookmakers === true;
     const fresh = hasUsableOdds && update != null &&
