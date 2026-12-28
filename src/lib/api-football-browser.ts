@@ -3,6 +3,7 @@ import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geog
 import { validateApiFootballPaginationPage } from "./api-football-pagination";
 
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
+import { hasSupportedApiFootballMarketQuote } from "./api-football-odds-mapping";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
 const API_BASE = "https://v3.football.api-sports.io";
@@ -1132,6 +1133,7 @@ async function fetchAllBookmakerOdds(
       key, date, fixtures, odds, account, remaining, requestsMade,
       scanScope === "global" ? MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN : MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
       scanScope === "global" ? getGlobalTeamHistoryRequestIntervalMs(account.plan) : API_REQUEST_MIN_INTERVAL_MS,
+      scanScope,
     );
     Object.assign(fixtureProbes, probed.stats);
     requestsMade += probed.requestsMade;
@@ -1143,12 +1145,13 @@ async function fetchAllBookmakerOdds(
       key, date, fixtures, odds, account, remaining, requestsMade,
       MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN,
       getGlobalTeamHistoryRequestIntervalMs(account.plan),
+      scanScope,
     );
     Object.assign(fixtureProbes, probed.stats);
     requestsMade += probed.requestsMade;
     odds.push(...probed.odds);
   } else {
-    fixtureProbes.candidates = getFixtureOddsProbeCandidates(fixtures, odds).length;
+    fixtureProbes.candidates = getFixtureOddsProbeCandidates(fixtures, odds, Date.now(), scanScope).length;
     fixtureProbes.deferred_for_pagination = fixtureProbes.candidates;
   }
 
@@ -1809,17 +1812,36 @@ function getFixtureOddsProbeCandidates(
   fixtures: Array<Record<string, unknown>>,
   existingOdds: Array<Record<string, unknown>>,
   nowMs = Date.now(),
+  scanScope: ApiFootballScanScope = "europe",
 ): Array<{ id: number; date: string }> {
-  const existingByFixture = new Map<string, Record<string, unknown>>();
+  // Consider only the newest provider update for each fixture. Some pages can
+  // split equal-timestamp bookmaker groups, so combine market presence only
+  // within that exact update snapshot.
+  const existingByFixture = new Map<string, {
+    updateMs: number | null;
+    hasBookmakers: boolean;
+    hasSupportedMarketQuote: boolean;
+  }>();
   for (const item of existingOdds) {
     const fixture = asFixtureRecord(item["fixture"]) ? item["fixture"] : {};
     const id = String(fixture["id"] ?? "");
     if (!id) continue;
+    const parsedUpdate = Date.parse(String(item["update"] ?? ""));
+    const incomingUpdate = Number.isFinite(parsedUpdate) ? parsedUpdate : null;
+    const bookmakers = Array.isArray(item["bookmakers"]) ? item["bookmakers"] as unknown[] : [];
+    const incomingHasBookmakers = bookmakers.length > 0;
+    const incomingHasSupportedQuote = hasSupportedApiFootballMarketQuote(item);
     const current = existingByFixture.get(id);
-    const currentUpdate = Date.parse(String(current?.["update"] ?? ""));
-    const incomingUpdate = Date.parse(String(item["update"] ?? ""));
-    if (!current || (Number.isFinite(incomingUpdate) && (!Number.isFinite(currentUpdate) || incomingUpdate > currentUpdate))) {
-      existingByFixture.set(id, item);
+    if (!current || (incomingUpdate != null &&
+        (current.updateMs == null || incomingUpdate > current.updateMs))) {
+      existingByFixture.set(id, {
+        updateMs: incomingUpdate,
+        hasBookmakers: incomingHasBookmakers,
+        hasSupportedMarketQuote: incomingHasSupportedQuote,
+      });
+    } else if (incomingUpdate === current.updateMs) {
+      current.hasBookmakers ||= incomingHasBookmakers;
+      current.hasSupportedMarketQuote ||= incomingHasSupportedQuote;
     }
   }
 
@@ -1834,9 +1856,11 @@ function getFixtureOddsProbeCandidates(
         !Number.isFinite(kickoff) || kickoff <= nowMs ||
         !["NS", "TBD"].includes(status)) return [];
     const existing = existingByFixture.get(String(id));
-    const bookmakers = Array.isArray(existing?.["bookmakers"]) ? existing["bookmakers"] as unknown[] : [];
-    const update = Date.parse(String(existing?.["update"] ?? ""));
-    const fresh = bookmakers.length > 0 && Number.isFinite(update) &&
+    const update = existing?.updateMs ?? null;
+    const hasUsableOdds = scanScope === "europe"
+      ? existing?.hasSupportedMarketQuote === true
+      : existing?.hasBookmakers === true;
+    const fresh = hasUsableOdds && update != null &&
       update <= nowMs && nowMs - update <= MAX_FRESH_BOOKMAKER_ODDS_AGE_MS;
     if (fresh) return [];
     return [{ id, date: String(fixture["date"] ?? "") }];
@@ -1902,13 +1926,14 @@ async function fetchFixtureOddsProbes(
   requestsAlreadyMade: number,
   maxProbes = MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
   requestIntervalMs = API_REQUEST_MIN_INTERVAL_MS,
+  scanScope: ApiFootballScanScope = "europe",
 ): Promise<{
   odds: Array<Record<string, unknown>>;
   requestsMade: number;
   stats: ApiFootballFixtureOddsProbeStats;
 }> {
   const nowMs = Date.now();
-  const candidates = getFixtureOddsProbeCandidates(fixtures, existingOdds, nowMs);
+  const candidates = getFixtureOddsProbeCandidates(fixtures, existingOdds, nowMs, scanScope);
   const stats: ApiFootballFixtureOddsProbeStats = {
     candidates: candidates.length, attempted: 0, returned: 0, empty: 0,
     bookmaker_rows: 0, pages_fetched: 0, pages_total: 0,

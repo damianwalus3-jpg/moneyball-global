@@ -34,6 +34,7 @@ import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../..
 import { importD1PropLineOdds, type PropLineImportStats } from "../../../../utils/d1-propline-import";
 import { readD1ApiFootballCircuitBreaker } from "../../../../utils/d1-api-football-circuit-breaker";
 import { GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN, groupUpcomingGlobalOddsFixtures } from "../../../../utils/d1-global-worker-odds-window";
+import { mapApiFootballOddsSelection } from "../../../../../src/lib/api-football-odds-mapping";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -55,12 +56,7 @@ function dayKey(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Bruss
 function clean(s:string){return s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&nbsp;/g," ").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();}
 function teamKey(v:unknown){return String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\b(fc|cf|sc|ac|afc|club)\b/g," ").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");}
 function mapMarket(bet:Record<string,unknown>,v:Record<string,unknown>){
-  const m=teamKey(bet["name"]),label=teamKey(v["value"]);
-  if(m==="match winner"){const pick=label==="home"?"1":label==="draw"?"X":label==="away"?"2":null;return pick?{market:"1X2",selection:pick}:null;}
-  if(m==="double chance"){const compact=label.replace(/\s+/g,"");const pick=compact==="homedraw"?"1X":compact==="drawaway"?"X2":compact==="homeaway"?"12":null;return pick?{market:"DOUBLE_CHANCE",selection:pick}:null;}
-  if(m==="both teams score"){const pick=label==="yes"?"BTTS_YES":label==="no"?"BTTS_NO":null;return pick?{market:"GOALS",selection:pick}:null;}
-  if(m==="goals over under"||m==="over under"){const raw=String(v["value"]??""),dir=/^over\b/i.test(raw)?"OVER":/^under\b/i.test(raw)?"UNDER":null;const line=(raw.match(/([0-9]+(?:[.,][0-9]+)?)/)??[])[1]?.replace(",",".");return dir&&["1.5","2.5","3.5"].includes(line??"")?{market:"GOALS",selection:dir+"_"+line}:null;}
-  return null;
+  return mapApiFootballOddsSelection(bet["name"],v["value"]);
 }
 async function readFixturesForDay(
   queryDay:string,

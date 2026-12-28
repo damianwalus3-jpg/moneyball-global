@@ -1425,6 +1425,105 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
+  it("re-probes a future fixture when a fresh bookmaker update contains only unsupported markets", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = brusselsDateKey();
+    const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(820, "England", "Premier League", "Chelsea", "Aston Villa"),
+      fixture: { id: 820, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    const recentUnsupportedOdds = response({
+      errors: [],
+      response: [{
+        fixture: { id: 820, date: futureKickoff },
+        teams: { home: { name: "Chelsea" }, away: { name: "Aston Villa" } },
+        update: new Date().toISOString(),
+        bookmakers: [{
+          id: 3,
+          name: "Bet365",
+          bets: [{ id: 6, name: "Asian Handicap", values: [{ value: "Home -0.75", odd: "1.90" }] }],
+        }],
+      }],
+      paging: { current: 1, total: 1 },
+    });
+    const targetedOdds = response({
+      errors: [],
+      response: [{
+        fixture: { id: 820, date: futureKickoff },
+        teams: { home: { name: "Chelsea" }, away: { name: "Aston Villa" } },
+        update: new Date().toISOString(),
+        bookmakers: [{
+          id: 3,
+          name: "Bet365",
+          bets: [{ id: 1, name: "Match Winner", values: [{ value: "Home", odd: "2.05" }] }],
+        }],
+      }],
+      paging: { current: 1, total: 1 },
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1820, "Premier League", "England")], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(recentUnsupportedOdds)
+      .mockResolvedValueOnce(targetedOdds)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(date, KEY);
+
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/odds?date=");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/odds?fixture=820");
+    expect(result.api_football_odds_fixture_probes).toMatchObject({
+      candidates: 1,
+      attempted: 1,
+      returned: 1,
+      bookmaker_rows: 1,
+    });
+    expect(result.api_football_odds_complete).toBe(true);
+    expect(JSON.stringify(result)).not.toContain(KEY);
+  });
+
+  it("does not re-probe when the newest fresh snapshot contains a supported market price", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = brusselsDateKey();
+    const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(821, "England", "Premier League", "Chelsea", "Aston Villa"),
+      fixture: { id: 821, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    const recentSupportedOdds = response({
+      errors: [],
+      response: [{
+        fixture: { id: 821, date: futureKickoff },
+        teams: { home: { name: "Chelsea" }, away: { name: "Aston Villa" } },
+        update: new Date().toISOString(),
+        bookmakers: [{
+          id: 3,
+          name: "Bet365",
+          bets: [{ id: 1, name: "Match Winner", values: [{ value: "Home", odd: "2.05" }] }],
+        }],
+      }],
+      paging: { current: 1, total: 1 },
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1821, "Premier League", "England")], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(recentSupportedOdds)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(date, KEY);
+
+    expect(fetchMock.mock.calls.some(call => String(call[0]).includes("/odds?fixture=821"))).toBe(false);
+    expect(result.api_football_odds_fixture_probes).toMatchObject({
+      candidates: 0,
+      attempted: 0,
+    });
+    expect(result.api_football_odds_complete).toBe(true);
+  });
+
   it("does not probe a fixture when the league explicitly says odds are unavailable", async () => {
     saveBrowserApiFootballKey(KEY);
     const date = brusselsDateKey();
