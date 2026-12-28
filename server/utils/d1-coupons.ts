@@ -12,6 +12,7 @@ export interface MoneyballCouponCreateRequest {
     notes?: string | null;
     targetLegs: 1 | 3;
     scanScope: "europe" | "global";
+    targetDate?: string;
     bootstrapG6?: boolean;
   };
 }
@@ -159,6 +160,18 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   if (scanScope !== "europe" && scanScope !== "global") {
     throw new Error("Nieprawidłowy zakres kuponu.");
   }
+  const targetDateValue = opts["targetDate"];
+  let targetDate: string | undefined;
+  if (targetDateValue != null) {
+    if (typeof targetDateValue !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(targetDateValue)) {
+      throw new Error("Nieprawidłowa data docelowa kuponu.");
+    }
+    const targetDateParsed = new Date(targetDateValue + "T00:00:00.000Z");
+    if (!Number.isFinite(targetDateParsed.getTime()) || targetDateParsed.toISOString().slice(0, 10) !== targetDateValue) {
+      throw new Error("Nieprawidłowa data docelowa kuponu.");
+    }
+    targetDate = targetDateValue;
+  }
   const bootstrapValue = opts["bootstrapG6"];
   if (bootstrapValue != null && typeof bootstrapValue !== "boolean") {
     throw new Error("Nieprawidłowy tryb kuponu kontrolnego G6.");
@@ -227,6 +240,7 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
       notes,
       targetLegs,
       scanScope,
+      ...(targetDate ? { targetDate } : {}),
       ...(bootstrapG6 ? { bootstrapG6: true } : {}),
     },
   };

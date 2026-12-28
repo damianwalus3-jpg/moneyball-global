@@ -13,7 +13,7 @@ import {
 } from "../../../utils/d1-coupon-page";
 import { D1_QUERY_CHUNK_SIZE } from "../../../utils/d1-query-chunk";
 import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
-import { brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
+import { addCalendarDaysToDayKey, brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
 import type { Gender } from "../../../../src/lib/types";
 
 // Every IN query also binds owner_id, so the ID chunk must leave one slot free.
@@ -96,20 +96,20 @@ export default defineHandler(async (event) => {
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
     const day = brusselsDayKey(new Date());
-    const [year = 1970, month = 1, date = 1] = day.split("-").map(Number);
-    const nextDay = new Date(Date.UTC(year, month - 1, date + 1)).toISOString().slice(0, 10);
+    const tomorrow = addCalendarDaysToDayKey(day, 1);
+    const dayAfterTomorrow = addCalendarDaysToDayKey(day, 2);
     const from = brusselsInputToISO(day + "T00:00");
-    const to = brusselsInputToISO(nextDay + "T00:00");
+    const to = brusselsInputToISO(dayAfterTomorrow + "T00:00");
     if (!from || !to) {
       return jsonResponse({ ok: false, error: "BRUSSELS_DAY_RANGE_INVALID" }, 503);
     }
 
     const [matchesResult, couponsResult, legsResult, couponLedgerResult] = await Promise.all([
-      atStage("load_today_matches", db.prepare(
+      atStage("load_today_and_tomorrow_matches", db.prepare(
         "SELECT * FROM matches WHERE owner_id = ? AND " +
-          "((kickoff_at >= ? AND kickoff_at < ?) OR (kickoff_at IS NULL AND kickoff_date = ?)) " +
+          "((kickoff_at >= ? AND kickoff_at < ?) OR (kickoff_at IS NULL AND kickoff_date BETWEEN ? AND ?)) " +
           "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC",
-      ).bind(user.id, from, to, day).all<Record<string, unknown>>()),
+      ).bind(user.id, from, to, day, tomorrow).all<Record<string, unknown>>()),
       atStage("load_coupons", db.prepare(
         "SELECT * FROM coupons WHERE owner_id = ? ORDER BY created_at DESC",
       ).bind(user.id).all<Record<string, unknown>>()),
@@ -127,6 +127,8 @@ export default defineHandler(async (event) => {
       ).bind(user.id).all<D1CouponLedgerAggregate>()),
     ]);
 
+    // The coupon generator needs both today's and tomorrow's fixtures so it can
+    // validate either target date. The Matches page keeps its own date-scoped read.
     const todayMatches = (matchesResult.results ?? []).filter((row) =>
       isEligibleEuropeanMatch({
         country: typeof row["country"] === "string" ? row["country"] : null,

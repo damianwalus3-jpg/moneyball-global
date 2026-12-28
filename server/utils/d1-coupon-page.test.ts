@@ -168,6 +168,37 @@ describe("D1 coupon-page assembly", () => {
     expect(page.results[0]?.settled_at).toBe("2026-12-16T20:00:00.000Z");
   });
 
+  it("includes tomorrow fixture predictions in the coupon candidate page beside today's matches", () => {
+    const tomorrowMatch = {
+      ...match,
+      id: "match-tomorrow",
+      external_id: "fixture-tomorrow",
+      home_team: "Liverpool",
+      away_team: "Everton",
+      kickoff_at: "2026-12-17T19:00:00.000Z",
+      kickoff_date: "2026-12-17",
+    };
+    const tomorrowPrediction = {
+      ...prediction,
+      id: "prediction-tomorrow",
+      match_id: "match-tomorrow",
+      created_at: "2026-12-16T08:30:00.000Z",
+    };
+
+    const page = buildD1CouponPageData({
+      todayMatches: [match, tomorrowMatch],
+      historicalMatches: [],
+      linkedPredictions: [],
+      todayPredictions: [prediction, tomorrowPrediction],
+      coupons: [],
+      legs: [],
+      results: [],
+    });
+
+    expect(page.matches.map((item) => item.id)).toEqual(["match-1", "match-tomorrow"]);
+    expect(page.predictions.map((item) => item.id)).toEqual(["prediction-1", "prediction-tomorrow"]);
+  });
+
   it("parses serialized JSON coverage and boolean values from SQLite rows", () => {
     const row = normalizeD1Prediction(prediction);
     expect(row.data_coverage).toEqual({ books: 3, model_coverage: 72 });

@@ -26,10 +26,10 @@ import {
   isEligibleCouponPredictionForFreshQuote,
   isEligibleEuropeanMatch,
   isFinishedStatus,
-  isKickoffToday,
 } from "../../../../src/lib/domain";
 import type { Match } from "../../../../src/lib/types";
-import { brusselsDayKey, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
+import { addCalendarDaysToDayKey, brusselsDayKey, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
+import { getCouponEffectiveBrusselsDay } from "../../../../src/lib/coupon-date-filter";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
@@ -207,6 +207,16 @@ export default defineHandler(async (event) => {
       }, 409);
     }
 
+    const todayKey = brusselsDayKey(new Date());
+    const tomorrowKey = addCalendarDaysToDayKey(todayKey, 1);
+    const targetDateKey = input.options.targetDate ?? todayKey;
+    if (input.options.scanScope === "global" && targetDateKey !== todayKey) {
+      return jsonResponse({ ok: false, error: "GLOBAL_TARGET_DATE_NOT_SUPPORTED" }, 400);
+    }
+    if (input.options.scanScope === "europe" && targetDateKey !== todayKey && targetDateKey !== tomorrowKey) {
+      return jsonResponse({ ok: false, error: "COUPON_TARGET_DATE_OUT_OF_RANGE" }, 400);
+    }
+
     const existingRequest = await db.prepare(
       "SELECT coupon_ids FROM moneyball_coupon_requests WHERE owner_id = ? AND request_id = ? LIMIT 1",
     ).bind(user.id, input.request_id).first<{ coupon_ids: string }>();
@@ -263,7 +273,7 @@ export default defineHandler(async (event) => {
     }
 
     if (input.options.couponType === "TADZIA") {
-      const tadziaDayKey = brusselsDayKey(new Date());
+      const tadziaDayKey = targetDateKey;
       const requiredRequestId = dailyCouponPackageRequestId(tadziaDayKey, "TADZIA", 0, input.options.scanScope);
       if (input.request_id !== requiredRequestId) {
         return jsonResponse({ ok: false, error: "TADZIA_DAILY_IDEMPOTENCY_REQUIRED" }, 409);
@@ -272,7 +282,7 @@ export default defineHandler(async (event) => {
         "SELECT created_at, notes FROM coupons WHERE owner_id = ? AND UPPER(TRIM(COALESCE(coupon_type, ''))) = 'TADZIA'",
       ).bind(user.id).all<{ created_at: string; notes: string | null }>();
       if ((existingTadzia.results ?? []).some((row) =>
-        brusselsDayKey(String(row.created_at ?? "")) === tadziaDayKey &&
+        getCouponEffectiveBrusselsDay({ created_at: row.created_at, notes: row.notes }) === tadziaDayKey &&
         (String(row.notes ?? "").includes("GLOBAL_COUPON_SCOPE_V1") === (input.options.scanScope === "global"))
       )) {
         return jsonResponse({
@@ -343,18 +353,22 @@ export default defineHandler(async (event) => {
         "JOIN matches m ON m.id = l.match_id AND m.owner_id = l.owner_id " +
         "WHERE l.owner_id = ?",
     ).bind(user.id).all<Record<string, unknown>>();
-    const todayKey = brusselsDayKey(new Date(nowMs));
     const priorMarketSelectionKeys = new Set<string>();
     const priorFixtureWildcardKeys = new Set<string>();
     for (const row of priorLegRows.results ?? []) {
       const status = String(row["linked_coupon_status"] ?? "").toLowerCase();
       const active = ["pending", "open", "in_play"].includes(status);
-      const automaticToday = String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO ") &&
-        brusselsDayKey(String(row["linked_coupon_created_at"] ?? "")) === todayKey;
+      const linkedName = String(row["linked_coupon_name"] ?? "");
+      const automaticForTargetDay = linkedName.startsWith("MONEYBALL AUTO ") &&
+        getCouponEffectiveBrusselsDay({
+          created_at: String(row["linked_coupon_created_at"] ?? ""),
+          notes: String(row["linked_coupon_notes"] ?? ""),
+        }) === targetDateKey;
+      const kickoffMs = Date.parse(String(row["kickoff_at"] ?? ""));
       const priorKickoffIsInScopeWindow = input.options.scanScope === "global"
         ? isFutureBrusselsKickoffWithinDays(String(row["kickoff_at"] ?? ""), nowMs)
-        : isKickoffToday(String(row["kickoff_at"] ?? ""), nowMs);
-      if (!(active || automaticToday) || !priorKickoffIsInScopeWindow) continue;
+        : Number.isFinite(kickoffMs) && brusselsDayKey(new Date(kickoffMs)) === targetDateKey;
+      if (!(active || automaticForTargetDay) || !priorKickoffIsInScopeWindow) continue;
       const priorGlobal = String(row["linked_coupon_notes"] ?? "").includes("GLOBAL_COUPON_SCOPE_V1") ||
         String(row["linked_coupon_name"] ?? "").startsWith("MONEYBALL AUTO GLOBAL ");
       if (priorGlobal !== (input.options.scanScope === "global")) continue;
@@ -434,8 +448,8 @@ export default defineHandler(async (event) => {
             ? "KICKOFF_MISSING_OR_INVALID"
             : !(input.options.scanScope === "global"
               ? isFutureBrusselsKickoffWithinDays(match.kickoff_at, nowMs)
-              : isKickoffToday(match.kickoff_at, nowMs))
-              ? (input.options.scanScope === "global" ? "GLOBAL_KICKOFF_OUTSIDE_WINDOW" : "NOT_TODAY_IN_BRUSSELS")
+              : brusselsDayKey(new Date(kickoffMs)) === targetDateKey)
+              ? (input.options.scanScope === "global" ? "GLOBAL_KICKOFF_OUTSIDE_WINDOW" : targetDateKey === todayKey ? "NOT_TODAY_IN_BRUSSELS" : "NOT_TARGET_DATE_IN_BRUSSELS")
               : kickoffMs <= nowMs
                 ? "KICKOFF_NOT_IN_FUTURE"
                 : isFinishedStatus(match.status)
@@ -682,6 +696,7 @@ export default defineHandler(async (event) => {
           : "EUROPA_PRICE_SNAPSHOT_V1: the saved coupon leg uses the exact bookmaker price selected by its scan.",
         input.options.bootstrapG6 === true ? "GLOBAL_G6_BOOTSTRAP_V1: one-off, single-leg virtual MAIN coupon created only after G3 PASS and live G4 PASS; ordinary GLOBAL generation remains closed until G6 PASS." : "",
         input.options.notes?.trim() ?? "",
+        "COUPON_TARGET_DATE_V1:" + targetDateKey,
         "EV i łączne P kuponu liczone po korekcie historycznej wiarygodności rynku; źródłowe P prognozy pozostaje niezmienione.",
         calibrationEvidence ? "COUPON_MARKET_CALIBRATION_V1: " + calibrationEvidence : "",
         "Kursy użyte przez kompletny skan i zamrożone przy zapisie kuponu: " + quoteEvidence,
