@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS mb_global_public_results (
   source_name TEXT NOT NULL CHECK (source_name = 'Football Results Dataset by ddevetak'),
   source_license TEXT NOT NULL CHECK (source_license = 'CC BY 4.0'),
   source_license_url TEXT NOT NULL DEFAULT 'https://creativecommons.org/licenses/by/4.0/',
-  source_modifications TEXT NOT NULL DEFAULT 'Filtered to five allow-listed senior mens GLOBAL leagues and seasons starting in 2024; normalized to UTC full-time result rows.',
+  source_modifications TEXT NOT NULL DEFAULT 'Filtered to thirteen allow-listed senior mens GLOBAL competitions and exact non-overlapping seasons starting in 2024; normalized to UTC full-time result rows.',
   source_url TEXT NOT NULL,
   league_key TEXT NOT NULL,
   country TEXT NOT NULL CHECK (lower(trim(country)) <> 'egypt'),
