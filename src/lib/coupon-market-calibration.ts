@@ -8,6 +8,7 @@ export interface CouponMarketCalibrationRow {
   verified: boolean | number;
   created_at: string | null;
   source_class?: string | null;
+  data_coverage?: Record<string, unknown> | string | null;
 }
 
 export interface CouponMarketCalibrationProfile {
@@ -49,6 +50,41 @@ function finiteProbability(value: unknown): number | null {
 
 function isVerified(value: unknown): boolean {
   return value === true || Number(value) === 1;
+}
+
+function readCalibrationCoverage(value: CouponMarketCalibrationRow["data_coverage"]): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Calibration must describe the same forecast population that the current
+ * EUROPA coupon gate accepts. Old 4-9 match forecasts, low-coverage forecasts,
+ * GLOBAL research rows and legacy rows without auditable coverage are excluded.
+ */
+export function hasCouponEligibleEuropeanCalibrationEvidence(
+  value: CouponMarketCalibrationRow["data_coverage"],
+): boolean {
+  const coverage = readCalibrationCoverage(value);
+  if (!coverage) return false;
+  const homeMatches = Number(coverage["home_history_matches"]);
+  const awayMatches = Number(coverage["away_history_matches"]);
+  const modelCoverage = Number(coverage["model_coverage"]);
+  const scope = String(coverage["fixture_scope"] ?? "").trim().toLowerCase();
+  const globalOnly = coverage["global_analysis_only"] === true ||
+    String(coverage["global_analysis_only"] ?? "").trim().toLowerCase() === "true";
+  if (globalOnly || scope === "global" || (scope && scope !== "europe")) return false;
+  return Number.isSafeInteger(homeMatches) && homeMatches >= 10 &&
+    Number.isSafeInteger(awayMatches) && awayMatches >= 10 &&
+    Number.isFinite(modelCoverage) && modelCoverage >= 55;
 }
 
 function normalizedKey(value: unknown): string {
@@ -93,6 +129,7 @@ export function buildCouponMarketCalibrationProfiles(
     if (!row.match_id || !market || !selection || probability == null ||
         !isVerified(row.verified) || (status !== "won" && status !== "lost") ||
         sourceClass !== "MODEL" ||
+        !hasCouponEligibleEuropeanCalibrationEvidence(row.data_coverage) ||
         !Number.isFinite(createdAt) || createdAt >= nowMs || createdAt < cutoff) continue;
 
     const key = [row.match_id, market, selection].join("|");
