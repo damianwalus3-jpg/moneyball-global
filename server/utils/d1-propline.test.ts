@@ -140,6 +140,12 @@ describe("PropLine free-tier GLOBAL scope mapping", () => {
       { key: "soccer_a_league", title: "A-League", active: true },
       { key: "soccer_argentina_primera", title: "Liga Profesional", active: true },
       { key: "soccer_brasileirao", title: "Brasileirão", active: true },
+      { key: "soccer_la_liga", title: "La Liga", active: true },
+      { key: "soccer_serie_a", title: "Serie A", active: true },
+      { key: "soccer_bundesliga", title: "Bundesliga", active: true },
+      { key: "soccer_ligue_1", title: "Ligue 1", active: true },
+      { key: "soccer_eredivisie", title: "Eredivisie", active: true },
+      { key: "soccer_primeira_liga", title: "Primeira Liga", active: true },
       { key: "soccer_copa_libertadores", title: "Copa Libertadores", active: true },
       { key: "soccer_copa_sudamericana", title: "Copa Sudamericana", active: true },
       { key: "soccer_japan_j_league", title: "J1 League", active: true },
@@ -443,11 +449,11 @@ describe("PropLine additional soccer match markets", () => {
 describe("PropLine separate EUROPA scope mapping", () => {
   it("maps exact European country/competition aliases only in the Europe scope", () => {
     expect(propLineSportAliasesForTarget("Belgium", "Pro League", "europe"))
-      .toContain("soccer_belgium_first_div");
+      .toContain("soccer_belgium_pro_league");
     expect(propLineSportAliasesForTarget("England", "Premier League", "europe"))
       .toContain("soccer_epl");
     expect(propLineSportAliasesForTarget("Spain", "La Liga", "europe"))
-      .toContain("soccer_spain_la_liga");
+      .toContain("soccer_la_liga");
     expect(propLineSportAliasesForTarget("Belgium", "Pro League")).toEqual([]);
     expect(propLineSportAliasesForTarget("Egypt", "Premier League", "europe")).toEqual([]);
     expect(propLineSportAliasesForTarget("Brazil", "Serie A", "europe")).toEqual([]);
@@ -455,7 +461,7 @@ describe("PropLine separate EUROPA scope mapping", () => {
 
   it("only queries active European sport keys for EUROPA targets", () => {
     const sports = [
-      { key: "soccer_belgium_first_div", title: "Belgian Pro League", active: true },
+      { key: "soccer_belgium_pro_league", title: "Belgian Pro League", active: true },
       { key: "soccer_epl", title: "EPL", active: true },
       { key: "soccer_brasileirao", title: "Brasileirão", active: true },
       { key: "soccer_egypt_premier_league", title: "Egypt Premier League", active: true },
@@ -464,11 +470,21 @@ describe("PropLine separate EUROPA scope mapping", () => {
       { ...target, id: "be", country: "Belgium", competition: "Pro League" },
       { ...target, id: "eng", country: "England", competition: "Premier League" },
       { ...target, id: "br", country: "Brazil", competition: "Serie A" },
+      { ...target, id: "es", country: "Spain", competition: "La Liga" },
+      { ...target, id: "it", country: "Italy", competition: "Serie A" },
+      { ...target, id: "de", country: "Germany", competition: "Bundesliga" },
+      { ...target, id: "fr", country: "France", competition: "Ligue 1" },
+      { ...target, id: "nl", country: "Netherlands", competition: "Eredivisie" },
+      { ...target, id: "pt", country: "Portugal", competition: "Primeira Liga" },
       { ...target, id: "eg", country: "Egypt", competition: "Premier League" },
     ];
     const selected = selectPropLineSportKeys(sports, targets, "europe");
-    expect([...selected.keys()].sort()).toEqual(["soccer_belgium_first_div", "soccer_epl"]);
-    expect([...selected.values()].flat().map(row => row.id).sort()).toEqual(["be", "eng"]);
+    expect([...selected.keys()].sort()).toEqual([
+      "soccer_belgium_pro_league", "soccer_bundesliga", "soccer_epl",
+      "soccer_eredivisie", "soccer_la_liga", "soccer_ligue_1",
+      "soccer_primeira_liga", "soccer_serie_a",
+    ]);
+    expect([...selected.values()].flat().map(row => row.id).sort()).toEqual(["be", "de", "eng", "es", "fr", "it", "nl", "pt"]);
   });
 });
 
