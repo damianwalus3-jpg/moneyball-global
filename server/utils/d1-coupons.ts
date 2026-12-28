@@ -172,7 +172,6 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
     }
     targetDate = targetDateValue;
   }
-  }
   const bootstrapValue = opts["bootstrapG6"];
   if (bootstrapValue != null && typeof bootstrapValue !== "boolean") {
     throw new Error("Nieprawidłowy tryb kuponu kontrolnego G6.");
