@@ -910,6 +910,17 @@ async function importGlobalG3ManualCsv(){
   globalHistoryEnabled,quotaClock,today,
  ]);
  useEffect(()=>{
+  const progress=globalG3ApiFootballImportProgress;
+  if(scanScope!=="global"||!progress||
+     !(progress.status==="complete"||(progress.targets_total>0&&progress.targets_pending===0)))return;
+  // Once the archive batch is complete, immediately re-evaluate G3/G4/G6
+  // and start the guarded virtual coupon flow if all production gates are open.
+  void runGlobalGeneratorFlow(null);
+ },[
+  scanScope,globalG3ApiFootballImportProgress?.status,
+  globalG3ApiFootballImportProgress?.targets_pending,runGlobalGeneratorFlow,
+ ]);
+ useEffect(()=>{
   if(scanScope!=="global"||!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||
      scan.isPending||globalG3ApiFootballImportBusy)return;
   // When the phone has a saved API-Football key, use its independent network
