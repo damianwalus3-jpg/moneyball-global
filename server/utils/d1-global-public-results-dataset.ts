@@ -157,9 +157,13 @@ export function parseGlobalPublicResultsCsv(
     const season = parseSeason(value(record, "season"));
     if (!season) continue;
     const kickoff = safeString(value(record, "kickoff_utc"));
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(kickoff)) continue;
+    // The upstream CSV uses second-precision UTC (..:ssZ), without
+    // milliseconds. Accept that exact contract and canonical .sssZ values too.
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(kickoff)) continue;
     const timestamp = Date.parse(kickoff);
-    if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString() !== kickoff) continue;
+    const canonicalKickoff = Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : "";
+    const comparableKickoff = kickoff.replace(/Z$/, kickoff.includes(".") ? "Z" : ".000Z");
+    if (!canonicalKickoff || canonicalKickoff !== comparableKickoff) continue;
     const kickoffYear = Number(kickoff.slice(0, 4));
     if (kickoffYear < season.firstYear || kickoffYear > season.lastYear) continue;
 
