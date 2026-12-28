@@ -38,34 +38,46 @@ export default definePlugin((nitroApp) => {
     const event = payload as unknown as CloudflareScheduledHookPayload;
 
     if (event.controller.cron === EUROPEAN_ARCHIVE_CRON) {
-      const summary = await runD1EuropeanArchiveBatch(event.env);
-      console.log("[moneyball-european-season-archive]", JSON.stringify(summary));
-      scheduleGlobalG3ApiFootballHistory(event);
+      try {
+        const summary = await runD1EuropeanArchiveBatch(event.env);
+        console.log("[moneyball-european-season-archive]", JSON.stringify(summary));
+      } finally {
+        // A failed archive batch must not starve the independent GLOBAL odds-history importer.
+        scheduleGlobalG3ApiFootballHistory(event);
+      }
       return;
     }
     if (event.controller.cron === "10,25,40,55 * * * *") {
-      if (!isOpenFootballArchiveCronEnabled(event.env)) {
-        console.log("[moneyball-openfootball-archive] scheduled import disabled; set OPENFOOTBALL_ARCHIVE_ENABLED=true to opt in");
-        return;
-      }
-      const summary = await runD1OpenFootballArchiveBatch(event.env);
-      console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
-      // One bounded, no-key CC BY 4.0 GLOBAL results CSV is imported per slot.
-      // It writes only the separate public-results table; no bookmaker odds or
-      // owner-verified G3 rows are touched.
       try {
-        const publicResults = await runD1GlobalPublicResultsDatasetBatch(event.env);
-        console.log("[moneyball-global-public-results-dataset]", JSON.stringify(publicResults));
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : "GLOBAL_PUBLIC_RESULTS_IMPORT_FAILED";
-        console.error("[moneyball-global-public-results-dataset] failed", reason.slice(0, 180));
+        if (!isOpenFootballArchiveCronEnabled(event.env)) {
+          console.log("[moneyball-openfootball-archive] scheduled import disabled; set OPENFOOTBALL_ARCHIVE_ENABLED=true to opt in");
+          return;
+        }
+        const summary = await runD1OpenFootballArchiveBatch(event.env);
+        console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
+        // One bounded, no-key CC BY 4.0 GLOBAL results CSV is imported per slot.
+        // It writes only the separate public-results table; no bookmaker odds or
+        // owner-verified G3 rows are touched.
+        try {
+          const publicResults = await runD1GlobalPublicResultsDatasetBatch(event.env);
+          console.log("[moneyball-global-public-results-dataset]", JSON.stringify(publicResults));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "GLOBAL_PUBLIC_RESULTS_IMPORT_FAILED";
+          console.error("[moneyball-global-public-results-dataset] failed", reason.slice(0, 180));
+        }
+      } finally {
+        // Run even when this optional archive is disabled or fails.
+        scheduleGlobalG3ApiFootballHistory(event);
       }
-      scheduleGlobalG3ApiFootballHistory(event);
       return;
     }
     if (event.controller.cron === "15,45 * * * *") {
-      await handleD1HighlightlyScheduledResults(event.controller, event.env);
-      scheduleGlobalG3ApiFootballHistory(event);
+      try {
+        await handleD1HighlightlyScheduledResults(event.controller, event.env);
+      } finally {
+        // Highlightly is an independent result source; its failure must not block G3 odds history.
+        scheduleGlobalG3ApiFootballHistory(event);
+      }
       return;
     }
 
@@ -97,8 +109,13 @@ export default definePlugin((nitroApp) => {
       event.context.waitUntil(globalOddsTask);
     }
 
-    await handleD1ScheduledResults(event.controller, event.env);
-    scheduleGlobalG3ApiFootballHistory(event);
+    try {
+      await handleD1ScheduledResults(event.controller, event.env);
+    } finally {
+      // Always release the independent G3 importer after result-sync work settles,
+      // including when reconciliation throws or exits with a provider error.
+      scheduleGlobalG3ApiFootballHistory(event);
+    }
 
     // G3 historical imports remain sequential after result sync. They are
     // quota-limited and independent of the current GLOBAL live-odds refresh.
