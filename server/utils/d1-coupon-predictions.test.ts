@@ -12,7 +12,7 @@ describe("D1 coupon-page prediction reads", () => {
     );
     expect(queries[0]?.bindings).toEqual(["owner-1", "match-a", "match-b"]);
     expect(queries[0]?.sql).not.toContain("SELECT id FROM predictions");
-    expect(queries[0]?.sql).not.toContain("id IN");
+    expect(queries[0]?.sql).not.toContain(" AND id IN ");
   });
 
   it("deduplicates match IDs and skips empty values without changing owner scope", () => {
