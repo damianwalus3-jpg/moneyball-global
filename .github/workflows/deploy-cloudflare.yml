@@ -478,7 +478,7 @@ jobs:
             password,
             credentials.password_hash,
             credentials.password_salt,
-          ].join("\\n") + "\\n");
+          ].join("\n") + "\n");
           BUN
           then
             echo "FAIL: Bun could not generate synthetic auth credentials."
@@ -496,7 +496,7 @@ jobs:
           password="${credentials[2]}"
           password_hash="${credentials[3]}"
           password_salt="${credentials[4]}"
-          if [[ ! "$email" =~ ^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$ ]] || \
+          if [[ ! "$email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || \
              [[ "${#password}" -lt 12 || "${#password}" -gt 128 ]]; then
             echo "FAIL: synthetic credentials failed email/password pre-validation (email_present=$([[ -n "$email" ]] && echo yes || echo no), password_length=${#password})."
             exit 1
