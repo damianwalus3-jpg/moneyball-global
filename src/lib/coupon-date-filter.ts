@@ -10,7 +10,7 @@ export function getBrusselsYesterdayKey(now: Date = new Date()): string {
   return previousDay.toISOString().slice(0, 10);
 }
 
-const COUPON_TARGET_DATE_PATTERN = /(?:^|\\s)COUPON_TARGET_DATE_V1:(\\d{4}-\\d{2}-\\d{2})(?:\\s|$)/;
+const COUPON_TARGET_DATE_PATTERN = /(?:^|\s)COUPON_TARGET_DATE_V1:(\d{4}-\d{2}-\d{2})(?:\s|$)/;
 
 export function getCouponTargetDateFromNotes(notes: string | null | undefined): string | null {
   const match = COUPON_TARGET_DATE_PATTERN.exec(String(notes ?? ""));
