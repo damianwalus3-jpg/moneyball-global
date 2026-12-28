@@ -1698,9 +1698,12 @@ export interface D1Statistics {
  provider_forecast_comparison:D1ProviderForecastComparison;
  fresh_quotes:number;
 }
-export async function fetchD1MatchPage(date?: string):Promise<D1MatchPage>{
- const path=date?"/api/d1/matches?"+new URLSearchParams({date}).toString():"/api/d1/matches";
- return await d1Request<D1ApiEnvelope&D1MatchPage>(path);
+export async function fetchD1MatchPage(date?: string, scope?: "europe"|"europe_tomorrow"|"global"):Promise<D1MatchPage>{
+ const params=new URLSearchParams();
+ if(date)params.set("date",date);
+ if(scope)params.set("scope",scope);
+ const suffix=params.size?"?"+params.toString():"";
+ return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches"+suffix);
 }
 export interface D1ApiFootballCooldown {
  blocked: boolean;
