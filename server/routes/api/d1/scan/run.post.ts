@@ -1375,6 +1375,7 @@ export default defineHandler(async(event)=>{
     const mergedHistory = mergeEuropeanArchiveHistory(verifiedHistory,archivedHistory.rows);
     const history = mergedHistory.rows;
     const europeanEloLeagueIdByMatch=new Map<string,number>();
+    const europeanEloLeagueIdsSelectedForScan=new Set<number>();
     let europeanEloLeagueHistoryRows:HistoricalMatchRow[]=[];
     let europeanEloLeagueIdsQueried=0,europeanEloLeagueHistoryReadStatus="NOT_REQUESTED";
     let europeanEloLeagueHistoryReadError:string|null=null;
@@ -1395,6 +1396,7 @@ export default defineHandler(async(event)=>{
         .slice(0,EUROPEAN_ELO_SHADOW_MAX_LEAGUES_PER_SCAN)
         .map(([leagueId])=>leagueId);
       europeanEloLeagueIdsQueried=selectedLeagueIds.length;
+      for(const leagueId of selectedLeagueIds)europeanEloLeagueIdsSelectedForScan.add(leagueId);
       if(selectedLeagueIds.length===0)europeanEloLeagueHistoryReadStatus="NO_EXACT_LEAGUE_HISTORY";
       else{
         const latestTargetKickoff=upcomingEuropeanMatches
@@ -1733,6 +1735,10 @@ export default defineHandler(async(event)=>{
         }else{
           const leagueId=europeanEloLeagueIdByMatch.get(match.id)??null;
           if(leagueId==null)europeanEloShadowStatus="NO_EXACT_LEAGUE_HISTORY";
+          else if(europeanEloLeagueHistoryReadStatus==="D1_READ_FAILED")
+            europeanEloShadowStatus="D1_READ_FAILED";
+          else if(!europeanEloLeagueIdsSelectedForScan.has(leagueId))
+            europeanEloShadowStatus="LEAGUE_CONTEXT_LIMIT_REACHED";
           else if(europeanEloLeagueHistoryReadStatus!=="READY")
             europeanEloShadowStatus=europeanEloLeagueHistoryReadStatus;
           else{
