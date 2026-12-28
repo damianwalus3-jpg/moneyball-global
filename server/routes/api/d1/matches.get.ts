@@ -100,12 +100,22 @@ export default defineHandler(async (event) => {
     }
 
     diagnosticStage = "latest_scan_query";
-    const scan = await db
-      .prepare(
+    const requestedScope = new URL(request.url).searchParams.get("scope");
+    const scanSource = requestedScope === "global"
+      ? "API-Football Global Beta · analysis only"
+      : requestedScope === "europe_tomorrow"
+        ? "API-Football Europe Tomorrow + D1 Poisson"
+        : requestedScope === "europe"
+          ? "API-Football Europe + D1 Poisson"
+          : null;
+    const scanQuery = scanSource
+      ? db.prepare(
+        "SELECT id,status,started_at,completed_at,matches_found,notes FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? ORDER BY started_at DESC LIMIT 1",
+      ).bind(user.id, day, scanSource)
+      : db.prepare(
         "SELECT id,status,started_at,completed_at,matches_found,notes FROM scan_runs WHERE owner_id=? AND scan_date=? ORDER BY started_at DESC LIMIT 1",
-      )
-      .bind(user.id, day)
-      .first<Record<string, unknown>>();
+      ).bind(user.id, day);
+    const scan = await scanQuery.first<Record<string, unknown>>();
 
     return jsonResponse({
       ok: true,
