@@ -1922,6 +1922,7 @@ export default defineHandler(async(event)=>{
           }
           const lockedCoverage={
             ...existingCoverage,
+            ...(!globalAnalysisOnly?{european_elo_shadow:coverageData["european_elo_shadow"]}:{}),
             ...(needsShadowForecast?{api_football_pro_forecast:shadowForecast,api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED"}:{}),
             ...(needsMarketConsensusSnapshot?{market_consensus_snapshot:{...marketConsensusSnapshot,kickoff_at:match.kickoff_at},market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION"}:{}),
             odds_locked:true,
