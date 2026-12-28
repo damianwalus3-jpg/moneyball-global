@@ -47,6 +47,38 @@ type QuoteRow = Record<string,unknown> & {
   suspended:number|boolean; price_timestamp:string; provider_polled_at:string; captured_at:string;
   mapped_market:string; mapped_selection:string;
 };
+async function withD1PreflightReadRetry<T>(operation: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (classifyD1ApiFootballCooldownReadError(error) !== "D1_OVERLOADED" || attempt === 2) {
+        throw error;
+      }
+      // Only safe, idempotent reads are retried. Never replay a D1 write after
+      // an ambiguous failure because the first write may already have committed.
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
+  throw new Error("D1_PREFLIGHT_RETRY_EXHAUSTED");
+}
+
+function d1ScanPreflightFailed(stage: string, error: unknown) {
+  const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
+  const diagnosticDetail = getSafeD1ApiFootballCooldownErrorDetail(error);
+  console.error("[d1-scan] preflight failed", {
+    stage,
+    diagnostic_code: diagnosticCode,
+    diagnostic_detail: diagnosticDetail,
+  });
+  return jsonResponse({
+    ok: false,
+    error: "D1_SCAN_PREFLIGHT_FAILED",
+    diagnostic_stage: stage,
+    diagnostic_code: diagnosticCode,
+  }, 503);
+}
+
 const STAKE=5, MODEL="MONEYBALL D1 POISSON 1.0", SIX_HOURS=API_FOOTBALL_ODDS_MAX_AGE_MS;
 // Selected on the development block and confirmed on chronological validation + untouched holdout.
 const PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS=730;
@@ -980,7 +1012,13 @@ export default defineHandler(async(event)=>{
   if(!validOrigin(request))return jsonResponse({ok:false,error:"INVALID_ORIGIN"},403);
   const env=getD1Environment(request),db=env?.DB,oddsDb=env?.ODDS;
   if(!db||!oddsDb)return jsonResponse({ok:false,error:"D1_SHARD_BINDING_UNAVAILABLE"},503);
-  const user=await getSessionUser(db,request);if(!user)return jsonResponse({ok:false,error:"UNAUTHENTICATED"},401);
+  let user;
+  try {
+    user = await withD1PreflightReadRetry(() => getSessionUser(db, request));
+  } catch (error) {
+    return d1ScanPreflightFailed("session_lookup", error);
+  }
+  if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
   const today=dayKey();
   const scanInput=await request.json().catch(()=>({})) as {
     api_football_source?:unknown;api_football_date?:unknown;api_football_scan_scope?:unknown;
@@ -1177,39 +1215,12 @@ export default defineHandler(async(event)=>{
     })
     :!env.API_FOOTBALL_KEY;
   const scanSource=globalAnalysisOnly?"API-Football Global Beta · analysis only":tomorrowAnalysisOnly?"API-Football Europe Tomorrow + D1 Poisson":browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson";
-  let latest: { id: string; started_at: string; status: string; notes: string | null } | null = null;
-  try {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        latest = await db.prepare(
-          "SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? ORDER BY started_at DESC LIMIT 1",
-        ).bind(user.id,day,scanSource).first<{
-          id:string;started_at:string;status:string;notes:string|null;
-        }>();
-        break;
-      } catch (error) {
-        const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
-        if (diagnosticCode !== "D1_OVERLOADED" || attempt === 2) throw error;
-        // This is a read-only preflight query. Retry only the documented D1
-        // resource-window overload, with bounded backoff and no provider calls.
-        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-      }
-    }
-  } catch (error) {
-    const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
-    const diagnosticDetail = getSafeD1ApiFootballCooldownErrorDetail(error);
-    console.error("[d1-scan] latest-run preflight failed", {
-      stage: "latest_scan_query",
-      diagnostic_code: diagnosticCode,
-      diagnostic_detail: diagnosticDetail,
-    });
-    return jsonResponse({
-      ok:false,
-      error:"D1_SCAN_PREFLIGHT_FAILED",
-      diagnostic_stage:"latest_scan_query",
-      diagnostic_code:diagnosticCode,
-    },503);
-  }
+  const latest = await withD1PreflightReadRetry(() => db.prepare(
+    "SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? ORDER BY started_at DESC LIMIT 1",
+  ).bind(user.id,day,scanSource).first<{
+    id:string;started_at:string;status:string;notes:string|null;
+  }>()).catch(error => d1ScanPreflightFailed("latest_scan_query", error));
+  if (latest instanceof Response) return latest;
   const last=Date.parse(String(latest?.started_at??""));
   const nowMs=Date.now();
   const canResume=canResumePartialOddsScan({
