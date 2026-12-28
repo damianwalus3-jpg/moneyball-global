@@ -1,3 +1,33 @@
+## Current verified update — PR #730: EUROPA evidence refresh 503 recovery (2026-12-28)
+
+### Merged and deployed
+- PR #730 merged to `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/730.
+- Merge commit: `7e0f384bf2ffaa821ec172ede11281afdc5801e8`.
+- Exact-head CI #4298: **SUCCESS** — 1,584 tests, TypeScript, build, Cron validation and Wrangler dry-run passed.
+- Post-merge CI #4299: **SUCCESS**.
+- Cloudflare production deploy #1969: **SUCCESS**.
+- Production Worker version: `220fdf0c-ca04-42b0-a352-77e8407b13c5`.
+- Live production health: `ok=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds each **31/31 migrations**, no missing tables.
+
+### What changed
+- The immediate post-scan same-day EUROPA coupon generation no longer repeats the expensive D1 history/archive/prediction rebuild. It evaluates the committed scan output.
+- Existing evidence refresh remains available for materially changed later same-day D1 evidence, but an identical data fingerprint short-circuits before the refresh request.
+- Successful fingerprints persist in the existing local generator report, so a page reload does not repeat the same work for unchanged data.
+- The evidence-refresh endpoint now serializes heavy main-D1 reads and returns a safe diagnostic stage and D1 error class for failures.
+- JUTRO and GLOBAL remain excluded from same-day evidence refresh.
+
+### Preserved rules
+- Coupon quality gates, model and market probabilities, history requirements, odds freshness, EV thresholds, stakes and wallet logic are unchanged.
+- No existing coupon or ledger entries were rewritten. No picks or coupons are forced through failed gates.
+
+### Remaining acceptance
+- Public production health and all deployment checks are successful.
+- An authenticated Android scan/generator run remains the final user-side acceptance test; this session cannot use the user's local API-Football key or private session.
+- If no candidate passes the existing gates, no coupon should be created.
+
+### Checkpoint
+- `docs/checkpoints/CP-EUROPA-EVIDENCE-REFRESH-503-2026-12-28.md`.
+
 ## Current verified update — PR #729: EUROPA tomorrow D1 503 reduction (2026-12-28)
 
 ### Merged and deployed
