@@ -111,7 +111,7 @@ function normalizedKey(value: unknown): string {
 }
 
 function normalizedCompetition(value: unknown): string | null {
-  const key = normalizedKey(value).replace(/\\s+/g, " ");
+  const key = normalizedKey(value).replace(/\s+/g, " ");
   return key || null;
 }
 
