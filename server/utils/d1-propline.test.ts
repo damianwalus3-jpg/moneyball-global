@@ -471,3 +471,35 @@ describe("PropLine separate EUROPA scope mapping", () => {
     expect([...selected.values()].flat().map(row => row.id).sort()).toEqual(["be", "eng"]);
   });
 });
+
+
+describe("PropLine multiple totals lines", () => {
+  it("extracts complete Over/Under pairs separately when one market contains multiple points", () => {
+    const seenAt = "2026-12-25T17:59:30.000Z";
+    const event = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseEvent.bookmakers[0]!,
+        markets: [{
+          key: "totals",
+          team: null,
+          last_update: seenAt,
+          suspended_at: null,
+          outcomes: [
+            { name: "Over", point: 1.5, side: "over", price: -250, last_seen_at: seenAt },
+            { name: "Under", point: 1.5, side: "under", price: 180, last_seen_at: seenAt },
+            { name: "Over", point: 2.5, side: "over", price: -110, last_seen_at: seenAt },
+            { name: "Under", point: 2.5, side: "under", price: -110, last_seen_at: seenAt },
+          ],
+        }],
+      }],
+    };
+    const result = parsePropLineBulkOdds([event], [target], "soccer_mls", now);
+    expect(result.map(row => row.selection).sort()).toEqual([
+      "OVER_1.5", "OVER_2.5", "UNDER_1.5", "UNDER_2.5",
+    ]);
+    expect(result.map(row => row.marketId).sort()).toEqual([
+      "totals_1_5", "totals_1_5", "totals_2_5", "totals_2_5",
+    ]);
+  });
+});
