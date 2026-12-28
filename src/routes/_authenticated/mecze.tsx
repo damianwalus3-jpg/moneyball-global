@@ -1913,6 +1913,7 @@ async function importGlobalG3ManualCsv(){
         </div>
         {quotePresentation.quoteDetail&&<div className="mt-1 text-xs text-muted-foreground">{isGlobalAnalysis?"Kurs do analizy: ":"Kurs do bieżącej decyzji: "}{val(cov["decision_quote_bookmaker"])} · źródło: {val(cov["decision_quote_source"])} · {when(cov["decision_quote_captured_at"])}</div>}
         {quotePresentation.warning&&<div className="mt-1 text-xs text-warning">{quotePresentation.warning}</div>}
+        {!isGlobalAnalysis&&(Number(cov["home_history_matches"]??0)<4||Number(cov["away_history_matches"]??0)<4||Number(cov["model_coverage"]??0)<55)&&<div className="mt-1 rounded-md border border-warning/30 bg-warning/5 p-2 text-xs text-muted-foreground">Historia do kwalifikacji: gospodarze {Number(cov["home_history_matches"]??0)}/4 · goście {Number(cov["away_history_matches"]??0)}/4 · pokrycie {fmtPct(Number(cov["model_coverage"]??0))}. Wymagane są co najmniej 4 wcześniejsze wyniki każdej drużyny i 55% pokrycia. Obniżony próg nie jest stosowany.</div>}
         {quotePresentation.researchNote&&<div className="mt-1 text-xs text-muted-foreground">{quotePresentation.researchNote}</div>}
         {modelCalibration&&<div className="mt-2 rounded-md border border-border/70 bg-muted/30 p-2 text-xs">
          <div className="font-semibold">P do doboru kuponu po korekcie wiarygodności rynku: {modelCalibration.effective_probability.toFixed(1)}%</div>
