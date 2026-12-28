@@ -635,8 +635,8 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     country: "India",
     kickoff_at: "2026-05-21T11:30:00.000Z",
     status_short: "FT",
-    home_team: "Mohun Bagan",
-    away_team: "SC Delhi",
+    home_team: "Kerala Blasters",
+    away_team: "Bengaluru FC",
     fulltime_home: 2,
     fulltime_away: 1,
     home_expected_goals: null,
@@ -671,6 +671,8 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       id: "GLOBAL_ARCHIVE:-1000000000001",
+      home_team: "Kerala Blasters",
+      away_team: "Bengaluru FC",
       country: "India",
       competition: "Indian Super League",
       source_type: "GLOBAL_ARCHIVE",
