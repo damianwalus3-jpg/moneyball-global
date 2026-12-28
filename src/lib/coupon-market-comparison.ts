@@ -18,6 +18,7 @@ export interface NoVigMarketBenchmark {
   fair_probability_percent: number;
   bookmaker_snapshots: number;
   bookmaker_names: string[];
+  snapshot_time_spread_ms?: number;
 }
 
 interface QuoteOption extends ProviderOddsQuote {
@@ -184,13 +185,15 @@ export function buildNoVigCouponMarketBenchmarks(
     }
   }
 
-  const fairByOutcome = new Map<string, { fair: number[]; books: Set<string> }>();
+  const fairByOutcome = new Map<string, { fair: number[]; books: Set<string>; snapshot_times: number[] }>();
   for (const group of groups.values()) {
     if (!group.expected.every(outcome => group.outcomes.has(outcome))) continue;
     const quotes = group.expected.map(outcome => group.outcomes.get(outcome)!);
     const pollTimes = quotes.map(quote => Date.parse(String(quote.provider_polled_at ?? "")));
     if (pollTimes.some(value => !Number.isFinite(value)) ||
         Math.max(...pollTimes) - Math.min(...pollTimes) > 5 * 60_000) continue;
+    const snapshotTime = median(pollTimes);
+    if (snapshotTime == null) continue;
     const inverse = quotes.map(quote => 1 / Number(quote.odds));
     const overround = inverse.reduce((sum, value) => sum + value, 0);
     if (!Number.isFinite(overround) || overround <= 0) continue;
@@ -198,9 +201,10 @@ export function buildNoVigCouponMarketBenchmarks(
       const selection = group.expected[index]!;
       const oddsProbability = inverse[index]!;
       const key = couponMarketBenchmarkKey(group.match_id, group.market, selection);
-      const current = fairByOutcome.get(key) ?? { fair: [], books: new Set<string>() };
+      const current = fairByOutcome.get(key) ?? { fair: [], books: new Set<string>(), snapshot_times: [] };
       current.fair.push(oddsProbability / overround * 100);
       current.books.add(group.bookmaker);
+      current.snapshot_times.push(snapshotTime);
       fairByOutcome.set(key, current);
     }
   }
@@ -208,7 +212,11 @@ export function buildNoVigCouponMarketBenchmarks(
   const result = new Map<string, NoVigMarketBenchmark>();
   for (const [key, values] of fairByOutcome) {
     const fairProbability = median(values.fair);
-    if (fairProbability == null) continue;
+    if (fairProbability == null || values.snapshot_times.length < 2) continue;
+    const spread = Math.max(...values.snapshot_times) - Math.min(...values.snapshot_times);
+    // Compare bookmakers only when their complete market snapshots are truly
+    // contemporaneous; stale cross-book comparisons are not a usable benchmark.
+    if (spread > 5 * 60_000) continue;
     const [match_id = "", market = "", selection = ""] = key.split("|");
     result.set(key, {
       match_id,
@@ -217,6 +225,7 @@ export function buildNoVigCouponMarketBenchmarks(
       fair_probability_percent: fairProbability,
       bookmaker_snapshots: values.books.size,
       bookmaker_names: [...values.books].sort(),
+      snapshot_time_spread_ms: spread,
     });
   }
   return result;
