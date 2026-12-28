@@ -102,6 +102,19 @@ describe("daily European scan version gate", () => {
     }, "2026-12-16", now)).toBe(true);
   });
 
+  it("uses the nested EUROPA timestamp even when GLOBAL is the latest overall scan", () => {
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: "API-Football Global Beta · analysis only",
+      europe_scan_today: {
+        started_at: new Date(now - 90 * 60_000).toISOString(),
+        completed_at: new Date(now - 90 * 60_000).toISOString(),
+        status: "completed",
+      },
+    }, "2026-12-16", now)).toBe(false);
+  });
+
   it("does not duplicate a currently running EUROPA scan within its ten-minute lease", () => {
     const now = Date.parse("2026-12-16T12:00:00.000Z");
     expect(shouldRunEuropeDailyScan({
