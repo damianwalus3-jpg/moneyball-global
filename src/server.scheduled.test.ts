@@ -126,6 +126,53 @@ describe("Nitro Cloudflare scheduled hook registration", () => {
     await backgroundTask;
   });
 
+  it("still schedules the GLOBAL G3 importer when the result-sync job throws", async () => {
+    const registrations: Array<{ name: string; handler: (payload: unknown) => Promise<void> }> = [];
+    const fakeNitroApp = {
+      hooks: {
+        hook(name: string, handler: (payload: unknown) => Promise<void>) {
+          registrations.push({ name, handler });
+          return () => undefined;
+        },
+      },
+    };
+    (scheduledPlugin as unknown as (app: unknown) => void)(fakeNitroApp);
+    const calls: RecordedQuery[] = [];
+    const baseDb = makeDatabase(calls);
+    const failingDb = {
+      ...baseDb,
+      prepare(sql: string) {
+        if (sql.includes("INSERT INTO moneyball_result_sync_runs")) {
+          throw new Error("simulated result-sync failure");
+        }
+        return baseDb.prepare(sql);
+      },
+    } as D1DatabaseBinding;
+    let backgroundTask: Promise<unknown> | null = null;
+    const payload = {
+      controller: {
+        cron: "*/30 * * * *",
+        scheduledTime: Date.parse("2026-12-27T18:45:00.000Z"),
+      },
+      env: {
+        DB: failingDb,
+        ODDS: makeDatabase([]),
+        API_FOOTBALL_KEY: "configured-for-scheduler-test",
+      } as D1WorkerEnv,
+      context: {
+        waitUntil(task: Promise<unknown>) {
+          calls.push({ sql: "WAIT_UNTIL_G3_APIFOOTBALL", values: [] });
+          backgroundTask = task;
+        },
+      },
+    };
+
+    await expect(registrations[0]!.handler(payload)).rejects.toThrow("simulated result-sync failure");
+    expect(backgroundTask).toBeInstanceOf(Promise);
+    expect(calls.some(call => call.sql === "WAIT_UNTIL_G3_APIFOOTBALL")).toBe(true);
+    await backgroundTask;
+  });
+
   it("registers the D1 results handler on cloudflare:scheduled", () => {
     const registrations: Array<{ name: string; handler: (payload: unknown) => Promise<void> }> = [];
     const fakeNitroApp = {
