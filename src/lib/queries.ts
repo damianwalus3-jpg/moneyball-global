@@ -87,7 +87,7 @@ export function d1CouponPageDataQuery() {
 
 export function d1LatestScanRunQuery(date?: string) {
   return queryOptions({
-    queryKey: ["d1-latest-scan-run", date ?? "latest"] as const,
+    queryKey: date ? ["d1-latest-scan-run", date] as const : ["d1-latest-scan-run"] as const,
     queryFn: () => fetchD1LatestScanRun(date),
     retry: false,
     staleTime: 2 * 60_000,
@@ -176,7 +176,7 @@ export function bankrollPageQuery() {
 
 export function liveD1MatchPageQuery(date?: string, scope?: "europe"|"europe_tomorrow"|"global") {
   return queryOptions({
-    queryKey: ["live-d1-match-page", date ?? "today", scope ?? "all"] as const,
+    queryKey: date ? ["live-d1-match-page", date, scope ?? "all"] as const : ["live-d1-match-page"] as const,
     queryFn: () => fetchD1MatchPage(date, scope),
     retry: false,
     staleTime: 60_000,
