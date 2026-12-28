@@ -200,6 +200,10 @@ describe("independent GLOBAL coupon namespace and evidence gate", () => {
       },
     });
     expect(isGlobalCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(true);
+    expect(isEligibleCouponPredictionForFreshQuote({
+      ...globalPrediction,
+      verdict: "WYBRANY",
+    }, true)).toBe(true); // GLOBAL keeps its separate four-match policy, not EUROPA's ten.
     expect(isCouponCandidateForFreshQuote(globalPrediction, globalMatch, now)).toBe(false);
     expect(isGlobalCouponCandidateForFreshQuote({
       ...globalPrediction,
@@ -1214,7 +1218,7 @@ describe("coupon candidates", () => {
     });
     const poorHistory = prediction("poor-history", "m4", 82, {
       verdict: "ODRZUCONY",
-      rejection_reason: "Za mało zweryfikowanej historii: wymagane minimum 4 mecze każdej drużyny.",
+      rejection_reason: "Za mało zweryfikowanej historii: wymagane minimum 10 meczów każdej drużyny.",
       data_coverage: { model_source_type: "D1_VERIFIED_HISTORY_POISSON", model_coverage: 30, home_history_matches: 2, away_history_matches: 3 },
     });
     expect(isCouponCandidateForFreshQuote(noOdds, match("m1"), now)).toBe(true);
@@ -1284,6 +1288,20 @@ describe("coupon persistence eligibility", () => {
     expect(isEligibleCouponPredictionForFreshQuote(tooLittleHistory)).toBe(false);
     expect(isEligibleCouponPredictionForFreshQuote(enoughHistory)).toBe(true);
     expect(isEligibleCouponPredictionForFreshQuote(tooLittleHistory, true)).toBe(false);
+  });
+  it("rejects previously selected EUROPA predictions that predate the ten-match rule", () => {
+    const oldSelected = prediction("old-europe-pick", "m-old", 88, {
+      verdict: "WYBRANY",
+      data_coverage: {
+        fixture_scope: "europe",
+        model_source_type: "D1_VERIFIED_HISTORY_POISSON",
+        model_coverage: 90,
+        home_history_matches: 9,
+        away_history_matches: 10,
+      },
+    });
+    expect(isEligibleCouponPrediction(oldSelected)).toBe(false);
+    expect(isEligibleCouponPredictionForFreshQuote(oldSelected)).toBe(false);
   });
   it("allows only provisional odds/EV rejection at the server fresh-quote boundary", () => {
     expect(isEligibleCouponPredictionForFreshQuote(prediction("a", "m1", 82, {
