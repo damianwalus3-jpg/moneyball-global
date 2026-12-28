@@ -50,7 +50,10 @@ export function shouldRunEuropeDailyScan(
   const scanDate = String(latest?.scan_date ?? "");
   const source = String(latest?.source ?? "");
   const europeScan = latest?.europe_scan_today;
-  if (scanDate === today && source === EUROPE_DAILY_SCAN_SOURCE && europeScan) {
+  // The latest overall scan may belong to GLOBAL. The nested EUROPA identity
+  // is the authoritative cadence clock for this scope and must not be reset
+  // merely because another scope completed more recently.
+  if (europeScan) {
     const status = String(europeScan.status ?? "").trim().toLowerCase();
     const startedAt = Date.parse(String(europeScan.started_at ?? ""));
     if (status === "started") {
