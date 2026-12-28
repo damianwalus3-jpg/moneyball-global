@@ -656,7 +656,7 @@ export default defineHandler(async (event) => {
       enabled,
       status: String(cursor?.["status"] ?? "not_started"),
       dataset: "football-results-dataset",
-      source_name: "Football Results Dataset",
+      source_name: "Football Results Dataset by ddevetak",
       source_license: "CC BY 4.0",
       source_license_url: "https://creativecommons.org/licenses/by/4.0/",
       expected_files: Number(cursor?.["expected_rows"] ?? 5),
@@ -749,7 +749,7 @@ export default defineHandler(async (event) => {
     ...(env.API_FOOTBALL_PROXY_TOKEN ? { API_FOOTBALL_EGRESS_TOKEN: env.API_FOOTBALL_PROXY_TOKEN } : {}),
   };
   return jsonResponse({
-    release_marker: "GLOBAL_HISTORY_SCOPE_FIX_2026-12-23_R4",
+    release_marker: "GLOBAL_CC_BY4_RESULTS_ARCHIVE_2026-12-28_R1",
     history_fk_batch_isolation: true,
     history_partial_row_recovery: true,
     ok: ready,
