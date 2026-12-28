@@ -734,7 +734,9 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     }], 1, 17, "GLOBAL_ARCHIVE");
     expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at");
-    expect(bindings).toHaveLength(2);
+    expect(bindings).toHaveLength(3);
+    expect(bindings[1]).toBe("2024-01-01T00:00:00.000Z");
+    expect(bindings[2]).toBe("2024-01-01T00:00:00.000Z");
     expect(result.get(77)?.[0]).toMatchObject({
       id: "GLOBAL_ARCHIVE:-1000000000001",
       country: "India",
