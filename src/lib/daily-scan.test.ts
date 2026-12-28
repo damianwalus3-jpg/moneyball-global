@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EUROPE_DAILY_SCAN_SOURCE, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "./daily-scan";
+import { EUROPE_DAILY_SCAN_SOURCE, EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "./daily-scan";
 
 describe("Europe and Global Beta fixture scope", () => {
   it("keeps M49 European fixtures in Europe after their shared row was last touched by Global Beta", () => {
@@ -76,8 +76,66 @@ describe("daily European scan version gate", () => {
     }, "2026-12-16")).toBe(true);
   });
 
-  it("does not automatically repeat today's full European scan", () => {
-    expect(shouldRunEuropeDailyScan({ scan_date: "2026-12-16", source: EUROPE_DAILY_SCAN_SOURCE }, "2026-12-16")).toBe(false);
+  it("does not repeat a completed EUROPA scan before the three-hour refresh interval", () => {
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: EUROPE_DAILY_SCAN_SOURCE,
+      europe_scan_today: {
+        started_at: new Date(now - 2 * 60 * 60 * 1000 - 30_000).toISOString(),
+        completed_at: new Date(now - 2 * 60 * 60 * 1000).toISOString(),
+        status: "completed",
+      },
+    }, "2026-12-16", now)).toBe(false);
+  });
+
+  it("refreshes a completed EUROPA scan after three hours", () => {
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: EUROPE_DAILY_SCAN_SOURCE,
+      europe_scan_today: {
+        started_at: new Date(now - EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS - 30_000).toISOString(),
+        completed_at: new Date(now - EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS).toISOString(),
+        status: "completed",
+      },
+    }, "2026-12-16", now)).toBe(true);
+  });
+
+  it("does not duplicate a currently running EUROPA scan within its ten-minute lease", () => {
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: EUROPE_DAILY_SCAN_SOURCE,
+      europe_scan_today: {
+        started_at: new Date(now - 5 * 60_000).toISOString(),
+        status: "started",
+      },
+    }, "2026-12-16", now)).toBe(false);
+  });
+
+  it("allows a stale in-progress EUROPA scan to be resumed after ten minutes", () => {
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: EUROPE_DAILY_SCAN_SOURCE,
+      europe_scan_today: {
+        started_at: new Date(now - 11 * 60_000).toISOString(),
+        status: "started",
+      },
+    }, "2026-12-16", now)).toBe(true);
+  });
+
+  it("keeps the legacy once-per-day guard when older payloads omit nested scan timestamps", () => {
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: EUROPE_DAILY_SCAN_SOURCE,
+      europe_scan_completed_today: true,
+    }, "2026-12-16")).toBe(false);
+    expect(shouldRunEuropeDailyScan({
+      scan_date: "2026-12-16",
+      source: EUROPE_DAILY_SCAN_SOURCE,
+    }, "2026-12-16")).toBe(false);
   });
 });
 
