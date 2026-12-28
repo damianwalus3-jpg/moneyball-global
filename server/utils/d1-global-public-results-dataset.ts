@@ -366,6 +366,14 @@ export async function runD1GlobalPublicResultsDatasetBatch(
     break;
   }
 
+  // Update row-level transformation metadata when the allow-list grows. This
+  // keeps already imported records attributed to the same current 13-dataset
+  // source policy without refetching or rewriting their scores/kickoff values.
+  await db.prepare(
+    "UPDATE mb_global_public_results SET source_modifications=? " +
+    "WHERE source_key=? AND source_modifications<>?",
+  ).bind(SOURCE_MODIFICATIONS, SOURCE_KEY, SOURCE_MODIFICATIONS).run();
+
   const completed = GLOBAL_RESULTS_LEAGUES.filter(league => freshComplete(league));
   summary.completed_files = completed.length;
   const allComplete = completed.length === GLOBAL_RESULTS_LEAGUES.length;
