@@ -1133,6 +1133,7 @@ async function fetchAllBookmakerOdds(
       key, date, fixtures, odds, account, remaining, requestsMade,
       scanScope === "global" ? MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN : MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
       scanScope === "global" ? getGlobalTeamHistoryRequestIntervalMs(account.plan) : API_REQUEST_MIN_INTERVAL_MS,
+      scanScope,
     );
     Object.assign(fixtureProbes, probed.stats);
     requestsMade += probed.requestsMade;
@@ -1144,12 +1145,13 @@ async function fetchAllBookmakerOdds(
       key, date, fixtures, odds, account, remaining, requestsMade,
       MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN,
       getGlobalTeamHistoryRequestIntervalMs(account.plan),
+      scanScope,
     );
     Object.assign(fixtureProbes, probed.stats);
     requestsMade += probed.requestsMade;
     odds.push(...probed.odds);
   } else {
-    fixtureProbes.candidates = getFixtureOddsProbeCandidates(fixtures, odds).length;
+    fixtureProbes.candidates = getFixtureOddsProbeCandidates(fixtures, odds, Date.now(), scanScope).length;
     fixtureProbes.deferred_for_pagination = fixtureProbes.candidates;
   }
 
@@ -1810,12 +1812,14 @@ function getFixtureOddsProbeCandidates(
   fixtures: Array<Record<string, unknown>>,
   existingOdds: Array<Record<string, unknown>>,
   nowMs = Date.now(),
+  scanScope: ApiFootballScanScope = "europe",
 ): Array<{ id: number; date: string }> {
   // Consider only the newest provider update for each fixture. Some pages can
-  // split equal-timestamp bookmaker groups, so combine supported-market
-  // presence only within that exact update snapshot.
+  // split equal-timestamp bookmaker groups, so combine market presence only
+  // within that exact update snapshot.
   const existingByFixture = new Map<string, {
     updateMs: number | null;
+    hasBookmakers: boolean;
     hasSupportedMarketQuote: boolean;
   }>();
   for (const item of existingOdds) {
@@ -1824,15 +1828,19 @@ function getFixtureOddsProbeCandidates(
     if (!id) continue;
     const parsedUpdate = Date.parse(String(item["update"] ?? ""));
     const incomingUpdate = Number.isFinite(parsedUpdate) ? parsedUpdate : null;
+    const bookmakers = Array.isArray(item["bookmakers"]) ? item["bookmakers"] as unknown[] : [];
+    const incomingHasBookmakers = bookmakers.length > 0;
     const incomingHasSupportedQuote = hasSupportedApiFootballMarketQuote(item);
     const current = existingByFixture.get(id);
     if (!current || (incomingUpdate != null &&
         (current.updateMs == null || incomingUpdate > current.updateMs))) {
       existingByFixture.set(id, {
         updateMs: incomingUpdate,
+        hasBookmakers: incomingHasBookmakers,
         hasSupportedMarketQuote: incomingHasSupportedQuote,
       });
     } else if (incomingUpdate === current.updateMs) {
+      current.hasBookmakers ||= incomingHasBookmakers;
       current.hasSupportedMarketQuote ||= incomingHasSupportedQuote;
     }
   }
@@ -1849,7 +1857,10 @@ function getFixtureOddsProbeCandidates(
         !["NS", "TBD"].includes(status)) return [];
     const existing = existingByFixture.get(String(id));
     const update = existing?.updateMs ?? null;
-    const fresh = existing?.hasSupportedMarketQuote === true && update != null &&
+    const hasUsableOdds = scanScope === "europe"
+      ? existing?.hasSupportedMarketQuote === true
+      : existing?.hasBookmakers === true;
+    const fresh = hasUsableOdds && update != null &&
       update <= nowMs && nowMs - update <= MAX_FRESH_BOOKMAKER_ODDS_AGE_MS;
     if (fresh) return [];
     return [{ id, date: String(fixture["date"] ?? "") }];
@@ -1915,13 +1926,14 @@ async function fetchFixtureOddsProbes(
   requestsAlreadyMade: number,
   maxProbes = MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
   requestIntervalMs = API_REQUEST_MIN_INTERVAL_MS,
+  scanScope: ApiFootballScanScope = "europe",
 ): Promise<{
   odds: Array<Record<string, unknown>>;
   requestsMade: number;
   stats: ApiFootballFixtureOddsProbeStats;
 }> {
   const nowMs = Date.now();
-  const candidates = getFixtureOddsProbeCandidates(fixtures, existingOdds, nowMs);
+  const candidates = getFixtureOddsProbeCandidates(fixtures, existingOdds, nowMs, scanScope);
   const stats: ApiFootballFixtureOddsProbeStats = {
     candidates: candidates.length, attempted: 0, returned: 0, empty: 0,
     bookmaker_rows: 0, pages_fetched: 0, pages_total: 0,
