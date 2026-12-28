@@ -85,10 +85,12 @@ export function d1CouponPageDataQuery() {
   });
 }
 
-export function d1LatestScanRunQuery(date?: string) {
+export function d1LatestScanRunQuery(date?: string, scope?: "europe"|"europe_tomorrow"|"global") {
   return queryOptions({
-    queryKey: date ? ["d1-latest-scan-run", date] as const : ["d1-latest-scan-run"] as const,
-    queryFn: () => fetchD1LatestScanRun(date),
+    queryKey: date || scope
+      ? ["d1-latest-scan-run", date ?? "latest", scope ?? "all"] as const
+      : ["d1-latest-scan-run"] as const,
+    queryFn: () => fetchD1LatestScanRun(date, scope),
     retry: false,
     staleTime: 2 * 60_000,
     gcTime: 900_000,
