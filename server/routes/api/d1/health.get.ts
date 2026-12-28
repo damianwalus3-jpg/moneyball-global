@@ -15,6 +15,7 @@ import {
   jsonResponse,
   randomToken,
   sha256,
+  PASSWORD_HASH_ITERATIONS,
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
 import {
@@ -745,7 +746,8 @@ export default defineHandler(async (event) => {
     authCryptoError = [name, code].filter(Boolean).join("_");
   }
 
-  const ready = schemaReady && authCryptoReady;
+  const passwordHashReady = PASSWORD_HASH_ITERATIONS <= 100_000;
+  const ready = schemaReady && authCryptoReady && passwordHashReady;
   const apiFootballEnv = {
     ...((env.API_FOOTBALL_API_KEY ?? env.API_FOOTBALL_KEY) ? { API_FOOTBALL_KEY: env.API_FOOTBALL_API_KEY ?? env.API_FOOTBALL_KEY } : {}),
     ...(env.API_FOOTBALL_PROXY_URL ? { API_FOOTBALL_EGRESS_URL: env.API_FOOTBALL_PROXY_URL } : {}),
@@ -757,6 +759,9 @@ export default defineHandler(async (event) => {
     history_partial_row_recovery: true,
     ok: ready,
     auth_crypto_ready: authCryptoReady,
+    password_hash_ready: passwordHashReady,
+    password_hash_algorithm: "PBKDF2-SHA256",
+    password_hash_iterations: PASSWORD_HASH_ITERATIONS,
     api_football_key_configured: isApiFootballConfigured(apiFootballEnv),
     api_football_transport: apiFootballTransportMode(apiFootballEnv),
     result_providers: [...D1_RESULT_PROVIDERS],
