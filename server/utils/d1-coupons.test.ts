@@ -131,6 +131,16 @@ describe("D1 coupon scope parser", () => {
     invalid.options["scanScope"] = "world";
     expect(() => parseMoneyballCouponCreateRequest(invalid)).toThrow("Nieprawidłowy zakres kuponu.");
   });
+
+  it("accepts a strict ISO target day and rejects malformed target dates", () => {
+    const future = request("MAIN", 1, "tomorrow");
+    future.options["targetDate"] = "2026-12-29";
+    expect(parseMoneyballCouponCreateRequest(future).options.targetDate).toBe("2026-12-29");
+
+    const invalid = request("MAIN", 1, "bad-date");
+    invalid.options["targetDate"] = "2026-02-31";
+    expect(() => parseMoneyballCouponCreateRequest(invalid)).toThrow("Nieprawidłowa data docelowa kuponu.");
+  });
 });
 
 describe("GLOBAL G6 bootstrap request guards", () => {
