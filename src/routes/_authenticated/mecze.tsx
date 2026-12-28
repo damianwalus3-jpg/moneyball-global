@@ -864,9 +864,9 @@ async function importGlobalG3ManualCsv(){
   autoScanAttemptedDate.current=today;
   if(shouldRunEuropeDailyScan(latestScanQuery.data,today)){
    toast.info("Automatycznie uruchamiam dzienny skan europejskich lig.");
-   scan.mutate({scope:"europe",includeTeamHistory:false});
+   scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
   }
- },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
+ },[apiKeySaved,europeHistoryEnabled,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  useEffect(()=>{
   if(scanScope!=="global"||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   const independentGlobal=shouldUseIndependentGlobalOdds({
