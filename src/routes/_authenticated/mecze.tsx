@@ -754,6 +754,23 @@ function Mecze(){
  const [couponGenerationReport,setCouponGenerationReport]=useState<StoredAutomaticCouponReport|null>(null);
  const [europeChronologicalBacktest,setEuropeChronologicalBacktest]=useState<Awaited<ReturnType<typeof fetchD1EuropeanCouponBacktest>>|null>(null);
  const [europeChronologicalBacktestBusy,setEuropeChronologicalBacktestBusy]=useState(false);
+ async function runEuropeanChronologicalBacktest(){
+  if(europeChronologicalBacktestBusy)return;
+  setEuropeChronologicalBacktestBusy(true);
+  try{
+   const result=await fetchD1EuropeanCouponBacktest();
+   setEuropeChronologicalBacktest(result);
+   if(result.result.status==="COMPLETE"){
+    toast.success("Test chronologiczny zakończony. Walidacja i holdout są rozdzielone czasowo.");
+   }else{
+    toast.info("Za mało niezależnych dni z danymi EUROPA, aby zbudować poprawny holdout. Niczego nie szacuję.");
+   }
+  }catch(error){
+   toast.error("Nie udało się wykonać testu chronologicznego: "+(error instanceof Error?error.message:"błąd serwera"));
+  }finally{
+   setEuropeChronologicalBacktestBusy(false);
+  }
+ }
  const autoGlobalG3ApiFootballAttemptedSlot=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
