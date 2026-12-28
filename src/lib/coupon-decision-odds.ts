@@ -76,13 +76,79 @@ export function selectFreshDecisionQuoteForCoupon(
   minimumOdds = 1,
 ): CouponDecisionQuote | null {
   const coverage = readDecisionCoverage(prediction.data_coverage);
-  if (!coverage || String(coverage["decision_quote_status"] ?? "").toUpperCase() !== "FRESH_CONFIRMED") {
-    return null;
-  }
+  if (!coverage) return null;
 
   const market = String(prediction.market ?? "").trim().toUpperCase();
   const selection = String(prediction.selection ?? "").trim().toUpperCase();
-  if (!market || !selection ||
+  if (!market || !selection) return null;
+  const isGlobalLockedSnapshot = coverage["global_analysis_only"] === true ||
+    String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true";
+
+  const toResult = (
+    selected: ProviderOddsQuote & { id: string },
+    decidedAt: string,
+  ): CouponDecisionQuote => ({
+    id: String(selected.id),
+    odds: Number(selected.odds),
+    provider: String(selected.provider ?? ""),
+    bookmaker: String(selected.bookmaker ?? ""),
+    capturedAt: String(selected.captured_at ?? ""),
+    providerPolledAt: String(selected.provider_polled_at ?? ""),
+    priceTimestamp: String(selected.price_timestamp ?? ""),
+    phase: String(selected.phase ?? ""),
+    suspended: selected.suspended === true,
+    decidedAt,
+  });
+
+  // EUROPA can receive a new independently verified D1 price snapshot after
+  // the original full scan. Keep it separate from decision_quote_* so the
+  // first scan's audit snapshot is never overwritten. The retry snapshot is
+  // valid only for this exact market/selection and only while its check is
+  // within the same six-hour coupon freshness window.
+  if (!isGlobalLockedSnapshot &&
+      String(coverage["coupon_retry_quote_status"] ?? "").toUpperCase() === "FRESH_CONFIRMED" &&
+      String(coverage["coupon_retry_quote_market"] ?? "").trim().toUpperCase() === market &&
+      String(coverage["coupon_retry_quote_selection"] ?? "").trim().toUpperCase() === selection) {
+    const checkedAt = String(coverage["coupon_retry_quote_checked_at"] ?? "").trim();
+    const checkedMs = Date.parse(checkedAt);
+    if (Number.isFinite(checkedMs) && checkedMs <= nowMs && nowMs - checkedMs <= 6 * 60 * 60 * 1000) {
+      const retryOptions = Array.isArray(coverage["coupon_retry_quote_options"])
+        ? coverage["coupon_retry_quote_options"] as unknown[]
+        : [];
+      const retryPrimary = toDecisionQuoteOption({
+        id: coverage["coupon_retry_quote_id"],
+        odds: coverage["coupon_retry_quote_odds"],
+        provider: coverage["coupon_retry_quote_source"],
+        bookmaker: coverage["coupon_retry_quote_bookmaker"],
+        phase: coverage["coupon_retry_quote_phase"],
+        suspended: coverage["coupon_retry_quote_suspended"],
+        mapped_market: market,
+        mapped_selection: selection,
+        captured_at: coverage["coupon_retry_quote_captured_at"],
+        provider_polled_at: coverage["coupon_retry_quote_provider_polled_at"],
+        price_timestamp: coverage["coupon_retry_quote_price_timestamp"],
+      }, market, selection);
+      const candidates = retryOptions
+        .map((option) => toDecisionQuoteOption(option, market, selection))
+        .filter((option): option is ProviderOddsQuote & { id: string } =>
+          option !== null && isFreshConfirmedProviderQuote(option, nowMs));
+      if (retryPrimary && isFreshConfirmedProviderQuote(retryPrimary, nowMs) &&
+          !candidates.some((option) => option.id === retryPrimary.id)) {
+        candidates.push(retryPrimary);
+      }
+      if (candidates.length) {
+        const selected = selectFreshCouponQuoteForExpectedValue(
+          candidates, probabilityPercent, nowMs, minimumExpectedValue, minimumOdds,
+        );
+        if (selected) return toResult(selected, checkedAt);
+      }
+    }
+  }
+
+  // The original completed-scan snapshot remains the only source for GLOBAL.
+  // EUROPA falls back to it only when no valid, recent incremental D1 snapshot
+  // is present. Never let a later quote rewrite the immutable first-quote lock.
+  if (String(coverage["decision_quote_status"] ?? "").toUpperCase() !== "FRESH_CONFIRMED" ||
       String(coverage["decision_quote_market"] ?? "").trim().toUpperCase() !== market ||
       String(coverage["decision_quote_selection"] ?? "").trim().toUpperCase() !== selection) {
     return null;
@@ -94,16 +160,11 @@ export function selectFreshDecisionQuoteForCoupon(
   const capturedAt = String(coverage["decision_quote_captured_at"] ?? "").trim();
   const decidedAt = String(coverage["decision_quote_decided_at"] ?? "").trim();
   const decidedMs = Date.parse(decidedAt);
-  const isGlobalLockedSnapshot = coverage["global_analysis_only"] === true ||
-    String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true";
   if (!Number.isFinite(decidedMs) || decidedMs > nowMs ||
       (!isGlobalLockedSnapshot && nowMs - decidedMs > 6 * 60 * 60 * 1000)) {
     return null;
   }
 
-  // The chosen primary is stored separately from the capped alternatives list.
-  // Validate it independently, but do not let an expired/invalid primary hide
-  // another fresh captured option from the same completed scan.
   const primary = id && provider && provider.toLowerCase() !== "manual"
     ? toDecisionQuoteOption({
         id,
@@ -121,37 +182,30 @@ export function selectFreshDecisionQuoteForCoupon(
     : null;
   const validGlobalLockedPrimary = isGlobalLockedSnapshot && primary &&
     Number.isFinite(Number(primary.odds)) && Number(primary.odds) > 1 &&
-    String(primary.bookmaker??"").trim().length>0 &&
-    String(primary.provider??"").trim().length>0 &&
-    !/(tipsaudit|fair.?market|strikerapi)/i.test(String(primary.provider??"")) &&
-    String(primary.phase??"").toLowerCase()==="prematch" &&
-    primary.suspended===false &&
-    [primary.captured_at,primary.provider_polled_at,primary.price_timestamp]
-      .every(value=>Number.isFinite(Date.parse(String(value??""))) && Date.parse(String(value??""))<=nowMs)
-      ? primary : null;
+    String(primary.bookmaker ?? "").trim().length > 0 &&
+    String(primary.provider ?? "").trim().length > 0 &&
+    !/(tipsaudit|fair.?market|strikerapi)/i.test(String(primary.provider ?? "")) &&
+    String(primary.phase ?? "").toLowerCase() === "prematch" &&
+    primary.suspended === false &&
+    [primary.captured_at, primary.provider_polled_at, primary.price_timestamp]
+      .every(value => Number.isFinite(Date.parse(String(value ?? ""))) && Date.parse(String(value ?? "")) <= nowMs)
+    ? primary : null;
   const freshPrimary = validGlobalLockedPrimary ??
     (primary && isFreshConfirmedProviderQuote(primary, nowMs) ? primary : null);
 
   const rawOptions = Array.isArray(coverage["decision_quote_options"])
     ? coverage["decision_quote_options"] as unknown[]
     : [];
-  // Validate every stored member independently. The options array can be
-  // truncated, so also include the separately persisted primary quote; it may
-  // be the best quote even when it did not fit in the first 30 option slots.
   const options = rawOptions
     .map((option) => toDecisionQuoteOption(option, market, selection))
     .filter((option): option is ProviderOddsQuote & { id: string } =>
       option !== null && (isGlobalLockedSnapshot
-        ? String(option.phase??"").toLowerCase()==="prematch" && option.suspended===false &&
-          String(option.bookmaker??"").trim().length>0 && String(option.provider??"").trim().length>0 &&
-          !/(tipsaudit|fair.?market|strikerapi)/i.test(String(option.provider??"")) &&
-          [option.captured_at,option.provider_polled_at,option.price_timestamp]
-            .every(value=>Number.isFinite(Date.parse(String(value??""))) && Date.parse(String(value??""))<=nowMs)
+        ? String(option.phase ?? "").toLowerCase() === "prematch" && option.suspended === false &&
+          String(option.bookmaker ?? "").trim().length > 0 && String(option.provider ?? "").trim().length > 0 &&
+          !/(tipsaudit|fair.?market|strikerapi)/i.test(String(option.provider ?? "")) &&
+          [option.captured_at, option.provider_polled_at, option.price_timestamp]
+            .every(value => Number.isFinite(Date.parse(String(value ?? ""))) && Date.parse(String(value ?? "")) <= nowMs)
         : isFreshConfirmedProviderQuote(option, nowMs)));
-  // GLOBAL's first confirmed primary snapshot is the permanent decision price.
-  // Never let an option list refreshed by a later scan reprice the same fixture,
-  // market and selection. If that original locked quote is missing or malformed,
-  // fail closed instead of silently substituting another bookmaker/price.
   let candidates: Array<ProviderOddsQuote & { id: string }>;
   if (isGlobalLockedSnapshot) {
     if (!validGlobalLockedPrimary) return null;
@@ -182,19 +236,7 @@ export function selectFreshDecisionQuoteForCoupon(
         minimumOdds,
       );
   if (!selected) return null;
-
-  return {
-    id: String(selected.id),
-    odds: Number(selected.odds),
-    provider: String(selected.provider ?? ""),
-    bookmaker: String(selected.bookmaker ?? ""),
-    capturedAt: String(selected.captured_at ?? ""),
-    providerPolledAt: String(selected.provider_polled_at ?? ""),
-    priceTimestamp: String(selected.price_timestamp ?? ""),
-    phase: String(selected.phase ?? ""),
-    suspended: selected.suspended === true,
-    decidedAt,
-  };
+  return toResult(selected, decidedAt);
 }
 
 /**
