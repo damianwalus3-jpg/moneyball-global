@@ -854,6 +854,124 @@ async function fetchApiFootballAccountStatus(
   return { value, cacheHit: false };
 }
 
+/**
+ * Fetch a bounded set of recent G3 odds directly from this device's network.
+ * The API key remains in localStorage and is never sent to the Moneyball Worker.
+ * This path is useful when Cloudflare's shared egress is cooling down.
+ */
+export interface BrowserApiFootballHistoryPayload {
+  external_id: string;
+  payload: unknown;
+}
+
+export interface BrowserApiFootballHistoryBatch {
+  items: BrowserApiFootballHistoryPayload[];
+  requests_made: number;
+  daily_requests_remaining: number | null;
+  error: BrowserOddsError | null;
+}
+
+export async function fetchBrowserApiFootballHistoryBatch(
+  fixtureIds: string[],
+  key = readBrowserApiFootballKey(),
+): Promise<BrowserApiFootballHistoryBatch> {
+  if (!key) throw new Error("Zapisz klucz API-Football na tym urządzeniu.");
+  const uniqueIds = [...new Set(fixtureIds.map(value => String(value).trim()).filter(value => /^\d+$/.test(value)))];
+  if (!uniqueIds.length) {
+    return { items: [], requests_made: 0, daily_requests_remaining: null, error: null };
+  }
+
+  const account = (await fetchApiFootballAccountStatus(key, true)).value;
+  if (account.subscription_active !== true ||
+      account.requests_remaining == null ||
+      account.requests_limit_day == null) {
+    return {
+      items: [],
+      requests_made: 0,
+      daily_requests_remaining: account.requests_remaining,
+      error: {
+        code: "PLAN_ACCESS",
+        message: "Nie można potwierdzić aktywnej subskrypcji i dziennego limitu API-Football. Import został wstrzymany.",
+        http_status: null,
+      },
+    };
+  }
+
+  const dailyReserve = Math.max(100, Math.ceil(account.requests_limit_day * 0.1));
+  const dailyBudget = Math.max(0, account.requests_remaining - dailyReserve);
+  const minuteBudget = account.requests_per_minute_remaining == null
+    ? MAX_FIXTURE_ODDS_PROBES_PER_SCAN
+    : Math.max(0, account.requests_per_minute_remaining - 5);
+  const requestBudget = Math.min(
+    MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
+    uniqueIds.length,
+    dailyBudget,
+    minuteBudget,
+  );
+  if (requestBudget <= 0) {
+    return {
+      items: [],
+      requests_made: 0,
+      daily_requests_remaining: account.requests_remaining,
+      error: {
+        code: "RATE_LIMIT",
+        message: "Importer chroni co najmniej 100 zapytań lub 10% dziennego limitu oraz rezerwę minutową. Brak bezpiecznego budżetu na kolejne zapytania.",
+        http_status: null,
+      },
+    };
+  }
+
+  const items: BrowserApiFootballHistoryPayload[] = [];
+  let error: BrowserOddsError | null = null;
+  let requestsMade = 0;
+  for (const externalId of uniqueIds.slice(0, requestBudget)) {
+    try {
+      const response = await fetch(API_BASE + "/odds?fixture=" + encodeURIComponent(externalId), {
+        method: "GET",
+        mode: "cors",
+        credentials: "omit",
+        cache: "no-store",
+        headers: { "x-apisports-key": key },
+        signal: AbortSignal.timeout(25_000),
+      });
+      const payload: unknown = response.status === 204
+        ? { errors: [], response: [] }
+        : await response.json().catch(() => null);
+      if (!payload || !asFixtureRecord(payload)) {
+        error = { code: "INVALID_RESPONSE", message: "API-Football zwróciło nieprawidłową odpowiedź dla historii kursów.", http_status: response.status };
+        break;
+      }
+      const body = payload as ProviderPayload;
+      if (!response.ok || hasProviderErrors(body.errors)) {
+        error = classifyProviderError(response.status, body.errors);
+        break;
+      }
+      if (!Array.isArray(body.response)) {
+        error = { code: "INVALID_RESPONSE", message: "API-Football nie zwróciło listy kursów.", http_status: response.status };
+        break;
+      }
+      requestsMade += 1;
+      items.push({ external_id: externalId, payload: body });
+      const minuteHeader = response.headers.get("X-RateLimit-Remaining");
+      const minuteRemaining = minuteHeader == null ? null : Number(minuteHeader);
+      if (minuteRemaining != null && Number.isFinite(minuteRemaining) && minuteRemaining <= 5) break;
+      if (items.length < requestBudget) {
+        await new Promise<void>(resolve => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+      }
+    } catch (caught) {
+      error = providerError(caught);
+      break;
+    }
+  }
+
+  return {
+    items,
+    requests_made: requestsMade,
+    daily_requests_remaining: Math.max(0, account.requests_remaining - requestsMade),
+    error,
+  };
+}
+
 async function fetchAllBookmakerOdds(
   key: string,
   date: string,

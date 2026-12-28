@@ -397,6 +397,123 @@ export async function readGlobalG3ApiFootballOddsHistoryStatus(
 }
 
 /**
+ * Return the next bounded owner-scoped target page for device-direct API calls.
+ * Only opaque D1 match IDs and API-Football fixture IDs leave the Worker.
+ */
+export async function readGlobalG3ApiFootballOddsHistoryTargets(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  nowDate = new Date(),
+): Promise<Record<string, unknown>> {
+  const safeOwner = String(ownerId ?? "").trim();
+  if (!safeOwner) return { ok: false, status: "blocked", error: "OWNER_ID_REQUIRED", targets: [] };
+  const now = nowDate.toISOString();
+  const nowMs = nowDate.getTime();
+  let state = await readState(db, safeOwner) ?? initialState(safeOwner, now);
+  const targetSnapshotAt = Date.parse(state.target_snapshot_at);
+  if (!Number.isFinite(targetSnapshotAt) ||
+      nowMs - targetSnapshotAt >= TARGET_REFRESH_INTERVAL_MS) {
+    const page = await readGlobalOwnerHistoryRows(db, safeOwner, HISTORY_START_AT, now, 10_000);
+    if (page.source_rows_truncated) {
+      return { ok: false, status: "blocked", error: "GLOBAL_G3_OWNER_HISTORY_TRUNCATED", targets: [] };
+    }
+    const targets = buildApiFootballGlobalG3RecentTargets(page.rows, safeOwner, nowMs);
+    const targetIds = new Set(targets.map(target => target.id));
+    state = {
+      ...state,
+      owner_id: safeOwner,
+      target_snapshot_at: now,
+      targets,
+      processed_target_ids: state.processed_target_ids.filter(id => targetIds.has(id)),
+      complete: targets.every(target => state.processed_target_ids.includes(target.id)),
+    };
+    await saveState(db, state);
+  }
+  const processed = new Set(state.processed_target_ids);
+  const pending = state.targets.filter(target => !processed.has(target.id));
+  if (!pending.length && !state.complete) {
+    state.complete = true;
+    await persistState(db, state, "complete", null, now);
+  }
+  return {
+    ok: true,
+    status: state.complete ? "complete" : state.last_step_status,
+    targets_total: state.targets.length,
+    targets_pending: pending.length,
+    targets: pending.slice(0, MAX_FIXTURE_REQUESTS_PER_STEP).map(target => ({
+      id: target.id,
+      external_id: target.external_id,
+    })),
+  };
+}
+
+/**
+ * Persist payloads fetched by the signed-in device's own network. The browser
+ * never sends its API key; every payload is rechecked against the owner's exact
+ * fixture ID, country, competition, kickoff and provider update timestamp.
+ */
+export async function importGlobalG3ApiFootballOddsHistoryBrowserBatch(
+  db: D1DatabaseBinding,
+  oddsDb: D1DatabaseBinding,
+  ownerId: string,
+  items: Array<{ target_id: string; payload: unknown }>,
+  nowDate = new Date(),
+): Promise<Record<string, unknown>> {
+  const targetsPage = await readGlobalG3ApiFootballOddsHistoryTargets(db, ownerId, nowDate);
+  if (targetsPage["ok"] !== true) return targetsPage;
+  if (!Array.isArray(items) || items.length === 0 || items.length > MAX_FIXTURE_REQUESTS_PER_STEP) {
+    return { ok: false, status: "blocked", error: "BROWSER_G3_BATCH_SIZE_INVALID" };
+  }
+  const state = await readState(db, ownerId);
+  if (!state) return { ok: false, status: "blocked", error: "G3_TARGET_STATE_UNAVAILABLE" };
+  const targetById = new Map(state.targets.map(target => [target.id, target]));
+  const processedIds = new Set(state.processed_target_ids);
+  const capturedAt = nowDate.toISOString();
+  let requestsMade = 0;
+  let quotesSaved = 0;
+  let fixturesWithQuotes = 0;
+  let fixturesWithoutQuotes = 0;
+  for (const item of items) {
+    const targetId = String(item?.target_id ?? "").trim();
+    const target = targetById.get(targetId);
+    if (!target || processedIds.has(targetId)) continue;
+    requestsMade += 1;
+    const parsed = parseApiFootballGlobalG3HistoricalOdds(item.payload, target, capturedAt);
+    if (!parsed.fixture_matched || !parsed.source_timestamp_valid || !parsed.quotes.length) {
+      fixturesWithoutQuotes += 1;
+      processedIds.add(targetId);
+      continue;
+    }
+    const saved = await writeHistoricalQuoteRows(oddsDb, target, parsed.quotes, capturedAt);
+    quotesSaved += saved;
+    fixturesWithQuotes += 1;
+    processedIds.add(targetId);
+  }
+  if (requestsMade === 0) {
+    return { ...publicState(state, true), browser_transport: "device_direct", status: state.complete ? "complete" : "progress", requests_made: 0, quotes_saved_this_step: 0, skipped: "NO_NEW_OWNER_TARGETS" };
+  }
+  state.processed_target_ids = [...processedIds];
+  state.fixtures_processed_total += requestsMade;
+  state.fixtures_with_quotes_total += fixturesWithQuotes;
+  state.quotes_saved_total += quotesSaved;
+  state.last_step_requests = requestsMade;
+  state.last_step_quotes_saved = quotesSaved;
+  const remaining = state.targets.filter(target => !processedIds.has(target.id)).length;
+  state.complete = remaining === 0;
+  await persistState(db, state, state.complete ? "complete" : "progress", "BROWSER_DIRECT_IMPORT", capturedAt);
+  return {
+    ...publicState(state, true),
+    browser_transport: "device_direct",
+    status: state.complete ? "complete" : "progress",
+    requests_made: requestsMade,
+    fixtures_with_quotes_this_step: fixturesWithQuotes,
+    fixtures_without_quotes_this_step: fixturesWithoutQuotes,
+    quotes_saved_this_step: quotesSaved,
+    targets_pending: remaining,
+  };
+}
+
+/**
  * One bounded backfill step. It uses the owner's existing verified GLOBAL
  * API-Football result fixtures and the provider's seven-day odds retention.
  * No OddsPapi quota is consumed and no synthetic timestamps are created.
