@@ -23,12 +23,14 @@
 
 ## Release and validation
 - PR #730: https://github.com/damianwalus3-jpg/moneyball-global/pull/730 — merged.
-- Merge commit: `7e0f384bf2ffaa821ec172ede11281afdc5801e8`.
+- Feature merge commit: 7e0f384bf2ffaa821ec172ede11281afdc5801e8.
 - Exact-head branch CI #4298: SUCCESS — 1,584 tests, TypeScript, build, Cron handler validation and Wrangler dry-run all passed.
 - Post-merge CI #4299: SUCCESS.
 - Cloudflare deploy #1969: SUCCESS.
-- Production Worker version: `220fdf0c-ca04-42b0-a352-77e8407b13c5`.
-- Production health: `ok=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds each ready at `31/31` migrations with no missing tables.
+- Latest main CI #4301: SUCCESS — 1,584 tests across 132 files, TypeScript, production build, Cron Trigger validation and Wrangler dry-run all passed.
+- Latest main Cloudflare deploy #1971: SUCCESS.
+- Latest main commit after documentation updates: 068449b0a2ce4110798af25a3274ab2ba86318e1.
+- Latest production health: ok=true, auth_crypto_ready=true, schema_ready=true; main, predictions_a, predictions_b and odds each ready at 31/31 migrations with no missing tables.
 
 ## Preserved safety
 - Probability model, history minimum, market calibration, bookmaker selection, odds freshness, EV, coupon composition thresholds and server-side eligibility gates are unchanged.
