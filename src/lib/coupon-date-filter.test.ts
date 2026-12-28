@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterCouponsByBrusselsDay, getBrusselsYesterdayKey, normalizeCouponNavigationSearch } from "./coupon-date-filter";
+import { filterCouponsByBrusselsDay, getBrusselsTomorrowKey, getCouponEffectiveBrusselsDay, getBrusselsYesterdayKey, normalizeCouponNavigationSearch } from "./coupon-date-filter";
 
 describe("coupon Brussels date filter", () => {
   const now = new Date("2026-12-18T05:30:00.000Z"); // 06:30 in Belgium.
@@ -30,6 +30,29 @@ describe("coupon Brussels date filter", () => {
   it("handles the spring daylight-saving transition without skipping the previous calendar day", () => {
     expect(getBrusselsYesterdayKey(new Date("2026-03-29T00:30:00.000Z"))).toBe("2026-03-28");
   });
+
+  it("uses target-date metadata instead of creation time for tomorrow coupons", () => {
+    const scheduled = [
+      { id: "tomorrow-coupon", created_at: "2026-12-28T19:00:00.000Z", notes: "AUTO_V1 | COUPON_TARGET_DATE_V1:2026-12-29" },
+      { id: "ordinary-today", created_at: "2026-12-28T19:00:00.000Z", notes: null },
+    ];
+    const beforeMidnight = new Date("2026-12-28T20:00:00.000Z");
+    expect(getCouponEffectiveBrusselsDay(scheduled[0]!)).toBe("2026-12-29");
+    expect(filterCouponsByBrusselsDay(scheduled, "today", beforeMidnight).map(row => row.id))
+      .toEqual(["ordinary-today"]);
+    expect(getBrusselsTomorrowKey(beforeMidnight)).toBe("2026-12-29");
+    expect(filterCouponsByBrusselsDay(scheduled, "yesterday", beforeMidnight)).toEqual([]);
+  });
+
+  it("automatically moves a target-day coupon into today's filter after Brussels midnight", () => {
+    const scheduled = { id: "tomorrow-coupon", created_at: "2026-12-28T19:00:00.000Z", notes: "COUPON_TARGET_DATE_V1:2026-12-29" };
+    const afterMidnight = new Date("2026-12-29T00:05:00.000Z");
+    expect(getCouponEffectiveBrusselsDay(scheduled)).toBe("2026-12-29");
+    expect(filterCouponsByBrusselsDay([scheduled], "today", afterMidnight).map(row => row.id))
+      .toEqual(["tomorrow-coupon"]);
+    expect(filterCouponsByBrusselsDay([scheduled], "yesterday", afterMidnight)).toEqual([]);
+    expect(getBrusselsTomorrowKey(afterMidnight)).toBe("2026-12-30");
+  });
 });
 
 
@@ -41,11 +64,11 @@ describe("coupon navigation search", () => {
   });
 
   it("keeps normal Kupony defaults when no navigation filters are supplied", () => {
-    expect(normalizeCouponNavigationSearch({})).toEqual({ couponType: "ALL", couponDate: "yesterday" });
+    expect(normalizeCouponNavigationSearch({})).toEqual({ couponType: "ALL", couponDate: "today" });
   });
 
   it("rejects unknown types and dates and normalizes case and whitespace", () => {
-    expect(normalizeCouponNavigationSearch({ couponType: "DROP TABLE", couponDate: "future" })).toEqual({ couponType: "ALL", couponDate: "yesterday" });
+    expect(normalizeCouponNavigationSearch({ couponType: "DROP TABLE", couponDate: "future" })).toEqual({ couponType: "ALL", couponDate: "today" });
     expect(normalizeCouponNavigationSearch({ couponType: " mega ", couponDate: "today" })).toEqual({ couponType: "MEGA", couponDate: "today" });
   });
 });
