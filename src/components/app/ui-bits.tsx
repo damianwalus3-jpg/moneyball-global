@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { SETTLEMENT_LABELS } from "@/lib/domain";
+import logo from "@/assets/logo.png";
 import type { Market, Settlement, Verdict } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,11 @@ export function PageHeader({
 }) {
   return (
     <div className="page-header mb-6 flex flex-col gap-4 border-b border-border/70 pb-5 sm:mb-7 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
+      <div className="page-header__watermark" aria-hidden="true">
+        <span />
+        <img src={logo} alt="" />
+      </div>
+      <div className="page-header__main min-w-0">
         {eyebrow && <div className="eyebrow mb-3 inline-flex w-fit items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 text-primary"><span className="inline-block size-1.5 rounded-full bg-primary shadow-[0_0_10px_var(--primary)]" />{eyebrow}</div>}
         <h1 className="font-display text-4xl font-bold leading-none tracking-wide sm:text-5xl">{title}</h1>
         {description && <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-[15px]">{description}</p>}
