@@ -1914,8 +1914,8 @@ export function evaluateEuropeanArchiveHistoryWindowSensitivity(
       extended_paired_metrics: metricsFor(pairedExtended, pairedExtended.length),
       baseline_coupon: couponOutcomeMetrics(pairedBaseline),
       extended_coupon: couponOutcomeMetrics(pairedExtended),
-      mean_history_matches_per_team_2025: meanTeamHistory(pairedBaseline),
-      mean_history_matches_per_team_2024: meanTeamHistory(pairedExtended),
+      mean_history_matches_per_team_2025: meanTeamHistory(baselineRows),
+      mean_history_matches_per_team_2024: meanTeamHistory(extendedRows),
     };
   };
 
