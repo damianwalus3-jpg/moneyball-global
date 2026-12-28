@@ -876,7 +876,7 @@ export async function fetchBrowserApiFootballHistoryBatch(
   key = readBrowserApiFootballKey(),
 ): Promise<BrowserApiFootballHistoryBatch> {
   if (!key) throw new Error("Zapisz klucz API-Football na tym urządzeniu.");
-  const uniqueIds = [...new Set(fixtureIds.map(value => String(value).trim()).filter(value => /^\\d+$/.test(value)))];
+  const uniqueIds = [...new Set(fixtureIds.map(value => String(value).trim()).filter(value => /^\d+$/.test(value)))];
   if (!uniqueIds.length) {
     return { items: [], requests_made: 0, daily_requests_remaining: null, error: null };
   }
