@@ -1660,3 +1660,230 @@ button:not(:disabled):active,
     transition: none !important;
   }
 }
+
+
+/* Neon pill navigation — inspired by the compact football app reference. */
+.mobile-dock {
+  right: max(.55rem, env(safe-area-inset-right));
+  bottom: max(.55rem, env(safe-area-inset-bottom));
+  left: max(.55rem, env(safe-area-inset-left));
+  max-width: 39rem;
+  margin-inline: auto;
+  border: 1px solid color-mix(in oklab, var(--primary) 19%, #23302d);
+  border-radius: 1.45rem;
+  background:
+    radial-gradient(20rem 5rem at 50% 0%, color-mix(in oklab, var(--primary) 7%, transparent), transparent 80%),
+    linear-gradient(160deg, #0b1115 0%, #05090d 100%);
+  padding: .38rem;
+  box-shadow:
+    0 17px 48px -20px #000,
+    0 1px 0 color-mix(in oklab, white 9%, transparent) inset,
+    0 0 34px -25px color-mix(in oklab, var(--primary) 55%, transparent);
+  backdrop-filter: blur(26px) saturate(155%);
+}
+
+.mobile-dock__grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: stretch;
+  gap: .28rem;
+}
+
+.mobile-dock__link {
+  display: flex;
+  min-width: 0;
+  min-height: 3.75rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .27rem;
+  border: 1px solid transparent;
+  border-radius: 1.08rem;
+  background: linear-gradient(155deg, #111a1e 0%, #0a1014 100%);
+  color: #a4b0b3;
+  transition:
+    transform 180ms cubic-bezier(.2,.8,.2,1),
+    border-color 180ms ease,
+    background 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-dock__link:active {
+  transform: scale(.94);
+}
+
+.mobile-dock__icon {
+  display: grid;
+  width: 1.72rem;
+  height: 1.72rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #26343a;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #1a2529, #10171b);
+  color: #c1ccce;
+  transition:
+    transform 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease,
+    background 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.mobile-dock__icon svg {
+  display: block;
+  width: 1.04rem;
+  height: 1.04rem;
+  stroke-width: 2.15;
+}
+
+.mobile-dock__label {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  padding-inline: .12rem;
+  color: inherit;
+  font-size: .61rem;
+  font-weight: 650;
+  line-height: 1;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-dock__link.is-active {
+  border-color: color-mix(in oklab, var(--primary) 35%, #263b27);
+  background:
+    radial-gradient(6rem 3.5rem at 50% 0%, color-mix(in oklab, var(--primary) 13%, transparent), transparent 85%),
+    linear-gradient(160deg, #17231d, #0c1511);
+  color: #efffe4;
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--primary) 6%, transparent) inset,
+    0 7px 20px -17px var(--primary);
+}
+
+.mobile-dock__link.is-active .mobile-dock__icon {
+  transform: translateY(-1px);
+  border-color: color-mix(in oklab, var(--primary) 80%, white 8%);
+  background: linear-gradient(145deg, #c8ff85 0%, #9fea50 100%);
+  color: #10190d;
+  box-shadow:
+    0 0 0 3px color-mix(in oklab, var(--primary) 10%, transparent),
+    0 0 18px -7px color-mix(in oklab, var(--primary) 88%, transparent),
+    0 1px 0 color-mix(in oklab, white 45%, transparent) inset;
+}
+
+.mobile-dock__link.is-active .mobile-dock__icon svg {
+  stroke-width: 2.35;
+}
+
+.mobile-dock__link.is-active .mobile-dock__label {
+  color: #d7ffb6;
+  font-weight: 800;
+}
+
+.app-nav-link__icon {
+  width: 2.05rem;
+  height: 2.05rem;
+  border: 1px solid #26343a;
+  border-radius: .72rem;
+  background: linear-gradient(145deg, #1a2529, #10171b);
+  color: #aebbbe;
+  box-shadow: 0 1px 0 color-mix(in oklab, white 5%, transparent) inset;
+}
+
+.app-nav-link__icon svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  stroke-width: 2;
+}
+
+.app-nav-link.is-active .app-nav-link__icon {
+  border-color: color-mix(in oklab, var(--primary) 80%, white 6%);
+  background: linear-gradient(145deg, #c8ff85 0%, #9fea50 100%);
+  color: #10190d;
+  box-shadow:
+    0 0 0 3px color-mix(in oklab, var(--primary) 8%, transparent),
+    0 0 17px -8px var(--primary);
+}
+
+.app-nav-link.is-active .app-nav-link__indicator {
+  width: .38rem;
+  height: .38rem;
+  box-shadow: 0 0 13px var(--primary);
+}
+
+.app-more-link > span {
+  width: 2.2rem;
+  height: 2.2rem;
+  border: 1px solid #26343a;
+  border-radius: .72rem;
+  background: linear-gradient(145deg, #1a2529, #10171b);
+  color: #b9c5c6;
+}
+
+.app-more-link > span svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.app-more-link.is-active > span {
+  border-color: color-mix(in oklab, var(--primary) 80%, white 6%);
+  background: linear-gradient(145deg, #c8ff85 0%, #9fea50 100%);
+  color: #10190d;
+  box-shadow: 0 0 15px -7px var(--primary);
+}
+
+.app-mobile-header__title > svg {
+  display: block;
+  width: 1.2rem;
+  height: 1.2rem;
+  padding: .2rem;
+  border: 1px solid color-mix(in oklab, var(--primary) 36%, var(--border));
+  border-radius: .48rem;
+  background: color-mix(in oklab, var(--primary) 10%, var(--surface));
+  color: var(--primary);
+}
+
+@media (max-width: 390px) {
+  .mobile-dock {
+    right: .38rem;
+    bottom: max(.4rem, env(safe-area-inset-bottom));
+    left: .38rem;
+    padding: .3rem;
+  }
+
+  .mobile-dock__grid {
+    gap: .18rem;
+  }
+
+  .mobile-dock__link {
+    min-height: 3.55rem;
+    border-radius: .92rem;
+    gap: .23rem;
+  }
+
+  .mobile-dock__icon {
+    width: 1.58rem;
+    height: 1.58rem;
+  }
+
+  .mobile-dock__icon svg {
+    width: .96rem;
+    height: .96rem;
+  }
+
+  .mobile-dock__label {
+    font-size: .57rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-dock__link,
+  .mobile-dock__icon,
+  .app-nav-link__icon {
+    transition: none !important;
+  }
+}
