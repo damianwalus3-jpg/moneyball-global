@@ -462,7 +462,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          mapfile -t credentials < <(bun <<'BUN'
+          credentials_file="$(mktemp)"
+          if ! bun <<'BUN' > "$credentials_file"
           import { randomUUID, randomBytes } from "node:crypto";
           import { hashPassword } from "./server/utils/d1-auth.ts";
 
@@ -477,14 +478,30 @@ jobs:
             password,
             credentials.password_hash,
             credentials.password_salt,
-          ].join("\n") + "\n");
+          ].join("\\n") + "\\n");
           BUN
-          )
+          then
+            echo "FAIL: Bun could not generate synthetic auth credentials."
+            rm -f "$credentials_file"
+            exit 1
+          fi
+          mapfile -t credentials < "$credentials_file"
+          rm -f "$credentials_file"
+          if [[ "${#credentials[@]}" -ne 5 ]]; then
+            echo "FAIL: synthetic credential generator returned ${#credentials[@]} fields; expected 5."
+            exit 1
+          fi
           user_id="${credentials[0]}"
           email="${credentials[1]}"
           password="${credentials[2]}"
           password_hash="${credentials[3]}"
           password_salt="${credentials[4]}"
+          if [[ ! "$email" =~ ^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$ ]] || \
+             [[ "${#password}" -lt 12 || "${#password}" -gt 128 ]]; then
+            echo "FAIL: synthetic credentials failed email/password pre-validation (email_present=$([[ -n "$email" ]] && echo yes || echo no), password_length=${#password})."
+            exit 1
+          fi
+          echo "PASS: synthetic credentials validated (5 fields, valid email, password length ${#password})."
           export PROBE_EMAIL="$email" PROBE_PASSWORD="$password"
           cleanup() {
             if [[ -n "${user_id:-}" ]]; then
