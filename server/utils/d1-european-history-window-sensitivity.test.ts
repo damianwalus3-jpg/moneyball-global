@@ -70,8 +70,8 @@ describe("EUROPA history window sensitivity", () => {
     expect(report.development.baseline_2025_predictions).toBe(1);
     expect(report.development.extended_2024_predictions).toBe(1);
     expect(report.development.paired_fixtures).toBe(1);
-    expect(report.development.mean_history_matches_per_team_2025).toBe(10);
-    expect(report.development.mean_history_matches_per_team_2024).toBe(15);
+    expect(report.development.mean_history_matches_per_team_2025).toBe(20);
+    expect(report.development.mean_history_matches_per_team_2024).toBe(30);
     expect(report.holdout.baseline_2025_predictions).toBe(0);
     expect(report.holdout.extended_2024_predictions).toBe(1);
     expect(report.holdout.additional_predictions).toBe(1);
@@ -103,6 +103,6 @@ describe("EUROPA history window sensitivity", () => {
     );
     expect(report.development.extended_2024_predictions).toBe(0);
     expect(report.holdout.extended_2024_predictions).toBe(1);
-    expect(report.holdout.mean_history_matches_per_team_2024).toBe(10);
+    expect(report.holdout.mean_history_matches_per_team_2024).toBe(20);
   });
 });
