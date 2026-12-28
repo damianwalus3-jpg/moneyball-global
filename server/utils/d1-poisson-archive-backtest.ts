@@ -1545,7 +1545,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     "Test walk-forward: mecze są oceniane chronologicznie, a historia każdego meczu jest odcinana na jego godzinie rozpoczęcia.",
     "Cele testowe pochodzą ze wszystkich dostępnych zakończonych meczów od 2025-01-01, maksymalnie 8 spotkań na ligę i sezon, do 200 łącznie.",
     args.baselineMode === "synthetic_limited_archive"
-      ? "Wersja bazowa to kontrolowana symulacja: do czterech wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
+      ? "Wersja bazowa to kontrolowana symulacja: do dziesięciu wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
       : "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
     "Obie wersje stosują aktualne minimum 10 wcześniejszych zweryfikowanych meczów na drużynę, dane od 2025-01-01, limit do 80 meczów na drużynę i ten sam wzór Poissona.",
     args.modelOptions?.recency_half_life_days === 730
