@@ -1017,12 +1017,6 @@ async function importGlobalG3ManualCsv(){
   return()=>window.clearInterval(interval);
  },[scanScope]);
  useEffect(()=>{
-  if(scanScope!=="europe"||!hasPendingEuropeanHistoryContinuation(today))return;
-  const interval=window.setInterval(()=>setQuotaClock(Date.now()),60_000);
-  return()=>window.clearInterval(interval);
- },[scanScope,today,scan.data?.history_sync?.complete]);
-
- useEffect(()=>{
   if(scanScope!=="europe"||!apiKeySaved||!europeHistoryEnabled||
      !latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||
      !hasPendingEuropeanHistoryContinuation(today))return;
@@ -1094,25 +1088,20 @@ async function importGlobalG3ManualCsv(){
  },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,query.dataUpdatedAt,runAutomaticCouponGeneration]);
  useEffect(()=>{
   if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
-  const resumeEuropeanHistory=europeHistoryEnabled&&hasPendingEuropeanHistoryContinuation(today);
   const due=shouldRunEuropeDailyScan(latestScanQuery.data,today,quotaClock);
-  if(!due&&!resumeEuropeanHistory)return;
+  if(!due)return;
   const refreshSlot=Math.floor(quotaClock/EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS);
   const scanStatus=String(latestScanQuery.data?.europe_scan_today?.status??"").trim().toLowerCase();
   const attemptKey=today+":"+refreshSlot+(scanStatus==="started"?":resume":":scan");
   if(autoEuropeScanAttemptedSlot.current===attemptKey)return;
   autoEuropeScanAttemptedSlot.current=attemptKey;
-  // History-only continuation is already handled by its separate 15-minute
-  // resume path. A full scan is due once on entry, then every three hours.
-  if(due){
-   const completedToday=scanStatus==="completed";
-   toast.info(completedToday
-    ?"Odświeżam aktywny skan EUROPA i kursy (limit: raz na 3 godziny)."
-    :scanStatus==="started"
-     ?"Wznawiam nieukończony skan EUROPA po upływie blokady."
-     :"Automatycznie uruchamiam dzienny skan europejskich lig.");
-   scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
-  }
+  const completedToday=scanStatus==="completed";
+  toast.info(completedToday
+   ?"Odświeżam aktywny skan EUROPA i kursy (limit: raz na 3 godziny)."
+   :scanStatus==="started"
+    ?"Wznawiam nieukończony skan EUROPA po upływie blokady."
+    :"Automatycznie uruchamiam dzienny skan europejskich lig.");
+  scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
  },[apiKeySaved,europeHistoryEnabled,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,quotaClock]);
  useEffect(()=>{
   if(scanScope!=="global"||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
